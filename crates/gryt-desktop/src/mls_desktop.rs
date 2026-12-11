@@ -19,7 +19,7 @@ pub enum Job {
     Ready { scope: String, me: String },
     Push(Push),
     Members(Vec<Member>),
-    Conversations(Vec<Conversation>),
+    Conversations(Vec<Conversation>, bool),
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
@@ -105,9 +105,9 @@ pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
     let job = match event {
         Event::Ready => Job::Ready { scope: session.identity_scope(), me: session.server_user_id().unwrap_or_default() },
         Event::Members(list) => Job::Members(list.clone()),
-        Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone()),
+        Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone(), true),
         Event::DirectOpened(c) => {
-            let _ = jobs.send(Job::Conversations(vec![(**c).clone()]));
+            let _ = jobs.send(Job::Conversations(vec![(**c).clone()], false));
             Job::Opened { conversation_id: c.conversation_id.clone() }
         }
         _ => return,
@@ -270,6 +270,7 @@ impl Store {
                     "attachments": files.iter().map(|f| f["file_id"].clone()).collect::<Vec<_>>(), "enriched_attachments": files,
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
                     "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions, "imported_from": m.imported_from,
+                    "shared_by": m.shared_by.as_ref().filter(|s| **s != m.sender_id).map(|s| Some(name(s)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into())),
                 }))
                 .ok()
             })
@@ -292,7 +293,11 @@ impl Store {
             .collect();
         if let Some(last) = self.archive.messages(conversation_id).last() {
             let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
-            let line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));
+            let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));
+            if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
+                let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into());
+                line = format!("{line} (shared by {by})");
+            }
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
         st.dm_messages.insert(conversation_id.into(), lines);
@@ -380,6 +385,10 @@ impl MlsEvents for Events {
 
     fn on_joined(&mut self, conversation_id: &str, _group_id: &str) {
         self.problem(Some(conversation_id), |p| p.lost = None);
+    }
+
+    fn on_held(&mut self, conversation_id: &str, count: usize) {
+        self.problem(Some(conversation_id), |p| p.held = count as u32);
     }
 }
 
@@ -585,6 +594,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut answered: std::collections::HashSet<String> = Default::default();
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         let mut unopened: Option<(String, String)> = None;
+        let mut listed = false;
+        let listed_now = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut before_list: Option<(String, String)> = None;
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).chain(driver.as_ref().and_then(Driver::next_due)).min() {
                 None => rx.recv().await,
@@ -614,6 +626,19 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             let Some(job) = next else { break };
             match job {
                 Job::Ready { scope, me } => {
+                    if !listed {
+                        if before_list.replace((scope, me)).is_none() {
+                            let (session, listed_now) = (session.clone(), listed_now.clone());
+                            tokio::spawn(async move {
+                                let mut wait = 2;
+                                while !listed_now.load(std::sync::atomic::Ordering::SeqCst) && session.send(Command::ListDirectMessages).is_ok() {
+                                    tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                                    wait = (wait * 2).min(60);
+                                }
+                            });
+                        }
+                        continue;
+                    }
                     if removed_here(&scope) {
                         for kind in ["archive", "state"] {
                             if let Some(p) = file(&scope, kind) {
@@ -692,6 +717,8 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         save_pins(&pins);
                     }
                     if let Some(d) = driver.as_mut() {
+                        d.note_held();
+                        d.retry_unattributed();
                         if let Err(e) = d.start().await {
                             eprintln!("mls      start: {e}");
                         }
@@ -720,18 +747,28 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         save_pins(&pins);
                         shared.lock().expect("ui state").key_states = key_states.clone();
                     }
+                    if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
+                    }
                     let host = shared.lock().expect("ui state").host.clone();
                     for conversation_id in crate::history_asks::due(&host, |id| list.iter().any(|m| m.server_user_id == id && m.status != "offline"), now_ms()) {
                         let _ = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
                     }
                     members = list;
                 }
-                Job::Conversations(list) => {
+                Job::Conversations(list, full) => {
                     for c in list {
                         conversations.insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
                     }
                     if let Some(p) = &people {
                         *p.members.lock().expect("members") = conversations.clone();
+                    }
+                    if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
+                    }
+                    if full && !std::mem::replace(&mut listed, true) && let Some((scope, me)) = before_list.take() {
+                        listed_now.store(true, std::sync::atomic::Ordering::SeqCst);
+                        let _ = again.send(Job::Ready { scope, me });
                     }
                     if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
                         waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
@@ -1001,6 +1038,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &members, Some(&p.me), now_ms());
                     save_pins(&pins);
                     drop(pins);
+                    if let Some(d) = driver.as_mut() {
+                        d.retry_unattributed();
+                    }
                     let mut st = shared.lock().expect("ui state");
                     st.key_states = key_states.clone();
                     let (text, tone) = match (changed, marked) {

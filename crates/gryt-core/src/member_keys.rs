@@ -99,7 +99,9 @@ impl MlsPins for PinnedPeople {
         let presented = b64url(key);
         let pins = self.pins.lock().unwrap_or_else(|e| e.into_inner());
         let members = self.members.lock().unwrap_or_else(|e| e.into_inner());
-        members.get(conversation_id)?.iter().find(|m| peer_pins::get(&pins, &self.scope, m).and_then(|p| p.person_public_key.as_ref()) == Some(&presented)).cloned()
+        let mut matching = members.get(conversation_id)?.iter().filter(|m| *m != &self.me && peer_pins::get(&pins, &self.scope, m).and_then(|p| p.person_public_key.as_ref()) == Some(&presented));
+        let first = matching.next()?;
+        matching.next().is_none().then(|| first.clone())
     }
 
     fn seen_on_mls(&self, who: &str) -> bool {
@@ -162,5 +164,24 @@ mod tests {
 
         let s = evaluate(&mut Pins::new(), SCOPE, Some(own), Some(own_person), &[row(&me, &them, &them)], Some(&me.id), 7);
         assert_eq!((s[&me.id].own_key_rewritten, s[&me.id].own_person_key_rewritten), (Some(true), Some(true)));
+    }
+
+    #[test]
+    fn a_person_key_pinned_for_two_members_names_neither() {
+        let (me, bob, phantom) = (person(1), person(2), person(3));
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[row(&phantom, &phantom, &bob), row(&bob, &bob, &bob)], Some(&me.id), 5);
+        let people = PinnedPeople {
+            pins: Arc::new(Mutex::new(pins)),
+            scope: SCOPE.into(),
+            me: me.id.clone(),
+            own_person_key: person_key::derive(&me.seed, SCOPE).unwrap().public_key,
+            members: Mutex::new(HashMap::from([("both".to_string(), vec![phantom.id.clone(), bob.id.clone()]), ("one".to_string(), vec![bob.id.clone()])])),
+            seen: Default::default(),
+            save_seen: None,
+        };
+        let key = person_key::derive(&bob.seed, SCOPE).unwrap().public_key;
+        assert_eq!(people.person_of("both", &key), None);
+        assert_eq!(people.person_of("one", &key), Some(bob.id.clone()));
     }
 }

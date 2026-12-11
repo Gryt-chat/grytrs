@@ -4,6 +4,7 @@ use openmls::prelude::*;
 use openmls::treesync::errors::LifetimeError;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::signatures::{Signer, SignerError};
+use openmls_traits::storage::StorageProvider as _;
 use rand_core::{OsRng, RngCore};
 
 use crate::device_certificate::{self, DeviceCertificate};
@@ -80,7 +81,7 @@ pub struct Mls {
 }
 
 pub enum Processed {
-    Application(Vec<u8>),
+    Application(Vec<u8>, DeviceCertificate),
     Handshake { removed: bool },
     Own,
 }
@@ -231,6 +232,15 @@ impl Mls {
         }
     }
 
+    pub fn forget_key_package(&self, reference: &str) {
+        let reference = crate::server_pins::base64url_decode(reference)
+            .and_then(|r| tls_codec::VLBytes::new(r).tls_serialize_detached().ok())
+            .and_then(|r| KeyPackageRef::tls_deserialize_exact(r).ok());
+        if let Some(r) = reference {
+            let _ = self.provider.storage().delete_key_package(&r);
+        }
+    }
+
     pub fn set_trust(&mut self, trust: impl Fn(&DeviceCertificate) -> bool + Send + Sync + 'static) {
         self.trust = Box::new(trust);
     }
@@ -330,8 +340,9 @@ impl Mls {
         }
         let processed = group.process_message(&self.provider, message).map_err(|e| e.to_string())?;
         let sender = processed.sender().clone();
+        let certificate = device_certificate::read(processed.credential().serialized_content(), &self.scope);
         match processed.into_content() {
-            ProcessedMessageContent::ApplicationMessage(m) => Ok(Processed::Application(m.into_bytes())),
+            ProcessedMessageContent::ApplicationMessage(m) => Ok(Processed::Application(m.into_bytes(), certificate?)),
             ProcessedMessageContent::ProposalMessage(p) => {
                 if !dm_proposal(&p) {
                     return Err(NOT_IN_A_DM.into());
@@ -481,6 +492,16 @@ mod tests {
     }
 
     #[test]
+    fn a_forgotten_key_package_opens_no_welcome() {
+        let (a, b) = (member(1, true), member(2, true));
+        let kp = b.new_key_package(now(), false).unwrap();
+        let mut g = a.create_group(None).unwrap();
+        let welcome = a.add(&mut g, &[kp.bytes], now()).unwrap().welcome.unwrap();
+        b.forget_key_package(&kp.reference);
+        assert!(b.join(&welcome).is_err());
+    }
+
+    #[test]
     fn two_rust_devices_share_a_group_and_a_stranger_is_refused() {
         let (a, b) = (member(1, true), member(2, true));
         let (kp, _) = b.key_package(now()).unwrap();
@@ -489,7 +510,7 @@ mod tests {
         a.merge(&mut ga).unwrap();
         let mut gb = b.join(&welcome).unwrap();
         let m = b.encrypt(&mut gb, b"hei").unwrap();
-        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t) if t == b"hei"));
+        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t, _) if t == b"hei"));
         assert!(matches!(b.process(&mut gb, &m), Ok(Processed::Own) | Err(_)));
 
         let wary = member(3, false);
@@ -529,6 +550,6 @@ mod tests {
         assert_eq!(b.process(&mut gb, &commit).err().unwrap(), "An external join may only bring in a device of somebody already in this DM.");
         assert_eq!(gb.epoch(), epoch);
         let m = a.encrypt(&mut ga, b"still here").unwrap();
-        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t) if t == b"still here"));
+        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t, _) if t == b"still here"));
     }
 }

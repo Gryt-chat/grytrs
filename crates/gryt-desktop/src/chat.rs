@@ -3071,6 +3071,14 @@ fn row_inner(
                         .text_color(rgb(t::NEUTRAL_10))
                         .child(gryt_core::chat_view::DISCORD_TAG)
                 }))
+                .children(m.shared_by.clone().map(|by| {
+                    div()
+                        .id(("shared-by", ix))
+                        .tooltip(crate::ui::tip(format!("From {by}\u{2019}s copy of this conversation")))
+                        .text_size(px(10.0))
+                        .text_color(rgb(t::NEUTRAL_8))
+                        .child(format!("shared by {by}"))
+                }))
                 .children(edited.then(|| {
                     div()
                         .text_size(px(10.0))

@@ -768,11 +768,12 @@ impl Composer {
                     drop(st);
                     match editing {
                         Some(message_id) if !text_empty => {
-                            let _ = target.commands.send(Command::Edit { conversation_id, message_id, text: text.clone() });
+                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to: None, files: Vec::new(), edit: Some(message_id), asked_for: None };
+                            crate::group_dm::send(&target.shared, target.commands.clone(), held, false);
                         }
                         Some(_) => {}
                         None => {
-                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to, files: std::mem::take(&mut self.staged) };
+                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to, files: std::mem::take(&mut self.staged), edit: None, asked_for: None };
                             crate::group_dm::send(&target.shared, target.commands.clone(), held, false);
                         }
                     }
