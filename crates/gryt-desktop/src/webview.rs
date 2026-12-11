@@ -5,16 +5,17 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 
 use gpui::{canvas, prelude::*, AnyElement, Bounds, Pixels};
 use wry::dpi::{LogicalPosition, LogicalSize};
-use wry::http::header::{HeaderMap, HeaderValue, REFERER};
 use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
 
 pub use gryt_core::embeds::Player;
-use gryt_core::embeds::{Hosting, XEvent};
+use gryt_core::embeds::XEvent;
 
 static NOT_FOUND: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SIZES: LazyLock<Mutex<HashMap<String, (u32, u32)>>> = LazyLock::new(Default::default);
 
 const X_ORIGIN: &str = "https://platform.twitter.com";
+// A scrollbar inside a player's frame steals width; X then reports itself 15px narrower, again and again.
+const UNSCROLL: &str = "if (window.top !== window) addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '*{scrollbar-width:none!important}'; document.head.append(s); });";
 const X_FORWARD: &str = "if (window.top === window) window.addEventListener('message', (e) => { if (e.origin === 'https://platform.twitter.com') window.ipc.postMessage(typeof e.data === 'string' ? e.data : JSON.stringify(e.data)); });";
 
 struct Live {
@@ -161,22 +162,22 @@ fn origin_of(src: &str) -> String {
 
 fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWindowHandle) -> Option<WebView> {
     let origin = origin_of(&player.src);
-    let mut headers = HeaderMap::new();
-    let mut builder = WebViewBuilder::new().with_autoplay(true).with_visible(false);
-    let local = (player.hosting == Hosting::Page).then(page::origin).flatten();
-    builder = match player.hosting {
-        Hosting::Direct => {
-            headers.insert(REFERER, HeaderValue::from_str(&origin).ok()?);
-            builder.with_url(&player.src).with_headers(headers)
-        }
-        Hosting::Page => builder.with_url(page::serve(&player.src)?),
-    };
+    let local = page::origin();
+    let (r, g, b) = page::background();
+    let mut builder = WebViewBuilder::new()
+        .with_autoplay(true)
+        .with_visible(false)
+        .with_background_color((r, g, b, 255))
+        .with_url(page::serve(&player.src)?)
+        .with_initialization_script_for_main_only(UNSCROLL, false);
     if player.src.starts_with(X_ORIGIN) {
         let key = key.to_string();
         builder = builder.with_initialization_script(X_FORWARD).with_ipc_handler(move |request| {
             match gryt_core::embeds::x_event(request.body()) {
                 Some(XEvent::Resize(w, h)) => {
-                    SIZES.lock().expect("embed sizes").insert(key.clone(), (w, h));
+                    let mut sizes = SIZES.lock().expect("embed sizes");
+                    let size = sizes.entry(key.clone()).or_insert((w, h));
+                    *size = (size.0.max(w), h);
                 }
                 Some(XEvent::NoResults) => {
                     NOT_FOUND.lock().expect("embed not found").insert(key.clone());
@@ -232,10 +233,18 @@ mod page {
         origin().map(|o| format!("{o}{path}"))
     }
 
+    pub fn background() -> (u8, u8, u8) {
+        let c = u32::from_str_radix(&crate::theme::hex(crate::theme::NEUTRAL_3)[1..], 16).unwrap_or(crate::theme::NEUTRAL_3);
+        ((c >> 16) as u8, (c >> 8) as u8, c as u8)
+    }
+
+    // Players are framed in our own page so YouTube sees a referrer, and so their corners round onto the chat's colour.
     pub fn html(src: &str) -> String {
         let src = src.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+        let (r, g, b) = background();
+        let radius = crate::theme::radius_md();
         format!(
-            "<!doctype html><meta name=referrer content=strict-origin-when-cross-origin><style>html,body{{margin:0;height:100%}}iframe{{border:0;width:100%;height:100%}}</style><iframe src=\"{src}\" allow=\"autoplay; fullscreen; encrypted-media\" allowfullscreen></iframe>"
+            "<!doctype html><meta name=referrer content=strict-origin-when-cross-origin><style>html,body{{margin:0;height:100%;overflow:hidden;background:rgb({r},{g},{b})}}iframe{{display:block;border:0;width:100%;height:100%;border-radius:{radius}px;overflow:hidden}}</style><iframe src=\"{src}\" allow=\"autoplay; fullscreen; encrypted-media; clipboard-write; picture-in-picture\" allowfullscreen></iframe>"
         )
     }
 
