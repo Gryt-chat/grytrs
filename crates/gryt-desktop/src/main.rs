@@ -12780,9 +12780,10 @@ fn spawn_session(
                             }
                         }
                         Event::CallRinging(r) => st.outgoing_call = Some(r),
-                        Event::CallError { message, .. } => {
+                        Event::CallError { error, message } => {
+                            let id = if error.as_deref() == Some("contact_refused") { "voice-connection" } else { "call-error" };
                             if let Some(text) = message {
-                                toasts::push(&mut st, toasts::line("call-error", text, toasts::Tone::Bad, now_ms()));
+                                toasts::push(&mut st, toasts::line(id, text, toasts::Tone::Bad, now_ms()));
                             }
                         }
                         Event::CallMembers { conversation_id, server_user_ids } => {
