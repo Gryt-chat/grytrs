@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde_json::json;
 
 use crate::conn::Conn;
+use crate::hub::Withheld;
 use crate::token::{self, Claims};
 
 struct Peer {
@@ -41,6 +42,7 @@ pub struct Manager {
     state: Mutex<State>,
     require_client_token: bool,
     allowlist: Option<String>,
+    pub on_withheld: OnceLock<Box<dyn Fn(&str, Withheld) + Send + Sync>>,
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -59,6 +61,12 @@ fn allowed(path: &str, server_id: &str, secret: &str) -> Result<(), String> {
     Err(format!("server {server_id} is not on this SFU's allowlist"))
 }
 
+fn withheld_of(room: &Room) -> Withheld {
+    let clients = |users: &HashSet<String>| room.peers.iter().filter(|(_, p)| users.contains(&p.user_id)).map(|(c, _)| c.clone()).collect::<HashSet<_>>();
+    let hidden = room.peers.iter().filter_map(|(c, p)| room.hidden.get(&p.user_id).map(|h| (c.clone(), clients(h)))).filter(|(_, h)| !h.is_empty()).collect();
+    Withheld { deaf: clients(&room.deafened), hidden }
+}
+
 pub fn is_call_room(room_id: &str, server_id: &str) -> bool {
     static CALL: LazyLock<Regex> = LazyLock::new(|| Regex::new("^dm_g?[0-9a-f]{32}$").expect("a fixed pattern"));
     !server_id.is_empty() && room_id.strip_prefix(&format!("{server_id}_")).is_some_and(|c| CALL.is_match(c))
@@ -66,7 +74,14 @@ pub fn is_call_room(room_id: &str, server_id: &str) -> bool {
 
 impl Manager {
     pub fn new(require_client_token: bool, allowlist: Option<String>) -> Self {
-        Manager { state: Mutex::default(), require_client_token, allowlist }
+        Manager { state: Mutex::default(), require_client_token, allowlist, on_withheld: OnceLock::new() }
+    }
+
+    fn push_withheld(&self, room_id: &str) {
+        let Some(f) = self.on_withheld.get() else { return };
+        // Pushed under the lock so two changes can't land out of order.
+        let s = self.state.lock().unwrap();
+        f(room_id, s.rooms.get(room_id).map(withheld_of).unwrap_or_default());
     }
 
     fn notify(&self, server_id: &str, event: &str, room_id: &str, user_id: &str) {
@@ -171,6 +186,7 @@ impl Manager {
         if !user_id.is_empty() {
             self.notify(&server_id, "peer_joined", room_id, user_id);
         }
+        self.push_withheld(room_id);
         Ok(())
     }
 
@@ -188,6 +204,7 @@ impl Manager {
         if let Some((server_id, user_id)) = left {
             self.notify(&server_id, "peer_left", room_id, &user_id);
         }
+        self.push_withheld(room_id);
     }
 
     pub fn credentials_ok(&self, server_id: &str, password: &str) -> bool {
@@ -229,6 +246,7 @@ impl Manager {
                 room.deafened.remove(user_id);
             }
         }
+        self.push_withheld(room_id);
     }
 
     pub fn set_hidden(&self, room_id: &str, user_id: &str, hidden: Vec<String>) {
@@ -239,6 +257,7 @@ impl Manager {
                 room.hidden.insert(user_id.into(), hidden.into_iter().collect());
             }
         }
+        self.push_withheld(room_id);
     }
 
     pub fn set_capabilities(&self, room_id: &str, user_id: &str, caps: Vec<String>) -> usize {
@@ -260,13 +279,6 @@ impl Manager {
         self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.may_share(capability))
     }
 
-    pub fn withheld(&self, room_id: &str, to: &str, from: &str, audio: bool) -> bool {
-        let s = self.state.lock().unwrap();
-        let Some(room) = s.rooms.get(room_id) else { return false };
-        let user = |client: &str| room.peers.iter().find(|(c, _)| c == client).map(|(_, p)| p.user_id.as_str());
-        let Some(to) = user(to) else { return false };
-        (audio && room.deafened.contains(to)) || user(from).is_some_and(|f| room.hidden.get(to).is_some_and(|h| h.contains(f)))
-    }
 
     pub fn still_here(&self, room_id: &str) -> bool {
         let mut s = self.state.lock().unwrap();
@@ -323,17 +335,23 @@ impl Manager {
 mod tests {
     #[test]
     fn withheld_follows_deafen_and_hidden_peers() {
+        use std::sync::{Arc, Mutex};
         let m = super::Manager::new(false, None);
+        let got = Arc::new(Mutex::new(vec![]));
+        let g = got.clone();
+        let _ = m.on_withheld.set(Box::new(move |room, w| g.lock().unwrap().push((room.to_string(), w))));
         m.register_server("s", "secret", "r").unwrap();
         for (client, user) in [("ca", "ua"), ("cb", "ub")] {
             m.add_peer("r", client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
         }
-        assert!(!m.withheld("r", "ca", "cb", true));
         m.set_deafened("r", "ua", true);
-        assert!(m.withheld("r", "ca", "cb", true) && !m.withheld("r", "ca", "cb", false) && !m.withheld("r", "cb", "ca", true));
-        m.set_hidden("r", "ub", vec!["ua".into()]);
-        assert!(m.withheld("r", "cb", "ca", false) && !m.withheld("r", "ca", "cb", false) && !m.withheld("r", "cb", "virtual:1", true));
+        m.set_hidden("r", "ub", vec!["ua".into(), "gone".into()]);
+        let last = || got.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last(), ("r".into(), crate::hub::Withheld { deaf: ["ca".into()].into(), hidden: [("cb".into(), ["ca".into()].into())].into() }));
+        m.remove_peer("r", "ca");
+        assert_eq!(last().1, Default::default(), "a member who left is still withheld from");
     }
+
 
     #[test]
     fn call_rooms_are_dm_calls() {

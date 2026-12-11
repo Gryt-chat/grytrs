@@ -268,6 +268,18 @@ where
     }
 }
 
+fn gate(sfu: &Arc<Sfu>) {
+    let w = Arc::downgrade(sfu);
+    let _ = sfu.audio.may_send.set(Box::new(move |room, peer, _| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer))));
+    if let Some(video) = &sfu.video {
+        let w = Arc::downgrade(sfu);
+        let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
+        let _ = video.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_share(room, peer, cap(b)))));
+    }
+    let hubs: Vec<_> = [Some(&sfu.audio), sfu.video.as_ref()].into_iter().flatten().map(Arc::downgrade).collect();
+    let _ = sfu.rooms.on_withheld.set(Box::new(move |room, w| hubs.iter().filter_map(std::sync::Weak::upgrade).for_each(|h| h.set_withheld(room, w.clone()))));
+}
+
 pub async fn run(cfg: Config) -> std::io::Result<()> {
     let on = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
         (0, _) => {
@@ -320,17 +332,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
                 }
             }));
         }
-        let w = Arc::downgrade(&sfu);
-        let _ = sfu.audio.may_send.set(Box::new(move |room, peer, _| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer))));
-        if let Some(video) = &sfu.video {
-            let w = Arc::downgrade(&sfu);
-            let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
-            let _ = video.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_share(room, peer, cap(b)))));
-        }
-        for hub in [Some(&sfu.audio), sfu.video.as_ref()].into_iter().flatten() {
-            let w = Arc::downgrade(&sfu);
-            let _ = hub.withheld.set(Box::new(move |room, to, from, audio| w.upgrade().is_some_and(|s| s.rooms.withheld(room, to, from, audio))));
-        }
+        gate(&sfu);
     }
     let cfg = &sfu.cfg;
     if cfg.metrics_port > 0 {
@@ -371,6 +373,44 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use crate::hub::{AUDIO, Hub, Out, VIDEO};
+
+    struct Rec(Arc<Mutex<Vec<Vec<u8>>>>);
+    impl Out for Rec {
+        fn send(&self, b: &[u8]) {
+            self.0.lock().unwrap().push(b.to_vec());
+        }
+    }
+
+    #[test]
+    fn gates_map_capabilities_and_withheld_reaches_both_hubs() {
+        let cfg = crate::config::Config::from(&[("SFU_REQUIRE_CLIENT_TOKEN".to_string(), "false".to_string())].into()).unwrap();
+        let (audio, video) = (Arc::new(Hub::new(AUDIO)), Arc::new(Hub::new(VIDEO)));
+        let sfu = Arc::new(crate::signal::Sfu { rooms: crate::rooms::Manager::new(false, None), cfg, audio: audio.clone(), video: Some(video.clone()), udp: None, wt: None, virtual_users: Default::default() });
+        super::gate(&sfu);
+        sfu.rooms.register_server("s", "secret", "r").unwrap();
+        let caps = |c: &[&str]| crate::token::Claims { capabilities: c.iter().map(|s| s.to_string()).collect() };
+        sfu.rooms.add_peer("r", "ca", "ua", crate::conn::Conn::detached("ca"), caps(&["speak", "video_checked", "share_screen"])).unwrap();
+        sfu.rooms.add_peer("r", "cb", "ub", crate::conn::Conn::detached("cb"), caps(&[])).unwrap();
+        let (gate_a, gate_v) = (audio.may_send.get().unwrap(), video.may_send.get().unwrap());
+        assert!(gate_a("r", "ca", &[1, 0, 0]) && !gate_a("r", "cb", &[1, 0, 0]));
+        assert!(!gate_v("r", "ca", &[2, 0, 0]) && gate_v("r", "ca", &[2, 0, 1]) && gate_v("r", "ca", &[2, 0, 0x81]), "camera needs share_video, the rest share_screen");
+
+        sfu.rooms.set_deafened("r", "ub", true);
+        let (got_a, got_v) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let ma = audio.join("r", "ca", Box::new(Rec(Arc::default())), None);
+        audio.join("r", "cb", Box::new(Rec(got_a.clone())), None);
+        let va = video.join("r", "ca", Box::new(Rec(Arc::default())), None);
+        video.join("r", "cb", Box::new(Rec(got_v.clone())), None);
+        let now = std::time::Instant::now();
+        audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
+        video.forward(&va, &[2, 0, 0x81, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa], now);
+        video.forward(&va, &[2, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa], now);
+        assert_eq!((got_a.lock().unwrap().len(), got_v.lock().unwrap().iter().map(|p| p[6]).collect::<Vec<_>>()), (0, vec![1]), "deafen didn't reach both hubs");
+    }
+
     #[test]
     fn gzip_negotiation_follows_promhttp() {
         let gz = |h: &[&str]| super::accepts_gzip(h.iter().copied());
