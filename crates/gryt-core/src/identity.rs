@@ -13,7 +13,7 @@ pub const LOCAL_SUB_PREFIX: &str = "key:";
 pub const BOT_SUB_PREFIX: &str = "BOT_";
 
 const CERT_TTL_SECS: u64 = 3600;
-const ASSERTION_TTL_SECS: u64 = 300;
+const ASSERTION_TTL_SECS: u64 = 60;
 
 #[derive(Debug)]
 pub enum Error {
