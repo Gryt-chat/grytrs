@@ -392,6 +392,7 @@ fn snapshot(st: &Shared) -> Value {
         "tileOrder": st.tile_order,
         "reorder": crate::drag_list::snapshot(),
         "ringing": st.ringing.as_ref().map(|r| r.from_nickname.clone()),
+        "outgoingCall": st.outgoing_call.as_ref().map(|r| r.conversation_id.clone()),
         "callBubbles": st.call_bubbles.bubbles.iter().map(|(who, list)| json!({
             "who": who,
             "texts": list.iter().map(|b| b.text.clone()).collect::<Vec<_>>(),
