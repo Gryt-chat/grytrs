@@ -282,6 +282,8 @@ fn note(text: &str) -> AnyElement {
         .into_any_element()
 }
 
+const INSET: f32 = 8.0;
+
 pub fn panel(
     view: &Shared,
     beside: bool,
@@ -425,25 +427,23 @@ pub fn panel(
         )
     };
 
+    // Inset in the chat panel like Gryt's, so its close button reads as the panel's.
     let mut aside = div()
         .absolute()
-        .top_0()
-        .bottom_0()
-        .right_0()
+        .top(px(INSET))
+        .bottom(px(INSET))
+        .right(px(INSET))
         .flex()
         .flex_col()
         .min_w(px(0.0))
+        .overflow_hidden()
+        .rounded(px(t::radius_md()))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
         .bg(rgb(t::NEUTRAL_1));
     let k = crate::panel_motion::expand(open.expanded).min(1.0);
     let room = crate::probe::bounds("thread-slot").map_or(WIDTH, |b| f32::from(b.size.width)).max(WIDTH);
-    aside = if k >= 1.0 {
-        aside.left_0()
-    } else {
-        aside
-            .w(px(WIDTH + (room - WIDTH) * k))
-            .border_l_1()
-            .border_color(rgb(t::NEUTRAL_6))
-    };
+    aside = if k >= 1.0 { aside.left(px(INSET)) } else { aside.w(px(WIDTH - INSET + (room - WIDTH - INSET) * k)) };
 
     Some(
         aside
