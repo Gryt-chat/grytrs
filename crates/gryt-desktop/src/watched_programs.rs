@@ -330,11 +330,11 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             cx.notify();
         }))
     } else {
-        add_button.opacity(0.5)
+        ui::off(add_button)
     };
     let refresh_button = ui::button("watched-refresh", ui::Tone::Neutral, ui::Size::Small).child(wp::REFRESH);
     let refresh_button = if loading {
-        refresh_button.opacity(0.5)
+        ui::off(refresh_button)
     } else {
         refresh_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
             refresh();

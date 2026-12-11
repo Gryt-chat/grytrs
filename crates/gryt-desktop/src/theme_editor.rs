@@ -839,7 +839,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                     close();
                     cx.refresh_windows();
                 })))
-                .child(if dirty { save_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| save(cx))) } else { save_button.opacity(0.5).cursor_default() }),
+                .child(if dirty { save_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| save(cx))) } else { ui::off(save_button) }),
         );
     let panel = div()
         .id("theme-editor")
