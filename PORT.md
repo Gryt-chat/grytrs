@@ -536,8 +536,10 @@ here, ahead of everything else, against the TSX.
       author was checked against a webhook's card on a local server. No
       click was pressed, since it opens the browser, and the pictures
       weren't drawn, since that server won't fetch from a local address.
-      Gaps: the card's own text isn't selectable, so there is nothing for a
-      click to skip, and no `underline-offset-2`.
+      The title and the fields' names and values select like message text,
+      and a drag inside a linked card doesn't open the link. Gaps: the
+      author's name and the footer aren't selectable, since they truncate
+      with an ellipsis, and no `underline-offset-2`.
 - [x] Selecting message text. Drag across message text to select it, in
       Chromium's `#05379b`: a drag runs on through the paragraphs, list
       items and table cells of a message and on into the messages above or
