@@ -55,7 +55,7 @@ fn input<'a>(invite: &'a Invite, typed: &'a str) -> id::Input<'a> {
         link_code: &invite.code,
         typed_code: typed,
         lookup: &invite.lookup,
-        signed_in: Some(false),
+        signed_in: Some(crate::account::stored().is_some()),
         already_member: invite.already_member,
         invite_required: invite.invite_required,
         account_required: invite.account_required,

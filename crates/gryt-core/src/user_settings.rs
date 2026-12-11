@@ -73,6 +73,10 @@ pub const KEY_WARNINGS: (&str, &str) = (
     "Message key warnings",
     "Warns when a server holds a message key this device didn't publish, which happens when you sign in on another device. Turn it off if your direct messages don't need to be private from the server.",
 );
+pub const HISTORY_TITLE: &str = "Message history on this device";
+pub const HISTORY_TEXT: &str = "End-to-end encrypted DMs can only be read on the devices they reached, so their history is kept here.";
+pub const HISTORY_OPENING: &str = "Opening…";
+pub const HISTORY_KEPT: &str = "Kept on this device, encrypted with a key your computer's keychain holds.";
 pub const KEY_WARNINGS_SWITCH: &str = "Warn me about message keys";
 pub const KEY_WARNINGS_OFF_KEY: &str = "gryt_dm_key_warnings_off";
 
