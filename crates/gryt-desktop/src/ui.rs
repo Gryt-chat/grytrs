@@ -680,6 +680,16 @@ pub fn surface(elevated: bool) -> Div {
         .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
 }
 
+pub fn avatar_ring() -> Vec<gpui::BoxShadow> {
+    vec![gpui::BoxShadow {
+        color: rgb(t::BORDER).into(),
+        offset: gpui::point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(1.0),
+        inset: false,
+    }]
+}
+
 pub fn avatar_frame(side: f32) -> Div {
     div()
         .flex()
@@ -690,13 +700,7 @@ pub fn avatar_frame(side: f32) -> Div {
         .size(px(side))
         .rounded(px(t::radius_full()))
         .bg(rgb(t::SURFACE_RAISED))
-        .shadow(vec![gpui::BoxShadow {
-            color: rgb(t::BORDER).into(),
-            offset: gpui::point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(1.0),
-            inset: false,
-        }])
+        .shadow(avatar_ring())
         .text_color(rgb(t::TEXT))
         .font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM)
 }
