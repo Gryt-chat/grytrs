@@ -146,6 +146,10 @@ impl Images {
         self.held.lock().expect("images").insert(url.to_string(), Some(image));
     }
 
+    pub fn loaded(&self) -> usize {
+        self.held.lock().expect("images").len()
+    }
+
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
         if let Some(slot) = self.held.lock().expect("images").get(url) {
             return slot.clone();

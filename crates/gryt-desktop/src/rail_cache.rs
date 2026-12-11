@@ -1,29 +1,13 @@
-use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 
-use gpui::{prelude::*, px, AnyElement, App, Context, Entity, StyleRefinement, Window};
+use gpui::{AnyElement, App};
 
 use crate::RailItem;
 
 const PROBE: &str = "rail-top";
 
-struct Held {
-    view: Entity<RailTop>,
-    key: u64,
-}
-
 thread_local! {
-    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
-}
-
-struct RailTop {
-    slot: Option<AnyElement>,
-}
-
-impl Render for RailTop {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.slot.take().unwrap_or_else(|| gpui::div().into_any_element())
-    }
+    static RAIL: crate::view_cache::Cache = const { crate::view_cache::Cache::new(PROBE) };
 }
 
 pub struct Inputs<'a> {
@@ -45,20 +29,7 @@ pub fn key(i: &Inputs) -> u64 {
 }
 
 pub fn wrap(content: AnyElement, key: u64, live: bool, cx: &mut App) -> AnyElement {
-    let (view, steady) = HELD.with_borrow_mut(|held| {
-        if let Some(h) = held.as_ref().filter(|h| !live && h.key == key) {
-            return (h.view.clone(), true);
-        }
-        let view = cx.new(|_| RailTop { slot: None });
-        *held = Some(Held { view: view.clone(), key });
-        (view, false)
-    });
-    view.update(cx, |v, _| v.slot = Some(content));
-    let size = crate::probe::bounds(PROBE).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
-    match size {
-        Some((w, h)) if steady => view.cached(StyleRefinement::default().w(px(w)).h(px(h)).flex_none()).into_any_element(),
-        _ => view.into_any_element(),
-    }
+    RAIL.with(|c| c.wrap(content, key, live, None, cx))
 }
 
 pub fn probe() -> AnyElement {
