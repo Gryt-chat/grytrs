@@ -87,6 +87,7 @@ mod rich_presence;
 mod rich_presence_page;
 mod watched_programs;
 mod wakeups;
+mod rail_cache;
 mod ptt_modal;
 
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -10898,31 +10899,8 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     )
 }
 
-fn server_rail(
-    items: &[RailItem],
-    active: usize,
-    dms_open: bool,
-    in_call: bool,
-    live_call: bool,
-    capsule_face: Option<gpui::AnyElement>,
-    muted: bool,
-    deafened: bool,
-    media: (bool, bool),
-    me_name: &str,
-    me_worn: Option<&str>,
-    discovery_button: gpui::AnyElement,
-    cx: &mut Context<Client>,
-) -> gpui::AnyElement {
-    let capsule_left = call_motion::fade("mini-capsule", in_call, 100.0, now_ms(), |p| p);
+fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
-        .flex()
-        .flex_col()
-        .h_full()
-        .flex_none()
-        .items_center()
-        .justify_between()
-        .child(
-            div()
                 .flex()
                 .flex_col()
                 .gap_4()
@@ -11049,8 +11027,38 @@ fn server_rail(
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED))
                         .child(tour::anchor("add-server")),
                 )
-                .child(discovery_button),
-        )
+                .child(discovery_button)
+        .relative()
+        .child(rail_cache::probe())
+        .into_any_element()
+}
+
+fn server_rail(
+    items: &[RailItem],
+    active: usize,
+    dms_open: bool,
+    in_call: bool,
+    live_call: bool,
+    capsule_face: Option<gpui::AnyElement>,
+    muted: bool,
+    deafened: bool,
+    media: (bool, bool),
+    me_name: &str,
+    me_worn: Option<&str>,
+    discovery_button: gpui::AnyElement,
+    rail_key: u64,
+    top_live: bool,
+    cx: &mut Context<Client>,
+) -> gpui::AnyElement {
+    let capsule_left = call_motion::fade("mini-capsule", in_call, 100.0, now_ms(), |p| p);
+    div()
+        .flex()
+        .flex_col()
+        .h_full()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .child(rail_cache::wrap(rail_top(items, active, dms_open, discovery_button, cx), rail_key, top_live, cx))
         .child(
             div()
                 .flex()
@@ -11474,6 +11482,15 @@ impl Render for Client {
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
         let dms_open = view.panel == Panel::Messages;
+        let rail_key = rail_cache::key(&rail_cache::Inputs {
+            items: &items,
+            active: if dms_open { usize::MAX } else { self.active },
+            dms_open,
+            discovery: (view.discovery_opened.is_some(), discovery::new_count(&hosts)),
+            zoom: window.zoom(),
+            dragging: cx.has_active_drag(),
+        });
+        let top_live = view.tour.is_some() || items.iter().any(|i| gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
         let rail = server_rail(
             &items,
             if dms_open { usize::MAX } else { self.active },
@@ -11492,6 +11509,8 @@ impl Render for Client {
                 .unwrap_or_default(),
             view.worn_of(&view.me),
             discovery_button,
+            rail_key,
+            top_live,
             cx,
         );
 

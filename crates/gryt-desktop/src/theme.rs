@@ -215,10 +215,16 @@ pub const ICON_MD: f32 = 40.0;
 pub const ICON_LG: f32 = 48.0;
 
 static FACES: std::sync::RwLock<(Option<&'static str>, Option<&'static str>)> = std::sync::RwLock::new((None, None));
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 pub fn set_faces(body: Option<String>, mono: Option<String>) {
     let leak = |f: Option<String>| f.map(|f| &*Box::leak(f.into_boxed_str()));
     *FACES.write().expect("theme faces") = (leak(body), leak(mono));
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn body_themed() -> bool {
@@ -624,6 +630,7 @@ fn motion_scale(vars: &std::collections::BTreeMap<String, String>) -> f32 {
 pub fn apply(vars: &std::collections::BTreeMap<String, String>) {
     MOTION_SCALE.store(motion_scale(vars).to_bits(), std::sync::atomic::Ordering::Relaxed);
     *TABLE.write().expect("theme table") = Some(build(vars));
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
