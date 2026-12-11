@@ -2536,7 +2536,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       second Escape all work as Gryt's do. 9 tests.
       `node scripts/gq.mjs tour [n|off|escape]`. Checked on Windows: all six
       steps land, then the goodbye closes it.
-      Blocked in part. The scrim is four panes, so its corners are square.
+      The scrim is one painted path, the window with a rounded hole cut out by
+      the even-odd fill, so the hole's corners are round like the ring's.
       The owl ducks behind the ring and drops its bubble and controls while a
       masked field is focused, as `usePasswordFocused` does. The paws throw the
       web's shadow 4 units up, at one drawn pixel since 4 units are under half a

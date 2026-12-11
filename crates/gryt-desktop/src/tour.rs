@@ -316,8 +316,28 @@ fn gliding(to: Rect, now: i64) -> Rect {
     })
 }
 
-fn shade() -> gpui::Div {
-    div().absolute().bg(rgba(0x00000080))
+fn paint_scrim(bounds: Bounds<Pixels>, c: Rect, window: &mut Window) {
+    let (ox, oy) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let (l, t0) = (c.left.max(0.0), c.top.max(0.0));
+    let (r, b0) = ((c.left + c.width).min(w), (c.top + c.height).min(h));
+    let pt = |x: f32, y: f32| gpui::point(px(ox + x), px(oy + y));
+    let mut b = gpui::PathBuilder::fill();
+    b.add_polygon(&[pt(0.0, 0.0), pt(w, 0.0), pt(w, h), pt(0.0, h)], true);
+    if r > l && b0 > t0 {
+        let rad = t::radius_lg().min((r - l) / 2.0).min((b0 - t0) / 2.0);
+        let mut hole = Vec::new();
+        for (cx, cy, from) in [(r - rad, t0 + rad, -90.0f32), (r - rad, b0 - rad, 0.0), (l + rad, b0 - rad, 90.0), (l + rad, t0 + rad, 180.0)] {
+            for i in 0..=8 {
+                let a = (from + 90.0 * i as f32 / 8.0).to_radians();
+                hole.push(pt(cx + rad * a.cos(), cy + rad * a.sin()));
+            }
+        }
+        b.add_polygon(&hole, true);
+    }
+    if let Ok(path) = b.build() {
+        window.paint_path(path, gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.5 });
+    }
 }
 
 fn act(cx: &mut Context<Client>, f: fn(&mut State)) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
@@ -420,10 +440,7 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     if let Some(target) = lit {
         let c = if reduced { tr::cut(target) } else { gliding(tr::cut(target), now) };
         layer = layer
-            .child(shade().left_0().top_0().w(px(w)).h(px(c.top.max(0.0))))
-            .child(shade().left_0().top(px(c.top + c.height)).w(px(w)).bottom_0())
-            .child(shade().left_0().top(px(c.top)).w(px(c.left.max(0.0))).h(px(c.height)))
-            .child(shade().left(px(c.left + c.width)).top(px(c.top)).right_0().h(px(c.height)))
+            .child(gpui::canvas(|_, _, _| {}, move |bounds, _, window, _| paint_scrim(bounds, c, window)).absolute().inset_0())
             .child(div().absolute().left(px(c.left)).top(px(c.top)).w(px(c.width)).h(px(c.height)).rounded(px(t::radius_lg())).border_2().border_color(rgb(t::ACCENT)));
     }
     layer = layer.child(gpui::canvas(|_, _, _| {}, move |bounds, _, window, _| owl::paint(&props, bounds, now, window)).absolute().inset_0());
