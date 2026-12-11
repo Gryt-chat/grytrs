@@ -156,13 +156,15 @@ fn toggle(
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
+                        .line_height(px(20.0))
                         .text_color(rgb(t::TEXT))
                         .child(name.to_string()),
                 )
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::MUTED))
+                        .line_height(px(16.0))
+                        .text_color(rgb(t::TEXT))
                         .child(note.to_string()),
                 ),
         )
