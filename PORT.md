@@ -2476,7 +2476,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `node scripts/gq.mjs tour [n|off|escape]`. Checked on Windows: all six
       steps land, then the goodbye closes it.
       Blocked in part. The scrim is four panes, so its corners are square.
-      The owl doesn't duck for a focused password field, and the paws have no
+      The owl ducks behind the ring and drops its bubble and controls while a
+      masked field is focused, as `usePasswordFocused` does, and the paws have no
       inner shadow. A target below the fold isn't scrolled to. The owner tour
       (`ownerTourSteps`) isn't ported.
 - [x] `termsPrompt` as `terms.rs` in Core and in the desktop crate, with

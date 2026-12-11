@@ -85,6 +85,7 @@ pub struct Props {
     pub point: bool,
     pub focusing: bool,
     pub gone: bool,
+    pub hiding: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -540,7 +541,7 @@ pub fn frame(p: &Props, size: (f32, f32), cursor: (f32, f32), now: i64) -> Frame
     OWL.with_borrow_mut(|slot| {
         let owl = slot.get_or_insert_with(|| Owl::new(p, size, still, now));
         owl.update(p, size, cursor, still, now);
-        let pop = owl.tw.get("pop", now);
+        let pop = if p.hiding { 0.0 } else { owl.tw.get("pop", now) };
         Frame { pos: owl.pos, home: owl.home, said: owl.said.clone(), pop }
     })
 }
@@ -562,8 +563,8 @@ pub fn paint(p: &Props, bounds: Bounds<Pixels>, now: i64, window: &mut Window) {
         let pose = Pose {
             look_x: owl.look.0 as f64,
             look_y: owl.look.1 as f64,
-            rise: owl.tw.get("rise", now) as f64,
-            arm: (owl.tw.get("arm", now) * owl.settled) as f64,
+            rise: if p.hiding { -1.0 } else { owl.tw.get("rise", now) as f64 },
+            arm: if p.hiding { 0.0 } else { (owl.tw.get("arm", now) * owl.settled) as f64 },
             aim: aim as f64,
             left: !p.waving && owl.home.mirrored,
             shift: (owl.vel.0 / 500.0).clamp(-1.0, 1.0) as f64,
@@ -585,7 +586,7 @@ mod tests {
     use super::*;
 
     fn props(line: Option<&str>, waving: bool) -> Props {
-        Props { target: None, line: line.map(|t| Line { id: t.into(), title: t.into(), body: None }), mood: Mood::Happy, waving, point: true, focusing: false, gone: false }
+        Props { target: None, line: line.map(|t| Line { id: t.into(), title: t.into(), body: None }), mood: Mood::Happy, waving, point: true, focusing: false, gone: false, hiding: false }
     }
 
     #[test]
