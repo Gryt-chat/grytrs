@@ -119,8 +119,7 @@ pub fn offer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .child(icons::icon(icons::DISCORD_LOGO, 16.0, t::ON_ACCENT))
                             .child(db::OFFER_GO)
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                this.open_server_settings("discord");
-                                this.load_settings_tab("discord", cx);
+                                this.open_server_settings("discord", cx);
                                 cx.notify();
                             })),
                     )

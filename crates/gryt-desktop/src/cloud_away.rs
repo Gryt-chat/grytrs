@@ -184,8 +184,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                         this.copy_open_link(cx);
                                         this.shared.lock().expect("ui state").cloud_welcome_copied = true;
                                     } else {
-                                        this.open_server_settings("invites");
-                                        this.load_settings_tab("invites", cx);
+                                        this.open_server_settings("invites", cx);
                                     }
                                     cx.notify();
                                 }),
@@ -208,7 +207,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             )
                             .child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED))
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                this.open_server_settings("");
+                                this.open_server_settings("", cx);
                                 cx.notify();
                             })),
                     )
