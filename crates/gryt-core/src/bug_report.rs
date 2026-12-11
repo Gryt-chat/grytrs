@@ -365,6 +365,51 @@ pub fn body(r: &Report) -> String {
     serde_json::to_string(r).unwrap_or_default()
 }
 
+pub const SIGN_SCOPE: &str = "gryt:reports";
+const SIGN_LIFETIME_SECS: u64 = 120;
+
+pub fn sign(seed: &[u8], body: &str, now_secs: u64, jti: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let key = crate::seed::local_identity(seed, SIGN_SCOPE)?;
+    let jwk = key.public_jwk();
+    let header = format!(r#"{{"jwk":{{"kty":"EC","crv":"{}","x":"{}","y":"{}"}},"alg":"ES256","typ":"JWT"}}"#, jwk.crv, jwk.x, jwk.y);
+    let claims = format!(
+        r#"{{"sub":"{}","aud":"{SIGN_SCOPE}","bh":"{}","jti":"{jti}","iat":{now_secs},"exp":{}}}"#,
+        jwk.thumbprint(),
+        crate::identity::b64url(&Sha256::digest(body.as_bytes())),
+        now_secs + SIGN_LIFETIME_SECS
+    );
+    Ok(key.sign_jws_with_header(&header, &claims))
+}
+
+pub const LOG_WINDOW_MS: i64 = 5 * 60 * 1000;
+pub const LOG_MAX_LINES: usize = 2000;
+const LOG_MAX_LINE_UNITS: usize = 500;
+const LOG_MAX_CHARS: usize = 100_000;
+
+pub fn log_line(at_ms: i64, text: &str) -> String {
+    let stamped = format!("{} {text}", crate::js::iso_string(at_ms));
+    if units(&stamped) > LOG_MAX_LINE_UNITS {
+        format!("{}\u{2026}", cap_utf16(&stamped, LOG_MAX_LINE_UNITS))
+    } else {
+        stamped
+    }
+}
+
+pub fn recent_log(entries: &[(i64, String)], now_ms: i64) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut size = 0;
+    for (_, text) in entries.iter().rev().take_while(|(at, _)| *at >= now_ms - LOG_WINDOW_MS) {
+        size += units(text) + 1;
+        if size > LOG_MAX_CHARS {
+            break;
+        }
+        out.push(text.clone());
+    }
+    out.reverse();
+    out
+}
+
 pub fn endpoint(base: &str) -> String {
     format!("{}/v1/reports", base.trim_end_matches('/'))
 }
@@ -558,5 +603,37 @@ mod tests {
         assert_eq!(platform("freebsd"), None);
         let id = uuid_v4([0xff; 16]);
         assert_eq!(id, "ffffffff-ffff-4fff-bfff-ffffffffffff");
+    }
+
+    #[test]
+    fn a_signed_report_verifies_and_binds_the_body() {
+        use base64::Engine as _;
+        use p256::ecdsa::signature::Verifier;
+        let seed: Vec<u8> = (0..32u8).map(|i| i.wrapping_mul(7).wrapping_add(3)).collect();
+        let token = sign(&seed, "{\"type\":\"bug\"}", 1000, "id-1").unwrap();
+        let (header, claims, sig) = crate::identity::jws_parts(&token).unwrap();
+        let header: serde_json::Value = serde_json::from_str(&header).unwrap();
+        let claims: serde_json::Value = serde_json::from_str(&claims).unwrap();
+        let dec = |v: &serde_json::Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(v.as_str().unwrap()).unwrap();
+        let point = [&[4u8][..], &dec(&header["jwk"]["x"]), &dec(&header["jwk"]["y"])].concat();
+        let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(&point).unwrap();
+        let input = token.rsplit_once('.').unwrap().0;
+        key.verify(input.as_bytes(), &p256::ecdsa::Signature::from_slice(&sig).unwrap()).unwrap();
+        assert_eq!(header["alg"], "ES256");
+        assert_eq!(claims["aud"], SIGN_SCOPE);
+        assert_eq!(claims["exp"], 1120);
+        assert_eq!(claims["sub"], crate::identity::jwk_thumbprint(&header["jwk"]).unwrap());
+        let other = sign(&seed, "{}", 1000, "id-1").unwrap();
+        assert_ne!(token.split('.').nth(1), other.split('.').nth(1));
+    }
+
+    #[test]
+    fn the_log_keeps_five_minutes_and_cuts_long_lines() {
+        let now = 1_000_000_000;
+        let entries = vec![(now - LOG_WINDOW_MS - 1, "old".to_string()), (now - 10, "new".to_string()), (now, "newer".to_string())];
+        assert_eq!(recent_log(&entries, now), ["new", "newer"]);
+        let long = log_line(0, &"a".repeat(600));
+        assert_eq!(units(&long), 501);
+        assert!(long.starts_with("1970-01-01T00:00:00.000Z a"));
     }
 }

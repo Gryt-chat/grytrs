@@ -38,10 +38,10 @@ A failed send keeps the message in the box. Each status has its own words:
 
 ## What the port sends differently
 
-- No signature. Gryt signs the body with a key derived for the reports
-  service from the identity seed. The port can't derive that key yet, so the
-  `X-Gryt-Identity` header is left off. Gryt does the same when signing
-  fails, so the service already takes unsigned reports.
+- Signed as Gryt signs: `X-Gryt-Identity` holds an ES256 JWT from the key
+  derived under `gryt:reports`, with the public key in the header, `sub` its
+  thumbprint, `aud` the scope, `bh` the SHA-256 of the posted bytes and a
+  two-minute life. If the seed won't open the header is left off, as Gryt does.
 - `engine` is `gpui` and the version is the port's own, `0.1.0`. The
   `X-Gryt-App` id is still `desktop`, because the service only takes ids it
   has a key for. So a report sent from the port lands with the desktop ones,
@@ -59,8 +59,6 @@ same body the JSON fold showed.
 
 ## What the port left out
 
-The field is one line, where Gryt's is a five-row textarea. The log box
-ticks, but the port keeps no log, so it attaches nothing. And nothing in the
-app opens the form yet. Gryt opens it from the sidebar, from About in
-settings and from the game-detection prompt. Here it's
-`node scripts/gq.mjs bugreport open bug|feedback`.
+The log is stderr, where Gryt's is `console.warn` and `console.error`, so
+lines have no level. It is teed off the process's stderr on all three
+platforms (fd 2 on macOS and Linux, the std handle on Windows).
