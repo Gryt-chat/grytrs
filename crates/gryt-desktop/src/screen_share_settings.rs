@@ -32,7 +32,7 @@ fn field(title: &'static str, description: &'static str, control: AnyElement) ->
         .flex_col()
         .gap_2()
         .child(div().font_family(t::font_body_medium()).child(title))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description))
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(description))
         .child(control)
         .into_any_element()
 }

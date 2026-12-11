@@ -34,7 +34,6 @@ pub enum Tone {
 pub enum Action {
     UnhideConversation { conversation_id: String },
     OpenFriendRequest { host: String, server_user_id: String },
-    SilenceKeyWarnings,
     YourDevices,
     SoundSettings,
     WhatsNew { version: String },

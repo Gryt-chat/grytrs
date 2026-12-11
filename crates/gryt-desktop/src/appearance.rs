@@ -113,7 +113,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .flex()
             .items_center()
             .gap_2()
-            .text_size(px(t::TEXT_SM))
+            .text_size(px(t::TEXT_SM)).line_height(px(20.0))
             .cursor_pointer()
             .child(radio(mode == value))
             .child(label)
@@ -130,7 +130,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
                 .child(div().flex().flex_col().gap_2().children(radios)),
         )
         .child(
@@ -150,7 +150,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                                 cx.refresh_windows();
                             })),
                     )
-                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(gryt_core::theme::editor::OPEN_EDITOR_TEXT)),
+                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(gryt_core::theme::editor::OPEN_EDITOR_TEXT)),
             ),
         )
         .child(crate::user_settings::group(GOOGLE_GROUP.0, GOOGLE_GROUP.1).child(
@@ -159,7 +159,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap_3()
-                .text_size(px(t::TEXT_SM))
+                .text_size(px(t::TEXT_SM)).line_height(px(20.0))
                 .cursor_pointer()
                 .child(crate::ui::switch("theme-google-switch", google))
                 .child("Enable Google Fonts")

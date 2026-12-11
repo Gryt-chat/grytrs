@@ -113,6 +113,16 @@ fn guests_here() -> bool {
         .is_some_and(|m| !m.is_empty())
 }
 
+// useLinkDevice's open: guest identities would be lost, so those see the warning first.
+pub fn open_link(c: &Client) {
+    use crate::linking::NewDevice as N;
+    let guests = guests_here();
+    c.shared.lock().expect("ui state").linking.link = Some(if guests { N::Warn } else { N::Opening });
+    if !guests {
+        crate::pairing_run::start_link(c);
+    }
+}
+
 pub fn start_inline(c: &Client) {
     {
         let mut st = c.shared.lock().expect("ui state");
@@ -172,6 +182,7 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         return button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small, us::SIGN_IN_PHONE, |c| {
             c.shared.lock().expect("ui state").linking.link = Some(N::Warn);
         }, cx)
+        .self_start()
         .into_any_element();
     }
     SCAN_SEEN.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
