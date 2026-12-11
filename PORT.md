@@ -759,6 +759,10 @@ here, ahead of everything else, against the TSX.
       came back with `esports_mode`, `require_push_to_talk`,
       `disable_rnnoise`, `max_bitrate` 128000 and `text_in_voice` all set,
       and the spacer at 48.
+      Joining a voice channel applies its rules, as Gryt's
+      `applyChannelSettings` does: eSports on, or push to talk on and noise
+      reduction off, with a toast saying which. Leaving the call puts your
+      own settings back. Not built or tried yet.
       Two blocks are left out. Both `ScopePicker`s — who may use a channel,
       who may use a folder — are their own component and their own pair of
       events, and belong with server administration. The Tags block is
