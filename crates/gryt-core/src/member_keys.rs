@@ -24,21 +24,53 @@ impl MemberKeyState {
     }
 }
 
+fn contested(pins: &Pins, scope: &str, members: &[Member]) -> (HashSet<String>, HashSet<String>) {
+    let (mut dm, mut person) = (HashMap::<String, HashSet<&str>>::new(), HashMap::<String, HashSet<&str>>::new());
+    for m in members {
+        let id = m.server_user_id.as_str();
+        if let Some(v) = m.dm_key_binding.as_deref().and_then(|b| dm_binding::verify(b, scope, Some(id)).ok()).filter(|v| v.proven) {
+            dm.entry(b64url(&v.dm_public_key)).or_default().insert(id);
+        }
+        if let Some(v) = m.person_key_binding.as_deref().and_then(|b| person_key::verify_binding(b, scope, Some(id)).ok()).filter(|v| v.proven) {
+            person.entry(b64url(&v.person_public_key)).or_default().insert(id);
+        }
+    }
+    let prefix = format!("{scope} ");
+    let ours = pins.iter().filter(|(k, _)| k.starts_with(&prefix)).map(|(_, p)| p);
+    let (dm_held, person_held): (HashSet<_>, HashSet<_>) = (
+        ours.clone().filter(|p| p.dm_proven_at.is_some()).map(|p| p.dm_public_key.clone()).collect(),
+        ours.filter(|p| p.person_proven_at.is_some()).filter_map(|p| p.person_public_key.clone()).collect(),
+    );
+    let new_and_shared = |keys: HashMap<String, HashSet<&str>>, held: &HashSet<String>| keys.into_iter().filter(|(k, ids)| ids.len() > 1 && !held.contains(k)).map(|(k, _)| k).collect();
+    (new_and_shared(dm, &dm_held), new_and_shared(person, &person_held))
+}
+
 pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_person_key: Option<[u8; 32]>, members: &[Member], me: Option<&str>, now: i64) -> BTreeMap<String, MemberKeyState> {
     let me_known = me.is_some_and(|m| !m.is_empty());
     let mine = own_key.filter(|_| me_known).map(|k| b64url(&k));
     let mine_person = own_person_key.filter(|_| me_known).map(|k| b64url(&k));
     let mut states = BTreeMap::new();
+    let (dm_contested, person_contested) = contested(pins, scope, members);
     for m in members {
         let is_self = Some(m.server_user_id.as_str()) == me;
-        let decision = peer_pins::evaluate(pins, scope, &m.server_user_id, m.dm_key_binding.as_deref());
+        let mut decision = peer_pins::evaluate(pins, scope, &m.server_user_id, m.dm_key_binding.as_deref());
+        if let Decision::First(v) | Decision::Known { verified: v, .. } = &decision
+            && dm_contested.contains(&b64url(&v.dm_public_key))
+        {
+            decision = Decision::Unusable(peer_pins::KEY_CONFLICT.into());
+        }
         let upgrade = matches!(&decision, Decision::Known { verified, pin } if verified.proven && pin.dm_proven_at.is_none());
         if let (Decision::First(v) | Decision::Known { verified: v, .. }, false) = (&decision, is_self)
             && (upgrade || matches!(decision, Decision::First(_)))
         {
             peer_pins::pin_peer_key(pins, scope, &m.server_user_id, v, now);
         }
-        let person = peer_pins::evaluate_person(pins, scope, &m.server_user_id, m.person_key_binding.as_deref());
+        let mut person = peer_pins::evaluate_person(pins, scope, &m.server_user_id, m.person_key_binding.as_deref());
+        if let PersonDecision::Unpinned(v) | PersonDecision::First { verified: v, .. } | PersonDecision::Known { verified: v, .. } = &person
+            && person_contested.contains(&b64url(&v.person_public_key))
+        {
+            person = PersonDecision::Unusable(peer_pins::KEY_CONFLICT.into());
+        }
         let upgrade = matches!(&person, PersonDecision::Known { verified, pin } if verified.proven && pin.person_proven_at.is_none());
         if let (PersonDecision::First { verified, .. } | PersonDecision::Known { verified, .. }, false, Decision::First(_) | Decision::Known { .. }) = (&person, is_self, &decision)
             && (upgrade || matches!(person, PersonDecision::First { .. }))
@@ -66,38 +98,33 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
 
 pub type OwnIds = BTreeMap<String, String>;
 
-pub fn id_to_sign<'a>(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &'a str) -> Result<Option<&'a str>, String> {
+pub const ID_CHANGED: &str = "This server changed your member id, so this device won't publish its keys here. Sign out and back in to reset it.";
+
+pub fn id_to_sign<'a>(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &'a str) -> Result<&'a str, String> {
     if me.is_empty() {
-        return Ok(None);
+        return Err("This server hasn't said which member this device is yet, so it won't publish its keys here.".into());
     }
     match own_ids.entry(format!("{scope} {thumbprint}")).or_insert_with(|| me.into()) {
-        pinned if pinned == me => Ok(Some(me)),
-        _ => Err("This server now names you as a different member than the one this device signed for, so it won't sign for the new one.".into()),
+        pinned if pinned == me => Ok(me),
+        _ => Err(ID_CHANGED.into()),
     }
 }
 
-pub fn forget_own_ids(own_ids: &mut OwnIds, scope: &str) {
-    let prefix = format!("{scope} ");
-    own_ids.retain(|k, _| !k.starts_with(&prefix));
-}
 
-pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: Option<&str>, device_name: &str, now: i64) -> Result<(), Refusal> {
+pub async fn publish(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
     publish_with(wire, identity, seed, scope, sub, device_name, now, None).await
 }
 
-pub async fn publish_as_account(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: Option<&str>, device_name: &str, now: i64) -> Result<(), Refusal> {
+pub async fn publish_as_account(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: &str, device_name: &str, now: i64) -> Result<(), Refusal> {
     let account = seed::local_identity(seed, crate::account_cert::PROOF_SCOPE).map_err(|e| Refusal { error: "failed".into(), message: e, body: json!(null) })?;
     publish_with(wire, identity, seed, scope, sub, device_name, now, Some(&account)).await
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: Option<&str>, device_name: &str, now: i64, account: Option<&Identity>) -> Result<(), Refusal> {
+async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str, sub: &str, device_name: &str, now: i64, account: Option<&Identity>) -> Result<(), Refusal> {
     let failed = |e: String| Refusal { error: "failed".into(), message: e, body: json!(null) };
     let dm = seed::dm_key_pair(seed, scope).map_err(failed)?;
-    let binding = match sub {
-        Some(sub) => dm_binding::sign_proven(identity, &dm, scope, sub, now).map_err(failed)?,
-        None => dm_binding::sign(identity, &dm.public_key, scope, now),
-    };
+    let binding = dm_binding::sign_proven(identity, &dm, scope, sub, now).map_err(failed)?;
     let mut payload = json!({ "binding": binding, "deviceName": device_name });
     if let Some(account) = account {
         payload["replace"] = json!(true);
@@ -105,10 +132,7 @@ async fn publish_with(wire: &Wire, identity: &Identity, seed: &[u8], scope: &str
     }
     wire.call("dm:key:publish", payload, vec![]).await?;
     let person = person_key::derive(seed, scope).map_err(failed)?;
-    let binding = match sub {
-        Some(sub) => person_key::sign_proven_binding(identity, &person, scope, sub, now).map_err(failed)?,
-        None => person_key::sign_binding(identity, &person.public_key, scope, now),
-    };
+    let binding = person_key::sign_proven_binding(identity, &person, scope, sub, now).map_err(failed)?;
     match wire.call("mls:person:publish", json!({ "binding": binding }), vec![]).await {
         Err(e) if e.error == "no_dm_key" => {
             tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
@@ -137,7 +161,8 @@ impl MlsPins for PinnedPeople {
         let presented = b64url(key);
         let pins = self.pins.lock().unwrap_or_else(|e| e.into_inner());
         let members = self.members.lock().unwrap_or_else(|e| e.into_inner());
-        let mut matching = members.get(conversation_id)?.iter().filter(|m| *m != &self.me && peer_pins::holds_person_key(peer_pins::get(&pins, &self.scope, m), &presented, self.require_proof));
+        let require_proof = self.require_proof || peer_pins::person_key_proven_in(&pins, &self.scope, &presented);
+        let mut matching = members.get(conversation_id)?.iter().filter(|m| *m != &self.me && peer_pins::holds_person_key(peer_pins::get(&pins, &self.scope, m), &presented, require_proof));
         let first = matching.next()?;
         matching.next().is_none().then(|| first.clone())
     }
@@ -282,10 +307,39 @@ mod tests {
         let (me, bob) = (person(1), person(2));
         let alias = Person { id: "u9".into(), identity: seed::local_identity(&bob.seed, SCOPE).unwrap(), seed: bob.seed };
         let mut pins = Pins::new();
-        let s = evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id), proven_row(&alias, &alias.id)], Some(&me.id), 5);
+        for order in [[proven_row(&bob, &bob.id), proven_row(&alias, &alias.id)], [proven_row(&alias, &alias.id), proven_row(&bob, &bob.id)]] {
+            let mut pins = Pins::new();
+            let s = evaluate(&mut pins, SCOPE, None, None, &order, Some(&me.id), 5);
+            assert!(s.values().all(|k| k.key_conflict() && unusable(k)));
+            assert!(pins.is_empty());
+        }
+
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id)], Some(&me.id), 5);
+        let s = evaluate(&mut pins, SCOPE, None, None, &[proven_row(&alias, &alias.id), proven_row(&bob, &bob.id)], Some(&me.id), 6);
         assert!(!s[&bob.id].key_conflict());
         assert!(s[&alias.id].key_conflict() && unusable(&s[&alias.id]));
         assert!(peer_pins::get(&pins, SCOPE, &alias.id).is_none());
+    }
+
+    #[test]
+    fn a_legacy_pin_is_not_named_for_a_key_another_row_proved() {
+        let (me, bob, phantom) = (person(1), person(2), person(3));
+        let mut pins = Pins::new();
+        evaluate(&mut pins, SCOPE, None, None, &[row(&phantom, &phantom, &bob), row(&bob, &bob, &bob)], Some(&me.id), 5);
+        evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id)], Some(&me.id), 6);
+        let people = PinnedPeople {
+            pins: Arc::new(Mutex::new(pins)),
+            scope: SCOPE.into(),
+            me: me.id.clone(),
+            own_person_key: person_key::derive(&me.seed, SCOPE).unwrap().public_key,
+            require_proof: false,
+            members: Mutex::new(HashMap::from([("p".to_string(), vec![phantom.id.clone()]), ("b".to_string(), vec![bob.id.clone()])])),
+            seen: Default::default(),
+            save_seen: None,
+        };
+        let key = person_key::derive(&bob.seed, SCOPE).unwrap().public_key;
+        assert_eq!(people.person_of("p", &key), None);
+        assert_eq!(people.person_of("b", &key), Some(bob.id.clone()));
     }
 
     #[test]
@@ -326,15 +380,13 @@ mod tests {
     #[test]
     fn a_device_signs_only_for_the_member_it_first_signed_as() {
         let mut ids = OwnIds::new();
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", ""), Ok(None));
+        assert!(id_to_sign(&mut ids, SCOPE, "t1", "").is_err());
         assert!(ids.is_empty());
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(Some("u1")));
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(Some("u1")));
-        assert!(id_to_sign(&mut ids, SCOPE, "t1", "u2").is_err());
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t2", "u2"), Ok(Some("u2")));
-        assert_eq!(id_to_sign(&mut ids, "srv:other", "t1", "u3"), Ok(Some("u3")));
-        forget_own_ids(&mut ids, SCOPE);
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u2"), Ok(Some("u2")));
-        assert_eq!(ids.len(), 2);
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok("u1"));
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok("u1"));
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u2").unwrap_err(), ID_CHANGED);
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t2", "u2"), Ok("u2"));
+        assert_eq!(id_to_sign(&mut ids, "srv:other", "t1", "u3"), Ok("u3"));
+        assert_eq!(ids.len(), 3);
     }
 }

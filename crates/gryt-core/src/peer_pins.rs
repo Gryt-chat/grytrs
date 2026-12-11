@@ -164,11 +164,17 @@ pub fn holds_person_key(pin: Option<&PeerPin>, presented: &str, require_proof: b
     pin.is_some_and(|p| p.person_public_key.as_deref() == Some(presented) && (!require_proof || p.person_proven_at.is_some()))
 }
 
+pub fn person_key_proven_in(pins: &Pins, scope: &str, presented: &str) -> bool {
+    let prefix = format!("{scope} ");
+    pins.iter().any(|(k, p)| k.starts_with(&prefix) && p.person_proven_at.is_some() && p.person_public_key.as_deref() == Some(presented))
+}
+
 pub fn trusts_person_key(pins: &Pins, scope: &str, members: &[String], own: &[u8; 32], certificate: &DeviceCertificate, require_proof: bool) -> bool {
     if certificate.scope != scope {
         return false;
     }
     let presented = b64url(&certificate.person_public_key);
+    let require_proof = require_proof || person_key_proven_in(pins, scope, &presented);
     let holders = members.iter().collect::<std::collections::BTreeSet<_>>().into_iter().filter(|m| holds_person_key(get(pins, scope, m), &presented, require_proof)).count();
     holders + usize::from(certificate.person_public_key == *own) == 1
 }

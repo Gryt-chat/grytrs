@@ -92,13 +92,8 @@ fn save_own_ids(ids: &member_keys::OwnIds) {
     }
 }
 
-pub(crate) fn forget_own_ids(scope: Option<&str>) {
-    let mut ids = own_ids();
-    match scope {
-        Some(scope) => member_keys::forget_own_ids(&mut ids, scope),
-        None => ids.clear(),
-    }
-    save_own_ids(&ids);
+pub(crate) fn forget_own_ids() {
+    save_own_ids(&member_keys::OwnIds::new());
 }
 
 fn save_pins(pins: &Pins) {
@@ -731,7 +726,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
                         let mut ids = own_ids();
                         match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
-                            Err(e) => eprintln!("mls      keys not published: {e}"),
+                            Err(e) => status(&shared, format!("Encrypted messages: {e}")),
                             Ok(sub) => {
                                 save_own_ids(&ids);
                                 let now = now_ms() / 1000;
@@ -781,6 +776,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
                         save_pins(&pins);
                         shared.lock().expect("ui state").key_states = key_states.clone();
+                        crate::group_dm::flush(&shared);
                     }
                     if let Some(d) = driver.as_mut() {
                         d.retry_unattributed();

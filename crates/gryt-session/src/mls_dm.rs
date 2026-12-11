@@ -107,6 +107,7 @@ impl MlsEvents for Inbox {
 }
 
 struct Running {
+    publish_refused: Option<String>,
     driver: Driver,
     people: Arc<PinnedPeople>,
     held: Vec<WelcomeDelivery>,
@@ -295,6 +296,9 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                             Ok(r) => {
                                 if r.archive_damaged {
                                     out(DmEvent::Error("The saved messages couldn't be opened, so new ones aren't saved.".into()));
+                                }
+                                if let Some(e) = &r.publish_refused {
+                                    out(DmEvent::Error(e.clone()));
                                 }
                                 running = Some(r);
                             }
@@ -570,13 +574,18 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     };
     let identity = crate::storage::identity_for(&**store, seed, scope)?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
-    let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY)?.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let sub = member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me)?;
-    store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
-    let other_identity = match member_keys::publish(wire, &identity, seed, scope, sub, device_name, now).await {
-        Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, sub, device_name, now).await.err().map(|_| sealed.is_some()),
-        r => r.map(|()| None).map_err(|e| e.to_string())?,
+    let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let (other_identity, publish_refused) = match member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me) {
+        Err(e) => (None, Some(e)),
+        Ok(sub) => {
+            store.put(OWN_IDS_KEY, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
+            // An unlinked device with its own key here registers nothing new, as the app does (GRYT-1868).
+            let other_identity = match member_keys::publish(wire, &identity, seed, scope, sub, device_name, now).await {
+                Err(e) if e.error == "other_identity" => member_keys::publish_as_account(wire, &identity, seed, scope, sub, device_name, now).await.err().map(|_| sealed.is_some()),
+                r => r.map(|()| None).map_err(|e| e.to_string())?,
+            };
+            (other_identity, None)
+        }
     };
     let seen_key = key(scope, "seen");
     let seen_store = store.clone();
@@ -603,7 +612,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
