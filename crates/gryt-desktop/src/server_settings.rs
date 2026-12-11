@@ -212,11 +212,17 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let mut out = Vec::new();
     if let Some(version) = view.version.as_deref().filter(|v| !v.is_empty()) {
         let server = status.filter(|s| s.server.update_available).map(|s| gryt_core::whats_new::chip(&s.server.latest));
-        let mut row = div().flex().items_center().gap_2().child(div().opacity(0.5).child(format!("Server v{version}")));
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().opacity(0.5).min_w_0().truncate().child(format!("Server v{version}")))
+            .when(view.version_checking, |d| d.child(ui::spinner("server-version-spinner", 16.0)));
         if let Some(chip) = server {
             row = row.child(
                 div()
                     .id("server-version-chip")
+                    .flex_none()
                     .cursor_pointer()
                     .child(warning_chip(chip))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

@@ -201,7 +201,7 @@ fn command(text: &str) -> gpui::Div {
         .children(text.lines().map(|l| div().child(l.to_string())))
 }
 
-fn update_steps() -> gpui::Div {
+fn update_steps(hosted_here: bool) -> gpui::Div {
     let small = |s: &str| div().mt_1().text_size(px(13.44)).line_height(px(13.44 * 1.5)).text_color(rgb(t::MUTED)).child(s.to_string());
     let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
         let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
@@ -231,8 +231,8 @@ fn update_steps() -> gpui::Div {
         .border_t_1()
         .border_color(rgb(t::BORDER))
         .child(area_heading(icons::ARROWS_CLOCKWISE_FILL, wn::HOW_TO_UPDATE, t::TEXT, t::ACCENT_11))
-        .child(text_14(wn::DEPENDS).mt(px(10.0)))
-        .child(div().mt(px(14.0)).flex().flex_col().gap_4().children(routes))
+        .child(text_14(if hosted_here { wn::HOSTED_HERE } else { wn::DEPENDS }).mt(px(10.0)))
+        .when(!hosted_here, |d| d.child(div().mt(px(14.0)).flex().flex_col().gap_4().children(routes)))
 }
 
 fn release_list(releases: &[Release], cx: &mut Context<Client>) -> gpui::Div {
@@ -323,7 +323,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .child(release_list(&shown.releases, cx)),
                 );
             }
-            pad = pad.child(update_steps());
+            pad = pad.child(update_steps(crate::embedded_server::hosted_at(&view.host).is_some()));
         }
         None => {
             pad = pad

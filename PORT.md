@@ -2275,11 +2275,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Core's `whats_new.rs`. Checked against the dev server, which runs
       0.0.0 with 1.12.7 out. `node scripts/gq.mjs whatsnew server` does
       what the chip does, and the snapshot now carries the version status.
-      Not done: the spinner while the check is out. The notes come from
+      Gryt's 16px spinner sits between the version and its chip while
+      the check is out, and goes when `server:version:status` answers.
+      `gq whatsnew checking` holds it on for a shot. The version shrinks with
+      an ellipsis before the chip can leave the rail. The notes come from
       the changelog fetched at launch. Gryt fetches it again when the
       newest release isn't in it, so here "loading" and "didn't load" never
-      show. The port hosts no server, so the "nothing to do" text for a
-      hosted one never shows either. The commands can't be selected with a
+      show. On a server this app hosts, How to update says there's nothing
+      to do instead of listing the three routes. Not run in the app yet.
+      The commands can't be selected with a
       click, since GPUI has no `user-select: all`.
 - [x] `ServerPluginsModal`, `PluginPanels` as `server_plugins.rs` in Core
       and in the desktop crate, with `pluginCapabilityWording.ts`, the
