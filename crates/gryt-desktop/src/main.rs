@@ -6453,6 +6453,12 @@ impl Client {
     fn save_role_def(&self, change: impl FnOnce(&mut gryt_core::invites::Definition)) {
         let payload = {
             let mut st = self.shared.lock().expect("ui state");
+            if st.role_editing.as_deref() == Some(gryt_core::role_order::NEW_ROLE) {
+                if let Some(def) = st.role_new.as_mut() {
+                    change(def);
+                }
+                return;
+            }
             let token = st.token.clone();
             if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
                 toasts::push(&mut st, toasts::line("roles", refused.text(), toasts::Tone::Bad, now_ms()));
