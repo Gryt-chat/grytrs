@@ -244,8 +244,9 @@ fn decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(byte);
+            let hex = |b: u8| (b as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi * 16 + lo) as u8);
                 i += 3;
                 continue;
             }
@@ -270,7 +271,7 @@ pub fn provider_detail(url: &str) -> Option<String> {
                     (Some("issues"), Some(n)) => Some(format!("{repo} \u{b7} issue #{n}")),
                     (Some("releases"), _) => Some(format!("{repo} \u{b7} releases")),
                     (Some("commit"), Some(n)) => {
-                        Some(format!("{repo} \u{b7} commit {}", &n[..n.len().min(7)]))
+                        Some(format!("{repo} \u{b7} commit {}", n.chars().take(7).collect::<String>()))
                     }
                     _ => Some(repo),
                 }
@@ -493,6 +494,21 @@ mod tests {
             Some("old vikings jewelry box")
         );
         assert_eq!(provider_detail("https://example.com/a"), None);
+    }
+
+    #[test]
+    fn survives_paths_that_are_not_ascii() {
+        assert_eq!(decode("%a\u{e9}x"), "%a\u{e9}x");
+        assert_eq!(decode("%\u{e9}"), "%\u{e9}");
+        assert_eq!(decode("%41%c3%a9"), "A\u{e9}");
+        assert_eq!(
+            provider_detail("https://github.com/a/b/commit/\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}").as_deref(),
+            Some("a/b \u{b7} commit \u{e9}\u{e9}\u{e9}\u{e9}\u{e9}")
+        );
+        assert_eq!(
+            provider_detail("https://github.com/a/b/commit/%a\u{e9}").as_deref(),
+            Some("a/b \u{b7} commit %a\u{e9}")
+        );
     }
 
     #[test]
