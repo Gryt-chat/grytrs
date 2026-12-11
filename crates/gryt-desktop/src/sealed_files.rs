@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use gryt_core::sealed_attachment::{self, SealedAttachmentKey};
@@ -67,12 +69,71 @@ pub fn open_url(cx: &mut gpui::App, url: &str) {
     };
     std::thread::spawn(move || {
         if let Some(path) = to_temp(&file_id) {
-            let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(&path).spawn();
+            let _ = system_open(&path, !opens_directly(&path)).spawn();
         }
     });
 }
 
-pub fn to_temp(file_id: &str) -> Option<std::path::PathBuf> {
+const OPENS_DIRECTLY: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "heic", "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "mp4", "m4v", "mov", "webm", "mkv", "pdf", "txt",
+];
+
+fn opens_directly(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS_DIRECTLY.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+#[cfg(target_os = "macos")]
+fn system_open(path: &Path, reveal: bool) -> Command {
+    let mut c = Command::new("open");
+    if reveal {
+        c.arg("-R");
+    }
+    c.arg(path);
+    c
+}
+
+#[cfg(windows)]
+fn system_open(path: &Path, reveal: bool) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut c = Command::new("explorer");
+    if reveal {
+        c.raw_arg(format!("/select,\"{}\"", path.display()));
+    } else {
+        c.arg(path);
+    }
+    c
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn system_open(path: &Path, reveal: bool) -> Command {
+    let mut c = Command::new("xdg-open");
+    c.arg(if reveal { path.parent().unwrap_or(path) } else { path });
+    c
+}
+
+#[cfg(target_os = "macos")]
+fn mark_downloaded(path: &Path) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let _ = Command::new("/usr/bin/xattr").args(["-w", "com.apple.quarantine", &format!("0081;{now:x};Gryt;")]).arg(path).status();
+}
+
+#[cfg(windows)]
+fn mark_downloaded(path: &Path) {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn mark_downloaded(_: &Path) {}
+
+fn temp_name(name: Option<&str>) -> String {
+    let name = name.and_then(|n| Path::new(n).file_name()).map(|n| n.to_string_lossy().replace(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c), "_")).unwrap_or_default();
+    let name = name.trim_end_matches(['.', ' ']);
+    if name.is_empty() { "file".into() } else { name.into() }
+}
+
+pub fn to_temp(file_id: &str) -> Option<PathBuf> {
     if !valid_id(file_id) {
         return None;
     }
@@ -88,11 +149,12 @@ pub fn to_temp(file_id: &str) -> Option<std::path::PathBuf> {
             return None;
         }
     };
-    let name = FILES.lock().expect("sealed files").get(file_id).and_then(|f| f.key.name.clone()).unwrap_or_else(|| "file".into());
-    let name = std::path::Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let name = FILES.lock().expect("sealed files").get(file_id).and_then(|f| f.key.name.clone());
     let dir = std::env::temp_dir().join("gryt-dm-files").join(file_id);
-    let path = dir.join(name);
-    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok().map(|_| path)
+    let path = dir.join(temp_name(name.as_deref()));
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok()?;
+    mark_downloaded(&path);
+    Some(path)
 }
 
 #[cfg(test)]
@@ -104,6 +166,25 @@ mod tests {
         assert!(valid_id("0b8f3c2e-5d1a-4c7e-9f00-1a2b3c4d5e6f"));
         for bad in ["", "..", "../x", "a/b", "a\\b", "C:x", "a b", "\u{e9}"] {
             assert!(!valid_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_senders_file_name_stays_one_plain_file() {
+        assert_eq!(temp_name(Some("photo.png")), "photo.png");
+        assert_eq!(temp_name(Some("../../x.sh")), "x.sh");
+        assert_eq!(temp_name(Some("..")), "file");
+        assert_eq!(temp_name(None), "file");
+        assert_eq!(temp_name(Some("a.pdf:b.exe")), "a.pdf_b.exe");
+        assert_eq!(temp_name(Some("run.exe. . ")), "run.exe");
+    }
+
+    #[test]
+    fn only_media_and_documents_open_directly() {
+        assert!(opens_directly(Path::new("a/clip.MP4")));
+        assert!(opens_directly(Path::new("a/notes.pdf")));
+        for other in ["a/x.exe", "a/x.app", "a/x.command", "a/x.sh", "a/x.html", "a/x.svg", "a/x.lnk", "a/x", "a/x.pdf.exe"] {
+            assert!(!opens_directly(Path::new(other)), "{other}");
         }
     }
 }
