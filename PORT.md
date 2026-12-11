@@ -4643,8 +4643,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server refuses a page, clears Loading older messages (GRYT-2666).
       A reaction on one of its rows goes out as plain `chat:react`, as
       `useChatActions` sends one for any row that isn't MLS.
-      Still missing: the Not encrypted popover, and
-      with it Stop marking messages here. A sealed message has no Edit until
+      Not encrypted in the header opens Gryt's popover: why, Ask to update or
+      Compare codes, and Stop marking messages here. A sealed message has no Edit until
       GRYT-2583 settles how an edit is sealed. Deleting one of its rows sends
       plain `chat:delete`, as `confirmDelete` in `useChatActions` does.
 - [x] What a DM tells the server and the phone, as `dm_preview.rs` (`dm-preview.ts`)
