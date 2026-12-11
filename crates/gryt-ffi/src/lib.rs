@@ -335,7 +335,7 @@ impl GrytSession {
                     let scope_fixed = scope.is_some();
                     match self.identity(&host, secret.flatten(), pins.as_ref(), scope) {
                         Ok((secret, seed, imported)) => {
-                            let secure = command.get("secure").and_then(Value::as_bool);
+                            let secure = command.get("secure").and_then(Value::as_bool).filter(|&s| s || gryt_core::server_scheme::plain_first(&host));
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
                             let phone = Phone { host, nickname, secret, seed, imported, scope_fixed, pins, invite, note, store: self.storage.clone(), closing: Arc::new(AtomicBool::new(false)), events: self.events.clone(), call: voice::with_video(self.video.clone()) };
