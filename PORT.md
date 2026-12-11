@@ -4425,6 +4425,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       An open DM shows its newest 50 rows, and Load older messages shows 50
       more, as `useMlsConversation` pages the archive. A jump to an older row
       widens it first (GRYT-2666; not checked against a server yet).
+      Report on somebody else's row sends this device's copy, sender and
+      text, as `mlsReportCopy` does, and shows only once `server:info` says
+      the server takes it. A sealed group row is reported by the DM's own id.
+      Not run against a server yet.
 - [x] Group DMs sealed as Gryt seals them (GRYT-2582), in `group_dm.rs`. MLS is
       one-to-one on the server, so a group goes over `chat:send` with a sealed v1
       envelope for every member when each has a pinned key, file keys inside it,
