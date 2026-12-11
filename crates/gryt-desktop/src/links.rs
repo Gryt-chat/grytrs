@@ -93,7 +93,10 @@ pub fn register() -> Result<String, String> {
         vec!["add", &open, "/ve", "/d", &command, "/f"],
     ];
     for step in steps {
-        let done = std::process::Command::new("reg").args(&step).output().map_err(|e| e.to_string())?;
+        let mut reg = std::process::Command::new("reg");
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut reg, 0x0800_0000);
+        let done = reg.args(&step).output().map_err(|e| e.to_string())?;
         if !done.status.success() {
             return Err(String::from_utf8_lossy(&done.stderr).trim().to_string());
         }
