@@ -13008,6 +13008,12 @@ fn spawn_session(
                         }
                         Event::Refused(why, refusal) => {
                             st.replace_since = None;
+                            // As Gryt: a dm:error ends New message's wait; the refusal toasts below.
+                            if st.new_message_waiting.as_ref().is_some_and(|(h, _)| *h == st.host) {
+                                st.new_message_waiting = None;
+                                st.new_message_before = None;
+                                st.new_message_deadline = None;
+                            }
                             st.status = format!("refused: {why}");
                             let fatal = s.state() == gryt_core::session::State::Failed;
                             let awaiting = st.awaiting_approval;
