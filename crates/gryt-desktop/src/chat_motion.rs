@@ -26,6 +26,7 @@ fn spring_to(key: &str, open: bool, preset: Preset, mount_open: bool) -> f32 {
         let mut pops = pops.borrow_mut();
         let start = if mount_open && open { 1.0 } else { 0.0 };
         let (spring, at) = pops.entry(key.to_string()).or_insert((Spring::new(start, preset), now));
+        spring.preset = crate::theme::timed(preset);
         spring.set_target(if open { 1.0 } else { 0.0 });
         step(spring, at, now);
         let v = spring.value as f32;

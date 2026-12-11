@@ -608,7 +608,21 @@ fn parse(value: &str) -> Option<u32> {
     Some((r << 24) | (g << 16) | (b << 8) | (a * 2.55).round().clamp(0.0, 255.0) as u32)
 }
 
+static MOTION_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+pub fn timed(p: gryt_core::spring::Preset) -> gryt_core::spring::Preset {
+    let s = f32::from_bits(MOTION_SCALE.load(std::sync::atomic::Ordering::Relaxed)) as f64;
+    gryt_core::spring::Preset { stiffness: p.stiffness / (s * s), damping: p.damping / s, mass: p.mass }
+}
+
+fn motion_scale(vars: &std::collections::BTreeMap<String, String>) -> f32 {
+    let shipped = gryt_core::theme::motion::DURATIONS.iter().find(|(n, _)| *n == "fast").map_or(150.0, |(_, ms)| *ms) as f32;
+    let ms = vars.get("--gryt-dur-fast").and_then(|v| v.trim().strip_suffix("ms")?.parse::<f32>().ok());
+    ms.map_or(1.0, |ms| (ms / shipped).clamp(0.05, 20.0))
+}
+
 pub fn apply(vars: &std::collections::BTreeMap<String, String>) {
+    MOTION_SCALE.store(motion_scale(vars).to_bits(), std::sync::atomic::Ordering::Relaxed);
     *TABLE.write().expect("theme table") = Some(build(vars));
 }
 
