@@ -43,7 +43,7 @@ pub async fn fetch_info_from(host: &str, remembered_secure: Option<bool>) -> (Lo
         let url = format!("{}://{host}/info", if secure { "https" } else { "http" });
         async move { tokio::time::timeout(std::time::Duration::from_secs(8), crate::http::get(&url, 64 * 1024)).await }
     };
-    let first = remembered_secure.unwrap_or(false);
+    let first = remembered_secure.unwrap_or(!crate::server_scheme::plain_first(host));
     let (answer, secure) = match get(first).await {
         Ok(Ok(r)) if !first && (300..400).contains(&r.status) => (get(true).await, true),
         Ok(Ok(r)) => (Ok(Ok(r)), first),

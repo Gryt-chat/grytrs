@@ -7,13 +7,21 @@ fn read(stored: Option<&str>) -> BTreeMap<String, String> {
     stored.and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default()
 }
 
+pub fn plain_first(host: &str) -> bool {
+    !crate::invites::is_public_host(host)
+}
+
 pub fn remembered(stored: Option<&str>, host: &str) -> Option<bool> {
-    read(stored).get(host).map(|s| s == "https")
+    read(stored).get(host).map(|s| s == "https").filter(|&secure| secure || plain_first(host))
 }
 
 pub fn remember(stored: Option<&str>, host: &str, secure: bool) -> String {
     let mut all = read(stored);
-    all.insert(host.into(), if secure { "https" } else { "http" }.into());
+    if secure || plain_first(host) {
+        all.insert(host.into(), if secure { "https" } else { "http" }.into());
+    } else {
+        all.remove(host);
+    }
     serde_json::to_string(&all).unwrap_or_default()
 }
 
@@ -26,6 +34,9 @@ pub async fn probe(host: &str) -> Option<bool> {
         let url = format!("{scheme}://{host}/info");
         async move { tokio::time::timeout(std::time::Duration::from_secs(PROBE_SECS), crate::http::get(&url, 64 * 1024)).await.ok()?.ok() }
     };
+    if !plain_first(host) {
+        return attempt("https").await.map(|_| true);
+    }
     if let Some(r) = attempt("http").await {
         return Some(answer_over_plain(r.status, r.location.as_deref()));
     }
@@ -56,6 +67,16 @@ mod tests {
         assert!(answer_over_plain(301, Some("https://gryt.chat/info")));
         assert!(!answer_over_plain(200, None));
         assert!(!answer_over_plain(302, Some("http://elsewhere/info")));
+    }
+
+    #[test]
+    fn plain_is_never_kept_for_a_public_host() {
+        assert!(plain_first("localhost:5001") && plain_first("192.168.1.42:5001") && plain_first("box.local") && plain_first("[fe80::1]:5000"));
+        assert!(!plain_first("gryt.chat") && !plain_first("8.8.8.8:5000"));
+        let stored = remember(None, "gryt.chat", true);
+        assert_eq!(remembered(Some(&remember(Some(&stored), "gryt.chat", false)), "gryt.chat"), None);
+        assert_eq!(remembered(Some(r#"{"gryt.chat":"http"}"#), "gryt.chat"), None);
+        assert_eq!(remembered(Some(r#"{"gryt.chat":"https"}"#), "gryt.chat"), Some(true));
     }
 
     #[tokio::test(flavor = "current_thread")]
