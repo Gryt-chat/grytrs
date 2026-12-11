@@ -13,6 +13,11 @@ use crate::seal::{self, FROM_SFU, PREFIX, Replay, TAG, TO_SFU};
 
 const SESSION_TTL: Duration = Duration::from_secs(30);
 const SOCKET_BUFFER: usize = 8 << 20;
+const CHALLENGE_GAP: Duration = Duration::from_millis(250);
+// The voice engine's round-trip probe: flag 2 on the header, then ping 1 and a nonce, or pong 2, the nonce and a u16.
+const PROBE_FLAG: u8 = 2;
+const PROBE_PING: u8 = 1;
+const PROBE_PONG: u8 = 2;
 
 #[derive(Default)]
 struct Live {
@@ -20,6 +25,8 @@ struct Live {
     addr: Option<SocketAddr>,
     out: u32,
     member: Option<Arc<Member>>,
+    pending: Option<(SocketAddr, u32)>,
+    challenged: Option<Instant>,
 }
 
 struct Session {
@@ -38,15 +45,25 @@ struct SessionOut(Weak<Session>);
 impl Out for SessionOut {
     fn send(&self, b: &[u8]) {
         let Some(s) = self.0.upgrade() else { return };
-        let clear = 4 + s.hub.kind.header;
-        let (addr, counter) = {
-            let mut l = s.live.lock().unwrap();
-            l.out = l.out.wrapping_add(1);
-            (l.addr, l.out)
-        };
-        if let Some(addr) = addr.filter(|_| b.len() >= clear) {
-            let _ = s.sock.try_send_to(&seal::seal(&s.key, FROM_SFU, s.id, counter, &b[..clear], &b[clear..]), addr);
+        let addr = s.live.lock().unwrap().addr;
+        if let Some(addr) = addr {
+            s.send_to(addr, b);
         }
+    }
+}
+
+impl Session {
+    fn send_to(&self, addr: SocketAddr, b: &[u8]) {
+        let clear = 4 + self.hub.kind.header;
+        if b.len() < clear {
+            return;
+        }
+        let counter = {
+            let mut l = self.live.lock().unwrap();
+            l.out = l.out.wrapping_add(1);
+            l.out
+        };
+        let _ = self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr);
     }
 }
 
@@ -124,20 +141,18 @@ impl Udp {
             return;
         }
         let Some(s) = self.sessions.lock().unwrap().get(&u32::from_be_bytes([b[0], b[1], b[2], b[3]])).cloned() else { return };
-        let (opened, member, echo) = {
+        let (opened, member, moved) = {
             let mut l = s.live.lock().unwrap();
             let newest = l.replay.newest(u32::from_be_bytes([b[4], b[5], b[6], b[7]]));
             let Some(opened) = seal::open(&s.key, TO_SFU, b, s.hub.kind.header, &mut l.replay) else { return };
             // QUIC's migration rule: a late packet from the old path doesn't pull the session back.
-            if newest {
-                l.addr = Some(addr);
-            }
-            let echo = opened.1.is_empty().then(|| {
-                l.out = l.out.wrapping_add(1);
-                l.out
-            });
-            (opened, l.member.clone(), echo)
+            let moved = newest && l.addr.is_some_and(|a| a != addr);
+            l.addr.get_or_insert(addr);
+            (opened, l.member.clone(), moved)
         };
+        if moved && self.follow(&s, addr, &opened, now) {
+            return;
+        }
         let m = member.unwrap_or_else(|| {
             let (udp, id) = (Arc::downgrade(self), s.id);
             let close = move || {
@@ -149,12 +164,52 @@ impl Udp {
             s.live.lock().unwrap().member = Some(m.clone());
             m
         });
-        if let Some(counter) = echo {
-            let _ = self.sock.try_send_to(&seal::seal(&s.key, FROM_SFU, s.id, counter, &vec![0; 4 + s.hub.kind.header], &[]), addr);
+        if opened.1.is_empty() {
+            s.send_to(addr, &vec![0; 4 + s.hub.kind.header]);
         }
         let mut packet = opened.0;
         packet.extend_from_slice(&opened.1);
         s.hub.forward(&m, &packet, now);
+    }
+
+    // Audio moves on a pong to our ping, which goes no further; video has no ping, so it follows its audio's IP.
+    fn follow(&self, s: &Session, addr: SocketAddr, (clear, secret): &(Vec<u8>, Vec<u8>), now: Instant) -> bool {
+        if s.hub.kind.controls {
+            if self.audio_at(&s.peer_id, addr) {
+                s.live.lock().unwrap().addr = Some(addr);
+            }
+            return false;
+        }
+        let nonce = {
+            let mut l = s.live.lock().unwrap();
+            if let Some((at, nonce)) = l.pending
+                && at == addr
+                && clear[1] & PROBE_FLAG != 0
+                && secret.len() == 7
+                && secret[0] == PROBE_PONG
+                && secret[1..5] == nonce.to_be_bytes()
+            {
+                (l.addr, l.pending) = (Some(addr), None);
+                return true;
+            }
+            if l.challenged.is_some_and(|at| now.saturating_duration_since(at) < CHALLENGE_GAP) {
+                return false;
+            }
+            let nonce = rand_core::RngCore::next_u32(&mut rand_core::OsRng);
+            (l.pending, l.challenged) = (Some((addr, nonce)), Some(now));
+            nonce
+        };
+        let mut ping = vec![0u8; 4 + s.hub.kind.header + 5];
+        ping[4..6].copy_from_slice(&[1, PROBE_FLAG]);
+        ping[4 + s.hub.kind.header] = PROBE_PING;
+        ping[5 + s.hub.kind.header..].copy_from_slice(&nonce.to_be_bytes());
+        s.send_to(addr, &ping);
+        false
+    }
+
+    fn audio_at(&self, peer_id: &str, addr: SocketAddr) -> bool {
+        let audio: Vec<Arc<Session>> = self.sessions.lock().unwrap().values().filter(|s| s.peer_id == peer_id && !s.hub.kind.controls).cloned().collect();
+        audio.iter().any(|s| s.live.lock().unwrap().addr.is_some_and(|a| a.ip() == addr.ip()))
     }
 }
 
@@ -239,10 +294,34 @@ mod tests {
         udp.receive(&forged, new, now);
         udp.receive(&seal::seal(&seal::key(&[9; 32]), TO_SFU, id, 7, &[0; 8], &[]), new, now);
         udp.receive(&keep_alive(3), new, now);
-        assert_eq!(addr(), Some(old), "a replay, a forgery, another key or a late counter moved the session");
+        let pending = || udp.sessions.lock().unwrap()[&id].live.lock().unwrap().pending;
+        assert_eq!((addr(), pending()), (Some(old), None), "a replay, a forgery, another key or a late counter moved the session");
         udp.receive(&keep_alive(6), new, now);
-        assert_eq!(addr(), Some(new));
-        udp.receive(&seal::seal(&key, TO_SFU, id, 8, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), new, now);
-        assert_eq!(*heard.lock().unwrap(), 1);
+        let (at, nonce) = pending().unwrap();
+        assert_eq!((addr(), at), (Some(old), new), "moved before the new address answered");
+        udp.receive(&keep_alive(7), new, now + Duration::from_millis(100));
+        assert_eq!(pending().unwrap().1, nonce, "challenged twice inside 250 ms");
+        let pong = |c: u32, n: u32| seal::seal(&key, TO_SFU, id, c, &[1, PROBE_FLAG, 0, 0, 0, 0, 0, 0], &[[PROBE_PONG].as_slice(), &n.to_be_bytes(), &[0, 0]].concat());
+        udp.receive(&pong(8, nonce ^ 1), new, now);
+        assert_eq!(addr(), Some(old), "a pong to another nonce moved the session");
+        udp.receive(&pong(9, nonce), new, now);
+        assert_eq!((addr(), pending(), *heard.lock().unwrap()), (Some(new), None, 1), "the answering pong goes no further");
+        udp.receive(&seal::seal(&key, TO_SFU, id, 10, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), new, now);
+        assert_eq!(*heard.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn video_follows_only_to_the_ip_its_audio_is_at() {
+        let (audio, video) = (Arc::new(Hub::new(crate::hub::AUDIO)), Arc::new(Hub::new(crate::hub::VIDEO)));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let ids: Vec<u32> = [&audio, &video].iter().map(|h| udp.offer(h, "a", "room")["session"].as_u64().unwrap() as u32).collect();
+        let session = |i: usize| udp.sessions.lock().unwrap()[&ids[i]].clone();
+        session(0).live.lock().unwrap().addr = Some("10.0.0.1:5".parse().unwrap());
+        session(1).live.lock().unwrap().addr = Some("10.0.0.2:6".parse().unwrap());
+        let none = (vec![], vec![]);
+        udp.follow(&session(1), "10.0.0.9:7".parse().unwrap(), &none, Instant::now());
+        assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.2:6".parse().unwrap()));
+        udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, Instant::now());
+        assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.1:9".parse().unwrap()));
     }
 }
