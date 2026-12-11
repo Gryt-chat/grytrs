@@ -4775,7 +4775,19 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       It's scaled and encoded as the camera is, and the size drops with
       the bitrate through `AutoSize`. There's no share audio, which matches
       Gryt: its Electron app asks for loopback audio on Windows only and has
-      no native capture helper on Linux. No thumbnails.
+      no native capture helper on Linux. Under Wayland the portal's dialog is
+      the picker and shows its own previews, as it does in Gryt.
+      Under X11 (no `WAYLAND_DISPLAY`) the port lists windows from
+      `_NET_CLIENT_LIST` and screens from RandR, draws their thumbnails with
+      GetImage in the same picker as the other platforms, and captures the
+      pick by polling GetImage into the same scale and encode path
+      (`x11_share_linux.rs`, on the x11rb 0.13.2 GPUI locks, with randr and
+      the shm feature, which is protocol code and adds no crate). Frames go
+      through MIT-SHM GetImage into a System V segment, and plain GetImage
+      when the server has no SHM. A screen's rectangle is read when the share
+      starts and again every three seconds. A window under a non-compositing
+      manager can show what covers it, and a minimised one gives no picture.
+      Not compiled or run.
       In Docker the portal calls ran up to xdg-desktop-portal-wlr, which
       can't capture under the pixman renderer (it wants a dmabuf format).
       A GStreamer BGRx stream on PipeWire was captured, scaled and encoded

@@ -47,6 +47,8 @@ futures-lite = "2"
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 # Global hotkeys and screen share through their portals, on the ashpd GPUI already pulls in.
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "screencast"] }
+# The X11 screen picker and capture (x11_share_linux.rs), at the 0.13.2 GPUI locks. randr is on there already; shm is protocol code only and adds no crate.
+x11rb = { version = "0.13.2", features = ["randr", "shm"] }
 # dlopen for the system FFmpeg (h264_linux.rs). Already in the tree.
 libc = "0.2"
 
