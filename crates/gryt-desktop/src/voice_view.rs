@@ -140,7 +140,7 @@ fn in_popout() -> bool {
 
 pub fn popout_panel(view: &Shared, width: f32, height: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     IN_POPOUT.set(true);
-    let panel = panel(view, view.in_voice.as_deref(), width, height, false, cx);
+    let panel = panel(view, view.in_voice.as_deref(), width, height, 0.0, cx);
     IN_POPOUT.set(false);
     panel
 }
@@ -150,7 +150,7 @@ pub fn panel(
     channel_id: Option<&str>,
     width: f32,
     height: f32,
-    gutter: bool,
+    gutter: f32,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let open = channel_id?;
@@ -199,7 +199,7 @@ pub fn panel(
     } else if here.is_empty() {
         empty(connected)
     } else {
-        grid(view, &tiles, &shares, if gutter { width - GUTTER_WIDTH } else { width }, height, cx)
+        grid(view, &tiles, &shares, (width - gutter).max(0.0), height, cx)
     };
 
     Some(
@@ -209,7 +209,7 @@ pub fn panel(
             .flex_col()
             .w(px(width))
             .h_full()
-            .when(gutter, |d| d.pr_4())
+            .pr(px(gutter))
             .child(
                 div()
                     .relative()
@@ -350,7 +350,7 @@ pub const WINDOW_HEIGHT: f32 = 832.0;
 const CHROME_ABOVE: f32 = 12.0 + 40.0 + 12.0;
 
 pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT;
-const GUTTER_WIDTH: f32 = 16.0;
+pub const GUTTER_WIDTH: f32 = 16.0;
 
 pub struct ShareTile {
     own: bool,

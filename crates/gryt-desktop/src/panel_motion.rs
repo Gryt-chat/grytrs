@@ -52,8 +52,7 @@ pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyEl
     if (width - full).abs() < 0.5 || full <= 0.0 {
         return panel;
     }
-    let gone = (1.0 - width / full).clamp(0.0, 1.0);
-    div().flex_none().w(px(width)).overflow_hidden().mr(px(-32.0 * gone)).child(panel).into_any_element()
+    div().flex_none().w(px(width)).overflow_hidden().child(panel).into_any_element()
 }
 
 pub fn expand(expanded: bool) -> f32 {
