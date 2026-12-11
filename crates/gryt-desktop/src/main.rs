@@ -185,6 +185,8 @@ mod emoji_list;
 mod emoji_upload;
 mod emote_import;
 mod embeds;
+#[cfg_attr(not(any(target_os = "macos", windows)), path = "webview_off.rs")]
+mod webview;
 mod debug;
 pub use gryt_session::dm_feeds;
 mod cheer;
@@ -11774,6 +11776,7 @@ impl Render for Client {
             .child(titlebar::bar(window))
             .child(app)
             .child(frame_timing::painted())
+            .child(webview::sweep(OVERLAYS.lock().unwrap().as_ref().is_some_and(|o| !o.is_empty())))
             .children(titlebar::resize_edges(window))
             .into_any_element()
     }
