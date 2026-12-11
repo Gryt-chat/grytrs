@@ -11620,7 +11620,7 @@ impl Render for Client {
                 .bg(rgb(t::NEUTRAL_2))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child("The conversation itself is its own row, not ported yet.")
+                .child(gryt_core::mls_notice::notice(Some("no_mls"), &Default::default(), "", false, false).unwrap_or_default())
                 .into_any_element()
         } else {
             chat::pane(

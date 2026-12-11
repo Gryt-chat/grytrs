@@ -2377,8 +2377,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       a selected DM sat next to `#General`. Now the list takes the channel
       column's slot. The middle is `MessagesHome` until a DM is picked. The
       right is the DM's info panel, or nothing.
-      With a DM picked, the middle is the conversation over MLS. A server
-      with no MLS session still shows a "not ported yet" line there.
+      With a DM picked, the middle is the conversation over MLS. A device
+      with no MLS session shows Gryt's "isn't set up for end-to-end
+      encryption here" line there, where Gryt draws it under an empty feed.
       Fixed on the way: the empty stand-ins for the voice panel and its grip
       each took a `gap-4`, so every view had 48px between the left column and
       the chat where Gryt has 16.
