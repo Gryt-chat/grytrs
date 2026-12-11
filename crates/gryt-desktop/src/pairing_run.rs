@@ -61,7 +61,7 @@ fn open_in_browser(url: &str) {
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    let _ = std::os::windows::process::CommandExt::creation_flags(std::process::Command::new("cmd").args(["/c", "start", "", url]), 0x0800_0000).spawn();
     #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
