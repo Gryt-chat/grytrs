@@ -8,6 +8,7 @@ pub const MEMORY_BYTES: usize = 64 << 20;
 pub const TABLE_ELEMENTS: usize = 10_000;
 pub const MODULE_BYTES: u64 = 32 << 20;
 pub const REQUEST_BYTES: u32 = 1 << 20;
+pub const ERROR_BYTES: usize = 1 << 20;
 
 pub const EVENTS: [(&str, &str); 3] = [("message:created", "messages:read"), ("member:joined", "members:read"), ("member:left", "members:read")];
 
@@ -169,10 +170,10 @@ impl Plugin {
         match r {
             Ok(0) => Ok(()),
             Ok(packed) => {
-                let mut buf = vec![0; (packed & 0xffff_ffff) as usize];
                 let mem = self.instance.get_memory(&mut self.store, "memory").ok_or("the plugin failed and exports no memory")?;
-                mem.read(&self.store, (packed >> 32) as usize, &mut buf).map_err(|e| e.to_string())?;
-                Err(String::from_utf8_lossy(&buf).into_owned())
+                let (ptr, len) = ((packed >> 32) as usize, (packed & 0xffff_ffff) as usize);
+                let error = mem.data(&self.store).get(ptr..ptr.saturating_add(len)).ok_or("the plugin failed with an error outside its memory")?;
+                Err(String::from_utf8_lossy(&error[..len.min(ERROR_BYTES)]).into_owned())
             }
             Err(e) => Err(panic.unwrap_or_else(|| text(&e))),
         }
@@ -235,6 +236,10 @@ mod tests {
         let err = r#"(module (memory (export "memory") 1) (data (i32.const 16) "nope")
             (func (export "gryt_activate") (result i64) (i64.const 0x1000000004)))"#;
         assert_eq!(plugin(&[], err).unwrap().activate(), Err("nope".into()));
+        let outside = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (i64.const 0x10ffffffff)))"#;
+        assert_eq!(plugin(&[], outside).unwrap().activate(), Err("the plugin failed with an error outside its memory".into()));
+        let long = r#"(module (memory (export "memory") 32) (func (export "gryt_activate") (result i64) (i64.const 0x1000180000)))"#;
+        assert_eq!(plugin(&[], long).unwrap().activate().unwrap_err().len(), ERROR_BYTES);
         let panic = requests(&[r#"{"op":"panic","message":"boom at lib.rs:3"}"#]).replace("(i64.const 0)", "unreachable");
         assert_eq!(plugin(&[], &panic).unwrap().activate(), Err("boom at lib.rs:3".into()));
     }
