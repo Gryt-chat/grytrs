@@ -1,6 +1,7 @@
 use hmac::{Hmac, Mac};
 use p256::elliptic_curve::bigint::{Encoding, NonZero, U384};
 use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::identity::{Identity, SELF_ISSUER};
 
@@ -50,7 +51,7 @@ pub fn seed_to_words(seed: &[u8]) -> Result<String, String> {
 }
 
 pub fn words_to_seed(phrase: &str) -> Result<[u8; SEED_BYTES], String> {
-    let lower = crate::js::trim(phrase).to_lowercase();
+    let lower = Zeroizing::new(crate::js::trim(phrase).to_lowercase());
     let words: Vec<&str> = lower.split(crate::js::is_space).filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
         return Err("Enter your identity words.".into());
@@ -59,7 +60,7 @@ pub fn words_to_seed(phrase: &str) -> Result<[u8; SEED_BYTES], String> {
         return Err(format!("That is {} words — an identity backup is {BACKUP_WORDS}.", words.len()));
     }
     let invalid = || "Those words aren't a valid identity backup. Check for a mistyped or swapped word.".to_string();
-    let mut bits = [0u8; SEED_BYTES + 1];
+    let mut bits = Zeroizing::new([0u8; SEED_BYTES + 1]);
     for (i, w) in words.iter().enumerate() {
         let index = WORDS.binary_search(w).map_err(|_| invalid())? as u32;
         for b in 0..11 {
@@ -84,7 +85,7 @@ pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Vec<u8> 
         parts.iter().for_each(|p| m.update(p));
         m.finalize().into_bytes()
     };
-    let prk = mac(salt, &[ikm]);
+    let mut prk = mac(salt, &[ikm]);
     let mut out = Vec::with_capacity(len);
     let mut block = Vec::new();
     let mut counter = 1u8;
@@ -93,19 +94,21 @@ pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Vec<u8> 
         out.extend_from_slice(&block);
         counter += 1;
     }
+    prk[..].zeroize();
+    block.zeroize();
     out.truncate(len);
     out
 }
 
 pub fn local_identity(seed: &[u8], scope: &str) -> Result<Identity, String> {
     assert_usable_seed(seed)?;
-    let okm = hkdf_sha256(seed, IDENTITY_SALT.as_bytes(), scope.as_bytes(), 48);
+    let okm = Zeroizing::new(hkdf_sha256(seed, IDENTITY_SALT.as_bytes(), scope.as_bytes(), 48));
     let n = U384::from_be_hex(
         "00000000000000000000000000000000ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
     );
     let n_minus_1 = NonZero::new(n.wrapping_sub(&U384::ONE)).unwrap();
     let scalar = U384::from_be_slice(&okm).rem(&n_minus_1).wrapping_add(&U384::ONE);
-    let bytes = scalar.to_be_bytes();
+    let bytes = Zeroizing::new(scalar.to_be_bytes());
     Identity::from_secret(&bytes[16..], SELF_ISSUER).map_err(|e| e.to_string())
 }
 
@@ -129,7 +132,7 @@ pub fn dm_key_pair(seed: &[u8], scope: &str) -> Result<DmKeyPair, String> {
         return Err("That seed is a single repeated byte, which is not a seed.".into());
     }
     let mut private_key = [0u8; 32];
-    private_key.copy_from_slice(&hkdf_sha256(seed, DM_SALT.as_bytes(), scope.as_bytes(), 32));
+    private_key.copy_from_slice(&Zeroizing::new(hkdf_sha256(seed, DM_SALT.as_bytes(), scope.as_bytes(), 32)));
     let public_key = x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(private_key)).to_bytes();
     Ok(DmKeyPair { private_key, public_key })
 }
@@ -140,7 +143,7 @@ pub fn dm_shared_secret(private_key: &[u8; 32], their_public: &[u8; 32], convers
         return Err("invalid private or public key received".into());
     }
     let mut out = [0u8; 32];
-    out.copy_from_slice(&hkdf_sha256(shared.as_bytes(), b"gryt-dm-v1-shared", conversation_id.as_bytes(), 32));
+    out.copy_from_slice(&Zeroizing::new(hkdf_sha256(shared.as_bytes(), b"gryt-dm-v1-shared", conversation_id.as_bytes(), 32)));
     Ok(out)
 }
 

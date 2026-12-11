@@ -89,6 +89,10 @@ pub fn remove_item(key: &str) {
     with_store(path(), |all| (all.remove(key).is_some(), ()));
 }
 
+pub fn keys() -> Vec<String> {
+    read().into_keys().collect()
+}
+
 pub fn get_item(key: &str) -> Option<String> {
     with_store(path(), |all| (false, all.get(key).cloned()))
 }

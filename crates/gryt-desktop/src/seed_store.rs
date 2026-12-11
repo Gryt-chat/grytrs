@@ -8,6 +8,14 @@ const LOCKED: &str = "Your saved identity could not be unlocked. If this compute
 
 const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 
+pub fn dev_seed_file() -> Option<std::ffi::OsString> {
+    seed_file_override(std::env::var_os(DEV_SEED_FILE), cfg!(debug_assertions))
+}
+
+fn seed_file_override(value: Option<std::ffi::OsString>, debug_build: bool) -> Option<std::ffi::OsString> {
+    value.filter(|_| debug_build)
+}
+
 const IMPORTED: &str = "imported-identities";
 
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
@@ -24,7 +32,7 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
 }
 
 fn one_at_a_time() -> Option<std::fs::File> {
-    let path = match std::env::var_os(DEV_SEED_FILE) {
+    let path = match dev_seed_file() {
         Some(p) => std::path::PathBuf::from(format!("{}.lock", p.to_string_lossy())),
         None => crate::local_store::config_base()?.join("gryt-rs").join("identity-seed.lock"),
     };
@@ -59,7 +67,7 @@ impl gryt_session::storage::Storage for Store {
     }
 
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
-        let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
+        let dev = dev_seed_file().map(std::path::PathBuf::from);
         match (&dev, dev.is_none().then(synced).flatten()) {
             (_, Some(s)) => {
                 println!("seed     from iCloud Keychain");
@@ -71,7 +79,7 @@ impl gryt_session::storage::Storage for Store {
     }
 
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
-        match std::env::var_os(DEV_SEED_FILE) {
+        match dev_seed_file() {
             Some(p) => write_file(std::path::Path::new(&p), seed),
             None => write(seed),
         }
@@ -100,7 +108,7 @@ pub fn imported_keys() -> Result<Vec<Key>, String> {
 fn read_imported() -> Result<Option<String>, String> {
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     #[cfg(target_os = "macos")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return match security_framework::passwords::get_generic_password(SERVICE, IMPORTED) {
             Ok(bytes) => Ok(Some(text(bytes))),
             Err(e) if e.code() == NOT_FOUND => Ok(None),
@@ -108,11 +116,11 @@ fn read_imported() -> Result<Option<String>, String> {
         };
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::secret_service::load(IMPORTED, &file(IMPORTED)?).map(|found| found.map(text));
     }
     #[cfg(windows)]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::dpapi::load(&file(IMPORTED)?).map(|found| found.map(text));
     }
     match std::fs::read(file(IMPORTED)?) {
@@ -131,7 +139,7 @@ pub fn put_imported_keys(keys: &[Key]) -> Result<(), String> {
 
 fn write_imported(text: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         let saved = match text {
             None => security_framework::passwords::delete_generic_password(SERVICE, IMPORTED).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e) }),
             Some(t) => security_framework::passwords::set_generic_password(SERVICE, IMPORTED, t.as_bytes()),
@@ -139,11 +147,11 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
         return saved.map_err(|e| format!("Couldn't save your identity to the keychain: {e}"));
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
     }
     #[cfg(windows)]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
     }
     let path = file(IMPORTED)?;
@@ -169,10 +177,10 @@ pub fn identity_for(seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, St
 pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
     assert_usable_seed(seed)?;
     #[cfg(target_os = "macos")]
-    if std::env::var_os(DEV_SEED_FILE).is_none() {
+    if dev_seed_file().is_none() {
         write_synced(seed);
     }
-    match std::env::var_os(DEV_SEED_FILE) {
+    match dev_seed_file() {
         Some(p) => replace_file(std::path::Path::new(&p), seed),
         #[cfg(target_os = "macos")]
         None => write(seed),
@@ -190,18 +198,45 @@ fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
     std::fs::rename(&next, path).map_err(|e| format!("Couldn't save your identity: {e}"))
 }
 
-fn from_hex(text: &[u8]) -> Result<[u8; SEED_BYTES], String> {
-    let text = std::str::from_utf8(text).map_err(|_| LOCKED.to_string())?.trim();
-    let bytes: Vec<u8> = (0..text.len())
-        .step_by(2)
-        .map(|i| text.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
-        .collect::<Option<_>>()
-        .ok_or_else(|| LOCKED.to_string())?;
-    bytes.try_into().map_err(|_| LOCKED.to_string())
+fn from_hex(mut text: Vec<u8>) -> Result<[u8; SEED_BYTES], String> {
+    let mut seed = [0u8; SEED_BYTES];
+    let hex = std::str::from_utf8(&text).map(str::trim).unwrap_or_default();
+    let parsed = hex.len() == SEED_BYTES * 2
+        && seed.iter_mut().enumerate().all(|(i, b)| hex.get(2 * i..2 * i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).map(|v| *b = v).is_some());
+    wipe(&mut text);
+    if !parsed {
+        wipe(&mut seed);
+        return Err(LOCKED.into());
+    }
+    Ok(seed)
 }
 
-fn to_hex(seed: &[u8]) -> String {
-    seed.iter().map(|b| format!("{b:02x}")).collect()
+struct Hex(String);
+
+impl std::ops::Deref for Hex {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Drop for Hex {
+    fn drop(&mut self) {
+        wipe(unsafe { self.0.as_mut_vec() });
+    }
+}
+
+fn to_hex(seed: &[u8]) -> Hex {
+    let mut hex = String::with_capacity(seed.len() * 2);
+    for b in seed {
+        hex.push(char::from_digit(u32::from(b >> 4), 16).expect("a nibble"));
+        hex.push(char::from_digit(u32::from(b & 15), 16).expect("a nibble"));
+    }
+    Hex(hex)
+}
+
+fn wipe(bytes: &mut [u8]) {
+    bytes.iter_mut().for_each(|b| unsafe { std::ptr::write_volatile(b, 0) });
 }
 
 #[cfg(target_os = "macos")]
@@ -222,7 +257,7 @@ fn synced_options() -> security_framework::passwords_options::PasswordOptions {
 
 #[cfg(target_os = "macos")]
 fn synced() -> Option<[u8; SEED_BYTES]> {
-    from_hex(&security_framework::passwords::generic_password(synced_options()).ok()?).ok()
+    from_hex(security_framework::passwords::generic_password(synced_options()).ok()?).ok()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -238,7 +273,7 @@ fn write_synced(seed: &[u8]) {
 #[cfg(target_os = "macos")]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match security_framework::passwords::get_generic_password(SERVICE, ACCOUNT) {
-        Ok(text) => from_hex(&text).map(Some),
+        Ok(text) => from_hex(text).map(Some),
         Err(e) if e.code() == NOT_FOUND => Ok(None),
         Err(_) => Err(LOCKED.into()),
     }
@@ -259,7 +294,7 @@ fn path() -> Result<std::path::PathBuf, String> {
 #[cfg(target_os = "linux")]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match crate::secret_service::load(ACCOUNT, &path()?) {
-        Ok(found) => found.map(|text| from_hex(&text)).transpose(),
+        Ok(found) => found.map(from_hex).transpose(),
         Err(e) => {
             eprintln!("seed     {e}");
             Err(LOCKED.into())
@@ -275,7 +310,7 @@ fn write(seed: &[u8]) -> Result<(), String> {
 #[cfg(windows)]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match crate::dpapi::load(&path()?) {
-        Ok(found) => found.map(|text| from_hex(&text)).transpose(),
+        Ok(found) => found.map(from_hex).transpose(),
         Err(e) => {
             eprintln!("seed     {e}");
             Err(LOCKED.into())
@@ -290,7 +325,7 @@ fn write(seed: &[u8]) -> Result<(), String> {
 
 fn read_file(path: &std::path::Path) -> Result<Option<[u8; SEED_BYTES]>, String> {
     match std::fs::read(path) {
-        Ok(text) => from_hex(&text).map(Some),
+        Ok(text) => from_hex(text).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(LOCKED.into()),
     }
@@ -316,10 +351,16 @@ mod tests {
     use gryt_core::seed::generate_seed;
 
     #[test]
+    fn a_release_build_ignores_the_seed_file_override() {
+        assert_eq!(seed_file_override(Some("/tmp/seed".into()), false), None);
+        assert_eq!(seed_file_override(Some("/tmp/seed".into()), true), Some("/tmp/seed".into()));
+    }
+
+    #[test]
     fn hex_round_trips_and_junk_is_locked_not_replaced() {
         let seed = generate_seed();
-        assert_eq!(from_hex(to_hex(&seed).as_bytes()).unwrap(), seed);
-        assert_eq!(from_hex(b"zz").unwrap_err(), LOCKED);
-        assert_eq!(from_hex(b"0102").unwrap_err(), LOCKED);
+        assert_eq!(from_hex(to_hex(&seed).as_bytes().to_vec()).unwrap(), seed);
+        assert_eq!(from_hex(b"zz".to_vec()).unwrap_err(), LOCKED);
+        assert_eq!(from_hex(b"0102".to_vec()).unwrap_err(), LOCKED);
     }
 }
