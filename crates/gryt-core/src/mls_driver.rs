@@ -31,6 +31,7 @@ const COMMIT_ATTEMPTS: usize = 5;
 const OWN_DEVICE_ADDS_AT_ONCE: usize = 20;
 const MAX_ATTACHMENT_IDS: usize = 10;
 const MAX_UNATTRIBUTED: usize = 500;
+const SENT_KEPT: usize = 256;
 const WELCOME_WAIT: Duration = Duration::from_secs(10);
 const ASK_AGAIN: Duration = Duration::from_secs(60);
 const NOT_ADDED_GRACE: Duration = Duration::from_secs(3);
@@ -100,6 +101,11 @@ impl Wire {
     }
 }
 
+fn sent_ref(message: &[u8]) -> String {
+    use sha2::Digest as _;
+    b64url(&sha2::Sha256::digest(message))
+}
+
 pub trait MlsPins: Send + Sync {
     fn person_of(&self, conversation_id: &str, person_public_key: &[u8; 32]) -> Option<String>;
     fn seen_on_mls(&self, server_user_id: &str) -> bool;
@@ -151,6 +157,8 @@ struct Records {
     key_packages: Vec<KeyPackageRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unattributed: Vec<Unattributed>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sent: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -570,6 +578,7 @@ impl Driver {
                     self.events.on_undecryptable(conversation_id, e.seq, "bad_proposal");
                 }
             }
+            _ if self.records.sent.contains(&sent_ref(&e.data)) => {}
             _ if e.epoch >= rec.joined_epoch => match self.mls.process(group, &e.data) {
                 Ok(Processed::Own) => {}
                 Ok(Processed::Application(plaintext, sender)) => {
@@ -1323,6 +1332,10 @@ impl Driver {
             }
             self.reconciled.insert(conversation_id.into());
             let out = self.mls.encrypt(&mut group, plaintext).map_err(|e| DriverError::new("not_in_group", &e))?;
+            if self.records.sent.len() >= SENT_KEPT {
+                self.records.sent.remove(0);
+            }
+            self.records.sent.push(sent_ref(&out));
             // The generation is used up whether or not the send arrives, so the state is saved first.
             self.persist();
             *message = Some(out);
@@ -1833,5 +1846,21 @@ mod sender_from_leaf {
         p.from_bob("after", "bob", &mine);
         assert_eq!(p.seen(), [format!("bob {mine} while offline"), "2 undecryptable".into(), format!("bob {mine} after")]);
         assert!(p.d.records.unattributed.is_empty());
+    }
+
+    #[test]
+    fn an_own_send_from_an_epoch_already_gone_is_skipped_quietly() {
+        let mut p = Pair::new();
+        let epoch = p.group.epoch().as_u64();
+        let sent = p.d.mls.encrypt(&mut p.group, b"mine").unwrap();
+        p.d.records.sent.push(sent_ref(&sent));
+        let unrecorded = p.d.mls.encrypt(&mut p.group, b"also mine").unwrap();
+        for _ in 0..6 {
+            p.d.mls.update(&mut p.group).unwrap();
+            p.d.mls.merge(&mut p.group).unwrap();
+        }
+        p.apply_at(sent, "carol", "other", epoch);
+        p.apply_at(unrecorded, "carol", "other", epoch);
+        assert_eq!(p.seen(), ["2 undecryptable".to_string()]);
     }
 }
