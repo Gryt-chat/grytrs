@@ -28,6 +28,7 @@ const LAYERS_NONE: u8 = 0xfe;
 const KEYFRAME_GAP: Duration = Duration::from_millis(300);
 const KEEP: usize = 4096;
 const DEMAND_GAP: Duration = Duration::from_millis(100);
+pub(crate) const AUDIO_TRACK: u8 = 0x80;
 pub(crate) const RESEND_CREDIT_MAX: usize = 1 << 20;
 pub(crate) const CONTROL_RATE: f64 = 500.0;
 pub(crate) const CONTROL_BURST: f64 = 50.0;
@@ -87,13 +88,16 @@ fn valid_control(b: &[u8]) -> bool {
     }
 }
 
-pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: &[u8], now: Instant) -> Vec<(Arc<Member>, Arc<[u8]>)> {
+pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: &[u8], now: Instant, withheld: impl Fn(&Member, bool) -> bool) -> Vec<(Arc<Member>, Arc<[u8]>)> {
     if !valid_control(b) {
         return vec![];
     }
     let sender_id = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
     let Some(sender) = room.into_iter().flat_map(|r| r.values()).find(|o| o.id == sender_id && o.id != m.id).cloned() else { return vec![] };
     let track = b[2];
+    if withheld(&sender, track & AUDIO_TRACK != 0) {
+        return vec![];
+    }
     if b[1] == LAYERS {
         let mut st = m.st.lock().unwrap();
         if b[8] == LAYERS_ALL {

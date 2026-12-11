@@ -327,6 +327,10 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
             let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
             let _ = video.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_share(room, peer, cap(b)))));
         }
+        for hub in [Some(&sfu.audio), sfu.video.as_ref()].into_iter().flatten() {
+            let w = Arc::downgrade(&sfu);
+            let _ = hub.withheld.set(Box::new(move |room, to, from, audio| w.upgrade().is_some_and(|s| s.rooms.withheld(room, to, from, audio))));
+        }
     }
     let cfg = &sfu.cfg;
     if cfg.metrics_port > 0 {
