@@ -585,8 +585,54 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     if let Some(info) = official.filter(|_| s.host.is_empty()) {
         body = body.child(div().relative().child(official_offer(info, cx)).child(crate::tour::anchor("official-server")));
     }
+    // A build with no server bundled has no Create step, so the join step offers the other ways.
+    if s.host.is_empty() && !crate::embedded_server::available() {
+        body = body.child(crate::create_server::rule(a::WELCOME_OR)).child(cloud_card()).child(crate::welcome::desktop_note(false));
+    }
     body = body.children(details(s, already_member, "add", 16.0, c));
     body.child(div().flex().flex_wrap().justify_end().child(join_button(s, c, cx))).into_any_element()
+}
+
+fn cloud_card() -> AnyElement {
+    let soon = div()
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .text_size(px(t::TEXT_XS))
+        .line_height(px(16.0))
+        .font_family(t::font_body_medium())
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .child(a::SOON);
+    div()
+        .id("add-cloud")
+        .flex()
+        .items_center()
+        .gap_3()
+        .w_full()
+        .p_4()
+        .rounded(px(t::radius_md()))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE))
+        .cursor_pointer()
+        .hover(|d| d.border_color(rgb(t::ACCENT_9)))
+        .child(div().flex().flex_none().items_center().justify_center().size(px(32.0)).rounded(px(t::radius_md())).bg(rgba(t::ACCENT_A3)).child(icons::icon(icons::CLOUD_FILL, 17.0, t::ACCENT_11)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::GRYT_CLOUD.0).child(soon))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(a::CLOUD_HINT)),
+        )
+        .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::NEUTRAL_11))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(h::CLOUD_URL))
+        .into_any_element()
 }
 
 // Gryt's `JoinDetails`, which the dialog's join step and the Welcome page share.
