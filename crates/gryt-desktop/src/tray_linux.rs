@@ -70,6 +70,10 @@ impl Sni {
     fn activate(&self, _x: i32, _y: i32) {
         super::run(Some(Command::ToggleWindow));
     }
+    // KDE hands the tray click's token over before Activate.
+    fn provide_xdg_activation_token(&self, token: String) {
+        *crate::ACTIVATION_TOKEN.lock().expect("token") = Some(token);
+    }
 }
 
 fn props(item: &Item) -> HashMap<&'static str, Value<'static>> {
@@ -236,9 +240,9 @@ pub fn toggle() {
 
 pub fn apply(window: &mut gpui::Window) {
     match ASK.swap(0, Ordering::Relaxed) {
-        HIDE => window.minimize_window(),
+        HIDE => window.hide_window(),
         SHOW => {
-            window.activate_window();
+            crate::activate(window);
             super::VISIBLE.store(true, Ordering::Relaxed);
         }
         _ if window.is_window_active() => super::VISIBLE.store(true, Ordering::Relaxed),

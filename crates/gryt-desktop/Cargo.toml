@@ -13,8 +13,8 @@ publish = false
 gryt-core = { path = "../gryt-core" }
 gryt-session = { path = "../gryt-session" }
 gryt-helper = { path = "../gryt-helper" }
-gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2955140fd0151b543a20b9626aea17234645e550" }
-gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2955140fd0151b543a20b9626aea17234645e550", features = ["font-kit"] }
+gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2fd3a53bd016b8c98d91e9d759beb9cc7e6f35a9" }
+gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2fd3a53bd016b8c98d91e9d759beb9cc7e6f35a9", features = ["font-kit"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
 base64 = "0.23.1"
 unicode-segmentation = "1.13.3"
@@ -34,12 +34,12 @@ wasmtime = { version = "51", default-features = false, features = ["cranelift", 
 # The version GPUI already pulls in, with Media Foundation and D3D11 turned on for H.264 (h264.rs).
 [target.'cfg(windows)'.dependencies]
 # For register_underlay, which video tiles hand their swap chains to.
-gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2955140fd0151b543a20b9626aea17234645e550" }
+gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2fd3a53bd016b8c98d91e9d759beb9cc7e6f35a9" }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_WindowsAndMessaging", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Threading", "Win32_Security", "Win32_Security_Cryptography", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "Win32_System_Com_StructuredStorage", "UI_Notifications", "Data_Xml_Dom", "Win32_System_Com", "Win32_System_Variant", "Win32_System_LibraryLoader", "Win32_UI_Notifications", "Media_FaceAnalysis", "Graphics_Imaging", "Security_Cryptography", "Storage_Streams", "AI_MachineLearning", "Foundation_Collections", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
 windows-core = "0.62.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2955140fd0151b543a20b9626aea17234645e550", features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2fd3a53bd016b8c98d91e9d759beb9cc7e6f35a9", features = ["font-kit", "wayland", "x11"] }
 # The seed and sign-in in the Secret Service, with the oo7 and features GPUI's Linux platform already uses.
 oo7 = { git = "https://github.com/zed-industries/oo7", rev = "731c1215edb6905876c6137ab300428c7b8d7c13", default-features = false, features = ["async-std", "native_crypto"] }
 futures-lite = "2"
@@ -64,7 +64,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = ["
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNUserNotificationCenter", "UNNotificationRequest", "UNNotificationContent", "UNNotificationTrigger", "UNNotification", "UNNotificationResponse"] }
 block2 = "0.6"
 # For register_underlay, which video tiles hand their display layers to.
-gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2955140fd0151b543a20b9626aea17234645e550", features = ["screen-capture"] }
+gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "2fd3a53bd016b8c98d91e9d759beb9cc7e6f35a9", features = ["screen-capture"] }
 
 # YouTube embeds in a native web view (webview.rs). Linux keeps the card: wry needs GTK initialised there.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
