@@ -14,6 +14,10 @@ use crate::seal::{self, FROM_SFU, PREFIX, Replay, TAG, TO_SFU};
 const SESSION_TTL: Duration = Duration::from_secs(30);
 const SOCKET_BUFFER: usize = 8 << 20;
 const CHALLENGE_GAP: Duration = Duration::from_millis(250);
+const CHALLENGE_PATIENCE: Duration = Duration::from_secs(2);
+const NONCES_KEPT: usize = 4;
+const ADDR_TTL: Duration = Duration::from_secs(30);
+const PONG_RATE: f64 = 64.0;
 // The voice engine's round-trip probe: flag 2 on the header, then ping 1 and a nonce, or pong 2, the nonce and a u16.
 const PROBE_FLAG: u8 = 2;
 const PROBE_PING: u8 = 1;
@@ -25,14 +29,27 @@ struct Live {
     addr: Option<SocketAddr>,
     out: u32,
     member: Option<Arc<Member>>,
-    pending: Option<(SocketAddr, u32)>,
+    heard: Option<Instant>,
+    pending: Option<SocketAddr>,
+    nonces: Vec<u32>,
     challenged: Option<Instant>,
+    minted: Option<Instant>,
+    pongs: crate::hub::Bucket,
 }
 
 impl Live {
     fn next(&mut self) -> Option<u32> {
         self.out = self.out.checked_add(1)?;
         Some(self.out)
+    }
+
+    fn proven(&self, now: Instant) -> Option<SocketAddr> {
+        self.addr.filter(|_| self.heard.is_some_and(|h| now.saturating_duration_since(h) <= ADDR_TTL))
+    }
+
+    fn prove(&mut self, addr: SocketAddr, now: Instant) {
+        (self.addr, self.heard, self.pending) = (Some(addr), Some(now), None);
+        self.nonces.clear();
     }
 }
 
@@ -52,7 +69,7 @@ struct SessionOut(Weak<Session>);
 impl Out for SessionOut {
     fn send(&self, b: &[u8]) {
         let Some(s) = self.0.upgrade() else { return };
-        let addr = s.live.lock().unwrap().addr;
+        let addr = s.live.lock().unwrap().proven(Instant::now());
         if let Some(addr) = addr {
             s.send_to(addr, b);
         }
@@ -150,16 +167,18 @@ impl Udp {
             return;
         }
         let Some(s) = self.sessions.lock().unwrap().get(&u32::from_be_bytes([b[0], b[1], b[2], b[3]])).cloned() else { return };
-        let (opened, member, moved) = {
+        let (opened, member, unproven) = {
             let mut l = s.live.lock().unwrap();
             let newest = l.replay.newest(u32::from_be_bytes([b[4], b[5], b[6], b[7]]));
             let Some(opened) = seal::open(&s.key, TO_SFU, b, s.hub.kind.header, &mut l.replay) else { return };
+            let proven = l.proven(now) == Some(addr);
+            if proven {
+                l.heard = Some(now);
+            }
             // QUIC's migration rule: a late packet from the old path doesn't pull the session back.
-            let moved = newest && l.addr.is_some_and(|a| a != addr);
-            l.addr.get_or_insert(addr);
-            (opened, l.member.clone(), moved)
+            (opened, l.member.clone(), newest && !proven)
         };
-        if moved && self.follow(&s, addr, &opened, now) {
+        if unproven && self.follow(&s, addr, &opened, now) {
             return;
         }
         let m = member.unwrap_or_else(|| {
@@ -173,7 +192,7 @@ impl Udp {
             s.live.lock().unwrap().member = Some(m.clone());
             m
         });
-        if opened.1.is_empty() {
+        if opened.1.is_empty() && s.live.lock().unwrap().proven(now) == Some(addr) {
             s.send_to(addr, &vec![0; 4 + s.hub.kind.header]);
         }
         let mut packet = opened.0;
@@ -184,29 +203,39 @@ impl Udp {
     // Audio moves on a pong to our ping, which goes no further; video has no ping, so it follows its audio's IP.
     fn follow(&self, s: &Session, addr: SocketAddr, (clear, secret): &(Vec<u8>, Vec<u8>), now: Instant) -> bool {
         if s.hub.kind.controls {
-            if self.audio_at(&s.peer_id, addr) {
-                s.live.lock().unwrap().addr = Some(addr);
+            if self.audio_at(&s.peer_id, addr, now) {
+                s.live.lock().unwrap().prove(addr, now);
             }
             return false;
         }
         let nonce = {
             let mut l = s.live.lock().unwrap();
-            if let Some((at, nonce)) = l.pending
-                && at == addr
+            let same = l.pending == Some(addr);
+            if same
                 && clear[1] & PROBE_FLAG != 0
                 && secret.len() == 7
                 && secret[0] == PROBE_PONG
-                && secret[1..5] == nonce.to_be_bytes()
+                && l.pongs.allow(now, PONG_RATE, PONG_RATE)
+                && l.nonces.iter().any(|n| secret[1..5] == n.to_be_bytes())
             {
-                (l.addr, l.pending) = (Some(addr), None);
+                l.prove(addr, now);
                 return true;
             }
             if l.challenged.is_some_and(|at| now.saturating_duration_since(at) < CHALLENGE_GAP) {
                 return false;
             }
-            let nonce = rand_core::RngCore::next_u32(&mut rand_core::OsRng);
-            (l.pending, l.challenged) = (Some((addr, nonce)), Some(now));
-            nonce
+            if !same {
+                l.nonces.clear();
+            }
+            if !same || l.minted.is_none_or(|at| now.saturating_duration_since(at) >= CHALLENGE_PATIENCE) {
+                l.nonces.push(rand_core::RngCore::next_u32(&mut rand_core::OsRng));
+                l.minted = Some(now);
+            }
+            if l.nonces.len() > NONCES_KEPT {
+                l.nonces.remove(0);
+            }
+            (l.pending, l.challenged) = (Some(addr), Some(now));
+            *l.nonces.last().expect("a nonce was just made or kept")
         };
         let mut ping = vec![0u8; 4 + s.hub.kind.header + 5];
         ping[4..6].copy_from_slice(&[1, PROBE_FLAG]);
@@ -216,9 +245,9 @@ impl Udp {
         false
     }
 
-    fn audio_at(&self, peer_id: &str, addr: SocketAddr) -> bool {
+    fn audio_at(&self, peer_id: &str, addr: SocketAddr, now: Instant) -> bool {
         let audio: Vec<Arc<Session>> = self.sessions.lock().unwrap().values().filter(|s| s.peer_id == peer_id && !s.hub.kind.controls).cloned().collect();
-        audio.iter().any(|s| s.live.lock().unwrap().addr.is_some_and(|a| a.ip() == addr.ip()))
+        audio.iter().any(|s| s.live.lock().unwrap().proven(now).is_some_and(|a| a.ip() == addr.ip()))
     }
 }
 
@@ -226,7 +255,16 @@ impl Udp {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    fn answer_ping(sock: &std::net::UdpSocket, key: &LessSafeKey, id: u32, counter: u32) {
+        let mut buf = [0u8; 2048];
+        let n = sock.recv(&mut buf).unwrap();
+        let (clear, secret) = seal::open(key, FROM_SFU, &buf[..n], 12, &mut Replay::default()).unwrap();
+        assert_eq!((&clear[..6], secret[0], secret.len()), (&[0, 0, 0, 0, 1, PROBE_FLAG][..], PROBE_PING, 5), "an unproven address got something other than the ping");
+        let pong = [&[PROBE_PONG][..], &secret[1..5], &[0, 0]].concat();
+        sock.send(&seal::seal(key, TO_SFU, id, counter, &[1, PROBE_FLAG, 0, 0, 0, 0, 0, 0], &pong)).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_sealed_packet_joins_and_reaches_the_other_session() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
         let udp = Udp::listen(0, vec!["127.0.0.1".into(), "::1".into()]).unwrap();
@@ -244,11 +282,15 @@ mod tests {
             s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         }
         let to = format!("127.0.0.1:{port}");
-        socks[1].send_to(&seal::seal(&keys[1], TO_SFU, ids[1], 1, &[1, 0, 0, 0, 0, 0, 0, 0], b"hi"), &to).unwrap();
+        for s in &socks {
+            s.connect(&to).unwrap();
+        }
+        socks[1].send(&seal::seal(&keys[1], TO_SFU, ids[1], 1, &[1, 0, 0, 0, 0, 0, 0, 0], b"hi")).unwrap();
+        answer_ping(&socks[1], &keys[1], ids[1], 2);
         tokio::time::sleep(Duration::from_millis(100)).await;
-        socks[0].send_to(&seal::seal(&keys[0], TO_SFU, ids[0], 1, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), &to).unwrap();
+        socks[0].send(&seal::seal(&keys[0], TO_SFU, ids[0], 1, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus")).unwrap();
         let mut buf = [0u8; 2048];
-        let n = tokio::task::spawn_blocking(move || socks[1].recv(&mut buf).map(|n| buf[..n].to_vec())).await.unwrap().unwrap();
+        let n = socks[1].recv(&mut buf).map(|n| buf[..n].to_vec()).unwrap();
         let got = seal::open(&keys[1], FROM_SFU, &n, 12, &mut Replay::default()).unwrap();
         assert_eq!((&got.0[4..], got.1.as_slice()), (&[1u8, 0, 0, 0, 0, 0, 0, 0][..], &b"opus"[..]));
         assert_eq!(u32::from_be_bytes(got.0[..4].try_into().unwrap()), hub.senders("room")["a"]);
@@ -256,8 +298,8 @@ mod tests {
         assert_eq!(udp.sessions.lock().unwrap().len(), 1);
     }
 
-    #[tokio::test]
-    async fn a_keep_alive_is_answered_with_an_empty_packet() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_keep_alive_is_answered_with_an_empty_packet_once_the_address_is_proven() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
         let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
         let port = udp.sock.local_addr().unwrap().port();
@@ -267,9 +309,12 @@ mod tests {
         let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
         let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        sock.send_to(&seal::seal(&key, TO_SFU, id, 1, &[0; 8], &[]), ("127.0.0.1", port)).unwrap();
+        sock.connect(("127.0.0.1", port)).unwrap();
+        sock.send(&seal::seal(&key, TO_SFU, id, 1, &[0; 8], &[])).unwrap();
+        answer_ping(&sock, &key, id, 2);
+        sock.send(&seal::seal(&key, TO_SFU, id, 3, &[0; 8], &[])).unwrap();
         let mut buf = [0u8; 2048];
-        let n = tokio::task::spawn_blocking(move || sock.recv(&mut buf).map(|n| buf[..n].to_vec())).await.unwrap().unwrap();
+        let n = sock.recv(&mut buf).map(|n| buf[..n].to_vec()).unwrap();
         let got = seal::open(&key, FROM_SFU, &n, 12, &mut Replay::default()).unwrap();
         assert_eq!((got.0.as_slice(), got.1.as_slice()), (&[0u8; 12][..], &[][..]));
     }
@@ -295,28 +340,107 @@ mod tests {
         let addr = || udp.sessions.lock().unwrap()[&id].live.lock().unwrap().addr;
         let now = Instant::now();
 
+        let pending = || {
+            let s = udp.sessions.lock().unwrap()[&id].clone();
+            let l = s.live.lock().unwrap();
+            l.pending.map(|at| (at, *l.nonces.last().unwrap()))
+        };
+        let pong = |c: u32, n: u32| seal::seal(&key, TO_SFU, id, c, &[1, PROBE_FLAG, 0, 0, 0, 0, 0, 0], &[[PROBE_PONG].as_slice(), &n.to_be_bytes(), &[0, 0]].concat());
+        let opus = |c: u32| seal::seal(&key, TO_SFU, id, c, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus");
+
         udp.receive(&keep_alive(5), old, now);
-        assert_eq!((addr(), *heard.lock().unwrap()), (Some(old), 0));
-        udp.receive(&keep_alive(5), new, now);
-        let mut forged = keep_alive(6);
+        let (at, first) = pending().unwrap();
+        assert_eq!((addr(), at, *heard.lock().unwrap()), (None, old, 0), "the first address went unproven");
+        let t = now + Duration::from_millis(300);
+        udp.receive(&pong(6, first), old, t);
+        assert_eq!(addr(), Some(old));
+        udp.receive(&keep_alive(6), new, t);
+        let mut forged = keep_alive(7);
         forged[9] ^= 1;
-        udp.receive(&forged, new, now);
-        udp.receive(&seal::seal(&seal::key(&[9; 32]), TO_SFU, id, 7, &[0; 8], &[]), new, now);
-        udp.receive(&keep_alive(3), new, now);
-        let pending = || udp.sessions.lock().unwrap()[&id].live.lock().unwrap().pending;
+        udp.receive(&forged, new, t);
+        udp.receive(&seal::seal(&seal::key(&[9; 32]), TO_SFU, id, 8, &[0; 8], &[]), new, t);
+        udp.receive(&keep_alive(3), new, t);
         assert_eq!((addr(), pending()), (Some(old), None), "a replay, a forgery, another key or a late counter moved the session");
-        udp.receive(&keep_alive(6), new, now);
+        udp.receive(&keep_alive(7), new, t);
         let (at, nonce) = pending().unwrap();
         assert_eq!((addr(), at), (Some(old), new), "moved before the new address answered");
-        udp.receive(&keep_alive(7), new, now + Duration::from_millis(100));
+        udp.receive(&keep_alive(8), new, t + Duration::from_millis(100));
         assert_eq!(pending().unwrap().1, nonce, "challenged twice inside 250 ms");
+        for c in 9..9 + PONG_RATE as u32 {
+            udp.receive(&pong(c, nonce ^ 1), new, t);
+        }
+        udp.receive(&pong(100, nonce), new, t);
+        assert_eq!(addr(), Some(old), "a wrong pong, or one past the pong rate, moved the session");
+        let (soon, before) = (t + Duration::from_millis(100), *heard.lock().unwrap());
+        udp.receive(&pong(101, nonce), new, soon);
+        assert_eq!((addr(), pending(), *heard.lock().unwrap()), (Some(new), None, before), "the answering pong goes no further");
+        udp.receive(&opus(102), new, soon);
+        assert_eq!(*heard.lock().unwrap(), before + 1);
+
+        let later = soon + ADDR_TTL + Duration::from_secs(1);
+        udp.receive(&opus(103), new, later);
+        assert_eq!(pending().map(|p| p.0), Some(new), "an address quiet past its TTL wasn't proven again");
+    }
+
+    #[tokio::test]
+    async fn a_slow_pong_still_proves_the_address_after_a_second_ping() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let o = udp.offer(&hub, "a", "room");
+        let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
+        let (at, elsewhere): (SocketAddr, SocketAddr) = ("127.0.0.1:40004".parse().unwrap(), "127.0.0.1:40005".parse().unwrap());
+        let session = || udp.sessions.lock().unwrap()[&id].clone();
+        let nonces = || session().live.lock().unwrap().nonces.clone();
+        let opus = |c: u32| seal::seal(&key, TO_SFU, id, c, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus");
         let pong = |c: u32, n: u32| seal::seal(&key, TO_SFU, id, c, &[1, PROBE_FLAG, 0, 0, 0, 0, 0, 0], &[[PROBE_PONG].as_slice(), &n.to_be_bytes(), &[0, 0]].concat());
-        udp.receive(&pong(8, nonce ^ 1), new, now);
-        assert_eq!(addr(), Some(old), "a pong to another nonce moved the session");
-        udp.receive(&pong(9, nonce), new, now);
-        assert_eq!((addr(), pending(), *heard.lock().unwrap()), (Some(new), None, 1), "the answering pong goes no further");
-        udp.receive(&seal::seal(&key, TO_SFU, id, 10, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), new, now);
-        assert_eq!(*heard.lock().unwrap(), 2);
+        let now = Instant::now();
+        let ms = |n: u64| now + Duration::from_millis(n);
+
+        for c in 1..=50 {
+            udp.receive(&opus(c), at, ms(20 * u64::from(c)));
+        }
+        let first = nonces();
+        assert_eq!(first.len(), 1, "a talking user's audio replaced the challenge inside 2 s");
+        udp.receive(&opus(51), at, ms(2100));
+        assert_eq!(nonces().len(), 2);
+        udp.receive(&pong(52, first[0]), at, ms(2200));
+        assert_eq!(session().live.lock().unwrap().addr, Some(at), "a pong to the first ping was refused after the second");
+
+        udp.receive(&opus(53), elsewhere, ms(2400));
+        let gone = nonces();
+        assert_eq!(gone.len(), 1, "another address didn't start over");
+        for (i, c) in (54..58).enumerate() {
+            udp.receive(&opus(c), elsewhere, ms(2400 + 2100 * (i as u64 + 1)));
+        }
+        assert_eq!(nonces().len(), NONCES_KEPT);
+        udp.receive(&pong(58, gone[0]), elsewhere, ms(11_000));
+        assert_eq!(session().live.lock().unwrap().addr, Some(at), "a nonce past the last few still proved the address");
+    }
+
+    #[tokio::test]
+    async fn a_lost_ping_is_sent_again_with_the_same_nonce_and_only_to_its_address() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let o = udp.offer(&hub, "a", "room");
+        let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
+        let (a, b): (SocketAddr, SocketAddr) = ("127.0.0.1:40006".parse().unwrap(), "127.0.0.1:40007".parse().unwrap());
+        let session = || udp.sessions.lock().unwrap()[&id].clone();
+        let (nonces, pings) = (|| session().live.lock().unwrap().nonces.clone(), || session().live.lock().unwrap().out);
+        let opus = |c: u32| seal::seal(&key, TO_SFU, id, c, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus");
+        let pong = |c: u32, n: u32| seal::seal(&key, TO_SFU, id, c, &[1, PROBE_FLAG, 0, 0, 0, 0, 0, 0], &[[PROBE_PONG].as_slice(), &n.to_be_bytes(), &[0, 0]].concat());
+        let now = Instant::now();
+        let ms = |n: u64| now + Duration::from_millis(n);
+
+        for c in 1..=14 {
+            udp.receive(&opus(c), a, ms(20 * u64::from(c)));
+        }
+        assert_eq!((pings(), nonces().len()), (2, 1), "a lost first ping wasn't sent again within 250 ms, with the same nonce");
+        let sent_to_a = nonces()[0];
+        udp.receive(&opus(15), b, ms(600));
+        udp.receive(&pong(16, sent_to_a), b, ms(700));
+        assert_eq!(session().live.lock().unwrap().addr, None, "a nonce sent to one address proved another");
     }
 
     #[tokio::test]
@@ -325,12 +449,17 @@ mod tests {
         let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
         let ids: Vec<u32> = [&audio, &video].iter().map(|h| udp.offer(h, "a", "room")["session"].as_u64().unwrap() as u32).collect();
         let session = |i: usize| udp.sessions.lock().unwrap()[&ids[i]].clone();
-        session(0).live.lock().unwrap().addr = Some("10.0.0.1:5".parse().unwrap());
-        session(1).live.lock().unwrap().addr = Some("10.0.0.2:6".parse().unwrap());
+        let now = Instant::now();
+        session(1).live.lock().unwrap().prove("10.0.0.2:6".parse().unwrap(), now);
         let none = (vec![], vec![]);
-        udp.follow(&session(1), "10.0.0.9:7".parse().unwrap(), &none, Instant::now());
+        udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, now);
+        assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.2:6".parse().unwrap()), "followed audio that has no proven address");
+        session(0).live.lock().unwrap().prove("10.0.0.1:5".parse().unwrap(), now);
+        udp.follow(&session(1), "10.0.0.9:7".parse().unwrap(), &none, now);
         assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.2:6".parse().unwrap()));
-        udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, Instant::now());
+        udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, now + ADDR_TTL * 2);
+        assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.2:6".parse().unwrap()), "followed audio whose address had expired");
+        udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, now);
         assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.1:9".parse().unwrap()));
     }
 
