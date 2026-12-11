@@ -1845,6 +1845,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `manage_server`, as in Gryt, and holds it: space used by kind, the
       biggest channels and files, and Free up space, which asks the server to
       count before it deletes.
+      For a server this app hosts, Hosting shows too and starts with that
+      server's card from My servers (`HostedServerControls`), after the plan
+      and before storage. Not run in the app yet.
 - [x] `StorageTab`'s `FilesView` and `StorageFull` (GRYT-2442, part 4), as
       `storage_files.rs` and `storage_full.rs`. The table sorts by its
       headers, searches 250ms after the last key, filters by type, pages by
@@ -5051,8 +5054,12 @@ Still open from that pass:
   Create channel, Create folder and Server settings for whoever's allowed
   them, and last Plugins, Remove from sidebar and Leave server. It opens 8px
   under the name, centred on it, and lands within 1px of Gryt's. The menu
-  is 1px wider, from its longest label. Manage server isn't here yet,
-  though the port can host a server now (`embedded_server.rs`). Server settings carries Gryt's two chips: a warning
+  is 1px wider, from its longest label. Manage server shows for a server
+  this app hosts when you can't open Server settings, and the rail's
+  right-click menu has it under Server settings for any server this app
+  hosts, as Gryt gates them. It opens Settings on My servers, scrolls that
+  server's card into view the way `scrollIntoView` nearest does with 16px
+  to spare, and flashes it. Not run in the app yet. Server settings carries Gryt's two chips: a warning
   "!" when the server, SFU or media worker has an update, and a danger count
   of waiting reports plus bots waiting or asking for more. Opening the menu
   asks for the version, reports and bots the viewer may read.

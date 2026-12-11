@@ -11652,7 +11652,7 @@ impl Render for Client {
                 cx,
             )))
             .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.nm_find, cx)))
-            .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
+            .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
             .children(pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)))

@@ -17,6 +17,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let can_manage = view.role == "owner" || view.role == "admin";
     let may_channels = view.permissions.iter().any(|p| p == "manage_channels");
     let host = view.host.clone();
+    let manage = crate::embedded_server::hosted_at(&host).map(|s| s.id);
 
     let mut items: Vec<AnyElement> = Vec::new();
     if can_manage {
@@ -37,7 +38,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         }
     }
 
-    if may_channels || can_manage {
+    if may_channels || can_manage || manage.is_some() {
         items.push(rule());
     }
     if may_channels {
@@ -50,6 +51,9 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         let waiting = view.reports.len() + view.user_reports.len() + waiting_bots;
         let chips = update.then(|| warning_chip("!".into()).into_any_element()).into_iter().chain((waiting > 0).then(|| danger_chip(waiting.to_string()).into_any_element())).collect();
         items.push(item_with_chips("server-menu-settings", Some((icons::GEAR_SIX_FILL, 16.0, 8.0)), "Server settings".into(), chips, t::TEXT, true, close, |this, _, _| this.open_server_settings(""), cx));
+    }
+    if let Some(id) = manage.filter(|_| !can_manage) {
+        items.push(item_in("server-menu-manage", Some((icons::HARD_DRIVES_FILL, 16.0, 8.0)), "Manage server".into(), t::TEXT, true, close, move |this, _, _| crate::user_settings::manage_server(&mut this.shared.lock().expect("ui state"), &id), cx));
     }
 
     items.push(rule());

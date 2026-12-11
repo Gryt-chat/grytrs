@@ -86,13 +86,14 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-pub fn hosting(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn hosting(c: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let storage = !view.permissions_known || view.permissions.iter().any(|p| p == "manage_server");
     div()
         .flex()
         .flex_col()
         .gap_6()
         .children(view.cloud_usage.clone().map(|u| tab(&u, cx)))
+        .children(crate::embedded_server::hosted_at(&view.host).map(|s| crate::my_servers::card(c, &s, &gryt_core::embedded_config::lan_ip(), cx)))
         .when(storage, |d| d.child(crate::storage_tab::tab(view, cx)))
         .into_any_element()
 }

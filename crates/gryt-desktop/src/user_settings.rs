@@ -11,7 +11,7 @@ const ACCENT_A4: u32 = 0x9184ff34;
 const HIGHLIGHT_MS: f32 = 1600.0;
 
 thread_local! {
-    static JUMP: std::cell::RefCell<Option<(String, i64)>> = const { std::cell::RefCell::new(None) };
+    static JUMP: std::cell::RefCell<Option<(String, i64, bool)>> = const { std::cell::RefCell::new(None) };
     static FLASH: std::cell::RefCell<Option<(String, i64)>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -30,9 +30,13 @@ fn flash(anchor: &str) -> f32 {
 
 fn follow_jump(page_scroll: &gpui::ScrollHandle) {
     let now = crate::now_ms();
-    if let Some((anchor, at)) = JUMP.with(|j| j.borrow().clone()) {
+    if let Some((anchor, at, nearest)) = JUMP.with(|j| j.borrow().clone()) {
         if let Some(row) = crate::probe::drawn_since(&format!("setting:{anchor}"), at) {
-            crate::call_motion::scroll_centre("settings-page", page_scroll, row);
+            if nearest {
+                crate::call_motion::scroll_nearest("settings-page", page_scroll, row, 16.0);
+            } else {
+                crate::call_motion::scroll_centre("settings-page", page_scroll, row);
+            }
             FLASH.with(|f| *f.borrow_mut() = Some((anchor, now)));
             JUMP.with(|j| *j.borrow_mut() = None);
         } else if now - at > 2000 {
@@ -229,7 +233,7 @@ fn pick(st: &mut crate::Shared, id: &'static str, tab: String, query: &str) {
     st.user_settings = Some(tab);
     st.user_settings_picked = Some(id);
     st.user_settings_picked_query = Some(query.to_string());
-    JUMP.with(|j| *j.borrow_mut() = Some((id.to_string(), crate::now_ms())));
+    JUMP.with(|j| *j.borrow_mut() = Some((id.to_string(), crate::now_ms(), false)));
     st.settings_drawer_open = false;
 }
 
@@ -254,12 +258,24 @@ pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
 
 // The web's data-setting: where a search hit scrolls to, and what flashes when it gets there.
 pub(crate) fn anchored(title: &str, d: gpui::Div) -> gpui::Div {
-    let anchor = us::anchor_id(title);
-    let lit = flash(&anchor);
+    anchored_at(&us::anchor_id(title), t::radius_md(), d)
+}
+
+pub(crate) fn hosted_anchor(id: &str) -> String {
+    us::anchor_id(&format!("hosted-server-{id}"))
+}
+
+pub fn manage_server(st: &mut crate::Shared, id: &str) {
+    st.user_settings = Some("servers/my-servers".into());
+    JUMP.with(|j| *j.borrow_mut() = Some((hosted_anchor(id), crate::now_ms(), true)));
+}
+
+pub(crate) fn anchored_at(anchor: &str, radius: f32, d: gpui::Div) -> gpui::Div {
+    let lit = flash(anchor);
     let glow = gpui::Rgba { a: rgba(ACCENT_A4).a * lit, ..rgba(ACCENT_A4) };
     d.relative().child(crate::probe::probe(format!("setting:{anchor}"))).when(lit > 0.0, |d| {
         // GPUI's shadow also fills under the element, so it stands in for the web's background and ring both.
-        d.rounded(px(t::radius_md())).shadow(vec![gpui::BoxShadow { color: glow.into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(8.0), inset: false }])
+        d.rounded(px(radius)).shadow(vec![gpui::BoxShadow { color: glow.into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(8.0), inset: false }])
     })
 }
 
