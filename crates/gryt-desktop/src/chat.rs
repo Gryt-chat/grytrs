@@ -1136,7 +1136,15 @@ fn picker(
         .unwrap_or(0);
     let rail: Vec<(&'static str, usize)> = sections.iter().zip(&starts).map(|(s, &ix)| (s.1, ix)).collect();
 
+    let trigger = if card { CARD_EMOJI.to_string() } else if message_id == COMPOSER_EMOJI { COMPOSER_EMOJI.to_string() } else { format!("msg-box:{message_id}") };
     div()
+        .on_mouse_down_out(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+            if crate::probe::bounds(&trigger).is_some_and(|b| b.contains(&e.position)) {
+                return;
+            }
+            this.shared.lock().expect("ui state").picking_for = None;
+            cx.notify();
+        }))
         .flex()
         .flex_col()
         .w(px(440.0))
@@ -4703,8 +4711,6 @@ pub fn pane(
         let may_post = view.may_here("send_messages");
         crate::poster::track(view, None, empty);
         return card(view.tiny())
-            .children(crate::notices::banner(view, cx))
-            .children(crate::plan_mode::banner(view, cx))
             .child(header(view, cx))
             .children(crate::server_notice::panel(view, cx))
             .child(crate::forum::view(view, &palette, crate::now_ms(), may_post, cx))
@@ -4714,8 +4720,6 @@ pub fn pane(
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
     card(view.tiny())
-        .children(crate::notices::banner(view, cx))
-        .children(crate::plan_mode::banner(view, cx))
         .child(header(view, cx))
         .children(crate::server_notice::panel(view, cx))
         .children(
