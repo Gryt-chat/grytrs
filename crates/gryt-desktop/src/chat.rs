@@ -3601,7 +3601,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 ))
                 .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1))),
         )
-        .child(
+        .children((channel.is_some() && !view.tiny()).then(|| {
             div()
                 .relative()
                 .child(action(
@@ -3618,8 +3618,8 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     },
                     cx,
                 ))
-                .when(view.more_menu, |d| d.child(gpui::deferred(more_menu(view, cx)).with_priority(1))),
-        );
+                .when(view.more_menu, |d| d.child(gpui::deferred(more_menu(view, cx)).with_priority(1)))
+        }));
     match channel.filter(|c| crate::poster::has_strip(c)) {
         Some(c) => crate::poster::strip(c, lead.into_any_element(), buttons.into_any_element()),
         None => div()

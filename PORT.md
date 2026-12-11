@@ -1739,8 +1739,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       ticked as "Already in" with Jonas addable, all three notice sentences
       with the shield switching, and the stacked warning counting four
       servers — `findings/group-and-privacy.md`.
-      Two gaps. The egg is `@gryt/owl`, so a group with no picture is a
-      letter. Choose a picture is the platform picker and a POST to
+      Two gaps. Choose a picture is the platform picker and a POST to
       `/api/uploads/group-icon` now. And the
       notice sits above the composer in the conversation there; here it
       still stands under the card in the info panel (`dm_info.rs`).
@@ -2196,7 +2195,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       queue. With only `view_reports` and `manage_reports` the person card
       loses kick and ban, and the message card keeps all three, as Gryt does.
       See `findings/reports.md`.
-      One gap. Clicking an image doesn't open the lightbox.
+      Clicking an image opens the lightbox, above the settings dialog.
 - [x] `ReportUserDialog` as `report_user.rs` in Core and in the desktop
       crate, with `useReportUser` and the `useBlocks` list behind it. The
       reason is required and capped at 1000 UTF-16 units, the same count JS
