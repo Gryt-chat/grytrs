@@ -456,9 +456,10 @@ here, ahead of everything else, against the TSX.
       sits between Edit and Delete when the role has `report_messages`, the
       same row the message menu has. Checked on a file's menu on a local
       server, and pressing Report there got "Report submitted" back. Copy
-      Image wasn't seen, since nobody had posted a picture there. One gap:
-      the emoji submenu is a whole picker nested in the menu, so the smiley
-      opens this client's own picker.
+      Image wasn't seen, since nobody had posted a picture there. The
+      emoji row ends in a smiley that opens this client's picker beside the
+      menu, which stays open, and a pick closes both. Gryt opens its
+      submenu on hover; here it takes a click.
 - [x] `LinkPreviewCard` — and `@gryt/core`'s `links/preview.ts` and
       `links/providers.ts`, which carry the card rule, the failure wording,
       the URL scan and the seventy-six sites we know by name. The provider
