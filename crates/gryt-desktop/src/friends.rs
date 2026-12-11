@@ -293,6 +293,8 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
     let id = r.server_user_id.clone();
     div()
         .id(gpui::SharedString::from(format!("friend-who-{}", r.server_user_id)))
+        .relative()
+        .child(crate::probe::probe(format!("friend-row:{}", r.server_user_id)))
         .flex()
         .min_w(px(0.0))
         .items_center()
