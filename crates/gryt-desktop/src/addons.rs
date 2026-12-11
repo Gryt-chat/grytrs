@@ -1,6 +1,7 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use gryt_core::addons as ad;
 use serde_json::{Value, json};
@@ -14,6 +15,34 @@ struct Host {
     world: Arc<Mutex<World>>,
     running: BTreeSet<String>,
     playing: Vec<String>,
+    sends: BTreeMap<String, (Instant, u32)>,
+}
+
+const SENDS_PER_WINDOW: u32 = 30;
+const SEND_WINDOW: Duration = Duration::from_secs(10);
+
+fn settle(effects: Vec<(String, Effect)>, sends: &mut BTreeMap<String, (Instant, u32)>, now: Instant) -> Vec<(String, Effect)> {
+    let last_status: BTreeMap<&str, usize> = effects.iter().enumerate().filter(|(_, (_, e))| matches!(e, Effect::Status(_))).map(|(i, (id, _))| (id.as_str(), i)).collect();
+    let keep: Vec<bool> = effects
+        .iter()
+        .enumerate()
+        .map(|(i, (id, e))| match e {
+            Effect::Status(_) => last_status.get(id.as_str()) == Some(&i),
+            Effect::Send { .. } => {
+                let (start, n) = sends.entry(id.clone()).or_insert((now, 0));
+                if now.duration_since(*start) >= SEND_WINDOW {
+                    (*start, *n) = (now, 0);
+                }
+                *n += 1;
+                if *n == SENDS_PER_WINDOW + 1 {
+                    eprintln!("[addon:{id}] sent over {SENDS_PER_WINDOW} messages in {} s, so the rest are dropped", SEND_WINDOW.as_secs());
+                }
+                *n <= SENDS_PER_WINDOW
+            }
+            _ => true,
+        })
+        .collect();
+    effects.into_iter().zip(keep).filter_map(|(e, k)| k.then_some(e)).collect()
 }
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
@@ -29,7 +58,7 @@ pub fn start() {
     let (tx, effects) = channel();
     let world = Arc::new(Mutex::new(world));
     let commands = host::spawn(world.clone(), grants, tx, crate::wake);
-    *HOST.lock().expect("addons") = Some(Host { commands, effects, world, running: BTreeSet::new(), playing: Vec::new() });
+    *HOST.lock().expect("addons") = Some(Host { commands, effects, world, running: BTreeSet::new(), playing: Vec::new(), sends: BTreeMap::new() });
     reconcile();
 }
 
@@ -122,7 +151,8 @@ pub fn sync(c: &mut Client) {
             h.playing = playing.clone();
             let _ = h.commands.send(Command::Processes(playing));
         }
-        h.effects.try_iter().collect()
+        let effects = h.effects.try_iter().collect();
+        settle(effects, &mut h.sends, Instant::now())
     };
     for (id, effect) in effects {
         match effect {
@@ -158,9 +188,28 @@ pub fn debug(rest: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_latest_status_goes_out_and_sends_are_rate_limited() {
+        let status = |id: &str, s: &str| (id.to_string(), Effect::Status(s.into()));
+        let send = |id: &str| (id.to_string(), Effect::Send { topic: "t".into(), data: Value::Null, host: None });
+        let mut effects = vec![status("a", "1"), status("b", "1"), status("a", "2"), (String::from("a"), Effect::ClearPanel)];
+        effects.extend((0..SENDS_PER_WINDOW + 5).map(|_| send("a")));
+        effects.push(send("b"));
+        let mut sends = BTreeMap::new();
+        let now = Instant::now();
+        let got = settle(effects, &mut sends, now);
+        assert_eq!(got[..3], [status("b", "1"), status("a", "2"), (String::from("a"), Effect::ClearPanel)]);
+        assert_eq!(got.iter().filter(|(id, e)| id == "a" && matches!(e, Effect::Send { .. })).count(), SENDS_PER_WINDOW as usize);
+        assert_eq!(got.last(), Some(&send("b")));
+        assert!(settle(vec![send("a")], &mut sends, now + Duration::from_secs(1)).is_empty());
+        assert_eq!(settle(vec![send("a")], &mut sends, now + SEND_WINDOW).len(), 1);
+    }
+
     #[test]
     fn reads_gryt_variables_and_skips_comments() {
         let css = ":root { --gryt-accent: #ff0000; /* --gryt-bg: #000000; */ color: red; --gryt-radius-md:4px !important }";
-        assert_eq!(super::gryt_vars(css), vec![("--gryt-accent".to_string(), "#ff0000".to_string()), ("--gryt-radius-md".to_string(), "4px".to_string())]);
+        assert_eq!(gryt_vars(css), vec![("--gryt-accent".to_string(), "#ff0000".to_string()), ("--gryt-radius-md".to_string(), "4px".to_string())]);
     }
 }
