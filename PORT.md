@@ -4626,7 +4626,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       copy (`sealed_files.rs`). A send made offline waits for the reconnect.
       An open DM shows its newest 50 rows, and Load older messages shows 50
       more, as `useMlsConversation` pages the archive. A jump to an older row
-      widens it first (GRYT-2666; not checked against a server yet).
+      widens it first (GRYT-2666). Checked on a throwaway server: with 60
+      rows in a DM, picking row 2 in Search in this chat showed it marked,
+      with Jump to present below.
       Report on somebody else's row sends this device's copy, sender and
       text, as `mlsReportCopy` does, and shows only once `server:info` says
       the server takes it. A sealed group row is reported by the DM's own id.
