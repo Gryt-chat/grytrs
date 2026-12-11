@@ -1,4 +1,9 @@
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use gryt_core::theme::settings::ThemeSettings;
 
@@ -14,19 +19,60 @@ fn path() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("local-storage.json"))
 }
 
-fn read() -> BTreeMap<String, String> {
-    path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+struct Cache {
+    path: Option<PathBuf>,
+    stamp: Option<(SystemTime, u64)>,
+    all: BTreeMap<String, String>,
 }
 
-pub fn set_item(key: &str, value: String) {
-    let mut all = read();
-    all.insert(key.to_string(), value);
-    if let (Some(p), Ok(text)) = (path(), serde_json::to_string(&all)) {
+static STORE: Mutex<Option<Cache>> = Mutex::new(None);
+
+fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
+    let m = std::fs::metadata(p).ok()?;
+    let modified = m.modified().ok()?;
+    let settled = SystemTime::now().duration_since(modified).is_ok_and(|age| age >= Duration::from_secs(2));
+    settled.then_some((modified, m.len()))
+}
+
+fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nonce = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let tmp = p.with_extension(format!("json.{}-{nonce}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let synced = std::fs::File::create(&tmp).and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
+    let written = synced.and_then(|()| std::fs::rename(&tmp, p));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+fn with_store<R>(path: Option<PathBuf>, f: impl FnOnce(&mut BTreeMap<String, String>) -> (bool, R)) -> R {
+    let mut guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let now = path.as_deref().and_then(stamp);
+    let cache = match guard.take() {
+        Some(c) if c.path == path && now.is_some() && c.stamp == now => c,
+        _ => {
+            let all = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            Cache { path, stamp: now, all }
+        }
+    };
+    let cache = guard.insert(cache);
+    let (changed, out) = f(&mut cache.all);
+    if let (true, Some(p), Ok(text)) = (changed, &cache.path, serde_json::to_string(&cache.all)) {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(p, text);
+        cache.stamp = write_atomically(p, &text).ok().and_then(|()| stamp(p));
     }
+    out
+}
+
+fn read() -> BTreeMap<String, String> {
+    with_store(path(), |all| (false, all.clone()))
+}
+
+pub fn set_item(key: &str, value: String) {
+    with_store(path(), |all| (all.get(key) != Some(&value), all.insert(key.to_string(), value)));
 }
 
 pub fn contact_prefs() -> gryt_core::contact_prefs::Stored {
@@ -40,16 +86,11 @@ pub fn save_contact_prefs(stored: &gryt_core::contact_prefs::Stored) {
 }
 
 pub fn remove_item(key: &str) {
-    let mut all = read();
-    if all.remove(key).is_some() {
-        if let (Some(p), Ok(text)) = (path(), serde_json::to_string(&all)) {
-            let _ = std::fs::write(p, text);
-        }
-    }
+    with_store(path(), |all| (all.remove(key).is_some(), ()));
 }
 
 pub fn get_item(key: &str) -> Option<String> {
-    read().remove(key)
+    with_store(path(), |all| (false, all.get(key).cloned()))
 }
 
 pub fn theme() -> ThemeSettings {
@@ -64,4 +105,27 @@ pub fn theme_with(system_dark: bool) -> ThemeSettings {
 pub fn save(write: impl FnOnce(&mut ThemeSettings) -> (&'static str, String)) {
     let (key, value) = write(&mut theme());
     set_item(key, value);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_from_many_threads_all_land_and_outside_edits_are_read() {
+        let dir = std::env::temp_dir().join(format!("gryt-local-store-{}", std::process::id()));
+        let file = dir.join("local-storage.json");
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let file = file.clone();
+                std::thread::spawn(move || (0..25).for_each(|i| with_store(Some(file.clone()), |all| (true, drop(all.insert(format!("{t}.{i}"), "v".into()))))))
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let on_disk: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(on_disk.len(), 200);
+        std::fs::write(&file, r#"{"k":"outside"}"#).unwrap();
+        assert_eq!(with_store(Some(file), |all| (false, all.clone())), BTreeMap::from([("k".to_string(), "outside".to_string())]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
