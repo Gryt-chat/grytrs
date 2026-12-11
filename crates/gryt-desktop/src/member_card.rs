@@ -381,6 +381,14 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
 }
 
 pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::FocusHandle>, cx: &mut Context<Client>) -> Option<AnyElement> {
+    render(view, row, scale, focus, false, cx)
+}
+
+pub fn draw_inline(view: &Shared, row: &crate::Row, cx: &mut Context<Client>) -> Option<AnyElement> {
+    render(view, row, 1.0, None, true, cx)
+}
+
+fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::FocusHandle>, inline: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let row = row.clone();
     let preview = focus.is_none();
     let mine = row.id == view.me && !preview;
@@ -726,7 +734,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                     .child(crate::ui::lift(name))
         }))))
         .children(fingerprint)
-        .child(acts)
+        .children((!inline).then_some(acts))
         .child(who);
 
     Some(
