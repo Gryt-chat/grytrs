@@ -4886,10 +4886,11 @@ impl Client {
     }
 
     pub fn friend_action(&self, host: &str, action: &str, server_user_id: &str) {
+        let Some(server) = self.servers.iter().find(|s| s.host == host) else { return };
         let event = format!("friend:{action}");
         friends::store().note_outbound(host, &event, server_user_id, now_ms());
         contact_store::save_friends(host);
-        let _ = self.commands.send(Command::Friend {
+        let _ = server.commands.send(Command::Friend {
             action: action.to_string(),
             server_user_id: server_user_id.to_string(),
         });
@@ -4908,9 +4909,9 @@ impl Client {
     }
 
     pub fn message_person(&self, host: &str, server_user_id: &str) {
-        let _ = host;
-        self.note_opening(server_user_id);
-        let _ = self.commands.send(Command::OpenDirectMessage {
+        let Some(server) = self.servers.iter().find(|s| s.host == host) else { return };
+        server.shared.lock().expect("ui state").contact.expect_open(server_user_id);
+        let _ = server.commands.send(Command::OpenDirectMessage {
             target_server_user_id: server_user_id.to_string(),
         });
     }
