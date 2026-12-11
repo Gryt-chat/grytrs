@@ -290,7 +290,7 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
 }
 
 fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyElement {
-    let id = r.server_user_id.clone();
+    let (host, id) = (r.host.clone(), r.server_user_id.clone());
     div()
         .id(gpui::SharedString::from(format!("friend-who-{}", r.server_user_id)))
         .relative()
@@ -350,7 +350,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.toggle_card(&id);
+                this.open_friend_card(&host, &id);
                 cx.notify();
             }),
         )

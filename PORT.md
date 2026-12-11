@@ -1698,8 +1698,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the guard's flood window: five in ten minutes, then quiet.
       The card opens from a request row beside it, 12px to the right and level with
       the row's top, as the popover's `side="right" align="start"` does, through
-      the card this client draws for `MemberIdentityCard`. One gap: it needs that
-      server's member row, so it opens only for someone on the server in view.
+      the card this client draws for `MemberIdentityCard`. For someone on a connected
+      server other than the one in view it draws that server's member row,
+      and its Message, friend, copy and block actions go to that server. Report
+      goes to the card's server too. Mention stays off such a card, since the
+      composer belongs to the server in view. A friend on none of the connected servers
+      opens no card, as in Gryt, where the row only opens one when it has a member.
       The right-click menu on a friend row is `friend_menu.rs`: the name,
       Message, then Remove friend, which sends `friend:remove` at once with
       no confirm, as there.
