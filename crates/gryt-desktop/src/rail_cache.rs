@@ -52,6 +52,7 @@ mod tests {
             link: Default::default(),
             starting: false,
             call: None,
+            icon: None,
         }
     }
 
