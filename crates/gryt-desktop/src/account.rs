@@ -207,7 +207,9 @@ pub fn finish_pending(seed: &[u8; 32]) -> Result<(), String> {
     }
     let tokens = fresh_pending()?;
     let (key, certificate) = certify(&tokens, seed)?;
-    save(Some(Stored { tokens, key, certificate }))
+    save(Some(Stored { tokens, key, certificate }))?;
+    crate::mls_desktop::note_account_sign_in();
+    Ok(())
 }
 
 fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), String> {
@@ -337,7 +339,9 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
                 (None, _) => {
                     let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, None)?;
                     let (key, certificate) = certify(&tokens, &crate::seed_store::seed()?)?;
-                    save(Some(Stored { tokens, key, certificate })).map(|()| true)
+                    save(Some(Stored { tokens, key, certificate }))?;
+                    crate::mls_desktop::note_account_sign_in();
+                    Ok(true)
                 }
             }
         })();
@@ -378,7 +382,9 @@ pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), Strin
     let expires_at_ms = crate::now_ms() + (tokens.expires_in.unwrap_or(300.0) * 1000.0) as i64;
     let tokens = Tokens { access_token: tokens.access_token.clone(), refresh_token, id_token: tokens.id_token.clone(), expires_at_ms };
     let (key, certificate) = certify(&tokens, &crate::seed_store::seed()?)?;
-    save(Some(Stored { tokens, key, certificate }))
+    save(Some(Stored { tokens, key, certificate }))?;
+    crate::mls_desktop::note_account_sign_in();
+    Ok(())
 }
 
 static UI: std::sync::OnceLock<Arc<Mutex<Shared>>> = std::sync::OnceLock::new();

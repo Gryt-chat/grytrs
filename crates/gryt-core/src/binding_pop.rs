@@ -33,7 +33,7 @@ fn prefixed(out: &mut Vec<u8>, value: &str, width: usize, what: &str) -> Result<
     Ok(())
 }
 
-pub fn message(context: &str, scope: &str, sub: &str, thumbprint: &str, iat: f64) -> Result<Vec<u8>, String> {
+pub fn message(context: &str, scope: &str, sub: &str, thumbprint: &str, iat: f64, prev: Option<&str>) -> Result<Vec<u8>, String> {
     if !(0.0..=9_007_199_254_740_991.0).contains(&iat) || iat.fract() != 0.0 {
         return Err("A binding's time is a whole number of seconds.".into());
     }
@@ -42,7 +42,19 @@ pub fn message(context: &str, scope: &str, sub: &str, thumbprint: &str, iat: f64
     prefixed(&mut out, sub, 2, "member id")?;
     prefixed(&mut out, thumbprint, 1, "thumbprint")?;
     out.extend_from_slice(&(iat as u64).to_be_bytes());
+    if let Some(prev) = prev {
+        prefixed(&mut out, prev, 2, "previous member id")?;
+    }
     Ok(out)
+}
+
+pub fn proof_json(sub: &str, prev: Option<&str>, pop: &[u8; 64]) -> String {
+    let prev = prev.map(|p| format!(r#","prev":{}"#, Value::from(p))).unwrap_or_default();
+    format!(r#","sub":{}{prev},"pop":"{}""#, Value::from(sub), crate::identity::b64url(pop))
+}
+
+pub fn proven_prev(payload: &Value, proven: bool) -> Option<String> {
+    payload.get("prev").and_then(Value::as_str).filter(|_| proven).map(String::from)
 }
 
 fn wide(parts: &[&[u8]]) -> Scalar {
@@ -95,7 +107,12 @@ pub fn check(payload: &Value, context: &str, thumbprint: &str, member: Option<&s
     }
     let scope = payload.get("scope").and_then(Value::as_str).unwrap_or_default();
     let iat = payload.get("iat").and_then(Value::as_f64).unwrap_or(-1.0);
-    let message = message(context, scope, sub, thumbprint, iat)?;
+    let prev = match payload.get("prev") {
+        None => None,
+        Some(Value::String(p)) => Some(p.as_str()),
+        Some(_) => return Err("That binding's previous member id isn't text.".into()),
+    };
+    let message = message(context, scope, sub, thumbprint, iat, prev)?;
     let signature = base64url_decode(pop).ok_or("Not base64url")?;
     if !verify(&message, &signature) {
         return Err("That binding's proof of possession does not check out.".into());
@@ -147,7 +164,7 @@ mod tests {
         let person = person_key::derive(&seed, SCOPE).unwrap();
         assert_eq!(person.private_key, arr::<32>("0f2cbe02075f40b0504dd5eae2c3c34f5b3d81d7a8b0deec9110ed11ca14dd85"));
         assert_eq!(person.public_key, arr::<32>("d8f5cef95460c0edbb61f083a18483c3cdb06635e79c934a2197d9207f323811"));
-        let m = message(PERSON_POP_CONTEXT, SCOPE, SUB, THUMB, IAT as f64).unwrap();
+        let m = message(PERSON_POP_CONTEXT, SCOPE, SUB, THUMB, IAT as f64, None).unwrap();
         assert_eq!(m, hex(PERSON_MESSAGE));
         let pop = ed25519_dalek::Signer::sign(&ed25519_dalek::SigningKey::from_bytes(&person.private_key), &m).to_bytes();
         assert_eq!(pop, arr::<64>(PERSON_POP));
@@ -156,7 +173,7 @@ mod tests {
         let dm = seed::dm_key_pair(&seed, SCOPE).unwrap();
         assert_eq!(dm.private_key, arr::<32>("ca18f6080688a5c1ac3b83eae0962fe3fbf036cef360a2000cdae6c8c042a57d"));
         assert_eq!(dm.public_key, arr::<32>("87530ea4d52784a5f89991c3644d91aeb5c79304f7d15d0851f8e20395a96d75"));
-        let m = message(DM_POP_CONTEXT, SCOPE, SUB, THUMB, IAT as f64).unwrap();
+        let m = message(DM_POP_CONTEXT, SCOPE, SUB, THUMB, IAT as f64, None).unwrap();
         assert_eq!(m, hex(DM_MESSAGE));
         assert_eq!(xeddsa_sign(&dm.private_key, &m, &z()), arr::<64>(DM_POP));
         assert!(xeddsa_verify(&dm.public_key, &m, &arr::<64>(DM_POP)));
@@ -168,11 +185,42 @@ mod tests {
     }
 
     #[test]
+    fn the_prev_vectors_sign_and_verify_identically() {
+        const TAIL: &str = "000b7372763a766563746f72730008757365725f626f622b36556f577744436b4c6a56304a2d7051473863305448786256684263705230415a4469667431596c35444d000000006939ddc0000a757365725f6775657374";
+        let seed = vector_seed();
+        let person = person_key::derive(&seed, SCOPE).unwrap();
+        let m = message(PERSON_POP_CONTEXT, SCOPE, SUB, THUMB, IAT as f64, Some("user_guest")).unwrap();
+        assert_eq!(m, [PERSON_POP_CONTEXT.as_bytes(), &hex(TAIL)].concat());
+        let pop = ed25519_dalek::Signer::sign(&ed25519_dalek::SigningKey::from_bytes(&person.private_key), &m).to_bytes();
+        assert_eq!(pop, arr::<64>("490cef82a5db94ae9f615973e7a404df3bd41aa4fd2514ac44be46a5c6f6186deea421a264310fa0b99daa354215a0d37f123746a41ef76c50fb68f2cda22a0d"));
+
+        let dm = seed::dm_key_pair(&seed, SCOPE).unwrap();
+        let m = message(DM_POP_CONTEXT, SCOPE, SUB, THUMB, IAT as f64, Some("user_guest")).unwrap();
+        assert_eq!(m, [DM_POP_CONTEXT.as_bytes(), &hex(TAIL)].concat());
+        let pop = arr::<64>("45fc0925007d7a1d0cf1bccf26cec9f77090c6abb40995c62e1dc2780477fe104d5b0adbdf8ca8c8159fe5e82e8fd48d0e1d4bb469c93e7297705da285f09e00");
+        assert_eq!(xeddsa_sign(&dm.private_key, &m, &z()), pop);
+        assert!(xeddsa_verify(&dm.public_key, &m, &pop));
+
+        let identity = Identity::from_secret(&(1..=32).collect::<Vec<u8>>(), SELF_ISSUER).unwrap();
+        let binding = dm_binding::sign_proven(&identity, &dm, SCOPE, SUB, Some("user_guest"), IAT).unwrap();
+        assert_eq!(dm_binding::verify(&binding, SCOPE, Some(SUB)).unwrap().prev.as_deref(), Some("user_guest"));
+        assert_eq!(dm_binding::verify(&binding, SCOPE, None).unwrap().prev, None);
+        let binding = person_key::sign_proven_binding(&identity, &person, SCOPE, SUB, Some("user_guest"), IAT).unwrap();
+        assert_eq!(person_key::verify_binding(&binding, SCOPE, Some(SUB)).unwrap().prev.as_deref(), Some("user_guest"));
+
+        let ok = |_: &[u8], _: &[u8]| true;
+        let payload = serde_json::json!({ "scope": SCOPE, "iat": IAT, "sub": SUB, "pop": "AAAA", "prev": 7 });
+        assert!(check(&payload, DM_POP_CONTEXT, THUMB, Some(SUB), ok).is_err());
+        let signed_without = serde_json::json!({ "scope": SCOPE, "iat": IAT, "sub": SUB, "pop": crate::identity::b64url(&arr::<64>(DM_POP)), "prev": "user_guest" });
+        assert!(check(&signed_without, DM_POP_CONTEXT, THUMB, Some(SUB), |m, s| xeddsa_verify(&dm.public_key, m, s)).is_err());
+    }
+
+    #[test]
     fn bindings_carry_a_pop_that_verifies_for_their_member_only() {
         let seed = vector_seed();
         let identity = Identity::from_secret(&(1..=32).collect::<Vec<u8>>(), SELF_ISSUER).unwrap();
         let person = person_key::derive(&seed, SCOPE).unwrap();
-        let binding = person_key::sign_proven_binding(&identity, &person, SCOPE, SUB, IAT).unwrap();
+        let binding = person_key::sign_proven_binding(&identity, &person, SCOPE, SUB, None, IAT).unwrap();
         let payload: Value = serde_json::from_slice(&base64url_decode(binding.split('.').nth(1).unwrap()).unwrap()).unwrap();
         assert_eq!(payload["pop"], crate::identity::b64url(&arr::<64>(PERSON_POP)));
         assert!(person_key::verify_binding(&binding, SCOPE, Some(SUB)).unwrap().proven);
@@ -181,7 +229,7 @@ mod tests {
         assert!(person_key::verify_binding(&binding, "srv:other", Some(SUB)).is_err());
 
         let dm = seed::dm_key_pair(&seed, SCOPE).unwrap();
-        let binding = dm_binding::sign_proven(&identity, &dm, SCOPE, SUB, IAT).unwrap();
+        let binding = dm_binding::sign_proven(&identity, &dm, SCOPE, SUB, None, IAT).unwrap();
         assert!(dm_binding::verify(&binding, SCOPE, Some(SUB)).unwrap().proven);
         assert!(dm_binding::verify(&binding, SCOPE, Some("user_mallory")).is_err());
         assert!(dm_binding::verify(&binding, "srv:other", Some(SUB)).is_err());
