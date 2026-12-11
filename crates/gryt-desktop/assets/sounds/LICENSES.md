@@ -10,6 +10,11 @@ below rather than from this repository.
 The message sounds and ringtones were trimmed, faded and levelled to the same
 loudness for Gryt, and come from `packages/audio` in the Gryt client. `connect.wav`, `disconnect.wav`, `peer-join.wav`, `peer-leave.wav` and `voice-failed.wav` are Gryt's own. The first two are played on the Marimba from the SGM-V2.01 SoundFont.
 
+The same five sounds in `voice/` are played on other instruments from the Live
+HQ Natural SoundFont GM (V2.5.1). We couldn't find a licence for that SoundFont.
+If you made it or own samples in it and want these taken out, write to us at
+hello@gryt.chat and we'll remove them.
+
 | File | Pixabay sound | By |
 |---|---|---|
 | `message-click.wav` | [Computer Mouse Click 02](https://pixabay.com/sound-effects/computer-mouse-click-02-383961/) | Universfield |
