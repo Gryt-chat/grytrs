@@ -565,9 +565,9 @@ here, ahead of everything else, against the TSX.
 - [x] `GameBand`, `gameCard.ts`, `richActivity.ts` — the Rich Presence band
       on the member card: the verb, the clock, the name, the party pips and
       the buttons, each checked again by `button_link` so a card from an older
-      server cannot hand over a script. One gap: the clock is read per frame
-      rather than on a one-second timer, which is the same thing while the
-      window draws. The icon slot draws the mirror's AVIF.
+      server cannot hand over a script. The clock is read per frame rather than
+      on a one-second timer, which shows the same thing while the window
+      draws. The icon slot draws the mirror's AVIF.
 - [x] `gameDetectPrompt` as `game_detect.rs` in Core and a card in the
       toast stack: the game's icon, "Show Factorio on your card?", the line
       under it, and Wrong game?, Not this one and Show it. Wrong game? also
@@ -746,8 +746,8 @@ here, ahead of everything else, against the TSX.
       who may use a folder — are their own component and their own pair of
       events, and belong with server administration. The Tags block is
       `ForumTagsField`.
-      The 600ms debounce is not ported: a change writes when it happens and
-      the text fields write on the way out. One write either way; what
+      There is no 600ms debounce, on purpose: a change writes when it happens
+      and the text fields write on the way out. One write either way; what
       differs is four rapid changes, which only the permission matrix makes.
 - [x] `ScopePicker`, `ChannelPermissionMatrix`, and `permissions/channelRules.ts`
       and `permissions/folderRules.ts` from `@gryt/core` in `scope.rs`. Both
