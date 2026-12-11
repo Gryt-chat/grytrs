@@ -411,7 +411,7 @@ pub fn composer(
             )
             .child(
                 ui::button("forum-post", Tone::Primary, Size::Small)
-                    .when(!ready, |d| d.opacity(0.4))
+                    .map(|b| if !ready { crate::ui::off(b) } else { b })
                     .child(if state.creating {
                         "Creating\u{2026}"
                     } else {

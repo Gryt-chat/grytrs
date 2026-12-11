@@ -133,6 +133,33 @@ pub fn menu(
     on_pick: OnPick,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    sized_menu(id, chosen, options, open, on_toggle, on_pick, false, cx)
+}
+
+// Gryt's Select at its default size, 44px, where the caller gives no size.
+pub fn menu_large(
+    id: &'static str,
+    chosen: String,
+    options: Vec<(String, Option<String>)>,
+    open: bool,
+    on_toggle: OnToggle,
+    on_pick: OnPick,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    sized_menu(id, chosen, options, open, on_toggle, on_pick, true, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sized_menu(
+    id: &'static str,
+    chosen: String,
+    options: Vec<(String, Option<String>)>,
+    open: bool,
+    on_toggle: OnToggle,
+    on_pick: OnPick,
+    large: bool,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let mut wrap = div().relative().w_full().child(
         div()
             .id(id)
@@ -141,8 +168,8 @@ pub fn menu(
             .items_center()
             .justify_between()
             .gap_2()
-            .min_h(px(36.0))
-            .px_3()
+            .min_h(px(if large { 44.0 } else { 36.0 }))
+            .map(|d| if large { d.px_4() } else { d.px_3() })
             .rounded(px(t::radius_field()))
             .border_1()
             .border_color(rgb(t::BORDER))
@@ -373,7 +400,7 @@ pub fn dialog(
                 .flex_col()
                 .gap_2()
                 .child(field_label("Default notifications", false))
-                .child(menu(
+                .child(menu_large(
                     "select-level",
                     level_label,
                     kinds::LEVELS
@@ -427,7 +454,7 @@ pub fn dialog(
                 )
                 .child(
                     ui::button("create-go", Tone::Primary, Size::Small)
-                        .when(!can_create, |d| d.opacity(0.4))
+                        .map(|b| if can_create { b } else { ui::off(b) })
                         .child(crate::ui::lift("Create channel"))
                         .on_mouse_down(
                             MouseButton::Left,
