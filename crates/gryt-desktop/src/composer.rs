@@ -395,6 +395,7 @@ impl Composer {
                     kind: Kind::Channel,
                     hint: None,
                     tag: None,
+                    colour: None,
                 })
                 .collect();
         }
@@ -407,6 +408,7 @@ impl Composer {
                 kind: Kind::Member,
                 hint: None,
                 tag: m.tag.clone(),
+                colour: None,
             })
             .collect();
         if st.may_mention_everyone() {
@@ -416,6 +418,7 @@ impl Composer {
                 kind: Kind::Everyone,
                 hint: Some(gryt_core::mention_bar::EVERYONE_HINT.into()),
                 tag: None,
+                colour: None,
             });
             out.push(Candidate {
                 name: "here".into(),
@@ -423,6 +426,7 @@ impl Composer {
                 kind: Kind::Here,
                 hint: Some(gryt_core::mention_bar::HERE_HINT.into()),
                 tag: None,
+                colour: None,
             });
         }
         out.extend(st.mention_roles().into_iter().map(|r| Candidate {
@@ -431,6 +435,7 @@ impl Composer {
             kind: Kind::Role,
             hint: Some("Role".into()),
             tag: None,
+            colour: r.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()),
         }));
         out
     }

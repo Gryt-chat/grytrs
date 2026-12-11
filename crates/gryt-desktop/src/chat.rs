@@ -3867,11 +3867,11 @@ fn mention_suggestions(
                             .size(px(24.0))
                             .rounded(px(12.0))
                             .overflow_hidden()
-                            .bg(rgb(t::ACCENT_5))
+                            .bg(rgb(hit.colour.unwrap_or(t::ACCENT_5)))
                             .text_size(px(12.0))
                             .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(t::ACCENT_11))
+                            .text_color(rgb(if hit.colour.is_some() { t::NEUTRAL_1 } else { t::ACCENT_11 }))
                             .child(match picture {
                                 Some(image) => gpui::img(image)
                                     .size_full()
