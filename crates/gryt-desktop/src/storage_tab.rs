@@ -125,7 +125,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .id("storage-see-all")
                     .cursor_pointer()
                     .text_size(px(13.0))
-                    .text_color(rgb(t::ACCENT))
+                    .text_color(rgb(t::ACCENT_11))
                     .underline()
                     .child(sg::SEE_ALL)
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

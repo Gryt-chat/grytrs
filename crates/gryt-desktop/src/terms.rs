@@ -36,7 +36,7 @@ fn link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Conte
     div()
         .id(id)
         .cursor_pointer()
-        .text_color(rgb(t::ACCENT))
+        .text_color(rgb(t::ACCENT_11))
         .underline()
         .child(label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
