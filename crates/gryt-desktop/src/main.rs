@@ -589,6 +589,7 @@ pub struct Shared {
     pub dm_archive_failed: bool,
     pub clear_history_confirm: bool,
     pub own_devices: Option<Result<Vec<gryt_core::mls_driver::OwnDevice>, String>>,
+    pub awaiting_link: bool,
     pub own_device_remove: Option<(String, Option<String>)>,
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
