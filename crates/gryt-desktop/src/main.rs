@@ -120,6 +120,7 @@ mod avatar_store;
 mod pins_store;
 mod rail_menu;
 mod list_menu;
+mod friend_menu;
 mod smiley_prefs;
 mod developer;
 mod profile;
@@ -593,6 +594,7 @@ pub struct Shared {
     pub account_menu: bool,
     pub rail_menu: Option<rail_menu::Open>,
     pub list_menu: Option<gpui::Point<gpui::Pixels>>,
+    pub friend_menu: Option<friend_menu::Open>,
     pub user_menu: Option<user_menu::Open>,
     pub version_status: Option<gryt_core::protocol::VersionStatus>,
     pub tile_order: Vec<String>,
@@ -7140,6 +7142,19 @@ impl Client {
         self.shared.lock().expect("ui state").list_menu = None;
     }
 
+    pub fn close_friend_menu(&self) {
+        self.shared.lock().expect("ui state").friend_menu = None;
+    }
+
+    pub fn open_friend_menu(&self, open: friend_menu::Open) {
+        self.close_row_menu();
+        self.close_server_menu();
+        self.close_account_menu();
+        self.close_rail_menu();
+        self.close_list_menu();
+        self.shared.lock().expect("ui state").friend_menu = Some(open);
+    }
+
     pub fn open_list_menu(&self, at: gpui::Point<gpui::Pixels>) {
         self.close_row_menu();
         self.close_server_menu();
@@ -11561,6 +11576,7 @@ impl Render for Client {
                 pop("rail_menu_menu", &view, |view| rail_menu::menu(&view, &contact, &hosts, cx))
             })
             .children(pop("list_menu_menu", &view, |view| list_menu::menu(&view, cx)))
+            .children(pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)))
             .children(pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)))
             .children(pop("chat_context_menu", &view, |view| chat::context_menu(&view, cx)))
             .children(pop("doctor_dialog", &view, |view| doctor::dialog(&view, &self.doctor, cx)))
@@ -13276,7 +13292,7 @@ fn main() {
                         let _ = weak.update(cx, |this, cx| {
                             let (more, other) = {
                                 let st = this.shared.lock().expect("ui state");
-                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.plus_menu || st.account_menu || st.list_menu.is_some() || st.menu.is_some() || st.panel == Panel::Pins)
+                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.plus_menu || st.account_menu || st.list_menu.is_some() || st.friend_menu.is_some() || st.menu.is_some() || st.panel == Panel::Pins)
                             };
                             let rail = this.servers.iter().any(|s| s.shared.lock().expect("ui state").rail_menu.is_some());
                             if !(more || other || rail) {
@@ -13295,6 +13311,7 @@ fn main() {
                             this.shared.lock().expect("ui state").plus_menu = false;
                             this.close_account_menu();
                             this.close_list_menu();
+                            this.close_friend_menu();
                             this.close_rail_menu();
                             this.close_menu();
                             if this.shared.lock().expect("ui state").panel == Panel::Pins {

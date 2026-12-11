@@ -1605,10 +1605,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The book and the requests already announced are saved per host under
       `gryt_friends`, in `friendsStore.ts`'s shape. Incoming requests share
       the guard's flood window: five in ten minutes, then quiet.
-      Two gaps. The card opens from a row there through `MemberIdentityCard`
+      One gap. The card opens from a row there through `MemberIdentityCard`
       in a popover; here the row opens the card this client already draws.
-      And the right-click menu is a `ContextMenu` there. A friend row here
-      has none yet, though member rows have theirs (`user_menu.rs`).
+      The right-click menu on a friend row is `friend_menu.rs`: the name,
+      Message, then Remove friend, which sends `friend:remove` at once with
+      no confirm, as there.
 - [x] `NewMessageDialog`, with `lib/newMessage.ts` as `new_message.rs` in
       Core. The + next to Messages, and `dm:group:create` and
       `dm:group:update` with it.
