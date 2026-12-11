@@ -7707,7 +7707,7 @@ impl Client {
         };
         let Some(listing) = gryt_core::emote_import::listing_for(&link) else {
             let mut st = self.shared.lock().expect("ui state");
-            st.import_problem = Some(gryt_core::emote_import::UNRECOGNISED.to_string());
+            st.import_problem = Some(gryt_core::emote_import::problem_for(&link).to_string());
             cx.notify();
             return;
         };
@@ -13968,10 +13968,10 @@ fn main() {
                 let edit_height =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "16"));
                 let import_url = cx.new(|cx| {
-                    composer::Composer::field(
+                    composer::Composer::small_field(
                         cx,
                         target.clone(),
-                        "https://emoji.gg/pack/... or https://betterttv.com/users/...",
+                        gryt_core::emote_import::LINK_PLACEHOLDER,
                     )
                 });
                 let import_filter = cx.new(|cx| {
