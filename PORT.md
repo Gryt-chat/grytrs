@@ -1773,8 +1773,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       confirm dialog naming him, and Carlo's request reading "You've already
       answered this one." — `findings/friend-button.md`.
       The compact row drops to bare icons only once `isTinyWindow` says so,
-      and carries the hint as a tooltip there. One gap: the dialog's card is
-      the face and name rather than `MemberIdentityCard inline`.
+      and carries the hint as a tooltip there. The dialog's card is the member card drawn inline, without its
+      action row, as `MemberIdentityCard inline` is.
 - [x] `GroupDialog`, `DirectMessagePrivacyNotice` and `dmKeyWarningToast`,
       as `group_dialog.rs` and `dm_privacy.rs` in Core and in the client.
       `dm:group:add` and `dm:group:leave` came with them.
