@@ -167,6 +167,7 @@ mod camera_synth;
 mod video_bench_mac;
 mod bots;
 mod bug_report;
+mod log_capture;
 mod chat;
 mod chat_motion;
 mod composer;
@@ -6172,7 +6173,7 @@ impl Client {
 
     pub fn toggle_bug_logs(&self) {
         if let Some(f) = self.shared.lock().expect("ui state").bug_report.as_mut() {
-            f.logs = if f.logs.is_some() { None } else { Some(call_stats::lines()) };
+            f.logs = if f.logs.is_some() { None } else { Some([log_capture::recent(), call_stats::lines()].concat()) };
         }
     }
 
@@ -6202,9 +6203,15 @@ impl Client {
             let outcome = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(rt) => rt.block_on(async {
                     let sent = gryt_core::http::Body::json(body.as_bytes());
+                    let assertion = seed_store::seed()
+                        .and_then(|seed| br::sign(&seed, &body, (now_ms() / 1000) as u64, &br::random_uuid()))
+                        .map_err(|e| eprintln!("reports  not signed: {e}"))
+                        .ok();
+                    let mut headers = vec![("X-Gryt-App", br::APP)];
+                    headers.extend(assertion.as_deref().map(|a| ("X-Gryt-Identity", a)));
                     tokio::time::timeout(
                         std::time::Duration::from_millis(br::TIMEOUT_MS),
-                        gryt_core::http::post_with_headers(&url, 64 * 1024, &sent, &[("X-Gryt-App", br::APP)]),
+                        gryt_core::http::post_with_headers(&url, 64 * 1024, &sent, &headers),
                     )
                     .await
                 }),
@@ -13008,6 +13015,7 @@ fn main() {
         }
     };
 
+    log_capture::install();
     crash::install();
     #[cfg(target_os = "macos")]
     updater::start();
