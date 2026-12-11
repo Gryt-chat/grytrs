@@ -1236,8 +1236,11 @@ here, ahead of everything else, against the TSX.
       while muted, as Gryt's does. Noise suppression is a setting only, since the engine has
       no noise reduction. Checked in a call on server A: both menus drew,
       the list showed every capture device, and picking another mic moved
-      the call without the engine restarting. Until voice#139 is merged and
-      built into `gryt-voice`, the menus stay empty.
+      the call without the engine restarting. voice#139 merged on 2026-11-18,
+      so the menus fill once the engine in use has it.
+      Gap. A pick also moves Gryt's notification sounds to that speaker
+      (`setNotificationOutputDevice`). The port's sounds play on the system
+      default.
 - [x] `DeviceSwitchModal` — not a device picker: the "you have been
       disconnected because you joined from another device" notice. A 450px
       dialog over the backdrop, the orange warning glyph, Got it and a ✕.

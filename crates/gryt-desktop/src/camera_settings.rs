@@ -35,9 +35,12 @@ fn block(title: &'static str, control: AnyElement) -> AnyElement {
 }
 
 fn store(key: &'static str, value: serde_json::Value) -> Pick {
-    Rc::new(move |_: &mut Client| {
+    Rc::new(move |c: &mut Client| {
         crate::user_store_file::set(key, value.clone());
         crate::camera_ui::restart();
+        if crate::camera::running() {
+            crate::face::follow(c.call_server().1);
+        }
     })
 }
 
