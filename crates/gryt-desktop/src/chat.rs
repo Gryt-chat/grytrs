@@ -258,7 +258,7 @@ fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::R
     held.get_or_insert_with(Default::default).entry(url.to_string()).or_insert_with(|| image.to_image_data(cx.svg_renderer()).ok()).clone()
 }
 
-fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
+pub(crate) fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
     let mut rows: Vec<(f32, f32, f32)> = Vec::new();
     for &(_, x, y) in stops {
         match rows.last_mut() {
@@ -352,11 +352,12 @@ fn line_element_at(
         );
     let layout = text.layout().clone();
     let element = line_text(id, line, text, message, actions);
-    if line.pills.is_empty() && line.emoji.is_empty() {
+    let element = if line.pills.is_empty() && line.emoji.is_empty() {
         element
     } else {
-        Pills { child: element, layout, pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm() }.into_any_element()
-    }
+        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm() }.into_any_element()
+    };
+    crate::text_select::selectable(element, layout, message, id)
 }
 
 fn line_text(
