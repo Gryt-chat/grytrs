@@ -293,7 +293,11 @@ impl Store {
             .collect();
         if let Some(last) = self.archive.messages(conversation_id).last() {
             let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
-            let line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));
+            let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));
+            if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
+                let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into());
+                line = format!("{line} (shared by {by})");
+            }
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
         st.dm_messages.insert(conversation_id.into(), lines);
