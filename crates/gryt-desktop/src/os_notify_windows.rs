@@ -220,10 +220,16 @@ fn serve_clicks() {
     }
     // Windows only routed old toasts here once this key named the class; the shortcut's CLSID alone wasn't enough.
     let app = format!(r"HKCU\Software\Classes\AppUserModelId\{APP_ID}");
-    for (name, data) in [("DisplayName", "Gryt".to_string()), ("CustomActivator", format!("{{{ACTIVATOR:?}}}"))] {
-        let added = std::process::Command::new("reg").args(["add", &app, "/v", name, "/d", &data, "/f"]).output();
+    // A click with the app closed starts LocalServer32's command, with -Embedding appended.
+    let server = format!(r"HKCU\Software\Classes\CLSID\{{{ACTIVATOR:?}}}\LocalServer32");
+    let exe = std::env::current_exe().map(|e| format!("\"{}\"", e.display())).unwrap_or_default();
+    for (key, name, data) in [(&app, Some("DisplayName"), "Gryt".to_string()), (&app, Some("CustomActivator"), format!("{{{ACTIVATOR:?}}}")), (&server, None, exe)] {
+        let value = name.map_or(vec!["/ve"], |n| vec!["/v", n]);
+        let mut reg = std::process::Command::new("reg");
+        std::os::windows::process::CommandExt::creation_flags(&mut reg, 0x0800_0000);
+        let added = reg.arg("add").arg(key).args(&value).args(["/d", &data, "/f"]).output();
         if !added.is_ok_and(|o| o.status.success()) {
-            eprintln!("toast    could not write {name} under {app}");
+            eprintln!("toast    could not write {} under {key}", name.unwrap_or("the default value"));
         }
     }
     unsafe {
