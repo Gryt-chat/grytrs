@@ -375,7 +375,8 @@ pub fn edit(
                         .child(
                             div()
                                 .text_size(px(t::TEXT_XS))
-                                .text_color(rgb(t::MUTED))
+                                .line_height(px(16.0))
+                                .text_color(rgb(t::TEXT))
                                 .child(FOLDER_NOTE),
                         )
                         .children(crate::scope_picker::picker(view, &view.scope, true, cx))
