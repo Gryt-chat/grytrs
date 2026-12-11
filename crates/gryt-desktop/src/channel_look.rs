@@ -11,6 +11,8 @@ use crate::theme::{self as t, rgb};
 use crate::{Client, Shared};
 
 static SAVES: AtomicU64 = AtomicU64::new(0);
+// The colour the pattern swatches keep while the picker is dragged, so they aren't re-derived and re-drawn per move.
+static SWATCH_COLOUR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 fn apply(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>)) -> Option<Command> {
     let mut st = this.shared.lock().expect("ui state");
@@ -105,6 +107,7 @@ fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(&mut
         row.push(dot(i + 1, Some(c), held.as_deref() == Some(c), cx));
     }
     let shown = value.unwrap_or("#888888").to_string();
+    let live = crate::colour_picker::live(key).unwrap_or_else(|| shown.clone());
     let any = div()
         .flex_none()
         .child(
@@ -116,7 +119,7 @@ fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(&mut
                 .size(px(22.0))
                 .cursor_pointer()
                 .tooltip(crate::ui::tip("Any other colour"))
-                .child(div().w(px(18.0)).h(px(14.0)).border_1().border_color(gpui::rgb(0x777777)).bg(crate::member_card::css_colour(&shown).unwrap_or_else(|| gpui::rgb(0x888888))))
+                .child(div().w(px(18.0)).h(px(14.0)).border_1().border_color(gpui::rgb(0x777777)).bg(crate::member_card::css_colour(&live).unwrap_or_else(|| gpui::rgb(0x888888))))
                 .on_mouse_down(MouseButton::Left, {
                     let shown = shown.clone();
                     move |_, window, cx| {
@@ -175,6 +178,10 @@ pub fn page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let right = if two { inner - 248.0 } else { inner } - 4.0;
     let cols = if wide { 5.0 } else { 3.0 };
     let sw = ((right - (cols - 1.0) * 8.0) / cols).floor();
+    let swatch_colour = {
+        let mut held = SWATCH_COLOUR.lock().expect("swatch colour");
+        if crate::colour_picker::dragging() { held.get_or_insert_with(|| c1.clone()).clone() } else { *held = None; c1.clone() }
+    };
 
     let mut out = div().flex().flex_col().gap_4();
     if let Some(p) = parsed {
@@ -248,13 +255,13 @@ pub fn page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .max_h(px(416.0))
             .overflow_y_scroll()
             .pr_1()
-            .child(grid(vec![pattern_swatch(n, &c1, None, pattern.is_none(), sw, cx)]));
+            .child(grid(vec![pattern_swatch(n, &swatch_colour, None, pattern.is_none(), sw, cx)]));
         for (group, ids) in cp::swatch_patterns() {
             let cells = ids
                 .into_iter()
                 .map(|id| {
                     n += 1;
-                    pattern_swatch(n, &c1, Some(id), pattern.as_deref() == Some(id), sw, cx)
+                    pattern_swatch(n, &swatch_colour, Some(id), pattern.as_deref() == Some(id), sw, cx)
                 })
                 .collect();
             list = list.child(

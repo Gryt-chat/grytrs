@@ -923,9 +923,12 @@ here, ahead of everything else, against the TSX.
       a square drag of about 90 moves and a hue drag each made one write,
       one `channel_look` row each in the audit log, and Channel colour and
       First colour both reached the database. Second colour and the
-      eyedropper weren't tried. With a poster up, a First colour drag draws
-      at about 10 frames a second, because the poster and every pattern
-      swatch redraw for each colour.
+      eyedropper weren't tried. With a poster up, a First colour drag drew
+      at about 10 frames a second, because every pattern swatch was derived
+      and rasterised again for each colour. The swatches now keep the colour
+      the drag started on and catch up on release, and the colour is handed
+      to the Client at most every 50ms, so the poster re-derives at that rate.
+      The picker and its swatch follow every move. Not measured since.
 
 ## Client — voice and video
 
