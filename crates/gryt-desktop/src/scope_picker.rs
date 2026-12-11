@@ -246,7 +246,7 @@ pub fn picker(
     };
 
     let open = view.scope_menu;
-    let mut out = vec![crate::create_channel::menu(
+    let mut out = vec![crate::create_channel::menu_large(
         if folder_half { "scope-folder" } else { "scope-channel" },
         chosen,
         options,
