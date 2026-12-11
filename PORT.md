@@ -1134,7 +1134,11 @@ here, ahead of everything else, against the TSX.
       people get tiles and the alone timer counts them. `call:error` is a
       toast, and a refused ring shares the voice failure's toast, so the join
       that fails after it doesn't put a second one up. The capsule takes you back to the conversation, not to a
-      channel. Not checked in a running call yet, since that needs a mic.
+      channel. Checked on a throwaway server: the port rang Gryt's web client
+      in a one-to-one DM, the web client answered, both showed two tiles,
+      and hanging up in the port left the other side alone in the call. A
+      group DM call keeps its messages and composer, and the info panel steps
+      aside within a second and comes back after.
       `callRequest` is `call_request.rs`: Call on a friend's card on
       Messages home asks for the call and opens the DM, and the call rings
       once that conversation is the open one. Compare codes has
