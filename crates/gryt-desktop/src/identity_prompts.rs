@@ -156,12 +156,23 @@ fn save_file(words: String, cx: &mut Context<Client>) {
     let picked = cx.prompt_for_new_path(&dir, Some(FILE_NAME));
     cx.spawn(async move |_, _| {
         if let Ok(Ok(Some(path))) = picked.await {
-            if let Err(e) = std::fs::write(&path, file_text(&words)) {
+            if let Err(e) = write_private(&path, file_text(&words).as_bytes()) {
                 println!("words    couldn't save {}: {e}", path.display());
             }
         }
     })
     .detach();
+}
+
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut f = options.open(path)?;
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    std::io::Write::write_all(&mut f, bytes)
 }
 
 pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_label: &'static str, hide: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> gpui::Div {
