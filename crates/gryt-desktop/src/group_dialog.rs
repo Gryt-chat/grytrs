@@ -20,7 +20,8 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .find(|e| e.conversation.conversation_id == conversation_id)?;
     let c = entry.conversation;
     let title = gryt_core::dm::conversation_title(&c);
-    let can_add = view.permissions.iter().any(|p| p == "create_groups");
+    let made = view.group_made;
+    let can_add = !made && view.permissions.iter().any(|p| p == "create_groups");
 
     let already: BTreeSet<String> =
         c.members.iter().map(|m| m.server_user_id.clone()).collect();
@@ -59,13 +60,13 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_size(px(18.0))
                 .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
-                .child(gd::TITLE),
+                .child(if made { gd::MADE_TITLE } else { gd::TITLE }),
         )
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(gd::description(can_add)),
+                .child(if made { gd::MADE_DESCRIPTION } else { gd::description(can_add) }),
         )
         .child(face_fields(&seed, picture, &conversation_id, &typed, &title, cx));
 
@@ -107,7 +108,8 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex_wrap()
             .items_center()
             .justify_between()
-            .child(
+            .when(made, |d| d.justify_end())
+            .children((!made).then(|| {
                 ui::button("group-leave", ui::Tone::Danger, ui::Size::Medium)
                     .flex_none()
                     .child(crate::ui::lift(gd::LEAVE))
@@ -117,8 +119,8 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             this.leave_group(&leaving.clone());
                             cx.notify();
                         }),
-                    ),
-            )
+                    )
+            }))
             .child(
                 ui::button("group-done", ui::Tone::Primary, ui::Size::Medium)
                     .flex_none()

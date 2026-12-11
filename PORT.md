@@ -1680,9 +1680,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       again in a moment." — `findings/new-message.md`.
       The search is a real field and has the caret as the dialog opens.
       Backspace on an empty search takes the last person off, and Escape
-      closes the dialog, as in Gryt. Two gaps. The name-and-picture step is
-      `GroupFaceFields` from `GroupDialog`, its own row, so a create opens
-      the group and stops. And only the server being looked at offers people: one
+      closes the dialog, as in Gryt. A create now opens the Name and picture
+      step, which is Group settings without the add list and Leave, so the
+      picture can be chosen there. The name in it is still a label that only
+      the debug socket types into, as in Group settings itself. One gap: only the server being looked at offers people: one
       `Shared` is one server, and member lists do not cross the way the DM
       directory does.
 - [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`
