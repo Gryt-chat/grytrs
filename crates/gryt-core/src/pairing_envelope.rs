@@ -302,7 +302,7 @@ mod tests {
         let f: Value = serde_json::from_str(include_str!("../tests/pairing_envelope_fixtures.json")).unwrap();
         let mut v: Value = serde_json::from_str(f["good"].as_str().unwrap()).unwrap();
         let server = |host: &str| json!({ "host": host, "name": host, "scope": "s", "scheme": "http" });
-        v["servers"] = json!([server("chat.example"), server("box.lan:5000")]);
+        v["servers"] = json!([server("chat.example"), server("box.local:5000")]);
         v.as_object_mut().unwrap().remove("history");
         let e = decode(v.to_string().as_bytes()).unwrap();
         assert_eq!(e.servers.iter().map(|s| s.scheme.as_deref()).collect::<Vec<_>>(), [None, Some("http")]);
