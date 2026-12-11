@@ -118,6 +118,10 @@ pub fn field(
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_6))
                 .bg(rgb(t::NEUTRAL_3))
+                .on_action(cx.listener(move |this, _: &crate::composer::Backspace, _, cx| {
+                    this.pop_forum_tag(owner);
+                    cx.notify();
+                }))
                 .children(
                     tags.iter()
                         .enumerate()

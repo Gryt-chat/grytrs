@@ -378,7 +378,13 @@ impl ServerState {
             "history" => s.on_channel_history(payload),
             "created" => s.on_created(payload, &open),
             "updated" => s.on_updated(payload, &open),
-            _ => s.on_deleted(payload, &open),
+            _ => {
+                s.on_deleted(payload, &open);
+                let gone = payload.get("thread_id").and_then(serde_json::Value::as_str);
+                if gone.is_some() && self.thread.as_ref().map(|o| o.thread.thread_id.as_str()) == gone {
+                    self.thread = None;
+                }
+            }
         }
     }
 
@@ -1704,6 +1710,16 @@ mod tests {
         assert!(st.apply_thread_reply(msg("c", "4")).is_some());
         let ids: Vec<_> = st.thread.as_ref().unwrap().replies.iter().map(|m| m.message_id.as_str()).collect();
         assert_eq!(ids, ["1", "2", "3"]);
+    }
+
+    #[test]
+    fn deleting_the_open_thread_closes_its_panel_and_another_thread_leaves_it() {
+        let open = Thread { thread_id: "t".into(), conversation_id: "c".into(), ..Default::default() };
+        let mut st = ServerState { open: Some("c".into()), thread: Some(OpenThread { thread: open, ..Default::default() }), ..Default::default() };
+        st.apply_thread_summary("deleted", &serde_json::json!({ "conversation_id": "c", "thread_id": "u", "root_message_id": "m2" }));
+        assert!(st.thread.is_some());
+        st.apply_thread_summary("deleted", &serde_json::json!({ "conversation_id": "c", "thread_id": "t", "root_message_id": "m1" }));
+        assert!(st.thread.is_none());
     }
 
     #[test]
