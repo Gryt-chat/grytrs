@@ -537,7 +537,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .banner
         .as_ref()
         .filter(|(_, video)| *video)
-        .and_then(|(id, _)| if id.starts_with('/') { Some(id.clone()) } else { view.file_url(id, false) })
+        .and_then(|(id, _)| if crate::images::local_allowed(id) { Some(id.clone()) } else { view.file_url(id, false) })
         .map(|url| {
             let shape = |i: gpui::Img| i.rounded_t(px(t::radius_surface() - 1.0));
             let video = match fade {

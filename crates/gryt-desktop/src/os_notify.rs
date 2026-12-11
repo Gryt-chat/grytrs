@@ -101,7 +101,7 @@ fn uploaded(url: &str) -> Option<image::RgbaImage> {
     if response.status != 200 {
         return None;
     }
-    let picture = image::load_from_memory(&response.body).ok()?;
+    let picture = crate::images::decode(&response.body)?;
     Some(picture.resize_to_fill(FACE, FACE, image::imageops::FilterType::Lanczos3).to_rgba8())
 }
 

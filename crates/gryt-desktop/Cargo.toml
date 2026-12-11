@@ -24,6 +24,8 @@ serde_json = "1"
 # GPUI's own image, with AVIF on: Mozilla's mp4parse for the container and VideoLAN's dav1d for the
 # picture. Every Gryt server re-encodes avatars to AVIF. dav1d comes from vcpkg on Windows.
 image = { version = "0.25.10", default-features = false, features = ["avif-native", "jpeg", "png"] }
+# The same mp4parse image uses, to read the AV1 frame size before dav1d allocates for it.
+mp4parse = "0.17"
 # The doctor's upgrade check opens a WebSocket of its own rather than asking
 # the session, because what it is testing is whether the upgrade works at all.
 # Already in the tree under gryt-core.
