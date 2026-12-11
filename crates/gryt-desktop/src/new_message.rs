@@ -8,7 +8,7 @@ use gryt_core::new_message::{self as nm, Candidate, Mode};
 use crate::composer::Composer;
 use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
-const CARD: f32 = 440.0;
+const CARD: f32 = 512.0;
 const FACE: f32 = 32.0;
 const LIST_MAX: f32 = 320.0;
 
@@ -74,7 +74,7 @@ pub fn dialog(
         .flex_col()
         .w(px(CARD))
         .max_w_full()
-        .gap(px(14.0))
+        .gap_4()
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
         .bg(rgb(t::SURFACE))
@@ -135,21 +135,15 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
         .justify_between()
         .child(
             div()
-                .text_size(px(18.0))
-                .font_family(t::font_body_bold())
-                .font_weight(gpui::FontWeight::BOLD)
+                .text_size(px(t::TEXT_BASE))
+                .line_height(px(24.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(nm::title(mode)),
         )
         .child(
-            div()
-                .id("new-message-close")
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(28.0))
-                .rounded(px(t::radius_control()))
-                .cursor_pointer()
-                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+            crate::ui::icon_button("new-message-close", crate::ui::Tone::Ghost, crate::ui::Size::Small)
+                .aria_label("Close")
                 .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -393,6 +387,7 @@ fn row(
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(emoji::shortcodes(&c.nickname).to_string()),
@@ -402,6 +397,7 @@ fn row(
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_size(px(t::TEXT_XS))
+                .line_height(px(16.0))
                 .text_color(rgb(t::NEUTRAL_10))
                 .child(line),
         );
