@@ -7,7 +7,8 @@ use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::http::header::{HeaderMap, HeaderValue, REFERER};
 use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
 
-const ORIGIN: &str = "https://www.youtube-nocookie.com/";
+const YOUTUBE: &str = "https://www.youtube-nocookie.com/";
+const VIMEO: &str = "https://player.vimeo.com/";
 
 struct Live {
     view: WebView,
@@ -26,10 +27,23 @@ pub fn supported() -> bool {
     *OK.get_or_init(|| wry::webview_version().is_ok())
 }
 
-pub fn youtube_src(url: &str) -> Option<String> {
+pub fn embed_src(url: &str) -> Option<String> {
+    youtube_src(url).or_else(|| vimeo_src(url))
+}
+
+fn youtube_src(url: &str) -> Option<String> {
     let id = gryt_core::embeds::youtube(url)?;
     let clean = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    clean.then(|| format!("{ORIGIN}embed/{id}?autoplay=1"))
+    clean.then(|| format!("{YOUTUBE}embed/{id}?autoplay=1"))
+}
+
+fn vimeo_src(url: &str) -> Option<String> {
+    let id = gryt_core::embeds::vimeo(url)?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then(|| format!("{VIMEO}video/{id}?autoplay=1"))
+}
+
+fn origin(src: &str) -> &'static str {
+    if src.starts_with(VIMEO) { VIMEO } else { YOUTUBE }
 }
 
 pub fn playing(key: &str) -> bool {
@@ -94,14 +108,15 @@ pub fn sweep(covered: bool) -> AnyElement {
 }
 
 fn build(src: &str, window: &Window) -> Option<WebView> {
+    let origin = origin(src);
     let mut headers = HeaderMap::new();
-    headers.insert(REFERER, HeaderValue::from_static(ORIGIN));
+    headers.insert(REFERER, HeaderValue::from_static(origin));
     WebViewBuilder::new()
         .with_url(src)
         .with_headers(headers)
         .with_autoplay(true)
         .with_visible(false)
-        .with_navigation_handler(|url| url.starts_with(ORIGIN) || url == "about:blank")
+        .with_navigation_handler(move |url| url.starts_with(origin) || url == "about:blank")
         .with_new_window_req_handler(|url, _| {
             to_browser(&url);
             NewWindowResponse::Deny
@@ -124,7 +139,7 @@ fn rect(b: Bounds<Pixels>) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::youtube_src;
+    use super::{embed_src, youtube_src};
 
     #[test]
     fn only_a_plain_video_id_reaches_the_web_view() {
@@ -135,5 +150,8 @@ mod tests {
         assert_eq!(youtube_src("https://youtu.be/a-b_C1").as_deref(), Some("https://www.youtube-nocookie.com/embed/a-b_C1?autoplay=1"));
         assert_eq!(youtube_src("https://www.youtube.com/watch?v=x%22%3E"), None);
         assert_eq!(youtube_src("https://vimeo.com/1"), None);
+        assert_eq!(embed_src("https://vimeo.com/76979871").as_deref(), Some("https://player.vimeo.com/video/76979871?autoplay=1"));
+        assert_eq!(embed_src("https://player.vimeo.com/video/12").as_deref(), Some("https://player.vimeo.com/video/12?autoplay=1"));
+        assert_eq!(embed_src("https://vimeo.com/channels/staffpicks"), None);
     }
 }

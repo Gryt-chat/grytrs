@@ -1920,7 +1920,7 @@ fn embed(
     let here = view.host.to_lowercase();
     let provider = asks_first(kind, url, &here);
     let player = matches!(kind, Embed::YouTube | Embed::Vimeo | Embed::Twitch | Embed::SoundCloud | Embed::Spotify | Embed::TikTok | Embed::Instagram | Embed::X);
-    let live = crate::webview::supported() && crate::webview::youtube_src(url).is_some();
+    let live = crate::webview::supported() && crate::webview::embed_src(url).is_some();
     let card = match provider {
         Some(provider) if live && !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, cx),
         Some(provider) if player => crate::embeds::player(n, &gryt_core::embeds::dismissal_key(&m.message_id, url), url, &provider, own, view, cx),
