@@ -59,7 +59,9 @@ fn probe_official() {
 
 pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     open_as(c, false, window, cx);
-    window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
+    // After the event: a focus taken inside the + button's mouse-down is lost again.
+    let handle = c.add_address.read(cx).focus_handle.clone();
+    window.defer(cx, move |window, cx| window.focus(&handle, cx));
 }
 
 // The empty Gryt's Welcome page runs the join step in the page, with no dialog over it.
