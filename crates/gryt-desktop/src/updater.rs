@@ -153,7 +153,7 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 }
 
 fn signed_by_gryt(app: &Path) -> bool {
-    let requirement = format!("=anchor apple generic and certificate leaf[subject.OU] = \"{TEAM}\" and identifier \"{BUNDLE_ID}\"");
+    let requirement = format!("=anchor apple generic and certificate leaf[subject.OU] = \"{TEAM}\" and identifier \"{BUNDLE_ID}\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists");
     std::process::Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R"]).arg(requirement).arg(app).status().is_ok_and(|s| s.success())
 }
 
@@ -162,16 +162,20 @@ fn bundle_version(app: &Path) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-fn installable(advertised: &str, bundled: Option<&str>, floor: &str) -> bool {
-    bundled == Some(advertised) && gryt_core::semver::gt(advertised, floor)
+fn leaving_beta() -> bool {
+    !beta() && gryt_core::semver::prerelease(current()).is_some()
+}
+
+fn installable(advertised: &str, bundled: Option<&str>, running: &str, leaving_beta: bool) -> bool {
+    let stable = gryt_core::semver::prerelease(advertised).is_none();
+    bundled == Some(advertised) && (gryt_core::semver::gt(advertised, running) || leaving_beta && stable)
 }
 
 fn verify(app: &Path, version: &str) -> Result<(), String> {
     if !signed_by_gryt(app) {
         return Err(format!("{version} isn't signed by Gryt"));
     }
-    let floor = gryt_core::update_feed::version_to_beat(current(), beta(), false);
-    if !installable(version, bundle_version(app).as_deref(), &floor) {
+    if !installable(version, bundle_version(app).as_deref(), current(), leaving_beta()) {
         return Err(format!("the app in {version} isn't version {version}"));
     }
     Ok(())
@@ -204,6 +208,29 @@ fn links_stay_inside(root: &Path, dir: &Path) -> bool {
     })
 }
 
+fn fresh_dir(prefix: &str) -> std::io::Result<PathBuf> {
+    use std::hash::{BuildHasher, Hasher};
+    let dir = std::env::temp_dir().join(format!("{prefix}-{:016x}", std::hash::RandomState::new().build_hasher().finish()));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir).map(|_| dir)
+}
+
+fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, String> {
+    let file = dir.join(name);
+    std::fs::write(&file, zip).map_err(|e| e.to_string())?;
+    let into = dir.join("unpacked");
+    std::fs::create_dir(&into).map_err(|e| e.to_string())?;
+    let unpacked = std::process::Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(&file).arg(&into).status().map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&file);
+    let Some(app) = unpacked.success().then(|| sole_app(&into)).flatten() else {
+        return Err(format!("{version} didn't unpack"));
+    };
+    verify(&app, version)?;
+    Ok(app)
+}
+
 fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     report(State::Checking, None);
     let feed = feed();
@@ -212,13 +239,16 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     let staged = STAGED.lock().unwrap().as_ref().map(|(v, _)| v.clone());
     let beta = beta();
     let floor = gryt_core::update_feed::version_to_beat(staged.as_deref().unwrap_or(current()), beta, false);
-    for (tag, version) in gryt_core::update_feed::newer_release_tags(&tags, &floor, beta) {
+    let tries = if leaving_beta() { 1 } else { usize::MAX };
+    for (tag, version) in gryt_core::update_feed::newer_release_tags(&tags, &floor, beta).into_iter().take(tries) {
         let base = uc::download_base(&feed, &tag);
         let Ok(r) = block_on(gryt_core::http::get_following(&format!("{base}{}", uc::MANIFEST), 64 * 1024)) else { continue };
-        let Some(manifest) = (r.status == 200).then(|| uc::parse_manifest(&String::from_utf8_lossy(&r.body))).flatten() else { continue };
-        if manifest.version != version || !bare_file_name(&manifest.url) {
+        if r.status != 200 {
             continue;
         }
+        let Some(manifest) = uc::parse_manifest(&String::from_utf8_lossy(&r.body)).filter(|m| m.version == version && bare_file_name(&m.url)) else {
+            return Err(format!("the manifest for {version} doesn't check out"));
+        };
         let announced = |auto_download| Status::Announced { version: Some(version.clone()), reannounce: false, store_managed: false, auto_download, install_when_ready: false };
         if !download {
             report(State::Available(version.clone()), Some(announced(false)));
@@ -237,18 +267,10 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         if zip.status != 200 || !uc::matches(&manifest, &zip.body) {
             return Err(format!("the download for {version} didn't match its manifest"));
         }
-        let dir = std::env::temp_dir().join(format!("grytrs-update-{version}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let file = dir.join(&manifest.url);
-        std::fs::write(&file, &zip.body).map_err(|e| e.to_string())?;
-        let into = dir.join("unpacked");
-        std::fs::create_dir(&into).map_err(|e| e.to_string())?;
-        let unpacked = std::process::Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(&file).arg(&into).status().map_err(|e| e.to_string())?;
-        let Some(app) = unpacked.success().then(|| sole_app(&into)).flatten() else {
-            return Err(format!("{version} didn't unpack"));
-        };
-        verify(&app, &version)?;
+        let dir = fresh_dir(&format!("grytrs-update-{version}")).map_err(|e| e.to_string())?;
+        let app = unpack(&dir, &manifest.url, &zip.body, &version).inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&dir);
+        })?;
         *STAGED.lock().unwrap() = Some((version.clone(), app));
         report(State::Ready(version.clone()), Some(Status::Downloaded { version: Some(version.clone()) }));
         return Ok(Some(version));
@@ -345,12 +367,25 @@ mod tests {
 
     #[test]
     fn bundle_must_be_the_advertised_newer_version() {
-        assert!(installable("1.14.0", Some("1.14.0"), "1.13.0"));
-        assert!(!installable("1.14.0", Some("1.12.0"), "1.13.0"));
-        assert!(!installable("1.14.0", None, "1.13.0"));
-        assert!(!installable("1.13.0", Some("1.13.0"), "1.13.0"));
-        assert!(!installable("1.12.0", Some("1.12.0"), "1.13.0"));
-        assert!(installable("1.12.0", Some("1.12.0"), "0.0.0"));
+        assert!(installable("1.14.0", Some("1.14.0"), "1.13.0", false));
+        assert!(!installable("1.14.0", Some("1.12.0"), "1.13.0", false));
+        assert!(!installable("1.14.0", None, "1.13.0", false));
+        assert!(!installable("1.13.0", Some("1.13.0"), "1.13.0", false));
+        assert!(!installable("1.12.0", Some("1.12.0"), "1.13.0", false));
+        assert!(installable("1.14.0", Some("1.14.0"), "1.15.0-beta.4", true));
+        assert!(!installable("1.14.0-beta.2", Some("1.14.0-beta.2"), "1.15.0-beta.4", true));
+        assert!(!installable("1.14.0", Some("1.13.0"), "1.15.0-beta.4", true));
+    }
+
+    #[test]
+    fn staging_dirs_are_fresh_and_private() {
+        let a = fresh_dir("grytrs-updater-test-fresh").unwrap();
+        let b = fresh_dir("grytrs-updater-test-fresh").unwrap();
+        assert_ne!(a, b);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&a).unwrap().permissions()) & 0o777, 0o700);
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
     }
 
     #[test]
@@ -405,6 +440,37 @@ mod tests {
         assert_eq!(bundle_version(&app).as_deref(), Some("99.0.0"));
         assert!(!signed_by_gryt(&app));
         assert!(verify(&app, "99.0.0").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn apple_development_signature_for_gryts_team_is_refused() {
+        let certs = std::process::Command::new("/usr/bin/security").args(["find-certificate", "-a", "-Z", "-c", "Apple Development"]).output().unwrap();
+        let mut hash = None;
+        let mut ours = None;
+        for line in String::from_utf8_lossy(&certs.stdout).lines() {
+            if let Some(h) = line.strip_prefix("SHA-1 hash: ") {
+                hash = Some(h.trim().to_string());
+            } else if line.contains("\"subj\"") && line.contains(TEAM) {
+                ours = ours.or(hash.clone());
+            }
+        }
+        let dir = scratch("devcert");
+        let app = dir.join("GrytRS.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/gryt-desktop")).unwrap();
+        std::fs::write(app.join("Contents/Info.plist"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string><key>CFBundleExecutable</key><string>gryt-desktop</string></dict></plist>")).unwrap();
+        let team_signed = ours.is_some_and(|h| {
+            let signed = std::process::Command::new("/usr/bin/codesign").args(["-s", &h, "--force", "--timestamp=none", "--identifier", BUNDLE_ID]).arg(&app).status().is_ok_and(|s| s.success());
+            let shown = std::process::Command::new("/usr/bin/codesign").arg("-dv").arg(&app).output().unwrap();
+            signed && String::from_utf8_lossy(&shown.stderr).contains(&format!("TeamIdentifier={TEAM}"))
+        });
+        if team_signed {
+            assert!(!signed_by_gryt(&app));
+        } else {
+            eprintln!("skipped: no Apple Development identity for {TEAM} in the keychain");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
