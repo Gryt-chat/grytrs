@@ -51,6 +51,17 @@ impl Pending {
     }
 }
 
+pub fn say(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, name: &str, text: String, tone: crate::toasts::Tone) {
+    let mut st = shared.lock().expect("ui state");
+    crate::toasts::push(&mut st, crate::toasts::line(&format!("emoji-{name}"), text, tone, crate::now_ms()));
+    drop(st);
+    crate::wake();
+}
+
+pub fn refused(status: u16, body: &[u8]) -> String {
+    crate::emoji_list::refusal(status, &serde_json::from_slice(body).unwrap_or(serde_json::Value::Null))
+}
+
 pub fn settle(list: &mut Vec<Pending>, existing: &[String]) {
     let mut seen: Vec<String> = Vec::new();
     let mut kept: Vec<Pending> = Vec::new();
@@ -525,6 +536,12 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_reads_the_servers_own_words() {
+        assert_eq!(refused(413, br#"{"message":"Too big."}"#), "Too big.");
+        assert_eq!(refused(500, b"<html>"), "HTTP 500");
+    }
+
+    #[test]
     fn only_a_clean_one_counts_towards_upload_all() {
         let mut list = vec![pending("cat"), pending("dog")];
         list[0].check.error = Some("no".into());
@@ -547,6 +564,7 @@ pub fn stage_one(
 ) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         eprintln!("emoji    cannot read {}", path.display());
+        say(shared, name, format!(":{name}: \u{2014} Upload failed."), crate::toasts::Tone::Bad);
         return false;
     };
     let boundary = gryt_core::http::boundary();
@@ -588,17 +606,17 @@ pub fn stage_one(
         Some(&body),
         Some(&watch),
     )) {
-        Ok(r) if (200..300).contains(&r.status) => true,
+        Ok(r) if (200..300).contains(&r.status) => {
+            say(shared, name, format!("Emoji :{name}: queued for processing."), crate::toasts::Tone::Good);
+            true
+        }
         Ok(r) => {
-            eprintln!(
-                "emoji    stage {name} answered {} {}",
-                r.status,
-                String::from_utf8_lossy(&r.body)
-            );
+            say(shared, name, format!(":{name}: \u{2014} {}", refused(r.status, &r.body)), crate::toasts::Tone::Bad);
             false
         }
         Err(e) => {
             eprintln!("emoji    stage {name}: {e}");
+            say(shared, name, format!(":{name}: \u{2014} Upload failed."), crate::toasts::Tone::Bad);
             false
         }
     }
