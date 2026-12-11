@@ -14232,7 +14232,7 @@ fn main() {
                     engine,
                     real_voice,
                     routed: false,
-                    messages: ListState::new(0, ListAlignment::Bottom, px(400.0)),
+                    messages: ListState::new(0, ListAlignment::Bottom, px(400.0)).top_when_short(),
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
                     channels: gpui::ScrollHandle::new(),
                     thread_scroll: gpui::ScrollHandle::new(),
