@@ -2265,10 +2265,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       drives it, and `url` points it somewhere other than the real service.
       Checked against a local stand-in answering 429, 413 and 202.
       Nothing went to the real service. See `findings/bug-report.md`.
-      Three gaps. Reports go unsigned, since the port can't derive the
-      reports key yet. The field is one line where Gryt's has five rows. And
-      the log box attaches nothing, because the port keeps no log. The
-      account menu, About and the game-detection toast open the form.
+      Reports are signed as Gryt's are: an ES256 assertion in
+      `X-Gryt-Identity`, from the key derived under `gryt:reports`, with the
+      public key in the header and `bh` the hash of the posted bytes. A seed
+      that won't open costs the signature, not the report. The field is five
+      rows. The log box attaches the last five minutes of stderr, then
+      the call timeline. The reader drains the pipe and drops what a
+      stalled terminal can't take, so stderr never blocks. The account menu, About and the game-detection toast open the form.
 - [x] `ServerNoticePanel` as `server_notice.rs` in Core and in the desktop
       crate, with `useServerNotice` behind it. `ServerDoctor` was already
       ticked further up. The server sends a kind and a version, and every
