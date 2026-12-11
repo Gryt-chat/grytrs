@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha512};
 
-pub const FEED: &str = "https://github.com/Gryt-chat/gryt";
+pub const FEED: &str = "https://github.com/Gryt-chat/grytrs";
 pub const MANIFEST: &str = "latest-mac-rs.yml";
 pub const INTERVAL_SECS: u64 = 10 * 60;
 pub const LAUNCH_DELAY_SECS: u64 = 10;
@@ -96,7 +96,7 @@ mod tests {
         let atom = r#"<entry><title>Big release!</title><link href="https://github.com/Gryt-chat/gryt/releases/tag/v1.13.0"/></entry>
 <entry><link href='https://github.com/Gryt-chat/gryt/releases/tag/v1.13.1-beta.2'/></entry>"#;
         assert_eq!(atom_tags(atom), vec!["v1.13.0", "v1.13.1-beta.2"]);
-        assert_eq!(download_base(FEED, "v1.13.0"), "https://github.com/Gryt-chat/gryt/releases/download/v1.13.0/");
+        assert_eq!(download_base(FEED, "v1.13.0"), "https://github.com/Gryt-chat/grytrs/releases/download/v1.13.0/");
     }
 
     #[test]
