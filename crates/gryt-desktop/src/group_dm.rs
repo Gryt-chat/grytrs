@@ -22,6 +22,8 @@ pub struct Held {
     pub text: String,
     pub reply_to: Option<String>,
     pub files: Vec<Staged>,
+    pub edit: Option<String>,
+    pub asked_for: Option<String>,
 }
 
 pub fn set_keys(shared: &Arc<Mutex<Shared>>, me: &str, keys: DmKeyPair) {
@@ -138,24 +140,30 @@ fn gate_key(conversation_id: &str, d: &SealDecision) -> Option<String> {
     Some(format!("{conversation_id}::{}", who.join("|")))
 }
 
-pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, held: Held, asked: bool) {
+pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut held: Held, asked: bool) {
     let (host, decision) = {
         let st = shared.lock().expect("ui state");
         let Some(c) = group(&st.host, &held.conversation_id) else { return };
         (st.host.clone(), decision(&st, &c))
     };
-    if let Some(key) = gate_key(&held.conversation_id, &decision) {
+    let gate = gate_key(&held.conversation_id, &decision).or_else(|| held.edit.as_ref().map(|_| format!("{}::edit", held.conversation_id)));
+    if let Some(key) = gate {
         let mut ok = PLAINTEXT_OK.lock().expect("plaintext ok");
-        if asked {
+        if asked && held.asked_for.as_deref() == Some(key.as_str()) {
             ok.insert(key);
         } else if !ok.contains(&key) {
+            held.asked_for = Some(key);
             shared.lock().expect("ui state").group_plaintext = Some(held);
             crate::wake();
             return;
         }
     }
     let keys = KEYS.lock().expect("dm keys").get(&host).map(|(_, k)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
-    let Held { conversation_id, text, reply_to, files } = held;
+    let Held { conversation_id, text, reply_to, files, edit, .. } = held;
+    if let Some(message_id) = edit {
+        let _ = commands.send(Command::Edit { conversation_id, message_id, text });
+        return;
+    }
     let keys = match (&decision, keys) {
         (SealDecision::Plaintext(_), _) => {
             let command = Command::Send { thread_id: None, conversation_id, text, reply_to, attachments: Vec::new() };
@@ -198,7 +206,11 @@ fn failed(shared: &Arc<Mutex<Shared>>, why: String) {
 
 pub fn plaintext_description(st: &Shared, held: &Held) -> String {
     let mut out = "This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.".to_string();
-    let Some(SealDecision::Plaintext(blocked)) = group(&st.host, &held.conversation_id).map(|c| decision(st, &c)) else { return out };
+    let now = group(&st.host, &held.conversation_id).map(|c| decision(st, &c));
+    if held.edit.is_some() && matches!(now, Some(SealDecision::Seal(_))) {
+        return "This message went out unencrypted, so the edit will too. Whoever runs this server will be able to read it.".into();
+    }
+    let Some(SealDecision::Plaintext(blocked)) = now else { return out };
     if blocked.is_empty() {
         out.push_str(" This device's key isn't ready yet.");
         return out;
@@ -232,6 +244,7 @@ pub fn prompt(view: &Shared, cx: &mut gpui::Context<crate::Client>) -> Option<gp
     let on_cancel = cx.listener(|this, _, _, cx| {
         let held = this.shared.lock().expect("ui state").group_plaintext.take();
         if let Some(held) = held {
+            this.shared.lock().expect("ui state").editing = held.edit.clone();
             this.composer.update(cx, |c, cx| {
                 c.set_text_quietly(held.text, cx);
                 c.staged = held.files;
