@@ -18,6 +18,7 @@ struct Entry<T> {
     give_up_at: f64,
     wait: Wait,
     retried: bool,
+    blocking: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,18 +31,19 @@ pub enum Step<T> {
 pub struct SendQueue<T> {
     entries: Vec<Entry<T>>,
     ready: bool,
+    flushing: bool,
 }
 
 impl<T> Default for SendQueue<T> {
     fn default() -> Self {
-        Self { entries: Vec::new(), ready: false }
+        Self { entries: Vec::new(), ready: false, flushing: false }
     }
 }
 
 impl<T: Clone> SendQueue<T> {
     pub fn add(&mut self, nonce: &str, item: T, now: f64) {
         if self.entries.iter().all(|e| e.nonce != nonce) {
-            self.entries.push(Entry { nonce: nonce.into(), item, give_up_at: now + GIVE_UP_AFTER_MS, wait: Wait::Turn, retried: false });
+            self.entries.push(Entry { nonce: nonce.into(), item, give_up_at: now + GIVE_UP_AFTER_MS, wait: Wait::Turn, retried: false, blocking: false });
         }
     }
 
@@ -51,7 +53,9 @@ impl<T: Clone> SendQueue<T> {
 
     pub fn lost(&mut self) {
         self.ready = false;
+        self.flushing = false;
         for e in &mut self.entries {
+            e.blocking = false;
             if matches!(e.wait, Wait::Echo(_)) {
                 e.wait = Wait::Turn;
             }
@@ -59,6 +63,7 @@ impl<T: Clone> SendQueue<T> {
     }
 
     pub fn restored(&mut self) {
+        self.flushing |= !self.ready;
         self.ready = true;
     }
 
@@ -82,14 +87,16 @@ impl<T: Clone> SendQueue<T> {
         };
         let e = &mut self.entries[i];
         e.retried = true;
+        e.blocking = false;
         e.wait = Wait::Held(now + wait);
         None
     }
 
-    // shortcut: a reconnect sends every held send at once, not one at a time as the web client does; upgrade if order breaks.
     pub fn due(&mut self, now: f64) -> Vec<Step<T>> {
         let mut out = Vec::new();
         let ready = self.ready;
+        let flushing = self.flushing;
+        let mut blocked = self.entries.iter().any(|e| e.blocking && matches!(e.wait, Wait::Echo(_)));
         self.entries.retain_mut(|e| {
             if now >= e.give_up_at {
                 out.push(Step::Fail(e.nonce.clone(), e.item.clone()));
@@ -97,13 +104,24 @@ impl<T: Clone> SendQueue<T> {
             }
             if matches!(e.wait, Wait::Echo(at) | Wait::Held(at) if now >= at) {
                 e.wait = Wait::Turn;
+                if e.blocking {
+                    e.blocking = false;
+                    blocked = false;
+                }
             }
-            if ready && e.wait == Wait::Turn {
+            if ready && e.wait == Wait::Turn && !(flushing && blocked) {
                 e.wait = Wait::Echo(now + ACK_TIMEOUT_MS);
                 out.push(Step::Send(e.nonce.clone(), e.item.clone()));
+                if flushing {
+                    e.blocking = true;
+                    blocked = true;
+                }
             }
             true
         });
+        if !self.entries.iter().any(|e| e.wait == Wait::Turn || e.blocking) {
+            self.flushing = false;
+        }
         out
     }
 
@@ -176,6 +194,27 @@ mod tests {
         assert_eq!(take_returned(&mut r, Some("a")), Some("one\nthree".into()));
         assert_eq!(take_returned(&mut r, Some("a")), None);
         assert_eq!(take_returned(&mut r, Some("b")), Some("two".into()));
+    }
+
+    #[test]
+    fn a_reconnect_sends_one_at_a_time_in_order() {
+        let mut q = SendQueue::default();
+        q.add("n1", "a", 0.0);
+        q.add("n2", "b", 0.0);
+        q.add("n3", "c", 0.0);
+        q.restored();
+        assert_eq!(sends(&q.due(1.0)), vec!["a"]);
+        assert!(q.due(2.0).is_empty());
+        q.echoed("n1");
+        assert_eq!(sends(&q.due(3.0)), vec!["b"]);
+        assert_eq!(sends(&q.due(3.0 + ACK_TIMEOUT_MS)), vec!["b"]);
+        q.echoed("n2");
+        assert_eq!(sends(&q.due(4.0 + ACK_TIMEOUT_MS)), vec!["c"]);
+        q.echoed("n3");
+        assert!(q.due(60_000.0).is_empty());
+        q.add("n4", "d", 61_000.0);
+        q.add("n5", "e", 61_000.0);
+        assert_eq!(sends(&q.due(61_000.0)), vec!["d", "e"]);
     }
 
     #[test]
