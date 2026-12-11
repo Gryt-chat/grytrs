@@ -123,7 +123,7 @@ fn rail(
     drawer: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let mut rail = div()
+    let rail = div()
         .id("server-settings-rail")
         .flex()
         .flex_col()
@@ -131,12 +131,13 @@ fn rail(
         .overflow_y_scroll()
         .when(drawer, |d| d.flex_1().min_h_0())
         .when(!drawer, |d| d.flex_none().w(px(RAIL)));
+    let mut list = div().flex().flex_col().gap_1().p_1().rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3));
     let has = |p: &str| holds(view, p);
 
     for tab in tabs.iter().copied() {
         let active = open.is_some_and(|(o, _)| o.value == tab.value);
         let multi = ss::pages(view.permissions_known, &has, &tab).len() > 1;
-        rail = rail.child(
+        list = list.child(
             div()
                 .id(gpui::SharedString::from(format!("tab-{}", tab.value)))
                 .flex()
@@ -144,14 +145,16 @@ fn rail(
                 .gap_2()
                 .rounded(px(t::radius_md()))
                 .px_3()
-                .py(px(6.0))
+                .min_h(px(36.0))
                 .cursor_pointer()
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
-                .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
+                .font_family(t::font_body_medium())
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(if active { t::ON_ACCENT } else { t::MUTED }))
+                .when(active, |d| d.bg(rgb(t::ACCENT_9)))
                 .when(tab.value == "roles", |d| d.relative().child(crate::tour::anchor("server-settings-roles")))
-                .hover(|d| d.text_color(rgb(t::TEXT)))
-                .child(icons::icon(if tab.value == "hosting" && view.cloud_usage.is_some() { icons::CLOUD_FILL } else { glyph(tab.value) }, 16.0, if active { t::TEXT } else { t::MUTED }))
+                .when(!active, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
+                .child(icons::icon(if tab.value == "hosting" && view.cloud_usage.is_some() { icons::CLOUD_FILL } else { glyph(tab.value) }, 16.0, if active { t::ON_ACCENT } else { t::MUTED }))
                 .child(tab.label)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -163,7 +166,7 @@ fn rail(
                 ),
         );
         if active && pages.len() > 1 {
-            rail = rail.child(div().flex().flex_col().gap(px(2.0)).mt(px(2.0)).mb_1().children(pages.iter().map(|page| {
+            list = list.child(div().flex().flex_col().gap(px(2.0)).mt(px(2.0)).mb_1().children(pages.iter().map(|page| {
                 let on = open.is_some_and(|(_, p)| p.value == page.value);
                 let value = page.value;
                 div()
@@ -193,7 +196,7 @@ fn rail(
         }
     }
 
-    rail.child(
+    rail.child(list).child(
         div()
             .flex()
             .flex_col()
@@ -250,6 +253,10 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
 
 pub(crate) fn warning_chip(text: String) -> gpui::Div {
     tone_chip(text, t::WARNING_6, t::WARNING_3, t::WARNING_11)
+}
+
+pub(crate) fn neutral_chip(text: String) -> gpui::Div {
+    tone_chip(text, t::BORDER, t::SURFACE_RAISED, t::TEXT)
 }
 
 pub(crate) fn danger_chip(text: String) -> gpui::Div {
