@@ -2338,7 +2338,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         icons::ARROW_BEND_UP_LEFT_FILL,
         "Reply".into(),
         t::TEXT,
-        move |this, _, _| this.reply_to(&reply_id),
+        move |this, window, cx| this.reply_to(&reply_id, window, cx),
         cx,
     ));
     let replies = view.thread_summaries.reply_count(&id);
@@ -2996,8 +2996,8 @@ fn row_inner(
                 ))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.reply_to(&on);
+                    cx.listener(move |this, _, window, cx| {
+                        this.reply_to(&on, window, cx);
                         cx.notify();
                     }),
                 )
