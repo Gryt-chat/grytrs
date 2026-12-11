@@ -256,6 +256,10 @@ impl Manager {
         self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.can(token::CAP_SPEAK))
     }
 
+    pub fn may_share(&self, room_id: &str, client_id: &str, capability: &str) -> bool {
+        self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.may_share(capability))
+    }
+
     pub fn still_here(&self, room_id: &str) -> bool {
         let mut s = self.state.lock().unwrap();
         let is_call = s.rooms.get(room_id).is_some_and(|r| is_call_room(room_id, &r.server_id));
