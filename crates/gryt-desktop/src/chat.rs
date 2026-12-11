@@ -2817,7 +2817,6 @@ fn row_inner(
     let look = crate::message_style::style();
     let (compact, bubbles) = (look == gryt_core::message_style::Style::Compact, look == gryt_core::message_style::Style::Bubbles);
     let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
-    let may_moderate = view.may_here("manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
     let sender_tag = m.sender_id.as_deref().and_then(|id| {
@@ -2933,12 +2932,8 @@ fn row_inner(
     let poll_first = body.is_empty() && m.files().is_empty();
 
     let id_reply = m.message_id.clone();
-    let id_edit = m.message_id.clone();
-    let id_delete = m.message_id.clone();
-    let id_pin = m.message_id.clone();
     let id_react = m.message_id.clone();
     let id_picker = m.message_id.clone();
-    let pinned = m.is_pinned();
     let attachments = m.attachment_count();
     let edited = m.was_edited();
 
@@ -3002,52 +2997,33 @@ fn row_inner(
                     }),
                 )
         });
-    if mine && !m.waiting && !m.failed && m.sealed.is_none() {
-        let on = id_edit.clone();
+    let replies = view.thread_summaries.reply_count(&m.message_id);
+    if replies.is_some() || view.may_here("send_messages") {
+        let on = m.message_id.clone();
         toolbar = toolbar.child(
-            bar_button("edit", cx).aria_label("Edit")
-                .child(icons::icon(icons::PENCIL_SIMPLE_BOLD, 20.0, t::NEUTRAL_11))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        this.start_edit(&on, window, cx);
-                        cx.notify();
-                    }),
-                ),
-        );
-    }
-    if may_moderate {
-        let on = id_pin.clone();
-        toolbar = toolbar.child(
-            bar_button("pin", cx).aria_label(if pinned { "Unpin" } else { "Pin" })
-                .child(icons::icon(
-                    icons::PUSH_PIN_FILL,
-                    20.0,
-                    if pinned { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                ))
+            bar_button("thread", cx).aria_label(if replies.is_some() { "Open thread" } else { "Start thread" })
+                .child(icons::icon(icons::CHAT_CIRCLE_BOLD, 20.0, t::NEUTRAL_11))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        this.pin(&on, !pinned);
+                        this.open_thread(&on, None);
                         cx.notify();
                     }),
                 ),
         );
     }
-    if mine || may_moderate {
-        let on = id_delete.clone();
-        toolbar = toolbar.child(
-            bar_button("delete", cx).aria_label("Delete")
-                .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 20.0, t::DANGER_11))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.delete(&on);
-                        cx.notify();
-                    }),
-                ),
-        );
-    }
+    let on = m.message_id.clone();
+    toolbar = toolbar.child(
+        bar_button("more", cx).aria_label("More")
+            .child(icons::icon(icons::DOTS_THREE_BOLD, 20.0, t::NEUTRAL_11))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    this.open_menu(e.position, &on, None);
+                    cx.notify();
+                }),
+            ),
+    );
 
     let name_line = first_in_group.then(|| {
             div()
