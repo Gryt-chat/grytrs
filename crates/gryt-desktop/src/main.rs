@@ -86,6 +86,7 @@ mod now_playing;
 mod rich_presence;
 mod rich_presence_page;
 mod watched_programs;
+mod wakeups;
 mod ptt_modal;
 
 static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -305,8 +306,6 @@ use gryt_core::session::{Command, Event, Session};
 use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-pub static WAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
 
 pub(crate) fn shown_host() -> String {
@@ -316,9 +315,7 @@ pub(crate) fn shown_host() -> String {
 #[cfg(target_os = "macos")]
 static RESUME_HOST: Mutex<Option<String>> = Mutex::new(None);
 
-pub fn wake() {
-    WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
+pub use wakeups::wake;
 
 // The xdg-activation token (or X11 startup id) of the click or launch that asked for the window.
 #[cfg(target_os = "linux")]
@@ -11163,10 +11160,9 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
     reduced_motion::watch();
     let handle = window.window_handle();
     cx.spawn(async move |this, cx| {
-        let mut last = u64::MAX;
         loop {
             cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
-            let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
+            let woken = wakeups::take() != 0;
             let alive = this.update(cx, |client, cx| {
                 pairing_run::join_pending(client);
                 rich_presence::sync(client);
@@ -11176,7 +11172,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                     let view = client.shared.lock().expect("ui state").clone();
                     client.advance_jump(&view);
                 }
-                if now != last || client.in_call() {
+                if woken || client.in_call() {
                     cx.notify();
                 }
             });
@@ -11227,7 +11223,6 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                     }
                 });
             });
-            last = now;
         }
     })
     .detach();
