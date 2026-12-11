@@ -197,6 +197,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                         .child(ui::switch(gpui::SharedString::from(format!("addon-on-{id}")), on).flex_none().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                             crate::local_store::set_item(&format!("{ENABLED_PREFIX}{key}"), (!on).to_string());
                             crate::addons::reconcile();
+                            crate::appearance::refresh();
                             cx.notify();
                         }))),
                 )

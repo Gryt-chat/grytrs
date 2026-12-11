@@ -53,6 +53,41 @@ pub fn reconcile() {
     }
 }
 
+pub fn theme_vars() -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    for a in crate::addons_page::list().into_iter().filter(|a| a.text("type") == Some("theme")) {
+        let Some(id) = a.text("id").filter(|id| crate::addons_page::enabled(id)) else { continue };
+        let Some(root) = a.dir.canonicalize().ok() else { continue };
+        let styles = a.manifest.get("styles").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+        for file in styles {
+            let Some(path) = root.join(file).canonicalize().ok().filter(|p| p.starts_with(&root)) else { continue };
+            match std::fs::read_to_string(&path) {
+                Ok(css) => out.extend(gryt_vars(&css)),
+                Err(e) => eprintln!("theme addon {id}: {file}: {e}"),
+            }
+        }
+    }
+    out
+}
+
+fn gryt_vars(css: &str) -> Vec<(String, String)> {
+    let mut plain = String::new();
+    let mut rest = css;
+    while let Some(i) = rest.find("/*") {
+        plain.push_str(&rest[..i]);
+        rest = rest[i..].find("*/").map_or("", |j| &rest[i + j + 2..]);
+    }
+    plain.push_str(rest);
+    plain
+        .split(|c: char| matches!(c, ';' | '{' | '}'))
+        .filter_map(|decl| {
+            let (name, value) = decl.split_once(':')?;
+            let name = name.trim();
+            name.starts_with("--gryt-").then(|| (name.to_string(), value.trim().trim_end_matches("!important").trim().to_string()))
+        })
+        .collect()
+}
+
 pub fn theme_changed() {
     if let Some(h) = HOST.lock().expect("addons").as_ref() {
         let _ = h.commands.send(Command::Theme(theme()));
@@ -119,4 +154,13 @@ pub fn debug(rest: &str) -> Value {
         reconcile();
     }
     json!({ "started": HOST.lock().expect("addons").as_ref().map(|h| h.running.clone()).unwrap_or_default() })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_gryt_variables_and_skips_comments() {
+        let css = ":root { --gryt-accent: #ff0000; /* --gryt-bg: #000000; */ color: red; --gryt-radius-md:4px !important }";
+        assert_eq!(super::gryt_vars(css), vec![("--gryt-accent".to_string(), "#ff0000".to_string()), ("--gryt-radius-md".to_string(), "4px".to_string())]);
+    }
 }

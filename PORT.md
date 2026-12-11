@@ -3419,7 +3419,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       its server half each saw both games in the Playing now panel, and a
       game stopping left the other's panel. The activity card (GRYT-2453)
       goes to the Rich Presence card (`rich_presence.rs`). A theme addon
-      still does nothing (GRYT-2452). The update
+      applies the `--gryt-*` variables in its `styles` files over the
+      active theme, when it's switched on or off (GRYT-2452). Other CSS in
+      them does nothing, and light/dark selectors aren't told apart. The update
       check is left out too. Checked with
       two test addons: both listed, and a stored enable and grant showed
       on. Advanced has its own row below. The update check's logic is in Core now.
