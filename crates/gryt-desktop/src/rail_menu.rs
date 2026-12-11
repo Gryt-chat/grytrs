@@ -50,6 +50,11 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
         go(this, &h);
         this.open_server_settings("");
     }, cx));
+    if let Some(id) = crate::embedded_server::hosted_at(&host).map(|s| s.id) {
+        items.push(item_in("rail-menu-manage", None, "Manage server".into(), t::TEXT, true, close, move |this, _, _| {
+            crate::user_settings::manage_server(&mut this.shared.lock().expect("ui state"), &id);
+        }, cx));
+    }
     if crate::guest_claim::can_claim(&host) {
         let h = host.clone();
         items.push(item_in("rail-menu-claim", None, "I\u{2019}ve used this server before".into(), t::TEXT, true, close, move |this, _, _| {

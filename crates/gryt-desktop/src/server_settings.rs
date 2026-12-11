@@ -22,6 +22,7 @@ fn glyph(value: &str) -> &'static str {
 }
 
 pub fn dialog(
+    c: &Client,
     view: &Shared,
     emoji: &crate::emoji_upload::Fields<'_>,
     overview: &crate::server_overview::Fields,
@@ -34,7 +35,7 @@ pub fn dialog(
     crate::confirm_dialog::escape_closes(cx, |c, _, cx| c.close_server_settings(cx));
     let known = view.permissions_known;
     let has = |p: &str| holds(view, p);
-    let hosted = view.cloud_usage.is_some();
+    let hosted = view.cloud_usage.is_some() || crate::embedded_server::hosted_at(&view.host).is_some();
 
     let w = ss::width(view.window_width() as f32);
     let h = ss::height(832.0);
@@ -95,7 +96,7 @@ pub fn dialog(
     } else {
         let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
         let rail = rail(view, &tabs, open, &pages, drawer, cx);
-        let page = page(view, known, open, emoji, overview, scroll, cx);
+        let page = page(c, view, open, emoji, overview, scroll, cx);
         card = card.child(if drawer {
             crate::settings_drawer::layer(view.settings_drawer_open, page, rail, w - 2.0 * 20.0, cx)
         } else {
@@ -270,14 +271,15 @@ fn tone_chip(text: String, border: u32, fill: u32, ink: u32) -> gpui::Div {
 }
 
 fn page(
+    c: &Client,
     view: &Shared,
-    known: bool,
     open: Option<(ss::Tab, ss::Page)>,
     emoji: &crate::emoji_upload::Fields<'_>,
     overview: &crate::server_overview::Fields,
     scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    let known = view.permissions_known;
     let mut page = div()
         .id("server-settings-page")
         .track_scroll(scroll)
@@ -300,7 +302,7 @@ fn page(
     }
     match open.map(|(_, p)| p.shows) {
         Some("home") => return page.child(crate::server_home::tab(view, cx)).into_any_element(),
-        Some("storage") => return page.child(crate::cloud_usage::hosting(view, cx)).into_any_element(),
+        Some("storage") => return page.child(crate::cloud_usage::hosting(c, view, cx)).into_any_element(),
         Some("discord") => return page.child(crate::discord_bridge::tab(view, cx)).into_any_element(),
         Some(shows) if shows.starts_with("settings-") => {
             return page.child(crate::server_overview::tab(view, overview, &shows["settings-".len()..], cx)).into_any_element()
@@ -365,7 +367,7 @@ fn holds(view: &Shared, p: &str) -> bool {
 
 pub fn shown(view: &Shared) -> Option<&'static str> {
     let has = |p: &str| holds(view, p);
-    let tabs = ss::visible(view.permissions_known, &has, view.cloud_usage.is_some());
+    let tabs = ss::visible(view.permissions_known, &has, view.cloud_usage.is_some() || crate::embedded_server::hosted_at(&view.host).is_some());
     ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, view.permissions_known, &has).map(|(_, p)| p.shows)
 }
 
