@@ -8,6 +8,11 @@ pub const MEMORY_BYTES: usize = 64 << 20;
 pub const TABLE_ELEMENTS: usize = 10_000;
 pub const MODULE_BYTES: u64 = 32 << 20;
 pub const REQUEST_BYTES: u32 = 1 << 20;
+pub const ERROR_BYTES: usize = 1 << 20;
+pub const MAX_SUBS: usize = 256;
+pub const HOST_CALL_FUEL: u64 = 10_000;
+pub const CALL_MS: u64 = 2_000;
+const TICK_MS: u64 = 100;
 
 pub const EVENTS: [(&str, &str); 3] = [("message:created", "messages:read"), ("member:joined", "members:read"), ("member:left", "members:read")];
 
@@ -35,6 +40,14 @@ pub fn needs(m: &Manifest, what: &str, capability: &str) -> wasmtime::Result<()>
     if m.capabilities.contains(&capability) { Ok(()) } else { Err(capability_error(&m.id, what, capability)) }
 }
 
+fn listen(ctx: &mut Ctx, sub: Sub) -> wasmtime::Result<()> {
+    if ctx.subs.len() >= MAX_SUBS {
+        bail!("plugin {} has {MAX_SUBS} handlers already", ctx.manifest.id);
+    }
+    ctx.subs.push(sub);
+    Ok(())
+}
+
 fn op(ctx: &mut Ctx, req: &Value) -> wasmtime::Result<Value> {
     let m = &ctx.manifest;
     let str_of = |k: &str| req.get(k).and_then(Value::as_str);
@@ -59,13 +72,13 @@ fn op(ctx: &mut Ctx, req: &Value) -> wasmtime::Result<Value> {
                 return Err(capability_error(&m.id, event, "an event this server does not have"));
             };
             needs(m, name, capability)?;
-            ctx.subs.push(Sub::Event(name));
+            listen(ctx, Sub::Event(name))?;
             Ok(json!({}))
         }
         "messaging.on" => {
             needs(m, "messaging", "messaging")?;
             let topic = super::messaging::read_topic(req.get("topic")).map_err(|r| wasmtime::format_err!("plugin {} subscribed to an invalid topic: {r}", m.id))?;
-            ctx.subs.push(Sub::Topic(topic));
+            listen(ctx, Sub::Topic(topic))?;
             Ok(json!({}))
         }
         "messaging.send" => {
@@ -90,14 +103,31 @@ fn memory(caller: &mut Caller<'_, Ctx>) -> wasmtime::Result<Memory> {
 
 pub fn engine() -> (Engine, Linker<Ctx>) {
     let mut config = wasmtime::Config::new();
-    config.consume_fuel(true);
+    config.consume_fuel(true).epoch_interruption(true);
     let engine = Engine::new(&config).expect("wasmtime engine");
+    let clock = engine.weak();
+    std::thread::Builder::new()
+        .name("plugin-clock".into())
+        .spawn(move || {
+            while let Some(engine) = clock.upgrade() {
+                engine.increment_epoch();
+                drop(engine);
+                std::thread::sleep(std::time::Duration::from_millis(TICK_MS));
+            }
+        })
+        .expect("plugin clock");
     let mut linker = Linker::new(&engine);
     linker
         .func_wrap("gryt", "call", |mut caller: Caller<'_, Ctx>, ptr: u32, len: u32| -> wasmtime::Result<u32> {
             if len > REQUEST_BYTES {
                 bail!("plugin {} sent a request over {REQUEST_BYTES} bytes", caller.data().manifest.id);
             }
+            let fuel = caller.get_fuel()?;
+            let cost = HOST_CALL_FUEL + u64::from(len);
+            if fuel < cost {
+                return Err(wasmtime::Trap::OutOfFuel.into());
+            }
+            caller.set_fuel(fuel - cost)?;
             let mut buf = vec![0; len as usize];
             memory(&mut caller)?.read(&caller, ptr as usize, &mut buf)?;
             let Ok(req) = serde_json::from_slice::<Value>(&buf) else {
@@ -137,7 +167,7 @@ impl Plugin {
         let ctx = Ctx { manifest: found.manifest.clone(), state, subs: vec![], limits, answer: vec![], panic: None };
         let mut store = Store::new(engine, ctx);
         store.limiter(|c| &mut c.limits);
-        store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        arm(&mut store).map_err(|e| e.to_string())?;
         let instance = linker.instantiate(&mut store, &module).map_err(|e| text(&e))?;
         Ok(Plugin { store, instance })
     }
@@ -145,7 +175,7 @@ impl Plugin {
     pub fn activate(&mut self) -> Result<(), String> {
         let Some(f) = self.instance.get_func(&mut self.store, "gryt_activate") else { return Ok(()) };
         let f = f.typed::<(), u64>(&self.store).map_err(|e| text(&e))?;
-        self.store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        arm(&mut self.store).map_err(|e| e.to_string())?;
         let r = f.call(&mut self.store, ());
         self.finish(r)
     }
@@ -154,7 +184,7 @@ impl Plugin {
         let bytes = serde_json::to_vec(delivery).map_err(|e| e.to_string())?;
         let alloc = self.instance.get_typed_func::<u32, u32>(&mut self.store, "gryt_alloc").map_err(|e| text(&e))?;
         let deliver = self.instance.get_typed_func::<(u32, u32), u64>(&mut self.store, "gryt_deliver").map_err(|e| text(&e))?;
-        self.store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        arm(&mut self.store).map_err(|e| e.to_string())?;
         let len = bytes.len() as u32;
         let r = alloc.call(&mut self.store, len).and_then(|ptr| {
             let mem = self.instance.get_memory(&mut self.store, "memory").ok_or_else(|| wasmtime::format_err!("plugin exports no memory"))?;
@@ -169,19 +199,25 @@ impl Plugin {
         match r {
             Ok(0) => Ok(()),
             Ok(packed) => {
-                let mut buf = vec![0; (packed & 0xffff_ffff) as usize];
                 let mem = self.instance.get_memory(&mut self.store, "memory").ok_or("the plugin failed and exports no memory")?;
-                mem.read(&self.store, (packed >> 32) as usize, &mut buf).map_err(|e| e.to_string())?;
-                Err(String::from_utf8_lossy(&buf).into_owned())
+                let (ptr, len) = ((packed >> 32) as usize, (packed & 0xffff_ffff) as usize);
+                let error = mem.data(&self.store).get(ptr..ptr.saturating_add(len)).ok_or("the plugin failed with an error outside its memory")?;
+                Err(String::from_utf8_lossy(&error[..len.min(ERROR_BYTES)]).into_owned())
             }
             Err(e) => Err(panic.unwrap_or_else(|| text(&e))),
         }
     }
 }
 
+fn arm(store: &mut Store<Ctx>) -> wasmtime::Result<()> {
+    store.set_epoch_deadline(CALL_MS / TICK_MS);
+    store.set_fuel(FUEL_PER_CALL)
+}
+
 fn text(e: &wasmtime::Error) -> String {
     match e.downcast_ref::<wasmtime::Trap>() {
         Some(wasmtime::Trap::OutOfFuel) => format!("it used all {FUEL_PER_CALL} units of fuel"),
+        Some(wasmtime::Trap::Interrupt) => format!("it ran for over {CALL_MS} ms"),
         Some(t) => t.to_string(),
         None => e.root_cause().to_string(),
     }
@@ -235,6 +271,10 @@ mod tests {
         let err = r#"(module (memory (export "memory") 1) (data (i32.const 16) "nope")
             (func (export "gryt_activate") (result i64) (i64.const 0x1000000004)))"#;
         assert_eq!(plugin(&[], err).unwrap().activate(), Err("nope".into()));
+        let outside = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (i64.const 0x10ffffffff)))"#;
+        assert_eq!(plugin(&[], outside).unwrap().activate(), Err("the plugin failed with an error outside its memory".into()));
+        let long = r#"(module (memory (export "memory") 32) (func (export "gryt_activate") (result i64) (i64.const 0x1000180000)))"#;
+        assert_eq!(plugin(&[], long).unwrap().activate().unwrap_err().len(), ERROR_BYTES);
         let panic = requests(&[r#"{"op":"panic","message":"boom at lib.rs:3"}"#]).replace("(i64.const 0)", "unreachable");
         assert_eq!(plugin(&[], &panic).unwrap().activate(), Err("boom at lib.rs:3".into()));
     }
@@ -274,6 +314,46 @@ mod tests {
         assert_eq!(plugin(&[], spin).unwrap().activate(), Err(format!("it used all {FUEL_PER_CALL} units of fuel")));
         let start = r#"(module (func $s (loop (br 0))) (start $s))"#;
         assert_eq!(plugin(&[], start).err(), Some(format!("it used all {FUEL_PER_CALL} units of fuel")));
+    }
+
+    #[test]
+    fn handlers_have_a_cap_and_a_host_call_costs_fuel() {
+        let on = r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (memory (export "memory") 1)
+            (data (i32.const 0) "{\"op\":\"on\",\"event\":\"member:left\"}") (func (export "gryt_activate") (result i64) (local $i i32)
+            (loop (drop (call $call (i32.const 0) (i32.const 33))) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br_if 0 (i32.lt_u (local.get $i) (i32.const 300))))
+            (i64.const 0)))"#;
+        let mut p = plugin(&["members:read"], on).unwrap();
+        assert_eq!(p.activate(), Err(format!("plugin p has {MAX_SUBS} handlers already")));
+        assert_eq!(p.store.data().subs.len(), MAX_SUBS);
+        assert!(p.store.get_fuel().unwrap() < FUEL_PER_CALL - MAX_SUBS as u64 * HOST_CALL_FUEL);
+    }
+
+    #[test]
+    fn bulk_memory_ops_use_fuel() {
+        let fill = r#"(module (memory (export "memory") 1024) (func (export "gryt_activate") (result i64)
+            (loop (memory.fill (i32.const 0) (i32.const 1) (i32.const 0x4000000)) (br 0)) (i64.const 0)))"#;
+        let started = std::time::Instant::now();
+        assert_eq!(plugin(&[], fill).unwrap().activate(), Err(format!("it used all {FUEL_PER_CALL} units of fuel")));
+        assert!(started.elapsed() < std::time::Duration::from_millis(CALL_MS));
+    }
+
+    #[test]
+    fn a_call_stops_at_the_deadline() {
+        let spin = r#"(module (func (export "gryt_activate") (result i64) (loop (br 0)) (i64.const 0)))"#;
+        let mut p = plugin(&[], spin).unwrap();
+        let engine = p.store.engine().clone();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = done.clone();
+        let ticker = std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                engine.increment_epoch();
+                std::thread::yield_now();
+            }
+        });
+        let outcome = p.activate();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        ticker.join().unwrap();
+        assert_eq!(outcome, Err(format!("it ran for over {CALL_MS} ms")));
     }
 
     #[test]
