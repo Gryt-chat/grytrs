@@ -3136,7 +3136,7 @@ impl Client {
                         "scope" => self.pick_scope(Some(rest.trim().to_string())),
                         "cell" => {
                             if let Some((role, permission)) = rest.trim().split_once(' ') {
-                                self.click_scope_cell(role, permission);
+                                self.click_scope_cell(role, permission, cx);
                             }
                         }
                         "scopemenu" => {
@@ -8263,6 +8263,7 @@ impl Client {
         if self.shared.lock().expect("ui state").edit_item.is_some() {
             self.save_edit(cx);
         }
+        scope_picker::flush(self);
         {
             let mut st = self.shared.lock().expect("ui state");
             st.folder_open = false;
@@ -8382,6 +8383,7 @@ impl Client {
     pub fn pick_scope(&mut self, value: Option<String>) {
         use gryt_core::scope;
         let Some(value) = value else { return };
+        scope_picker::cancel();
         let (channel_id, folder_id, following) = {
             let mut st = self.shared.lock().expect("ui state");
             st.scope_menu = false;
@@ -8422,7 +8424,7 @@ impl Client {
         });
     }
 
-    pub fn click_scope_cell(&mut self, role_id: &str, permission: &str) {
+    pub fn click_scope_cell(&mut self, role_id: &str, permission: &str, cx: &mut Context<Self>) {
         use gryt_core::scope;
         let (rules, channel_id, folder_id) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -8439,11 +8441,7 @@ impl Client {
             (st.scope.rules.clone(), ids.0, ids.1)
         };
         let payload = scope::set_payload(&scope::Choice::Custom, &rules);
-        let _ = self.commands.send(Command::SetScope {
-            channel_id,
-            folder_id,
-            payload,
-        });
+        scope_picker::later(self, Command::SetScope { channel_id, folder_id, payload }, cx);
     }
 
     pub fn open_edit_menu(&mut self, which: sidebar_edit::Menu, open: bool) {
