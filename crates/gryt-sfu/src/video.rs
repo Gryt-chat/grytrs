@@ -28,6 +28,9 @@ const LAYERS_NONE: u8 = 0xfe;
 const KEYFRAME_GAP: Duration = Duration::from_millis(300);
 const KEEP: usize = 4096;
 const DEMAND_GAP: Duration = Duration::from_millis(100);
+pub(crate) const RESEND_CREDIT_MAX: usize = 1 << 20;
+pub(crate) const CONTROL_RATE: f64 = 500.0;
+pub(crate) const CONTROL_BURST: f64 = 50.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PieceKey {
@@ -139,10 +142,20 @@ pub fn control(room: Option<&HashMap<String, Arc<Member>>>, m: &Arc<Member>, b: 
         drop(st);
         return vec![(sender, out.into())];
     }
-    (0..b[3] as usize)
+    let found: Vec<Arc<[u8]>> = (0..b[3] as usize)
         .filter_map(|i| {
             let at = HEADER + 4 * i;
             kept.find(&PieceKey { track, frame: u16::from_be_bytes([b[at], b[at + 1]]), piece: u16::from_be_bytes([b[at + 2], b[at + 3]]) })
+        })
+        .collect();
+    drop(st);
+    let mut st = m.st.lock().unwrap();
+    found
+        .into_iter()
+        .filter(|out| {
+            let ok = out.len() <= st.resend_credit;
+            st.resend_credit -= if ok { out.len() } else { 0 };
+            ok
         })
         .map(|out| (m.clone(), out))
         .collect()
@@ -259,6 +272,35 @@ mod tests {
         hub.forward(&vb, &control(LAYERS, sa.id, LAYERS_ALL, &[]), now);
         hub.forward(&sa, &piece(9, 1, 1), now);
         assert_eq!(b.lock().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn resends_add_up_to_what_the_viewer_was_sent_and_requests_have_their_own_rate() {
+        let hub = Hub::new(VIDEO);
+        let (a, b) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let sa = hub.join("r", "a", Box::new(Rec(a.clone())), None);
+        let vb = hub.join("r", "b", Box::new(Rec(b.clone())), None);
+        let now = Instant::now();
+        for p in 0..2 {
+            hub.forward(&sa, &piece(7, p, 0), now);
+        }
+        let all = control(RESEND, sa.id, 0, &[(7, 0), (7, 1)]);
+        hub.forward(&vb, &all, now);
+        hub.forward(&vb, &all, now);
+        assert_eq!(b.lock().unwrap().len(), 4, "2 pieces and 2 resends, then nothing past the budget");
+        hub.forward(&sa, &piece(8, 0, 0), now);
+        hub.forward(&vb, &control(RESEND, sa.id, 0, &[(7, 0)]), now);
+        assert_eq!(b.lock().unwrap().len(), 6, "a new piece earned another resend");
+
+        let later = now + Duration::from_secs(1);
+        vb.st.lock().unwrap().resend_credit = RESEND_CREDIT_MAX;
+        let before = b.lock().unwrap().len();
+        for _ in 0..CONTROL_BURST as usize + 10 {
+            hub.forward(&vb, &control(RESEND, sa.id, 0, &[(7, 0)]), later);
+        }
+        assert_eq!(b.lock().unwrap().len() - before, CONTROL_BURST as usize, "requests past their rate went through");
+        hub.forward(&vb, &piece(9, 0, 0), later);
+        assert_eq!(a.lock().unwrap().len(), 1, "the requests took the viewer's own sending with them");
     }
 
     fn demand(sender: u32, w: u16, h: u16, fps: u16, loss: u8, delay: u8) -> Vec<u8> {
