@@ -64,7 +64,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             cx.notify();
         }))
     } else {
-        confirm_button.opacity(0.5)
+        ui::off(confirm_button)
     };
     let card = div()
         .flex()

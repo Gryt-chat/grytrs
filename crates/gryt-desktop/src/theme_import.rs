@@ -155,7 +155,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             cx.notify();
         }))
     } else {
-        read_button.opacity(0.5).cursor_default()
+        ui::off(read_button)
     };
     let found = incoming.as_ref().map(|theme| {
         div()
@@ -200,7 +200,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let save_button = if incoming.is_some() {
         save_button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| save(this, cx)))
     } else {
-        save_button.opacity(0.5).cursor_default()
+        ui::off(save_button)
     };
     let popup = div()
         .id("theme-import")
