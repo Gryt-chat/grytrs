@@ -951,14 +951,22 @@ impl Shared {
     }
 
     pub fn typing_line(&self) -> Option<String> {
+        self.typing_label(&self.typing)
+    }
+
+    pub fn thread_typing_line(&self) -> Option<String> {
+        self.typing_label(&self.thread_typing)
+    }
+
+    fn typing_label(&self, typing: &[(String, String)]) -> Option<String> {
         let name = |(id, nickname): &(String, String)| match self.members.iter().find(|m| &m.id == id).and_then(|m| m.tag.as_deref()) {
             Some(tag) => format!("{nickname} {tag}"),
             None => nickname.clone(),
         };
-        match self.typing.len() {
+        match typing.len() {
             0 => None,
-            1 => Some(format!("{} is typing...", name(&self.typing[0]))),
-            2 => Some(format!("{} and {} are typing...", name(&self.typing[0]), name(&self.typing[1]))),
+            1 => Some(format!("{} is typing...", name(&typing[0]))),
+            2 => Some(format!("{} and {} are typing...", name(&typing[0]), name(&typing[1]))),
             _ => Some("Several people are typing...".to_string()),
         }
     }
@@ -3002,6 +3010,7 @@ impl Client {
                         "expand" => self.toggle_thread_expanded(),
                         "close" => self.close_thread(),
                         "retry" => self.reload_thread(),
+                        "older" => self.thread_scrolled(),
                         "type" => {
                             let field = self.thread_composer.clone();
                             field.update(cx, |f, cx| f.append(rest, window, cx));
@@ -8689,6 +8698,16 @@ impl Client {
         });
     }
 
+    pub fn thread_scrolled(&mut self) {
+        let ask = {
+            let st = self.shared.lock().expect("ui state");
+            st.thread.as_ref().and_then(|open| thread_panel::ask_older(&self.thread_scroll, open))
+        };
+        if let Some((thread_id, conversation_id, before)) = ask {
+            self.load_thread(&thread_id, &conversation_id, Some(before));
+        }
+    }
+
     pub fn reload_thread(&mut self) {
         let about = {
             let st = self.shared.lock().expect("ui state");
@@ -13376,10 +13395,14 @@ fn main() {
                     f
                 });
                 let create_tag = cx.new(|cx| {
-                    composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}")
+                    let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
+                    f.keys_pass = true;
+                    f
                 });
                 let edit_tag = cx.new(|cx| {
-                    composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}")
+                    let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
+                    f.keys_pass = true;
+                    f
                 });
                 let folder_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Games"));

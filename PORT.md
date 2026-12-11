@@ -765,11 +765,10 @@ here, ahead of everything else, against the TSX.
       This closes the Tags gap in both dialogs: creating a forum with Linux,
       macOS and Voice put all three on the dev server, and opening its edit
       dialog read them back.
-      Two gaps. Backspace on an empty field pops the last chip there; a
-      field's key hook here carries Enter and Escape only, and the X is the
-      route either way. And a tag has no emoji or colour yet: the chip draws
-      both, nothing sets them, because the picker for that is in the forum
-      view below.
+      Backspace on an empty field pops the last chip there now. Not a gap: a
+      tag has no emoji or colour in the editor, and Gryt's `ForumTagsField`
+      has neither. The chip draws both when the server sends them, and
+      nothing in Gryt sets them.
 - [x] `ThreadPanel`, and the thread protocol under it: `thread:create`,
       `thread:fetch`, `thread:status:set` and `thread:tags:set` out, and
       `thread:created`, `thread:updated`, `thread:history` and `thread:error`
@@ -787,9 +786,15 @@ here, ahead of everything else, against the TSX.
       Typing in the panel goes out with the thread's `threadId`, and the
       channel's typing line skips any that carries one, as
       `useTypingIndicator` does. A DM's composer types to the DM.
-      Three gaps: the scroll anchoring across a prepend (the panel holds the
-      newest reply in view, and older pages go in above), `thread:deleted`,
-      and a typing line of the panel's own.
+      The panel follows the newest reply while you're near the bottom, and a
+      wheel scroll near the top asks for the page before the oldest reply and
+      holds your place when it lands (`thread_panel::follow`). `thread:deleted`
+      closes the panel when it's the open thread. The panel has its own typing
+      line above the box, from `thread_typing`. Reaching the top by any means,
+      the wheel or a trackpad flick, asks for older pages, since each frame
+      checks. The scrollbar here is only a thumb and can't be dragged. None of
+      it has run: the scroll anchoring in particular wants a look on a long
+      thread.
 - [x] `ForumView` and `useForum`, with `forum.rs` in Core for the five
       filters, the counts, the row words and the 4000-character cap.
       A forum channel draws the index instead of the stream: the filter bar
