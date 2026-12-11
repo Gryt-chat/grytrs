@@ -382,7 +382,7 @@ fn friend(
             MouseButton::Right,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 let (host, server_user_id, name) = menu.clone();
-                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position });
+                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Row });
                 cx.notify();
             }),
         )

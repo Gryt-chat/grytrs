@@ -120,6 +120,7 @@ mod avatar_store;
 mod pins_store;
 mod rail_menu;
 mod list_menu;
+mod call_request;
 mod friend_menu;
 mod smiley_prefs;
 mod developer;
@@ -11476,6 +11477,13 @@ impl Render for Client {
             }
         }
 
+        if call_request::waiting() && view.panel == Panel::Messages {
+            let asked = view.dm_open.as_deref().and_then(|id| dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id && !c.is_group()));
+            if let Some(c) = asked.filter(|c| c.other.as_ref().is_some_and(|o| call_request::take(&view.host, &o.server_user_id))) {
+                self.start_call(&c.conversation_id);
+                wake();
+            }
+        }
         let dm_call = view.dm_open.as_deref().filter(|id| view.panel == Panel::Messages && view.in_voice.as_deref() == Some(*id));
         // The call, the chat and the info panel don't fit side by side, so the panel steps aside.
         {

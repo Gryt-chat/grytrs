@@ -290,7 +290,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
             t::presence_colour(f.status.as_deref().unwrap_or_default()),
         ),
     };
-    let id = f.server_user_id.clone();
+    let menu = (f.host.clone(), f.server_user_id.clone(), f.name.clone(), f.status.is_some());
 
     div()
         .id(gpui::SharedString::from(format!("home-card-{}", f.server_user_id)))
@@ -348,8 +348,9 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
         )
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                this.toggle_card(&id);
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                let (host, server_user_id, name, member) = menu.clone();
+                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Home { member } });
                 cx.notify();
             }),
         )
