@@ -701,6 +701,7 @@ pub struct Shared {
     pub tour: Option<tour::State>,
     pub tour_settings: Option<(String, String)>,
     pub owner_tour_checked: bool,
+    pub terms_files: Vec<composer::Staged>,
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
     pub service_banner: Option<gryt_core::service_status::Banner>,
@@ -838,7 +839,8 @@ pub struct Shared {
     pub appended: u64,
     pub sends: gryt_core::send_queue::SendQueue<Command>,
     pub failed_sends: std::collections::HashSet<String>,
-    pub returned: Vec<(String, String)>,
+    pub pending_files: std::collections::HashMap<String, Vec<composer::Staged>>,
+    pub returned_uploads: Vec<attach_upload::Draft>,
 }
 
 impl std::ops::Deref for Shared {
@@ -7611,15 +7613,36 @@ impl Client {
 
     fn agree_to_terms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         terms::agree();
-        let queued = self.shared.lock().expect("ui state").terms_queued.take();
-        let files = !self.composer.read(cx).staged.is_empty();
-        match queued {
-            Some(Command::Send { thread_id: None, .. }) if files => self.composer.update(cx, |c, cx| c.submit_now(window, cx)),
-            Some(command) => {
-                let _ = self.commands.send(command);
-                self.composer.update(cx, |c, cx| c.clear(window, cx));
-            }
-            None => {}
+        let (command, files, active) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(command) = st.terms_queued.take() else { return };
+            let active = match &command {
+                Command::Send { conversation_id, thread_id: Some(t), .. } =>
+                    st.thread.as_ref().is_some_and(|o| &o.thread.thread_id == t && &o.thread.conversation_id == conversation_id),
+                Command::Send { conversation_id, .. } | Command::Edit { conversation_id, .. } =>
+                    st.open.as_ref() == Some(conversation_id) && !(st.panel == Panel::Messages && st.dm_open.is_some()),
+                _ => false,
+            };
+            (command, std::mem::take(&mut st.terms_files), active)
+        };
+        let thread = matches!(&command, Command::Send { thread_id: Some(_), .. });
+        let field = if thread { &self.thread_composer } else { &self.composer };
+        let editor = field.read(cx);
+        let same = active && editor.staged == files && match &command {
+            Command::Send { text, .. } | Command::Edit { text, .. } => editor.wire_text().trim() == text,
+            _ => false,
+        };
+        if same {
+            field.update(cx, |c, cx| {
+                c.staged.clear();
+                c.clear(window, cx);
+                cx.notify();
+            });
+        }
+        if !files.is_empty() && matches!(command, Command::Send { .. }) {
+            attach_upload::send(&self.shared, self.commands.clone(), files, command);
+        } else {
+            send_chat(&self.shared, &self.commands, command);
         }
     }
 
@@ -11614,14 +11637,31 @@ impl Render for Client {
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
-        let returned = {
-            let mut st = self.shared.lock().expect("ui state");
-            let in_dm = st.panel == Panel::Messages && st.dm_open.is_some();
-            let open = if in_dm { None } else { st.open.clone() };
-            gryt_core::send_queue::take_returned(&mut st.returned, open.as_deref())
-        };
-        if let Some(text) = returned {
-            self.composer.update(cx, |c, cx| c.set_text(text, window, cx));
+        for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
+            let editor = field.read(cx);
+
+            let recovery = {
+                let mut st = self.shared.lock().expect("ui state");
+                if st.editing.is_some() || st.replying_to.is_some() || st.terms_queued.is_some() {
+                    continue;
+                }
+                let dm = st.panel == Panel::Messages && st.dm_open.is_some();
+                let target = if thread {
+                    st.thread.as_ref().map(|o| (o.thread.conversation_id.clone(), Some(o.thread.thread_id.clone())))
+                } else {
+                    (if dm { &st.dm_open } else { &st.open }).clone().map(|id| (id, None))
+                };
+                let Some((id, thread_id)) = target else { continue };
+                let Some(draft) = take_draft(&mut st, &id, thread_id.as_deref(), dm, !editor.text().is_empty() || !editor.staged.is_empty()) else { continue };
+                st.replying_to = draft.reply_to.as_deref().and_then(|id| shown_message(&st, id));
+                let names: Vec<_> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+                (draft, names)
+            };
+            let (draft, names) = recovery;
+            field.update(cx, |c, cx| {
+                c.staged = draft.files;
+                c.set_text_with_mentions(&draft.text, &|id| names.iter().find(|(k, _)| k == id).map(|(_, name)| name.clone()), window, cx);
+            });
         }
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
@@ -12635,9 +12675,23 @@ fn spawn_voice_joiner(
     });
 }
 
+fn take_draft(st: &mut Shared, id: &str, thread: Option<&str>, dm: bool, occupied: bool) -> Option<attach_upload::Draft> {
+    if occupied {
+        return None;
+    }
+    let index = st.returned_uploads.iter().position(|d| d.conversation_id == id && d.thread_id.as_deref() == thread && d.dm == dm)?;
+    Some(st.returned_uploads.remove(index))
+}
+
 pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command) {
+    send_with_files(shared, commands, command, vec![]);
+}
+
+fn send_with_files(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command, files: Vec<composer::Staged>) {
     let Command::Send { thread_id: None, conversation_id, text, reply_to, .. } = &command else {
-        let _ = commands.send(command);
+        if let Err(tokio::sync::mpsc::error::SendError(Command::Send { conversation_id, thread_id, text, reply_to, .. })) = commands.send(command) {
+            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files }, "Disconnected before sending.".into());
+        }
         return;
     };
     let nonce = mls_desktop::new_id();
@@ -12653,6 +12707,9 @@ pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command
         if st.state.apply_message(row).0 {
             st.appended += 1;
         }
+    }
+    if !files.is_empty() {
+        st.pending_files.insert(nonce.clone(), files);
     }
     st.sends.add(&nonce, command, now_ms() as f64);
     pump_sends(&mut st, commands);
@@ -12671,6 +12728,7 @@ fn pump_sends(st: &mut Shared, commands: &UnboundedSender<Command>) {
 }
 
 fn send_echoed(st: &mut Shared, commands: &UnboundedSender<Command>, nonce: &str) {
+    st.pending_files.remove(nonce);
     st.sends.echoed(nonce);
     st.failed_sends.remove(nonce);
     let id = format!("pending-{nonce}");
@@ -12681,8 +12739,9 @@ fn send_echoed(st: &mut Shared, commands: &UnboundedSender<Command>, nonce: &str
 }
 
 fn give_back(st: &mut Shared, nonce: String, send: Command) {
-    if let Command::Send { conversation_id, text, .. } = send {
-        st.returned.push((conversation_id, text));
+    if let Command::Send { conversation_id, text, thread_id, reply_to, .. } = send {
+        let files = st.pending_files.remove(&nonce).unwrap_or_default();
+        st.returned_uploads.push(attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files });
     }
     st.failed_sends.insert(nonce);
 }
@@ -14552,6 +14611,23 @@ mod send_queue_tests {
     use std::sync::{Arc, Mutex};
 
     #[test]
+    fn disconnected_thread_recovers_files_and_reply_only_in_that_thread() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        drop(rx);
+        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain" };
+        super::send_with_files(&shared, &tx, Command::Send {
+            conversation_id: "c".into(), thread_id: Some("t".into()), text: String::new(),
+            reply_to: Some("parent".into()), attachments: vec![],
+        }, vec![file]);
+        let mut st = shared.lock().unwrap();
+        assert!(super::take_draft(&mut st, "c", None, false, false).is_none());
+        let recovered = super::take_draft(&mut st, "c", Some("t"), false, false).unwrap();
+        assert_eq!(recovered.files[0].name, "a");
+        assert_eq!(recovered.reply_to.as_deref(), Some("parent"));
+    }
+
+    #[test]
     fn reconnect_echo_immediately_releases_the_next_message() {
         let mut st = Shared::default();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -14595,7 +14671,11 @@ mod send_queue_tests {
         }
         mark_sends(&mut st);
         assert!(st.messages[0].failed);
-        assert_eq!(st.returned, vec![("c".to_string(), "hi".to_string())]);
+        assert!(super::take_draft(&mut st, "c", None, false, true).is_none());
+        assert!(super::take_draft(&mut st, "c", None, true, false).is_none());
+        assert!(super::take_draft(&mut st, "c", Some("thread"), false, false).is_none());
+        assert_eq!(super::take_draft(&mut st, "c", None, false, false).unwrap().text, "hi");
+        assert!(st.returned_uploads.is_empty());
     }
 }
 
