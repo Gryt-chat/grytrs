@@ -81,6 +81,7 @@ final class ServerConnection {
     var pins: [String: [Message]] = [:]
     var me: String?
     var pictureSaving = false
+    var pendingDrafts: [String: String] = [:]
     var filesSent: [String: FilesSent] = [:]
     var linkCards: [String: LinkCard?] = [:]
     var cards: [String: MemberCardArt] = [:]
@@ -132,6 +133,7 @@ final class ServerConnection {
     var unconfirmed: [Person] = []
     var incoming: [Person] = []
     var held: HeldSend?
+    var privateDrafts: [String: String] = [:]
     var returned: [String: String] = [:]
     var replying: [String: Message] = [:]
     var editing: [String: Message] = [:]
@@ -557,6 +559,7 @@ final class ServerConnection {
         case let .ready(name, me):
             status = .ready
             online = true
+            if self.me != me { privateDrafts.removeAll() }
             self.me = me
             try? session?.send(.friends)
             try? session?.send(.unread)
@@ -796,6 +799,9 @@ final class ServerConnection {
         case let .moderationDone(message), let .reportUser(_, message):
             onChatError(message)
         case let .filesSent(conversationId, error):
+            if let key = pendingDrafts.removeValue(forKey: conversationId), error == nil {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             filesSent[conversationId] = FilesSent(error: error)
         case let .discordDms(list, error):
             discord.busy = false
