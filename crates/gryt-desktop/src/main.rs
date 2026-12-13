@@ -3474,12 +3474,6 @@ impl Client {
     }
 
     fn tick(&mut self) {
-        for server in &self.servers {
-            let mut st = server.shared.lock().expect("ui state");
-            if st.sends.next_at().is_some_and(|at| at <= now_ms() as f64) {
-                pump_sends(&mut st, &server.commands);
-            }
-        }
         for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
             let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
             if !moved.is_empty() {
@@ -11523,6 +11517,10 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                     .iter()
                     .filter(|s| {
                         let mut st = s.shared.lock().expect("ui state");
+                        if st.sends.next_at().is_some_and(|at| at <= now_ms() as f64) {
+                            pump_sends(&mut st, &s.commands);
+                            wake();
+                        }
                         if st.ringing.as_ref().is_some_and(|r| r.expires_at <= now_ms()) {
                             st.ringing = None;
                             wake();
@@ -12670,7 +12668,16 @@ fn pump_sends(st: &mut Shared, commands: &UnboundedSender<Command>) {
         }
     }
     mark_sends(st);
-    redraw_at(st.sends.next_at());
+}
+
+fn send_echoed(st: &mut Shared, commands: &UnboundedSender<Command>, nonce: &str) {
+    st.sends.echoed(nonce);
+    st.failed_sends.remove(nonce);
+    let id = format!("pending-{nonce}");
+    for list in st.state.lists_mut() {
+        list.retain(|r| r.message_id != id);
+    }
+    pump_sends(st, commands);
 }
 
 fn give_back(st: &mut Shared, nonce: String, send: Command) {
@@ -12968,12 +12975,7 @@ fn spawn_session(
                         Event::Message(mut m) => {
                             st.revision += 1;
                             if let Some(nonce) = m.nonce.clone() {
-                                st.sends.echoed(&nonce);
-                                st.failed_sends.remove(&nonce);
-                                let id = format!("pending-{nonce}");
-                                for list in st.state.lists_mut() {
-                                    list.retain(|r| r.message_id != id);
-                                }
+                                send_echoed(&mut st, &auto_tx, &nonce);
                             }
                             group_dm::open(&shared, &st.host, &mut m);
                             let id = m.conversation_id.clone();
@@ -14548,6 +14550,28 @@ mod history_window_tests {
 mod send_queue_tests {
     use super::{give_back, mark_sends, pump_sends, send_chat, Command, Shared};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn reconnect_echo_immediately_releases_the_next_message() {
+        let mut st = Shared::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for id in ["a", "b"] {
+            let command = Command::Send {
+                conversation_id: "c".into(), thread_id: None, text: id.into(), reply_to: None, attachments: vec![],
+            };
+            st.sends.add(id, command, super::now_ms() as f64);
+        }
+        st.sends.restored();
+        pump_sends(&mut st, &tx);
+        assert!(matches!(rx.try_recv(), Ok(Command::Nonced { nonce, .. }) if nonce == "a"));
+        assert!(rx.try_recv().is_err());
+        super::send_echoed(&mut st, &tx, "a");
+        assert!(matches!(rx.try_recv(), Ok(Command::Nonced { nonce, .. }) if nonce == "b"));
+        super::send_echoed(&mut st, &tx, "a");
+        super::send_echoed(&mut st, &tx, "b");
+        assert!(rx.try_recv().is_err());
+        assert_eq!(st.sends.next_at(), None);
+    }
 
     #[test]
     fn a_channel_send_waits_goes_with_its_nonce_and_fails_on_a_second_refusal() {
