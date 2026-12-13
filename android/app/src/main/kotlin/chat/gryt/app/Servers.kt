@@ -176,7 +176,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var incoming by mutableStateOf(emptyList<Person>())
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
-    val filesSent = mutableStateMapOf<String, FilesSent>()
+    val composers = mutableMapOf<String, ChannelDraft>()
     val shared = mutableStateMapOf<String, IncomingShare>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     private var callState by mutableStateOf<VoiceCall?>(null)
@@ -386,12 +386,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         "file://$path".let { f.copy(url = it, full = it) }
     }
 
-    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null) {
+    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null, requestId: String? = null): Boolean {
         val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
         replyTo?.let { command.put("reply_to", it) }
         threadId?.let { command.put("thread_id", it) }
         if (files.isNotEmpty()) command.put("files", org.json.JSONArray(files))
-        session?.send(command)
+        requestId?.let { command.put("request_id", it) }
+        val active = session ?: return false
+        active.send(command)
+        return true
     }
 
     fun openDm(c: Conversation) {
@@ -578,6 +581,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun stop() {
+        composers.values.forEach { it.interrupt() }
         listener?.cancel()
         session?.close()
         session = null
@@ -679,7 +683,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 messages[conversation]?.let { list -> messages[conversation] = list.map { if (it.id == id) it.copy(poll = poll) else it } }
                 thread?.let { t -> thread = t.copy(root = t.root?.let { if (it.id == id) it.copy(poll = poll) else it }, replies = t.replies.map { if (it.id == id) it.copy(poll = poll) else it }) }
             }
-            "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
+            "files_sent" -> {
+                val conversation = event.getString("conversation_id")
+                val key = event.text("thread_id")?.let { "$conversation/$it" } ?: conversation
+                val id = event.text("request_id") ?: return
+                if (composers[key]?.finish(id, event.text("error"), replying[key]?.id) == true) replying.remove(key)
+            }
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
                 rights = rightsTabs(event)
