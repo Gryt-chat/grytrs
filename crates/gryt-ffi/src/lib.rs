@@ -661,7 +661,7 @@ impl GrytSession {
             },
             (Some("send"), Some(l)) => match (text("conversation_id"), text("text")) {
                 (Some(conversation_id), Some(body)) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => {
-                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text("thread_id"), body, reply_to(), command["files"].as_array().expect("checked"))
+                    attach::send_with(&l.upload, &l.commands, &self.events, conversation_id, text("thread_id"), text("request_id"), body, reply_to(), command["files"].as_array().expect("checked"))
                 }
                 (Some(conversation_id), Some(body)) => {
                     let _ = l.commands.send(Command::Send { thread_id: text("thread_id"), conversation_id, text: body, reply_to: reply_to(), attachments: vec![] });
