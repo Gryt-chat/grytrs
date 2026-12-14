@@ -216,6 +216,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
     var onSound: (String) -> Unit = {}
+    var roleDefinitions by mutableStateOf<JSONObject?>(null)
+    var templateDefinitions by mutableStateOf<JSONObject?>(null)
+    var canManageRoles by mutableStateOf(false)
+        private set
     var canManageFolders by mutableStateOf(false)
         private set
     var folderRows by mutableStateOf(emptyList<JSONObject>())
@@ -690,12 +694,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
+                canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")
+                if (!canManageRoles) {
+                    roleDefinitions = null
+                    templateDefinitions = null
+                }
                 canManageFolders = event.optBoolean("owner") || "manage_channels" in event.strings("permissions")
                 canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
                 if (!canViewStorage) storageSummary = null
                 rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
                 owner = event.optBoolean("owner")
             }
+            "roles" -> if (canManageRoles) roleDefinitions = event
+            "templates" -> if (canManageRoles) templateDefinitions = event
+            "definition_error" -> onToast(event.optString("message"))
             "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)
