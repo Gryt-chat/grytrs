@@ -58,7 +58,11 @@ pub fn want(on: bool) {
     std::thread::spawn(move || {
         while !flag.load(Ordering::Relaxed) {
             let playing = read();
-            if !flag.load(Ordering::Relaxed) {
+            {
+                let active = STOP.lock().expect("now playing");
+                if !active.as_ref().is_some_and(|current| Arc::ptr_eq(current, &flag)) {
+                    return;
+                }
                 crate::addons::media(playing.and_then(|p| serde_json::to_value(p).ok()).unwrap_or_default());
             }
             for _ in 0..np::POLL_MS / 250 {
