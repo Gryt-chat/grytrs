@@ -444,10 +444,12 @@ struct Composer: View {
     @State private var polling = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var typedAt: Date?
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    @State private var selection = NSRange(location: 0, length: 0)
 
     var body: some View {
         VStack(spacing: 8) {
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: channel.id) }
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[key] {
@@ -467,14 +469,11 @@ struct Composer: View {
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     if editing == nil { add }
-                    TextField("", text: $draft, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: .vertical)
-                        .font(Theme.font(16))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1...6)
-                        .focused($focused)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
-                        .accessibilityLabel(placeholder)
+                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: placeholder)
+                        .overlay(alignment: .leading) {
+                            if draft.isEmpty { Text(placeholder).font(Theme.font(16)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 8)
                     if !trimmed(draft).isEmpty || !staged.isEmpty {
                         Button(action: send) {
                             Group {
@@ -541,7 +540,10 @@ struct Composer: View {
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
-            if id != nil, let editing { (draft, focused) = (editing.draft ?? editing.text, true) }
+            if id != nil, let editing {
+                (draft, focused) = (editing.draft ?? editing.text, true)
+                selection = NSRange(location: draft.utf16.count, length: 0)
+            }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: photos) { _, items in
