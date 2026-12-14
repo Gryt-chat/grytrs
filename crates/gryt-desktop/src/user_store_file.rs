@@ -41,7 +41,14 @@ fn update_at<T>(path: &std::path::Path, edit: impl FnOnce(&mut UserStore) -> T) 
     let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock"))?;
     lock.lock()?;
     let mut store = match std::fs::read(path) {
-        Ok(bytes) => UserStore(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(map) => UserStore(map),
+            Err(e) => {
+                eprintln!("User preferences were unreadable ({e}), kept them as .corrupt and started fresh");
+                std::fs::rename(path, path.with_extension("corrupt"))?;
+                UserStore::default()
+            }
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => UserStore::default(),
         Err(e) => return Err(e),
     };
@@ -102,7 +109,7 @@ pub fn forget_server(host: &str) {
 }
 
 #[test]
-fn simultaneous_servers_and_preferences_survive_and_invalid_json_is_preserved() {
+fn simultaneous_servers_and_preferences_survive_and_invalid_json_is_set_aside() {
     let path = std::env::temp_dir().join(format!("gryt-store-{}.json", std::process::id()));
     let start = std::sync::Barrier::new(12);
     std::thread::scope(|scope| {
@@ -126,8 +133,11 @@ fn simultaneous_servers_and_preferences_survive_and_invalid_json_is_preserved() 
         assert_eq!(saved[format!("setting-{i}")], i);
     }
     std::fs::write(&path, b"invalid").unwrap();
-    assert!(update_at(&path, |_| ()).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), b"invalid");
+    update_at(&path, |store| store.set("after", 1.into())).unwrap();
+    assert_eq!(std::fs::read(path.with_extension("corrupt")).unwrap(), b"invalid");
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["after"], 1);
     std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(path.with_extension("corrupt")).unwrap();
     std::fs::remove_file(path.with_extension("lock")).unwrap();
 }
