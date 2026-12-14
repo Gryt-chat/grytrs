@@ -2,8 +2,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
-use gryt_core::protocol::{SearchHit, SearchKind, SearchRequest, SearchResults};
-use gryt_core::session::Command;
+use gryt_core::protocol::{SearchHit, SearchKind, SearchRequest};
 
 use crate::composer::Composer;
 use crate::icons;

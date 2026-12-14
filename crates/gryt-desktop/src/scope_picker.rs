@@ -2,7 +2,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::permission_labels::label_for;
-use gryt_core::scope::{self, Cell, Rule};
+use gryt_core::scope::{self, Cell};
 
 use crate::theme as t;
 use crate::{icons, Client, Shared};

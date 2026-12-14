@@ -1,7 +1,7 @@
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
 
-pub use gryt_session::voice::{parse, Line, Report};
+pub use gryt_session::voice::{parse, Line};
 
 static COMMANDS: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> = std::sync::Mutex::new(None);
 

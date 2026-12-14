@@ -1,7 +1,7 @@
 use crate::owl::{self, Line, Props};
 use crate::{theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels, Window};
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 use gryt_core::guide_owl::Mood;
 use gryt_core::tour::{self as tr, Enter, Rect};
 use std::collections::HashMap;
