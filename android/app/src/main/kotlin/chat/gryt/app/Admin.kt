@@ -73,6 +73,9 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
+    Roles("roles", Icon.FileTextFill, "Role definitions and permission templates"),
+    Folders("folders", Icon.FileTextFill, "Organize channels and edit folder permissions"),
+    Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
     Invites("invites", Icon.LinkFill, "Codes that let people in"),
     Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
 }
@@ -92,6 +95,9 @@ fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" |
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     when (shell.settingsPage) {
+        AdminPage.Roles -> DefinitionsScreen(shell, connection)
+        AdminPage.Folders -> FoldersScreen(shell, connection)
+        AdminPage.Storage -> StorageScreen(shell, connection)
         AdminPage.Invites -> InvitesScreen(shell, connection)
         AdminPage.Bans -> BansScreen(shell, connection)
         null -> AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
@@ -131,7 +137,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         connection.overview?.messageCount?.let { Stat("Messages", "%,d".format(it)) }
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
-    val pages = pagesFor(connection.rights)
+    val pages = pagesFor(connection.rights).filter { it.second != AdminPage.Roles || connection.canManageRoles } + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
     if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
@@ -290,5 +296,187 @@ private fun InviteRow(shell: Shell, connection: ServerConnection, invite: Invite
                 connection.ask(JSONObject(mapOf("type" to "invite_revoke", "code" to invite.code)))
             }
         }
+    }
+}
+
+@Composable
+private fun StorageScreen(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Storage", { shell.settingsPage = null }) {
+        if (!connection.canViewStorage) {
+            Hint("Manage server permission required.")
+            return@AdminPageFrame
+        }
+        fun refresh() {
+            connection.storageSummary = null
+            connection.ask(JSONObject(mapOf("type" to "storage_overview")))
+        }
+        LaunchedEffect(connection) { refresh() }
+        val summary = connection.storageSummary
+        when {
+            summary == null -> Hint("Loading storage usage…")
+            summary.optString("type") == "storage_error" -> Hint(summary.optString("message"))
+            else -> {
+                val quota = if (summary.isNull("limit")) "" else " of " + summary.getString("limit")
+                Txt(summary.getString("used") + quota + " used", colors.text, 18.sp, weight = FontWeight.W600)
+                for ((key, title) in listOf("kinds" to "Categories", "channels" to "Channels")) {
+                    val rows = summary.getJSONArray(key).objects()
+                    if (rows.isEmpty()) continue
+                    Hint(title)
+                    AdminCard {
+                        for (row in rows) {
+                            val count = if (row.has("files")) " · " + row.getLong("files") + " files" else ""
+                            Txt(row.getString("label") + " · " + row.getString("size") + count, colors.text, 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+        GrytButton("Refresh", modifier = Modifier.fillMaxWidth()) { refresh() }
+    }
+}
+
+@Composable
+private fun FoldersScreen(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Folders", { shell.settingsPage = null }) {
+        if (!connection.canManageFolders) {
+            Hint("Manage channels permission required.")
+            return@AdminPageFrame
+        }
+        val folders = connection.folderRows.filter { it.optString("kind") == "folder" }
+        var name by remember(connection) { mutableStateOf("") }
+        var moving by remember(connection) { mutableStateOf<String?>(null) }
+        fun save(id: String, label: String, create: Boolean) {
+            connection.ask(JSONObject().put("type", "folder_save").put("id", id).put("label", label.trim()).put("new", create))
+        }
+        fun move(id: String, parent: String?) {
+            connection.ask(JSONObject().put("type", "folder_move").put("id", id).put("parent", parent ?: JSONObject.NULL))
+            moving = null
+        }
+        AdminField("New folder", name) { name = it.take(80) }
+        if (name.isNotBlank()) GrytButton("Create folder") {
+            save("sb_fold_" + java.util.UUID.randomUUID().toString(), name, true)
+            name = ""
+        }
+        for (folder in folders) {
+            val id = folder.getString("id")
+            val original = folder.text("label") ?: "Folder"
+            var label by remember(id, original) { mutableStateOf(original) }
+            AdminCard {
+                AdminField("Folder name", label) { label = it.take(80) }
+                if (label.isNotBlank() && original != label.trim()) GrytButton("Rename") { save(id, label, false) }
+                GrytButton("Edit permissions", Tone.Neutral) { connection.openScope(Channel(id, original, "folder")) }
+            }
+        }
+        Hint("Channel placement")
+        for (row in connection.folderRows) {
+            val channel = row.optJSONObject("channel") ?: continue
+            val id = row.getString("id")
+            val parent = row.text("parent")
+            val current = folders.find { it.getString("id") == parent }?.text("label") ?: "Top level"
+            AdminRow(Icon.FileTextFill, channel.getString("name"), current) { moving = if (moving == id) null else id }
+            if (moving == id) {
+                Hint("Move this channel. Review its permissions after moving.")
+                if (parent != null) GrytButton("Top level", Tone.Neutral) { move(id, null) }
+                for (target in folders) {
+                    val destination = target.getString("id")
+                    if (parent != destination) GrytButton(target.text("label") ?: "Folder", Tone.Neutral) { move(id, destination) }
+                }
+                GrytButton("Cancel", Tone.Ghost) { moving = null }
+            }
+        }
+    }
+}
+
+private data class DefinitionDraft(val template: Boolean, val source: JSONObject)
+
+@Composable
+private fun DefinitionsScreen(shell: Shell, connection: ServerConnection) {
+    var draft by remember(connection) { mutableStateOf<DefinitionDraft?>(null) }
+    var refresh by remember(connection) { mutableStateOf(0) }
+    AdminPageFrame("Roles and templates", { if (draft != null) draft = null else shell.settingsPage = null }) {
+        if (!connection.canManageRoles) {
+            Hint("Manage roles permission required.")
+            return@AdminPageFrame
+        }
+        LaunchedEffect(connection, refresh) {
+            if (refresh > 0) kotlinx.coroutines.delay(450)
+            connection.ask(JSONObject().put("type", "definitions"))
+        }
+        val roles = connection.roleDefinitions
+        val templates = connection.templateDefinitions
+        val edit = draft
+        if (edit == null) {
+            GrytButton("Refresh", Tone.Neutral) { refresh++ }
+            for ((isTemplate, data) in listOf(false to roles, true to templates)) {
+                val key = if (isTemplate) "templates" else "roles"
+                Hint(if (isTemplate) "Permission templates" else "Roles")
+                if (data == null || roles == null) {
+                    Hint("Loading…")
+                    continue
+                }
+                GrytButton(if (isTemplate) "New template" else "New role") {
+                    draft = DefinitionDraft(isTemplate, JSONObject().put("id", "__new__"))
+                }
+                for (item in data.getJSONArray(key).objects()) {
+                    val label = item.text("name") ?: item.getString("id")
+                    if (item.optBoolean("editable")) {
+                        val detail = if (isTemplate) "Channels using this template: " + item.optInt("channels") else "Rank " + item.optInt("rank")
+                        AdminRow(Icon.FileTextFill, label, detail) { draft = DefinitionDraft(isTemplate, item) }
+                    } else Hint("$label (read only)")
+                }
+            }
+        } else if (roles != null) {
+            val data = if (edit.template) templates ?: return@AdminPageFrame else roles
+            DefinitionEditor(edit, roles, data) { command ->
+                connection.ask(command)
+                shell.show("Edit sent. Check the refreshed list to confirm it was saved.")
+                draft = null
+                refresh++
+            }
+            GrytButton("Cancel", Tone.Ghost) { draft = null }
+        }
+    }
+}
+
+@Composable
+private fun DefinitionEditor(edit: DefinitionDraft, roles: JSONObject, data: JSONObject, save: (JSONObject) -> Unit) {
+    val item = edit.source
+    val key = if (edit.template) "rules" else "permissions"
+    val original = item.optJSONArray(key) ?: org.json.JSONArray()
+    var name by remember(edit) { mutableStateOf(item.text("name").orEmpty()) }
+    var enabled by remember(edit) { mutableStateOf(item.strings("permissions")) }
+    var rules by remember(edit) { mutableStateOf(if (edit.template) original.objects() else emptyList()) }
+    val available = roles.getJSONArray("roles").objects().filter { it.optBoolean("editable") }
+    var role by remember(edit) { mutableStateOf(available.firstOrNull()?.getString("id")) }
+    AdminField(if (edit.template) "Template name" else "Role name", name) { name = if (edit.template) it else it.take(32) }
+    if (edit.template) {
+        val count = item.optInt("channels")
+        if (count > 0) Hint("Saving changes permissions for $count channels.")
+        Hint("Select a role, then tap a permission to cycle through inherit, deny and allow.")
+        for (r in available) {
+            val id = r.getString("id")
+            GrytButton(r.text("name") ?: id, if (role == id) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) { role = id }
+        }
+    }
+    for (permission in data.strings("permissions")) {
+        val label = permission.replace('_', ' ')
+        if (!edit.template) {
+            AdminToggle(label, permission in enabled) { on -> enabled = if (on) enabled + permission else enabled - permission }
+        } else {
+            val selected = role ?: continue
+            val rule = rules.find { it.optString("roleId") == selected && it.optString("permission") == permission }
+            val effect = rule?.optString("effect") ?: "inherit"
+            AdminRow(Icon.FileTextFill, label, effect) {
+                val rest = rules.filterNot { it === rule }
+                rules = if (effect == "allow") rest else rest + JSONObject().put("roleId", selected)
+                    .put("permission", permission).put("effect", if (effect == "deny") "allow" else "deny")
+            }
+        }
+    }
+    if (name.isNotBlank()) GrytButton("Save changes") {
+        val command = JSONObject().put("type", if (edit.template) "save_template" else "save_definition")
+            .put("id", item.getString("id")).put("original", original).put("originalName", item.text("name").orEmpty())
+            .put("name", name.trim()).put(key, if (edit.template) org.json.JSONArray(rules) else org.json.JSONArray(enabled))
+        save(command)
     }
 }
