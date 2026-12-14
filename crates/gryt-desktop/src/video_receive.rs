@@ -29,6 +29,7 @@ pub const OWN_SENDER: u32 = 0;
 
 static DROP_PERMILLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+#[cfg(windows)]
 pub fn set_drop(pct: f64) {
     DROP_PERMILLE.store((pct * 10.0).clamp(0.0, 1000.0) as u32, std::sync::atomic::Ordering::Relaxed);
 }
