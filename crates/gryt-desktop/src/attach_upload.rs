@@ -7,6 +7,23 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::composer::Staged;
 use crate::{toasts, Shared};
 
+#[derive(Clone)]
+pub struct Draft {
+    pub dm: bool,
+    pub conversation_id: String,
+    pub thread_id: Option<String>,
+    pub text: String,
+    pub files: Vec<Staged>,
+    pub reply_to: Option<String>,
+}
+
+pub fn restore(shared: &Arc<Mutex<Shared>>, draft: Draft, why: String) {
+    let mut st = shared.lock().expect("ui state");
+    st.returned_uploads.push(draft);
+    toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
+    crate::wake();
+}
+
 pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, files: Vec<Staged>, mut command: Command) {
     let (base, token) = {
         let st = shared.lock().expect("ui state");
@@ -21,9 +38,9 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
                 Ok(id) => ids.push(id),
                 Err(why) => {
                     eprintln!("attach   {} refused: {why}", f.name);
-                    let mut st = shared.lock().expect("ui state");
-                    toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
-                    crate::wake();
+                    if let Command::Send { conversation_id, thread_id, text, reply_to, .. } = command {
+                        restore(&shared, Draft { dm: false, conversation_id, thread_id, text, reply_to, files }, why);
+                    }
                     return;
                 }
             }
@@ -31,7 +48,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
         if let Command::Send { attachments, .. } = &mut command {
             *attachments = ids;
         }
-        crate::send_chat(&shared, &commands, command);
+        crate::send_with_files(&shared, &commands, command, files);
         crate::wake();
     });
 }
@@ -42,17 +59,17 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
         let (ids, keys) = match upload_sealed(&base, &token, &conversation_id, &files) {
             Ok(up) => up,
             Err(why) => {
-                let mut st = shared.lock().expect("ui state");
-                toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
-                crate::wake();
+                restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files }, why);
                 return;
             }
         };
-        let mut content = crate::mls_desktop::message(text, reply_to);
+        let mut content = crate::mls_desktop::message(text.clone(), reply_to.clone());
         if let gryt_core::dm_archive::Content::Message { attachments, .. } = &mut content {
             *attachments = Some(keys.into_iter().collect());
         }
-        let _ = mls.send(crate::mls_desktop::Job::Send { conversation_id, content, attachment_ids: ids });
+        if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
+            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files }, "Disconnected before sending files.".into());
+        }
     });
 }
 

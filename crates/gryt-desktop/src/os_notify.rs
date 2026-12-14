@@ -8,6 +8,7 @@ pub struct Note {
     pub title: String,
     pub body: String,
     pub to: Option<(String, String)>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub face: Option<gryt_core::owl_avatar::Face<String>>,
 }
 

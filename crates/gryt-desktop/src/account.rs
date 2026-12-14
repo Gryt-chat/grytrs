@@ -51,6 +51,12 @@ const SERVICE: &str = "gryt-rs";
 const ITEM: &str = "account";
 const PENDING_ITEM: &str = "account-pending";
 
+#[cfg(test)]
+fn dev_path(item: &str) -> Option<std::path::PathBuf> {
+    Some(std::env::temp_dir().join(format!("gryt-account-{}", std::process::id())).join(format!("seed.{item}")))
+}
+
+#[cfg(not(test))]
 fn dev_path(item: &str) -> Option<std::path::PathBuf> {
     crate::seed_store::dev_seed_file().map(|p| std::path::PathBuf::from(format!("{}.{item}", p.to_string_lossy())))
 }
@@ -515,6 +521,13 @@ fn approval_or_toast(shared: &Arc<Mutex<Shared>>, e: String) {
 mod tests {
     use super::*;
 
+    fn request_complete(seen: &[u8]) -> bool {
+        let text = String::from_utf8_lossy(seen);
+        let Some((head, body)) = text.split_once("\r\n\r\n") else { return false };
+        let length = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
+        body.len() >= length.unwrap_or(0)
+    }
+
     fn fake_issuer(answers: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<usize>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/token", listener.local_addr().unwrap());
@@ -528,9 +541,14 @@ mod tests {
                     continue;
                 };
                 stream.set_nonblocking(false).unwrap();
-                let mut buf = [0u8; 8192];
-                let read = stream.read(&mut buf).unwrap();
-                assert!(String::from_utf8_lossy(&buf[..read]).contains("grant_type=refresh_token"));
+                // Headers and body can arrive in separate reads, which Windows does often.
+                let (mut seen, mut buf) = (Vec::new(), [0u8; 8192]);
+                while !request_complete(&seen) {
+                    let read = stream.read(&mut buf).unwrap();
+                    assert!(read > 0, "closed before the body");
+                    seen.extend_from_slice(&buf[..read]);
+                }
+                assert!(String::from_utf8_lossy(&seen).contains("grant_type=refresh_token"));
                 let (status, body) = answers[n];
                 let _ = stream.write_all(format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
                 n += 1;
@@ -551,8 +569,6 @@ mod tests {
     fn an_expired_token_is_refreshed_and_a_rejected_refresh_signs_out() {
         let dir = std::env::temp_dir().join(format!("gryt-account-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // SAFETY: the only test that sets it.
-        unsafe { std::env::set_var("GRYT_RS_SEED_FILE", dir.join("seed")) };
 
         let (url, served) = fake_issuer(vec![(200, r#"{"access_token":"new","refresh_token":"r2","expires_in":300}"#), (400, r#"{"error":"invalid_grant"}"#)]);
         signed_in(crate::now_ms() + 120_000);

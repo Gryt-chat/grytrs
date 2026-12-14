@@ -69,11 +69,20 @@ pub fn load_identity(path: impl AsRef<Path>) -> Result<BotIdentity, Error> {
         std::fs::create_dir_all(dir).map_err(io)?;
     }
     let mut open = std::fs::OpenOptions::new();
-    open.write(true).create(true).truncate(true);
+    open.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    open.open(path).and_then(|mut f| f.write_all(file_bytes(&jwk).as_bytes())).map_err(io)?;
-    Ok(identity)
+    let staged = path.with_extension(format!("{}.tmp", identity.subject()));
+    let mut file = open.open(&staged).map_err(io)?;
+    let written = file.write_all(file_bytes(&jwk).as_bytes()).and_then(|_| file.sync_all());
+    drop(file);
+    let published = written.and_then(|_| std::fs::hard_link(&staged, path));
+    std::fs::remove_file(&staged).map_err(io)?;
+    match published {
+        Ok(()) => Ok(identity),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => from_file(path, &std::fs::read_to_string(path).map_err(io)?),
+        Err(e) => Err(io(e)),
+    }
 }
 
 #[cfg(test)]
@@ -93,6 +102,21 @@ mod tests {
     fn claims(token: &str) -> (Value, Value) {
         let (h, p, _) = jws_parts(token).unwrap();
         (serde_json::from_str(&h).unwrap(), serde_json::from_str(&p).unwrap())
+    }
+
+    #[test]
+    fn concurrent_first_launch_uses_one_complete_identity() {
+        let path = dir().join("bot.json");
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..8).map(|_| scope.spawn(|| {
+                barrier.wait();
+                load_identity(&path).unwrap().subject().to_string()
+            })).collect();
+            let ids: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+            let saved = load_identity(&path).unwrap();
+            assert!(ids.iter().all(|id| id == saved.subject()));
+        });
     }
 
     #[test]
