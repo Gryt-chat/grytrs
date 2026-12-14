@@ -43,16 +43,34 @@ pub fn picker(store: Option<&dyn Storage>, host: &str, custom: &[(String, String
     json!({ "type": "emoji_picker", "custom": custom.iter().map(custom_item).collect::<Vec<_>>(), "recent": recent, "groups": groups })
 }
 
-// shortcut: the server's matches come before every standard one, where TS ranks both together by tier.
 pub fn search(query: &str, custom: &[(String, String)]) -> Value {
     let q = query.trim().to_lowercase();
-    let tier = |name: &str| {
+    let mut matches = Vec::new();
+    let mut score = |name: &str, terms: &str, item: &dyn Fn() -> Value| {
         let name = name.to_lowercase();
-        if name.starts_with(&q) { Some(0) } else if name.split(['_', '-']).any(|p| p.starts_with(&q)) { Some(1) } else if name.contains(&q) { Some(2) } else { None }
+        let tier = if name.starts_with(&q) {
+            0
+        } else if name.split(['_', '-']).any(|part| part.starts_with(&q)) {
+            1
+        } else if name.contains(&q) {
+            2
+        } else if terms.split_whitespace().skip(1).any(|term| term.to_lowercase().starts_with(&q)) {
+            3
+        } else {
+            return;
+        };
+        matches.push((tier, name, item()));
     };
-    let mut own: Vec<(u8, &(String, String))> = if q.is_empty() { Vec::new() } else { custom.iter().filter_map(|c| tier(&c.0).map(|t| (t, c))).collect() };
-    own.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.0.cmp(&b.1.0)));
-    let found: Vec<Value> = own.into_iter().map(|(_, c)| custom_item(c)).chain(items(emoji::search(query, 0))).collect();
+    if !q.is_empty() {
+        for entry in custom {
+            score(&entry.0, "", &|| custom_item(entry));
+        }
+        for item in emoji::GROUPS.iter().flat_map(|group| group.items) {
+            score(item.name, item.terms, &|| json!({ "e": item.emoji, "n": item.name }));
+        }
+    }
+    matches.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let found: Vec<_> = matches.into_iter().map(|(_, _, item)| item).collect();
     json!({ "type": "emoji_results", "query": query, "items": found })
 }
 
@@ -76,6 +94,18 @@ mod tests {
     use crate::test_store::Memory;
 
     #[test]
+    fn rank_both_sources_before_aliases_and_keep_equal_names() {
+        let own = ["aparty", "a-party", "party", "partying_face"].map(|name| (name.to_string(), "url".to_string()));
+        let hits = search(" PARTY ", &own);
+        let names: Vec<_> = hits["items"].as_array().unwrap().iter().map(|item| item["n"].as_str().unwrap()).collect();
+        let pos = |name| names.iter().position(|n| *n == name).unwrap();
+        assert!(pos("party") < pos("a-party") && pos("a-party") < pos("aparty") && pos("aparty") < pos("tada"));
+        assert_eq!(names.iter().filter(|n| **n == "partying_face").count(), 2);
+        assert_eq!(hits["items"][pos("partying_face")]["u"], "url");
+        assert_eq!(search(" ", &own)["items"], json!([]));
+    }
+
+    #[test]
     fn the_picker_puts_recent_reactions_first() {
         let store = Memory::default();
         record(Some(&store), "h", "🎉");
@@ -88,7 +118,9 @@ mod tests {
         let v = picker(Some(&store), "h", &own);
         assert_eq!(v["custom"][0]["e"], ":party_owl:");
         assert_eq!(v["recent"][0]["u"], "http://h/p");
-        assert_eq!(search("owl", &own)["items"][0]["n"], "party_owl");
+        let results = search("owl", &own);
+        assert_eq!(results["items"][0]["n"], "owl");
+        assert_eq!(results["items"][1]["n"], "party_owl");
     }
 
     #[test]
