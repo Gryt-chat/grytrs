@@ -22,13 +22,31 @@ extension Message {
     }
 }
 
+struct ReplyPull {
+    var accepted: Bool?
+    var distance: CGFloat = 0
+
+    mutating func update(start: CGFloat, translation: CGSize) {
+        if accepted == nil {
+            if start < 56 || abs(translation.height) > 12 || translation.width < -14 {
+                accepted = false
+            } else if translation.width > 14 {
+                accepted = true
+            }
+        }
+        if accepted == true { distance = min(max(translation.width, 0), maxPull) }
+    }
+}
+
 // Drag a message right to reply, the quick version of hold, then Reply.
 // Simultaneous so the list still scrolls; a drag that starts mostly vertical never moves the row.
 struct SwipeToReply: ViewModifier {
     let enabled: Bool
     let onReply: () -> Void
-    @State private var dx: CGFloat = 0
-    @State private var sideways: Bool?
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.6)))
+    private var pull = ReplyPull()
+
+    private var dx: CGFloat { pull.distance }
 
     @ViewBuilder func body(content: Content) -> some View {
         if !enabled {
@@ -47,15 +65,11 @@ struct SwipeToReply: ViewModifier {
                 }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 12)
-                        .onChanged { drag in
-                            let t = drag.translation
-                            if sideways == nil { sideways = t.width > 0 && abs(t.width) > abs(t.height) * 1.5 }
-                            if sideways == true { dx = min(max(t.width, 0), maxPull) }
+                        .updating($pull) { drag, state, _ in
+                            state.update(start: drag.startLocation.x, translation: drag.translation)
                         }
-                        .onEnded { _ in
-                            if sideways == true && dx >= replyAt { onReply() }
-                            sideways = nil
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { dx = 0 }
+                        .onEnded { drag in
+                            if pull.accepted == true && drag.translation.width >= replyAt { onReply() }
                         }
                 )
         }
