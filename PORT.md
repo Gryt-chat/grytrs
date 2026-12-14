@@ -4670,8 +4670,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `scripts/mls-interop.mjs` runs the web client's driver and
       crypto against `--example mls_echo_bot` on a Rust server: both ways, a
       reaction, the placeholder line, the sealed preview, and a second device
-      linked with `addOwnDevice`. Run again on 2026-12-10 against the web client's main: 17 of 17
-      checks passed. The two Ed25519 edge cases in `CORE.md` (GRYT-2534) wait on a decision.
+      linked with `addOwnDevice`. Given the bot's exe it starts the bot itself and also checks each
+      side joining a DM by itself from GroupInfo the other left. On 2026-12-14 against the web
+      client's main: 22 of 22. The client before crypto 0.18.1 fails the Rust device's join. The two Ed25519 edge cases in `CORE.md` (GRYT-2534) wait on a decision.
 
 ## Services
 
