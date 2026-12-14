@@ -82,6 +82,11 @@ pub fn is_trusted(host: &str) -> bool {
     trusted().lock().expect("trusted hosts").iter().any(|h| h == host)
 }
 
+// The server picks this URL, so plain http (a LAN or localhost address) is never fetched.
+pub fn direct_picture(image: &Option<String>) -> Option<String> {
+    image.clone().filter(|i| i.trim().to_ascii_lowercase().starts_with("https://"))
+}
+
 pub fn remote_images_ok(url: &str) -> bool {
     crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || is_trusted(&gryt_core::embeds::authority(url))
 }
@@ -129,7 +134,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
             d.image_id
                 .as_deref()
                 .and_then(|id| view.preview_image_url(id))
-                .or_else(|| d.image.clone().filter(|_| own || asked(view, url, provider)))
+                .or_else(|| direct_picture(&d.image).filter(|_| own || asked(view, url, provider)))
         })
         .and_then(|src| images::cache().get(&src));
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());

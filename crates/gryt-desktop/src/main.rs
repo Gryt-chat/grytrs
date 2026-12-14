@@ -12298,6 +12298,7 @@ impl Render for Client {
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
             .children(confirm_dialog::notice_layer(cx))
+            .children(confirm_dialog::link_layer(cx))
             .children(compare_codes::dialog(&view, cx))
             .children({
                 let blocked = match view.report_host.as_deref() {

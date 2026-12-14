@@ -171,7 +171,7 @@ pub fn parse(s: &str) -> Option<Parsed> {
 
 pub fn is_local(src: &str, server_base: &str) -> bool {
     match (parse(src), parse(server_base)) {
-        (Some(a), Some(b)) => a.host == b.host,
+        (Some(a), Some(b)) => a.host == b.host && matches!(a.scheme.as_str(), "http" | "https"),
         _ => false,
     }
 }

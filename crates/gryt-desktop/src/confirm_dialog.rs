@@ -26,7 +26,7 @@ pub fn escape_closes(cx: &mut gpui::Context<crate::Client>, close: impl Fn(&mut 
 }
 
 pub fn escape(window: &mut Window, cx: &mut App) -> bool {
-    if NOTICE.lock().expect("notice").take().is_some() {
+    if NOTICE.lock().expect("notice").take().is_some() || LINK.lock().expect("link").take().is_some() {
         crate::wake();
         return true;
     }
@@ -149,4 +149,34 @@ pub fn notice_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement>
         .when(!message.is_empty(), |d| d.child(description(div().child(message).into_any_element())))
         .child(div().mt_4().flex().justify_end().gap_3().child(ok));
     Some(backdrop("notice", body))
+}
+
+static LINK: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn open_link(url: &str) {
+    if gryt_core::links::safe_href(url) {
+        *LINK.lock().expect("link") = Some(url.to_string());
+        crate::wake();
+    }
+}
+
+pub fn link_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement> {
+    let url = LINK.lock().expect("link").clone()?;
+    let close = cx.listener(|_, _, _, cx| {
+        *LINK.lock().expect("link") = None;
+        cx.notify();
+    });
+    let open = cx.listener(|_, _, _, cx| {
+        if let Some(url) = LINK.lock().expect("link").take() {
+            cx.open_url(&url);
+        }
+        cx.notify();
+    });
+    let cancel = ui::button(("open-link", 0usize), ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, close);
+    let go = ui::button(("open-link", 1usize), ui::Tone::Primary, ui::Size::Small).child("Open link").on_mouse_down(MouseButton::Left, open);
+    let body = popup(512.0, "This link goes somewhere else".into())
+        .child(description(div().child("The text shows one address, but the link opens this one:").into_any_element()))
+        .child(div().p_3().rounded(px(t::radius_surface())).bg(rgb(t::SURFACE_RAISED)).text_size(px(t::TEXT_SM)).child(url))
+        .child(div().mt_4().flex().justify_end().gap_3().child(cancel).child(go));
+    Some(backdrop("open-link", body))
 }
