@@ -116,11 +116,22 @@ pub fn link_from(text: &str, bracket: usize) -> Option<Link> {
         return None;
     }
     let open = mid + 2;
-    let close = open + text[open..].find(')')?;
-    if text[open..close].contains(['(', '\n']) {
-        return None;
-    }
+    let close = open + link_end(&text[open..])?;
     Some(Link { bracket, label: after..mid, url: open..close })
+}
+
+pub fn link_end(url: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in url.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(i),
+            ')' => depth -= 1,
+            '\n' => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 pub fn link_at(text: &str, selection: Range<usize>) -> Option<Link> {
@@ -209,6 +220,16 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_address_may_hold_balanced_parentheses() {
+        let text = "see [Rust](https://en.wikipedia.org/wiki/Rust_(language)) now";
+        let link = link_from(text, 4).expect("a link");
+        assert_eq!(&text[link.url], "https://en.wikipedia.org/wiki/Rust_(language)");
+        assert_eq!(link_end("a)b)"), Some(1));
+        assert_eq!(link_end("a(b"), None);
+        assert_eq!(link_end("a(\n)"), None);
+    }
 
     #[test]
     fn a_text_format_wraps_the_selection_and_keeps_it() {

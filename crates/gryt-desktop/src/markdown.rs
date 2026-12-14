@@ -420,7 +420,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
             if let Some(close) = after.find("](") {
                 let label = &after[..close];
                 let tail = &after[close + 2..];
-                if let Some(end) = tail.find(')') {
+                if let Some(end) = gryt_core::format_bar::link_end(tail) {
                     flush!();
                     let href = &tail[..end];
                     match gryt_core::mentions::target(href) {
@@ -749,6 +749,9 @@ three")), [0.0, 0.0, 1.5]);
         let l = parse("[docs](https://docs.gryt.chat)")[0].line.clone();
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].1, "https://docs.gryt.chat");
+        let l = parse("[Rust](https://en.wikipedia.org/wiki/Rust_(language)) here")[0].line.clone();
+        assert_eq!(l.links[0].1, "https://en.wikipedia.org/wiki/Rust_(language)");
+        assert!(l.text.ends_with("Rust here"), "{:?}", l.text);
     }
 
     #[test]
