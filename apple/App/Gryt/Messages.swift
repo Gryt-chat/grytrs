@@ -535,11 +535,13 @@ private struct DmComposer: View {
     let connection: ServerConnection
     let conversation: Conversation
     @State private var draft = ""
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    @State private var selection = NSRange(location: 0, length: 0)
 
     var body: some View {
         let label = editing == nil ? "Message \(conversation.title)" : "Edit your message"
         VStack(spacing: 8) {
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: conversation.id) }
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[conversation.id] {
@@ -549,31 +551,40 @@ private struct DmComposer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-        .onChange(of: connection.returned[conversation.id]) { _, text in
+        .onChange(of: conversation.id, initial: true) { _, id in
+            draft = connection.privateDrafts[id] ?? ""
+        }
+        .onChange(of: draft) { _, text in
+            guard editing == nil else { return }
+            connection.privateDrafts[conversation.id] = trimmed.isEmpty ? nil : text
+        }
+        .onChange(of: connection.returned[conversation.id], initial: true) { _, text in
             if let text { (draft, connection.returned[conversation.id]) = (text, nil) }
         }
         .onChange(of: connection.replying[conversation.id]?.messageId) { _, id in
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
-            if id != nil, let editing { (draft, focused) = (editing.draft ?? editing.text, true) }
+            if id != nil, let editing {
+                (draft, focused) = (editing.draft ?? editing.text, true)
+                selection = NSRange(location: draft.utf16.count, length: 0)
+            }
         }
     }
 
     private var editing: Message? { connection.editing[conversation.id] }
 
     private func stopEditing() {
-        (connection.editing[conversation.id], draft) = (nil, "")
+        (connection.editing[conversation.id], draft) = (nil, connection.privateDrafts[conversation.id] ?? "")
     }
 
     private func box(_ label: String) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
-            TextField("", text: $draft, prompt: Text(label).foregroundStyle(Theme.muted), axis: .vertical)
-                .font(Theme.font(16)).foregroundStyle(Theme.text)
-                .lineLimit(1...6)
-                .focused($focused)
+            ComposerField(text: $draft, selection: $selection, focused: $focused, label: label)
+                .overlay(alignment: .leading) {
+                    if draft.isEmpty { Text(label).font(Theme.font(16)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
+                }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .accessibilityLabel(label)
             if !trimmed.isEmpty {
                 Button(action: send) {
                     Group {
@@ -603,6 +614,7 @@ private struct DmComposer: View {
         }
         let replyTo = connection.replying[conversation.id]?.messageId
         if conversation.kind == "group" { connection.sendGroup(trimmed, to: conversation.id, replyTo: replyTo) } else { connection.sendDm(trimmed, to: conversation.id, replyTo: replyTo) }
+        connection.privateDrafts[conversation.id] = nil
         (draft, connection.replying[conversation.id]) = ("", nil)
     }
 }

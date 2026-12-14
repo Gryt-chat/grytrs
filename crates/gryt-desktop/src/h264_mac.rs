@@ -157,9 +157,6 @@ pub struct Decoder {
 }
 
 impl Decoder {
-    pub fn new() -> Result<Decoder> {
-        Decoder::for_codec(Codec::H264 as u8)
-    }
 
     pub fn for_codec(codec: u8) -> Result<Decoder> {
         let hevc = codec == Codec::Hevc as u8;
@@ -531,7 +528,7 @@ mod tests {
             objc2_core_foundation::CFRetained::from_raw(std::ptr::NonNull::new(raw.cast()).unwrap())
         };
         let mut encoder = super::Encoder::new(w as u32, h as u32, 60, 2000).unwrap();
-        let mut decoder = super::Decoder::new().unwrap();
+        let mut decoder = super::Decoder::for_codec(super::Codec::H264 as u8).unwrap();
         let key = encoder.encode(&image, true).unwrap().unwrap();
         assert!(key.keyframe);
         assert_eq!(nal_units(&key.data).iter().map(|n| n[0] & 0x1f).take(2).collect::<Vec<_>>(), vec![7, 8], "SPS and PPS lead a keyframe");
@@ -552,7 +549,7 @@ mod tests {
         };
         let mut encoder = super::Encoder::new(320, 180, 60, 2000).unwrap();
         let key = encoder.encode(&image, true).unwrap().unwrap();
-        let pictures = super::Decoder::new().unwrap().decode(&key.data).unwrap();
+        let pictures = super::Decoder::for_codec(super::Codec::H264 as u8).unwrap().decode(&key.data).unwrap();
         assert_eq!((objc2_core_video::CVPixelBufferGetWidth(&pictures[0]), objc2_core_video::CVPixelBufferGetHeight(&pictures[0])), (320, 180));
     }
 

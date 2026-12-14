@@ -335,7 +335,7 @@ pub fn panel(
             div()
                 .id("thread-scroll")
                 .track_scroll(scroll)
-                .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                .on_scroll(cx.listener(|this, _, _, cx| {
                     this.thread_scrolled();
                     cx.notify();
                 }))
