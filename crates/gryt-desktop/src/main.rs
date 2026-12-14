@@ -162,11 +162,11 @@ mod account_key;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[cfg_attr(target_os = "macos", path = "face_mac.rs")]
 #[cfg_attr(windows, path = "face_win.rs")]
-#[cfg_attr(target_os = "linux", path = "face_off.rs")]
+#[cfg_attr(target_os = "linux", path = "face_linux.rs")]
 mod face;
 #[cfg(windows)]
 mod face_debug;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod face_gpu;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[cfg_attr(target_os = "macos", path = "camera_mac.rs")]
