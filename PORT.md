@@ -2659,7 +2659,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       mappings are unit-tested; none of it was built or run. Waking is
       covered by the timer, which is due when the machine wakes, where Gryt
       also listens for the tab becoming visible. Gryt's quiet sign-in retry
-      once accounts come back isn't here. On macOS the updater raises the toast itself, and its
+      once accounts come back isn't here. On macOS and Windows the updater raises the toast itself, and its
       action downloads or restarts (see `updater.rs` below).
 - [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
       and `invite_accept.rs` in the desktop crate. Core has
@@ -3619,7 +3619,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       once nobody's in a call and the window is behind something. The app
       restarts in under a second, and "Gryt updated to vX" with What's new
       shows when the window is next looked at. `GRYT_RS_UPDATE_FEED` points
-      it at a stand-in; `scripts/update-manifest.sh` writes the manifest.
+      it at a stand-in, in any build; `scripts/update-manifest.sh` writes the manifest and its
+      `.sig`. Only a manifest signed with a key in `update_sign::KEYS` is installed.
       The restart comes back to the same window frame (windowed, maximized
       or fullscreen) and server, with each server's last channel as before.
       Settings > About > Updates is `updates_page.rs` (GRYT-2439): the
@@ -3641,6 +3642,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       electron-updater's progress does, and the whole file is still checked
       against the manifest's SHA-512 and size before it's unpacked.
       Not yet: a translocated app (it waits until moved).
+      On Windows the same updater runs when the app was installed by
+      `GrytRS-Setup-<version>.exe` (`gryt-launcher`, `scripts/bundle-win.sh`).
+      The install is per user under `%LOCALAPPDATA%\Programs\GrytRS`, with
+      `GrytRS.exe` beside one `app-<version>` folder per version and a
+      `current` file naming the one to start. An update unpacks next to the
+      running version, switches `current` and restarts through the
+      launcher. A version that fails to stay up for 20 s twice is rolled
+      back on the next start and skipped by later checks. Shortcuts,
+      `gryt://`, Start with Windows and the toast activator point at the
+      launcher. Checked against a loopback feed in a scratch profile: setup
+      installed 0.1.0 in half a second, 0.1.0 found 0.1.1, downloaded it and
+      restarted into it with its arguments kept, two faked failed starts
+      rolled back to 0.1.0 and the next check skipped 0.1.1, a manifest
+      edited after signing was refused before the zip, and `--uninstall`
+      removed the folder and every registry entry pointing into it.
+      Not yet: Windows code signing, so SmartScreen warns on the setup.
       Plugins run as wasm, not JavaScript (ADDONS.md).
       Desktop is in, as far as it goes. It has Minimize to tray on close,
       which writes `closeToTray` into `gryt-config.json`, and only shows
@@ -3664,9 +3681,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       value and turning it off removed it (`reg query`), a launch with the
       flag logged `tray visible false` and the tray brought it back, and a
       plain launch showed the window. Not checked: a real sign-in, and
-      whether the window flashes for a frame before hiding. Updates is
-      blocked because there's no installer to update and no release to
-      check against.
+      whether the window flashes for a frame before hiding. Updates are
+      on for an installed app, see `updater.rs` above.
 - [x] Settings helpers with no page of their own, in Core: `server_order.rs` is `serverOrder.ts`, the rail's order.
       `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
       add up to. `last_view.rs` is `lastView.ts`, the page to open at

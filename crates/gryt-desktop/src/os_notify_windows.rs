@@ -90,7 +90,7 @@ fn registered() -> Result<()> {
 
 fn shortcut() -> Result<()> {
     let fail = |e: &dyn std::fmt::Display| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string());
-    let exe = std::env::current_exe().map_err(|e| fail(&e))?;
+    let exe = crate::updater::launch_exe().map_err(|e| fail(&e))?;
     let programs = std::path::PathBuf::from(std::env::var_os("APPDATA").ok_or_else(|| fail(&"no APPDATA"))?)
         .join("Microsoft\\Windows\\Start Menu\\Programs");
     unsafe {
@@ -222,7 +222,7 @@ fn serve_clicks() {
     let app = format!(r"HKCU\Software\Classes\AppUserModelId\{APP_ID}");
     // A click with the app closed starts LocalServer32's command, with -Embedding appended.
     let server = format!(r"HKCU\Software\Classes\CLSID\{{{ACTIVATOR:?}}}\LocalServer32");
-    let exe = std::env::current_exe().map(|e| format!("\"{}\"", e.display())).unwrap_or_default();
+    let exe = crate::updater::launch_exe().map(|e| format!("\"{}\"", e.display())).unwrap_or_default();
     for (key, name, data) in [(&app, Some("DisplayName"), "Gryt".to_string()), (&app, Some("CustomActivator"), format!("{{{ACTIVATOR:?}}}")), (&server, None, exe)] {
         let value = name.map_or(vec!["/ve"], |n| vec!["/v", n]);
         let mut reg = std::process::Command::new("reg");

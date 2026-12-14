@@ -115,10 +115,12 @@ mod plus_menu;
 mod attach_upload;
 #[cfg(target_os = "macos")]
 mod avplayer;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cursor_hide;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod media_player;
+#[cfg(target_os = "linux")]
+mod mpv_player;
 #[cfg(windows)]
 mod mf_player;
 mod account_menu;
@@ -152,9 +154,9 @@ mod camera_ui;
 mod camera_settings;
 mod recovery_key;
 mod reencrypt_run;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod updater;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod updates_page;
 mod account;
 mod approve_ask;
@@ -326,7 +328,7 @@ pub(crate) fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 static RESUME_HOST: Mutex<Option<String>> = Mutex::new(None);
 
 pub use wakeups::wake;
@@ -1916,15 +1918,15 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let status = match words.as_slice() {
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["check"] => return updater::check_now(),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["restart"] => return updater::restart_now(),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["auto", on] => return updater::set_auto_update(*on == "on"),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["beta", on] => return updates_page::ask_beta(*on == "on"),
-                        #[cfg(target_os = "macos")]
+                        #[cfg(any(target_os = "macos", windows))]
                         ["confirm"] => return updates_page::confirm_beta(),
                         ["announce", v, how @ ..] => Some(Status::Announced {
                             version: Some(v.to_string()),
@@ -11604,7 +11606,7 @@ impl Render for Client {
             appearance::know_fonts(window.text_system().all_font_names());
         }
         google_fonts::sync(window, cx);
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::sweep(window);
         #[cfg(windows)]
         face_debug::sweep(window);
@@ -11665,13 +11667,13 @@ impl Render for Client {
                 st.device_select_open = false;
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Some(host) = RESUME_HOST.lock().expect("resume").take() {
             if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
                 self.switch_to(ix);
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             let in_call = self.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
             let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
@@ -11693,9 +11695,9 @@ impl Render for Client {
             self.set_camera(false);
             toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         let playing = media_player::any_playing();
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         let playing = false;
         if lightbox::take_finished() {
             self.close_lightbox();
@@ -11761,7 +11763,7 @@ impl Render for Client {
             self.thread_scrolled();
             window.request_animation_frame();
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
         crash::ask(window, cx);
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
@@ -12284,9 +12286,9 @@ impl Render for Client {
             .children(pop("discord_import_dialog", &view, |view| discord_import::dialog(&view, &self.discord_query.clone(), cx)))
             .children(pop("discord_import_receipt", &view, |view| discord_import::receipt(&view, cx)))
             .children({
-                #[cfg(any(target_os = "macos", windows))]
+                #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                 let full = media_player::fullscreen(cx);
-                #[cfg(not(any(target_os = "macos", windows)))]
+                #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
                 let full: Option<gpui::AnyElement> = None;
                 full
             })
@@ -12313,9 +12315,9 @@ impl Render for Client {
             .children(passkeys::confirm(self, cx))
             .children(my_servers::delete_dialog(self, cx))
             .children({
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 let d = updates_page::switch_dialog(cx);
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", windows)))]
                 let d: Option<gpui::AnyElement> = None;
                 d
             })
@@ -13658,7 +13660,7 @@ fn main() {
 
     log_capture::install();
     crash::install();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     updater::start();
     // Gryt registers gryt:// on every launch, so the last client started owns it.
     #[cfg(windows)]
@@ -13789,11 +13791,11 @@ fn main() {
         hotkeys::intercept(cx);
         os_notify::prepare();
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let resumed = updater::resume();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let resumed: Option<WindowBounds> = None;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let resumed = resumed.map(|r| {
             *RESUME_HOST.lock().expect("resume") = Some(r.host);
             r.bounds
