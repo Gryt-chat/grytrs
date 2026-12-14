@@ -480,6 +480,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
     flush!();
 }
 
+#[cfg(test)]
 pub fn parse(text: &str) -> Vec<Block> {
     parse_with(text, &Ctx::default())
 }
