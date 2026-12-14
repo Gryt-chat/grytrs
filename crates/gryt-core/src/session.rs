@@ -475,7 +475,7 @@ pub struct Session {
     refresh_token: Option<String>,
     info: Option<protocol::ServerInfo>,
     sfu_hosts: Vec<String>,
-    heartbeat_ms: u64,
+    silence_ms: u64,
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
@@ -528,7 +528,7 @@ impl Session {
             info: None,
             sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
-            heartbeat_ms: 25_000,
+            silence_ms: 45_000,
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
         }
@@ -683,8 +683,8 @@ impl Session {
         self.access_token.as_deref()
     }
 
-    pub fn heartbeat_ms(&self) -> u64 {
-        self.heartbeat_ms
+    pub fn silence_ms(&self) -> u64 {
+        self.silence_ms
     }
 
     pub fn can(&self, permission: &str) -> bool {
@@ -732,7 +732,7 @@ impl Session {
         match packet {
             Packet::Open(h) => {
                 if h.ping_interval_ms > 0 {
-                    self.heartbeat_ms = h.ping_interval_ms;
+                    self.silence_ms = h.ping_interval_ms + h.ping_timeout_ms;
                 }
                 Vec::new()
             }
@@ -2857,7 +2857,7 @@ mod tests {
 
         let out = s.on_frame(r#"0{"sid":"a","pingInterval":9000,"pingTimeout":5000}"#);
         assert!(out.is_empty());
-        assert_eq!(s.heartbeat_ms(), 9000);
+        assert_eq!(s.silence_ms(), 14_000);
 
         let out = s.on_frame(r#"40{"sid":"a"}"#);
         assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);

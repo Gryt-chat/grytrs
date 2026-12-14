@@ -111,6 +111,10 @@ pub async fn run_with_mls(
     tokio::pin!(timer);
     let mut timer_set = false;
 
+    // socket.io-client's ping timeout: a server that stops talking, without closing, counts as gone.
+    let silence = tokio::time::sleep(std::time::Duration::from_millis(session.silence_ms()));
+    tokio::pin!(silence);
+
     let mut reassembler = socketio::Reassembler::default();
     let mut acks: HashMap<u64, oneshot::Sender<Reply>> = HashMap::new();
     let mut next_id: u64 = 0;
@@ -185,6 +189,7 @@ pub async fn run_with_mls(
                     Some(Ok(None)) | None => {}
                     Some(Err(e)) => pending = vec![Action::Event(Event::Undecodable(e.to_string()))],
                 }
+                silence.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_millis(session.silence_ms()));
             }
             request = async { mls.as_mut().unwrap().requests.recv().await }, if mls.is_some() => {
                 let Some(r) = request else {
@@ -223,6 +228,7 @@ pub async fn run_with_mls(
                 refresh.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_millis(RETRY_DELAY_MS as u64));
                 pending = session.apply(Command::RefreshToken).into_iter().collect();
             }
+            _ = &mut silence => return Err(Error::Socket("ping timeout".into())),
             _ = beat.tick() => {
                 pending = [Command::Heartbeat, Command::Ping]
                     .into_iter()
@@ -267,5 +273,21 @@ mod tests {
         let ran = tokio::time::timeout(std::time::Duration::from_secs(5), run(&host, false, &mut session, &mut commands, |_, _| true)).await;
         assert!(matches!(ran, Ok(Ok(()))), "{ran:?}");
         tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_server_that_goes_quiet_times_out() {
+        use crate::identity::{Identity, SELF_ISSUER};
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = tcp.local_addr().unwrap().to_string();
+        let _server = tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+            ws.send(Message::Text(r#"0{"sid":"a","upgrades":[],"pingInterval":200,"pingTimeout":100}"#.into())).await.unwrap();
+            while ws.next().await.is_some() {}
+        });
+        let mut session = Session::new(Identity::from_secret(&[7u8; 32], SELF_ISSUER).unwrap(), "t", &host);
+        let (_tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        let ran = tokio::time::timeout(std::time::Duration::from_secs(5), run(&host, false, &mut session, &mut commands, |_, _| true)).await;
+        assert!(matches!(&ran, Ok(Err(Error::Socket(e))) if e == "ping timeout"), "{ran:?}");
     }
 }
