@@ -347,7 +347,7 @@ pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand)
         loss.fetch_max(demand.loss, Ordering::Relaxed);
         delay.fetch_max(demand.delay, Ordering::Relaxed);
         if demand.rate > 0 {
-            let _ = VIEWER_RATE[track as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |r| Some(if r == 0 { demand.rate } else { r.min(demand.rate) }));
+            let _ = VIEWER_RATE[track as usize].try_update(Ordering::Relaxed, Ordering::Relaxed, |r| Some(if r == 0 { demand.rate } else { r.min(demand.rate) }));
         }
         heard.store(true, Ordering::Relaxed);
         UNWATCHED[track as usize].store(watchers == 0, Ordering::Relaxed);
