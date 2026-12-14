@@ -220,7 +220,7 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
                 .text_color(rgb(if on { t::ACCENT_11 } else { t::TEXT }))
                 .when(on, |d| d.bg(rgba(ACCENT_A3)))
                 .when(!on, |d| d.hover(|h| h.bg(rgba(NEUTRAL_A3))))
-                .child(e.title)
+                .child(if e.id == "hardware-acceleration" { "Graphics troubleshooting" } else { e.title })
                 .child(div().text_color(rgb(t::MUTED)).child(e.section))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     pick(&mut this.shared.lock().expect("ui state"), id, tab.clone(), &query_now);
@@ -337,10 +337,12 @@ fn desktop(cx: &mut Context<Client>) -> AnyElement {
     if crate::tray::running() {
         page = page.child(toggle("close-to-tray", us::CLOSE_TO_TRAY, us::CLOSE_TO_TRAY_TEXT, crate::tray::close_to_tray(), |_, on| crate::tray::set_config("closeToTray", on), cx));
     }
-    page.into_any_element()
+    page.child(plain_heading("Graphics"))
+        .child(div().text_color(rgb(t::MUTED)).child("Gryt uses the native graphics renderer. If the window flickers or stays blank, check for graphics driver and system updates, then restart Gryt. Include your operating system and GPU when reporting a display problem."))
+        .into_any_element()
 }
 
-fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
         .child(plain_heading(us::CHAT_TITLE))
