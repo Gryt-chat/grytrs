@@ -134,6 +134,7 @@ pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Resu
     }))))
 }
 
+#[derive(Clone)]
 pub(crate) struct Upload {
     pub field: String,
     pub path: PathBuf,
