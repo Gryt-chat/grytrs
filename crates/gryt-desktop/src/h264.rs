@@ -722,13 +722,31 @@ mod tests {
         starts.iter().enumerate().map(|(n, &s)| &clip[s..*starts.get(n + 1).unwrap_or(&clip.len())]).collect()
     }
 
+    fn real_gpu() -> bool {
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+        let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return false };
+        let real = (0..).map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok()).any(|a| {
+            unsafe { a.GetDesc1() }.is_ok_and(|d| d.VendorId != 0x1414 && d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+        });
+        if !real {
+            eprintln!("no GPU here, only the Basic Render Driver; skipping");
+        }
+        real
+    }
+
     #[test]
     fn the_gpu_decoder_is_there_where_d3d11_is() {
+        if !real_gpu() {
+            return;
+        }
         assert!(Decoder::hardware().is_ok_and(|d| d.hardware_backed()));
     }
 
     #[test]
     fn on_a_gpu_device_pictures_stay_on_the_gpu_at_their_shown_size() {
+        if !real_gpu() {
+            return;
+        }
         let mut dec = Decoder::on_gpu(gryt_core::video_wire::Codec::H264 as u8, &own_device().unwrap()).unwrap();
         let clip = units(include_bytes!("../testdata/moving-160x90.h264"), 0x09);
         let pictures: Vec<Picture> = clip.iter().flat_map(|au| dec.pictures(au).unwrap()).collect();
