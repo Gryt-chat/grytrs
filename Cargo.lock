@@ -3195,6 +3195,7 @@ dependencies = [
  "objc2-user-notifications",
  "oo7",
  "security-framework",
+ "semver",
  "serde_json",
  "tokio",
  "tokio-tungstenite",

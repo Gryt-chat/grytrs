@@ -10,6 +10,7 @@ publish = false
 # gpui_macos and gpui_wgpu. Zed sets publish = false workspace-wide, so these
 # only exist in git. Pinned, because main takes commits daily.
 [dependencies]
+semver = "1"
 gryt-core = { path = "../gryt-core" }
 gryt-session = { path = "../gryt-session" }
 gryt-helper = { path = "../gryt-helper" }

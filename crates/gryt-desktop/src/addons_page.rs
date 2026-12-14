@@ -172,6 +172,92 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
     )
 }
 
+#[derive(Clone)]
+enum Release {
+    Checking,
+    Current,
+    New(String, String),
+    Unavailable,
+}
+
+fn release(repo: &str, installed: &str, location: &str) -> Release {
+    if !ad::is_valid_repository(&Value::String(repo.into())) {
+        return Release::Unavailable;
+    }
+    let Some(tag) = location.strip_prefix(&format!("https://github.com/{repo}/releases/tag/")) else {
+        return Release::Unavailable;
+    };
+    let parse = |s: &str| semver::Version::parse(ad::tag_version(s)).ok();
+    let (Some(current), Some(next)) = (parse(installed), parse(tag)) else { return Release::Unavailable };
+    if !next.pre.is_empty() || next.cmp_precedence(&current).is_le() {
+        return Release::Current;
+    }
+    Release::New(next.to_string(), location.into())
+}
+
+fn release_action(addon: &Addon, id: &str) -> Option<AnyElement> {
+    use std::collections::HashMap;
+    use std::sync::LazyLock;
+    static CACHE: LazyLock<Mutex<HashMap<(String, String), Release>>> = LazyLock::new(Default::default);
+    let repo = addon.text("repository")?.to_owned();
+    let version = addon.text("version")?.to_owned();
+    if !ad::is_valid_repository(&addon.manifest["repository"]) {
+        return None;
+    }
+    let key = (repo.clone(), version.clone());
+    let status = CACHE.lock().unwrap().get(&key).cloned();
+    let label = match &status {
+        None => "Check for updates".to_string(),
+        Some(Release::Checking) => "Checking releases…".into(),
+        Some(Release::Unavailable) => "Release unavailable · Retry".into(),
+        Some(Release::Current) => "Up to date · Check again".into(),
+        Some(Release::New(number, _)) => format!("Review v{number} on GitHub"),
+    };
+    Some(div().id(gpui::SharedString::from(format!("release-{id}"))).text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::ACCENT_11)).cursor_pointer().child(label)
+        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            if let Some(Release::New(_, url)) = &status {
+                cx.open_url(url);
+                return;
+            }
+            let key = key.clone();
+            let mut cache = CACHE.lock().unwrap();
+            if matches!(cache.get(&key), Some(Release::Checking)) {
+                return;
+            }
+            cache.insert(key.clone(), Release::Checking);
+            drop(cache);
+            crate::wake();
+            std::thread::spawn(move || {
+                let result = tokio::runtime::Builder::new_current_thread().enable_all().build().ok().and_then(|rt| {
+                    rt.block_on(async {
+                        let url = format!("https://github.com/{}/releases/latest", key.0);
+                        let response = tokio::time::timeout(std::time::Duration::from_secs(8), gryt_core::http::get(&url, 128 * 1024)).await.ok()?.ok()?;
+                        if !(300..400).contains(&response.status) {
+                            return None;
+                        }
+                        Some(release(&key.0, &key.1, response.location.as_deref()?))
+                    })
+                }).unwrap_or(Release::Unavailable);
+                CACHE.lock().unwrap().insert(key, result);
+                crate::wake();
+            });
+        }).into_any_element())
+}
+
+#[test]
+fn releases_require_a_newer_stable_tag_in_the_declared_repository() {
+    let check = |suffix: &str| release("org/gryt", "1.2.3", &format!("https://github.com/org/gryt/releases/tag/{suffix}"));
+    assert!(matches!(check("v1.10.0"), Release::New(_, _)));
+    for tag in ["1.2.3+build", "1.0.0", "2.0.0-rc.1"] {
+        assert!(matches!(check(tag), Release::Current));
+    }
+    for tag in ["latest", "../v3.0.0", "3.0.0?redirect=x"] {
+        assert!(matches!(check(tag), Release::Unavailable));
+    }
+    assert!(matches!(release("org/gryt", "1.0.0", "https://github.com/other/gryt/releases/tag/2.0.0"), Release::Unavailable));
+}
+
 fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
     let id = addon.text("id").unwrap_or_default().to_string();
     let theme = addon.text("type") == Some("theme");
@@ -228,6 +314,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                             cx.notify();
                         }))),
                 )
+                .children(release_action(addon, &id))
                 .children(addon.text("description").map(|d| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).line_clamp(2).child(d.to_string())))
                 .children(addon.text("author").map(|a| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("by {a}"))))
                 .children(capabilities(addon, &id, cx)),
