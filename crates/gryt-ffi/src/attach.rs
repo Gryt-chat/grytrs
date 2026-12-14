@@ -39,8 +39,19 @@ fn upload(rt: &tokio::runtime::Runtime, base: &str, token: &str, f: &Staged) -> 
 }
 
 // One file a request, as the route takes them; a refusal stops the rest and keeps the copies for another try.
-pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events: &Events, conversation_id: String, thread_id: Option<String>, text: String, reply_to: Option<String>, files: &[Value]) -> Option<Value> {
-    let failed = |message: &str| Some(json!({ "type": "files_sent", "conversation_id": conversation_id, "error": message }));
+pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events: &Events, conversation_id: String, thread_id: Option<String>, request_id: Option<String>, text: String, reply_to: Option<String>, files: &[Value]) -> Option<Value> {
+    let mut event = json!({ "type": "files_sent", "conversation_id": conversation_id });
+    if let Some(id) = &thread_id {
+        event["thread_id"] = json!(id);
+    }
+    if let Some(id) = request_id {
+        event["request_id"] = json!(id);
+    }
+    let failed = |message: &str| {
+        let mut reply = event.clone();
+        reply["error"] = json!(message);
+        Some(reply)
+    };
     let Some(files) = staged(files) else { return failed("send needs each file's path, name and mime") };
     let Some((base, token)) = upload_to.lock().expect("upload").clone() else { return failed("Wait until you're connected to send files.") };
     let (commands, events) = (commands.clone(), events.clone());
@@ -51,7 +62,6 @@ pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events
             let command = Command::Send { thread_id, conversation_id: conversation_id.clone(), text, reply_to, attachments };
             enqueue(&commands, command, &files)
         });
-        let mut event = json!({ "type": "files_sent", "conversation_id": conversation_id });
         if let Err(message) = result {
             event["error"] = message.into();
         }
@@ -94,9 +104,12 @@ mod tests {
     fn a_file_without_a_path_is_refused_before_anything_uploads() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let up = Upload::default();
-        let got = send_with(&up, &tx, &Events::default(), "c".into(), None, "".into(), None, &[json!({ "name": "a.png", "mime": "image/png" })]).unwrap();
+        let got = send_with(&up, &tx, &Events::default(), "c".into(), Some("thread".into()), Some("attempt".into()), "".into(), None, &[json!({ "name": "a.png", "mime": "image/png" })]).unwrap();
+        assert_eq!(got["request_id"], "attempt");
+        assert_eq!(got["thread_id"], "thread");
         assert!(got["error"].as_str().unwrap().contains("path"));
-        let got = send_with(&up, &tx, &Events::default(), "c".into(), None, "".into(), None, &[json!({ "path": "/x", "name": "a.png", "mime": "image/png" })]).unwrap();
+        let got = send_with(&up, &tx, &Events::default(), "c".into(), None, None, "".into(), None, &[json!({ "path": "/x", "name": "a.png", "mime": "image/png" })]).unwrap();
+        assert!(got.get("request_id").is_none() && got.get("thread_id").is_none());
         assert!(got["error"].as_str().unwrap().contains("connected"));
     }
 }
