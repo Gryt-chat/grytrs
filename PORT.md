@@ -637,8 +637,8 @@ here, ahead of everything else, against the TSX.
       link, and one with a real address stayed. A click in the text places
       the caret, shift-click extends the selection and a drag selects, so
       clicking back in collapses the selection and drops an untouched link as
-      Gryt does. One difference left: an address holding `)` ends the Markdown
-      early here, which Gryt's node tree doesn't; that one isn't checked.
+      Gryt does. An address may hold balanced parentheses, as CommonMark
+      allows, so a Wikipedia link stays whole in the bar and in the message.
 - [x] `composerLexical` — not applicable. It turns a Lexical node tree into
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
