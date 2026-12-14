@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
 
-/// Off means emoji are left to the system font, the "System" emoji style.
 pub static GRYT_EMOJI: AtomicBool = AtomicBool::new(true);
 pub const PREFIX: &str = "gryt-emoji:";
 
@@ -14,7 +13,6 @@ struct Index {
     longest: usize,
 }
 
-/// "GEMJ", version, format, px, count, then key/offset/length rows and the images, as `examples/emoji_pack.rs` writes it.
 static INDEX: LazyLock<Index> = LazyLock::new(|| {
     assert!(&PACK[..4] == b"GEMJ" && PACK[4] == 1, "emoji pack");
     let count = u32::from_le_bytes(PACK[8..12].try_into().unwrap()) as usize;
@@ -39,13 +37,11 @@ pub fn set(on: bool) {
     crate::user_store_file::set("emojiStyle", if on { "gryt" } else { "system" }.into());
 }
 
-/// The AVIF for a `gryt-emoji:` url, for the image loader.
 pub fn bytes(url: &str) -> Option<&'static [u8]> {
     let (offset, len) = *INDEX.entries.get(url.strip_prefix(PREFIX)?)?;
     PACK.get(INDEX.blobs + offset..INDEX.blobs + offset + len)
 }
 
-/// The longest emoji the pack draws at the start of `text`, as its byte length and image url.
 pub fn at_start(text: &str) -> Option<(usize, String)> {
     if !GRYT_EMOJI.load(Ordering::Relaxed) {
         return None;
@@ -73,7 +69,6 @@ pub fn at_start(text: &str) -> Option<(usize, String)> {
     best
 }
 
-/// The pack's picture when all of `text` is one emoji it draws, for chips and lists that size it themselves.
 pub fn picture(text: &str, size: f32, cx: &mut gpui::App) -> Option<gpui::AnyElement> {
     use gpui::{px, IntoElement, StyledImage, Styled};
     let (_, url) = at_start(text).filter(|(n, _)| *n == text.len())?;

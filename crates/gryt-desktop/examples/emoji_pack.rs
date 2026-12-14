@@ -1,6 +1,4 @@
-//! Draws Microsoft's Fluent colour emoji into one pack of 128 px AVIF.
-//! Needs ImageMagick (`magick`) with AVIF on the PATH.
-//! `cargo run --release -p gryt-desktop --example emoji_pack -- <fluentui-emoji checkout> <out.pack>`
+// Needs `magick` with AVIF: cargo run --release -p gryt-desktop --example emoji_pack -- <fluentui-emoji checkout> <out.pack>
 
 use std::{fs, path::Path};
 
