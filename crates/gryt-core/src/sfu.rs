@@ -263,6 +263,35 @@ pub struct SfuLink {
     pub alone_seconds: Option<i64>,
 }
 
+pub async fn probe_audio(offer: &AudioUdp) -> bool {
+    use std::time::Duration;
+    let Some(mut sealer) = crate::video_seal::Session::new(offer.session, &offer.key) else { return false };
+    for endpoint in offer.addrs.iter().take(4) {
+        let attempt = async {
+            let bind = if endpoint.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" };
+            let socket = tokio::net::UdpSocket::bind(bind).await.ok()?;
+            socket.connect(endpoint).await.ok()?;
+            socket.send(&sealer.seal(&[0; 8], &[])?).await.ok()?;
+            let mut buf = [0u8; 2048];
+            let n = socket.recv(&mut buf).await.ok()?;
+            let (header, ping) = sealer.open(&buf[..n], 12)?;
+            if header[..6] != [0, 0, 0, 0, 1, 2] || ping.len() != 5 || ping[0] != 1 {
+                return None;
+            }
+            let pong = [&[2][..], &ping[1..], &[0, 0]].concat();
+            socket.send(&sealer.seal(&[1, 2, 0, 0, 0, 0, 0, 0], &pong)?).await.ok()?;
+            socket.send(&sealer.seal(&[0; 8], &[])?).await.ok()?;
+            let n = socket.recv(&mut buf).await.ok()?;
+            let (header, data) = sealer.open(&buf[..n], 12)?;
+            (header == [0; 12] && data.is_empty()).then_some(())
+        };
+        if matches!(tokio::time::timeout(Duration::from_secs(2), attempt).await, Ok(Some(()))) {
+            return true;
+        }
+    }
+    false
+}
+
 impl SfuLink {
     pub async fn keep_alive(self) {
         self.keep_alive_with(|_| {}).await;

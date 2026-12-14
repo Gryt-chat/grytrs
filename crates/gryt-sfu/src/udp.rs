@@ -295,6 +295,20 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn doctor_verifies_the_offered_media_path_without_a_microphone() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let addr = udp.sock.local_addr().unwrap();
+        tokio::spawn(udp.clone().serve());
+        let mut offer: gryt_core::sfu::AudioUdp = serde_json::from_value(udp.offer(&hub, "probe", "room")).unwrap();
+        offer.addrs = vec![format!("127.0.0.1:{}", addr.port())];
+        assert!(gryt_core::sfu::probe_audio(&offer).await);
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        offer.addrs = vec![silent.local_addr().unwrap().to_string()];
+        assert!(!gryt_core::sfu::probe_audio(&offer).await);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_keep_alive_is_answered_with_an_empty_packet_once_the_address_is_proven() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
         let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();

@@ -603,6 +603,7 @@ pub struct Shared {
     pub status: String,
     pub loading_since: i64,
     pub doctor_open: bool,
+    doctor_reply: Arc<Mutex<Option<tokio::sync::oneshot::Sender<Result<gryt_core::protocol::VoiceGrant, String>>>>>,
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub state: gryt_session::state::ServerState,
     pub replying_to: Option<Message>,
@@ -9046,13 +9047,14 @@ impl Client {
         }
     }
 
-    pub fn run_doctor(&self) {
+    pub fn run_doctor(&mut self) {
         let (host, connected, sfu_hosts) = {
             let mut st = self.shared.lock().expect("ui state");
             st.doctor_open = true;
             (st.host.clone(), !st.failed, st.sfu_hosts.clone())
         };
-        doctor::run(self.doctor.clone(), host, connected, sfu_hosts);
+        self.doctor = Default::default();
+        doctor::run(self.doctor.clone(), host, connected, sfu_hosts, self.shared.clone(), self.commands.clone());
     }
 
     fn resume_here(&self) {
@@ -13473,6 +13475,11 @@ fn spawn_session(
                         }
                         Event::ProfileError(text) => st.card_refusal = Some(text),
                         Event::DeviceSwitch { message, new_device } => st.state.apply_device_switch(message, new_device),
+                        Event::DoctorRoom(result) => {
+                            if let Some(reply) = st.doctor_reply.lock().expect("doctor reply").take() {
+                                let _ = reply.send(result);
+                            }
+                        }
                         Event::VoiceGranted(g) => {
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;

@@ -390,6 +390,7 @@ async fn main() {
             );
             true
         }
+        Event::DoctorRoom(_) => true,
         Event::VoiceGranted(g) => {
             println!("voice    room {} at {}", g.room_id, g.sfu_url);
             let (video_send, video_recv) = (args.video_send.clone(), args.video_recv);
