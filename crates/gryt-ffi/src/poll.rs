@@ -6,7 +6,6 @@ fn votes(n: u32) -> String {
     format!("{n} vote{}", if n == 1 { "" } else { "s" })
 }
 
-// shortcut: the end time is read when the message arrives, not every 30s like TS; add a timer if one runs out on screen.
 pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64) -> Value {
     let mine = p.mine.clone().unwrap_or_default();
     let ended = polls::ended(p, now_ms);
@@ -36,7 +35,10 @@ pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64
         footer.push_str(" · anonymous");
     }
     let roles: Vec<String> = p.allowed_roles.iter().flatten().map(|id| st.roles.iter().find(|r| &r.id == id).map_or(id.clone(), |r| r.name.clone())).collect();
+    let deadline = p.ends_at.as_deref().and_then(gryt_core::protocol::iso_to_ms).filter(|_| !ended);
+    let final_view = deadline.map(|at| view(st, conversation_id, p, at));
     json!({
+        "deadline_ms": deadline, "final_view": final_view,
         "question": p.question, "multi": p.multi, "results": results, "vote": vote,
         "hint": (!results).then_some(if p.multi { "Pick one or more" } else { "Pick one" }),
         "options": options, "footer": footer, "take_back": !ended && !mine.is_empty() && vote,
@@ -48,6 +50,19 @@ pub fn view(st: &ServerState, conversation_id: &str, p: &PublicPoll, now_ms: i64
 mod tests {
     use super::*;
     use gryt_core::polls::PollOption;
+
+    #[test]
+    fn deadline_snapshot_matches_the_server_view_at_expiration() {
+        let st = ServerState::default();
+        let p = PublicPoll { ends_at: Some("2026-01-01T00:00:00Z".into()), ..Default::default() };
+        let before = view(&st, "c", &p, 0);
+        let at = before["deadline_ms"].as_i64().unwrap();
+        let after = view(&st, "c", &p, at);
+        assert_eq!(before["final_view"], after);
+        assert!(after["final_view"].is_null());
+        assert_eq!(after["vote"], false);
+        assert_eq!(after["take_back"], false);
+    }
 
     #[test]
     fn options_turn_into_bars_once_you_have_voted() {

@@ -41,7 +41,7 @@ fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
     settled.then_some((modified, m.len()))
 }
 
-fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let nonce = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     let tmp = p.with_extension(format!("json.{}-{nonce}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));

@@ -176,13 +176,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var incoming by mutableStateOf(emptyList<Person>())
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
-    val filesSent = mutableStateMapOf<String, FilesSent>()
+    val composers = mutableMapOf<String, ChannelDraft>()
     val shared = mutableStateMapOf<String, IncomingShare>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     private var callState by mutableStateOf<VoiceCall?>(null)
     var call: VoiceCall?
         get() = callState
         set(value) {
+            if (value?.phase != CallPhase.Connected || value.channelId != callState?.channelId || value.since != callState?.since) ScreenService.stop(this)
             callState = value
             if (value?.camera != true) cameraSender = cameraSender?.let { it.stop(); null }
         }
@@ -216,8 +217,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
     var onSound: (String) -> Unit = {}
+    var canManageFolders by mutableStateOf(false)
+        private set
+    var folderRows by mutableStateOf(emptyList<JSONObject>())
+        private set
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var owner by mutableStateOf(false)
+    var canViewStorage by mutableStateOf(false)
+        private set
+    var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
@@ -331,7 +339,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun openScope(channel: Channel) {
         scopeView = null
         scopeChannel = channel
-        ask(JSONObject().put("type", "scope_open").put("channel_id", channel.id))
+        val target = if (channel.kind == "folder") "folder_id" else "channel_id"
+        ask(JSONObject().put("type", "scope_open").put(target, channel.id))
     }
 
     fun may(conversation: String, permission: String) = permission in (channels.find { it.id == conversation }?.may ?: serverMay)
@@ -386,12 +395,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         "file://$path".let { f.copy(url = it, full = it) }
     }
 
-    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null) {
+    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null, requestId: String? = null): Boolean {
         val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
         replyTo?.let { command.put("reply_to", it) }
         threadId?.let { command.put("thread_id", it) }
         if (files.isNotEmpty()) command.put("files", org.json.JSONArray(files))
-        session?.send(command)
+        requestId?.let { command.put("request_id", it) }
+        val active = session ?: return false
+        active.send(command)
+        return true
     }
 
     fun openDm(c: Conversation) {
@@ -516,6 +528,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
     }
 
+    var sharing by mutableStateOf(false)
+        internal set
+
+    fun canShareScreen() = call?.let { it.phase == CallPhase.Connected && (it.conversation || may(it.channelId, "share_screen")) } == true
+
+    fun shareScreen(context: Context, consent: android.content.Intent, failed: (String) -> Unit) {
+        if (!canShareScreen()) return
+        ScreenService.start(context, this, session ?: return, consent, failed)
+    }
+
+    fun announceScreen(on: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "screen", "on" to on)))
+    }
+
     fun setCamera(context: Context, on: Boolean, front: Boolean = true, failed: (String) -> Unit = {}) {
         val session = session ?: return
         val me = me ?: return
@@ -578,6 +604,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun stop() {
+        composers.values.forEach { it.interrupt() }
         listener?.cancel()
         session?.close()
         session = null
@@ -595,6 +622,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     private fun apply(event: JSONObject) {
         when (event.optString("type")) {
+            "event_overflow" -> {
+                onToast("Updates fell behind. Reconnecting to refresh messages. Check pending sends.")
+                reconnect()
+            }
             "connecting" -> if (status != ConnectionStatus.Ready) status = ConnectionStatus.Connecting
             "ready" -> {
                 status = ConnectionStatus.Ready
@@ -679,12 +710,21 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 messages[conversation]?.let { list -> messages[conversation] = list.map { if (it.id == id) it.copy(poll = poll) else it } }
                 thread?.let { t -> thread = t.copy(root = t.root?.let { if (it.id == id) it.copy(poll = poll) else it }, replies = t.replies.map { if (it.id == id) it.copy(poll = poll) else it }) }
             }
-            "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
+            "files_sent" -> {
+                val conversation = event.getString("conversation_id")
+                val key = event.text("thread_id")?.let { "$conversation/$it" } ?: conversation
+                val id = event.text("request_id") ?: return
+                if (composers[key]?.finish(id, event.text("error"), replying[key]?.id) == true) replying.remove(key)
+            }
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
-                rights = rightsTabs(event)
+                canManageFolders = event.optBoolean("owner") || "manage_channels" in event.strings("permissions")
+                canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
+                if (!canViewStorage) storageSummary = null
+                rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
                 owner = event.optBoolean("owner")
             }
+            "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
@@ -817,8 +857,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 unconfirmed = people("unconfirmed")
                 incoming = people("incoming")
             }
-            "sidebar" -> voiceSeats = event.getJSONArray("rows").objects().mapNotNull { it.optJSONObject("channel") }.associate { ch ->
+            "sidebar" -> {
+                folderRows = event.getJSONArray("rows").objects()
+                voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
+            }
             }
             "voice_granted" -> if (call?.phase == CallPhase.Asking) call = call?.copy(phase = CallPhase.Connecting)
             "voice_started" -> if (event.optBoolean("ok")) {
@@ -1155,7 +1198,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var settingsPage by mutableStateOf<AdminPage?>(null)
     var moderating by mutableStateOf<Moderating?>(null)
     private var sheetMember: Member? = null
-    private val you = GrytSession(storage = storage)
+    private var you = GrytSession(storage = storage)
     var words by mutableStateOf<List<String>?>(null)
         private set
     private var revealing = false
@@ -1199,7 +1242,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         servers.forEach(::connect)
         GrytConnectionService.shell = this
         // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
-        scope.launch(Dispatchers.Main) { you.events.collect(::applyYou) }
+        startAccountEvents()
+    }
+
+    private fun startAccountEvents() {
+        val current = you
+        scope.launch(Dispatchers.Main) { current.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
         you.send(JSONObject(mapOf("type" to "account")))
         themeId?.let { you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
@@ -1209,6 +1257,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
+            "event_overflow" -> {
+                show("Refreshing account settings", "Check pending changes.")
+                you.close()
+                you = GrytSession(storage = storage)
+                startAccountEvents()
+            }
             "profile" -> named(e.getString("nickname"))
             "account" -> {
                 val signedIn = e.optBoolean("signed_in")
@@ -1428,6 +1482,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun applyPairing(e: JSONObject) {
         when (e.optString("type")) {
+            "event_overflow" -> {
+                cancelPairing()
+                show("Linking was interrupted", "Check linked devices before trying again.")
+            }
             "link", "approve" -> {
                 val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
                 val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"), e.text("url"))
@@ -1557,6 +1615,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         lanJob = scope.launch {
             session.events.collect { e ->
                 when (e.optString("type")) {
+                    "event_overflow" -> {
+                        stopLooking()
+                        lanError = "Discovery fell behind. Try scanning again."
+                    }
                     "lan_server" -> {
                         val found = LanServer(e.getString("name"), e.getString("host"), e.getInt("port"), e.getString("addr"))
                         if (found !in lanServers) lanServers += found
