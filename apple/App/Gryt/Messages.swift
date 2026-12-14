@@ -535,11 +535,13 @@ private struct DmComposer: View {
     let connection: ServerConnection
     let conversation: Conversation
     @State private var draft = ""
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    @State private var selection = NSRange(location: 0, length: 0)
 
     var body: some View {
         let label = editing == nil ? "Message \(conversation.title)" : "Edit your message"
         VStack(spacing: 8) {
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: conversation.id) }
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[conversation.id] {
@@ -563,7 +565,10 @@ private struct DmComposer: View {
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
-            if id != nil, let editing { (draft, focused) = (editing.draft ?? editing.text, true) }
+            if id != nil, let editing {
+                (draft, focused) = (editing.draft ?? editing.text, true)
+                selection = NSRange(location: draft.utf16.count, length: 0)
+            }
         }
     }
 
@@ -575,12 +580,11 @@ private struct DmComposer: View {
 
     private func box(_ label: String) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
-            TextField("", text: $draft, prompt: Text(label).foregroundStyle(Theme.muted), axis: .vertical)
-                .font(Theme.font(16)).foregroundStyle(Theme.text)
-                .lineLimit(1...6)
-                .focused($focused)
+            ComposerField(text: $draft, selection: $selection, focused: $focused, label: label)
+                .overlay(alignment: .leading) {
+                    if draft.isEmpty { Text(label).font(Theme.font(16)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
+                }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .accessibilityLabel(label)
             if !trimmed.isEmpty {
                 Button(action: send) {
                     Group {

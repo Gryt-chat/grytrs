@@ -3,7 +3,7 @@ import XCTest
 final class PinsUITests: GrytUITestCase {
     func testPinFromTheHoldMenu() {
         if !wide { app.buttons["general"].tap() }
-        let field = app.textFields["Message #general"]
+        let field = app.textViews["Message #general"]
         XCTAssert(field.waitForExistence(timeout: 10))
         field.tap()
         let text = "Pin me \(Int(Date().timeIntervalSince1970) % 10000)"

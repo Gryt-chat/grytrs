@@ -7,7 +7,7 @@ final class ChannelUITests: GrytUITestCase {
             app.buttons["general"].tap()
             XCTAssert(app.buttons["Back"].waitForExistence(timeout: 3))
         }
-        let field = app.textFields["Message #general"]
+        let field = app.textViews["Message #general"]
         XCTAssert(field.waitForExistence(timeout: 10), "the composer never showed")
         field.tap()
         let text = "Hello from \(me) \(Int(Date().timeIntervalSince1970) % 10000)"
