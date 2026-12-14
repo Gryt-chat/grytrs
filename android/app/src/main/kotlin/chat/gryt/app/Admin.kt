@@ -73,6 +73,7 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
+    Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
     Invites("invites", Icon.LinkFill, "Codes that let people in"),
     Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
 }
@@ -92,6 +93,7 @@ fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" |
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     when (shell.settingsPage) {
+        AdminPage.Storage -> StorageScreen(shell, connection)
         AdminPage.Invites -> InvitesScreen(shell, connection)
         AdminPage.Bans -> BansScreen(shell, connection)
         null -> AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
@@ -290,5 +292,41 @@ private fun InviteRow(shell: Shell, connection: ServerConnection, invite: Invite
                 connection.ask(JSONObject(mapOf("type" to "invite_revoke", "code" to invite.code)))
             }
         }
+    }
+}
+
+@Composable
+private fun StorageScreen(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Storage", { shell.settingsPage = null }) {
+        if (!connection.canViewStorage) {
+            Hint("Manage server permission required.")
+            return@AdminPageFrame
+        }
+        fun refresh() {
+            connection.storageSummary = null
+            connection.ask(JSONObject(mapOf("type" to "storage_overview")))
+        }
+        LaunchedEffect(connection) { refresh() }
+        val summary = connection.storageSummary
+        when {
+            summary == null -> Hint("Loading storage usage…")
+            summary.optString("type") == "storage_error" -> Hint(summary.optString("message"))
+            else -> {
+                val quota = if (summary.isNull("limit")) "" else " of " + summary.getString("limit")
+                Txt(summary.getString("used") + quota + " used", colors.text, 18.sp, weight = FontWeight.W600)
+                for ((key, title) in listOf("kinds" to "Categories", "channels" to "Channels")) {
+                    val rows = summary.getJSONArray(key).objects()
+                    if (rows.isEmpty()) continue
+                    Hint(title)
+                    AdminCard {
+                        for (row in rows) {
+                            val count = if (row.has("files")) " · " + row.getLong("files") + " files" else ""
+                            Txt(row.getString("label") + " · " + row.getString("size") + count, colors.text, 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+        GrytButton("Refresh", modifier = Modifier.fillMaxWidth()) { refresh() }
     }
 }
