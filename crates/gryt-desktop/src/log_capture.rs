@@ -84,16 +84,27 @@ unsafe extern "C" {
     fn poll(fds: *mut PollFd, n: std::ffi::c_ulong, timeout: i32) -> i32;
 }
 
-#[cfg(unix)]
 pub fn install() {
+    #[cfg(unix)]
+    for fd in [2, 1] {
+        capture(fd);
+    }
+    #[cfg(windows)]
+    for which in [win::STD_ERROR, win::STD_OUTPUT] {
+        capture(which);
+    }
+}
+
+#[cfg(unix)]
+fn capture(fd: i32) {
     const POLLOUT: i16 = 4;
     let mut ends = [0; 2];
     let original = unsafe {
         if pipe(ends.as_mut_ptr()) != 0 {
             return;
         }
-        let original = dup(2);
-        if original < 0 || dup2(ends[1], 2) < 0 {
+        let original = dup(fd);
+        if original < 0 || dup2(ends[1], fd) < 0 {
             return;
         }
         close(ends[1]);
@@ -119,7 +130,7 @@ pub fn install() {
                 }
             },
             || unsafe {
-                dup2(original, 2);
+                dup2(original, fd);
             },
         );
     });
@@ -130,6 +141,7 @@ mod win {
     use std::ffi::c_void;
 
     pub type Handle = *mut c_void;
+    pub const STD_OUTPUT: u32 = -11i32 as u32;
     pub const STD_ERROR: u32 = -12i32 as u32;
     pub const FILE_TYPE_DISK: u32 = 1;
     pub const FILE_TYPE_CHAR: u32 = 2;
@@ -145,14 +157,14 @@ mod win {
     }
 }
 
-// std reads the stderr handle on every write, so swapping it is enough; the 1 MiB pipe is slack for a stalled console.
+// std reads the std handle on every write, so swapping it is enough; the 1 MiB pipe is slack for a stalled console.
 #[cfg(windows)]
-pub fn install() {
+fn capture(which: u32) {
     use win::*;
     let (mut input, mut output): (Handle, Handle) = (std::ptr::null_mut(), std::ptr::null_mut());
     let original = unsafe {
-        let original = GetStdHandle(STD_ERROR);
-        if CreatePipe(&mut input, &mut output, std::ptr::null(), 1 << 20) == 0 || SetStdHandle(STD_ERROR, output) == 0 {
+        let original = GetStdHandle(which);
+        if CreatePipe(&mut input, &mut output, std::ptr::null(), 1 << 20) == 0 || SetStdHandle(which, output) == 0 {
             return;
         }
         original
@@ -173,11 +185,8 @@ pub fn install() {
                 }
             },
             || unsafe {
-                SetStdHandle(STD_ERROR, original);
+                SetStdHandle(which, original);
             },
         );
     });
 }
-
-#[cfg(not(any(unix, windows)))]
-pub fn install() {}
