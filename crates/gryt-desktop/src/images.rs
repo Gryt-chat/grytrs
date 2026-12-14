@@ -223,7 +223,6 @@ fn format_of(content_type: &str, bytes: &[u8]) -> Option<ImageFormat> {
         "image/jpeg" | "image/jpg" => Some(ImageFormat::Jpeg),
         "image/webp" => Some(ImageFormat::Webp),
         "image/gif" => Some(ImageFormat::Gif),
-        "image/svg+xml" => Some(ImageFormat::Svg),
         "image/bmp" => Some(ImageFormat::Bmp),
         _ => None,
     };
@@ -238,8 +237,6 @@ fn format_of(content_type: &str, bytes: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::Gif)
     } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         Some(ImageFormat::Webp)
-    } else if bytes.starts_with(b"<svg") || bytes.starts_with(b"<?xml") {
-        Some(ImageFormat::Svg)
     } else {
         None
     }
@@ -488,5 +485,7 @@ mod tests {
         );
         assert_eq!(format_of("", b"RIFF1234WEBPVP8 "), Some(ImageFormat::Webp));
         assert_eq!(format_of("", b"not an image"), None);
+        assert_eq!(format_of("image/svg+xml", b"<svg/>"), None);
+        assert_eq!(format_of("image/heic", b"<svg><image href='/dev/zero'/></svg>"), None);
     }
 }
