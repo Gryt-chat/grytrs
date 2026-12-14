@@ -72,13 +72,13 @@ async fn send(st: &State, week: Week, now_ms: i64) -> Result<(usize, usize), rus
         db::record_digest(&st.db.lock().unwrap_or_else(|e| e.into_inner()), &now_iso, &week.from, 0)?;
         return Ok((0, 0));
     }
+    let Some(mailer) = st.mailer.as_ref().filter(|_| st.cfg.digest.enabled) else {
+        return Ok((0, people.len()));
+    };
     let mail = render(&week, st.cfg.public_url.as_deref());
     let mut sent = 0;
     for (_, email) in &people {
-        let result = match st.mailer.as_ref().filter(|_| st.cfg.digest.enabled) {
-            Some(m) => m.send(&Mail { to: email, subject: &mail.subject, text: &mail.text, html: &mail.html }).await,
-            None => Ok(()),
-        };
+        let result = mailer.send(&Mail { to: email, subject: &mail.subject, text: &mail.text, html: &mail.html }).await;
         match result {
             Ok(()) => sent += 1,
             Err(e) => eprintln!("[digest] Could not send to one recipient: {e}"),
@@ -91,7 +91,13 @@ async fn send(st: &State, week: Week, now_ms: i64) -> Result<(usize, usize), rus
 
 async fn tick(st: &State) {
     let now = time::now_ms();
-    let last = db::last_digest_at(&st.db.lock().unwrap_or_else(|e| e.into_inner())).unwrap_or(None);
+    let last = match db::last_digest_at(&st.db.lock().unwrap_or_else(|e| e.into_inner())) {
+        Ok(last) => last,
+        Err(e) => {
+            eprintln!("[digest] Could not check prior delivery: {e}");
+            return;
+        }
+    };
     if !is_due(st, now, last.as_deref()) {
         return;
     }
