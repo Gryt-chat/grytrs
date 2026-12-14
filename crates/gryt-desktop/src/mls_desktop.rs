@@ -1209,19 +1209,15 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
 
 #[cfg(test)]
 mod tests {
-    static APPDATA: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn a_restore_clears_every_removed_marker_and_nothing_else() {
-        let _held = APPDATA.lock().unwrap();
-        let base = std::env::temp_dir().join(format!("gryt-removed-{}", std::process::id()));
+        let base = crate::local_store::config_base().unwrap();
         let mls = base.join("gryt-rs").join("mls");
         std::fs::create_dir_all(&mls).unwrap();
         for f in ["srv_a.removed", "srv_b.removed", "srv_a.state", "srv_a.archive"] {
             std::fs::write(mls.join(f), b"x").unwrap();
         }
-        // SAFETY: only the tests holding APPDATA set it; `config_base` reads APPDATA first on every platform.
-        unsafe { std::env::set_var("APPDATA", &base) };
         super::clear_removed_everywhere();
         let mut left: Vec<String> = std::fs::read_dir(&mls).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         left.sort();
@@ -1231,13 +1227,9 @@ mod tests {
 
     #[test]
     fn a_new_seed_forgets_this_computers_mls_state_on_the_next_start() {
-        let _held = APPDATA.lock().unwrap();
-        let base = std::env::temp_dir().join(format!("gryt-new-seed-{}", std::process::id()));
+        let base = crate::local_store::config_base().unwrap();
         let mls = base.join("gryt-rs").join("mls");
         std::fs::create_dir_all(&mls).unwrap();
-        // SAFETY: as above; the seed file is the account test's path, so both set the same value.
-        unsafe { std::env::set_var("APPDATA", &base) };
-        unsafe { std::env::set_var("GRYT_RS_SEED_FILE", std::env::temp_dir().join(format!("gryt-account-{}", std::process::id())).join("seed")) };
         let (old, new) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
         crate::seed_store::replace(&old).unwrap();
         let files = ["srv_a.state", "srv_a.archive", "srv_a.seen", "srv_a.removed", "srv_b.state", "linked.archive"];
