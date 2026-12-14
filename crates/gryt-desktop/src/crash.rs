@@ -27,7 +27,7 @@ fn save(info: &std::panic::PanicHookInfo) {
         format!("{} GrytRS {} panicked on thread {thread} at {at}", gryt_core::js::iso_string(crate::now_ms()), env!("CARGO_PKG_VERSION")),
         message_of(info),
     ];
-    lines.extend(crate::log_capture::recent());
+    lines.extend(crate::log_capture::try_recent());
     let _ = std::fs::write(path, lines.join("\n"));
 }
 

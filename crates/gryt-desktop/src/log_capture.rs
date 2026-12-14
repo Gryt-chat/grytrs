@@ -20,6 +20,16 @@ pub fn recent() -> Vec<String> {
     br::recent_log(&held.iter().cloned().collect::<Vec<_>>(), crate::now_ms())
 }
 
+// For the panic hook: a panic while this thread holds the lock would otherwise hang instead of relaunching.
+pub fn try_recent() -> Vec<String> {
+    let held = match LINES.try_lock() {
+        Ok(held) => held,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return Vec::new(),
+    };
+    br::recent_log(&held.iter().cloned().collect::<Vec<_>>(), crate::now_ms())
+}
+
 // Fixed buffers only. A line past the buffer is cut, and the rest of it is skipped.
 struct Lines {
     buf: [u8; CHUNK],
