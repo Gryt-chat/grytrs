@@ -40,6 +40,10 @@ impl AwayWatch {
         self.system_idle = Some(ms);
     }
 
+    pub fn idle_unavailable(&mut self) {
+        self.system_idle = None;
+    }
+
     pub fn away(&self) -> bool {
         self.away
     }
@@ -79,4 +83,15 @@ impl AwayWatch {
     pub fn tick(&mut self, now: i64) -> Option<bool> {
         self.check(now)
     }
+}
+
+#[test]
+fn a_missing_idle_sample_uses_local_activity_instead_of_a_stale_value() {
+    let mut watch = AwayWatch::new(0, true);
+    watch.system_idle(10);
+    assert_eq!(watch.tick(IDLE_MS + 5), None);
+    watch.idle_unavailable();
+    assert_eq!(watch.tick(IDLE_MS + 5), Some(true));
+    watch.system_idle(0);
+    assert_eq!(watch.tick(IDLE_MS + 6), Some(false));
 }

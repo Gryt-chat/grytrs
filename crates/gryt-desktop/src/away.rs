@@ -29,6 +29,8 @@ fn with(f: impl FnOnce(&mut AwayWatch, i64) -> Option<bool>) -> Option<bool> {
     WATCH.lock().expect("away").as_mut().and_then(|w| {
         if let Some(ms) = idle {
             w.system_idle(ms);
+        } else {
+            w.idle_unavailable();
         }
         f(w, crate::now_ms())
     })
@@ -62,8 +64,39 @@ fn ticks_since(now: u32, then: u32) -> i64 {
     i64::from(now.wrapping_sub(then))
 }
 
-// shortcut: Linux falls back to input in this window; it needs a per-desktop idle source.
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(target_os = "linux")]
+fn query_idle() -> Option<i64> {
+    futures_lite::future::block_on(async {
+        let bus = zbus::connection::Builder::session().ok()?.method_timeout(std::time::Duration::from_secs(2)).build().await.ok()?;
+        let result = bus.call_method(Some("org.gnome.Mutter.IdleMonitor"), "/org/gnome/Mutter/IdleMonitor/Core",
+            Some("org.gnome.Mutter.IdleMonitor"), "GetIdletime", &()).await;
+        if let Ok(reply) = result {
+            if let Ok(ms) = reply.body().deserialize::<u64>() {
+                return i64::try_from(ms).ok();
+            }
+        }
+        let reply = bus.call_method(Some("org.freedesktop.ScreenSaver"), "/ScreenSaver",
+            Some("org.freedesktop.ScreenSaver"), "GetSessionIdleTime", &()).await.ok()?;
+        reply.body().deserialize::<u32>().ok().map(|seconds| i64::from(seconds) * 1000)
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub fn idle_ms() -> Option<i64> {
+    use std::time::{Duration, Instant};
+    static SAMPLE: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        std::thread::spawn(|| loop {
+            let sample = query_idle();
+            *SAMPLE.lock().expect("idle sample") = sample.map(|ms| (Instant::now(), ms));
+            std::thread::sleep(Duration::from_secs(5));
+        });
+    });
+    SAMPLE.lock().expect("idle sample").filter(|(at, _)| at.elapsed() < Duration::from_secs(10)).map(|(_, ms)| ms)
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 pub fn idle_ms() -> Option<i64> {
     None
 }
@@ -74,7 +107,10 @@ pub fn focus(focused: bool) -> Option<bool> {
 }
 
 pub fn input() -> Option<bool> {
-    with(|w, now| w.input(now))
+    with(|w, now| {
+        w.system_idle(0);
+        w.input(now)
+    })
 }
 
 pub fn tick() -> Option<bool> {
