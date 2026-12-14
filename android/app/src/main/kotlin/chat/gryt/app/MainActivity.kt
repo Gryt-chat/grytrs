@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
             if (e == Lifecycle.Event.ON_STOP) shell.foreground = false
         })
         if (savedInstanceState == null) opened(intent)
-        setContent { GrytTheme(shell.appearance, shell.palette) { ShellView(shell) } }
+        setContent { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {
@@ -214,7 +214,7 @@ fun ShellView(shell: Shell) {
     val ownerDue = shell.connection?.owner == true && shell.touring == null && !shell.ownerTourSeen
     LaunchedEffect(ownerDue) { if (ownerDue) shell.touring = TourKind.Owner }
 
-    val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val width = with(LocalDensity.current) { paneWidth().toPx() }
     val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }) { shell.switcherOpen = true } }
     Box(Modifier.fillMaxSize().background(colors.bg)) {
         HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(pull), beyondViewportPageCount = 1) { page ->
@@ -232,7 +232,11 @@ fun ShellView(shell: Shell) {
         val dm = shell.openDm?.takeIf { shell.tab == Tab.Messages }?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { conn to it } } }
         if (dm != null) DmScreen(shell, dm.first, dm.second)
         else if (connection != null && channel != null && !beside) ChannelScreen(shell, connection, channel)
-        else TabBar(shell, pager, Modifier.align(Alignment.BottomCenter))
+        else {
+            val left = navigationWidth()
+            val nav = if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left)
+            TabBar(shell, pager, nav)
+        }
         shell.inCall?.let { c -> c.call?.let { call -> if (!shell.callOpen) CallButton(shell, c, call) } }
         MembersDrawer(shell)
         if (dm != null) shell.held?.let { MessageActions(dm.first, dm.second.id, it, shell.picture(dm.first, it.message.sender), channel = false, emoji = { e -> shell.image(dm.first.emojiPicture(e)) }) { shell.held = null } }

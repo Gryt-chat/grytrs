@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -30,6 +31,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -46,21 +57,73 @@ private val SERVER_RAIL_WIDTH = 64.dp
 private val MEMBERS_COLUMN_WIDTH = 220.dp
 private val RAIL_ICON = 44.dp
 
-@Composable
-fun twoPane(shell: Shell): Boolean = LocalConfiguration.current.screenWidthDp >= TWO_PANE_MIN_WIDTH && shell.servers.isNotEmpty()
+internal data class PaneSpace(val start: Int, val end: Int, val left: Int = 0, val gap: Int = 0)
+
+internal fun paneSpace(size: Int, first: Int, last: Int, split: Boolean, minSide: Int): PaneSpace {
+    if (first <= 0 || last < first || last >= size) return PaneSpace(0, size)
+    if (split && first >= minSide && size - last >= minSide) return PaneSpace(0, size, first, last - first)
+    return if (first >= size - last) PaneSpace(0, first) else PaneSpace(last, size)
+}
+
+private data class PaneMetrics(val width: Dp, val left: Dp, val gap: Dp)
+private val LocalPanes = compositionLocalOf<PaneMetrics?> { null }
 
 @Composable
-fun membersColumn(shell: Shell): Boolean = twoPane(shell) && LocalConfiguration.current.screenWidthDp >= MEMBERS_COLUMN_MIN_WIDTH
+fun FoldLayout(activity: android.app.Activity, shell: Shell) {
+    val updates = remember(activity) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity) }
+    val state by updates.collectAsState(initial = null)
+    val fold = state?.displayFeatures?.filterIsInstance<FoldingFeature>()?.firstOrNull {
+        it.isSeparating || it.occlusionType == FoldingFeature.OcclusionType.FULL
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val vertical = fold?.orientation == FoldingFeature.Orientation.VERTICAL
+        val bounds = fold?.bounds
+        val panes = with(LocalDensity.current) {
+            val axis = if (vertical) width else height
+            val first = if (vertical) bounds?.left else bounds?.top
+            val last = if (vertical) bounds?.right else bounds?.bottom
+            val split = vertical && shell.tab == Tab.Server && shell.servers.isNotEmpty() && !shell.settingsOpen && shell.openDm == null
+            val space = paneSpace(axis, first ?: 0, last ?: 0, split, 320.dp.roundToPx())
+            val x = if (vertical) space.start else 0
+            val y = if (vertical) 0 else space.start
+            val w = if (vertical) space.end - x else width
+            val h = if (vertical) height else space.end - y
+            val metrics = PaneMetrics(w.toDp(), space.left.toDp(), space.gap.toDp())
+            val frame = Modifier.absoluteOffset(x.toDp(), y.toDp()).size(w.toDp(), h.toDp())
+            metrics to frame
+        }
+        Box(panes.second) {
+            CompositionLocalProvider(LocalPanes provides panes.first) { ShellView(shell) }
+        }
+    }
+}
+
+@Composable
+internal fun paneWidth() = LocalPanes.current?.width ?: LocalConfiguration.current.screenWidthDp.dp
+
+@Composable
+fun twoPane(shell: Shell): Boolean = (paneWidth() >= TWO_PANE_MIN_WIDTH.dp || (LocalPanes.current?.left ?: 0.dp) > 0.dp) && shell.servers.isNotEmpty()
+
+@Composable
+fun membersColumn(shell: Shell): Boolean = twoPane(shell) && paneWidth() >= MEMBERS_COLUMN_MIN_WIDTH.dp && LocalPanes.current?.left == 0.dp
+
+@Composable
+internal fun navigationWidth(): Dp? = LocalPanes.current?.left?.takeIf { it > 0.dp }
 
 @Composable
 fun ServerTab(shell: Shell) {
     if (!twoPane(shell)) return ServerScreen(shell)
     val c = colors
     Row(Modifier.fillMaxSize().background(c.bg)) {
+        val metrics = LocalPanes.current
+        val sidebar = metrics?.left?.takeIf { it > 0.dp }?.minus(SERVER_RAIL_WIDTH) ?: SIDEBAR_WIDTH
         ServerRail(shell)
-        Box(Modifier.width(SIDEBAR_WIDTH).fillMaxHeight().drawBehind { drawLine(c.border, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }) {
+        Box(Modifier.width(sidebar).fillMaxHeight().drawBehind { drawLine(c.border, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }) {
             ServerScreen(shell)
         }
+        Box(Modifier.width(metrics?.gap ?: 0.dp))
         Box(Modifier.weight(1f).fillMaxHeight()) { ChannelPane(shell) }
         if (membersColumn(shell)) {
             Box(Modifier.width(MEMBERS_COLUMN_WIDTH).fillMaxHeight().drawBehind { drawLine(c.border, Offset.Zero, Offset(0f, size.height), 1.dp.toPx()) }) {
