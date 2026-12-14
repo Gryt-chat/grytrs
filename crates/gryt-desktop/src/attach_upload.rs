@@ -65,7 +65,8 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
         };
         let mut content = crate::mls_desktop::message(text.clone(), reply_to.clone());
         if let gryt_core::dm_archive::Content::Message { attachments, .. } = &mut content {
-            *attachments = Some(keys.into_iter().collect());
+            // keys is sorted by upload id; readers show files in map order, so follow ids.
+            *attachments = Some(ids.iter().filter_map(|id| Some((id.clone(), keys.get(id)?.clone()))).collect());
         }
         if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
             restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files }, "Disconnected before sending files.".into());
