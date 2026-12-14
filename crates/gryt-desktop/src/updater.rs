@@ -433,7 +433,7 @@ fn switch(window: gpui::WindowBounds, host: &str) {
         return eprintln!("update   couldn't switch to {version}: {e}");
     }
     remember(window, host, version.clone());
-    if std::process::Command::new(root.join("GrytRS.exe")).args(crate::crash::launch_args()).current_dir(&root).spawn().is_ok() {
+    if std::process::Command::new(root.join("GrytRS.exe")).args(crate::crash::launch_args()).env(crate::crash::RESTARTED, "1").current_dir(&root).spawn().is_ok() {
         std::process::exit(0);
     }
     let _ = put(&root, "current", &was);
