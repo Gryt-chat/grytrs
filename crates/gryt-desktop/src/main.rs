@@ -2657,6 +2657,7 @@ impl Client {
                                     "changed" => Some(Blocked::Changed),
                                     "unusable" => Some(Blocked::Unusable),
                                     "no-key" => Some(Blocked::NoKey),
+                                    "own-key" => Some(Blocked::OwnKey),
                                     _ => None,
                                 })
                                 .collect();
