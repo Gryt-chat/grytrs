@@ -7,8 +7,9 @@ on:
     branches: [main]
     paths-ignore: ['**.md', 'LICENSE']
 
+# A PR's newer push replaces its older run; every commit on main gets a result of its own.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -24,9 +25,40 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y libdav1d-dev pkg-config
+      - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y libdav1d-dev pkg-config
       - run: node scripts/check-comments.mjs
       - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
       - run: scripts/check-core-deps.sh
       - run: cargo build --workspace
       - run: cargo test --workspace
+
+  desktop:
+    name: desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'macOS'
+        run: brew install dav1d pkg-config
+      - if: runner.os == 'Windows'
+        id: dav1d
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-installed
+          key: dav1d-x64-windows-static-md-v1
+      - if: runner.os == 'Windows' && steps.dav1d.outputs.cache-hit != 'true'
+        run: vcpkg install dav1d:x64-windows-static-md --x-install-root=C:\vcpkg-installed
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "SYSTEM_DEPS_DAV1D_NO_PKG_CONFIG=1" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_LIB=dav1d" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_LINK=static" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_SEARCH_NATIVE=C:\\vcpkg-installed\\x64-windows-static-md\\lib" >> "$GITHUB_ENV"
+      - run: cargo test -p gryt-desktop --locked
