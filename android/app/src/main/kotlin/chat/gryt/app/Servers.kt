@@ -154,6 +154,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var quickReactions by mutableStateOf(listOf<String>())
     var picking by mutableStateOf<ChatMessage?>(null)
     var emojiPick by mutableStateOf<EmojiPick?>(null)
+    var canManageEmoji by mutableStateOf(false)
+        private set
+    var emojiJobs by mutableStateOf(emptyList<JSONObject>())
+        private set
     var customEmojis by mutableStateOf(mapOf<String, String>())
     fun emojiPicture(src: String) = if (src.length > 2 && src.startsWith(":") && src.endsWith(":")) customEmojis[src.substring(1, src.length - 1)] else null
     var emojiResults by mutableStateOf<Pair<String, List<EmojiItem>>?>(null)
@@ -673,6 +677,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
+            "emoji_jobs" -> if (canManageEmoji) emojiJobs = event.getJSONArray("jobs").objects()
+            "emoji_result" -> onToast(event.getString("message"))
             "custom_emojis" -> customEmojis = event.getJSONArray("items").objects().associate { it.getString("name") to it.getString("url") }
             "emoji_picker" -> emojiPick = EmojiPick(emojiItems(event.getJSONArray("custom")), emojiItems(event.getJSONArray("recent")), event.getJSONArray("groups").objects().map { it.getString("label") to emojiItems(it.getJSONArray("items")) })
             "emoji_results" -> emojiResults = event.getString("query") to emojiItems(event.getJSONArray("items"))
@@ -694,6 +700,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
+                canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
+                if (!canManageEmoji) emojiJobs = emptyList()
                 canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")
                 if (!canManageRoles) {
                     roleDefinitions = null
