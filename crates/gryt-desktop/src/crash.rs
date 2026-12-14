@@ -58,9 +58,9 @@ pub fn ask(window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
     eprintln!("crash    reopened after: {message}");
     let answer = window.prompt(
         gpui::PromptLevel::Critical,
-        "The app encountered an error and needs to restart.",
-        Some("If this keeps happening, try disabling hardware acceleration in Settings."),
-        &["Restart", "Quit"],
+        "Gryt restarted after an unexpected error.",
+        Some("If this happens again, note what you were doing and report the issue. For display problems, see Settings → Desktop → Graphics."),
+        &["Continue", "Quit"],
         cx,
     );
     cx.spawn(async move |_, cx| {

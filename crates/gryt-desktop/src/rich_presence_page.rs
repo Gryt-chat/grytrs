@@ -183,6 +183,10 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
         .children((!rows.is_empty()).then(|| {
             div().flex().flex_col().gap_1().mt_1().children(rows.into_iter().enumerate().map(|(i, (id, name, shown))| {
                 let (a, b, label) = (id.clone(), id.clone(), name.unwrap_or_else(|| copy::unknown_app(&id)));
+                let icon = match gryt_core::activity::game_icon_url(Some(&id)).and_then(|url| crate::images::cache().get(&url)) {
+                    Some(image) => gpui::img(image).flex_none().size(px(20.0)).rounded(px(4.0)).into_any_element(),
+                    None => icons::icon(icons::GAME_CONTROLLER_FILL, 20.0, t::MUTED),
+                };
                 div()
                     .flex()
                     .items_center()
@@ -191,6 +195,7 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
                     .py_1()
                     .rounded(px(t::radius_md()))
                     .bg(rgb(t::NEUTRAL_4))
+                    .child(icon)
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(label))
                     .child(muted(if shown { copy::SHOWN } else { copy::NEVER_SHOWN }))
                     .child(small_button(("rp-answer", i), if shown { copy::DONT_SHOW } else { copy::SHOW }, ui::Tone::Neutral, cx, move |_, _| game_detect::answer(&a, Some(if shown { "hide" } else { "show" }))))
