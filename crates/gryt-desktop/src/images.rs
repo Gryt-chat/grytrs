@@ -48,6 +48,7 @@ fn avif_as_pam(bytes: &[u8]) -> Option<Vec<u8>> {
 const MAX_SIDE: u32 = 8192;
 const MAX_FRAMES: usize = 2000;
 const MAX_PIXELS: u64 = 1 << 27;
+const MAX_STILL_PIXELS: u64 = 1 << 26;
 
 pub fn too_big(content_type: &str, bytes: &[u8]) -> bool {
     let (canvas, frames) = if is_avif(content_type, bytes) {
@@ -63,7 +64,11 @@ pub fn too_big(content_type: &str, bytes: &[u8]) -> bool {
         match format_of(content_type, bytes) {
             Some(ImageFormat::Gif) => gif_frames(bytes),
             Some(ImageFormat::Webp) => webp_frames(bytes),
-            _ => return false,
+            // A tiny PNG can claim 20k x 20k pixels, so read the size from the header before decoding.
+            _ => {
+                let side = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
+                return side.is_some_and(|(w, h)| w as u64 * h as u64 > MAX_STILL_PIXELS || w > MAX_SIDE * 2 || h > MAX_SIDE * 2);
+            }
         }
     };
     let pixels = (canvas.0 as u64).saturating_mul(canvas.1 as u64).saturating_mul(frames.len().max(1) as u64);
@@ -399,6 +404,19 @@ mod tests {
             b.extend([&side[..3], &side[..3], &[0, 0, 0, 0]].concat());
         }
         b
+    }
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let crc = |b: &[u8]| !b.iter().fold(!0u32, |c, &x| (0..8).fold(c ^ x as u32, |c, _| if c & 1 == 1 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 }));
+        let body = [b"IHDR".as_slice(), &w.to_be_bytes(), &h.to_be_bytes(), &[8, 0, 0, 0, 0]].concat();
+        [b"\x89PNG\r\n\x1a\n".as_slice(), &13u32.to_be_bytes(), &body, &crc(&body).to_be_bytes(), &[0, 0, 0, 0], b"IDAT", &crc(b"IDAT").to_be_bytes()].concat()
+    }
+
+    #[test]
+    fn stills_too_large_to_decode_are_refused_from_the_header() {
+        assert!(!too_big("image/png", &png(4032, 3024)));
+        assert!(too_big("image/png", &png(22600, 22600)));
+        assert!(too_big("", &png(40000, 10)));
     }
 
     #[test]
