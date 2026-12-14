@@ -264,7 +264,7 @@ mod win {
             reg(&["delete", r"HKCU\Software\Classes\AppUserModelId\Gryt.Desktop", "/f"]);
         }
         if let Some(appdata) = std::env::var_os("APPDATA") {
-            let link = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Gryt.lnk");
+            let link = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\GrytRS.lnk");
             if std::fs::read(&link).is_ok_and(|bytes| mentions(&bytes, &root.display().to_string())) {
                 let _ = std::fs::remove_file(link);
             }

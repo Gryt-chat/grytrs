@@ -3676,8 +3676,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       value to match the setting. Start minimized on login shows under it
       while it's on, and a launch with `--gryt-autostart` and that on starts
       hidden in the tray. Gryt defaults Start with Windows to on because its
-      installer is what runs it; the port has no Windows installer, so it
-      starts off. Checked on Windows: both rows draw, turning it on wrote the
+      installer is what runs it, and the port does the same once its own
+      installer put it there; a bare exe starts with it off. Checked on Windows: both rows draw, turning it on wrote the
       value and turning it off removed it (`reg query`), a launch with the
       flag logged `tray visible false` and the tray brought it back, and a
       plain launch showed the window. Not checked: a real sign-in, and

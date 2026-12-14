@@ -113,7 +113,7 @@ fn shortcut() -> Result<()> {
         let _ = PropVariantClear(&mut class);
         set?;
         let file: IPersistFile = link.cast()?;
-        file.Save(&HSTRING::from(programs.join("Gryt.lnk").as_os_str()), true)?;
+        file.Save(&HSTRING::from(programs.join("GrytRS.lnk").as_os_str()), true)?;
     }
     Ok(())
 }
@@ -223,7 +223,7 @@ fn serve_clicks() {
     // A click with the app closed starts LocalServer32's command, with -Embedding appended.
     let server = format!(r"HKCU\Software\Classes\CLSID\{{{ACTIVATOR:?}}}\LocalServer32");
     let exe = crate::updater::launch_exe().map(|e| format!("\"{}\"", e.display())).unwrap_or_default();
-    for (key, name, data) in [(&app, Some("DisplayName"), "Gryt".to_string()), (&app, Some("CustomActivator"), format!("{{{ACTIVATOR:?}}}")), (&server, None, exe)] {
+    for (key, name, data) in [(&app, Some("DisplayName"), "GrytRS".to_string()), (&app, Some("CustomActivator"), format!("{{{ACTIVATOR:?}}}")), (&server, None, exe)] {
         let value = name.map_or(vec!["/ve"], |n| vec!["/v", n]);
         let mut reg = std::process::Command::new("reg");
         std::os::windows::process::CommandExt::creation_flags(&mut reg, 0x0800_0000);

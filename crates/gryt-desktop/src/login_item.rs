@@ -14,7 +14,15 @@ pub fn supported() -> bool {
 }
 
 pub fn enabled() -> bool {
-    supported() && crate::tray::config_bool(KEY, false)
+    supported() && crate::tray::config_bool(KEY, installed())
+}
+
+// On by default once the Windows installer put it there, as Gryt's installer does; off for a bare exe.
+fn installed() -> bool {
+    #[cfg(windows)]
+    return crate::updater::install_root().is_some();
+    #[cfg(not(windows))]
+    false
 }
 
 pub fn set(on: bool) {
