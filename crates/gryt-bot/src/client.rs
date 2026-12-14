@@ -133,6 +133,17 @@ pub struct SearchResults {
     pub total: u64,
 }
 
+struct Pending<'a> {
+    bot: &'a GrytBot,
+    id: u64,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        self.bot.state().waiters.retain(|w| w.id != self.id);
+    }
+}
+
 struct Waiter {
     id: u64,
     reply: &'static str,
@@ -562,16 +573,12 @@ impl GrytBot {
             s.waiters.push(Waiter { id, reply, errors, matches: Box::new(matches), tx });
             id
         };
-        let forget = || self.state().waiters.retain(|w| w.id != id);
-        if let Err(e) = emit() {
-            forget();
-            return Err(e);
-        }
+        let _pending = Pending { bot: self, id };
+        emit()?;
         match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err(self.not_joined()),
             Err(_) => {
-                forget();
                 Err(Error::new(format!("{} did not answer {reply} within {}s.", self.0.host, REQUEST_TIMEOUT.as_secs())))
             }
         }
@@ -678,7 +685,7 @@ impl GrytBot {
                         Ok(Packet::Connect(_)) => { connected = true; self.join(); }
                         Ok(Packet::Disconnect) => return (connected, "io server disconnect"),
                         Ok(Packet::Close) => return (connected, "transport close"),
-                        Ok(Packet::Event { name, data }) => self.on_event(&name, data.into_iter().next().unwrap_or(Value::Null)),
+                        Ok(Packet::Event { name, data }) => self.on_event(&name, data.first().cloned().unwrap_or(Value::Null), data.get(1)),
                         _ => {}
                     }
                 }
@@ -704,9 +711,9 @@ impl GrytBot {
         }
     }
 
-    fn on_event(&self, name: &str, payload: Value) {
+    fn on_event(&self, name: &str, payload: Value, metadata: Option<&Value>) {
         self.0.raw.lock().unwrap().retain(|s| s.send((name.to_string(), payload.clone())).is_ok());
-        self.answer_waiters(name, &payload);
+        self.answer_waiters(name, &payload, metadata);
         match name {
             "server:challenge" => {
                 let Some(identity) = self.0.identity.get() else { return };
@@ -766,14 +773,19 @@ impl GrytBot {
         }
     }
 
-    fn answer_waiters(&self, name: &str, payload: &Value) {
+    fn answer_waiters(&self, name: &str, payload: &Value, metadata: Option<&Value>) {
         let mut s = self.state();
+        let correlation = metadata.filter(|m| m["nonce"].is_string()).or_else(|| payload["nonce"].is_string().then_some(payload));
+        let mut candidates = s.waiters.iter().filter(|w| {
+            w.errors.contains(&name) && correlation.is_none_or(|m| w.reply == "chat:new" && (w.matches)(m))
+        });
+        let rejected = candidates.next().map(|w| w.id).filter(|_| candidates.next().is_none());
         let mut i = 0;
         while i < s.waiters.len() {
             let w = &s.waiters[i];
             let answer = if w.reply == name && (w.matches)(payload) {
                 Some(Ok(payload.clone()))
-            } else if w.errors.contains(&name) {
+            } else if rejected == Some(w.id) {
                 Some(Err(to_error(payload)))
             } else {
                 None
@@ -847,6 +859,43 @@ impl GrytBot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_only_resolve_a_correlated_or_unambiguous_waiter() {
+        let bot = GrytBot::new(GrytBotOptions::default());
+        let mut replies = Vec::new();
+        for (id, reply, nonce) in [(1, "chat:new", "a"), (2, "chat:new", "b"), (3, "chat:history", "")] {
+            let (tx, rx) = oneshot::channel();
+            bot.state().waiters.push(Waiter {
+                id, reply, errors: &["chat:error"], matches: Box::new(move |m| m["nonce"] == nonce), tx,
+            });
+            replies.push(rx);
+        }
+        bot.on_event("chat:error", json!("ambiguous"), None);
+        assert_eq!(bot.state().waiters.len(), 3);
+        bot.on_event("chat:error", json!("rejected"), Some(&json!({"nonce":"b"})));
+        assert!(replies[1].try_recv().unwrap().is_err());
+        bot.on_event("chat:new", json!({"nonce":"a"}), None);
+        assert!(replies[0].try_recv().unwrap().is_ok());
+        bot.on_event("chat:error", json!("late"), Some(&json!({"nonce":"b"})));
+        assert_eq!(bot.state().waiters.len(), 1);
+        bot.on_event("chat:error", json!("refused"), None);
+        assert!(replies[2].try_recv().unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_request_removes_its_waiter() {
+        let bot = GrytBot::new(GrytBotOptions::default());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        bot.state().out = Some(tx);
+        {
+            let request = bot.request("reply", &[], |_| true, || Ok(()));
+            tokio::pin!(request);
+            assert!(request.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending());
+            assert_eq!(bot.state().waiters.len(), 1);
+        }
+        assert!(bot.state().waiters.is_empty());
+    }
 
     #[test]
     fn guesses_tls_from_the_host() {
