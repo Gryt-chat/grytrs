@@ -75,7 +75,7 @@ pub fn load() {
                     let list = |key: &str| -> Vec<gryt_core::whats_new::Release> {
                         log.get(key).cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
                     };
-                    *releases_held().lock().expect("releases") = Some((list("app"), list("server")));
+                    *releases_held().lock().expect("releases") = Some((list("grytrs"), list("server")));
                     *into.lock().expect("changelog") = Some(notices);
                     true
                 }
