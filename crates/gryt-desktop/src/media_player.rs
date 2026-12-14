@@ -11,6 +11,8 @@ use gryt_core::video_player::{self as vp, State};
 use crate::avplayer::{Player, Status};
 #[cfg(windows)]
 use crate::mf_player::{Player, Status};
+#[cfg(target_os = "linux")]
+use crate::mpv_player::{Player, Status};
 use crate::theme::{rgb, rgba};
 use crate::{icons, now_ms, theme as t, ui, Client};
 
@@ -123,7 +125,7 @@ pub fn sweep(window: &mut gpui::Window) {
     });
     MEDIA.with_borrow_mut(|m| {
         m.retain(|_, x| {
-            let keep = !x.looping || x.seen + 1 >= frame;
+            let keep = !(x.looping || (cfg!(target_os = "linux") && x.video)) || x.seen + 1 >= frame;
             if !keep {
                 RETIRED.with_borrow_mut(|r| r.extend(x.still.take()));
             }
@@ -210,6 +212,17 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use crate::mpv_player::available;
+
+#[cfg(not(target_os = "linux"))]
+pub fn available() -> bool { true }
+
+#[cfg(target_os = "linux")]
+fn picture_of(frame: std::sync::Arc<gpui::RenderImage>) -> AnyElement {
+    gpui::img(gpui::ImageSource::Render(frame)).object_fit(gpui::ObjectFit::Contain).size_full().into_any_element()
+}
+
 struct Seen {
     state: State,
     time: f64,
@@ -217,7 +230,10 @@ struct Seen {
     buffered: f64,
     shown: bool,
     silent: bool,
+    #[cfg(not(target_os = "linux"))]
     frame: Option<gpui::SurfaceSource>,
+    #[cfg(target_os = "linux")]
+    frame: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
 fn look(id: &str) -> Seen {
@@ -247,7 +263,18 @@ fn look(id: &str) -> Seen {
             buffered: m.player.as_ref().map_or(0.0, Player::buffered_end),
             shown,
             silent: m.muted || level() == 0,
+            #[cfg(not(target_os = "linux"))]
             frame: m.player.as_ref().and_then(surface),
+            #[cfg(target_os = "linux")]
+            frame: {
+                m.seen = FRAME.load(Ordering::Relaxed);
+                if let Some(pixels) = m.player.as_ref().and_then(Player::frame_bgra)
+                    .and_then(|(w, h, bytes)| image::RgbaImage::from_raw(w, h, bytes)) {
+                    let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)]));
+                    RETIRED.with_borrow_mut(|r| r.extend(m.still.replace(image)));
+                }
+                m.still.clone()
+            },
         }
     })
 }
