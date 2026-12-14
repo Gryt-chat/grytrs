@@ -388,6 +388,7 @@ fn run(op: &str, a: &Value) -> Out {
         "constants" => json!({
             "BACKUP_WORDS": seed::BACKUP_WORDS,
             "COMPARISON_CODE_DIGITS": comparison_code::DIGITS,
+            "DM_POP_CONTEXT": gryt_core::binding_pop::DM_POP_CONTEXT,
             "HISTORY_CHUNK_MAX_BYTES": history_chunks::MAX_BYTES,
             "HISTORY_CHUNK_MAX_RAW_BYTES": history_chunks::MAX_RAW_BYTES,
             "HISTORY_CHUNK_MAX_RECORDS": history_chunks::MAX_RECORDS,
@@ -400,6 +401,7 @@ fn run(op: &str, a: &Value) -> Out {
             "PAIRING_ENVELOPE_VERSION": pairing_envelope::VERSION,
             "PAIRING_KEY_BYTES": pc::KEY_BYTES,
             "PAIRING_SESSION_ID_BYTES": pc::SESSION_ID_BYTES,
+            "PERSON_POP_CONTEXT": gryt_core::binding_pop::PERSON_POP_CONTEXT,
             "SEALED_ATTACHMENT_TYPE": sealed_attachment::SEALED_ATTACHMENT_TYPE,
             "SEALED_MESSAGE_TYPE": sealed_message::SEALED_MESSAGE_TYPE,
             "SEED_BYTES": seed::SEED_BYTES,

@@ -136,6 +136,7 @@ pub fn shown(d: &SealDecision) -> (Decision, Vec<Blocked>) {
                     sm::Blocked::Changed => Blocked::Changed,
                     sm::Blocked::Unusable => Blocked::Unusable,
                     sm::Blocked::NoKey => Blocked::NoKey,
+                    sm::Blocked::OwnKey => Blocked::OwnKey,
                 })
                 .collect(),
         ),
