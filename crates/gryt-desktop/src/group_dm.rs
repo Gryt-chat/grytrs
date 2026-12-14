@@ -249,6 +249,7 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
                 sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => format!("{who}'s key is already another member's here"),
                 sm::Blocked::Unusable => format!("{who}'s key did not check out"),
                 sm::Blocked::NoKey => format!("{who} has not published a key"),
+                sm::Blocked::OwnKey => "This device has no DM key yet".into(),
             }
         })
         .collect();
