@@ -217,6 +217,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
     var onSound: (String) -> Unit = {}
+    var canManageFolders by mutableStateOf(false)
+        private set
+    var folderRows by mutableStateOf(emptyList<JSONObject>())
+        private set
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var owner by mutableStateOf(false)
     var canViewStorage by mutableStateOf(false)
@@ -335,7 +339,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun openScope(channel: Channel) {
         scopeView = null
         scopeChannel = channel
-        ask(JSONObject().put("type", "scope_open").put("channel_id", channel.id))
+        val target = if (channel.kind == "folder") "folder_id" else "channel_id"
+        ask(JSONObject().put("type", "scope_open").put(target, channel.id))
     }
 
     fun may(conversation: String, permission: String) = permission in (channels.find { it.id == conversation }?.may ?: serverMay)
@@ -713,6 +718,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
+                canManageFolders = event.optBoolean("owner") || "manage_channels" in event.strings("permissions")
                 canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
                 if (!canViewStorage) storageSummary = null
                 rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
@@ -851,8 +857,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 unconfirmed = people("unconfirmed")
                 incoming = people("incoming")
             }
-            "sidebar" -> voiceSeats = event.getJSONArray("rows").objects().mapNotNull { it.optJSONObject("channel") }.associate { ch ->
+            "sidebar" -> {
+                folderRows = event.getJSONArray("rows").objects()
+                voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
+            }
             }
             "voice_granted" -> if (call?.phase == CallPhase.Asking) call = call?.copy(phase = CallPhase.Connecting)
             "voice_started" -> if (event.optBoolean("ok")) {

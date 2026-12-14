@@ -73,6 +73,7 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
+    Folders("folders", Icon.FileTextFill, "Organize channels and edit folder permissions"),
     Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
     Invites("invites", Icon.LinkFill, "Codes that let people in"),
     Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
@@ -93,6 +94,7 @@ fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" |
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     when (shell.settingsPage) {
+        AdminPage.Folders -> FoldersScreen(shell, connection)
         AdminPage.Storage -> StorageScreen(shell, connection)
         AdminPage.Invites -> InvitesScreen(shell, connection)
         AdminPage.Bans -> BansScreen(shell, connection)
@@ -133,7 +135,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         connection.overview?.messageCount?.let { Stat("Messages", "%,d".format(it)) }
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
-    val pages = pagesFor(connection.rights)
+    val pages = pagesFor(connection.rights) + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
     if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
@@ -328,5 +330,57 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
             }
         }
         GrytButton("Refresh", modifier = Modifier.fillMaxWidth()) { refresh() }
+    }
+}
+
+@Composable
+private fun FoldersScreen(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Folders", { shell.settingsPage = null }) {
+        if (!connection.canManageFolders) {
+            Hint("Manage channels permission required.")
+            return@AdminPageFrame
+        }
+        val folders = connection.folderRows.filter { it.optString("kind") == "folder" }
+        var name by remember(connection) { mutableStateOf("") }
+        var moving by remember(connection) { mutableStateOf<String?>(null) }
+        fun save(id: String, label: String, create: Boolean) {
+            connection.ask(JSONObject().put("type", "folder_save").put("id", id).put("label", label.trim()).put("new", create))
+        }
+        fun move(id: String, parent: String?) {
+            connection.ask(JSONObject().put("type", "folder_move").put("id", id).put("parent", parent ?: JSONObject.NULL))
+            moving = null
+        }
+        AdminField("New folder", name) { name = it.take(80) }
+        if (name.isNotBlank()) GrytButton("Create folder") {
+            save("sb_fold_" + java.util.UUID.randomUUID().toString(), name, true)
+            name = ""
+        }
+        for (folder in folders) {
+            val id = folder.getString("id")
+            val original = folder.text("label") ?: "Folder"
+            var label by remember(id, original) { mutableStateOf(original) }
+            AdminCard {
+                AdminField("Folder name", label) { label = it.take(80) }
+                if (label.isNotBlank() && original != label.trim()) GrytButton("Rename") { save(id, label, false) }
+                GrytButton("Edit permissions", Tone.Neutral) { connection.openScope(Channel(id, original, "folder")) }
+            }
+        }
+        Hint("Channel placement")
+        for (row in connection.folderRows) {
+            val channel = row.optJSONObject("channel") ?: continue
+            val id = row.getString("id")
+            val parent = row.text("parent")
+            val current = folders.find { it.getString("id") == parent }?.text("label") ?: "Top level"
+            AdminRow(Icon.FileTextFill, channel.getString("name"), current) { moving = if (moving == id) null else id }
+            if (moving == id) {
+                Hint("Move this channel. Review its permissions after moving.")
+                if (parent != null) GrytButton("Top level", Tone.Neutral) { move(id, null) }
+                for (target in folders) {
+                    val destination = target.getString("id")
+                    if (parent != destination) GrytButton(target.text("label") ?: "Folder", Tone.Neutral) { move(id, destination) }
+                }
+                GrytButton("Cancel", Tone.Ghost) { moving = null }
+            }
+        }
     }
 }

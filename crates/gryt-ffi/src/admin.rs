@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::now_ms;
 
-pub const COMMANDS: &[&str] = &["storage_overview", "server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "storage_overview", "server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
 
 pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -26,6 +26,13 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
     let kind = command["type"].as_str().unwrap_or_default();
     let refuse = |what: &str| Some(json!({ "type": "error", "message": format!("{kind} needs {what}") }));
     match (kind, text("server_user_id")) {
+        ("folder_save" | "folder_move", _) => {
+            let st = state.lock().expect("state");
+            match super::sidebar::edit(&st, command) {
+                Some(c) => send(c),
+                None => refuse("a valid folder change and Manage channels permission"),
+            }
+        }
         ("storage_overview", _) => {
             if can_view_storage(&state.lock().expect("state")) {
                 send(Command::StorageOverview)

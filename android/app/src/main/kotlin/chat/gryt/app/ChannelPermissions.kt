@@ -42,7 +42,8 @@ fun ChannelPermissionsScreen(connection: ServerConnection, channel: Channel) {
     val c = colors
     val close = { connection.scopeChannel = null }
     BackHandler(onBack = close)
-    val view = connection.scopeView?.takeIf { it.text("channel_id") == channel.id }
+    val target = if (channel.kind == "folder") "folder_id" else "channel_id"
+    val view = connection.scopeView?.takeIf { it.text(target) == channel.id }
     Column(Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.padding(WindowInsets.systemBars.asPaddingValues())) {
         Row(Modifier.fillMaxWidth().background(c.surface).padding(horizontal = space(4), vertical = space(2.5f)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {

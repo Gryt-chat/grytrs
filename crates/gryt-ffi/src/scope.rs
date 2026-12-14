@@ -64,7 +64,7 @@ pub fn view(st: &ServerState) -> Value {
     }).collect()).unwrap_or_default();
     let unchanged = s.choice == s.saved_choice && (s.choice != scope::CUSTOM_VALUE || same_rules(&s.rules, &s.saved_rules));
     json!({
-        "type": "scope", "channel_id": s.about, "loading": s.loading, "saving": s.saving, "unchanged": unchanged,
+        "type": "scope", "channel_id": (!s.editing_folder).then_some(&s.about), "folder_id": s.editing_folder.then_some(&s.about), "loading": s.loading, "saving": s.saving, "unchanged": unchanged,
         "folder_note": folder_note, "can_follow": s.folder.is_some() && !s.follows_folder,
         "options": options, "line": line, "custom": s.choice == scope::CUSTOM_VALUE,
         "roles": roles.iter().map(|r| json!({ "id": r.id, "name": r.name, "selected": role.is_some_and(|x| x.id == r.id) })).collect::<Vec<_>>(),
@@ -80,9 +80,13 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
     };
     match command["type"].as_str() {
         Some("scope_open") => {
-            let id = text("channel_id")?;
-            st.scope = ScopePicker { loading: true, about: Some(id.clone()), choice: scope::EVERYONE_VALUE.into(), saved_choice: scope::EVERYONE_VALUE.into(), ..Default::default() };
-            send(Command::GetScope { channel_id: Some(id), folder_id: None });
+            let folder_id = text("folder_id");
+            let channel_id = text("channel_id");
+            if folder_id.is_some() == channel_id.is_some() { return None; }
+            if folder_id.is_some() && !super::sidebar::can_manage(&st) { return None; }
+            let id = folder_id.clone().or_else(|| channel_id.clone())?;
+            st.scope = ScopePicker { editing_folder: folder_id.is_some(), loading: true, about: Some(id.clone()), choice: scope::EVERYONE_VALUE.into(), saved_choice: scope::EVERYONE_VALUE.into(), ..Default::default() };
+            send(Command::GetScope { channel_id, folder_id });
             if st.can("manage_roles") {
                 send(Command::ListRoleDefinitions);
                 send(Command::ListTemplates);
@@ -96,12 +100,17 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
             st.scope.rules = scope::with_cell(&st.scope.rules, &role, &permission, next);
         }
         Some("scope_save") => {
+            if st.scope.editing_folder && !super::sidebar::can_manage(&st) { return None; }
             let s = &mut st.scope;
+            if s.loading || s.saving { return None; }
             let payload = scope::set_payload(&scope::choice_from_value(&s.choice), &s.rules);
             s.saving = true;
-            send(Command::SetScope { channel_id: s.about.clone(), folder_id: None, payload });
+            let id = s.about.clone()?;
+            let (channel_id, folder_id) = if s.editing_folder { (None, Some(id)) } else { (Some(id), None) };
+            send(Command::SetScope { channel_id, folder_id, payload });
         }
         _ => {
+            if st.scope.editing_folder { return None; }
             st.scope.saving = true;
             send(Command::FollowFolder { channel_id: st.scope.about.clone()? });
         }
@@ -114,6 +123,20 @@ mod tests {
     use super::*;
     use gryt_core::protocol::ScopeState;
     use gryt_session::state::TemplateRole;
+
+    #[test]
+    fn folder_scope_never_writes_a_channel() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let state = Mutex::new(ServerState::default());
+        state.lock().unwrap().is_owner = true;
+        handle(&tx, &state, &json!({"type":"scope_open", "folder_id":"f"}));
+        assert!(matches!(rx.try_recv(), Ok(Command::GetScope { folder_id: Some(id), channel_id: None }) if id == "f"));
+        state.lock().unwrap().apply_scope(ScopeState { folder_id: Some("f".into()), ..Default::default() }, Some("f".into()));
+        while rx.try_recv().is_ok() {}
+        handle(&tx, &state, &json!({"type":"scope_follow"}));
+        handle(&tx, &state, &json!({"type":"scope_save"}));
+        assert!(matches!(rx.try_recv(), Ok(Command::SetScope { folder_id: Some(id), channel_id: None, .. }) if id == "f"));
+    }
 
     #[test]
     fn the_draft_cycles_cells_and_saves_custom_rules() {
