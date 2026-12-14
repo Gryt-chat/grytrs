@@ -668,6 +668,8 @@ pub struct Shared {
     pub group_open: Option<String>,
     pub server_settings_open: bool,
     pub server_settings_tab: String,
+    setup_seen: Option<String>,
+    setup_pending: bool,
     pub server_settings_page: String,
     pub card_refusal: Option<String>,
     pub discord_link_open: bool,
@@ -11614,6 +11616,13 @@ impl Render for Client {
             window.set_zoom(display::ui_scale(), cx);
         }
         self.drain_debug(window, cx);
+        let setup = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.is_owner && !st.failed && !st.server_settings_open && std::mem::take(&mut st.setup_pending)
+        };
+        if setup {
+            self.open_server_settings("settings/profile", cx);
+        }
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
         let returned = {
@@ -12789,6 +12798,19 @@ fn spawn_session(
                     }
                     let mut st = shared.lock().expect("ui state");
                     wake();
+                    if matches!(&event, Event::Ready | Event::InfoUpdated | Event::ServerSettings(_)) {
+                        if let Some((id, name, description)) = s.setup_defaults() {
+                            if st.setup_seen.as_deref() != Some(id) {
+                                st.setup_seen = Some(id.into());
+                                st.setup_pending = true;
+                                st.overview.display_name = name.into();
+                                st.overview.description = description.into();
+                                st.overview.filled += 1;
+                            }
+                        } else {
+                            st.setup_pending = false;
+                        }
+                    }
                     match event {
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
