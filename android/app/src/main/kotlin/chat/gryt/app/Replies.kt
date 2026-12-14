@@ -5,7 +5,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +47,6 @@ private const val MAX_PULL = 96f
 fun canReplyTo(m: ChatMessage) = m.sender != "system"
 
 // Drag a message right to reply, the quick version of hold, then Reply.
-// shortcut: TS on Android also goes back on a drag from the avatar strip; here the whole row replies.
 @Composable
 fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () -> Unit) {
     if (!enabled) return content()
@@ -53,15 +56,24 @@ fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () 
     val (at, max) = with(LocalDensity.current) { REPLY_AT.dp.toPx() to MAX_PULL.dp.toPx() }
     val settle = { scope.launch { dx.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 220f)) } }
     Box(Modifier.pointerInput(Unit) {
-        detectHorizontalDragGestures(
-            onDragEnd = {
-                if (dx.value >= at) reply()
-                settle()
-            },
-            onDragCancel = { settle() },
-        ) { change, amount ->
-            change.consume()
-            scope.launch { dx.snapTo((dx.value + amount).coerceIn(0f, max)) }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.position.x < 56.dp.toPx()) return@awaitEachGesture
+            var distance = 0f
+            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                if (over > 0f) {
+                    change.consume()
+                    distance = over.coerceAtMost(max)
+                }
+            } ?: return@awaitEachGesture
+            val ended = horizontalDrag(start.id) { change ->
+                distance = (distance + change.positionChange().x).coerceIn(0f, max)
+                change.consume()
+                val next = distance
+                scope.launch { dx.snapTo(next) }
+            }
+            if (ended && distance >= at) reply()
+            settle()
         }
     }) {
         val shown = ((dx.value - 12f) / (at - 12f)).coerceIn(0f, 1f)

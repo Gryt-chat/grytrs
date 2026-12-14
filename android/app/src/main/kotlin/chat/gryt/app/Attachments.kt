@@ -51,6 +51,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -217,14 +220,16 @@ private fun DeletedFile(file: MessageFile) {
 private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, onClose: () -> Unit) {
     val context = LocalContext.current
     val pager = rememberPagerState(start) { files.size }
-    var zoomed by remember { mutableStateOf(false) }
+    var zoomed by remember(pager.currentPage, files[pager.currentPage].full) { mutableStateOf(false) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { i ->
                 Box(Modifier.fillMaxSize()) {
                     val image = shell.image(files[i].full)
                     if (image == null) Box(Modifier.align(Alignment.Center)) { Spinner(Color.White) }
-                    else Zoomable(image, files[i].name) { zoomed = it }
+                    else androidx.compose.runtime.key(files[i].full, image, pager.currentPage == i) {
+                        Zoomable(image, files[i].name, onClose) { zoomed = it }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(space(4)), verticalAlignment = Alignment.CenterVertically) {
@@ -246,27 +251,44 @@ private fun Chrome(icon: Icon, label: String, onClick: () -> Unit) = Box(
 ) { IconView(icon, 20.dp, Color.White) }
 
 // Pinch or double tap to zoom; while zoomed a drag moves the picture instead of paging.
-// shortcut: the drag isn't held to the picture's edges, and there's no drag-down to close as in TS.
+internal fun boundedPan(image: IntSize, view: IntSize, zoom: Float, offset: Offset): Offset {
+    if (view.width <= 0 || view.height <= 0 || image.width <= 0 || image.height <= 0 || zoom <= 1f) return Offset.Zero
+    val fit = minOf(view.width.toFloat() / image.width, view.height.toFloat() / image.height)
+    val x = ((image.width * fit * zoom - view.width) / 2).coerceAtLeast(0f)
+    val y = ((image.height * fit * zoom - view.height) / 2).coerceAtLeast(0f)
+    return Offset(if (x == 0f) 0f else offset.x.coerceIn(-x, x), if (y == 0f) 0f else offset.y.coerceIn(-y, y))
+}
+
 @Composable
-private fun Zoomable(image: ImageBitmap, name: String, onZoom: (Boolean) -> Unit) {
+private fun Zoomable(image: ImageBitmap, name: String, onClose: () -> Unit, onZoom: (Boolean) -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    fun zoom(to: Float) {
-        scale = to
-        if (to == 1f) offset = Offset.Zero
-        onZoom(to > 1f)
+    var drag by remember { mutableFloatStateOf(0f) }
+    var view by remember { mutableStateOf(IntSize.Zero) }
+    val source = IntSize(image.width, image.height)
+    fun zoom(to: Float, pan: Offset = Offset.Zero) {
+        scale = if (to <= 1.02f) 1f else to.coerceAtMost(4f)
+        offset = boundedPan(source, view, scale, offset + pan)
+        drag = 0f
+        onZoom(scale > 1f)
     }
-    val state = rememberTransformableState { change, pan, _ ->
-        scale = (scale * change).coerceIn(1f, 4f)
-        offset += pan
-        if (change != 1f) zoom(if (scale <= 1.02f) 1f else scale)
-    }
+    val state = rememberTransformableState { change, pan, _ -> zoom(scale * change, pan) }
     Image(
         image, name,
         Modifier.fillMaxSize()
+            .onSizeChanged { view = it; offset = boundedPan(source, view, scale, offset) }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom(if (scale > 1f) 1f else 2.4f) }) }
+            .pointerInput(scale > 1f) {
+                if (scale == 1f) detectVerticalDragGestures(
+                    onDragCancel = { drag = 0f },
+                    onDragEnd = {
+                        if (scale == 1f && drag >= 96.dp.toPx()) onClose()
+                        drag = 0f
+                    },
+                ) { _, amount -> drag = (drag + amount).coerceAtLeast(0f) }
+            }
             .transformable(state, canPan = { scale > 1f })
-            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y + drag },
         contentScale = ContentScale.Fit,
     )
 }
