@@ -481,6 +481,7 @@ pub struct Session {
     answered_as_guest: bool,
     sent_claim_link: bool,
     identity_claim: Option<Value>,
+    setup: Option<Value>,
     identify_nonce: Option<String>,
     gate: Gate,
 }
@@ -504,6 +505,7 @@ impl Session {
             answered_as_guest: false,
             sent_claim_link: false,
             identity_claim: None,
+            setup: None,
             identify_nonce: None,
             gate: Gate::Open,
             invite_code: None,
@@ -560,6 +562,16 @@ impl Session {
 
     pub fn answered_as_guest(&self) -> bool {
         self.answered_as_guest
+    }
+
+    pub fn setup_defaults(&self) -> Option<(&str, &str, &str)> {
+        let info = self.info()?;
+        let notice = self.setup.as_ref()?;
+        let settings = &notice["settings"];
+        if !info.is_owner || info.server_id.is_empty() || notice["serverId"].as_str()? != info.server_id || settings["isConfigured"].as_bool()? {
+            return None;
+        }
+        Some((&info.server_id, settings["displayName"].as_str()?, settings["description"].as_str()?))
     }
 
     pub fn identity_claim(&self) -> Option<&Value> {
@@ -1553,7 +1565,12 @@ impl Session {
                 _ => Vec::new(),
             },
             "device:approve:denied" => vec![Action::Event(Event::ApproveDenied)],
+            "server:setup_required" => {
+                self.setup = Some(first);
+                if self.setup_defaults().is_some() { vec![Action::Event(Event::InfoUpdated)] } else { Vec::new() }
+            }
             events::JOINED => {
+                self.setup = None;
                 self.recovery = crate::session_recovery::idle_recovery();
                 self.absorb_file_access(&first);
                 self.identity_claim = first.get("identityClaim").cloned();
@@ -1815,7 +1832,12 @@ impl Session {
                 })]
             }
             events::SERVER_SETTINGS => match crate::server_overview::Settings::from_value(&first) {
-                Some(settings) => vec![Action::Event(Event::ServerSettings(Box::new(settings)))],
+                Some(settings) => {
+                    if first["isConfigured"] == true {
+                        self.setup = None;
+                    }
+                    vec![Action::Event(Event::ServerSettings(Box::new(settings)))]
+                }
                 None => Vec::new(),
             },
             events::STORAGE_OVERVIEW => match serde_json::from_value(first.clone()) {
@@ -2888,6 +2910,23 @@ mod tests {
     fn we_answer_the_servers_ping() {
         let mut s = session();
         assert_eq!(sent(&s.on_frame("2")), vec!["3"]);
+    }
+
+    #[test]
+    fn setup_defaults_require_a_matching_owner_and_expire_on_completion() {
+        let mut s = session();
+        let notice = r#"42["server:setup_required",{"serverId":"s","settings":{"displayName":"Default","description":"Welcome","isConfigured":false}}]"#;
+        s.on_frame(notice);
+        assert_eq!(s.setup_defaults(), None);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","is_owner":false}}]"#);
+        assert_eq!(s.setup_defaults(), None);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"other","is_owner":true}}]"#);
+        assert_eq!(s.setup_defaults(), None);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","is_owner":true}}]"#);
+        assert_eq!(s.setup_defaults(), Some(("s", "Default", "Welcome")));
+        assert!(events(&s.on_frame(notice)).contains(&Event::InfoUpdated));
+        s.on_frame(r#"42["server:settings",{"serverId":"s","isOwner":true,"isConfigured":true,"displayName":"Home","description":"","iconUrl":null}]"#);
+        assert_eq!(s.setup_defaults(), None);
     }
 
     #[test]
