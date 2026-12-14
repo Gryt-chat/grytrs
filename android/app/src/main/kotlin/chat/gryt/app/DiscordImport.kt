@@ -138,7 +138,7 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
                     }
                 }
                 d.dms.isNotEmpty() -> {
-                    Hint("Your package has ${fmt(d.dms.size)} DMs. The one you talk most in is first. Tap the one to import.")
+                    Hint("Your package has ${fmt(d.dms.size)} ${if (d.dms.size == 1) "DM" else "DMs"}. The one you talk most in is first. Tap the one to import.")
                     val duplicates = remember(d.dms) { d.dms.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
                     d.dms.forEach { dm ->
                         Row(
@@ -149,7 +149,7 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Txt(dm.name, c.text, 15.sp, weight = FontWeight.W700)
                                 if (dm.name in duplicates) Txt(dm.channelId, c.muted, 12.sp)
-                                Txt("${fmt(dm.messages)} messages from you · ${fmt(dm.files)} ${if (dm.files == 1) "file" else "files"}", c.muted, 12.5.sp)
+                                Txt("${fmt(dm.messages)} ${if (dm.messages == 1) "message" else "messages"} from you · ${fmt(dm.files)} ${if (dm.files == 1) "file" else "files"}", c.muted, 12.5.sp)
                             }
                         }
                     }
