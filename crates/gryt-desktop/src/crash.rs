@@ -26,11 +26,14 @@ pub fn install() {
         let mut args = launch_args();
         args.push("--crashed".into());
         args.push(message_of(info));
-        if std::process::Command::new(exe).args(args).spawn().is_ok() {
+        if std::process::Command::new(exe).args(args).env(RESTARTED, "1").spawn().is_ok() {
             std::process::exit(101);
         }
     }));
 }
+
+// Set on every restart: the copy that starts it is still running, so the new one mustn't hand itself over to it.
+pub const RESTARTED: &str = "GRYT_RS_RESTARTED";
 
 pub fn launch_args() -> Vec<String> {
     let mut args = Vec::new();
@@ -47,7 +50,7 @@ pub fn launch_args() -> Vec<String> {
 
 pub fn relaunch() {
     if let Ok(exe) = std::env::current_exe() {
-        if std::process::Command::new(exe).args(launch_args()).spawn().is_ok() {
+        if std::process::Command::new(exe).args(launch_args()).env(RESTARTED, "1").spawn().is_ok() {
             std::process::exit(0);
         }
     }

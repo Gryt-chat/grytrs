@@ -13725,6 +13725,15 @@ fn main() {
             return;
         }
     }
+    // An installed copy runs once per profile, as Gryt does: starting it again brings the running one forward.
+    #[cfg(windows)]
+    if args.link.is_none() && std::env::var_os(crash::RESTARTED).is_none() && updater::install_root().is_some() {
+        let at_login = std::env::args().any(|a| a == login_item::AUTO_START_ARG);
+        if if at_login { links::hand_over("") } else { links::show_running() } {
+            println!("link     GrytRS is already running on this profile");
+            return;
+        }
+    }
     if args.hosts.is_empty() {
         args.hosts = user_store_file::servers();
     }
