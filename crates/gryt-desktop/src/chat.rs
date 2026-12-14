@@ -11,14 +11,8 @@ use crate::previews;
 use crate::markdown::{self, Kind};
 
 const MD_BODY: f32 = 16.0;
-const MD_UNIT: f32 = MD_BODY;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
-
-pub const EMOJI: &[&str] = &[
-    "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
-    "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
-];
 
 fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
     let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
