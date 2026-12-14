@@ -94,3 +94,42 @@ pub fn adopt(store: &dyn Storage, tokens: &gryt_core::pairing_new_device::Tokens
     account::save(store, Some(&certified))?;
     gryt_session::mls_dm::note_account_sign_in(store, gryt_core::pairing_relay::now_ms())
 }
+
+fn usage_summary(host: &str, usage: &gryt_core::cloud::Usage) -> Value {
+    use gryt_core::{cloud, discord_import::format_file_size as size};
+    let manage = usage.manage.starts_with('/') && !usage.manage.starts_with("//");
+    json!({
+        "type":"cloud_usage", "host":host, "available":true,
+        "plan":cloud::plan_chip(usage), "cycle":cloud::cycle_label(&usage.cycle),
+        "used":usage.storage.used.map(size), "limit":size(usage.storage.limit),
+        "sent":usage.transfer.sent.map(size), "month":usage.transfer.month,
+        "manage":manage.then(|| cloud::manage_url(usage))
+    })
+}
+
+pub(super) fn cloud_usage(host: String, storage: Option<Arc<HostStorage>>, events: Events) {
+    run("cloud-usage", async move {
+        let summary = async {
+            let store = storage.as_deref()?;
+            let seed = store.seed().ok()??;
+            let account = account::fresh(store, &seed).await?;
+            let url = gryt_core::cloud::usage_url(&host);
+            let response = gryt_core::http::send("GET", &url, 65536, Some(&account.tokens.access_token), None).await.ok()?;
+            if response.status != 200 || account::load(store)?.certificate.sub != account.certificate.sub { return None; }
+            Some(usage_summary(&host, &gryt_core::cloud::usage_from(&response.body)?))
+        }.await;
+        push(&events, summary.unwrap_or_else(|| json!({"type":"cloud_usage","host":host,"available":false})));
+    });
+}
+
+#[test]
+fn cloud_summary_preserves_missing_counts_and_uses_the_console_origin() {
+    let mut usage = gryt_core::cloud::Usage { manage: "https://example.org".into(), ..Default::default() };
+    let summary = usage_summary("server.gryt.host", &usage);
+    assert!(summary["used"].is_null() && summary["sent"].is_null() && summary["manage"].is_null());
+    usage.manage = "/servers/example".into();
+    usage.transfer.sent = Some(0);
+    let summary = usage_summary("server.gryt.host", &usage);
+    assert_eq!(summary["manage"], "https://cloud.gryt.chat/servers/example");
+    assert_eq!(summary["sent"], "0 B");
+}

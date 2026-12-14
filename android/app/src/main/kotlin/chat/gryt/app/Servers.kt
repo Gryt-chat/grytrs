@@ -236,6 +236,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var owner by mutableStateOf(false)
     var canViewStorage by mutableStateOf(false)
         private set
+    var cloudUsage by mutableStateOf<JSONObject?>(null)
     var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
@@ -753,10 +754,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (!canViewStorage) storageSummary = null
                 rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
                 owner = event.optBoolean("owner")
+                if (!owner) cloudUsage = null
             }
             "roles" -> if (canManageRoles) roleDefinitions = event
             "templates" -> if (canManageRoles) templateDefinitions = event
             "definition_error" -> onToast(event.optString("message"))
+            "cloud_usage" -> if (owner && server.host == event.optString("host")) cloudUsage = event
             "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)

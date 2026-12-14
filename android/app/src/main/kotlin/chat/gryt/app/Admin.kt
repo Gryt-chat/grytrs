@@ -309,11 +309,36 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
             Hint("Manage server permission required.")
             return@AdminPageFrame
         }
+        val cloud = connection.owner && shell.account != null && connection.server.host.endsWith(".gryt.host", ignoreCase = true)
         fun refresh() {
+            connection.cloudUsage = null
+            if (cloud) connection.ask(JSONObject().put("type", "cloud_usage"))
             connection.storageSummary = null
             connection.ask(JSONObject(mapOf("type" to "storage_overview")))
         }
-        LaunchedEffect(connection) { refresh() }
+        LaunchedEffect(connection, cloud, shell.account) { refresh() }
+        if (cloud) {
+            val usage = connection.cloudUsage
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            AdminCard {
+                Hint("Gryt Cloud")
+                when {
+                    usage == null -> Hint("Loading plan…")
+                    !usage.optBoolean("available") -> Hint("Plan unavailable. Check your cloud account and refresh.")
+                    else -> {
+                        Txt(usage.getString("plan"), colors.text, 18.sp, weight = FontWeight.W600)
+                        Hint(usage.getString("cycle"))
+                        Hint("Storage: " + (usage.text("used") ?: "Not counted yet") + " of " + usage.getString("limit"))
+                        Hint("Transfer this month: " + (usage.text("sent") ?: "Not counted yet"))
+                        usage.text("manage")?.let { url ->
+                            GrytButton("Manage in Gryt Cloud", Tone.Neutral) {
+                                runCatching { uri.openUri(url) }.onFailure { shell.show("Could not open Gryt Cloud.") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         val summary = connection.storageSummary
         when {
             summary == null -> Hint("Loading storage usage…")
