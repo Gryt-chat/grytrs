@@ -72,8 +72,18 @@ pub fn housekeeping(app: &App) {
 }
 
 pub async fn serve(listener: tokio::net::TcpListener, app: Arc<App>, metrics: bool) {
+    let mut delay = Duration::from_millis(50);
     loop {
-        let Ok((stream, peer)) = listener.accept().await else { continue };
+        let (stream, peer) = match listener.accept().await {
+            Ok(connection) => connection,
+            Err(error) => {
+                crate::log::warn(&format!("accept failed: {error}"));
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_secs(5));
+                continue;
+            }
+        };
+        delay = Duration::from_millis(50);
         let app = app.clone();
         let started = Arc::new(Mutex::new(Started::default()));
         let io = Clocked { io: stream, started: started.clone() };
