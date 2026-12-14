@@ -81,6 +81,7 @@ pub enum Event {
     MergeUser { from: String, to: String },
     PurgeUser { gone: String },
     Typing(protocol::Typing, bool),
+    DoctorRoom(Result<protocol::VoiceGrant, String>),
     VoiceGranted(protocol::VoiceGrant),
     VoiceDropped { reason: &'static str, toast: Option<String> },
     DirectMessages {
@@ -397,6 +398,7 @@ pub enum Command {
     React { conversation_id: String, message_id: String, src: String },
     Typing { conversation_id: String, thread_id: Option<String>, typing: bool },
     JoinVoice(String),
+    DoctorRoom,
     VoiceJoined(bool),
     VoiceStream(String),
     VoiceState { muted: bool, deafened: bool, afk: bool },
@@ -481,6 +483,7 @@ pub struct Session {
     answered_as_guest: bool,
     sent_claim_link: bool,
     identity_claim: Option<Value>,
+    setup: Option<Value>,
     identify_nonce: Option<String>,
     gate: Gate,
 }
@@ -504,6 +507,7 @@ impl Session {
             answered_as_guest: false,
             sent_claim_link: false,
             identity_claim: None,
+            setup: None,
             identify_nonce: None,
             gate: Gate::Open,
             invite_code: None,
@@ -560,6 +564,16 @@ impl Session {
 
     pub fn answered_as_guest(&self) -> bool {
         self.answered_as_guest
+    }
+
+    pub fn setup_defaults(&self) -> Option<(&str, &str, &str)> {
+        let info = self.info()?;
+        let notice = self.setup.as_ref()?;
+        let settings = &notice["settings"];
+        if !info.is_owner || info.server_id.is_empty() || notice["serverId"].as_str()? != info.server_id || settings["isConfigured"].as_bool()? {
+            return None;
+        }
+        Some((&info.server_id, settings["displayName"].as_str()?, settings["description"].as_str()?))
     }
 
     pub fn identity_claim(&self) -> Option<&Value> {
@@ -853,6 +867,7 @@ impl Session {
                 events::VOICE_ROOM_REQUEST,
                 &[json!(channel_id)],
             ))),
+            Command::DoctorRoom => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event("voice:doctor:request", &[]))),
             Command::VoiceJoined(joined) => Some(Action::Send(socketio::encode_event(
                 events::VOICE_CHANNEL_JOINED,
                 &[json!(joined)],
@@ -1553,7 +1568,12 @@ impl Session {
                 _ => Vec::new(),
             },
             "device:approve:denied" => vec![Action::Event(Event::ApproveDenied)],
+            "server:setup_required" => {
+                self.setup = Some(first);
+                if self.setup_defaults().is_some() { vec![Action::Event(Event::InfoUpdated)] } else { Vec::new() }
+            }
             events::JOINED => {
+                self.setup = None;
                 self.recovery = crate::session_recovery::idle_recovery();
                 self.absorb_file_access(&first);
                 self.identity_claim = first.get("identityClaim").cloned();
@@ -1792,6 +1812,15 @@ impl Session {
                 }
             }
             events::PRESENCE_STALE => vec![Action::Event(Event::Stale)],
+            "voice:doctor:granted" => {
+                let grant = serde_json::from_value::<protocol::VoiceGrant>(first)
+                    .ok().filter(|g| !g.room_id.is_empty() && !g.sfu_url.is_empty() && g.join_token.room_id == g.room_id)
+                    .ok_or_else(|| "The test room response was incomplete.".to_string());
+                vec![Action::Event(Event::DoctorRoom(grant))]
+            }
+            "voice:doctor:error" => vec![Action::Event(Event::DoctorRoom(Err(
+                first["message"].as_str().unwrap_or("The server declined the test room.").to_string()
+            )))],
             events::VOICE_ROOM_GRANTED => {
                 match serde_json::from_value::<protocol::VoiceGrant>(first) {
                     Ok(g) => vec![Action::Event(Event::VoiceGranted(g))],
@@ -1815,7 +1844,12 @@ impl Session {
                 })]
             }
             events::SERVER_SETTINGS => match crate::server_overview::Settings::from_value(&first) {
-                Some(settings) => vec![Action::Event(Event::ServerSettings(Box::new(settings)))],
+                Some(settings) => {
+                    if first["isConfigured"] == true {
+                        self.setup = None;
+                    }
+                    vec![Action::Event(Event::ServerSettings(Box::new(settings)))]
+                }
                 None => Vec::new(),
             },
             events::STORAGE_OVERVIEW => match serde_json::from_value(first.clone()) {
@@ -2469,7 +2503,6 @@ mod tests {
 
     fn signed_proof(key: &p256::ecdsa::SigningKey, nonce: &str) -> String {
         use p256::ecdsa::signature::Signer as _;
-        use p256::elliptic_curve::sec1::ToEncodedPoint as _;
         let b64 = crate::server_pins::base64url;
         let point = key.verifying_key().to_encoded_point(false);
         let jwk = json!({ "kty": "EC", "crv": "P-256", "x": b64(point.x().unwrap()), "y": b64(point.y().unwrap()) });
@@ -2888,6 +2921,36 @@ mod tests {
     fn we_answer_the_servers_ping() {
         let mut s = session();
         assert_eq!(sent(&s.on_frame("2")), vec!["3"]);
+    }
+
+    #[test]
+    fn doctor_room_responses_never_start_the_normal_voice_engine() {
+        let mut s = session();
+        assert!(s.apply(Command::DoctorRoom).is_none());
+        s.access_token = Some("test".into());
+        assert!(matches!(s.apply(Command::DoctorRoom), Some(Action::Send(_))));
+        let ok = s.on_frame(r#"42["voice:doctor:granted",{"room_id":"a","sfu_url":"wss://voice.example","join_token":{"room_id":"a"}}]"#);
+        assert!(matches!(&events(&ok)[..], [Event::DoctorRoom(Ok(_))]));
+        for frame in [r#"42["voice:doctor:error",{"message":"denied"}]"#, r#"42["voice:doctor:granted",{}]"#] {
+            assert!(matches!(&events(&s.on_frame(frame))[..], [Event::DoctorRoom(Err(_))]));
+        }
+    }
+
+    #[test]
+    fn setup_defaults_require_a_matching_owner_and_expire_on_completion() {
+        let mut s = session();
+        let notice = r#"42["server:setup_required",{"serverId":"s","settings":{"displayName":"Default","description":"Welcome","isConfigured":false}}]"#;
+        s.on_frame(notice);
+        assert_eq!(s.setup_defaults(), None);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","is_owner":false}}]"#);
+        assert_eq!(s.setup_defaults(), None);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"other","is_owner":true}}]"#);
+        assert_eq!(s.setup_defaults(), None);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","is_owner":true}}]"#);
+        assert_eq!(s.setup_defaults(), Some(("s", "Default", "Welcome")));
+        assert!(events(&s.on_frame(notice)).contains(&Event::InfoUpdated));
+        s.on_frame(r#"42["server:settings",{"serverId":"s","isOwner":true,"isConfigured":true,"displayName":"Home","description":"","iconUrl":null}]"#);
+        assert_eq!(s.setup_defaults(), None);
     }
 
     #[test]

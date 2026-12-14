@@ -120,6 +120,7 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
     let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
     let (mut read, mut paused) = (epoch, false);
     let mut submitted = std::collections::VecDeque::new();
+    let automatic = crate::screen_share_settings::automatic_codec();
     let (mut codec, mut hevc_failed, mut hevc_since) = (Codec::H264, false, None::<Instant>);
     CODEC[track as usize].store(codec as u8, Ordering::Relaxed);
     loop {
@@ -128,7 +129,7 @@ pub(crate) fn encode(track: u8, width: u32, height: u32, fps: u32, kbps: u32, fr
         }
         hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
         let settled = hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
-        let want = if settled && !hevc_failed { Codec::Hevc } else { Codec::H264 };
+        let want = if automatic && settled && !hevc_failed { Codec::Hevc } else { Codec::H264 };
         let full = encoder.in_flight() >= IN_FLIGHT || ((want != codec || resize.is_some()) && encoder.in_flight() > 0);
         for done in encoder.take(full.then_some(Duration::from_millis(100))) {
             if let Some(at) = submitted.pop_front() {
@@ -346,7 +347,7 @@ pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand)
         loss.fetch_max(demand.loss, Ordering::Relaxed);
         delay.fetch_max(demand.delay, Ordering::Relaxed);
         if demand.rate > 0 {
-            let _ = VIEWER_RATE[track as usize].fetch_update(Ordering::Relaxed, Ordering::Relaxed, |r| Some(if r == 0 { demand.rate } else { r.min(demand.rate) }));
+            let _ = VIEWER_RATE[track as usize].try_update(Ordering::Relaxed, Ordering::Relaxed, |r| Some(if r == 0 { demand.rate } else { r.min(demand.rate) }));
         }
         heard.store(true, Ordering::Relaxed);
         UNWATCHED[track as usize].store(watchers == 0, Ordering::Relaxed);
