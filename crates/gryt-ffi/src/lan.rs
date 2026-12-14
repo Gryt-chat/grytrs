@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use gryt_core::lan_discovery::{addr, Change, LanServer};
+use gryt_core::lan_discovery::{addr, Change};
 use gryt_session::lan_scan::LanScan;
 use serde_json::{json, Value};
 
@@ -44,6 +44,7 @@ pub fn handle(scan: &Mutex<Option<LanScan>>, events: &Events, command: &Value) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gryt_core::lan_discovery::LanServer;
 
     #[test]
     fn a_found_server_has_the_address_to_type_in() {

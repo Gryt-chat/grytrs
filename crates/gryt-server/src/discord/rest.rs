@@ -11,6 +11,7 @@ pub(crate) fn base() -> String {
 #[derive(Debug)]
 pub(crate) struct RestError {
     pub(crate) status: u16,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) code: Option<i64>,
     pub(crate) message: String,
 }

@@ -126,7 +126,6 @@ pub fn member_card(server_emoji: &dyn Fn(&str) -> Option<String>, row: &MemberRo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::Engine as _;
     use gryt_core::card_style::normalize;
 
     fn row(style: Value, banner: Option<(String, bool)>) -> MemberRow {
