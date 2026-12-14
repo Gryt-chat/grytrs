@@ -1,0 +1,10 @@
+[package]
+name = "gryt-launcher"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# GrytRS.exe: the Windows install's fixed entry point, its setup when a payload is appended, and its uninstaller.
+[[bin]]
+name = "GrytRS"
+path = "src/main.rs"
