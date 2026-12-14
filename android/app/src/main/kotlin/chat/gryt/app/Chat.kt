@@ -342,13 +342,14 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     val key = threadId?.let { "${channel.id}/$it" } ?: channel.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val draft = remember(connection, key) { connection.composers.getOrPut(key) { ChannelDraft() } }
+    val draft = remember(connection, connection.me, key) { connection.composers.getOrPut(key) { ChannelDraft() } }
     var staged by draft::staged
     val uploading = draft.uploading
     var problem by draft::problem
     val editing = connection.editing[key]
     var editText by remember(connection, key, editing?.id) { mutableStateOf(editing?.draft ?: editing?.text.orEmpty()) }
     val text = if (editing != null) editText else draft.text
+    val field = rememberEditor(connection, key, editing?.id, text) { if (editing != null) editText = it else draft.text = it }
     var typedAt by remember(key) { mutableLongStateOf(0L) }
     val stopTyping = { if (typedAt != 0L) { typedAt = 0L; connection.sendTyping(channel.id, threadId, false) } }
     LaunchedEffect(text) {
@@ -445,6 +446,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
             }
+            EditorTools(field, connection, channel.id, editing == null)
             problem?.let { Txt(it, c.danger, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
             Row(
                 Modifier.fillMaxWidth().padding(space(1.5f)),
@@ -457,8 +459,8 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.PlusBold, 18.dp, c.text) }
                 BasicTextField(
-                    text,
-                    { if (editing != null) editText = it else draft.text = it },
+                    field.value,
+                    field.change,
                     Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).onFocusChanged { if (!it.isFocused) stopTyping() }.semantics { contentDescription = label },
                     textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                     cursorBrush = SolidColor(c.accent),

@@ -156,6 +156,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var emojiPick by mutableStateOf<EmojiPick?>(null)
     var customEmojis by mutableStateOf(mapOf<String, String>())
     fun emojiPicture(src: String) = if (src.length > 2 && src.startsWith(":") && src.endsWith(":")) customEmojis[src.substring(1, src.length - 1)] else null
+    val suggestions = mutableStateMapOf<String, JSONObject>()
+    val wantedSuggestions = mutableSetOf<String>()
     var emojiResults by mutableStateOf<Pair<String, List<EmojiItem>>?>(null)
     var typingLine by mutableStateOf<Pair<String, String>?>(null)
     var threadTypingLine by mutableStateOf<Pair<String, String>?>(null)
@@ -177,6 +179,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
     val composers = mutableMapOf<String, ChannelDraft>()
+    val privateDrafts = mutableMapOf<String, ChannelDraft>()
     val shared = mutableStateMapOf<String, IncomingShare>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     private var callState by mutableStateOf<VoiceCall?>(null)
@@ -634,7 +637,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "ready" -> {
                 status = ConnectionStatus.Ready
                 online = true
-                me = event.text("me")
+                val identity = event.text("me")
+                if (me != null && me != identity) {
+                    composers.clear()
+                    privateDrafts.clear()
+                    returned.clear()
+                    editing.clear()
+                    replying.clear()
+                }
+                me = identity
                 onName(event.optString("server"))
                 onReady()
                 session?.send(JSONObject(mapOf("type" to "unread")))
@@ -698,6 +709,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "thread_error" -> threadError(event.optString("message"))
             "custom_emojis" -> customEmojis = event.getJSONArray("items").objects().associate { it.getString("name") to it.getString("url") }
             "emoji_picker" -> emojiPick = EmojiPick(emojiItems(event.getJSONArray("custom")), emojiItems(event.getJSONArray("recent")), event.getJSONArray("groups").objects().map { it.getString("label") to emojiItems(it.getJSONArray("items")) })
+            "mention_candidates" -> event.text("request_id")?.let { if (it in wantedSuggestions) suggestions[it] = event }
             "emoji_results" -> emojiResults = event.getString("query") to emojiItems(event.getJSONArray("items"))
             "quick_reactions" -> quickReactions = event.getJSONArray("list").let { a -> (0 until a.length()).map(a::getString) }
             "forum" -> {
