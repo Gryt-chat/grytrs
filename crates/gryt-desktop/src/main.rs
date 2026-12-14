@@ -13689,6 +13689,12 @@ impl gryt_session::connection::Host for Connection {
 }
 
 fn main() {
+    // The Windows setup runs this once it has unpacked, before anything else starts.
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--install-shortcuts") {
+        let made = os_notify::install_shortcuts(std::env::args().any(|a| a == "--desktop"));
+        std::process::exit(made.map_or_else(|e| { eprintln!("shortcuts: {e}"); 1 }, |_| 0));
+    }
     bug_report::mark_started();
     sealed_files::clear_temp();
     prefs::load();
