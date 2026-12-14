@@ -6372,6 +6372,7 @@ impl Client {
 
     pub fn close_bug_report(&self, window: &mut Window, cx: &mut App) {
         self.shared.lock().expect("ui state").bug_report = None;
+        crash::install();
         let handle = self.composer.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
     }
@@ -11798,7 +11799,7 @@ impl Render for Client {
         }
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
-        crash::ask(window, cx);
+        crash::ask(self, window, cx);
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
