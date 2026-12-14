@@ -21,7 +21,7 @@ struct EmojiPicker: View {
     private var sections: [(label: String, items: [EmojiItem])] {
         if !query.isEmpty {
             guard let r = connection.emojiResults, r.query == query else { return [] }
-            return r.items.isEmpty ? [] : [("Results for “\(query)”", Self.ranked(r.items, query: query))]
+            return r.items.isEmpty ? [] : [("Results for “\(query)”", r.items)]
         }
         guard let p = connection.emojiPicker else { return [] }
         return ([("This server", p.custom), ("Recently used", p.recent)] + p.groups.map { ($0.label, $0.items) }).filter { !$0.items.isEmpty }
@@ -99,22 +99,6 @@ struct EmojiPicker: View {
         }
         .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 8)
         .overlay(alignment: .top) { Theme.border.frame(height: 1) }
-    }
-
-    static func ranked(_ items: [EmojiItem], query: String) -> [EmojiItem] {
-        let needle = query.lowercased()
-        func tier(_ name: String) -> Int {
-            let key = name.lowercased()
-            if key.hasPrefix(needle) { return 0 }
-            if key.split(whereSeparator: { $0 == "_" || $0 == "-" }).contains(where: { $0.hasPrefix(needle) }) { return 1 }
-            return key.contains(needle) ? 2 : 3
-        }
-        var scored: [(rank: Int, item: EmojiItem)] = items.map { (tier($0.n), $0) }
-        scored.sort { a, b in
-            if a.rank != b.rank { return a.rank < b.rank }
-            return a.item.n.localizedCompare(b.item.n) == .orderedAscending
-        }
-        return scored.map { $0.item }
     }
 
     private func choose(_ src: String) {
