@@ -47,23 +47,48 @@ pub fn send_with(upload_to: &Upload, commands: &UnboundedSender<Command>, events
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         let ids: Result<Vec<String>, String> = files.iter().map(|f| upload(&rt, &base, &token, f)).collect();
-        match ids {
-            Ok(attachments) => {
-                for f in &files {
-                    let _ = std::fs::remove_file(&f.path);
-                }
-                let _ = commands.send(Command::Send { thread_id, conversation_id: conversation_id.clone(), text, reply_to, attachments });
-                push(&events, json!({ "type": "files_sent", "conversation_id": conversation_id }));
-            }
-            Err(message) => push(&events, json!({ "type": "files_sent", "conversation_id": conversation_id, "error": message })),
+        let result = ids.and_then(|attachments| {
+            let command = Command::Send { thread_id, conversation_id: conversation_id.clone(), text, reply_to, attachments };
+            enqueue(&commands, command, &files)
+        });
+        let mut event = json!({ "type": "files_sent", "conversation_id": conversation_id });
+        if let Err(message) = result {
+            event["error"] = message.into();
         }
+        push(&events, event);
     });
     None
+}
+
+fn enqueue(commands: &UnboundedSender<Command>, command: Command, files: &[Staged]) -> Result<(), String> {
+    commands.send(command).map_err(|_| "Disconnected before the message could be queued. Try again.".to_string())?;
+    for file in files {
+        let _ = std::fs::remove_file(&file.path);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_queue_keeps_the_staged_file_for_retry() {
+        let path = std::env::temp_dir().join(format!("gryt-staged-{}", std::process::id()));
+        std::fs::write(&path, b"staged").unwrap();
+        let files = staged(&[json!({"path":path, "name":"a.png", "mime":"image/png"})]).unwrap();
+        let command = || Command::Send {
+            thread_id: None, conversation_id: "c".into(), text: "hi".into(), reply_to: None, attachments: vec!["a".into()],
+        };
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        drop(rx);
+        assert!(enqueue(&tx, command(), &files).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"staged");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        enqueue(&tx, command(), &files).unwrap();
+        assert!(!path.exists());
+        assert!(matches!(rx.try_recv(), Ok(Command::Send { .. })));
+    }
 
     #[test]
     fn a_file_without_a_path_is_refused_before_anything_uploads() {

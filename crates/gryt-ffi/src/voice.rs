@@ -38,6 +38,7 @@ pub(crate) struct Call {
     wanted: Option<String>,
     retries: u32,
     asking: bool,
+    generation: u64,
     online: bool,
     stream: Option<String>,
     video: crate::video::Video,
@@ -119,6 +120,7 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
             c.engine = engine(events, &c.senders).map(Arc::new);
         }
         if c.engine.is_some() {
+            c.generation = c.generation.wrapping_add(1);
             (c.wanted, c.retries, c.asking) = (Some(channel.to_string()), 0, true);
         }
         c.engine.clone()
@@ -135,6 +137,7 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
 
 pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<Command>, grant: VoiceGrant) {
     let mut c = call.lock().expect("call");
+    c.generation = c.generation.wrapping_add(1);
     c.asking = false;
     let Some(engine) = c.engine.clone() else { return };
     if let Some(old) = c.sfu.take() {
@@ -179,7 +182,7 @@ enum Next {
     Fail,
     GiveUp,
     Wait,
-    Retry(std::time::Duration),
+    Retry(std::time::Duration, u64),
 }
 
 async fn lost(call: &Calls, events: &Events, commands: &UnboundedSender<Command>, message: String) {
@@ -191,11 +194,11 @@ async fn lost(call: &Calls, events: &Events, commands: &UnboundedSender<Command>
             _ if c.retries >= RETRIES => Next::GiveUp,
             _ => {
                 c.retries += 1;
-                Next::Retry(backoff(c.retries))
+                Next::Retry(backoff(c.retries), c.generation)
             }
         }
     };
-    let wait = match next {
+    let (wait, generation) = match next {
         Next::Fail => {
             sound(events, "voice-failed");
             return push(events, json!({ "type": "voice_failed", "message": message }));
@@ -209,13 +212,13 @@ async fn lost(call: &Calls, events: &Events, commands: &UnboundedSender<Command>
             return push(events, json!({ "type": "voice_failed", "message": message }));
         }
         Next::Wait => return push(events, json!({ "type": "voice_reconnecting", "message": message })),
-        Next::Retry(wait) => wait,
+        Next::Retry(wait, generation) => (wait, generation),
     };
     push(events, json!({ "type": "voice_reconnecting", "message": message }));
     tokio::time::sleep(wait).await;
     let channel = {
         let mut c = call.lock().expect("call");
-        let channel = c.wanted.clone().filter(|_| c.online);
+        let channel = c.wanted.clone().filter(|_| c.online && c.generation == generation);
         c.asking |= channel.is_some();
         channel
     };
@@ -225,13 +228,18 @@ async fn lost(call: &Calls, events: &Events, commands: &UnboundedSender<Command>
 }
 
 pub(crate) fn offline(call: &Calls) {
-    call.lock().expect("call").online = false;
+    let mut c = call.lock().expect("call");
+    c.generation = c.generation.wrapping_add(1);
+    c.online = false;
+    c.asking = false;
 }
 
 // A live SFU link only needs the server told again (the server keys us by socket); otherwise ask for the seat.
 pub(crate) fn reconnected(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>) {
     let (channel, live) = {
         let mut c = call.lock().expect("call");
+        if c.online && c.asking { return; }
+        c.generation = c.generation.wrapping_add(1);
         c.online = true;
         let live = c.stream.clone().filter(|_| c.sfu.as_ref().is_some_and(|s| !s.is_finished()));
         c.asking |= c.wanted.is_some() && live.is_none();
@@ -371,6 +379,28 @@ mod tests {
         assert!(matches!(rx.try_recv(), Ok(Command::VoiceJoined(false))));
         assert!(matches!(rx.try_recv(), Ok(Command::VoiceStream(s)) if s.is_empty()));
         assert!(rx.try_recv().is_err() && call.lock().unwrap().wanted.is_none());
+    }
+
+    #[test]
+    fn signalling_recovery_owns_the_join_while_a_retry_is_asleep() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();
+        let (call, events, state) = (online("v"), Events::default(), Mutex::new(ServerState::default()));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        rt.block_on(async {
+            let retry = lost(&call, &events, &tx, "lost".into());
+            tokio::pin!(retry);
+            tokio::select! {
+                biased;
+                _ = &mut retry => panic!("expected backoff"),
+                _ = std::future::ready(()) => {}
+            }
+            offline(&call);
+            reconnected(&call, &events, &state, &tx);
+            reconnected(&call, &events, &state, &tx);
+            retry.await;
+        });
+        assert!(matches!(rx.try_recv(), Ok(Command::JoinVoice(ch)) if ch == "v"));
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
