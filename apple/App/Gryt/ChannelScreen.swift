@@ -496,8 +496,18 @@ struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
+        .disabled(uploading)
+        .onChange(of: draftKey, initial: true) { _, _ in
+            uploading = draftKey != nil && connection.pendingDrafts[channel.id] == draftKey
+            if editing == nil { restoreDraft() }
+        }
+        .onChange(of: editing != nil) { _, active in
+            if active { staged = [] }
+        }
+        .onChange(of: staged.map(\.id)) { _, _ in keepDraft() }
         .onChange(of: draft) { _, text in
-            if trimmed(text).isEmpty { return stopTyping() }
+            keepDraft()
+            if !focused || trimmed(text).isEmpty { return stopTyping() }
             if typedAt.map({ Date().timeIntervalSince($0) >= 3 }) ?? true {
                 typedAt = Date()
                 connection.ask(.typing(conversationId: channel.id, threadId: threadId, typing: true))
@@ -520,7 +530,12 @@ struct Composer: View {
         .onChange(of: connection.filesSent[channel.id]) { _, done in
             guard let done, uploading else { return }
             uploading = false
-            if let error = done.error { problem = error } else { (draft, staged, connection.replying[key]) = ("", [], nil) }
+            if let error = done.error {
+                problem = error
+            } else {
+                (draft, staged, connection.replying[key]) = ("", [], nil)
+                keepDraft()
+            }
         }
         .onChange(of: connection.replying[key]?.messageId) { _, id in
             if id != nil { focused = true }
@@ -589,8 +604,28 @@ struct Composer: View {
     private var key: String { threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
     private var placeholder: String { editing != nil ? "Edit your message" : threadId != nil ? "Reply in thread" : "Message #\(channel.name)" }
 
+    private var draftKey: String? {
+        guard let me = connection.me else { return nil }
+        let parts = [server.host, me, channel.id, threadId ?? ""]
+        return "gryt.draft." + parts.map { "\($0.utf8.count):\($0)" }.joined()
+    }
+
+    private func restoreDraft() {
+        guard let draftKey else { (draft, staged) = ("", []); return }
+        let saved = ChannelDraft.read(draftKey)
+        draft = saved?.text ?? ""
+        staged = saved?.files.compactMap { $0.restore() } ?? []
+        if staged.count < (saved?.files.count ?? 0) { problem = "Some draft attachments are no longer available." }
+    }
+
+    private func keepDraft() {
+        guard editing == nil, let draftKey else { return }
+        ChannelDraft(text: draft, files: staged.map { ChannelDraft.File($0.file) }).save(draftKey)
+    }
+
     private func stopEditing() {
-        (connection.editing[key], draft) = (nil, "")
+        connection.editing[key] = nil
+        restoreDraft()
     }
 
     private func stopTyping() {
@@ -613,7 +648,13 @@ struct Composer: View {
         if staged.isEmpty {
             connection.send(trimmed(draft), to: channel.id, replyTo: replyTo, threadId: threadId)
             (draft, connection.replying[key]) = ("", nil)
+            keepDraft()
         } else {
+            guard let draftKey, connection.pendingDrafts[channel.id] == nil else {
+                return shell.show("Still sending files", "Wait for the previous upload to finish.")
+            }
+            keepDraft()
+            connection.pendingDrafts[channel.id] = draftKey
             (uploading, problem) = (true, nil)
             connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file), replyTo: replyTo, threadId: threadId)
         }
