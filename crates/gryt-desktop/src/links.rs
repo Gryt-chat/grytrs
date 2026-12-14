@@ -8,10 +8,26 @@ use gryt_core::deep_link::{self, DeepLink};
 use crate::{toasts, Client};
 
 const PORT: u16 = 47_801;
+const SHOW: &str = "gryt-rs:show";
 static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 
+// One port per profile, as Electron's single-instance lock is per profile, so a second profile never takes the first one's links.
+fn port() -> u16 {
+    let profile = crate::local_store::config_base().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let hash = profile.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    PORT + (hash % 1000) as u16
+}
+
+// Asks a copy already running on this profile to come forward; true means it answered, so this one can quit.
+#[cfg(windows)]
+pub fn show_running() -> bool {
+    // The running copy may only take the foreground if this one, which the user just started, lets it.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX) };
+    hand_over(SHOW)
+}
+
 pub fn hand_over(url: &str) -> bool {
-    let at = (Ipv4Addr::LOCALHOST, PORT).into();
+    let at = (Ipv4Addr::LOCALHOST, port()).into();
     let Ok(mut stream) = TcpStream::connect_timeout(&at, std::time::Duration::from_millis(300)) else { return false };
     #[cfg(target_os = "linux")]
     let url = format!("{url}\n{}", std::env::var("XDG_ACTIVATION_TOKEN").or_else(|_| std::env::var("DESKTOP_STARTUP_ID")).unwrap_or_default());
@@ -19,7 +35,7 @@ pub fn hand_over(url: &str) -> bool {
 }
 
 pub fn listen() {
-    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)) else { return };
+    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port())) else { return };
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut line = String::new();
@@ -32,6 +48,14 @@ pub fn listen() {
                 if !token.trim().is_empty() {
                     *crate::ACTIVATION_TOKEN.lock().expect("token") = Some(token.trim().to_string());
                 }
+            }
+            if line.trim().is_empty() {
+                continue;
+            }
+            if line.trim() == SHOW {
+                #[cfg(windows)]
+                crate::tray::bring_window_forward();
+                continue;
             }
             queue(line.trim());
         }
