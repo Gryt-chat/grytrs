@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, AnyWindowHandle, App, FocusHandle, MouseButton, Window};
+use gpui::{div, prelude::*, AnyWindowHandle, App, FocusHandle, MouseButton, Window};
 
 struct Shot {
     bgra: Arc<Vec<u8>>,
