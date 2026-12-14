@@ -99,6 +99,9 @@ impl<T: Clone> SendQueue<T> {
         let mut blocked = self.entries.iter().any(|e| e.blocking && matches!(e.wait, Wait::Echo(_)));
         self.entries.retain_mut(|e| {
             if now >= e.give_up_at {
+                if e.blocking {
+                    blocked = false;
+                }
                 out.push(Step::Fail(e.nonce.clone(), e.item.clone()));
                 return false;
             }
@@ -215,6 +218,18 @@ mod tests {
         q.add("n4", "d", 61_000.0);
         q.add("n5", "e", 61_000.0);
         assert_eq!(sends(&q.due(61_000.0)), vec!["d", "e"]);
+    }
+
+    #[test]
+    fn expiry_of_the_head_does_not_block_a_younger_message() {
+        let mut q = SendQueue::default();
+        q.add("a", "first", 0.0);
+        q.add("b", "second", 1000.0);
+        q.restored();
+        assert_eq!(sends(&q.due(GIVE_UP_AFTER_MS - 1.0)), vec!["first"]);
+        let steps = q.due(GIVE_UP_AFTER_MS);
+        assert!(matches!(steps.first(), Some(Step::Fail(_, "first"))));
+        assert_eq!(sends(&steps), vec!["second"]);
     }
 
     #[test]
