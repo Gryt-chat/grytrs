@@ -1190,6 +1190,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
                     };
+                    crate::contact_store::wrote(&shared, &conversation_id);
                     let f = Flight::for_content(&conversation_id, &peer, &content, own_name(&members, &p.me), &attachment_ids);
                     waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                     sync_held(&store, &waiting);
