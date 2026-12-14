@@ -391,7 +391,6 @@ pub fn bind_keys(cx: &mut App) {
 
 const SIDEBAR_WIDTH: f32 = 200.0;
 
-const ROW_H: f32 = 52.0;
 const PAGE: u32 = 50;
 
 fn clock(m: &Message) -> String {
@@ -4416,21 +4415,6 @@ impl Client {
         self.engine.send(&format!("gains {line}"));
     }
 
-    fn bump_gain(&mut self, member_id: &str) {
-        let Some(id) = self.shared.lock().expect("ui state").sender_of(member_id) else {
-            return;
-        };
-        let next = match self.gains.get(&id).copied().unwrap_or(1.0) {
-            g if g >= 2.0 => 1.0,
-            g => (g + 0.5).min(2.0),
-        };
-        self.gains.insert(id, next);
-        let line = self.gains_line();
-        self.engine.send(&format!("gains {line}"));
-        self.shared.lock().expect("ui state").status =
-            format!("{member_id} at {:.0}%", next * 100.0);
-    }
-
     pub fn send_mass(&mut self, thread: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.shared.lock().expect("ui state").mass_send = None;
         let composer = if thread { self.thread_composer.clone() } else { self.composer.clone() };
@@ -5666,11 +5650,6 @@ impl Client {
 
     pub fn revoke_bot(&self, registration_id: &str) {
         self.bot_emit(Command::RevokeBot(registration_id.to_string()));
-    }
-
-    pub fn set_bot_name(&self, name: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.bot_name = name.chars().take(gryt_core::bots::MAX_NICKNAME).collect();
     }
 
     pub fn register_bot(&self) {
@@ -7118,11 +7097,6 @@ impl Client {
             drop(st);
             cx.notify();
         }
-    }
-
-    pub fn set_roles_query(&self, query: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.roles_query = query.to_string();
     }
 
     pub fn edit_role(&self, id: &str, cx: &mut Context<Self>) {
