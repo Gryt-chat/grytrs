@@ -1276,6 +1276,11 @@ fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(heading(us::SECURITY_TITLE))
         .children(crate::account::stored().is_none().then(|| crate::recovery_key::section(c, cx)))
         .children(crate::passkeys::section(c, cx))
+        .children(crate::account::stored().is_some().then(|| {
+            group("Legacy message backup", "Check whether your account still reports an older password-protected message key. This check leaves the backup untouched.")
+                .child(ui::button("legacy-check", ui::Tone::Neutral, ui::Size::Small).child("Check backup status")
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| crate::account::check_legacy_copy(this.shared.clone()))))
+        }))
         .child(message_history(view, cx))
         .into_any_element()
 }
