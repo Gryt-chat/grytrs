@@ -6,7 +6,7 @@ pub fn supported() -> bool {
 
 pub use gryt_core::embeds::Player;
 
-pub fn player(_: &str) -> Option<Player> {
+pub fn player(_: &str, _: bool) -> Option<Player> {
     None
 }
 
