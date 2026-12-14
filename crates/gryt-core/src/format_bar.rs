@@ -120,7 +120,6 @@ pub fn link_from(text: &str, bracket: usize) -> Option<Link> {
     Some(Link { bracket, label: after..mid, url: open..close })
 }
 
-/// The `)` that closes a link's address. Parentheses inside it nest, as CommonMark has them.
 pub fn link_end(url: &str) -> Option<usize> {
     let mut depth = 0usize;
     for (i, c) in url.char_indices() {
