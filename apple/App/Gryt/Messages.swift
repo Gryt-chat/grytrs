@@ -549,7 +549,14 @@ private struct DmComposer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
-        .onChange(of: connection.returned[conversation.id]) { _, text in
+        .onChange(of: conversation.id, initial: true) { _, id in
+            draft = connection.privateDrafts[id] ?? ""
+        }
+        .onChange(of: draft) { _, text in
+            guard editing == nil else { return }
+            connection.privateDrafts[conversation.id] = trimmed.isEmpty ? nil : text
+        }
+        .onChange(of: connection.returned[conversation.id], initial: true) { _, text in
             if let text { (draft, connection.returned[conversation.id]) = (text, nil) }
         }
         .onChange(of: connection.replying[conversation.id]?.messageId) { _, id in
@@ -563,7 +570,7 @@ private struct DmComposer: View {
     private var editing: Message? { connection.editing[conversation.id] }
 
     private func stopEditing() {
-        (connection.editing[conversation.id], draft) = (nil, "")
+        (connection.editing[conversation.id], draft) = (nil, connection.privateDrafts[conversation.id] ?? "")
     }
 
     private func box(_ label: String) -> some View {
@@ -603,6 +610,7 @@ private struct DmComposer: View {
         }
         let replyTo = connection.replying[conversation.id]?.messageId
         if conversation.kind == "group" { connection.sendGroup(trimmed, to: conversation.id, replyTo: replyTo) } else { connection.sendDm(trimmed, to: conversation.id, replyTo: replyTo) }
+        connection.privateDrafts[conversation.id] = nil
         (draft, connection.replying[conversation.id]) = ("", nil)
     }
 }
