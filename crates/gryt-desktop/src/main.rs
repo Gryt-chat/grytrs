@@ -668,6 +668,8 @@ pub struct Shared {
     pub group_open: Option<String>,
     pub server_settings_open: bool,
     pub server_settings_tab: String,
+    setup_seen: Option<String>,
+    setup_pending: bool,
     pub server_settings_page: String,
     pub card_refusal: Option<String>,
     pub discord_link_open: bool,
@@ -9193,16 +9195,15 @@ impl Client {
         st.picking_for = None;
     }
 
-    fn failed_send(&self, message_id: &str, again: bool) {
+    fn discard_failed(&self, message_id: &str) {
         let Some((conversation_id, mls)) = self.dm_shown() else { return };
-        let id = message_id.to_string();
-        let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
+        let _ = mls.send(mls_desktop::Job::Discard { conversation_id, id: message_id.to_string() });
     }
 
     fn delete(&self, message_id: &str) {
         let failed = self.dm_shown().is_some() && shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
         if failed {
-            return self.failed_send(message_id, false);
+            return self.discard_failed(message_id);
         }
         let group = group_dm::open_group(&self.shared.lock().expect("ui state"));
         if group.is_none() && let Some((conversation_id, mls)) = self.dm_shown() {
@@ -11635,6 +11636,13 @@ impl Render for Client {
             window.set_zoom(display::ui_scale(), cx);
         }
         self.drain_debug(window, cx);
+        let setup = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.is_owner && !st.failed && !st.server_settings_open && std::mem::take(&mut st.setup_pending)
+        };
+        if setup {
+            self.open_server_settings("settings/profile", cx);
+        }
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
         for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
@@ -12853,6 +12861,19 @@ fn spawn_session(
                     }
                     let mut st = shared.lock().expect("ui state");
                     wake();
+                    if matches!(&event, Event::Ready | Event::InfoUpdated | Event::ServerSettings(_)) {
+                        if let Some((id, name, description)) = s.setup_defaults() {
+                            if st.setup_seen.as_deref() != Some(id) {
+                                st.setup_seen = Some(id.into());
+                                st.setup_pending = true;
+                                st.overview.display_name = name.into();
+                                st.overview.description = description.into();
+                                st.overview.filled += 1;
+                            }
+                        } else {
+                            st.setup_pending = false;
+                        }
+                    }
                     match event {
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
