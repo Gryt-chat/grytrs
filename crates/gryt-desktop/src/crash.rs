@@ -32,7 +32,7 @@ pub fn install() {
     }));
 }
 
-fn launch_args() -> Vec<String> {
+pub fn launch_args() -> Vec<String> {
     let mut args = Vec::new();
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
