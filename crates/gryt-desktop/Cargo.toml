@@ -41,6 +41,8 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Foundation", "G
 windows-core = "0.62.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.19", optional = true }
+wry = { version = "=0.58.2", optional = true }
 gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "ae0a578a13813b2cfc96203eb5ea6de40df85774", features = ["font-kit", "wayland", "x11"] }
 # The seed and sign-in in the Secret Service, with the oo7 and features GPUI's Linux platform already uses.
 oo7 = { git = "https://github.com/zed-industries/oo7", rev = "731c1215edb6905876c6137ab300428c7b8d7c13", default-features = false, features = ["async-std", "native_crypto"] }
@@ -72,7 +74,6 @@ block2 = "0.6"
 # For register_underlay, which video tiles hand their display layers to.
 gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "ae0a578a13813b2cfc96203eb5ea6de40df85774", features = ["screen-capture"] }
 
-# YouTube embeds in a native web view (webview.rs). Linux keeps the card: wry needs GTK initialised there.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 wry = "=0.58.2"
 
@@ -81,5 +82,6 @@ wry = "=0.58.2"
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 
 [features]
+linux-embeds = ["dep:gtk", "dep:wry"]
 # Dev builds: the debug socket's `shot` renders a frame offscreen, so a hidden window can be captured.
 shot = ["gpui/render-to-image", "gpui_platform/render-to-image", "image/png"]
