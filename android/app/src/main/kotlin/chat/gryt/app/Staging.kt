@@ -42,8 +42,6 @@ import java.util.UUID
 
 const val MAX_ATTACHMENTS = 10
 
-class FilesSent(val error: String?)
-
 class StagedFile(val name: String, val json: JSONObject, val preview: ImageBitmap?) {
     val id: String = UUID.randomUUID().toString()
 }
