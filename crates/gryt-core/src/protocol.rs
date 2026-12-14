@@ -134,6 +134,7 @@ pub mod events {
     pub const VOICE_ERROR: &str = "voice:error";
     pub const VOICE_STREAM_SET: &str = "voice:stream:set";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
+    pub const VOICE_LATENCY_REPORT: &str = "voice:latency:report";
 
     pub const PRESENCE_STALE: &str = "presence:stale";
     pub const DIAGNOSTICS_PONG: &str = "diagnostics:pong";
