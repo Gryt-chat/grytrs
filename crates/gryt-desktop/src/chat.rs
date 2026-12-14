@@ -11,14 +11,8 @@ use crate::previews;
 use crate::markdown::{self, Kind};
 
 const MD_BODY: f32 = 16.0;
-const MD_UNIT: f32 = MD_BODY;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
-
-pub const EMOJI: &[&str] = &[
-    "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
-    "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
-];
 
 fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
     let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
@@ -449,7 +443,6 @@ fn grid_tile(
         .file_url(&file.file_id, false)
         .and_then(|url| images::cache().get(&url));
     let (gallery, at) = gallery_at(gallery, &file.file_id);
-    let cap = image_cap(view);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     div()
@@ -4243,7 +4236,7 @@ fn format_bar(
     window: &gpui::Window,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
-    use gryt_core::format_bar::{self, Format};
+    use gryt_core::format_bar;
     let field = composer.read(cx).link_field.clone();
     let editing = field.as_ref().is_some_and(|f| f.read(cx).focus_handle.is_focused(window));
     let (text, selection) = link_settle(composer, field.as_ref(), editing, window, cx);

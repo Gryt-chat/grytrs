@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, AnyWindowHandle, App, FocusHandle, MouseButton, Window};
+#[cfg(windows)]
+use gpui::{div, prelude::*, px, FocusHandle, MouseButton, Window};
+use gpui::{AnyWindowHandle, App};
 
 struct Shot {
     bgra: Arc<Vec<u8>>,
@@ -140,12 +142,14 @@ pub fn cancel(cx: &mut App) {
     finish(None, cx);
 }
 
+#[cfg(windows)]
 struct Dropper {
     image: Arc<gpui::RenderImage>,
     shot: Arc<Shot>,
     focus: FocusHandle,
 }
 
+#[cfg(windows)]
 impl Render for Dropper {
     fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         let scale = window.scale_factor();

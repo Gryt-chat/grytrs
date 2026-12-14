@@ -148,6 +148,7 @@ pub struct ServerState {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ScopePicker {
+    pub editing_folder: bool,
     pub choice: String,
     pub rules: Vec<gryt_core::scope::Rule>,
     pub permissions: Vec<String>,

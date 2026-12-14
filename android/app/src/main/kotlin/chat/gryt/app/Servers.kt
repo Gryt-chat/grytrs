@@ -154,8 +154,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var quickReactions by mutableStateOf(listOf<String>())
     var picking by mutableStateOf<ChatMessage?>(null)
     var emojiPick by mutableStateOf<EmojiPick?>(null)
+    var canManageEmoji by mutableStateOf(false)
+        private set
+    var emojiJobs by mutableStateOf(emptyList<JSONObject>())
+        private set
     var customEmojis by mutableStateOf(mapOf<String, String>())
     fun emojiPicture(src: String) = if (src.length > 2 && src.startsWith(":") && src.endsWith(":")) customEmojis[src.substring(1, src.length - 1)] else null
+    val suggestions = mutableStateMapOf<String, JSONObject>()
+    val wantedSuggestions = mutableSetOf<String>()
     var emojiResults by mutableStateOf<Pair<String, List<EmojiItem>>?>(null)
     var typingLine by mutableStateOf<Pair<String, String>?>(null)
     var threadTypingLine by mutableStateOf<Pair<String, String>?>(null)
@@ -176,13 +182,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var incoming by mutableStateOf(emptyList<Person>())
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
-    val filesSent = mutableStateMapOf<String, FilesSent>()
+    val composers = mutableMapOf<String, ChannelDraft>()
+    val privateDrafts = mutableMapOf<String, ChannelDraft>()
     val shared = mutableStateMapOf<String, IncomingShare>()
     var voiceSeats by mutableStateOf(emptyMap<String, List<Seat>>())
     private var callState by mutableStateOf<VoiceCall?>(null)
     var call: VoiceCall?
         get() = callState
         set(value) {
+            if (value?.phase != CallPhase.Connected || value.channelId != callState?.channelId || value.since != callState?.since) ScreenService.stop(this)
             callState = value
             if (value?.camera != true) cameraSender = cameraSender?.let { it.stop(); null }
         }
@@ -216,8 +224,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
     var onSound: (String) -> Unit = {}
+    var roleDefinitions by mutableStateOf<JSONObject?>(null)
+    var templateDefinitions by mutableStateOf<JSONObject?>(null)
+    var canManageRoles by mutableStateOf(false)
+        private set
+    var canManageFolders by mutableStateOf(false)
+        private set
+    var folderRows by mutableStateOf(emptyList<JSONObject>())
+        private set
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var owner by mutableStateOf(false)
+    var canViewStorage by mutableStateOf(false)
+        private set
+    var cloudUsage by mutableStateOf<JSONObject?>(null)
+    var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
@@ -331,7 +351,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun openScope(channel: Channel) {
         scopeView = null
         scopeChannel = channel
-        ask(JSONObject().put("type", "scope_open").put("channel_id", channel.id))
+        val target = if (channel.kind == "folder") "folder_id" else "channel_id"
+        ask(JSONObject().put("type", "scope_open").put(target, channel.id))
     }
 
     fun may(conversation: String, permission: String) = permission in (channels.find { it.id == conversation }?.may ?: serverMay)
@@ -386,12 +407,15 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         "file://$path".let { f.copy(url = it, full = it) }
     }
 
-    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null) {
+    fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null, requestId: String? = null): Boolean {
         val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
         replyTo?.let { command.put("reply_to", it) }
         threadId?.let { command.put("thread_id", it) }
         if (files.isNotEmpty()) command.put("files", org.json.JSONArray(files))
-        session?.send(command)
+        requestId?.let { command.put("request_id", it) }
+        val active = session ?: return false
+        active.send(command)
+        return true
     }
 
     fun openDm(c: Conversation) {
@@ -516,6 +540,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
     }
 
+    var sharing by mutableStateOf(false)
+        internal set
+
+    fun canShareScreen() = call?.let { it.phase == CallPhase.Connected && (it.conversation || may(it.channelId, "share_screen")) } == true
+
+    fun shareScreen(context: Context, consent: android.content.Intent, failed: (String) -> Unit) {
+        if (!canShareScreen()) return
+        ScreenService.start(context, this, session ?: return, consent, failed)
+    }
+
+    fun announceScreen(on: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "screen", "on" to on)))
+    }
+
     fun setCamera(context: Context, on: Boolean, front: Boolean = true, failed: (String) -> Unit = {}) {
         val session = session ?: return
         val me = me ?: return
@@ -578,6 +616,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun stop() {
+        composers.values.forEach { it.interrupt() }
         listener?.cancel()
         session?.close()
         session = null
@@ -595,11 +634,24 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     private fun apply(event: JSONObject) {
         when (event.optString("type")) {
+            "event_overflow" -> {
+                onToast("Updates fell behind. Reconnecting to refresh messages. Check pending sends.")
+                reconnect()
+            }
             "connecting" -> if (status != ConnectionStatus.Ready) status = ConnectionStatus.Connecting
             "ready" -> {
                 status = ConnectionStatus.Ready
                 online = true
-                me = event.text("me")
+                val identity = event.text("me")
+                if (me != identity) {
+                    composers.values.forEach { it.flush() }
+                    composers.clear()
+                    privateDrafts.clear()
+                    returned.clear()
+                    editing.clear()
+                    replying.clear()
+                }
+                me = identity
                 onName(event.optString("server"))
                 onReady()
                 session?.send(JSONObject(mapOf("type" to "unread")))
@@ -661,8 +713,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else t.copy(root = event.optJSONObject("root")?.let(::chatMessage), replies = page, loading = false, hasOlder = more, error = null)
             }
             "thread_error" -> threadError(event.optString("message"))
+            "emoji_jobs" -> if (canManageEmoji) emojiJobs = event.getJSONArray("jobs").objects()
+            "emoji_result" -> onToast(event.getString("message"))
             "custom_emojis" -> customEmojis = event.getJSONArray("items").objects().associate { it.getString("name") to it.getString("url") }
             "emoji_picker" -> emojiPick = EmojiPick(emojiItems(event.getJSONArray("custom")), emojiItems(event.getJSONArray("recent")), event.getJSONArray("groups").objects().map { it.getString("label") to emojiItems(it.getJSONArray("items")) })
+            "mention_candidates" -> event.text("request_id")?.let { if (it in wantedSuggestions) suggestions[it] = event }
             "emoji_results" -> emojiResults = event.getString("query") to emojiItems(event.getJSONArray("items"))
             "quick_reactions" -> quickReactions = event.getJSONArray("list").let { a -> (0 until a.length()).map(a::getString) }
             "forum" -> {
@@ -679,12 +734,33 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 messages[conversation]?.let { list -> messages[conversation] = list.map { if (it.id == id) it.copy(poll = poll) else it } }
                 thread?.let { t -> thread = t.copy(root = t.root?.let { if (it.id == id) it.copy(poll = poll) else it }, replies = t.replies.map { if (it.id == id) it.copy(poll = poll) else it }) }
             }
-            "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
+            "files_sent" -> {
+                val conversation = event.getString("conversation_id")
+                val key = event.text("thread_id")?.let { "$conversation/$it" } ?: conversation
+                val id = event.text("request_id") ?: return
+                if (composers[key]?.finish(id, event.text("error"), replying[key]?.id) == true) replying.remove(key)
+            }
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
-                rights = rightsTabs(event)
+                canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
+                if (!canManageEmoji) emojiJobs = emptyList()
+                canManageRoles = event.optBoolean("owner") || "manage_roles" in event.strings("permissions")
+                if (!canManageRoles) {
+                    roleDefinitions = null
+                    templateDefinitions = null
+                }
+                canManageFolders = event.optBoolean("owner") || "manage_channels" in event.strings("permissions")
+                canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
+                if (!canViewStorage) storageSummary = null
+                rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
                 owner = event.optBoolean("owner")
+                if (!owner) cloudUsage = null
             }
+            "roles" -> if (canManageRoles) roleDefinitions = event
+            "templates" -> if (canManageRoles) templateDefinitions = event
+            "definition_error" -> onToast(event.optString("message"))
+            "cloud_usage" -> if (owner && server.host == event.optString("host")) cloudUsage = event
+            "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
@@ -817,8 +893,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 unconfirmed = people("unconfirmed")
                 incoming = people("incoming")
             }
-            "sidebar" -> voiceSeats = event.getJSONArray("rows").objects().mapNotNull { it.optJSONObject("channel") }.associate { ch ->
+            "sidebar" -> {
+                folderRows = event.getJSONArray("rows").objects()
+                voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
+            }
             }
             "voice_granted" -> if (call?.phase == CallPhase.Asking) call = call?.copy(phase = CallPhase.Connecting)
             "voice_started" -> if (event.optBoolean("ok")) {
@@ -1155,7 +1234,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var settingsPage by mutableStateOf<AdminPage?>(null)
     var moderating by mutableStateOf<Moderating?>(null)
     private var sheetMember: Member? = null
-    private val you = GrytSession(storage = storage)
+    private var you = GrytSession(storage = storage)
     var words by mutableStateOf<List<String>?>(null)
         private set
     private var revealing = false
@@ -1199,7 +1278,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         servers.forEach(::connect)
         GrytConnectionService.shell = this
         // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
-        scope.launch(Dispatchers.Main) { you.events.collect(::applyYou) }
+        startAccountEvents()
+    }
+
+    private fun startAccountEvents() {
+        val current = you
+        scope.launch(Dispatchers.Main) { current.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
         you.send(JSONObject(mapOf("type" to "account")))
         themeId?.let { you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
@@ -1209,6 +1293,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
+            "event_overflow" -> {
+                show("Refreshing account settings", "Check pending changes.")
+                you.close()
+                you = GrytSession(storage = storage)
+                startAccountEvents()
+            }
             "profile" -> named(e.getString("nickname"))
             "account" -> {
                 val signedIn = e.optBoolean("signed_in")
@@ -1428,6 +1518,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun applyPairing(e: JSONObject) {
         when (e.optString("type")) {
+            "event_overflow" -> {
+                cancelPairing()
+                show("Linking was interrupted", "Check linked devices before trying again.")
+            }
             "link", "approve" -> {
                 val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
                 val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"), e.text("url"))
@@ -1557,6 +1651,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         lanJob = scope.launch {
             session.events.collect { e ->
                 when (e.optString("type")) {
+                    "event_overflow" -> {
+                        stopLooking()
+                        lanError = "Discovery fell behind. Try scanning again."
+                    }
                     "lan_server" -> {
                         val found = LanServer(e.getString("name"), e.getString("host"), e.getInt("port"), e.getString("addr"))
                         if (found !in lanServers) lanServers += found

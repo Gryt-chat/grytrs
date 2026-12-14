@@ -31,9 +31,19 @@ async fn retry(driver: &mut Driver, held: &mut Vec<WelcomeDelivery>, people: &Pi
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let host = std::env::args().nth(1).expect("host:port");
-    let seed = gryt_core::seed::generate_seed();
+    // ECHO_STATE keeps the account and ECHO_MLS the device and its groups between runs; ECHO_HELLO sends once into each DM.
+    let (identity, seed) = match std::env::var("ECHO_STATE").ok().and_then(|p| std::fs::read(p).ok().filter(|b| b.len() == 64)) {
+        Some(b) => (Identity::from_secret(&b[..32], gryt_core::identity::SELF_ISSUER).unwrap(), <[u8; 32]>::try_from(&b[32..]).unwrap()),
+        None => {
+            let (i, s) = (Identity::generate(), gryt_core::seed::generate_seed());
+            if let Ok(p) = std::env::var("ECHO_STATE") {
+                std::fs::write(p, [i.secret_bytes(), s].concat()).unwrap();
+            }
+            (i, s)
+        }
+    };
     let server_pins = Arc::new(Mutex::new(gryt_core::server_pins::Pins::default()));
-    let mut session = Session::new(Identity::generate(), "Echo", host.clone()).with_seed(seed).with_pins(server_pins);
+    let mut session = Session::new(identity, "Echo", host.clone()).with_seed(seed).with_pins(server_pins);
     let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
     let _ = session.apply(Command::SetContactPrefs(everyone));
     let (commands_tx, mut commands) = mpsc::unbounded_channel();
@@ -63,19 +73,58 @@ async fn main() {
             save_seen: None,
         });
         let (inbox_tx, mut inbox) = mpsc::unbounded_channel();
-        let mut driver = Driver::open(None, seed, &scope, "Echo bot", &me, wire, people.clone(), Box::new(Inbox(inbox_tx)), Box::new(|_| {})).unwrap();
+        let mls_file = std::env::var("ECHO_MLS").ok();
+        let sealed = mls_file.as_ref().and_then(|p| std::fs::read(p).ok());
+        let save_to = mls_file.clone();
+        let save = move |b: Vec<u8>| {
+            if let Some(p) = &save_to {
+                let _ = std::fs::write(p, b);
+            }
+        };
+        let mut driver = Driver::open(sealed.as_deref(), seed, &scope, "Echo bot", &me, wire, people.clone(), Box::new(Inbox(inbox_tx)), Box::new(save)).unwrap();
+        let mut hello = std::env::var("ECHO_HELLO").is_ok();
+        // Back from ECHO_MLS, the pins come before the catch-up, or a device that joined meanwhile isn't trusted.
+        let (mut restored, mut members_seen) = (sealed.is_some(), false);
+        if restored {
+            let _ = commands_tx.send(Command::FetchMembers);
+        }
         driver.start().await.unwrap();
         let _ = commands_tx.send(Command::ListDirectMessages);
         let mut held: Vec<WelcomeDelivery> = Vec::new();
         loop {
             tokio::select! {
                 Some((e, _)) = events.recv() => match e {
-                    Event::Members(list) => { member_keys::evaluate(&mut pins.lock().unwrap(), &scope, None, None, &list, Some(&me), 1); }
+                    Event::Members(list) => {
+                        member_keys::evaluate(&mut pins.lock().unwrap(), &scope, None, None, &list, Some(&me), 1);
+                        if restored && !members_seen {
+                            members_seen = true;
+                            let _ = commands_tx.send(Command::ListDirectMessages);
+                        }
+                    }
                     Event::DirectMessages { conversations, .. } => {
-                        for c in conversations {
+                        for c in &conversations {
                             people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
                         }
                         retry(&mut driver, &mut held, &people).await;
+                        if restored && members_seen {
+                            restored = false;
+                            match driver.start().await {
+                                Ok(()) => println!("caught up"),
+                                Err(e) => println!("error    catch-up: {}", e.message),
+                            }
+                        }
+                        if hello && !conversations.is_empty() {
+                            hello = false;
+                            for c in conversations {
+                                let Some(peer) = c.members.iter().map(|m| m.server_user_id.clone()).find(|u| u != &me) else { continue };
+                                let content = Content::Message { id: format!("hello-{}", c.conversation_id), text: "hallo fra ny enhet".into(), reply_to: None, attachments: None };
+                                let mut f = Flight::for_content(&c.conversation_id, &peer, &content, Some("Echo"), &[]);
+                                match driver.fly(&mut f).await {
+                                    Ok(seq) => println!("hello    seq {seq}"),
+                                    Err(e) => println!("error    hello: {}", e.message),
+                                }
+                            }
+                        }
                     }
                     Event::DirectOpened(c) => {
                         people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());

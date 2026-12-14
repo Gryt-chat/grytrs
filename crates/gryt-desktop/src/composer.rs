@@ -129,10 +129,11 @@ pub struct Composer {
     pub link_field: Option<gpui::Entity<Composer>>,
     pub back_to: Option<FocusHandle>,
     new_link: Option<usize>,
+    selecting: bool,
     pub link_editing: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Staged {
     pub path: std::path::PathBuf,
     pub name: String,
@@ -362,6 +363,7 @@ impl Composer {
             link_field: None,
             back_to: None,
             new_link: None,
+            selecting: false,
             link_editing: false,
         }
     }
@@ -798,7 +800,11 @@ impl Composer {
                         None if self.staged.is_empty() => {
                             let _ = mls.send(Job::Send { conversation_id, content: crate::mls_desktop::message(text.clone(), reply_to), attachment_ids: Vec::new() });
                         }
-                        None => crate::attach_upload::send_sealed(&target.shared, (st.http_base(), st.token.clone()), mls, conversation_id, std::mem::take(&mut self.staged), text.clone(), reply_to),
+                        None => {
+                            let auth = (st.http_base(), st.token.clone());
+                            drop(st);
+                            crate::attach_upload::send_sealed(&target.shared, auth, mls, conversation_id, std::mem::take(&mut self.staged), text.clone(), reply_to);
+                        }
                     }
                     Some(())
                 }
@@ -858,7 +864,10 @@ impl Composer {
             return;
         }
         if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
-            self.target.lock().expect("active target").shared.lock().expect("ui state").terms_queued = Some(command);
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            st.terms_files = self.staged.clone();
+            st.terms_queued = Some(command);
             crate::wake();
             cx.notify();
             return;
@@ -1199,6 +1208,34 @@ impl Composer {
             self.selected_range.start
         } else {
             self.selected_range.end
+        }
+    }
+
+    fn index_for_mouse(&self, position: gpui::Point<Pixels>) -> Option<usize> {
+        let bounds = self.last_bounds?;
+        let laid = self.last_layout.as_ref().filter(|l| l.text == self.content)?;
+        let local = position - bounds.origin;
+        Some(laid.index_at(gpui::point(local.x.max(px(0.0)), local.y.max(px(0.0)) + self.scroll_y)))
+    }
+
+    fn mouse_down(&mut self, e: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+        // Buttons and chips sit inside this div too; only a press on the text moves the caret.
+        if !self.last_bounds.is_some_and(|b| b.contains(&e.position)) {
+            return;
+        }
+        let Some(ix) = self.index_for_mouse(e.position) else { return };
+        if e.modifiers.shift { self.select_to(ix, cx) } else { self.move_to(ix, cx) }
+        self.selecting = true;
+    }
+
+    fn mouse_move(&mut self, e: &gpui::MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.selecting || e.pressed_button != Some(MouseButton::Left) {
+            self.selecting = false;
+            return;
+        }
+        if let Some(ix) = self.index_for_mouse(e.position) {
+            self.select_to(ix, cx);
         }
     }
 
@@ -1767,11 +1804,9 @@ impl Element for Line {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let focused = self.focus_handle.clone();
         let has_focus = self.focus_handle.is_focused(window);
         let empty = self.content.trim().is_empty() && self.staged.is_empty();
         if self.role == Role::Field {
-            let focused = focused.clone();
             let plain = self.icon.is_none() && !self.bare;
             let small = self.height == Some(SMALL_FIELD);
             return div()
@@ -1793,10 +1828,9 @@ impl Render for Composer {
                 .on_action(cx.listener(Self::copy))
                 .on_action(cx.listener(Self::cut))
                 .on_action(cx.listener(Self::paste))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
-                )
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+                .on_mouse_move(cx.listener(Self::mouse_move))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.selecting = false))
                 .flex()
                 .gap(px(if self.roomy { 11.0 } else { 8.0 }))
                 .when(self.min_rows == 0, |d| d.items_center().h(px(self.height.unwrap_or(if plain || self.roomy { 44.0 } else { 40.0 }))))
@@ -1882,10 +1916,9 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::cut))
                     .on_action(cx.listener(Self::paste))
                     .when(live, |d| {
-                        d.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
-                        )
+                        d.on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+                            .on_mouse_move(cx.listener(Self::mouse_move))
+                            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.selecting = false))
                     })
                     .when(!live, |d| d.cursor(CursorStyle::Arrow))
                     .flex()
@@ -1995,7 +2028,7 @@ impl Composer {
                     .id(("staged-open", ix))
                     .w_full()
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, _cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
                         let at = pictures.iter().position(|s| std::ptr::eq(*s, &this.staged[ix])).unwrap_or(0);
                         let paths: Vec<String> = pictures.iter().map(|s| s.path.to_string_lossy().into_owned()).collect();
