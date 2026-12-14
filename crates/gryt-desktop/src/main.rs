@@ -4975,9 +4975,7 @@ impl Client {
     }
 
     fn note_wrote(&self, conversation_id: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.contact.wrote(conversation_id);
-        contact_store::save_contact(&mut st);
+        contact_store::wrote(&self.shared, conversation_id);
     }
 
     fn note_opening(&self, target_server_user_id: &str) {
