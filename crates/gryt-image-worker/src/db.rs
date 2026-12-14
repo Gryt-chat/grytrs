@@ -34,8 +34,19 @@ fn iso_now() -> String {
 }
 
 pub fn queued_job_ids(db: &Connection, limit: usize) -> rusqlite::Result<Vec<String>> {
-    let mut q = db.prepare("SELECT job_id, created_at FROM image_jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT ?")?;
+    let mut q = db.prepare("SELECT job_id, created_at FROM image_jobs WHERE status = 'queued' OR (status = 'processing' AND julianday(updated_at) < julianday('now', '-1 hour')) ORDER BY status DESC, created_at ASC LIMIT ?")?;
     q.query_map([limit.clamp(1, 200) as i64], |r| r.get(0))?.collect()
+}
+
+pub fn claim(db: &Connection, job_id: &str) -> rusqlite::Result<Option<Job>> {
+    db.query_row(
+        "UPDATE image_jobs SET status = 'processing', updated_at = ? WHERE job_id = ? AND
+         (status = 'queued' OR (status = 'processing' AND julianday(updated_at) < julianday('now', '-1 hour')))
+         RETURNING file_id, status, raw_s3_key, raw_content_type, raw_bytes",
+        params![iso_now(), job_id], |r| {
+            Ok(Job { file_id: r.get(0)?, status: r.get(1)?, raw_s3_key: r.get(2)?, raw_content_type: r.get(3)?, raw_bytes: r.get::<_, Option<i64>>(4)?.unwrap_or(0) })
+        },
+    ).optional()
 }
 
 pub fn job(db: &Connection, job_id: &str) -> rusqlite::Result<Option<Job>> {
@@ -102,4 +113,20 @@ mod tests {
         let ids: Vec<String> = super::files_missing_colour(&db, 10).unwrap().into_iter().map(|r| r.0).collect();
         assert_eq!(ids, ["b"]);
     }
+}
+
+#[test]
+fn only_one_worker_claims_a_job_and_stale_processing_can_resume() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, status TEXT, updated_at TEXT, created_at TEXT,
+        file_id TEXT, raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER);
+        INSERT INTO image_jobs VALUES ('job', 'queued', '', '', 'file', 'key', 'image/png', 3);").unwrap();
+    assert_eq!(claim(&db, "job").unwrap().unwrap().file_id, "file");
+    assert!(claim(&db, "job").unwrap().is_none());
+    assert!(queued_job_ids(&db, 1).unwrap().is_empty());
+    db.execute_batch("UPDATE image_jobs SET updated_at = datetime('now', '-2 hours')").unwrap();
+    assert_eq!(queued_job_ids(&db, 1).unwrap(), ["job"]);
+    assert!(claim(&db, "job").unwrap().is_some());
+    db.execute_batch("UPDATE image_jobs SET status = 'done', updated_at = datetime('now', '-2 hours')").unwrap();
+    assert!(claim(&db, "job").unwrap().is_none());
 }
