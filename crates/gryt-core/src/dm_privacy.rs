@@ -18,6 +18,8 @@ pub enum Blocked {
     Unusable,
     NoKey,
     OwnKey,
+    Conflict,
+    Claimed,
 }
 
 pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'static str> {
@@ -26,6 +28,8 @@ pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'
     }
     for (kind, line) in [
         (Blocked::OwnKey, "This device has no DM key yet."),
+        (Blocked::Claimed, "Somebody here has a key another member had first."),
+        (Blocked::Conflict, "Two members here have the same key, so neither can be used."),
         (Blocked::Changed, "Somebody here changed their key."),
         (Blocked::Unusable, "Somebody here has a key this app can\u{2019}t use."),
         (Blocked::NoKey, "Somebody here hasn\u{2019}t set up a key yet."),

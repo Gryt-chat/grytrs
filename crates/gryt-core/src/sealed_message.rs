@@ -163,6 +163,8 @@ pub enum Blocked {
     Changed,
     Unusable,
     OwnKey,
+    Conflict,
+    Claimed,
 }
 
 impl Blocked {
@@ -172,6 +174,8 @@ impl Blocked {
             Blocked::Changed => "changed",
             Blocked::Unusable => "unusable",
             Blocked::OwnKey => "own-key",
+            Blocked::Conflict => "conflict",
+            Blocked::Claimed => "claimed",
         }
     }
 }
@@ -190,6 +194,8 @@ pub fn decide_sealing(members: &[(String, Option<&Decision>)], me: Option<&Recip
         match decision {
             None | Some(Decision::None) => blocked.push((member.clone(), Blocked::NoKey)),
             Some(Decision::Unusable(_)) => blocked.push((member.clone(), Blocked::Unusable)),
+            Some(Decision::Claimed { .. }) => blocked.push((member.clone(), Blocked::Claimed)),
+            Some(Decision::Conflict { .. }) => blocked.push((member.clone(), Blocked::Conflict)),
             Some(Decision::Changed { .. }) => blocked.push((member.clone(), Blocked::Changed)),
             Some(Decision::First(v) | Decision::Known { verified: v, .. }) => {
                 recipients.push(Recipient { member_id: member.clone(), public_key: v.dm_public_key })

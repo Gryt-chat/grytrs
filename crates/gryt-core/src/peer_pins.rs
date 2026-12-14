@@ -31,6 +31,8 @@ pub struct PeerPin {
 pub enum Decision {
     None,
     Unusable(String),
+    Claimed { held_by: String },
+    Conflict { conflict_with: String, verified: Verified },
     First(Verified),
     Known { verified: Verified, pin: PeerPin },
     Changed { verified: Verified, pin: PeerPin, changed_identity: bool, changed_key: bool },
@@ -82,15 +84,61 @@ pub fn forget_scope(pins: &mut Pins, scope: &str) {
 }
 
 pub const KEY_CONFLICT: &str = "Another member here has proved this key as theirs.";
+pub const SAME_TIME: &str = "Another member here proved this same key at the same time, so it's used for neither.";
+pub const SEEN_FIRST: &str = "Another member here proved this key first, so it stays theirs.";
 
-fn refusal(pins: &Pins, scope: &str, member: &str, proven: bool, proven_here: bool, held: impl Fn(&PeerPin) -> bool) -> Option<String> {
-    if !proven && proven_here {
+#[derive(Clone, Copy)]
+pub enum Field {
+    Dm,
+    Person,
+}
+
+impl Field {
+    fn held(self, p: &PeerPin) -> (Option<&str>, bool) {
+        match self {
+            Field::Dm => (Some(&p.dm_public_key), p.dm_proven_at.is_some()),
+            Field::Person => (p.person_public_key.as_deref(), p.person_proven_at.is_some()),
+        }
+    }
+}
+
+// 0 is a pin from before first_seen_at was kept; it never counts as a holder.
+fn others<'a>(pins: &'a Pins, scope: &'a str, member: &str, field: Field, presented: &'a str) -> impl Iterator<Item = (&'a str, i64)> + 'a {
+    let (own, prefix) = (key(scope, member), format!("{scope} "));
+    pins.iter()
+        .filter(move |(k, p)| **k != own && k.starts_with(&prefix) && p.first_seen_at > 0 && field.held(p) == (Some(presented), true))
+        .map(move |(k, p)| (&k[scope.len() + 1..], p.first_seen_at))
+}
+
+pub fn proven_for_another(pins: &Pins, scope: &str, member: &str, field: Field, presented: &str) -> Option<String> {
+    let mine = get(pins, scope, member).filter(|p| field.held(p) == (Some(presented), true)).map_or(i64::MAX, |p| p.first_seen_at);
+    others(pins, scope, member, field, presented).find(|(_, at)| *at <= mine).map(|(id, _)| id.to_string())
+}
+
+fn legacy_refusal(pins: &Pins, scope: &str, member: &str, field: Field, presented: &str) -> Option<String> {
+    if get(pins, scope, member).is_some_and(|p| field.held(p).1) {
         return Some("This member proved this key before, and this binding doesn't.".into());
     }
-    let (own, prefix) = (key(scope, member), format!("{scope} "));
-    // Only a holder pinned at least as long blocks, by this device's clock; 0 is an old pin with no time.
-    let since = pins.get(&own).map_or(i64::MAX, |p| if p.first_seen_at > 0 { p.first_seen_at } else { i64::MAX });
-    pins.iter().any(|(k, p)| *k != own && k.starts_with(&prefix) && held(p) && p.first_seen_at > 0 && p.first_seen_at <= since).then(|| KEY_CONFLICT.into())
+    proven_for_another(pins, scope, member, field, presented).map(|_| KEY_CONFLICT.into())
+}
+
+enum Against {
+    Claimed(String),
+    Conflict(String),
+}
+
+// The longest holder wins and a newer claim is refused; rows first seen in the same pass (`now`) are a conflict.
+fn against_others(pins: &Pins, scope: &str, member: &str, field: Field, presented: &str, now: i64) -> Option<Against> {
+    let mine = get(pins, scope, member).filter(|p| field.held(p).0 == Some(presented) && p.first_seen_at > 0).map_or(now, |p| p.first_seen_at);
+    let (id, at) = others(pins, scope, member, field, presented).fold(None::<(&str, i64)>, |best, o| match best {
+        Some(b) if b.1 <= o.1 => Some(b),
+        _ => Some(o),
+    })?;
+    match mine.cmp(&at) {
+        std::cmp::Ordering::Less => None,
+        std::cmp::Ordering::Greater => Some(Against::Claimed(id.into())),
+        std::cmp::Ordering::Equal => Some(Against::Conflict(id.into())),
+    }
 }
 
 pub fn moved_from(pins: &Pins, scope: &str, member: &str, verified: &Verified) -> Option<String> {
@@ -104,19 +152,25 @@ pub fn move_pin(pins: &mut Pins, scope: &str, from: &str, to: &str) {
     }
 }
 
-pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -> Decision {
+pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>, now: i64) -> Decision {
     let Some(binding) = binding.filter(|b| !b.is_empty()) else { return Decision::None };
     let verified = match dm_binding::verify(binding, scope, Some(member)) {
         Ok(v) => v,
         Err(reason) => return Decision::Unusable(reason),
     };
+    let dm = b64url(&verified.dm_public_key);
+    if !verified.proven
+        && let Some(reason) = legacy_refusal(pins, scope, member, Field::Dm, &dm)
+    {
+        return Decision::Unusable(reason);
+    }
     if moved_from(pins, scope, member, &verified).is_some() {
         return Decision::First(verified);
     }
-    let dm = b64url(&verified.dm_public_key);
-    let proven_here = get(pins, scope, member).is_some_and(|p| p.dm_proven_at.is_some());
-    if let Some(reason) = refusal(pins, scope, member, verified.proven, proven_here, |p| p.dm_proven_at.is_some() && p.dm_public_key == dm) {
-        return Decision::Unusable(reason);
+    match verified.proven.then(|| against_others(pins, scope, member, Field::Dm, &dm, now)).flatten() {
+        Some(Against::Claimed(held_by)) => return Decision::Claimed { held_by },
+        Some(Against::Conflict(conflict_with)) => return Decision::Conflict { conflict_with, verified },
+        None => {}
     }
     let Some(pin) = get(pins, scope, member).cloned() else { return Decision::First(verified) };
     let changed_identity = pin.thumbprint != verified.identity_thumbprint;
@@ -132,23 +186,30 @@ pub fn evaluate(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -
 pub enum PersonDecision {
     None,
     Unusable(String),
+    Claimed { held_by: String },
+    Conflict { conflict_with: String, verified: person_key::Verified },
     Unpinned(person_key::Verified),
     First { verified: person_key::Verified, pin: PeerPin },
     Known { verified: person_key::Verified, pin: PeerPin },
     Changed { verified: person_key::Verified, pin: PeerPin, changed_identity: bool, changed_key: bool },
 }
 
-pub fn evaluate_person(pins: &Pins, scope: &str, member: &str, binding: Option<&str>) -> PersonDecision {
+pub fn evaluate_person(pins: &Pins, scope: &str, member: &str, binding: Option<&str>, now: i64) -> PersonDecision {
     let Some(binding) = binding.filter(|b| !b.is_empty()) else { return PersonDecision::None };
     let verified = match person_key::verify_binding(binding, scope, Some(member)) {
         Ok(v) => v,
         Err(reason) => return PersonDecision::Unusable(reason),
     };
     let person = b64url(&verified.person_public_key);
-    let proven_here = get(pins, scope, member).is_some_and(|p| p.person_proven_at.is_some());
-    let held = |p: &PeerPin| p.person_proven_at.is_some() && p.person_public_key.as_ref() == Some(&person);
-    if let Some(reason) = refusal(pins, scope, member, verified.proven, proven_here, held) {
+    if !verified.proven
+        && let Some(reason) = legacy_refusal(pins, scope, member, Field::Person, &person)
+    {
         return PersonDecision::Unusable(reason);
+    }
+    match verified.proven.then(|| against_others(pins, scope, member, Field::Person, &person, now)).flatten() {
+        Some(Against::Claimed(held_by)) => return PersonDecision::Claimed { held_by },
+        Some(Against::Conflict(conflict_with)) => return PersonDecision::Conflict { conflict_with, verified },
+        None => {}
     }
     let Some(pin) = get(pins, scope, member).cloned() else { return PersonDecision::Unpinned(verified) };
     let changed_identity = pin.thumbprint != verified.identity_thumbprint;
@@ -192,6 +253,11 @@ pub fn trusts_person_key(pins: &Pins, scope: &str, members: &[String], own: &[u8
     }
     let presented = b64url(&certificate.person_public_key);
     let require_proof = require_proof || person_key_proven_in(pins, scope, &presented);
-    let holders = members.iter().collect::<std::collections::BTreeSet<_>>().into_iter().filter(|m| holds_person_key(get(pins, scope, m), &presented, require_proof)).count();
+    let holders = members
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|m| holds_person_key(get(pins, scope, m), &presented, require_proof) && proven_for_another(pins, scope, m, Field::Person, &presented).is_none())
+        .count();
     holders + usize::from(certificate.person_public_key == *own) == 1
 }

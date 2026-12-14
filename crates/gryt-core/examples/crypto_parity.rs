@@ -56,6 +56,8 @@ fn decision(d: &Decision) -> Value {
     match d {
         Decision::None => json!({ "kind": "none" }),
         Decision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
+        Decision::Claimed { held_by } => json!({ "kind": "unusable", "reason": peer_pins::SEEN_FIRST, "heldBy": held_by }),
+        Decision::Conflict { conflict_with, verified } => json!({ "kind": "conflict", "reason": peer_pins::SAME_TIME, "conflictWith": conflict_with, "verified": verified_dm(verified) }),
         Decision::First(v) => json!({ "kind": "first", "verified": verified_dm(v) }),
         Decision::Known { verified, pin } => json!({ "kind": "known", "verified": verified_dm(verified), "pin": pin }),
         Decision::Changed { verified, pin, changed_identity, changed_key } => {
@@ -68,6 +70,8 @@ fn person_decision(d: &PersonDecision) -> Value {
     match d {
         PersonDecision::None => json!({ "kind": "none" }),
         PersonDecision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
+        PersonDecision::Claimed { held_by } => json!({ "kind": "unusable", "reason": peer_pins::SEEN_FIRST, "heldBy": held_by }),
+        PersonDecision::Conflict { conflict_with, verified } => json!({ "kind": "conflict", "reason": peer_pins::SAME_TIME, "conflictWith": conflict_with, "verified": verified_person(verified) }),
         PersonDecision::Unpinned(v) => json!({ "kind": "unpinned", "verified": verified_person(v) }),
         PersonDecision::First { verified, pin } => json!({ "kind": "first", "verified": verified_person(verified), "pin": pin }),
         PersonDecision::Known { verified, pin } => json!({ "kind": "known", "verified": verified_person(verified), "pin": pin }),
@@ -151,6 +155,10 @@ fn pins_script(a: &Value) -> Out {
     Ok(Value::Array(steps.collect()))
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
 fn pins_step(pins: &mut Pins, a: &Value) -> Out {
     let scope = text(&a["scope"]);
     let member = a["memberId"].as_str().unwrap_or_default();
@@ -173,8 +181,8 @@ fn pins_step(pins: &mut Pins, a: &Value) -> Out {
             peer_pins::forget_scope(pins, scope);
             Value::Null
         }
-        "evaluatePeerKey" => decision(&peer_pins::evaluate(pins, scope, member, opt(&a["binding"]))),
-        "evaluatePersonKey" => person_decision(&peer_pins::evaluate_person(pins, scope, member, opt(&a["binding"]))),
+        "evaluatePeerKey" => decision(&peer_pins::evaluate(pins, scope, member, opt(&a["binding"]), a["now"].as_i64().unwrap_or_else(now_ms))),
+        "evaluatePersonKey" => person_decision(&peer_pins::evaluate_person(pins, scope, member, opt(&a["binding"]), a["now"].as_i64().unwrap_or_else(now_ms))),
         "pinPersonKey" => {
             let v = person_key::verify_binding(text(&a["binding"]), scope, Some(member))?;
             json!(peer_pins::pin_person_key(pins, scope, member, &v, a["now"].as_i64().unwrap()))

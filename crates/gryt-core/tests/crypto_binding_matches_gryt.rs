@@ -56,9 +56,11 @@ fn pins_follow_the_same_run_of_operations() {
         let args = r["args"].as_array().unwrap();
         let member = args.first().and_then(Value::as_str).unwrap_or_default();
         let result = match r["op"].as_str().unwrap() {
-            "evaluate" => match peer_pins::evaluate(&pins, scope, member, args[1].as_str()) {
+            "evaluate" => match peer_pins::evaluate(&pins, scope, member, args[1].as_str(), i64::MAX) {
                 peer_pins::Decision::None => json!({ "kind": "none" }),
                 peer_pins::Decision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
+                peer_pins::Decision::Claimed { .. } => json!({ "kind": "unusable" }),
+                peer_pins::Decision::Conflict { .. } => json!({ "kind": "conflict" }),
                 peer_pins::Decision::First(_) => json!({ "kind": "first" }),
                 peer_pins::Decision::Known { .. } => json!({ "kind": "known" }),
                 peer_pins::Decision::Changed { changed_identity, changed_key, .. } => {
@@ -73,9 +75,11 @@ fn pins_follow_the_same_run_of_operations() {
                 let (thumbprint, dm) = (args[1].as_str().unwrap(), args[2].as_str().unwrap());
                 json!(peer_pins::mark_compared(&mut pins, scope, member, thumbprint, dm, None, args[3].as_i64().unwrap()))
             }
-            "person_evaluate" => match peer_pins::evaluate_person(&pins, scope, member, args[1].as_str()) {
+            "person_evaluate" => match peer_pins::evaluate_person(&pins, scope, member, args[1].as_str(), i64::MAX) {
                 peer_pins::PersonDecision::None => json!({ "kind": "none" }),
                 peer_pins::PersonDecision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
+                peer_pins::PersonDecision::Claimed { .. } => json!({ "kind": "unusable" }),
+                peer_pins::PersonDecision::Conflict { .. } => json!({ "kind": "conflict" }),
                 peer_pins::PersonDecision::Unpinned(_) => json!({ "kind": "unpinned" }),
                 peer_pins::PersonDecision::First { .. } => json!({ "kind": "first" }),
                 peer_pins::PersonDecision::Known { .. } => json!({ "kind": "known" }),

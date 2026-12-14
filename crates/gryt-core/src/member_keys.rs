@@ -20,29 +20,10 @@ pub struct MemberKeyState {
 
 impl MemberKeyState {
     pub fn key_conflict(&self) -> bool {
-        matches!(&self.decision, Decision::Unusable(r) if r == peer_pins::KEY_CONFLICT) || matches!(&self.person_key, PersonDecision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
+        matches!(&self.decision, Decision::Claimed { .. } | Decision::Conflict { .. }) || matches!(&self.decision, Decision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
+            || matches!(&self.person_key, PersonDecision::Claimed { .. } | PersonDecision::Conflict { .. })
+            || matches!(&self.person_key, PersonDecision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
     }
-}
-
-fn contested(pins: &Pins, scope: &str, members: &[Member]) -> (HashSet<String>, HashSet<String>) {
-    let (mut dm, mut person) = (HashMap::<String, HashSet<&str>>::new(), HashMap::<String, HashSet<&str>>::new());
-    for m in members {
-        let id = m.server_user_id.as_str();
-        if let Some(v) = m.dm_key_binding.as_deref().and_then(|b| dm_binding::verify(b, scope, Some(id)).ok()).filter(|v| v.proven) {
-            dm.entry(b64url(&v.dm_public_key)).or_default().insert(id);
-        }
-        if let Some(v) = m.person_key_binding.as_deref().and_then(|b| person_key::verify_binding(b, scope, Some(id)).ok()).filter(|v| v.proven) {
-            person.entry(b64url(&v.person_public_key)).or_default().insert(id);
-        }
-    }
-    let prefix = format!("{scope} ");
-    let ours = pins.iter().filter(|(k, _)| k.starts_with(&prefix)).map(|(_, p)| p);
-    let (dm_held, person_held): (HashSet<_>, HashSet<_>) = (
-        ours.clone().filter(|p| p.dm_proven_at.is_some()).map(|p| p.dm_public_key.clone()).collect(),
-        ours.filter(|p| p.person_proven_at.is_some()).filter_map(|p| p.person_public_key.clone()).collect(),
-    );
-    let new_and_shared = |keys: HashMap<String, HashSet<&str>>, held: &HashSet<String>| keys.into_iter().filter(|(k, ids)| ids.len() > 1 && !held.contains(k)).map(|(k, _)| k).collect();
-    (new_and_shared(dm, &dm_held), new_and_shared(person, &person_held))
 }
 
 pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_person_key: Option<[u8; 32]>, members: &[Member], me: Option<&str>, now: i64) -> BTreeMap<String, MemberKeyState> {
@@ -50,47 +31,44 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
     let mine = own_key.filter(|_| me_known).map(|k| b64url(&k));
     let mine_person = own_person_key.filter(|_| me_known).map(|k| b64url(&k));
     let mut states = BTreeMap::new();
-    let (dm_contested, person_contested) = contested(pins, scope, members);
     for m in members {
         let is_self = Some(m.server_user_id.as_str()) == me;
-        let mut decision = peer_pins::evaluate(pins, scope, &m.server_user_id, m.dm_key_binding.as_deref());
-        if let Decision::First(v) | Decision::Known { verified: v, .. } = &decision
-            && dm_contested.contains(&b64url(&v.dm_public_key))
-            && peer_pins::moved_from(pins, scope, &m.server_user_id, v).is_none()
-        {
-            decision = Decision::Unusable(peer_pins::KEY_CONFLICT.into());
-        }
+        let id = m.server_user_id.as_str();
+        let decision = peer_pins::evaluate(pins, scope, id, m.dm_key_binding.as_deref(), now);
         let upgrade = matches!(&decision, Decision::Known { verified, pin } if verified.proven && pin.dm_proven_at.is_none());
-        if let (Decision::First(v) | Decision::Known { verified: v, .. }, false) = (&decision, is_self)
-            && (upgrade || matches!(decision, Decision::First(_)))
+        // A conflict is pinned too, so the row it conflicts with sees it and neither is used.
+        let conflict_first = matches!(decision, Decision::Conflict { .. }) && peer_pins::get(pins, scope, id).is_none();
+        if let (Decision::First(v) | Decision::Known { verified: v, .. } | Decision::Conflict { verified: v, .. }, false) = (&decision, is_self)
+            && (upgrade || conflict_first || matches!(decision, Decision::First(_)))
         {
-            if let Some(from) = peer_pins::moved_from(pins, scope, &m.server_user_id, v) {
-                peer_pins::move_pin(pins, scope, &from, &m.server_user_id);
+            if let Some(from) = peer_pins::moved_from(pins, scope, id, v) {
+                peer_pins::move_pin(pins, scope, &from, id);
             }
-            peer_pins::pin_peer_key(pins, scope, &m.server_user_id, v, now);
+            peer_pins::pin_peer_key(pins, scope, id, v, now);
         }
-        let mut person = peer_pins::evaluate_person(pins, scope, &m.server_user_id, m.person_key_binding.as_deref());
-        if let PersonDecision::Unpinned(v) | PersonDecision::First { verified: v, .. } | PersonDecision::Known { verified: v, .. } = &person
-            && person_contested.contains(&b64url(&v.person_public_key))
-        {
-            person = PersonDecision::Unusable(peer_pins::KEY_CONFLICT.into());
-        }
+        let person = peer_pins::evaluate_person(pins, scope, id, m.person_key_binding.as_deref(), now);
         let upgrade = matches!(&person, PersonDecision::Known { verified, pin } if verified.proven && pin.person_proven_at.is_none());
-        if let (PersonDecision::First { verified, .. } | PersonDecision::Known { verified, .. }, false, Decision::First(_) | Decision::Known { .. }) = (&person, is_self, &decision)
-            && (upgrade || matches!(person, PersonDecision::First { .. }))
+        // Not while the DM key is refused or changed: a person key would let MLS go ahead where sealing won't.
+        if let (PersonDecision::First { verified, .. } | PersonDecision::Known { verified, .. } | PersonDecision::Conflict { verified, .. }, false, Decision::First(_) | Decision::Known { .. } | Decision::Conflict { .. }) =
+            (&person, is_self, &decision)
+            && (upgrade || matches!(person, PersonDecision::First { .. } | PersonDecision::Conflict { .. }))
         {
-            peer_pins::pin_person_key(pins, scope, &m.server_user_id, verified, now);
+            peer_pins::pin_person_key(pins, scope, id, verified, now);
         }
         let own_key_rewritten = match (&decision, is_self, &mine) {
             (Decision::None, ..) | (_, false, _) | (_, _, None) => None,
-            (Decision::Unusable(_), ..) => Some(true),
-            (Decision::First(v) | Decision::Known { verified: v, .. } | Decision::Changed { verified: v, .. }, _, Some(k)) => Some(b64url(&v.dm_public_key) != *k),
+            (Decision::Unusable(_) | Decision::Claimed { .. }, ..) => Some(true),
+            (Decision::First(v) | Decision::Known { verified: v, .. } | Decision::Changed { verified: v, .. } | Decision::Conflict { verified: v, .. }, _, Some(k)) => Some(b64url(&v.dm_public_key) != *k),
         };
         let own_person_key_rewritten = match (&person, is_self, &mine_person) {
             (PersonDecision::None, ..) | (_, false, _) | (_, _, None) => None,
-            (PersonDecision::Unusable(_), ..) => Some(true),
+            (PersonDecision::Unusable(_) | PersonDecision::Claimed { .. }, ..) => Some(true),
             (
-                PersonDecision::Unpinned(v) | PersonDecision::First { verified: v, .. } | PersonDecision::Known { verified: v, .. } | PersonDecision::Changed { verified: v, .. },
+                PersonDecision::Unpinned(v)
+                | PersonDecision::First { verified: v, .. }
+                | PersonDecision::Known { verified: v, .. }
+                | PersonDecision::Changed { verified: v, .. }
+                | PersonDecision::Conflict { verified: v, .. },
                 _,
                 Some(k),
             ) => Some(b64url(&v.person_public_key) != *k),
@@ -389,14 +367,23 @@ mod tests {
         for order in [[proven_row(&bob, &bob.id), proven_row(&alias, &alias.id)], [proven_row(&alias, &alias.id), proven_row(&bob, &bob.id)]] {
             let mut pins = Pins::new();
             let s = evaluate(&mut pins, SCOPE, None, None, &order, Some(&me.id), 5);
-            assert!(s.values().all(|k| k.key_conflict() && unusable(k)));
-            assert!(pins.is_empty());
+            let second = &s[&order[1].server_user_id];
+            assert!(matches!(second.decision, Decision::Conflict { .. }) && matches!(second.person_key, PersonDecision::Conflict { .. }));
+            let s = evaluate(&mut pins, SCOPE, None, None, &order, Some(&me.id), 6);
+            assert!(s.values().all(|k| k.key_conflict() && matches!(k.decision, Decision::Conflict { .. }) && matches!(k.person_key, PersonDecision::Conflict { .. })));
+            assert!(peer_pins::get(&pins, SCOPE, &bob.id).is_some() && peer_pins::get(&pins, SCOPE, &alias.id).is_some());
+            let states = evaluate(&mut pins, SCOPE, None, None, &order, Some(&me.id), 7);
+            match crate::sealed_message::decide_for_members([bob.id.as_str(), alias.id.as_str()], &states, Some((me.id.as_str(), [0; 32]))) {
+                crate::sealed_message::SealDecision::Plaintext(b) => assert!(b.iter().all(|(_, r)| *r == crate::sealed_message::Blocked::Conflict) && b.len() == 2),
+                crate::sealed_message::SealDecision::Seal(_) => panic!("sealed to a key two members hold"),
+            }
         }
 
         evaluate(&mut pins, SCOPE, None, None, &[proven_row(&bob, &bob.id)], Some(&me.id), 5);
         let s = evaluate(&mut pins, SCOPE, None, None, &[proven_row(&alias, &alias.id), proven_row(&bob, &bob.id)], Some(&me.id), 6);
-        assert!(!s[&bob.id].key_conflict());
-        assert!(s[&alias.id].key_conflict() && unusable(&s[&alias.id]));
+        assert!(!s[&bob.id].key_conflict() && matches!(s[&bob.id].decision, Decision::Known { .. }));
+        assert!(matches!(&s[&alias.id].decision, Decision::Claimed { held_by } if *held_by == bob.id));
+        assert!(matches!(&s[&alias.id].person_key, PersonDecision::Claimed { held_by } if *held_by == bob.id));
         assert!(peer_pins::get(&pins, SCOPE, &alias.id).is_none());
     }
 

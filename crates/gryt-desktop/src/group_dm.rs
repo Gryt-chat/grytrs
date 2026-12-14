@@ -137,6 +137,8 @@ pub fn shown(d: &SealDecision) -> (Decision, Vec<Blocked>) {
                     sm::Blocked::Unusable => Blocked::Unusable,
                     sm::Blocked::NoKey => Blocked::NoKey,
                     sm::Blocked::OwnKey => Blocked::OwnKey,
+                    sm::Blocked::Conflict => Blocked::Conflict,
+                    sm::Blocked::Claimed => Blocked::Claimed,
                 })
                 .collect(),
         ),
@@ -249,6 +251,8 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
                 sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => format!("{who}'s key is already another member's here"),
                 sm::Blocked::Unusable => format!("{who}'s key did not check out"),
                 sm::Blocked::NoKey => format!("{who} has not published a key"),
+                sm::Blocked::Claimed => format!("{who}'s key is already another member's here"),
+                sm::Blocked::Conflict => format!("{who} has the same key as another member here"),
                 sm::Blocked::OwnKey => "This device has no DM key yet".into(),
             }
         })
