@@ -199,7 +199,7 @@ mod emoji_list;
 mod emoji_upload;
 mod emote_import;
 mod embeds;
-#[cfg_attr(not(any(target_os = "macos", windows)), path = "webview_off.rs")]
+#[cfg_attr(not(any(target_os = "macos", windows, all(target_os = "linux", feature = "linux-embeds"))), path = "webview_off.rs")]
 mod webview;
 mod debug;
 pub use gryt_session::dm_feeds;

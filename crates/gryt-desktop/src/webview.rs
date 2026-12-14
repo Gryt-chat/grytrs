@@ -10,6 +10,8 @@ use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
 pub use gryt_core::embeds::Player;
 use gryt_core::embeds::XEvent;
 
+#[cfg(target_os = "linux")]
+static BUILD_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static NOT_FOUND: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SIZES: LazyLock<Mutex<HashMap<String, (u32, u32)>>> = LazyLock::new(Default::default);
 
@@ -62,8 +64,12 @@ fn queue(op: Op, cx: &mut gpui::App) {
                         match build(&key, &player, &Parent(parent)) {
                             Some(view) => {
                                 LIVE.with_borrow_mut(|live| live.insert(key, Live { view: Rc::new(view), seen: false, visible_at: None, placed: None }));
+                                #[cfg(target_os = "linux")]
+                                let _ = cx.update(pump);
                             }
                             None => {
+                                #[cfg(target_os = "linux")]
+                                BUILD_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
                                 STARTED.with_borrow_mut(|s| s.remove(&key));
                             }
                         }
@@ -83,9 +89,41 @@ fn queue(op: Op, cx: &mut gpui::App) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn gtk_ready() -> bool {
+    use gtk::prelude::*;
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_none() {
+        return false;
+    }
+    gtk::init().is_ok() && gtk::gdk::Display::default().is_some_and(|display| display.type_().name() == "GdkX11Display")
+}
+
+#[cfg(target_os = "linux")]
+fn pump(cx: &mut gpui::App) {
+    thread_local!(static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    if RUNNING.with(|running| running.replace(true)) { return; }
+    cx.spawn(async move |cx| {
+        loop {
+            for _ in 0..32 {
+                if !gtk::events_pending() { break; }
+                gtk::main_iteration_do(false);
+            }
+            if LIVE.with_borrow(|live| live.is_empty()) { break; }
+            cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+        }
+        RUNNING.with(|running| running.set(false));
+    }).detach();
+}
+
 pub fn supported() -> bool {
+    #[cfg(target_os = "linux")]
+    if BUILD_FAILED.load(std::sync::atomic::Ordering::Relaxed) { return false; }
     static OK: OnceLock<bool> = OnceLock::new();
-    *OK.get_or_init(|| wry::webview_version().is_ok())
+    *OK.get_or_init(|| {
+        #[cfg(target_os = "linux")]
+        if !gtk_ready() { return false; }
+        wry::webview_version().is_ok()
+    })
 }
 
 pub fn player(url: &str, large: bool) -> Option<Player> {
@@ -120,7 +158,17 @@ pub fn frame(key: String, player: Player) -> AnyElement {
         let queued = PENDING.with_borrow(|p| p.iter().any(|op| matches!(op, Op::Build(k, ..) if *k == key)));
         if !built && !queued {
             if let Ok(parent) = wry::raw_window_handle::HasWindowHandle::window_handle(window) {
-                queue(Op::Build(key.clone(), player.clone(), parent.as_raw()), cx);
+                let parent = parent.as_raw();
+                #[cfg(target_os = "linux")]
+                let parent = match parent {
+                    wry::raw_window_handle::RawWindowHandle::Xcb(x) => {
+                        let handle = wry::raw_window_handle::XlibWindowHandle::new(x.window.get().into());
+                        wry::raw_window_handle::RawWindowHandle::Xlib(handle)
+                    }
+                    wry::raw_window_handle::RawWindowHandle::Xlib(_) => parent,
+                    _ => return,
+                };
+                queue(Op::Build(key.clone(), player.clone(), parent), cx);
             }
         }
     })
@@ -284,7 +332,7 @@ mod page {
 
 fn to_browser(url: &str) {
     if url.starts_with("https://") {
-        let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" }).arg(url).spawn();
+        let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "linux") { "xdg-open" } else { "open" }).arg(url).spawn();
     }
 }
 
