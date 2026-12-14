@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +74,7 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
+    Emoji("emoji", Icon.FileFill, "Upload, rename and check the processing queue"),
     Roles("roles", Icon.FileTextFill, "Role definitions and permission templates"),
     Folders("folders", Icon.FileTextFill, "Organize channels and edit folder permissions"),
     Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
@@ -95,6 +97,7 @@ fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" |
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     when (shell.settingsPage) {
+        AdminPage.Emoji -> EmojiAdmin(shell, connection)
         AdminPage.Roles -> DefinitionsScreen(shell, connection)
         AdminPage.Folders -> FoldersScreen(shell, connection)
         AdminPage.Storage -> StorageScreen(shell, connection)
@@ -137,7 +140,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         connection.overview?.messageCount?.let { Stat("Messages", "%,d".format(it)) }
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
-    val pages = pagesFor(connection.rights).filter { it.second != AdminPage.Roles || connection.canManageRoles } + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
+    val pages = pagesFor(connection.rights).filter { (it.second != AdminPage.Roles || connection.canManageRoles) && (it.second != AdminPage.Emoji || connection.canManageEmoji) } + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
     if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
@@ -478,5 +481,89 @@ private fun DefinitionEditor(edit: DefinitionDraft, roles: JSONObject, data: JSO
             .put("id", item.getString("id")).put("original", original).put("originalName", item.text("name").orEmpty())
             .put("name", name.trim()).put(key, if (edit.template) org.json.JSONArray(rules) else org.json.JSONArray(enabled))
         save(command)
+    }
+}
+
+private fun emojiCommand(resolver: android.content.ContentResolver, uri: android.net.Uri, name: String): JSONObject {
+    val ext = when (resolver.getType(uri)) {
+        "image/png" -> "png"
+        "image/jpeg" -> "jpg"
+        "image/gif" -> "gif"
+        "image/webp" -> "webp"
+        "image/avif" -> "avif"
+        else -> error("Unsupported image")
+    }
+    val output = java.io.ByteArrayOutputStream()
+    requireNotNull(resolver.openInputStream(uri)).use { input ->
+        val chunk = ByteArray(16384)
+        while (true) {
+            val count = input.read(chunk)
+            if (count < 0) break
+            require(output.size() + count <= 5 * 1024 * 1024)
+            output.write(chunk, 0, count)
+        }
+    }
+    require(output.size() > 0)
+    return JSONObject().put("type", "emoji_stage").put("name", name.trim()).put("extension", ext)
+        .put("image", android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP))
+}
+
+@Composable
+private fun EmojiAdmin(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Server emoji", { shell.settingsPage = null }) {
+        if (!connection.canManageEmoji) {
+            Hint("Manage emoji permission required.")
+            return@AdminPageFrame
+        }
+        val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var name by remember(connection) { mutableStateOf("") }
+        var pending by remember(connection) { mutableStateOf<String?>(null) }
+        val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.GetContent()
+        ) { uri ->
+            val requested = pending
+            pending = null
+            if (uri != null && requested != null) scope.launch {
+                try {
+                    val command = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { emojiCommand(resolver, uri, requested) }
+                    if (connection.canManageEmoji) connection.ask(command)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    shell.show("Choose a readable PNG, JPEG, GIF, WebP or AVIF up to 5 MiB.")
+                }
+            }
+        }
+        fun refresh() = connection.ask(JSONObject().put("type", "emoji_admin"))
+        LaunchedEffect(connection) { refresh() }
+        AdminField("New emoji name", name) { name = it.take(32) }
+        Hint("Use 2 to 32 letters, digits or underscores. Images are processed by the server.")
+        if (pending == null && name.matches(Regex("[A-Za-z0-9_]{2,32}")) && name !in connection.customEmojis) {
+            GrytButton("Choose image to upload") {
+                pending = name
+                try { picker.launch("image/*") } catch (_: Exception) {
+                    pending = null
+                    shell.show("No image picker available.")
+                }
+            }
+        }
+        GrytButton("Refresh list and queue", Tone.Neutral) { refresh() }
+        for (job in connection.emojiJobs) Hint(job.getString("name") + " - " + job.getString("status"))
+        var query by remember(connection) { mutableStateOf("") }
+        AdminField("Find emoji", query) { query = it }
+        val matches = connection.customEmojis.filterKeys { it.contains(query, ignoreCase = true) }
+        var limit by remember(connection, query) { mutableStateOf(20) }
+        for ((old, url) in matches.entries.take(limit)) {
+            var replacement by remember(old) { mutableStateOf(old) }
+            AdminCard {
+                EmojiGlyph(":$old:", 28, shell.image(url))
+                AdminField(":$old:", replacement) { replacement = it.take(32) }
+                if (replacement != old && replacement.isNotBlank()) GrytButton("Rename", Tone.Neutral) {
+                    connection.ask(JSONObject().put("type", "emoji_rename").put("from", old).put("name", replacement))
+                }
+            }
+        }
+        if (matches.size > limit) GrytButton("Show more", Tone.Neutral) { limit += 20 }
     }
 }
