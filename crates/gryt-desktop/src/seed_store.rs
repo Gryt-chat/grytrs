@@ -6,8 +6,15 @@ static SEED: std::sync::OnceLock<[u8; SEED_BYTES]> = std::sync::OnceLock::new();
 
 const LOCKED: &str = "Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.";
 
+#[cfg(not(test))]
 const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 
+#[cfg(test)]
+pub fn dev_seed_file() -> Option<std::ffi::OsString> {
+    Some(crate::local_store::config_base().expect("test configuration").join("seed").into_os_string())
+}
+
+#[cfg(not(test))]
 pub fn dev_seed_file() -> Option<std::ffi::OsString> {
     seed_file_override(std::env::var_os(DEV_SEED_FILE), cfg!(debug_assertions))
 }

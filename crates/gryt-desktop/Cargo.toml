@@ -77,6 +77,7 @@ gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "ce73c7834e1
 wry = "=0.58.2"
 
 [dev-dependencies]
+tempfile = "3"
 # Test addons written as text, so a misbehaving module can be read in the test.
 wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 

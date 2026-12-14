@@ -7,6 +7,13 @@ use std::time::{Duration, SystemTime};
 
 use gryt_core::theme::settings::ThemeSettings;
 
+#[cfg(test)]
+pub fn config_base() -> Option<std::path::PathBuf> {
+    thread_local!(static TEST_DIR: tempfile::TempDir = tempfile::tempdir().expect("test configuration directory"));
+    Some(TEST_DIR.with(|dir| dir.path().to_owned()))
+}
+
+#[cfg(not(test))]
 pub fn config_base() -> Option<std::path::PathBuf> {
     std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))

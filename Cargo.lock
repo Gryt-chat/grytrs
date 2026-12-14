@@ -3196,6 +3196,7 @@ dependencies = [
  "oo7",
  "security-framework",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
  "unicode-segmentation",
