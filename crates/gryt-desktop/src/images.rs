@@ -260,6 +260,9 @@ impl Images {
             while let Ok(url) = rx.recv() {
                 let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
                     Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
+                    None if url.starts_with(crate::emoji_pack::PREFIX) => crate::emoji_pack::bytes(&url)
+                        .map(|b| gryt_core::http::Response { status: 200, content_type: "image/avif".into(), retry_after: None, location: None, body: b.to_vec() })
+                        .ok_or_else(|| gryt_core::http::Error("not in the emoji pack".into())),
                     None if local_allowed(&url) => std::fs::read(&url)
                         .map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body })
                         .map_err(|e| gryt_core::http::Error(e.to_string())),
