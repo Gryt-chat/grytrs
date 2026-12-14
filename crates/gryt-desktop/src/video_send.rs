@@ -572,10 +572,11 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
             if let Some(mut amf) = amf {
                 *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": "AMF" }));
                 let mut waiting: std::collections::VecDeque<(Instant, Instant, u32)> = Default::default();
+                let automatic = crate::screen_share_settings::automatic_codec();
                 let (mut hevc, mut hevc_failed, mut hevc_since) = (false, false, None::<Instant>);
                 loop {
                     hevc_since = HEVC_OK[track as usize].load(Ordering::Relaxed).then(|| hevc_since.unwrap_or_else(Instant::now));
-                    let want = !hevc_failed && hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
+                    let want = automatic && !hevc_failed && hevc_since.is_some_and(|t| t.elapsed() >= HEVC_AFTER);
                     if want != hevc && amf.in_flight() == 0 {
                         match crate::amf::AmfEncoder::new(&device, w, h, fps, adapt.kbps * 1000, want) {
                             Ok(Some(next)) => {
