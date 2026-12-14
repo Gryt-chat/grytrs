@@ -808,8 +808,11 @@ mod tests {
         let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = done.clone();
         let ticker = std::thread::spawn(move || {
+            // A yield can cost a whole time slice on a busy runner, and the fuel runs out first; pass the deadline in one burst.
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                engine.increment_epoch();
+                for _ in 0..1_000 {
+                    engine.increment_epoch();
+                }
                 std::thread::yield_now();
             }
         });
