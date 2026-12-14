@@ -2658,6 +2658,8 @@ impl Client {
                                     "unusable" => Some(Blocked::Unusable),
                                     "no-key" => Some(Blocked::NoKey),
                                     "own-key" => Some(Blocked::OwnKey),
+                                    "conflict" => Some(Blocked::Conflict),
+                                    "claimed" => Some(Blocked::Claimed),
                                     _ => None,
                                 })
                                 .collect();
