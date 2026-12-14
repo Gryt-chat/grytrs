@@ -49,6 +49,10 @@ pub const THEME_GROUP: (&str, &str) = (
     "Theme",
     "Pick one, or open the editor and change it while you use the app. A theme is a couple of dozen hex values, so a link is the whole thing \u{2014} paste one somebody sent you, or send yours.",
 );
+pub const EMOJI_GROUP: (&str, &str) = (
+    "Emoji style",
+    "Gryt draws emoji the same on every computer and phone. System uses the emoji that come with your device.",
+);
 pub const GOOGLE_GROUP: (&str, &str) = (
     "Typefaces from Google",
     "A theme can name any typeface. Turning this on lets Gryt fetch the ones that are not already on this machine from fonts.google.com, which means Google sees your address and that you are running Gryt. Off, a theme that names one of those falls back to a face you already have.",
@@ -123,6 +127,22 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             }))
     });
     let google = GOOGLE_FONTS.load(Ordering::Relaxed);
+    let gryt_emoji = crate::emoji_pack::GRYT_EMOJI.load(Ordering::Relaxed);
+    let emoji_radios = [(true, "Gryt"), (false, "System")].map(|(on, label)| {
+        div()
+            .id(gpui::SharedString::from(format!("emoji-style-{label}")))
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(px(t::TEXT_SM)).line_height(px(20.0))
+            .cursor_pointer()
+            .child(radio(gryt_emoji == on))
+            .child(label)
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                crate::emoji_pack::set(on);
+                cx.refresh_windows();
+            }))
+    });
     crate::user_settings::container()
         .child(crate::user_settings::heading("Theme"))
         .child(
@@ -153,6 +173,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                     .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(gryt_core::theme::editor::OPEN_EDITOR_TEXT)),
             ),
         )
+        .child(crate::user_settings::group(EMOJI_GROUP.0, EMOJI_GROUP.1).child(div().flex().flex_col().gap_2().children(emoji_radios)))
         .child(crate::user_settings::group(GOOGLE_GROUP.0, GOOGLE_GROUP.1).child(
             div()
                 .id("theme-google-fonts")

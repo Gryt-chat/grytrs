@@ -36,6 +36,7 @@ pub fn load() {
     for (flag, key, default) in switches() {
         flag.store(store.get(key, default.into()).as_bool().unwrap_or(default), Ordering::Relaxed);
     }
+    crate::emoji_pack::load(store.get("emojiStyle", "gryt".into()).as_str());
     *USER_VOLUMES.lock().expect("user volumes") = gryt_core::user_store::user_volumes(&store);
     let theme = crate::local_store::theme();
     crate::message_style::load(&theme);
