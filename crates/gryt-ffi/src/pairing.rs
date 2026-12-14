@@ -11,7 +11,7 @@ use gryt_core::pairing::HistoryProgress;
 use gryt_core::pairing_history as ph;
 use gryt_core::pairing_relay::{b64, unb64, Relay};
 use gryt_session::mls_dm::Input;
-use gryt_session::storage::{imported_keys, load_peer_pins, load_pins, put_imported_keys, save_peer_pin_changes, seed_or_create, Storage};
+use gryt_session::storage::{imported_keys, load_peer_pins, try_load_pins, put_imported_keys, save_peer_pin_changes, seed_or_create, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{oneshot, watch};
@@ -261,7 +261,7 @@ fn keep(store: &dyn Storage, envelope: &Envelope, own_hosts: &[String]) -> Resul
     if let Some(name) = envelope.servers.iter().find_map(|s| s.nickname.as_deref().filter(|n| !n.trim().is_empty())) {
         gryt_session::storage::set_nickname(store, name)?;
     }
-    let before = load_peer_pins(store);
+    let before = load_peer_pins(store)?;
     let mut after = before.clone();
     for (scope, members) in &envelope.pins {
         for (member, pin) in members {
@@ -270,13 +270,13 @@ fn keep(store: &dyn Storage, envelope: &Envelope, own_hosts: &[String]) -> Resul
             }
         }
     }
-    save_peer_pin_changes(store, &before, &after);
+    save_peer_pin_changes(store, &before, &after)?;
     Ok(())
 }
 
 fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, String> {
     let seed = seed_or_create(store)?.bytes;
-    let pins = load_pins(store);
+    let pins = try_load_pins(store)?;
     let servers = command["servers"].as_array().into_iter().flatten().filter_map(|s| {
         let host = s["host"].as_str()?.to_string();
         let scope = gryt_core::seed::identity_scope_for(&host, pins.origin_key_id(&host).as_deref());
@@ -284,7 +284,7 @@ fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, Strin
         Some(Server { name: s["name"].as_str().unwrap_or(&host).to_string(), host, scope, nickname: s["nickname"].as_str().map(Into::into), scheme })
     });
     let mut peer = std::collections::BTreeMap::<String, std::collections::BTreeMap<String, Value>>::new();
-    for (key, pin) in load_peer_pins(store) {
+    for (key, pin) in load_peer_pins(store)? {
         if let (Some((scope, member)), Ok(value)) = (key.rsplit_once(' '), serde_json::to_value(&pin)) {
             peer.entry(scope.to_string()).or_default().insert(member.to_string(), value);
         }
@@ -481,7 +481,7 @@ mod tests {
         let key = gryt_core::identity_backup::Key { scope: "srv:abc".into(), host: Some("chat.example".into()), identity: imported };
         put_imported_keys(&approver, &seed_or_create(&approver).unwrap().bytes, &[key]).unwrap();
         let pin = PeerPin { thumbprint: "t".into(), dm_public_key: b64(&[7u8; 32]), person_public_key: None, first_seen_at: 1, last_seen_at: 2, compared_at: None, dm_proven_at: None, person_proven_at: None };
-        save_peer_pin_changes(&approver, &Default::default(), &[("chat.example u1".to_string(), pin.clone())].into());
+        save_peer_pin_changes(&approver, &Default::default(), &[("chat.example u1".to_string(), pin.clone())].into()).unwrap();
         let servers = json!([{ "host": "chat.example", "name": "Chat", "secure": true }, { "host": "lan.example:5000", "secure": false, "nickname": "Kari" }]);
         let envelope = envelope_from(&approver, &json!({ "servers": servers, "name": "Kari's phone" })).unwrap();
         assert_eq!(envelope.from, "Kari's phone");
@@ -491,7 +491,7 @@ mod tests {
         let sent = pe::decode(&pe::encode(&envelope).unwrap()).unwrap();
         let phone = Memory::default();
         let mine = PeerPin { thumbprint: "mine".into(), ..pin.clone() };
-        save_peer_pin_changes(&phone, &Default::default(), &[("chat.example u1".to_string(), mine.clone())].into());
+        save_peer_pin_changes(&phone, &Default::default(), &[("chat.example u1".to_string(), mine.clone())].into()).unwrap();
         let old_state = gryt_session::mls_dm::key(&envelope.servers[0].scope, "state");
         phone.put(&old_state, b"sealed by the old seed").unwrap();
         let mut more = sent.clone();
@@ -505,8 +505,8 @@ mod tests {
         let seed = phone.seed.lock().unwrap().unwrap();
         assert_eq!(gryt_session::storage::identity_for(&phone, &seed, "srv:abc").unwrap().subject(), subject, "the approver's imported key came along");
         assert!(phone.get(&old_state).unwrap().is_none());
-        assert_eq!(load_peer_pins(&phone).get("chat.example u1"), Some(&mine), "a pin the phone has stays");
-        assert_eq!(load_peer_pins(&phone).get("chat.example u2"), Some(&pin));
+        assert_eq!(load_peer_pins(&phone).unwrap().get("chat.example u1"), Some(&mine), "a pin the phone has stays");
+        assert_eq!(load_peer_pins(&phone).unwrap().get("chat.example u2"), Some(&pin));
         assert_eq!(commit_json(&sent, None).unwrap()["servers"][1]["host"], "lan.example:5000");
         assert_eq!(link_json(&pn::State::Ended { reason: "expired".into() })["text"], gryt_core::pairing::new_device_end_text("expired"));
         assert_eq!(approve_json(&pa::State::Ended { reason: "unknown_code".into() })["text"], gryt_core::pairing::approver_end_text("unknown_code"));

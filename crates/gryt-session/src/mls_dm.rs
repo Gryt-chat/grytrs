@@ -330,7 +330,9 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                 }
                 Some(Input::Session(e)) => if let Some(r) = running.as_mut() {
                     let listed = matches!(e, Event::DirectMessages { .. } | Event::DirectOpened(_));
-                    session_event(r, &*store, e).await;
+                    if let Err(error) = session_event(r, &*store, e).await {
+                        out(DmEvent::Error(error));
+                    }
                     if listed {
                         r.flush(&*store, &seed, &device_name, &mut out).await;
                     }
@@ -596,7 +598,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     let seen_key = key(scope, "seen");
     let seen_store = store.clone();
     let people = Arc::new(PinnedPeople {
-        pins: Arc::new(Mutex::new(load_peer_pins(&**store))),
+        pins: Arc::new(Mutex::new(load_peer_pins(&**store)?)),
         scope: scope.into(),
         me: me.into(),
         own_person_key: gryt_core::person_key::derive(seed, scope)?.public_key,
@@ -621,16 +623,18 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
 }
 
-async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
+async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
     let p = &r.people;
     match e {
         Event::Members(list) => {
             let mut pins = p.pins.lock().unwrap();
             let before = pins.clone();
-            r.key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
-            if *pins != before {
-                *pins = save_peer_pin_changes(store, &before, &pins);
+            let mut next = before.clone();
+            let states = member_keys::evaluate(&mut next, &p.scope, None, None, &list, Some(&p.me), now_ms());
+            if next != before {
+                *pins = save_peer_pin_changes(store, &before, &next)?;
             }
+            r.key_states = states;
         }
         Event::DirectMessages { conversations, .. } => {
             for c in conversations {
@@ -644,6 +648,7 @@ async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) {
         }
         _ => {}
     }
+    Ok(())
 }
 
 async fn take_held(r: &mut Running) {
