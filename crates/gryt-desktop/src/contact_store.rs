@@ -36,3 +36,9 @@ pub fn save_contact(st: &mut Shared) {
     let filtered = cf::store_filtered(&stored(cf::FILTERED_KEY), &st.host, &st.filtered);
     local_store::set_item(cf::FILTERED_KEY, filtered.to_string());
 }
+
+pub fn wrote(shared: &std::sync::Mutex<Shared>, conversation_id: &str) {
+    let mut st = shared.lock().expect("ui state");
+    st.contact.wrote(conversation_id);
+    save_contact(&mut st);
+}
