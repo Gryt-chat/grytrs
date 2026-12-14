@@ -642,7 +642,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 status = ConnectionStatus.Ready
                 online = true
                 val identity = event.text("me")
-                if (me != null && me != identity) {
+                if (me != identity) {
+                    composers.values.forEach { it.flush() }
                     composers.clear()
                     privateDrafts.clear()
                     returned.clear()

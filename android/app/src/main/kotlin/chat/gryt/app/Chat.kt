@@ -342,7 +342,13 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     val key = threadId?.let { "${channel.id}/$it" } ?: channel.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val draft = remember(connection, connection.me, key) { connection.composers.getOrPut(key) { ChannelDraft() } }
+    val draft = remember(connection, connection.me, key) {
+        connection.composers.getOrPut(key) {
+            ChannelDraft(connection.me?.takeIf { it.isNotBlank() }?.let {
+                DraftStore(context, connection.server, it, channel.id, threadId)
+            })
+        }
+    }
     var staged by draft::staged
     val uploading = draft.uploading
     var problem by draft::problem
@@ -357,10 +363,10 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
         if (text.isBlank()) stopTyping() else if (now - typedAt >= 3000) { typedAt = now; connection.sendTyping(channel.id, threadId, true) }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, key) {
-        val away = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) stopTyping() }
+    DisposableEffect(lifecycle, draft) {
+        val away = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { draft.flush(); stopTyping() } }
         lifecycle.addObserver(away)
-        onDispose { lifecycle.removeObserver(away); stopTyping() }
+        onDispose { lifecycle.removeObserver(away); draft.flush(); stopTyping() }
     }
     LaunchedEffect(connection, key, connection.returned[channel.id], text, editing, uploading, staged) {
         if (threadId == null && editing == null && text.isEmpty() && !uploading && staged.isEmpty()) {
@@ -420,6 +426,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                         if (connection.send(channel.id, body, replyTo = replyTo, threadId = threadId)) {
                             connection.replying.remove(key)
                             draft.text = ""
+                            draft.flush()
                         } else problem = "Reconnect before sending."
                     } else {
                         val id = draft.begin(replyTo)
