@@ -183,6 +183,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var call: VoiceCall?
         get() = callState
         set(value) {
+            if (value?.phase != CallPhase.Connected || value.channelId != callState?.channelId || value.since != callState?.since) ScreenService.stop(this)
             callState = value
             if (value?.camera != true) cameraSender = cameraSender?.let { it.stop(); null }
         }
@@ -514,6 +515,20 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         call?.channelId?.takeIf { it == calling?.conversationId }?.let(::cancel)
         call = null
         session?.send(JSONObject(mapOf("type" to "voice_leave")))
+    }
+
+    var sharing by mutableStateOf(false)
+        internal set
+
+    fun canShareScreen() = call?.let { it.phase == CallPhase.Connected && (it.conversation || may(it.channelId, "share_screen")) } == true
+
+    fun shareScreen(context: Context, consent: android.content.Intent, failed: (String) -> Unit) {
+        if (!canShareScreen()) return
+        ScreenService.start(context, this, session ?: return, consent, failed)
+    }
+
+    fun announceScreen(on: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "screen", "on" to on)))
     }
 
     fun setCamera(context: Context, on: Boolean, front: Boolean = true, failed: (String) -> Unit = {}) {
