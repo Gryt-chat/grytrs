@@ -259,7 +259,7 @@ fn my_row(view: &Shared) -> Option<crate::Row> {
     view.members.iter().find(|m| m.id == view.me).cloned()
 }
 
-fn text_of(c: &Client, field: &gpui::Entity<crate::composer::Composer>, cx: &Context<Client>) -> String {
+fn text_of(_c: &Client, field: &gpui::Entity<crate::composer::Composer>, cx: &Context<Client>) -> String {
     field.read(cx).text().to_string()
 }
 
