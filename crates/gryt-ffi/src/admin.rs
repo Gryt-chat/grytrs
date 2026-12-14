@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::now_ms;
 
-pub const COMMANDS: &[&str] = &["server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+pub const COMMANDS: &[&str] = &["storage_overview", "server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
 
 pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -26,6 +26,13 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
     let kind = command["type"].as_str().unwrap_or_default();
     let refuse = |what: &str| Some(json!({ "type": "error", "message": format!("{kind} needs {what}") }));
     match (kind, text("server_user_id")) {
+        ("storage_overview", _) => {
+            if can_view_storage(&state.lock().expect("state")) {
+                send(Command::StorageOverview)
+            } else {
+                Some(json!({ "type": "storage_error", "message": "Manage server permission required." }))
+            }
+        }
         ("server_settings", _) => send(Command::GetServerSettings),
         ("invites", _) => {
             let _ = commands.send(Command::ListRoleDefinitions);
@@ -75,6 +82,19 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
 
 fn holds(st: &ServerState, permission: &str) -> bool {
     st.permissions.iter().any(|p| p == permission)
+}
+
+pub fn can_view_storage(st: &ServerState) -> bool {
+    st.is_owner || (st.permissions_known && holds(st, "manage_server"))
+}
+
+pub fn storage_overview(overview: &gryt_core::storage::Overview) -> Value {
+    use gryt_core::{discord_import::format_file_size as size, storage};
+    let kinds: Vec<_> = storage::kinds(overview).into_iter()
+        .map(|(kind, bytes)| json!({"label": storage::kind_label(kind), "size": size(bytes)})).collect();
+    let channels: Vec<_> = overview.channels.iter()
+        .map(|c| json!({"label": storage::channel_label(c), "size": size(c.bytes), "files": c.files})).collect();
+    json!({"type": "storage_overview", "used": size(overview.used), "limit": overview.limit.map(size), "kinds": kinds, "channels": channels})
 }
 
 pub fn rights(st: &ServerState) -> Value {
@@ -160,6 +180,16 @@ fn member_actions(st: &ServerState, id: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn storage_summary_excludes_file_details_and_keeps_unknown_quota() {
+        let mut overview = gryt_core::storage::Overview { used: 2048, ..Default::default() };
+        overview.files.push(gryt_core::storage::File::default());
+        let summary = super::storage_overview(&overview);
+        assert_eq!(summary["used"], "2.0 KB");
+        assert!(summary["limit"].is_null());
+        assert!(summary.get("files").is_none());
+    }
+
     use super::*;
     use gryt_core::protocol::PublicClient;
     use tokio::sync::mpsc::unbounded_channel;
