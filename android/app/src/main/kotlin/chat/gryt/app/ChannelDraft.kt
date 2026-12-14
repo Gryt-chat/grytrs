@@ -5,26 +5,52 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.UUID
 
-class ChannelDraft {
+class ChannelDraft(private val disk: DraftStore? = null) {
     private var revision = 0L
     private var content by mutableStateOf("")
     var text: String
         get() = content
         set(value) {
-            if (value != content) revision++
-            content = value
+            if (value != content) {
+                revision++
+                content = value
+                save()
+            }
         }
-    var staged by mutableStateOf(emptyList<StagedFile>())
+    private var files by mutableStateOf(emptyList<StagedFile>())
+    var staged: List<StagedFile>
+        get() = files
+        set(value) {
+            if (files != value) {
+                files = value
+                save()
+            }
+        }
     var problem by mutableStateOf<String?>(null)
     private class Attempt(val id: String, val revision: Long, val files: List<StagedFile>, val reply: String?)
     private var pending by mutableStateOf<Attempt?>(null)
     val uploading get() = pending != null
+
+    init {
+        disk?.load()?.let { saved ->
+            content = saved.text
+            files = saved.files
+            if (saved.incomplete) problem = "Check the previous send and reattach any missing files."
+        }
+    }
+
+    private fun save(flush: Boolean = false) {
+        disk?.save(content, files, uploading, flush)
+    }
+
+    fun flush() = save(true)
 
     fun begin(reply: String?): String {
         check(!uploading)
         val id = UUID.randomUUID().toString()
         pending = Attempt(id, revision, staged, reply)
         problem = null
+        flush()
         return id
     }
 
@@ -32,10 +58,14 @@ class ChannelDraft {
         val sent = pending?.takeIf { it.id == id } ?: return false
         pending = null
         problem = error
-        if (error != null) return false
+        if (error != null) {
+            flush()
+            return false
+        }
         val unchanged = revision == sent.revision && staged == sent.files && sent.reply == reply
         staged = staged - sent.files.toSet()
         if (unchanged) text = ""
+        flush()
         return unchanged
     }
 
