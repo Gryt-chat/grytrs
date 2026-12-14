@@ -49,10 +49,6 @@ fn with<R>(f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
     EDITOR.lock().expect("theme editor").as_mut().map(f)
 }
 
-pub fn is_open() -> bool {
-    EDITOR.lock().expect("theme editor").is_some()
-}
-
 fn appearance() -> Appearance {
     if crate::appearance::is_dark() { Appearance::Dark } else { Appearance::Light }
 }
