@@ -549,11 +549,6 @@ mod tests {
 
     #[test]
     fn an_expired_token_is_refreshed_and_a_rejected_refresh_signs_out() {
-        let dir = std::env::temp_dir().join(format!("gryt-account-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // SAFETY: the only test that sets it.
-        unsafe { std::env::set_var("GRYT_RS_SEED_FILE", dir.join("seed")) };
-
         let (url, served) = fake_issuer(vec![(200, r#"{"access_token":"new","refresh_token":"r2","expires_in":300}"#), (400, r#"{"error":"invalid_grant"}"#)]);
         signed_in(crate::now_ms() + 120_000);
         assert_eq!(block_on(fresh_tokens_from(&url)).unwrap().access_token, "old", "still good: no refresh");
