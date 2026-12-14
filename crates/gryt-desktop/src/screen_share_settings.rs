@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::select::Pick;
 use crate::theme::rgb;
-use crate::{icons, theme as t, Client};
+use crate::{theme as t, Client};
 
 fn text(key: &str, fallback: &str) -> String {
     crate::user_store_file::read().get(key, json!(fallback)).as_str().unwrap_or(fallback).to_string()
@@ -37,22 +37,13 @@ fn field(title: &'static str, description: &'static str, control: AnyElement) ->
         .into_any_element()
 }
 
-fn disabled_select(current: &str) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .h(px(44.0))
-        .px_4()
-        .rounded(px(t::radius_field()))
-        .bg(rgb(t::SURFACE_RAISED))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .opacity(0.5)
-        .text_size(px(t::TEXT_SM))
-        .child(current.to_string())
-        .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-        .into_any_element()
+fn codec_preference(saved: &str) -> &'static str {
+    if saved == "h264" { "h264" } else { "auto" }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub fn automatic_codec() -> bool {
+    codec_preference(&text("screenShareCodec", "auto")) == "auto"
 }
 
 fn store(key: &'static str, value: serde_json::Value) -> Pick {
@@ -64,28 +55,32 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let fps = number("screenShareFps", 30.0);
     let experimental = flag("experimentalScreenShare", false);
     let gaming = flag("screenShareGamingMode", true);
-    let codec = text("screenShareCodec", "auto");
+    let codec = codec_preference(&text("screenShareCodec", "auto"));
     let max_bitrate = number("screenShareMaxBitrate", 0.0);
-    let svc = text("screenShareScalabilityMode", "L1T3");
 
     let qualities = sq::QUALITIES.iter().map(|(q, _, _)| (sq::quality_label(q), *q == quality, store("screenShareQuality", json!(q)))).collect();
     let mut rates: Vec<u32> = sq::SCREEN_FPS.iter().chain(experimental.then_some(&sq::EXPERIMENTAL_SCREEN_FPS[..]).unwrap_or(&[])).copied().collect();
     rates.sort_unstable();
     let fps_label = |f: u32| format!("{f} FPS{}", if f > 60 { " (Native)" } else { "" });
     let rate_options = rates.iter().map(|f| (fps_label(*f), f64::from(*f) == fps, store("screenShareFps", json!(f)))).collect();
-    let codecs: [(&str, &str); 2] = [("auto", "Auto (H.264)"), ("h264", "H.264")];
-    let codec_label = codecs.iter().find(|(v, _)| *v == codec).map_or("Auto (H.264)", |(_, l)| l);
+    let codecs: &[(&str, &str)] = if cfg!(any(windows, target_os = "macos")) {
+        &[("auto", "Auto"), ("h264", "H.264 only")]
+    } else {
+        &[("auto", "H.264")]
+    };
+    let codec = if codecs.len() == 1 { "auto" } else { codec };
+    let codec_help = if codecs.len() == 1 {
+        "This platform sends H.264 with a single layer."
+    } else {
+        "Auto starts in H.264 and can switch to HEVC when the encoder and viewers support it. H.264 only keeps new shares in compatibility mode. Both use a single layer."
+    };
+    let codec_label = codecs.iter().find(|(v, _)| *v == codec).map_or("Auto", |(_, l)| l);
     let codec_options = codecs.iter().map(|(v, l)| (l.to_string(), *v == codec, store("screenShareCodec", json!(v)))).collect();
     let bitrate_label = |mbps: u32| if mbps == 0 { "Auto".to_string() } else { format!("{mbps} Mbps") };
     let bitrate_options = sq::SCREEN_BITRATES_MBPS
         .iter()
         .map(|m| (bitrate_label(*m), f64::from(*m) * 1_000_000.0 == max_bitrate, store("screenShareMaxBitrate", json!(m * 1_000_000))))
         .collect();
-    let svc_label = match svc.as_str() {
-        "L1T1" => "Off (L1T1)",
-        "L1T2" => "2 layers (L1T2)",
-        _ => "3 layers (L1T3)",
-    };
     let gaming_switch = crate::ui::switch("share-gaming-mode", gaming).on_mouse_down(
         gpui::MouseButton::Left,
         cx.listener(move |_, _, _, cx| {
@@ -103,9 +98,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(field("Quality", "The size a new share starts at. Lower uses less bandwidth.", crate::select::select("share-quality-default", sq::quality_label(quality), qualities, cx)))
         .child(field("Frame rate", "Above 60 uses native capture, which only the Windows desktop app has.", crate::select::select("share-fps-default", fps_label(fps as u32), rate_options, cx)))
         .child(field("Gaming mode", "Gives fast-moving content like games 50% more bitrate, so motion stays smooth.", div().child(gaming_switch).into_any_element()))
-        .child(field("Codec", "H.264 runs on almost any GPU. VP9 and AV1 compress better but need a newer one (RTX 40+, Intel Arc, AMD RX 7000+).", crate::select::select("share-codec", codec_label, codec_options, cx)))
+        .child(field("Codec", codec_help, crate::select::select("share-codec", codec_label, codec_options, cx)))
         .child(field("Bitrate", "Auto works it out from quality and frame rate. Higher is sharper but needs more upload.", crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
-        .child(field("SVC layers", "Only VP9 and AV1 have these. Pick one of them above to turn it on.", disabled_select(svc_label)))
         .child(crate::user_settings::toggle_with(
             "experimental-screen-share",
             "Experimental screen share",
@@ -116,4 +110,12 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             cx,
         ))
         .into_any_element()
+}
+
+#[test]
+fn explicit_h264_is_pinned_and_unavailable_preferences_fall_back_to_auto() {
+    assert_eq!(codec_preference("h264"), "h264");
+    for saved in ["auto", "vp9", "av1", ""] {
+        assert_eq!(codec_preference(saved), "auto");
+    }
 }
