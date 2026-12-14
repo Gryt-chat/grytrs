@@ -41,7 +41,7 @@ fn start(kv: &HashMap<String, String>) -> (Offers, Arc<QuicRelay>, Option<Arc<gr
         tokio::spawn(q.clone().serve(quic_server(port, t)));
         None
     } else {
-        let u = gryt_sfu::udp::Udp::listen(port, vec!["127.0.0.1".into()]).unwrap();
+        let u = gryt_sfu::udp::Udp::listen("", port, vec!["127.0.0.1".into()]).unwrap();
         tokio::spawn(u.clone().serve());
         Some(u)
     };

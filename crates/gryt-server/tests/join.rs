@@ -22,6 +22,7 @@ async fn serve(env: &[(&str, &str)], data: Option<&std::path::Path>) -> (Ws, Str
     let addr = listener.local_addr().unwrap().to_string();
     let mut map: std::collections::HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     map.entry("DATA_DIR".into()).or_insert_with(|| scratch().to_string_lossy().into());
+    map.entry("METRICS_PORT".into()).or_insert_with(|| "0".into());
     let cfg = gryt_server::Config::from_map(&map);
     let db = data.map(|d| gryt_server::db::open(d).unwrap());
     tokio::spawn(gryt_server::serve(listener, cfg, db));

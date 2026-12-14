@@ -35,7 +35,8 @@ async fn gzips_only_when_asked() {
         ("ICE_ADVERTISE_IP", "127.0.0.1".into()),
         ("DEBUG", "false".into()),
     ];
-    let cfg = gryt_sfu::config::Config::from(&env.into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap();
+    let mut cfg = gryt_sfu::config::Config::from(&env.into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap();
+    cfg.public_host = "127.0.0.1".into();
     tokio::spawn(gryt_sfu::http::run(cfg));
     tokio::time::sleep(Duration::from_millis(500)).await;
 
