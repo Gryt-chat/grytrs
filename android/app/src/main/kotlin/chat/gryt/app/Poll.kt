@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +65,36 @@ import org.json.JSONObject
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PollCard(poll: JSONObject, vote: (List<Int>) -> Unit) {
+    val deadline = poll.optLong("deadline_ms", Long.MAX_VALUE)
+    val finalView = poll.optJSONObject("final_view")
+    fun expired() = System.currentTimeMillis() >= deadline
+    var ended by remember(poll) { mutableStateOf(expired()) }
+    if (finalView != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle, poll) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) ended = expired()
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(poll, ended) {
+            while (!ended) {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0) {
+                    ended = true
+                    break
+                }
+                delay(remaining.coerceAtMost(1000L))
+            }
+        }
+    }
+    val display = if (ended && finalView != null) finalView else poll
+    PollBody(display) { if (!expired()) vote(it) }
+}
+
+@Composable
+private fun PollBody(poll: JSONObject, vote: (List<Int>) -> Unit) {
     val c = colors
     var shown by remember { mutableStateOf<Int?>(null) }
     val results = poll.optBoolean("results")
