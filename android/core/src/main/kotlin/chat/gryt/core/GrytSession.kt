@@ -1,8 +1,6 @@
 package chat.gryt.core
 
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.receiveAsFlow
 import org.json.JSONObject
 
 internal object GrytNative {
@@ -25,7 +23,7 @@ internal object GrytNative {
 class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = null) : AutoCloseable {
     private val store = storage?.let { GrytNative.storeNew(it).also { s -> check(s != 0L) { "the storage couldn't be bound" } } } ?: 0L
     private var handle = GrytNative.sessionNew(config.toString().toByteArray(), store)
-    private val received = Channel<JSONObject>(Channel.UNLIMITED)
+    private val received = EventInbox(512, JSONObject().put("type", "event_overflow"))
     private val receiver: Long
     private val videoReceiver: Long
 
@@ -48,7 +46,9 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
 
     @Suppress("unused")
     private fun onEvent(json: ByteArray) {
-        received.trySend(JSONObject(String(json)))
+        val event = JSONObject(String(json))
+        val key = event.optString("type").takeIf { it == "voice_report" || it == "sidebar" || it == "reachable" }
+        received.offer(event, key)
     }
 
     fun send(command: JSONObject): Unit = synchronized(this) {
@@ -62,7 +62,7 @@ class GrytSession(config: JSONObject = JSONObject(), storage: DeviceStorage? = n
         when (GrytNative.sessionSendVideo(handle, track, keyframe, data)) { -1 -> null; 1 -> true; else -> false }
     }
 
-    val events: Flow<JSONObject> = received.receiveAsFlow()
+    val events: Flow<JSONObject> = received.events
 
     companion object {
         private val bare by lazy { GrytNative.sessionNew("{}".toByteArray(), 0L) }
