@@ -518,6 +518,7 @@ fn capture(generation: u64, mut next: impl FnMut() -> io::Result<Option<Nv12>>, 
         if flipped {
             mirror(&mut frame);
         }
+        crate::face::offer(&frame);
         let size = (frame.width, frame.height);
         *SIZE.lock().unwrap() = size;
         SHOWN.fetch_add(1, Ordering::Relaxed);
@@ -592,6 +593,7 @@ pub fn error() -> Option<&'static str> {
 }
 
 pub fn stop() {
+    crate::face::cancel();
     GENERATION.fetch_add(1, Ordering::Relaxed);
     RUNNING.store(false, Ordering::Relaxed);
 }

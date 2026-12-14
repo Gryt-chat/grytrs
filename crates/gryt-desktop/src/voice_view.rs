@@ -114,7 +114,7 @@ pub(crate) fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
     let on = camera_on(view, id);
     if id == view.me {
         let own = crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK);
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         {
             let (x, y) = crate::face::local();
             crate::video_presenter::set_framing(own, x, y);
