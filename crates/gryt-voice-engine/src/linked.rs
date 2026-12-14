@@ -73,9 +73,14 @@ unsafe impl Send for State {}
 
 type Emit = Box<dyn FnMut(&str) + Send>;
 
+struct Output {
+    emit: Option<Emit>,
+    pending: std::collections::VecDeque<String>,
+}
+
 struct Inner {
     state: Mutex<State>,
-    emit: Mutex<Emit>,
+    output: Mutex<Output>,
     quit: AtomicBool,
 }
 
@@ -270,6 +275,27 @@ impl State {
     }
 }
 
+impl Inner {
+    fn update(&self, work: impl FnOnce(&mut State, &mut Vec<String>)) {
+        let mut state = self.state.lock().unwrap();
+        let mut lines = Vec::new();
+        work(&mut state, &mut lines);
+        if lines.is_empty() {
+            return;
+        }
+        let mut output = self.output.lock().unwrap();
+        output.pending.extend(lines);
+        drop(state);
+        let Some(mut emit) = output.emit.take() else { return };
+        while let Some(line) = output.pending.pop_front() {
+            drop(output);
+            emit(&line);
+            output = self.output.lock().unwrap();
+        }
+        output.emit = Some(emit);
+    }
+}
+
 impl Engine {
     pub fn new(on_line: impl FnMut(&str) + Send + 'static) -> Option<Self> {
         let state = State {
@@ -280,15 +306,11 @@ impl Engine {
             mic: String::new(),
             speaker: String::new(),
         };
-        let inner = Arc::new(Inner { state: Mutex::new(state), emit: Mutex::new(Box::new(on_line)), quit: AtomicBool::new(false) });
+        let inner = Arc::new(Inner { state: Mutex::new(state), output: Mutex::new(Output { emit: Some(Box::new(on_line)), pending: Default::default() }), quit: AtomicBool::new(false) });
         let looping = inner.clone();
         let reporter = std::thread::spawn(move || {
             while !looping.quit.load(Ordering::Relaxed) {
-                let state = looping.state.lock().unwrap();
-                if let Some(line) = state.report() {
-                    (looping.emit.lock().unwrap())(&line);
-                }
-                drop(state);
+                looping.update(|state, out| out.extend(state.report()));
                 std::thread::sleep(Duration::from_millis(50));
             }
         });
@@ -296,20 +318,14 @@ impl Engine {
     }
 
     pub fn command(&self, line: &str) {
-        let mut state = self.inner.state.lock().unwrap();
-        let mut out = Vec::new();
-        state.command(line, &mut out);
-        let mut emit = self.inner.emit.lock().unwrap();
-        for line in out {
-            emit(&line);
-        }
+        self.inner.update(|state, out| state.command(line, out));
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
         self.inner.quit.store(true, Ordering::Relaxed);
-        if let Some(r) = self.reporter.take() {
+        if let Some(r) = self.reporter.take().filter(|r| r.thread().id() != std::thread::current().id()) {
             let _ = r.join();
         }
         self.inner.state.lock().unwrap().stop();
@@ -320,6 +336,23 @@ impl Drop for Engine {
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn callbacks_can_issue_commands_without_reordering_the_batch() {
+        let weak = Arc::new(std::sync::OnceLock::<std::sync::Weak<Engine>>::new());
+        let link = weak.clone();
+        let (tx, rx) = channel();
+        let engine = Arc::new(Engine::new(move |line| {
+            tx.send(line.to_string()).unwrap();
+            if line.starts_with("device capture") {
+                link.get().unwrap().upgrade().unwrap().command("share include 1");
+            }
+        }).unwrap());
+        weak.set(Arc::downgrade(&engine)).unwrap();
+        engine.command("devices");
+        let lines: Vec<_> = rx.try_iter().collect();
+        assert_eq!(lines, ["device capture Test tone", "device playback Test sink", "devices 2", "share 0"]);
+    }
 
     #[test]
     fn answers_like_the_helper() {
