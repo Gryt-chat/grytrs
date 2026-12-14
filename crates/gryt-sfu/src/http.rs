@@ -297,7 +297,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
         Arc::new(crate::hub::Hub::new(crate::hub::VIDEO))
     });
-    let wt = on.then(|| crate::wt::Wt::new(cfg.audio_transport_port, cfg.ice_advertise_ips.clone(), audio.clone(), video.clone()));
+    let wt = on.then(|| crate::wt::Wt::new(cfg.public_host.clone(), cfg.audio_transport_port, cfg.ice_advertise_ips.clone(), audio.clone(), video.clone()));
     if let Some(w) = &wt {
         tokio::spawn(w.clone().serve());
         eprintln!("🎙️ Audio transport on UDP {} for {:?}", cfg.audio_transport_port, cfg.ice_advertise_ips);
@@ -305,7 +305,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     let udp = match cfg.audio_udp_port {
         0 => None,
         _ if wt.is_none() => None,
-        port => match crate::udp::Udp::listen(port, cfg.ice_advertise_ips.clone()) {
+        port => match crate::udp::Udp::listen(&cfg.public_host, port, cfg.ice_advertise_ips.clone()) {
             Ok(u) => {
                 eprintln!("🎙️ Native audio on UDP {port}");
                 Some(u)
@@ -364,7 +364,12 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     crate::signal::start_sweeps(&sfu);
     let c = sfu.clone();
     tokio::spawn(serve(control_listener, move |req| control(c.clone(), req)));
-    let public_listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", cfg.port)).await?;
+    let public_host = match cfg.public_host.as_str() {
+        "" => "0.0.0.0".to_string(),
+        h if h.contains(':') => format!("[{h}]"),
+        h => h.to_string(),
+    };
+    let public_listener = tokio::net::TcpListener::bind(format!("{public_host}:{}", cfg.port)).await?;
     eprintln!("🚀 SFU listening on port {}", cfg.port);
     let p = sfu.clone();
     serve(public_listener, move |req| public(p.clone(), req)).await;
