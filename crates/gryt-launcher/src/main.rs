@@ -126,20 +126,36 @@ mod win {
         std::fs::read_to_string(path).ok().map(|s| s.trim().to_string()).filter(|s| valid_version(s))
     }
 
+    fn put(root: &Path, key: &str, value: &str) -> std::io::Result<()> {
+        let temp = root.join(format!("{key}.new"));
+        std::fs::write(&temp, value)?;
+        std::fs::rename(temp, root.join(key))
+    }
+
     fn launch(args: &[OsString]) -> Result<(), String> {
         let root = here()?;
-        let mut version = read(&root.join("current")).ok_or("GrytRS isn't installed properly. Run its setup again.")?;
+        let installed = |key: &str| read(&root.join(key)).filter(|v| root.join(format!("app-{v}")).join(APP_EXE).is_file());
+        let previous = installed("previous");
+        let mut version = match installed("current") {
+            Some(v) => v,
+            None => {
+                let p = previous.clone().ok_or("GrytRS isn't installed properly. Run its setup again.")?;
+                let _ = std::fs::remove_file(root.join("trial"));
+                let _ = put(&root, "current", &p);
+                p
+            }
+        };
         let tries = std::fs::read_to_string(root.join("trial")).ok().and_then(|s| s.trim().parse().ok());
         match trial(tries) {
             Trial::Run(Some(n)) => {
-                let _ = std::fs::write(root.join("trial"), n.to_string());
+                let _ = put(&root, "trial", &n.to_string());
             }
             Trial::Run(None) => {}
             Trial::RollBack => {
                 let _ = std::fs::remove_file(root.join("trial"));
-                if let Some(previous) = read(&root.join("previous")).filter(|p| root.join(format!("app-{p}")).join(APP_EXE).is_file()) {
-                    let _ = std::fs::write(root.join("skip"), &version);
-                    let _ = std::fs::write(root.join("current"), &previous);
+                if let Some(previous) = previous.filter(|p| *p != version) {
+                    let _ = put(&root, "skip", &version);
+                    let _ = put(&root, "current", &previous);
                     version = previous;
                 }
             }
