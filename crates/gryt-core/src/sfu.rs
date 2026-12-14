@@ -268,8 +268,8 @@ pub async fn probe_audio(offer: &AudioUdp) -> bool {
     let Some(mut sealer) = crate::video_seal::Session::new(offer.session, &offer.key) else { return false };
     for endpoint in offer.addrs.iter().take(4) {
         let attempt = async {
-            let bind = if endpoint.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" };
-            let socket = tokio::net::UdpSocket::bind(bind).await.ok()?;
+            let to: std::net::SocketAddr = tokio::net::lookup_host(endpoint.as_str()).await.ok()?.next()?;
+            let socket = tokio::net::UdpSocket::bind(crate::video_link::local_for(to)).await.ok()?;
             socket.connect(endpoint).await.ok()?;
             socket.send(&sealer.seal(&[0; 8], &[])?).await.ok()?;
             let mut buf = [0u8; 2048];

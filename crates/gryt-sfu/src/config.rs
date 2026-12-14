@@ -17,6 +17,8 @@ pub struct Config {
     pub metrics_host: String,
     pub control_port: u16,
     pub control_host: String,
+    // Not read from the environment, since Go has no such setting; tests set it to stay on loopback.
+    pub public_host: String,
     pub max_peers: usize,
     pub ping_interval: Duration,
     pub pong_timeout: Duration,
@@ -150,6 +152,7 @@ impl Config {
             metrics_host: host("SFU_METRICS_HOST", "serve metrics to")?,
             control_port: lenient_port("SFU_CONTROL_PORT", 9092, 1),
             control_host: host("SFU_CONTROL_HOST", "take registration from")?,
+            public_host: String::new(),
             max_peers,
             ping_interval,
             pong_timeout,

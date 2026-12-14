@@ -106,6 +106,7 @@ impl Out for DatagramOut {
 type Stream = h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 
 pub struct Wt {
+    bind: String,
     port: u16,
     hosts: Vec<String>,
     pub certs: Arc<Certs>,
@@ -116,9 +117,9 @@ pub struct Wt {
 }
 
 impl Wt {
-    pub fn new(port: u16, hosts: Vec<String>, audio: Arc<Hub>, video: Option<Arc<Hub>>) -> Arc<Wt> {
+    pub fn new(bind: String, port: u16, hosts: Vec<String>, audio: Arc<Hub>, video: Option<Arc<Hub>>) -> Arc<Wt> {
         let ips: Vec<IpAddr> = hosts.iter().filter_map(|h| h.parse().ok()).collect();
-        Arc::new(Wt { port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default() })
+        Arc::new(Wt { bind, port, hosts, certs: Arc::new(Certs::new(ips)), tickets: Tickets::default(), audio, video, video_tickets: Tickets::default() })
     }
 
     pub fn urls(&self, path: &str) -> Vec<String> {
@@ -131,7 +132,7 @@ impl Wt {
         tls.alpn_protocols = vec![b"h3".to_vec()];
         let cfg = quinn::ServerConfig::with_crypto(Arc::new(quinn::crypto::rustls::QuicServerConfig::try_from(tls)?));
         let runtime = quinn::default_runtime().ok_or("no async runtime")?;
-        Ok(quinn::Endpoint::new(quinn::EndpointConfig::default(), Some(cfg), crate::udp::bind(self.port)?, runtime)?)
+        Ok(quinn::Endpoint::new(quinn::EndpointConfig::default(), Some(cfg), crate::udp::bind(&self.bind, self.port)?, runtime)?)
     }
 
     pub async fn serve(self: Arc<Self>) {

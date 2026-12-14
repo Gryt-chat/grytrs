@@ -136,12 +136,7 @@ pub(crate) fn render() -> String {
     out
 }
 
-pub(crate) fn start() {
-    let port: u16 = match std::env::var("METRICS_PORT").ok().filter(|p| !p.is_empty()).map(|p| p.parse::<u16>()) {
-        None => 9091,
-        Some(Ok(p)) => p,
-        Some(Err(_)) => 0,
-    };
+pub(crate) fn start(port: u16) {
     if port == 0 {
         return eprintln!("METRICS_PORT=0, so metrics are recorded but not served anywhere");
     }

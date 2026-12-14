@@ -96,19 +96,26 @@ pub struct Udp {
     sessions: Mutex<HashMap<u32, Arc<Session>>>,
 }
 
-pub(crate) fn bind(port: u16) -> std::io::Result<std::net::UdpSocket> {
+pub(crate) fn bind(host: &str, port: u16) -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Socket, Type};
-    let v6 = Socket::new(Domain::IPV6, Type::DGRAM, None).and_then(|s| {
-        s.set_only_v6(false)?;
-        s.bind(&SocketAddr::from(([0u16; 8], port)).into())?;
-        Ok(s)
-    });
-    let s = match v6 {
-        Ok(s) => s,
-        Err(_) => {
-            let s = Socket::new(Domain::IPV4, Type::DGRAM, None)?;
-            s.bind(&SocketAddr::from(([0u8; 4], port)).into())?;
-            s
+    let s = if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        let at = SocketAddr::new(ip, port);
+        let s = Socket::new(Domain::for_address(at), Type::DGRAM, None)?;
+        s.bind(&at.into())?;
+        s
+    } else {
+        let v6 = Socket::new(Domain::IPV6, Type::DGRAM, None).and_then(|s| {
+            s.set_only_v6(false)?;
+            s.bind(&SocketAddr::from(([0u16; 8], port)).into())?;
+            Ok(s)
+        });
+        match v6 {
+            Ok(s) => s,
+            Err(_) => {
+                let s = Socket::new(Domain::IPV4, Type::DGRAM, None)?;
+                s.bind(&SocketAddr::from(([0u8; 4], port)).into())?;
+                s
+            }
         }
     };
     let _ = s.set_recv_buffer_size(SOCKET_BUFFER);
@@ -122,8 +129,8 @@ pub(crate) fn join_host_port(host: &str, port: u16) -> String {
 }
 
 impl Udp {
-    pub fn listen(port: u16, hosts: Vec<String>) -> std::io::Result<Arc<Udp>> {
-        let sock = Arc::new(UdpSocket::from_std(bind(port)?)?);
+    pub fn listen(bind_host: &str, port: u16, hosts: Vec<String>) -> std::io::Result<Arc<Udp>> {
+        let sock = Arc::new(UdpSocket::from_std(bind(bind_host, port)?)?);
         Ok(Arc::new(Udp { sock, hosts, port, sessions: Mutex::default() }))
     }
 
@@ -263,7 +270,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_sealed_packet_joins_and_reaches_the_other_session() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into(), "::1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into(), "::1".into()]).unwrap();
         let port = udp.sock.local_addr().unwrap().port();
         tokio::spawn(udp.clone().serve());
         let offers: Vec<Value> = ["a", "b"].iter().map(|p| udp.offer(&hub, p, "room")).collect();
@@ -297,7 +304,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn doctor_verifies_the_offered_media_path_without_a_microphone() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let addr = udp.sock.local_addr().unwrap();
         tokio::spawn(udp.clone().serve());
         let mut offer: gryt_core::sfu::AudioUdp = serde_json::from_value(udp.offer(&hub, "probe", "room")).unwrap();
@@ -311,7 +318,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_keep_alive_is_answered_with_an_empty_packet_once_the_address_is_proven() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let port = udp.sock.local_addr().unwrap().port();
         tokio::spawn(udp.clone().serve());
         let o = udp.offer(&hub, "a", "room");
@@ -339,7 +346,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_genuine_newest_packet_moves_the_session_and_a_keep_alive_goes_nowhere() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let o = udp.offer(&hub, "a", "room");
         let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
         let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
@@ -395,7 +402,7 @@ mod tests {
     #[tokio::test]
     async fn a_slow_pong_still_proves_the_address_after_a_second_ping() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let o = udp.offer(&hub, "a", "room");
         let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
         let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
@@ -431,7 +438,7 @@ mod tests {
     #[tokio::test]
     async fn a_lost_ping_is_sent_again_with_the_same_nonce_and_only_to_its_address() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let o = udp.offer(&hub, "a", "room");
         let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
         let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
@@ -456,7 +463,7 @@ mod tests {
     #[tokio::test]
     async fn video_follows_only_to_the_ip_its_audio_is_at() {
         let (audio, video) = (Arc::new(Hub::new(crate::hub::AUDIO)), Arc::new(Hub::new(crate::hub::VIDEO)));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let ids: Vec<u32> = [&audio, &video].iter().map(|h| udp.offer(h, "a", "room")["session"].as_u64().unwrap() as u32).collect();
         let session = |i: usize| udp.sessions.lock().unwrap()[&ids[i]].clone();
         let now = Instant::now();
@@ -476,7 +483,7 @@ mod tests {
     #[tokio::test]
     async fn the_last_counter_is_used_once_then_the_session_ends() {
         let hub = Arc::new(Hub::new(crate::hub::AUDIO));
-        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
         let o = udp.offer(&hub, "a", "room");
         let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
         let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));

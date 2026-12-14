@@ -82,8 +82,8 @@ impl VideoLink {
         let to = offer.addrs.first().ok_or_else(|| io::Error::other("the video offer has no address"))?;
         let session = Session::new(offer.session, &offer.key).ok_or_else(|| io::Error::other("the video offer's key is unusable"))?;
         let to = tokio::net::lookup_host(to).await?.next().ok_or_else(|| io::Error::other("the video address doesn't resolve"))?;
-        let socket = UdpSocket::from_std(bind_with_room(to.is_ipv6())?)?;
-        let route = Arc::new(std::net::UdpSocket::bind(if to.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" })?);
+        let socket = UdpSocket::from_std(bind_with_room(to)?)?;
+        let route = Arc::new(std::net::UdpSocket::bind(local_for(to))?);
         let pipe = Pipe::Udp { socket: Arc::new(socket), to, route, session: Arc::new(Mutex::new(session)) };
         let link = VideoLink::new(pipe);
         link.keep_alive().await?;
@@ -372,13 +372,23 @@ mod tests {
 
 const SOCKET_BUFFER: usize = 8 << 20;
 
-fn bind_with_room(v6: bool) -> io::Result<std::net::UdpSocket> {
+pub(crate) fn local_for(to: SocketAddr) -> SocketAddr {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let ip: IpAddr = match (to.is_ipv6(), to.ip().is_loopback()) {
+        (false, false) => Ipv4Addr::UNSPECIFIED.into(),
+        (false, true) => Ipv4Addr::LOCALHOST.into(),
+        (true, false) => Ipv6Addr::UNSPECIFIED.into(),
+        (true, true) => Ipv6Addr::LOCALHOST.into(),
+    };
+    SocketAddr::new(ip, 0)
+}
+
+fn bind_with_room(to: SocketAddr) -> io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
-    let (domain, any) = if v6 { (Domain::IPV6, "[::]:0") } else { (Domain::IPV4, "0.0.0.0:0") };
-    let socket = Socket::new(domain, Type::DGRAM, Some(Protocol::UDP))?;
+    let socket = Socket::new(Domain::for_address(to), Type::DGRAM, Some(Protocol::UDP))?;
     let _ = socket.set_recv_buffer_size(SOCKET_BUFFER);
     let _ = socket.set_send_buffer_size(SOCKET_BUFFER);
     socket.set_nonblocking(true)?;
-    socket.bind(&any.parse::<std::net::SocketAddr>().map_err(io::Error::other)?.into())?;
+    socket.bind(&local_for(to).into())?;
     Ok(socket.into())
 }
