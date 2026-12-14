@@ -1087,6 +1087,8 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             send(st.apply_role_saved());
             None
         }
+        Event::StorageOverview(overview) if admin::can_view_storage(st) => Some(admin::storage_overview(&overview)),
+        Event::StorageError(message) if admin::can_view_storage(st) => Some(json!({"type": "storage_error", "message": message})),
         Event::RoleDefinitions { roles, listed, permissions, defaults, identity_tiers } => {
             st.apply_role_definitions(roles, listed, permissions, defaults, identity_tiers);
             if st.scope.about.is_some() {
