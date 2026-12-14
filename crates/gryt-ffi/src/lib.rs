@@ -872,6 +872,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             Some(channels_json(st))
         }
         Event::Scope(state) => {
+            if state.channel_id.is_none() != st.scope.editing_folder { return None; }
             let want = st.scope.about.clone();
             st.apply_scope(state, want);
             Some(scope::view(st))
