@@ -12,7 +12,7 @@ use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::{dm_feeds, friends};
 use gryt_session::state::ServerState;
-use gryt_session::storage::{imported_keys, load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
+use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
@@ -330,11 +330,11 @@ impl GrytSession {
                 (None, _) => Some(json!({ "type": "error", "message": "connect needs a host" })),
                 (_, Some(None)) => Some(json!({ "type": "error", "message": "secret isn't base64url" })),
                 (Some(host), secret) => {
-                    let pins = self.storage.as_deref().map(|s| Arc::new(Mutex::new(load_pins(s))));
+                    let pins = self.storage.as_deref().map(|s| try_load_pins(s).map(|p| Arc::new(Mutex::new(p)))).transpose();
                     let scope = text("scope").filter(|s| !s.is_empty());
                     let scope_fixed = scope.is_some();
-                    match self.identity(&host, secret.flatten(), pins.as_ref(), scope) {
-                        Ok((secret, seed, imported)) => {
+                    match pins.and_then(|pins| self.identity(&host, secret.flatten(), pins.as_ref(), scope).map(|identity| (pins, identity))) {
+                        Ok((pins, (secret, seed, imported))) => {
                             let secure = command.get("secure").and_then(Value::as_bool).filter(|&s| s || gryt_core::server_scheme::plain(&host) != gryt_core::server_scheme::Plain::Never);
                             let nickname = text("nickname").or_else(|| self.storage.as_deref().and_then(|s| nickname(s).ok())).unwrap_or_else(|| "Gryt".into());
                             let (invite, note) = (text("invite").filter(|c| !c.trim().is_empty()), text("note"));
@@ -776,8 +776,13 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 open_sealed(&mut event, s, seed, &files);
             }
             if let (Event::PinsChanged(pins), Some(storage), Some(shared)) = (&event, storage.as_deref(), &shared_pins) {
-                known_pins = save_pin_changes(storage, &known_pins, pins);
-                *shared.lock().expect("pins") = known_pins.clone();
+                match save_pin_changes(storage, &known_pins, pins) {
+                    Ok(saved) => {
+                        known_pins = saved;
+                        *shared.lock().expect("pins") = known_pins.clone();
+                    }
+                    Err(message) => push(&events, json!({ "type": "error", "message": message })),
+                }
             }
             picture::signed_in(&token, &host, secure, s.access_token());
             if matches!(event, Event::Ready | Event::EmojisUpdated) {
