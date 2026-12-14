@@ -201,6 +201,7 @@ private struct Lightbox: View {
     @Environment(\.dismiss) private var dismiss
     let files: [MessageFile]
     @State private var page: Int
+    @State private var zoomed = false
     @State private var shared: URL?
 
     init(files: [MessageFile], start: Int) {
@@ -211,12 +212,20 @@ private struct Lightbox: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            TabView(selection: $page) {
-                ForEach(Array(files.enumerated()), id: \.element.id) { i, file in
-                    Zoomable(file: file).tag(i)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(Array(files.enumerated()), id: \.element.id) { i, file in
+                        Zoomable(file: file, active: page == i, zoomed: $zoomed, close: { dismiss() })
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .id(i)
+                    }
                 }
+                .scrollTargetLayout()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding<Int?>(get: { page }, set: { if let index = $0 { page = index } }))
+            .scrollDisabled(zoomed)
             .ignoresSafeArea()
             HStack {
                 chrome(.xBold, "Close") { dismiss() }
@@ -258,34 +267,83 @@ private struct ActivitySheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-// Pinch or double tap to zoom; while zoomed a drag moves the picture instead of paging.
-// shortcut: the drag isn't held to the picture's edges, and there's no drag-down to close as in TS.
 private struct Zoomable: View {
     let file: MessageFile
+    let active: Bool
+    @Binding var zoomed: Bool
+    let close: () -> Void
+    @State private var fitted: CGSize = .zero
     @State private var scale: CGFloat = 1
-    @State private var base: CGFloat = 1
     @State private var offset: CGSize = .zero
-    @State private var moved: CGSize = .zero
+    @GestureState private var magnification: CGFloat = 1
+    @GestureState private var pan: CGSize = .zero
+    @GestureState private var vertical: Bool?
+    @GestureState private var drop: CGFloat = 0
 
     var body: some View {
-        AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
-            image.resizable().scaledToFit()
-        } placeholder: {
-            ProgressView().tint(.white)
+        GeometryReader { page in
+            let zoom = min(max(scale * magnification, 1), 4)
+            AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
+                image.resizable().scaledToFit()
+                    .overlay {
+                        GeometryReader { picture in
+                            Color.clear
+                                .onChange(of: picture.size, initial: true) { _, size in fitted = size }
+                        }
+                    }
+            } placeholder: {
+                ProgressView().tint(.white)
+            }
+            .scaleEffect(zoom)
+            .offset(bounded(pan, zoom, page.size))
+            .offset(y: zoom == 1 ? drop : 0)
+            .frame(width: page.size.width, height: page.size.height)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { withAnimation { reset(scale > 1 ? 1 : 2.4) } }
+            .simultaneousGesture(MagnifyGesture()
+                .updating($magnification) { value, state, _ in state = value.magnification }
+                .onEnded { value in
+                    let next = min(scale * value.magnification, 4)
+                    if next <= 1.02 { reset(1) } else {
+                        offset = bounded(.zero, next, page.size)
+                        scale = next
+                    }
+                })
+            .highPriorityGesture(scale > 1 ? DragGesture()
+                .updating($pan) { value, state, _ in state = value.translation }
+                .onEnded { offset = bounded($0.translation, scale, page.size) } : nil)
+            .simultaneousGesture(scale == 1 ? dismissDrag : nil)
+            .accessibilityLabel(file.name)
         }
-        .scaleEffect(scale)
-        .offset(offset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { withAnimation { zoom(scale > 1 ? 1 : 2.4) } }
-        .gesture(MagnifyGesture().onChanged { scale = min(max(base * $0.magnification, 1), 4) }.onEnded { _ in zoom(scale <= 1.02 ? 1 : scale) })
-        .gesture(scale > 1 ? DragGesture().onChanged { offset = CGSize(width: moved.width + $0.translation.width, height: moved.height + $0.translation.height) }.onEnded { _ in moved = offset } : nil)
-        .accessibilityLabel(file.name)
+        .onChange(of: scale) { _, value in if active { zoomed = value > 1 } }
+        .onChange(of: active) { _, visible in if !visible { reset(1) } }
     }
 
-    private func zoom(_ to: CGFloat) {
-        scale = to
-        base = to
-        if to == 1 { offset = .zero; moved = .zero }
+    private func bounded(_ delta: CGSize, _ zoom: CGFloat, _ page: CGSize) -> CGSize {
+        return photoPan(CGSize(width: offset.width + delta.width, height: offset.height + delta.height), fitted: fitted, zoom: zoom, page: page)
     }
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($vertical) { value, state, _ in
+                if state == nil { state = abs(value.translation.width) < 12 && value.translation.height > 0 }
+            }
+            .updating($drop) { value, state, _ in
+                if vertical == true { state = max(0, value.translation.height) }
+            }
+            .onEnded { value in
+                if active && vertical == true && magnification == 1 && (value.translation.height > 120 || value.velocity.height > 800) { close() }
+            }
+    }
+
+    private func reset(_ zoom: CGFloat) {
+        scale = zoom
+        offset = .zero
+    }
+}
+
+func photoPan(_ proposed: CGSize, fitted: CGSize, zoom: CGFloat, page: CGSize) -> CGSize {
+    let x = max(0, (fitted.width * zoom - page.width) / 2)
+    let y = max(0, (fitted.height * zoom - page.height) / 2)
+    return CGSize(width: min(x, max(-x, proposed.width)), height: min(y, max(-y, proposed.height)))
 }
