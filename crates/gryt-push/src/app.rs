@@ -206,11 +206,7 @@ impl App {
             return Err(err(503, if device.platform == "ios" { "ios_unavailable" } else { "android_unavailable" }));
         };
         match sent.await {
-            SendResult::Ok => {
-                self.store.touch(&cap_hash, now)?;
-                self.store.bump("sent", &device.platform, &kind, now)?;
-                Ok(send_json(StatusCode::ACCEPTED, Some(json!({ "ok": true }))))
-            }
+            SendResult::Ok => Ok(accepted(&self.store, &cap_hash, &device.platform, &kind, now)),
             SendResult::Failed { gone: true, reason } => {
                 self.store.remove_token(&device.token)?;
                 self.store.bump("gone", &device.platform, "", now)?;
@@ -282,4 +278,25 @@ mod tests {
         assert!(super::token_shape("ios", &"aF".repeat(32)) && !super::token_shape("ios", &"a".repeat(63)) && !super::token_shape("ios", &"g".repeat(64)));
         assert!(super::token_shape("android", &"a:b.c-d_".repeat(4)) && !super::token_shape("android", &"a/".repeat(20)));
     }
+}
+
+fn accepted(store: &crate::store::Store, cap_hash: &str, platform: &str, kind: &str, now: i64) -> Res {
+    if store.touch(cap_hash, now).is_err() {
+        crate::log::warn("push accepted but device activity could not be recorded");
+    }
+    if store.bump("sent", platform, kind, now).is_err() {
+        crate::log::warn("push accepted but send count could not be recorded");
+    }
+    send_json(StatusCode::ACCEPTED, Some(json!({ "ok": true })))
+}
+
+#[test]
+fn accepted_push_stays_accepted_when_bookkeeping_fails() {
+    let store = crate::store::Store::open(":memory:").unwrap();
+    store.with(|db| db.execute_batch("DROP TABLE devices")).unwrap();
+    assert_eq!(accepted(&store, "h", "ios", "dm", 1).status(), StatusCode::ACCEPTED);
+    let count: i64 = store.with(|db| db.query_row("SELECT sum(n) FROM daily_counts", [], |r| r.get(0))).unwrap();
+    assert_eq!(count, 1);
+    store.with(|db| db.execute_batch("DROP TABLE daily_counts")).unwrap();
+    assert_eq!(accepted(&store, "h", "ios", "dm", 2).status(), StatusCode::ACCEPTED);
 }

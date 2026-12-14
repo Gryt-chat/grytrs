@@ -70,7 +70,7 @@ fn set(results: &Results, id: CheckId, patch: impl FnOnce(&mut Check)) {
     crate::wake();
 }
 
-pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<String>) {
+pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<String>, shared: Arc<Mutex<Shared>>, commands: tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>) {
     *results.lock().expect("doctor") = doctor::initial_checks();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -222,8 +222,19 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                 }
             }
 
-            skip_media(&results);
+            if !connected || ok_count == 0 {
+                skip_media(&results);
+                return;
+            }
+            test_room(&results, &shared, &commands).await;
         });
+    });
+}
+
+fn finish(results: &Results, id: CheckId, status: Status, detail: &str) {
+    set(results, id, |check| {
+        check.status = status;
+        check.detail = Some(detail.into());
     });
 }
 
@@ -232,13 +243,68 @@ fn skip_media(results: &Results) {
         set(results, id, |c| {
             if c.status == Status::Pending {
                 c.status = Status::Skipped;
-                c.detail = Some(
-                    "Not tested: this client's voice runs in a separate engine, which owns \
-                     the peer connection these would need."
-                        .into(),
-                );
+                c.detail = Some("A server connection and a reachable voice service are required.".into());
             }
         });
+    }
+}
+
+async fn test_room(results: &Results, shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>) {
+    use tokio::time::{timeout, Duration};
+    let (reply, rx) = tokio::sync::oneshot::channel();
+    let skip = {
+        let st = shared.lock().expect("ui state");
+        let mut waiting = st.doctor_reply.lock().expect("doctor reply");
+        if !st.doctor_open || st.token.is_empty() || st.failed {
+            Some("Open Doctor while connected to test voice.")
+        } else if st.in_voice.is_some() {
+            Some("Leave your current call before testing voice.")
+        } else if waiting.as_ref().is_some_and(|tx| !tx.is_closed()) {
+            Some("Another voice check is running.")
+        } else {
+            *waiting = Some(reply);
+            None
+        }
+    };
+    if let Some(why) = skip {
+        for id in [CheckId::Media, CheckId::Call] {
+            finish(results, id, Status::Skipped, why);
+        }
+        return;
+    }
+    set(results, CheckId::Call, |c| c.status = Status::Running);
+    let fail = |reason: &str| {
+        finish(results, CheckId::Call, Status::Fail, reason);
+        finish(results, CheckId::Media, Status::Skipped, "The test room could not be joined.");
+    };
+    if commands.send(gryt_core::session::Command::DoctorRoom).is_err() {
+        return fail("Disconnected before requesting a test room.");
+    }
+    let grant = match timeout(Duration::from_secs(7), rx).await {
+        Ok(Ok(Ok(grant))) => grant,
+        Ok(Ok(Err(why))) => return fail(&why),
+        _ => return fail("The server did not return a test room in time."),
+    };
+    {
+        let st = shared.lock().expect("ui state");
+        if !st.doctor_open || st.in_voice.is_some() || st.failed {
+            return fail("Test cancelled before joining.");
+        }
+    }
+    let (offer, link) = match timeout(Duration::from_secs(10), gryt_core::sfu::join(&grant)).await {
+        Ok(Ok(room)) => room,
+        Ok(Err(_)) => return fail("The voice service could not join the temporary room."),
+        Err(_) => return fail("The temporary room timed out."),
+    };
+    set(results, CheckId::Media, |c| c.status = Status::Running);
+    let passed = gryt_core::sfu::probe_audio(&offer).await;
+    drop(link);
+    if passed {
+        finish(results, CheckId::Media, Status::Pass, "Encrypted voice packets made a round trip over UDP.");
+        finish(results, CheckId::Call, Status::Pass, "Joined a temporary room and verified media without opening the microphone.");
+    } else {
+        finish(results, CheckId::Media, Status::Fail, "No authenticated UDP response. Voice may need a fallback transport.");
+        finish(results, CheckId::Call, Status::Warn, "The test room connected but the UDP media check failed.");
     }
 }
 
