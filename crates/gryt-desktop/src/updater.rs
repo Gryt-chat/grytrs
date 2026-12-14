@@ -7,6 +7,8 @@ use gryt_core::update_check as uc;
 use gryt_core::update_toast::Status;
 
 static STAGED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+#[cfg(windows)]
+static FOLDERS: Mutex<()> = Mutex::new(());
 const UPDATED_TO: &str = "gryt_rs_updated_to";
 const RESUME: &str = "gryt_rs_resume";
 const AUTO_UPDATE: &str = "gryt_rs_auto_update";
@@ -264,6 +266,13 @@ fn folder_safe(version: &str) -> bool {
 }
 
 #[cfg(windows)]
+fn put(root: &Path, key: &str, value: &str) -> std::io::Result<()> {
+    let temp = root.join(format!("{key}.new"));
+    std::fs::write(&temp, value)?;
+    std::fs::rename(temp, root.join(key))
+}
+
+#[cfg(windows)]
 fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, String> {
     use std::os::windows::process::CommandExt as _;
     let root = install_root().ok_or("GrytRS isn't installed")?;
@@ -272,6 +281,7 @@ fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, 
     }
     let file = dir.join(name);
     std::fs::write(&file, zip).map_err(|e| e.to_string())?;
+    let _folders = FOLDERS.lock().unwrap();
     let staging = root.join(format!("app-{version}.tmp"));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
@@ -286,6 +296,7 @@ fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, 
     let into = root.join(format!("app-{version}"));
     let _ = std::fs::remove_dir_all(&into);
     std::fs::rename(&staging, &into).map_err(|e| e.to_string())?;
+    *STAGED.lock().unwrap() = Some((version.to_string(), into.clone()));
     Ok(into)
 }
 
@@ -300,9 +311,11 @@ fn skipped() -> Option<String> {
 #[cfg(windows)]
 fn settle(root: PathBuf) {
     std::thread::sleep(Duration::from_secs(20));
+    let _folders = FOLDERS.lock().unwrap();
     let _ = std::fs::remove_file(root.join("trial"));
     let mut keep: Vec<String> = ["current", "previous"].iter().filter_map(|f| std::fs::read_to_string(root.join(f)).ok()).map(|v| format!("app-{}", v.trim())).collect();
     keep.extend(std::env::current_exe().ok().and_then(|e| Some(e.parent()?.file_name()?.to_string_lossy().to_string())));
+    keep.extend(STAGED.lock().unwrap().as_ref().map(|(v, _)| format!("app-{v}")));
     for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with("app-") && !keep.contains(&name) && entry.path().is_dir() {
@@ -408,18 +421,26 @@ fn switch(window: gpui::WindowBounds, host: &str) {
         return;
     }
     let Some(root) = install_root() else { return };
-    let Some((version, _)) = STAGED.lock().unwrap().take() else { return };
+    let Some((version, app)) = STAGED.lock().unwrap().take() else { return };
     NOW.store(false, Ordering::Relaxed);
-    let was = std::fs::read_to_string(root.join("current")).unwrap_or_default();
-    let switched = std::fs::write(root.join("previous"), was.trim()).and_then(|_| std::fs::write(root.join("trial"), "0")).and_then(|_| std::fs::write(root.join("current"), &version));
+    let was = std::fs::read_to_string(root.join("current")).map(|s| s.trim().to_string()).unwrap_or_default();
+    if !folder_safe(&was) || !app.join("gryt-desktop.exe").is_file() {
+        return eprintln!("update   couldn't switch to {version}: the install folders aren't as expected");
+    }
+    let switched = put(&root, "previous", &was).and_then(|_| put(&root, "trial", "0")).and_then(|_| put(&root, "current", &version));
     if let Err(e) = switched {
-        let _ = std::fs::write(root.join("current"), was.trim());
+        let _ = put(&root, "current", &was);
         return eprintln!("update   couldn't switch to {version}: {e}");
     }
-    remember(window, host, version);
+    remember(window, host, version.clone());
     if std::process::Command::new(root.join("GrytRS.exe")).args(crate::crash::launch_args()).current_dir(&root).spawn().is_ok() {
         std::process::exit(0);
     }
+    let _ = put(&root, "current", &was);
+    let _ = std::fs::remove_file(root.join("trial"));
+    crate::local_store::remove_item(UPDATED_TO);
+    crate::local_store::remove_item(RESUME);
+    eprintln!("update   couldn't start the launcher for {version}");
 }
 
 fn remember(window: gpui::WindowBounds, host: &str, version: String) {
