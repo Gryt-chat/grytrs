@@ -7,17 +7,21 @@ key=${2:?key file}
 out=${3:-dist}
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gryt-desktop/Cargo.toml | head -n 1)
 target=${CARGO_TARGET_DIR:-target}/release
-cargo build --release --locked -p gryt-desktop -p gryt-launcher --bin gryt-desktop --bin GrytRS
+cargo build --release --locked -p gryt-desktop -p gryt-launcher -p gryt-server -p gryt-sfu -p gryt-image-worker --bin gryt-desktop --bin GrytRS --bin gryt-server --bin gryt-sfu --bin gryt-image-worker
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp "$target/gryt-desktop.exe" "$stage/gryt-desktop.exe"
 cp "$voice" "$stage/gryt-voice.exe"
+# Hosting finds gryt-server, gryt-sfu and gryt-image-worker beside gryt-desktop.
+for bin in gryt-server gryt-sfu gryt-image-worker; do
+  cp "$target/$bin.exe" "$stage/$bin.exe"
+done
 mkdir -p "$out"
 zip=GrytRS-$version-win-x64.zip
 rm -f "$out/$zip"
 # Git Bash's tar can't write a zip; Windows' own bsdtar picks the format from the name.
-(cd "$stage" && "$SYSTEMROOT/System32/tar.exe" -a -c -f "$zip" gryt-desktop.exe gryt-voice.exe)
+(cd "$stage" && "$SYSTEMROOT/System32/tar.exe" -a -c -f "$zip" gryt-desktop.exe gryt-voice.exe gryt-server.exe gryt-sfu.exe gryt-image-worker.exe)
 mv "$stage/$zip" "$out/$zip"
 "$target/GrytRS.exe" --make-setup "$out/$zip" "$version" "$out/GrytRS-Setup-$version.exe"
 cargo run -q --locked -p gryt-core --example update_release -- manifest "$out/$zip" "$version" win "$key" "$out"
