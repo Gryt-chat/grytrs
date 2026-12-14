@@ -263,6 +263,42 @@ pub struct SfuLink {
     pub alone_seconds: Option<i64>,
 }
 
+pub async fn probe_audio(offer: &AudioUdp) -> bool {
+    use crate::media_seal::{self as seal, FROM_SFU, TO_SFU, Replay};
+    use base64::Engine;
+    use std::time::Duration;
+    let Some(raw) = base64::engine::general_purpose::STANDARD.decode(&offer.key).ok().and_then(|b| <[u8; 32]>::try_from(b).ok()) else { return false };
+    let key = seal::key(&raw);
+    let mut replay = Replay::default();
+    for (index, endpoint) in offer.addrs.iter().take(4).enumerate() {
+        let counter = index as u32 * 3 + 1;
+        let attempt = async {
+            let bind = if endpoint.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" };
+            let socket = tokio::net::UdpSocket::bind(bind).await.ok()?;
+            socket.connect(endpoint).await.ok()?;
+            let send = |n| seal::seal(&key, TO_SFU, offer.session, n, &[0; 8], &[]);
+            socket.send(&send(counter)).await.ok()?;
+            let mut buf = [0u8; 2048];
+            let n = socket.recv(&mut buf).await.ok()?;
+            let (header, ping) = seal::open(&key, FROM_SFU, &buf[..n], 12, &mut replay)?;
+            if header[..6] != [0, 0, 0, 0, 1, 2] || ping.len() != 5 || ping[0] != 1 {
+                return None;
+            }
+            let pong = [&[2][..], &ping[1..], &[0, 0]].concat();
+            let packet = seal::seal(&key, TO_SFU, offer.session, counter + 1, &[1, 2, 0, 0, 0, 0, 0, 0], &pong);
+            socket.send(&packet).await.ok()?;
+            socket.send(&send(counter + 2)).await.ok()?;
+            let n = socket.recv(&mut buf).await.ok()?;
+            let (header, data) = seal::open(&key, FROM_SFU, &buf[..n], 12, &mut replay)?;
+            (header == [0; 12] && data.is_empty()).then_some(())
+        };
+        if matches!(tokio::time::timeout(Duration::from_secs(2), attempt).await, Ok(Some(()))) {
+            return true;
+        }
+    }
+    false
+}
+
 impl SfuLink {
     pub async fn keep_alive(self) {
         self.keep_alive_with(|_| {}).await;

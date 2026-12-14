@@ -231,6 +231,7 @@ pub mod session;
 pub mod session_recovery;
 pub mod settings_index_data;
 pub mod sfu;
+pub mod media_seal;
 pub mod signed_out;
 pub mod smileys;
 pub mod smileys_data;
