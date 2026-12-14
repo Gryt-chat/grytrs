@@ -219,6 +219,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onSound: (String) -> Unit = {}
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var owner by mutableStateOf(false)
+    var canViewStorage by mutableStateOf(false)
+        private set
+    var storageSummary by mutableStateOf<JSONObject?>(null)
     var overview by mutableStateOf<ServerOverview?>(null)
     var inviteList by mutableStateOf<InviteList?>(null)
     var refusals by mutableStateOf(0)
@@ -701,9 +704,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "files_sent" -> filesSent[event.getString("conversation_id")] = FilesSent(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
-                rights = rightsTabs(event)
+                canViewStorage = event.optBoolean("owner") || "manage_server" in event.strings("permissions")
+                if (!canViewStorage) storageSummary = null
+                rights = rightsTabs(event).filter { it.value != "hosting" || canViewStorage }
                 owner = event.optBoolean("owner")
             }
+            "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
             "server_settings" -> overview = serverOverview(event)
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
