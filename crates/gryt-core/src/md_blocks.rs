@@ -100,6 +100,10 @@ fn delimiter(line: &str) -> Option<usize> {
         .then_some(row.len())
 }
 
+// Every cell is its own element on every frame, so one message must not be able to make thousands.
+const MAX_COLUMNS: usize = 20;
+const MAX_ROWS: usize = 100;
+
 fn fit(mut row: Vec<String>, width: usize) -> Vec<String> {
     row.resize(width, String::new());
     row
@@ -154,10 +158,10 @@ pub fn split(text: &str) -> Vec<Piece> {
         }
         if dedent(line).is_some() {
             let header = cells(line);
-            if let Some(width) = lines.get(i).and_then(|next| delimiter(next)).filter(|&w| w == header.len()) {
+            if let Some(width) = lines.get(i).and_then(|next| delimiter(next)).filter(|&w| w == header.len() && w <= MAX_COLUMNS) {
                 i += 1;
                 let mut rows = vec![header];
-                while i < lines.len() && !starts_block(lines[i]) {
+                while i < lines.len() && !starts_block(lines[i]) && rows.len() <= MAX_ROWS {
                     rows.push(fit(cells(lines[i]), width));
                     i += 1;
                 }
@@ -187,4 +191,22 @@ pub fn split(text: &str) -> Vec<Piece> {
         out.push(Piece::Line(kind, body.to_string()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tables(text: &str) -> Vec<(usize, usize)> {
+        split(text).into_iter().filter_map(|p| if let Piece::Table(rows) = p { Some((rows.len(), rows[0].len())) } else { None }).collect()
+    }
+
+    #[test]
+    fn tables_are_capped() {
+        assert_eq!(tables("a|b\n-|-\n1|2"), vec![(2, 2)]);
+        let wide = format!("{}\n{}\nx", "a|".repeat(MAX_COLUMNS + 1), "-|".repeat(MAX_COLUMNS + 1));
+        assert!(tables(&wide).is_empty());
+        let long = format!("a|b\n-|-\n{}", "1|2\n".repeat(MAX_ROWS * 3));
+        assert_eq!(tables(&long), vec![(MAX_ROWS + 1, 2)]);
+    }
 }
