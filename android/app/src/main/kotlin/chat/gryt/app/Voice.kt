@@ -194,6 +194,18 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
     val c = colors
     val context = LocalContext.current
     var routes by remember { mutableStateOf<List<Route>?>(null) }
+    var pendingShare by remember { mutableStateOf<Pair<ServerConnection, Long>?>(null) }
+    val consent = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val requested = pendingShare
+        pendingShare = null
+        val data = result.data
+        if (requested != null && requested.first === connection && requested.second == connection.call?.since &&
+            result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            connection.shareScreen(context, data) { shell.show(it) }
+        }
+    }
     var cameraMenu by remember { mutableStateOf(false) }
     BackHandler { if (routes != null || cameraMenu) { routes = null; cameraMenu = false } else shell.callOpen = false }
     Column(
@@ -201,6 +213,21 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
             .padding(WindowInsets.statusBars.asPaddingValues()).padding(WindowInsets.navigationBars.asPaddingValues()),
     ) {
         CallHeader(shell.serverName(connection.server.host), call) { shell.callOpen = false }
+        if (connection.sharing || connection.canShareScreen()) {
+            Txt(if (connection.sharing) "Stop sharing screen" else "Share screen", if (connection.sharing) c.danger else c.text, 14.sp,
+                Modifier.fillMaxWidth().clickable(enabled = pendingShare == null) {
+                    if (connection.sharing) ScreenService.stop(connection)
+                    else call.since?.let { since ->
+                        pendingShare = connection to since
+                        try {
+                            consent.launch(context.getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent())
+                        } catch (_: Exception) {
+                            pendingShare = null
+                            shell.show("Screen capture isn't available.")
+                        }
+                    }
+                }.padding(space(3)), weight = FontWeight.W600, align = TextAlign.Center)
+        }
         val line = when (val p = call.phase) {
             CallPhase.Asking -> "Asking the server…" to false
             CallPhase.Connecting -> "Connecting…" to false

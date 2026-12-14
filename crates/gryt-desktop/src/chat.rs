@@ -11,14 +11,8 @@ use crate::previews;
 use crate::markdown::{self, Kind};
 
 const MD_BODY: f32 = 16.0;
-const MD_UNIT: f32 = MD_BODY;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
-
-pub const EMOJI: &[&str] = &[
-    "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
-    "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
-];
 
 fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
     let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
@@ -449,7 +443,6 @@ fn grid_tile(
         .file_url(&file.file_id, false)
         .and_then(|url| images::cache().get(&url));
     let (gallery, at) = gallery_at(gallery, &file.file_id);
-    let cap = image_cap(view);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     div()
@@ -904,31 +897,12 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
     )
 }
 
-fn failed_line(ix: usize, id: &str, cx: &mut Context<Client>) -> gpui::Div {
-    let act = |name: &'static str, label: &'static str, id: String, again: bool, cx: &mut Context<Client>| {
-        div()
-            .id((name, ix))
-            .cursor_pointer()
-            .text_color(rgb(t::ACCENT_11))
-            .hover(|d| d.underline())
-            .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                this.failed_send(&id, again);
-                cx.notify();
-            }))
-    };
-    let line = div()
+fn failed_line(m: &Message) -> gpui::Div {
+    div()
         .mt(px(2.0))
-        .flex()
-        .items_center()
-        .gap_2()
         .text_size(px(t::TEXT_XS))
-        .child(div().text_color(rgb(t::DANGER_9)).child(gryt_core::chat_view::FAILED_LINE));
-    if id.starts_with("pending-") {
-        return line;
-    }
-    line.child(act("failed-retry", "Retry", id.to_string(), true, cx))
-        .child(act("failed-delete", "Delete", id.to_string(), false, cx))
+        .text_color(rgb(t::DANGER_9))
+        .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
 }
 
 fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -3203,7 +3177,7 @@ fn row_inner(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
-        .children(m.failed.then(|| failed_line(ix, &m.message_id, cx)))
+        .children(m.failed.then(|| failed_line(&m)))
         .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
@@ -4262,7 +4236,7 @@ fn format_bar(
     window: &gpui::Window,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
-    use gryt_core::format_bar::{self, Format};
+    use gryt_core::format_bar;
     let field = composer.read(cx).link_field.clone();
     let editing = field.as_ref().is_some_and(|f| f.read(cx).focus_handle.is_focused(window));
     let (text, selection) = link_settle(composer, field.as_ref(), editing, window, cx);

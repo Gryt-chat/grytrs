@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +74,10 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
+    Emoji("emoji", Icon.FileFill, "Upload, rename and check the processing queue"),
+    Roles("roles", Icon.FileTextFill, "Role definitions and permission templates"),
+    Folders("folders", Icon.FileTextFill, "Organize channels and edit folder permissions"),
+    Storage("hosting", Icon.FileFill, "Server storage usage by category and channel"),
     Invites("invites", Icon.LinkFill, "Codes that let people in"),
     Bans("moderation", Icon.FlagFill, "Who is banned, and unbanning"),
 }
@@ -92,6 +97,10 @@ fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" |
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     when (shell.settingsPage) {
+        AdminPage.Emoji -> EmojiAdmin(shell, connection)
+        AdminPage.Roles -> DefinitionsScreen(shell, connection)
+        AdminPage.Folders -> FoldersScreen(shell, connection)
+        AdminPage.Storage -> StorageScreen(shell, connection)
         AdminPage.Invites -> InvitesScreen(shell, connection)
         AdminPage.Bans -> BansScreen(shell, connection)
         null -> AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
@@ -131,7 +140,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         connection.overview?.messageCount?.let { Stat("Messages", "%,d".format(it)) }
         Stat("Online", "${connection.members.count { it.presence != "offline" }}")
     }
-    val pages = pagesFor(connection.rights)
+    val pages = pagesFor(connection.rights).filter { (it.second != AdminPage.Roles || connection.canManageRoles) && (it.second != AdminPage.Emoji || connection.canManageEmoji) } + if (connection.canManageFolders) listOf("Folders" to AdminPage.Folders) else emptyList()
     if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
@@ -290,5 +299,296 @@ private fun InviteRow(shell: Shell, connection: ServerConnection, invite: Invite
                 connection.ask(JSONObject(mapOf("type" to "invite_revoke", "code" to invite.code)))
             }
         }
+    }
+}
+
+@Composable
+private fun StorageScreen(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Storage", { shell.settingsPage = null }) {
+        if (!connection.canViewStorage) {
+            Hint("Manage server permission required.")
+            return@AdminPageFrame
+        }
+        val cloud = connection.owner && shell.account != null && connection.server.host.endsWith(".gryt.host", ignoreCase = true)
+        fun refresh() {
+            connection.cloudUsage = null
+            if (cloud) connection.ask(JSONObject().put("type", "cloud_usage"))
+            connection.storageSummary = null
+            connection.ask(JSONObject(mapOf("type" to "storage_overview")))
+        }
+        LaunchedEffect(connection, cloud, shell.account) { refresh() }
+        if (cloud) {
+            val usage = connection.cloudUsage
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            AdminCard {
+                Hint("Gryt Cloud")
+                when {
+                    usage == null -> Hint("Loading plan…")
+                    !usage.optBoolean("available") -> Hint("Plan unavailable. Check your cloud account and refresh.")
+                    else -> {
+                        Txt(usage.getString("plan"), colors.text, 18.sp, weight = FontWeight.W600)
+                        Hint(usage.getString("cycle"))
+                        Hint("Storage: " + (usage.text("used") ?: "Not counted yet") + " of " + usage.getString("limit"))
+                        Hint("Transfer this month: " + (usage.text("sent") ?: "Not counted yet"))
+                        usage.text("manage")?.let { url ->
+                            GrytButton("Manage in Gryt Cloud", Tone.Neutral) {
+                                runCatching { uri.openUri(url) }.onFailure { shell.show("Could not open Gryt Cloud.") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val summary = connection.storageSummary
+        when {
+            summary == null -> Hint("Loading storage usage…")
+            summary.optString("type") == "storage_error" -> Hint(summary.optString("message"))
+            else -> {
+                val quota = if (summary.isNull("limit")) "" else " of " + summary.getString("limit")
+                Txt(summary.getString("used") + quota + " used", colors.text, 18.sp, weight = FontWeight.W600)
+                for ((key, title) in listOf("kinds" to "Categories", "channels" to "Channels")) {
+                    val rows = summary.getJSONArray(key).objects()
+                    if (rows.isEmpty()) continue
+                    Hint(title)
+                    AdminCard {
+                        for (row in rows) {
+                            val count = if (row.has("files")) " · " + row.getLong("files") + " files" else ""
+                            Txt(row.getString("label") + " · " + row.getString("size") + count, colors.text, 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+        GrytButton("Refresh", modifier = Modifier.fillMaxWidth()) { refresh() }
+    }
+}
+
+@Composable
+private fun FoldersScreen(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Folders", { shell.settingsPage = null }) {
+        if (!connection.canManageFolders) {
+            Hint("Manage channels permission required.")
+            return@AdminPageFrame
+        }
+        val folders = connection.folderRows.filter { it.optString("kind") == "folder" }
+        var name by remember(connection) { mutableStateOf("") }
+        var moving by remember(connection) { mutableStateOf<String?>(null) }
+        fun save(id: String, label: String, create: Boolean) {
+            connection.ask(JSONObject().put("type", "folder_save").put("id", id).put("label", label.trim()).put("new", create))
+        }
+        fun move(id: String, parent: String?) {
+            connection.ask(JSONObject().put("type", "folder_move").put("id", id).put("parent", parent ?: JSONObject.NULL))
+            moving = null
+        }
+        AdminField("New folder", name) { name = it.take(80) }
+        if (name.isNotBlank()) GrytButton("Create folder") {
+            save("sb_fold_" + java.util.UUID.randomUUID().toString(), name, true)
+            name = ""
+        }
+        for (folder in folders) {
+            val id = folder.getString("id")
+            val original = folder.text("label") ?: "Folder"
+            var label by remember(id, original) { mutableStateOf(original) }
+            AdminCard {
+                AdminField("Folder name", label) { label = it.take(80) }
+                if (label.isNotBlank() && original != label.trim()) GrytButton("Rename") { save(id, label, false) }
+                GrytButton("Edit permissions", Tone.Neutral) { connection.openScope(Channel(id, original, "folder")) }
+            }
+        }
+        Hint("Channel placement")
+        for (row in connection.folderRows) {
+            val channel = row.optJSONObject("channel") ?: continue
+            val id = row.getString("id")
+            val parent = row.text("parent")
+            val current = folders.find { it.getString("id") == parent }?.text("label") ?: "Top level"
+            AdminRow(Icon.FileTextFill, channel.getString("name"), current) { moving = if (moving == id) null else id }
+            if (moving == id) {
+                Hint("Move this channel. Review its permissions after moving.")
+                if (parent != null) GrytButton("Top level", Tone.Neutral) { move(id, null) }
+                for (target in folders) {
+                    val destination = target.getString("id")
+                    if (parent != destination) GrytButton(target.text("label") ?: "Folder", Tone.Neutral) { move(id, destination) }
+                }
+                GrytButton("Cancel", Tone.Ghost) { moving = null }
+            }
+        }
+    }
+}
+
+private data class DefinitionDraft(val template: Boolean, val source: JSONObject)
+
+@Composable
+private fun DefinitionsScreen(shell: Shell, connection: ServerConnection) {
+    var draft by remember(connection) { mutableStateOf<DefinitionDraft?>(null) }
+    var refresh by remember(connection) { mutableStateOf(0) }
+    AdminPageFrame("Roles and templates", { if (draft != null) draft = null else shell.settingsPage = null }) {
+        if (!connection.canManageRoles) {
+            Hint("Manage roles permission required.")
+            return@AdminPageFrame
+        }
+        LaunchedEffect(connection, refresh) {
+            if (refresh > 0) kotlinx.coroutines.delay(450)
+            connection.ask(JSONObject().put("type", "definitions"))
+        }
+        val roles = connection.roleDefinitions
+        val templates = connection.templateDefinitions
+        val edit = draft
+        if (edit == null) {
+            GrytButton("Refresh", Tone.Neutral) { refresh++ }
+            for ((isTemplate, data) in listOf(false to roles, true to templates)) {
+                val key = if (isTemplate) "templates" else "roles"
+                Hint(if (isTemplate) "Permission templates" else "Roles")
+                if (data == null || roles == null) {
+                    Hint("Loading…")
+                    continue
+                }
+                GrytButton(if (isTemplate) "New template" else "New role") {
+                    draft = DefinitionDraft(isTemplate, JSONObject().put("id", "__new__"))
+                }
+                for (item in data.getJSONArray(key).objects()) {
+                    val label = item.text("name") ?: item.getString("id")
+                    if (item.optBoolean("editable")) {
+                        val detail = if (isTemplate) "Channels using this template: " + item.optInt("channels") else "Rank " + item.optInt("rank")
+                        AdminRow(Icon.FileTextFill, label, detail) { draft = DefinitionDraft(isTemplate, item) }
+                    } else Hint("$label (read only)")
+                }
+            }
+        } else if (roles != null) {
+            val data = if (edit.template) templates ?: return@AdminPageFrame else roles
+            DefinitionEditor(edit, roles, data) { command ->
+                connection.ask(command)
+                shell.show("Edit sent. Check the refreshed list to confirm it was saved.")
+                draft = null
+                refresh++
+            }
+            GrytButton("Cancel", Tone.Ghost) { draft = null }
+        }
+    }
+}
+
+@Composable
+private fun DefinitionEditor(edit: DefinitionDraft, roles: JSONObject, data: JSONObject, save: (JSONObject) -> Unit) {
+    val item = edit.source
+    val key = if (edit.template) "rules" else "permissions"
+    val original = item.optJSONArray(key) ?: org.json.JSONArray()
+    var name by remember(edit) { mutableStateOf(item.text("name").orEmpty()) }
+    var enabled by remember(edit) { mutableStateOf(item.strings("permissions")) }
+    var rules by remember(edit) { mutableStateOf(if (edit.template) original.objects() else emptyList()) }
+    val available = roles.getJSONArray("roles").objects().filter { it.optBoolean("editable") }
+    var role by remember(edit) { mutableStateOf(available.firstOrNull()?.getString("id")) }
+    AdminField(if (edit.template) "Template name" else "Role name", name) { name = if (edit.template) it else it.take(32) }
+    if (edit.template) {
+        val count = item.optInt("channels")
+        if (count > 0) Hint("Saving changes permissions for $count channels.")
+        Hint("Select a role, then tap a permission to cycle through inherit, deny and allow.")
+        for (r in available) {
+            val id = r.getString("id")
+            GrytButton(r.text("name") ?: id, if (role == id) Tone.Primary else Tone.Neutral, size = ButtonSize.Small) { role = id }
+        }
+    }
+    for (permission in data.strings("permissions")) {
+        val label = permission.replace('_', ' ')
+        if (!edit.template) {
+            AdminToggle(label, permission in enabled) { on -> enabled = if (on) enabled + permission else enabled - permission }
+        } else {
+            val selected = role ?: continue
+            val rule = rules.find { it.optString("roleId") == selected && it.optString("permission") == permission }
+            val effect = rule?.optString("effect") ?: "inherit"
+            AdminRow(Icon.FileTextFill, label, effect) {
+                val rest = rules.filterNot { it === rule }
+                rules = if (effect == "allow") rest else rest + JSONObject().put("roleId", selected)
+                    .put("permission", permission).put("effect", if (effect == "deny") "allow" else "deny")
+            }
+        }
+    }
+    if (name.isNotBlank()) GrytButton("Save changes") {
+        val command = JSONObject().put("type", if (edit.template) "save_template" else "save_definition")
+            .put("id", item.getString("id")).put("original", original).put("originalName", item.text("name").orEmpty())
+            .put("name", name.trim()).put(key, if (edit.template) org.json.JSONArray(rules) else org.json.JSONArray(enabled))
+        save(command)
+    }
+}
+
+private fun emojiCommand(resolver: android.content.ContentResolver, uri: android.net.Uri, name: String): JSONObject {
+    val ext = when (resolver.getType(uri)) {
+        "image/png" -> "png"
+        "image/jpeg" -> "jpg"
+        "image/gif" -> "gif"
+        "image/webp" -> "webp"
+        "image/avif" -> "avif"
+        else -> error("Unsupported image")
+    }
+    val output = java.io.ByteArrayOutputStream()
+    requireNotNull(resolver.openInputStream(uri)).use { input ->
+        val chunk = ByteArray(16384)
+        while (true) {
+            val count = input.read(chunk)
+            if (count < 0) break
+            require(output.size() + count <= 5 * 1024 * 1024)
+            output.write(chunk, 0, count)
+        }
+    }
+    require(output.size() > 0)
+    return JSONObject().put("type", "emoji_stage").put("name", name.trim()).put("extension", ext)
+        .put("image", android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP))
+}
+
+@Composable
+private fun EmojiAdmin(shell: Shell, connection: ServerConnection) {
+    AdminPageFrame("Server emoji", { shell.settingsPage = null }) {
+        if (!connection.canManageEmoji) {
+            Hint("Manage emoji permission required.")
+            return@AdminPageFrame
+        }
+        val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var name by remember(connection) { mutableStateOf("") }
+        var pending by remember(connection) { mutableStateOf<String?>(null) }
+        val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.GetContent()
+        ) { uri ->
+            val requested = pending
+            pending = null
+            if (uri != null && requested != null) scope.launch {
+                try {
+                    val command = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { emojiCommand(resolver, uri, requested) }
+                    if (connection.canManageEmoji) connection.ask(command)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    shell.show("Choose a readable PNG, JPEG, GIF, WebP or AVIF up to 5 MiB.")
+                }
+            }
+        }
+        fun refresh() = connection.ask(JSONObject().put("type", "emoji_admin"))
+        LaunchedEffect(connection) { refresh() }
+        AdminField("New emoji name", name) { name = it.take(32) }
+        Hint("Use 2 to 32 letters, digits or underscores. Images are processed by the server.")
+        if (pending == null && name.matches(Regex("[A-Za-z0-9_]{2,32}")) && name !in connection.customEmojis) {
+            GrytButton("Choose image to upload") {
+                pending = name
+                try { picker.launch("image/*") } catch (_: Exception) {
+                    pending = null
+                    shell.show("No image picker available.")
+                }
+            }
+        }
+        GrytButton("Refresh list and queue", Tone.Neutral) { refresh() }
+        for (job in connection.emojiJobs) Hint(job.getString("name") + " - " + job.getString("status"))
+        var query by remember(connection) { mutableStateOf("") }
+        AdminField("Find emoji", query) { query = it }
+        val matches = connection.customEmojis.filterKeys { it.contains(query, ignoreCase = true) }
+        var limit by remember(connection, query) { mutableStateOf(20) }
+        for ((old, url) in matches.entries.take(limit)) {
+            var replacement by remember(old) { mutableStateOf(old) }
+            AdminCard {
+                EmojiGlyph(":$old:", 28, shell.image(url))
+                AdminField(":$old:", replacement) { replacement = it.take(32) }
+                if (replacement != old && replacement.isNotBlank()) GrytButton("Rename", Tone.Neutral) {
+                    connection.ask(JSONObject().put("type", "emoji_rename").put("from", old).put("name", replacement))
+                }
+            }
+        }
+        if (matches.size > limit) GrytButton("Show more", Tone.Neutral) { limit += 20 }
     }
 }

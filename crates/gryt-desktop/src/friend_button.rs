@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::rgb;
 
-use gryt_core::friend_button::{self as fb, Icon, Step, Tone};
+use gryt_core::friend_button::{self as fb, Icon};
 use gryt_core::friend_list::State;
 
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -17,58 +17,6 @@ fn glyph(icon: Icon) -> &'static str {
 
 pub fn state_of(host: &str, server_user_id: &str) -> State {
     crate::friends::store().state_of(host, server_user_id)
-}
-
-pub fn row(
-    view: &Shared,
-    host: &str,
-    server_user_id: &str,
-    compact: bool,
-    cx: &mut Context<Client>,
-) -> Option<AnyElement> {
-    if host.is_empty() || server_user_id.is_empty() || server_user_id == view.me {
-        return None;
-    }
-    let state = state_of(host, server_user_id);
-    let name = crate::friends::store()
-        .nickname(host, server_user_id)
-        .or_else(|| {
-            view.members
-                .iter()
-                .find(|m| m.id == server_user_id)
-                .map(|m| m.name.clone())
-        })
-        .unwrap_or_else(|| fb::NOBODY.to_string());
-    let steps = fb::steps(state, &name);
-    if steps.is_empty() {
-        return None;
-    }
-
-    let icon_only = compact
-        && gryt_core::narrow_layout::is_tiny_window(view.window_width(), true);
-    let caption = fb::caption(&steps, compact).map(str::to_string);
-
-    let mut out = div().flex().flex_col().gap_1().child(
-        div()
-            .flex()
-            .items_center()
-            .gap(if compact { px(4.0) } else { px(6.0) })
-            .children(
-                steps
-                    .iter()
-                    .map(|step| button(host, server_user_id, step, icon_only, cx))
-                    .collect::<Vec<_>>(),
-            ),
-    );
-    if let Some(caption) = caption {
-        out = out.child(
-            div()
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::MUTED))
-                .child(caption),
-        );
-    }
-    Some(out.into_any_element())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -118,44 +66,6 @@ pub fn card_buttons(
                 .into_any_element()
         })
         .collect()
-}
-
-fn button(
-    host: &str,
-    server_user_id: &str,
-    step: &Step,
-    icon_only: bool,
-    cx: &mut Context<Client>,
-) -> AnyElement {
-    let tone = match step.tone {
-        Tone::Primary => ui::Tone::Primary,
-        Tone::Ghost => ui::Tone::Ghost,
-    };
-    let ink = if step.tone == Tone::Primary { t::ON_ACCENT } else { t::TEXT };
-    let id = gpui::SharedString::from(format!("friend-step-{}-{server_user_id}", step.action));
-    let args = (host.to_string(), server_user_id.to_string(), step.clone());
-
-    let base = if icon_only {
-        ui::button(id, tone, ui::Size::XSmall)
-            .flex_none()
-            .tooltip(ui::tip(step.hint.clone()))
-            .child(icons::icon(glyph(step.icon), 16.0, ink))
-    } else {
-        ui::button(id, tone, ui::Size::Small)
-            .flex_none()
-            .gap(px(6.0))
-            .child(icons::icon(glyph(step.icon), 14.0, ink))
-            .child(crate::ui::lift(step.label))
-    };
-    base.on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, _, _, cx| {
-            let (host, id, step) = args.clone();
-            this.friend_step(&host, &id, &step);
-            cx.notify();
-        }),
-    )
-    .into_any_element()
 }
 
 pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {

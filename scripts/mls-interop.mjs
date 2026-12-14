@@ -1,12 +1,16 @@
 // The web client's DM driver and crypto in one DM with `--example mls_echo_bot`, on a server with
-// open joins and GRYT_PUSH_RELAY_URL=http://127.0.0.1:<relay port>. The bot joins first.
-//   node scripts/mls-interop.mjs <gryt client checkout, installed> <server url> <relay port>
+// open joins and GRYT_PUSH_RELAY_URL=http://127.0.0.1:<relay port>. The bot joins first, or pass its exe to have
+// it started here, which also checks each side joining by itself.  node scripts/mls-interop.mjs <client> <url> <port> [bot exe]
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { randomBytes, randomUUID } from "node:crypto";
 
-const [CLIENT, url, relayPort] = process.argv.slice(2);
-if (!relayPort) throw new Error("usage: node scripts/mls-interop.mjs <client checkout> <server url> <relay port>");
+const [CLIENT, url, relayPort, BOT] = process.argv.slice(2);
+if (!relayPort) throw new Error("usage: node scripts/mls-interop.mjs <client checkout> <server url> <relay port> [mls_echo_bot exe]");
 const req = createRequire(`${CLIENT}/package.json`);
 const io = req("socket.io-client").io;
 const c = await import(`${CLIENT}/node_modules/@gryt/crypto/dist/index.js`);
@@ -20,6 +24,33 @@ const until = async (what, f, ms = 15000) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 const report = { checks: {} };
+
+const botDir = BOT && mkdtempSync(join(tmpdir(), "mls-interop-"));
+let bot, botLines = [];
+const startBot = (tag, env = {}) =>
+  new Promise((resolve) => {
+    botLines = [];
+    bot = spawn(BOT, [new URL(url).host], { env: { ...process.env, ECHO_STATE: join(botDir, "account"), ...env }, windowsHide: true });
+    bot.stdout.on("data", (d) => {
+      for (const line of String(d).split("\n").filter(Boolean)) {
+        botLines.push(line);
+        console.error(`[bot ${tag}] ${line}`);
+        if (line.startsWith("echo ")) resolve(line.split(/\s+/)[1]);
+      }
+    });
+  });
+const stopBot = async () => (bot?.kill(), (bot = null), await sleep(1000));
+const botSaid = async (re, ms) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) {
+    const line = botLines.find((l) => re.test(l));
+    if (line) return line;
+  }
+  return "timed out";
+};
+process.on("exit", () => bot?.kill());
+// A server that has seen other bot runs has more than one member called Echo.
+const echoId = BOT ? await startBot("1", { ECHO_MLS: join(botDir, "device-1") }) : null;
+const isEcho = (m) => (echoId ? m.serverUserId === echoId : m.nickname === "Echo");
 const check = (name, ok, detail) => (report.checks[name] = { ok: !!ok, ...(detail === undefined ? {} : { detail }) });
 
 const relayed = [];
@@ -78,10 +109,10 @@ s.on("members:list", (list) => {
 });
 s.emit("members:fetch", { accessToken: token });
 await until("the echo bot's person key pinned", () => {
-  const echo = members.find((m) => m.nickname === "Echo");
+  const echo = members.find(isEcho);
   return echo && c.getPeerPin(store, scope, echo.serverUserId)?.personPublicKey;
 });
-const echo = members.find((m) => m.nickname === "Echo").serverUserId;
+const echo = members.find(isEcho).serverUserId;
 
 const opened = next(["dm:opened", "dm:error", "server:error"]);
 s.emit("dm:open", { accessToken: token, targetServerUserId: echo });
@@ -191,8 +222,67 @@ check("Rust reply decrypted on the new device", inbox2.some(wantLinked), inbox2.
 check("and on the first", inbox.some(wantLinked), inbox.map((m) => m.content));
 s2.close();
 
+if (BOT) {
+  // Joining by itself happens only when nobody online can add the device, so each new device sends first, alone.
+  const ask = (sock, tok, name, payload) => new Promise((r) => sock.emit(name, { accessToken: tok, ...payload }, r));
+  const left = await ask(s, token, "mls:groupinfo:get", { conversationId, deviceId: device.deviceId });
+  s.close();
+  await stopBot();
+  await startBot("2", { ECHO_MLS: join(botDir, "device-2"), ECHO_HELLO: "1" });
+  const hello = await botSaid(/^(hello|error)/, 90000);
+  check("a new Rust device sends with nobody online to add it", hello.startsWith("hello"), hello);
+  await stopBot();
+
+  const s3 = io(url, { transports: ["websocket"], reconnection: false });
+  const next3 = (names) => new Promise((r) => names.forEach((n) => s3.once(n, (d) => r([n, d]))));
+  await new Promise((r) => s3.on("connect", r));
+  s3.emit("server:join", { nickname: "Kari" });
+  const [, ch3] = await next3(["server:challenge", "server:error"]);
+  s3.emit("server:verify", { certificate: cert, assertion: await jwt({ nonce: ch3.nonce, iss: sub, sub, aud: ch3.serverHost, iat: now, exp: now + 60 }) });
+  const token3 = (await next3(["server:joined", "server:error"]))[1].accessToken;
+  const inbox3 = [];
+  const mlsStore3 = new MemoryMlsStore();
+  const driver3 = core.createMlsDmDriver({
+    transport: socketMlsTransport({ socket: s3, getAccessToken: async () => token3, placeholderFor: () => true }),
+    store: mlsStore3,
+    pins: core.mlsPinsFromPeerPins({ store, scope, serverUserId: me, ownPersonKey: person.publicKey, membersOf: (id) => convMembers.get(id) ?? [], seen: new Set() }),
+    events: { onMessage: (m) => inbox3.push({ ...m, content: core.decodeMlsDmContent(m.plaintext) }) },
+    scope,
+    serverUserId: me,
+    capability,
+    newDevice: () => c.createMlsDevice({ seed, scope, deviceName: "Node 3" }),
+    ownPersonKey: person.publicKey,
+  });
+  s3.on("mls:message", (raw) => driver3.handleMessage({ ...raw, data: asBytes(raw.data) }).catch((e) => console.error("handleMessage 3", e)));
+  s3.on("mls:welcome", (raw) => driver3.handleWelcome({ ...raw, data: asBytes(raw.data) }).catch((e) => console.error("handleWelcome 3", e)));
+  await driver3.start();
+  const third = { v: 1, type: "message", id: randomUUID(), text: "hei fra tredje" };
+  const sent3 = await Promise.race([driver3.send(conversationId, echo, core.encodeMlsDmContent(third)), sleep(60000).then(() => ({ error: "timed out" }))]).catch((e) => ({ error: String(e) }));
+  check("a third web device sends with nobody online to add it", sent3?.seq > 0, sent3);
+
+  await startBot("2b", { ECHO_MLS: join(botDir, "device-2") });
+  const want3 = (m) => m.content?.type === "message" && m.content.text === "echo: hei fra tredje";
+  await until("the bot's reply to the third device", () => inbox3.some(want3), 30000).catch(() => {});
+  check("the Rust device, back from its saved state, answers the third device", inbox3.some(want3), inbox3.map((m) => m.content));
+
+  const device3 = await mlsStore3.loadDevice();
+  const entries = [];
+  for (let after = 0; ; ) {
+    const page = await ask(s3, token3, "mls:log:fetch", { conversationId, after, limit: 100 });
+    entries.push(...(page?.entries ?? []));
+    if (!page?.hasMore || page.nextCursor === after) break;
+    after = page.nextCursor;
+  }
+  const kari = [device.deviceId, device2.deviceId, device3.deviceId];
+  const commits = entries.filter((e) => e.kind === "commit").map((e) => ({ epoch: e.epoch, by: e.senderDeviceId }));
+  check("the Rust device committed its own join, from GroupInfo the web client left", commits.some((x) => x.epoch === left?.epoch && !kari.includes(x.by)), commits);
+  check("the third web device committed its own join, from GroupInfo the Rust device left", commits.some((x) => x.epoch === left?.epoch + 1 && x.by === device3.deviceId), commits);
+  s3.close();
+  await stopBot();
+}
+
 report.ok = Object.values(report.checks).every((x) => x.ok);
 console.log(JSON.stringify(report, null, 1));
-s.close();
+if (!BOT) s.close();
 relay.close();
 process.exit(report.ok ? 0 : 1);

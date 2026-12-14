@@ -87,13 +87,16 @@ pub trait VoiceEngine: Send {
 }
 
 pub struct Helper {
-    child: Child,
+    child: Option<Child>,
     tx: Sender<String>,
 }
 
 impl Helper {
-    pub fn spawn(exe: &str, mut on_line: impl FnMut(Option<&str>) + Send + 'static) -> std::io::Result<Self> {
-        let mut cmd = Command::new(exe);
+    pub fn spawn(exe: &str, on_line: impl FnMut(Option<&str>) + Send + 'static) -> std::io::Result<Self> {
+        Self::launch(Command::new(exe), on_line)
+    }
+
+    fn launch(mut cmd: Command, mut on_line: impl FnMut(Option<&str>) + Send + 'static) -> std::io::Result<Self> {
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
@@ -114,7 +117,7 @@ impl Helper {
                 }
             }
         });
-        Ok(Self { child, tx })
+        Ok(Self { child: Some(child), tx })
     }
 
     pub fn commands(&self) -> Sender<String> {
@@ -131,7 +134,20 @@ impl VoiceEngine for Helper {
 impl Drop for Helper {
     fn drop(&mut self) {
         self.command("quit");
-        let _ = self.child.wait();
+        if let Some(mut child) = self.child.take() {
+            thread::spawn(move || {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while std::time::Instant::now() < deadline {
+                    match child.try_wait() {
+                        Ok(Some(_)) => return,
+                        Ok(None) => thread::sleep(std::time::Duration::from_millis(20)),
+                        Err(_) => break,
+                    }
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            });
+        }
     }
 }
 
@@ -148,6 +164,44 @@ impl VoiceEngine for Linked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simulated_voice_child() {
+        let Ok(mode) = std::env::var("GRYT_TEST_HELPER_MODE") else { return };
+        println!("listening");
+        if mode == "hung" {
+            thread::sleep(std::time::Duration::from_secs(15));
+        } else {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).unwrap();
+            assert_eq!(line.trim(), "quit");
+            println!("graceful");
+        }
+    }
+
+    #[test]
+    fn dropping_the_helper_returns_before_a_hung_child_and_reaps_it() {
+        use std::time::{Duration, Instant};
+        for mode in ["normal", "hung"] {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args(["simulated_voice_child", "--nocapture"]).env("GRYT_TEST_HELPER_MODE", mode);
+            let (tx, rx) = channel();
+            let helper = Helper::launch(cmd, move |line| {
+                if line.is_none() || matches!(line, Some("listening" | "graceful")) {
+                    let _ = tx.send(line.map(str::to_owned));
+                }
+            }).unwrap();
+            let next = || rx.recv_timeout(Duration::from_secs(6)).unwrap();
+            assert_eq!(next().as_deref(), Some("listening"));
+            let start = Instant::now();
+            drop(helper);
+            assert!(start.elapsed() < Duration::from_secs(1));
+            if mode == "normal" {
+                assert_eq!(next().as_deref(), Some("graceful"));
+            }
+            assert_eq!(next(), None);
+        }
+    }
 
     #[test]
     fn parses_a_full_report() {

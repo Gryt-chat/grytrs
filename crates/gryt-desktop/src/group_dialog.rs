@@ -329,7 +329,7 @@ fn checkbox(checked: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn choose_picture(c: &mut Client, conversation_id: String, cx: &mut Context<Client>) {
+fn choose_picture(_c: &mut Client, conversation_id: String, cx: &mut Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {
         let Ok(Ok(Some(paths))) = picked.await else { return };

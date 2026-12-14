@@ -1,7 +1,7 @@
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
 
-pub use gryt_session::voice::{parse, Line, Report};
+pub use gryt_session::voice::{parse, Line};
 
 static COMMANDS: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> = std::sync::Mutex::new(None);
 
@@ -98,10 +98,6 @@ impl Engine {
         let cmd_tx = helper.commands();
         *COMMANDS.lock().unwrap() = Some(cmd_tx.clone());
         Ok(Self { _helper: Some(helper), tx: cmd_tx, rx })
-    }
-
-    pub fn commands(&self) -> std::sync::mpsc::Sender<String> {
-        self.tx.clone()
     }
 
     pub fn synthetic(members: u32) -> Self {

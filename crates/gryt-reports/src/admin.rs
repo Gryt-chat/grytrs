@@ -511,6 +511,9 @@ async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -
     }
 
     if path == "/admin/api/digest/send" {
+        if !st.cfg.digest.enabled || st.mailer.is_none() {
+            return Ok(Err(HttpError::new(503, "digest_unavailable", "Digest email is disabled or unavailable.")));
+        }
         return Ok(match crate::digest::send_now(st, time::now_ms()).await {
             Ok((sent, skipped)) => Ok(Out::Json(200, obj(&[("sent", Value::Num(sent as f64)), ("skipped", Value::Num(skipped as f64))]))),
             Err(_) => Err(HttpError::internal()),
