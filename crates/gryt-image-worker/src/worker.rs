@@ -114,12 +114,23 @@ impl Worker {
     }
 
     pub fn run_one(&self, job_id: &str) {
-        let result = (|| -> Result<(), String> {
-            let Some(job) = self.db(|d| db::job(d, job_id))? else { return Ok(()) };
-            if job.status != "queued" {
-                return Ok(());
+        let _guard = match job_lock(&self.cfg.data_dir, job_id) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => return,
+            Err(e) => {
+                eprintln!("Could not lock image job: {e}");
+                return;
             }
-            self.db(|d| db::set_job_status(d, job_id, "processing", None))?;
+        };
+        let job = match self.db(|d| db::claim(d, job_id)) {
+            Ok(Some(job)) => job,
+            Ok(None) => return,
+            Err(e) => {
+                eprintln!("Could not claim image job: {e}");
+                return;
+            }
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
             if job.raw_content_type.to_ascii_lowercase().starts_with("video/") {
                 return self.video_job(job_id, &job);
             }
@@ -143,7 +154,7 @@ impl Worker {
             self.processed.fetch_add(1, Ordering::Relaxed);
             eprintln!("[ImageWorker] Job {job_id} done (file={}, compressed={}, thumb={})", job.file_id, r.new_key.is_some(), r.thumb_key.is_some());
             Ok(())
-        })();
+        })).unwrap_or_else(|_| Err("The upload could not be decoded".into()));
         if let Err(msg) = result {
             eprintln!("[ImageWorker] Job {job_id} failed: {msg}");
             self.errors.fetch_add(1, Ordering::Relaxed);
@@ -273,10 +284,7 @@ impl Worker {
             self.in_flight.fetch_add(1, Ordering::Relaxed);
             let me = self.clone();
             std::thread::spawn(move || {
-                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.run_one(&id))).is_err() {
-                    me.errors.fetch_add(1, Ordering::Relaxed);
-                    let _ = me.db(|d| db::set_job_status(d, &id, "error", Some(Some("The upload could not be decoded"))));
-                }
+                me.run_one(&id);
                 me.in_flight.fetch_sub(1, Ordering::Relaxed);
             });
         }
@@ -427,4 +435,29 @@ impl Worker {
         let body = self.health(&path);
         let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     }
+}
+
+fn job_lock(dir: &std::path::Path, id: &str) -> std::io::Result<Option<std::fs::File>> {
+    let slot = id.bytes().fold(0u8, |n, byte| n.wrapping_mul(31).wrapping_add(byte));
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(dir.join(format!("image-job-{slot}.lock")))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+#[test]
+fn a_live_worker_keeps_its_claim_even_if_the_job_is_slow() {
+    let dir = std::env::temp_dir().join(format!("gryt-worker-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lock = job_lock(&dir, "a").unwrap().unwrap();
+    assert!(job_lock(&dir, "a").unwrap().is_none());
+    assert!(job_lock(&dir, "b").unwrap().is_some());
+    drop(lock);
+    assert!(job_lock(&dir, "a").unwrap().is_some());
+    for slot in [97, 98] {
+        std::fs::remove_file(dir.join(format!("image-job-{slot}.lock"))).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
 }
