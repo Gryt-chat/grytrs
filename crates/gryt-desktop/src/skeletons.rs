@@ -8,7 +8,6 @@ const WASH: u32 = 0xffffff17;
 #[derive(Clone, Copy)]
 pub enum Variant {
     Text,
-    Rounded,
     Circular,
 }
 
@@ -16,7 +15,6 @@ pub fn bar(variant: Variant, width: f32, height: Option<f32>) -> AnyElement {
     let height = height.unwrap_or(16.0);
     let radius = match variant {
         Variant::Text => t::radius_sm(),
-        Variant::Rounded => t::radius_lg(),
         Variant::Circular => height / 2.0,
     };
     div()
