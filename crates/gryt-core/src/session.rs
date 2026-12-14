@@ -2503,7 +2503,6 @@ mod tests {
 
     fn signed_proof(key: &p256::ecdsa::SigningKey, nonce: &str) -> String {
         use p256::ecdsa::signature::Signer as _;
-        use p256::elliptic_curve::sec1::ToEncodedPoint as _;
         let b64 = crate::server_pins::base64url;
         let point = key.verifying_key().to_encoded_point(false);
         let jwk = json!({ "kty": "EC", "crv": "P-256", "x": b64(point.x().unwrap()), "y": b64(point.y().unwrap()) });
