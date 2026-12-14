@@ -40,7 +40,7 @@ struct EmojiPicker: View {
                                 .frame(height: 32, alignment: .bottom).padding(.bottom, 4).id("\(s.label)#h")
                             ForEach(Array(stride(from: 0, to: s.items.count, by: cols)), id: \.self) { i in
                                 HStack(spacing: 0) {
-                                    ForEach(s.items[i ..< min(i + cols, s.items.count)], id: \.n) { e in
+                                    ForEach(s.items[i ..< min(i + cols, s.items.count)], id: \.e) { e in
                                         Button { choose(e.e) } label: { EmojiGlyph(src: e.e, size: 28, picture: e.u.flatMap(URL.init(string:))).frame(width: cell, height: cell) }
                                             .buttonStyle(RowPress()).clipShape(RoundedRectangle(cornerRadius: 10))
                                             .accessibilityLabel("React with :\(e.n):")

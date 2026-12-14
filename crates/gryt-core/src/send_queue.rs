@@ -99,6 +99,9 @@ impl<T: Clone> SendQueue<T> {
         let mut blocked = self.entries.iter().any(|e| e.blocking && matches!(e.wait, Wait::Echo(_)));
         self.entries.retain_mut(|e| {
             if now >= e.give_up_at {
+                if e.blocking {
+                    blocked = false;
+                }
                 out.push(Step::Fail(e.nonce.clone(), e.item.clone()));
                 return false;
             }
@@ -134,19 +137,6 @@ impl<T: Clone> SendQueue<T> {
             })
             .reduce(f64::min)
     }
-}
-
-pub fn take_returned(returned: &mut Vec<(String, String)>, open: Option<&str>) -> Option<String> {
-    let open = open?;
-    let mut texts = Vec::new();
-    returned.retain(|(c, t)| {
-        let mine = c == open;
-        if mine && !t.is_empty() {
-            texts.push(t.clone());
-        }
-        !mine
-    });
-    (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
 #[cfg(test)]
@@ -188,15 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_text_waits_for_its_own_channel() {
-        let mut r = vec![("a".to_string(), "one".to_string()), ("b".to_string(), "two".to_string()), ("a".to_string(), "three".to_string())];
-        assert_eq!(take_returned(&mut r, None), None);
-        assert_eq!(take_returned(&mut r, Some("a")), Some("one\nthree".into()));
-        assert_eq!(take_returned(&mut r, Some("a")), None);
-        assert_eq!(take_returned(&mut r, Some("b")), Some("two".into()));
-    }
-
-    #[test]
     fn a_reconnect_sends_one_at_a_time_in_order() {
         let mut q = SendQueue::default();
         q.add("n1", "a", 0.0);
@@ -215,6 +196,18 @@ mod tests {
         q.add("n4", "d", 61_000.0);
         q.add("n5", "e", 61_000.0);
         assert_eq!(sends(&q.due(61_000.0)), vec!["d", "e"]);
+    }
+
+    #[test]
+    fn expiry_of_the_head_does_not_block_a_younger_message() {
+        let mut q = SendQueue::default();
+        q.add("a", "first", 0.0);
+        q.add("b", "second", 1000.0);
+        q.restored();
+        assert_eq!(sends(&q.due(GIVE_UP_AFTER_MS - 1.0)), vec!["first"]);
+        let steps = q.due(GIVE_UP_AFTER_MS);
+        assert!(matches!(steps.first(), Some(Step::Fail(_, "first"))));
+        assert_eq!(sends(&steps), vec!["second"]);
     }
 
     #[test]

@@ -904,31 +904,12 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
     )
 }
 
-fn failed_line(ix: usize, id: &str, cx: &mut Context<Client>) -> gpui::Div {
-    let act = |name: &'static str, label: &'static str, id: String, again: bool, cx: &mut Context<Client>| {
-        div()
-            .id((name, ix))
-            .cursor_pointer()
-            .text_color(rgb(t::ACCENT_11))
-            .hover(|d| d.underline())
-            .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                this.failed_send(&id, again);
-                cx.notify();
-            }))
-    };
-    let line = div()
+fn failed_line(m: &Message) -> gpui::Div {
+    div()
         .mt(px(2.0))
-        .flex()
-        .items_center()
-        .gap_2()
         .text_size(px(t::TEXT_XS))
-        .child(div().text_color(rgb(t::DANGER_9)).child(gryt_core::chat_view::FAILED_LINE));
-    if id.starts_with("pending-") {
-        return line;
-    }
-    line.child(act("failed-retry", "Retry", id.to_string(), true, cx))
-        .child(act("failed-delete", "Delete", id.to_string(), false, cx))
+        .text_color(rgb(t::DANGER_9))
+        .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
 }
 
 fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -3203,7 +3184,7 @@ fn row_inner(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
-        .children(m.failed.then(|| failed_line(ix, &m.message_id, cx)))
+        .children(m.failed.then(|| failed_line(&m)))
         .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
