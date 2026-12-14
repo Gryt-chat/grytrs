@@ -595,6 +595,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     private fun apply(event: JSONObject) {
         when (event.optString("type")) {
+            "event_overflow" -> {
+                onToast("Updates fell behind. Reconnecting to refresh messages. Check pending sends.")
+                reconnect()
+            }
             "connecting" -> if (status != ConnectionStatus.Ready) status = ConnectionStatus.Connecting
             "ready" -> {
                 status = ConnectionStatus.Ready
@@ -1155,7 +1159,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var settingsPage by mutableStateOf<AdminPage?>(null)
     var moderating by mutableStateOf<Moderating?>(null)
     private var sheetMember: Member? = null
-    private val you = GrytSession(storage = storage)
+    private var you = GrytSession(storage = storage)
     var words by mutableStateOf<List<String>?>(null)
         private set
     private var revealing = false
@@ -1199,7 +1203,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         servers.forEach(::connect)
         GrytConnectionService.shell = this
         // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
-        scope.launch(Dispatchers.Main) { you.events.collect(::applyYou) }
+        startAccountEvents()
+    }
+
+    private fun startAccountEvents() {
+        val current = you
+        scope.launch(Dispatchers.Main) { current.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
         you.send(JSONObject(mapOf("type" to "account")))
         themeId?.let { you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
@@ -1209,6 +1218,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
+            "event_overflow" -> {
+                show("Refreshing account settings", "Check pending changes.")
+                you.close()
+                you = GrytSession(storage = storage)
+                startAccountEvents()
+            }
             "profile" -> named(e.getString("nickname"))
             "account" -> {
                 val signedIn = e.optBoolean("signed_in")
@@ -1428,6 +1443,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     private fun applyPairing(e: JSONObject) {
         when (e.optString("type")) {
+            "event_overflow" -> {
+                cancelPairing()
+                show("Linking was interrupted", "Check linked devices before trying again.")
+            }
             "link", "approve" -> {
                 val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
                 val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"), e.text("url"))
@@ -1557,6 +1576,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         lanJob = scope.launch {
             session.events.collect { e ->
                 when (e.optString("type")) {
+                    "event_overflow" -> {
+                        stopLooking()
+                        lanError = "Discovery fell behind. Try scanning again."
+                    }
                     "lan_server" -> {
                         val found = LanServer(e.getString("name"), e.getString("host"), e.getInt("port"), e.getString("addr"))
                         if (found !in lanServers) lanServers += found
