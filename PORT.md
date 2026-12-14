@@ -3999,16 +3999,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `bg-black/60` and `--gryt-backdrop-blur`, through `ui::scrim`, the one
       every modal uses. Checked with the kick confirmation on a local
       server, where the page behind came out dimmed and blurred.
-- [x] A crash, in `crash.rs`, as the desktop app has it: Electron's
-      `render-process-gone` dialog rather than the web `CrashScreen`. In
-      GPUI a panic ends the process, so a panic on the main thread opens
-      the app again with `--crashed <message>`, leaving out an invite or a
-      link. That launch shows the native dialog: "The app encountered an
-      error and needs to restart." with Electron's hint, Restart and Quit.
-      Restart carries on, since the launch is already fresh, and arms the
-      hook again. A crash before the answer can't reopen it, so a crash at
-      startup can't loop. The panic's text goes to the log. The debug
-      socket's `panic` forces one.
+- [x] A crash, in `crash.rs`. In GPUI a panic ends the process, so a
+      panic on the main thread opens the app again with `--crashed
+      <message>`, leaving out an invite or a link. Every panic writes its
+      text, place and the recent log to `last-crash.log` in the profile,
+      since a Windows release build has no console. The new launch opens
+      Report a bug as "Gryt crashed", with that file attached as the log
+      (the box can be unticked). This replaced Electron's native
+      `render-process-gone` dialog on 2026-12-14. The hook
+      arms again when the form closes, so a crash at startup can't loop.
+      The debug socket's `panic` forces one.
 - [x] `NoticeDialog`, as `confirm_dialog::notice`: the same popup with one
       OK button and no Cancel. The sound settings' upload messages use it,
       as on the Voice and Notifications pages in Gryt, where the port used

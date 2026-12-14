@@ -47,6 +47,13 @@ pub fn copy(kind: Kind) -> Copy {
     }
 }
 
+pub const CRASH: Copy = Copy {
+    title: "Gryt crashed",
+    description: "Oops, looks like Gryt crashed. Write down what you were doing and we\u{2019}ll look into it.",
+    placeholder: "I was sharing my screen when\u{2026}",
+    send: "Send report",
+};
+
 pub const SENDING: &str = "Sending\u{2026}";
 pub const SUMMARY_ATTACHED: &str = "What gets sent with this";
 pub const SUMMARY_JSON: &str = "Read the exact data";

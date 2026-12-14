@@ -1,6 +1,12 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 static MESSAGE: Mutex<Option<String>> = Mutex::new(None);
+static ARMED: AtomicBool = AtomicBool::new(false);
+
+fn log_path() -> Option<std::path::PathBuf> {
+    Some(crate::local_store::config_base()?.join("gryt-rs").join("last-crash.log"))
+}
 
 fn message_of(info: &std::panic::PanicHookInfo) -> String {
     let text = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
@@ -12,13 +18,27 @@ pub fn crashed(message: String) {
     *MESSAGE.lock().expect("crash") = Some(message);
 }
 
+// A release build on Windows has no console, so this file is the only place a panic's text survives.
+fn save(info: &std::panic::PanicHookInfo) {
+    let Some(path) = log_path() else { return };
+    let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+    let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+    let mut lines = vec![
+        format!("{} GrytRS {} panicked on thread {thread} at {at}", gryt_core::js::iso_string(crate::now_ms()), env!("CARGO_PKG_VERSION")),
+        message_of(info),
+    ];
+    lines.extend(crate::log_capture::recent());
+    let _ = std::fs::write(path, lines.join("\n"));
+}
+
 pub fn install() {
-    if MESSAGE.lock().expect("crash").is_some() {
+    if MESSAGE.lock().expect("crash").is_some() || ARMED.swap(true, Ordering::SeqCst) {
         return;
     }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         previous(info);
+        save(info);
         if std::thread::current().name() != Some("main") {
             return;
         }
@@ -39,7 +59,7 @@ pub fn launch_args() -> Vec<String> {
     let mut args = Vec::new();
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
-        if a == "--invite" {
+        if a == "--invite" || a == "--crashed" {
             it.next();
         } else if gryt_core::deep_link::in_args([a.as_str()]).is_none() {
             args.push(a);
@@ -56,21 +76,18 @@ pub fn relaunch() {
     }
 }
 
-pub fn ask(window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
+// The hook stays off until the form closes, so a crash at startup can't loop.
+pub fn ask(c: &crate::Client, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
     let Some(message) = MESSAGE.lock().expect("crash").take() else { return };
     eprintln!("crash    reopened after: {message}");
-    let answer = window.prompt(
-        gpui::PromptLevel::Critical,
-        "Gryt restarted after an unexpected error.",
-        Some("If this happens again, note what you were doing and report the issue. For display problems, see Settings → Desktop → Graphics."),
-        &["Continue", "Quit"],
-        cx,
-    );
-    cx.spawn(async move |_, cx| {
-        match answer.await {
-            Ok(1) => cx.update(|cx| cx.quit()),
-            _ => install(),
-        }
-    })
-    .detach();
+    let logs = log_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_else(|| vec![message]);
+    c.open_bug_report(gryt_core::bug_report::Kind::Bug, "", window, cx);
+    c.bug_message.update(cx, |f, _| f.set_placeholder(gryt_core::bug_report::CRASH.placeholder));
+    if let Some(form) = c.shared.lock().expect("ui state").bug_report.as_mut() {
+        form.crashed = true;
+        form.logs = Some(logs);
+    }
 }
