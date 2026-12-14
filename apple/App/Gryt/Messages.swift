@@ -541,7 +541,7 @@ private struct DmComposer: View {
     var body: some View {
         let label = editing == nil ? "Message \(conversation.title)" : "Edit your message"
         VStack(spacing: 8) {
-            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversation: conversation) }
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: conversation.id) }
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[conversation.id] {

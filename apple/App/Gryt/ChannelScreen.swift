@@ -449,7 +449,7 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection) }
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: channel.id) }
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[key] {

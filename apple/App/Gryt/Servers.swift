@@ -117,6 +117,7 @@ final class ServerConnection {
     var emojiPicker: (custom: [EmojiItem], recent: [EmojiItem], groups: [EmojiGroup])?
     var customEmojis: [String: URL] = [:]
     var emojiResults: (query: String, items: [EmojiItem])?
+    var mentionCandidates: (requestId: String, items: [MentionCandidate])?
     var typing: (conversationId: String, label: String)?
     var threadTyping: (threadId: String, label: String)?
     var searchAnswer: SearchTab?
@@ -573,6 +574,7 @@ final class ServerConnection {
         case let .emojiPicker(custom, recent, groups): emojiPicker = (custom, recent, groups)
         case let .customEmojis(list): customEmojis = Dictionary(list.compactMap { e in URL(string: e.url).map { (e.name, $0) } }) { a, _ in a }
         case let .emojiResults(query, items): emojiResults = (query, items)
+        case let .mentionCandidates(requestId, items): mentionCandidates = (requestId, items)
         case let .channels(list, may, roles):
             serverMay = may
             pollRoles = roles

@@ -12,34 +12,16 @@ struct ComposerTools: View {
     @Binding var text: String
     @Binding var selection: NSRange
     let connection: ServerConnection
-    var conversation: Conversation?
-
-    private struct Pick: Identifiable {
-        let id: String
-        let name: String
-        let label: String
-        let insert: String
-    }
+    let conversationId: String
+    @State private var requestId = ""
+    @State private var confirming: String?
 
     private var edit: ComposerEdit { ComposerEdit(text: text, selection: selection) }
 
-    private func choices(_ trigger: Character, _ term: String) -> [Pick] {
-        let candidates: [Pick]
-        if trigger == "#" {
-            candidates = connection.channels.filter { !$0.name.contains("]") && !$0.id.contains(")") }.map { Pick(id: $0.id, name: $0.name, label: "#\($0.name)", insert: "[#\($0.name)](channel:\($0.id)) ") }
-        } else {
-            let participants = conversation.map { Set($0.members.map(\.id) + [$0.other?.id].compactMap { $0 }) }
-            candidates = connection.members.compactMap { member in
-                guard !member.name.contains("]"), !member.id.contains(")"), participants?.contains(member.id) ?? true else { return nil }
-                return Pick(id: member.id, name: member.name, label: "@\(member.name)\(member.tag ?? "")",
-                            insert: "[@\(member.name)](mention:\(member.id)) ")
-            }
-        }
-        let needle = term.lowercased()
-        let matches = candidates.filter { needle.isEmpty || $0.name.lowercased().contains(needle) }
-        let first = matches.filter { $0.name.lowercased().hasPrefix(needle) }
-        let rest = matches.filter { !$0.name.lowercased().hasPrefix(needle) }
-        return Array((first + rest).prefix(8))
+    // Mentions come from gryt-ffi, which knows channel permissions, roles and @everyone.
+    private var picks: [MentionCandidate] {
+        guard let answer = connection.mentionCandidates, answer.requestId == requestId else { return [] }
+        return answer.items
     }
 
     var body: some View {
@@ -47,14 +29,28 @@ struct ComposerTools: View {
             if let query = edit.query {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        ForEach(choices(query.trigger, query.term)) { pick in
-                            Button(pick.label) {
+                        ForEach(picks, id: \.insert) { pick in
+                            let mass = pick.kind == "everyone" || pick.kind == "here"
+                            let sigil = pick.kind == "channel" ? "#" : "@"
+                            Button(confirming == pick.insert ? "Tap again to mention \(sigil)\(pick.name)" : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
+                                if mass && confirming != pick.insert {
+                                    confirming = pick.insert
+                                    return
+                                }
                                 var next = edit
                                 next.replace(query.range, with: pick.insert)
                                 (text, selection) = (next.text, next.selection)
                             }.padding(8)
                         }
                     }
+                }
+                .task(id: "\(query.trigger)\(query.term)") {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !Task.isCancelled else { return }
+                    let id = UUID().uuidString
+                    requestId = id
+                    confirming = nil
+                    connection.ask(.mentionCandidates(requestId: id, conversationId: conversationId, query: query.term, sigil: String(query.trigger)))
                 }
             }
             ScrollView(.horizontal, showsIndicators: false) {
