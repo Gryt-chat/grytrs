@@ -63,3 +63,7 @@ pub fn strain(track: u8) -> Option<Strain> {
         lowered: Some(LOWERED[t].load(Ordering::Relaxed)).filter(|h| *h > 0),
     })
 }
+
+pub fn sending(track: u8) -> u32 {
+    SENDING.get(track as usize).map_or(0, |s| s.load(Ordering::Relaxed))
+}
