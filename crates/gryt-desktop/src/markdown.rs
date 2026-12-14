@@ -420,7 +420,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
             if let Some(close) = after.find("](") {
                 let label = &after[..close];
                 let tail = &after[close + 2..];
-                if let Some(end) = tail.find(')') {
+                if let Some(end) = gryt_core::format_bar::link_end(tail) {
                     flush!();
                     let href = &tail[..end];
                     match gryt_core::mentions::target(href) {
@@ -480,6 +480,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
     flush!();
 }
 
+#[cfg(test)]
 pub fn parse(text: &str) -> Vec<Block> {
     parse_with(text, &Ctx::default())
 }
@@ -488,7 +489,7 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     let text: &str = &crate::emoji::shortcodes(text);
     let mut out = Vec::new();
     let mut blurs = 0usize;
-    let mut styled = |body: &str, blurs: &mut usize| {
+    let styled = |body: &str, blurs: &mut usize| {
         let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), weights: Vec::new(), pills: Vec::new(), emoji: Vec::new(), images: Vec::new() };
         inline(body, Marks::default(), &mut o, ctx, blurs);
         (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, weights: o.weights, pills: o.pills, emoji: o.emoji }, o.images)
@@ -748,6 +749,9 @@ three")), [0.0, 0.0, 1.5]);
         let l = parse("[docs](https://docs.gryt.chat)")[0].line.clone();
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].1, "https://docs.gryt.chat");
+        let l = parse("[Rust](https://en.wikipedia.org/wiki/Rust_(language)) here")[0].line.clone();
+        assert_eq!(l.links[0].1, "https://en.wikipedia.org/wiki/Rust_(language)");
+        assert!(l.text.ends_with("Rust here"), "{:?}", l.text);
     }
 
     #[test]

@@ -1,9 +1,13 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::AtomicIsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use gryt_core::tray::{self as rules, Command, Item, VoiceState};
 
+#[cfg(windows)]
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
 static TRAY: AtomicIsize = AtomicIsize::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<Option<VoiceState>> = Mutex::new(None);
@@ -223,9 +227,12 @@ const WM_REFRESH: u32 = win::WM_APP + 2;
 #[cfg(windows)]
 const WM_BALLOON: u32 = win::WM_APP + 3;
 
+#[cfg(windows)]
 static BALLOON: Mutex<Option<(String, String)>> = Mutex::new(None);
+#[cfg(windows)]
 static BALLOON_CLICKED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(windows)]
 pub fn balloon(title: &str, body: &str) {
     *BALLOON.lock().expect("tray") = Some((title.to_string(), body.to_string()));
     #[cfg(windows)]
@@ -238,10 +245,12 @@ pub fn balloon(title: &str, body: &str) {
     }
 }
 
+#[cfg(windows)]
 pub fn balloon_clicked() -> bool {
     BALLOON_CLICKED.swap(false, Ordering::Relaxed)
 }
 
+#[cfg(windows)]
 pub fn main_window() -> isize {
     WINDOW.load(Ordering::Relaxed)
 }
@@ -421,6 +430,7 @@ fn state() -> VoiceState {
     STATE.lock().expect("tray").clone().unwrap_or_default()
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 fn png(name: &str) -> &'static [u8] {
     match name {
         "tray-live" => include_bytes!("../assets/tray/tray-live@2x.png"),

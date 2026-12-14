@@ -428,14 +428,19 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
 @Composable
 private fun DmComposer(shell: Shell, connection: ServerConnection, conversation: Conversation, notice: String?) {
     val c = colors
-    var text by remember(conversation.id) { mutableStateOf("") }
-    LaunchedEffect(connection.returned[conversation.id]) { connection.returned.remove(conversation.id)?.let { text = it } }
+    val draft = remember(connection, connection.me, conversation.id) { connection.privateDrafts.getOrPut(conversation.id) { ChannelDraft() } }
     val focus = remember { FocusRequester() }
     val replying = connection.replying[conversation.id]
     LaunchedEffect(replying?.id) { if (replying != null) focus.requestFocus() }
     val editing = connection.editing[conversation.id]
-    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.draft ?: editing.text; focus.requestFocus() } }
-    val stopEditing = { connection.editing.remove(conversation.id); text = "" }
+    var edited by remember(connection, conversation.id, editing?.id) { mutableStateOf(editing?.draft ?: editing?.text.orEmpty()) }
+    val text = if (editing == null) draft.text else edited
+    LaunchedEffect(connection, conversation.id, connection.returned[conversation.id], text, editing) {
+        if (editing == null && text.isEmpty()) connection.returned.remove(conversation.id)?.let { draft.text = it }
+    }
+    LaunchedEffect(editing?.id) { if (editing != null) focus.requestFocus() }
+    val field = rememberEditor(connection, conversation.id, editing?.id, text) { if (editing == null) draft.text = it else edited = it }
+    val stopEditing = { connection.editing.remove(conversation.id); Unit }
     val label = if (editing != null) "Edit your message" else "Message ${conversation.title}"
     val send = {
         val body = text.trim()
@@ -445,8 +450,8 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
         } else if (notice != null) shell.show(notice, "Your message is still in the box.")
         else shell.whenTermsAgreed {
             if (conversation.kind == "group") connection.sendGroup(conversation.id, body, replying?.id) else connection.sendDm(conversation.id, body, replying?.id)
-            text = ""
-            connection.replying.remove(conversation.id)
+            if (draft.text == text) draft.text = ""
+            if (connection.replying[conversation.id] == replying) connection.replying.remove(conversation.id)
         }
     }
     Column(
@@ -455,14 +460,15 @@ private fun DmComposer(shell: Shell, connection: ServerConnection, conversation:
     ) {
         if (editing != null) EditBar(editing, stopEditing)
         else replying?.let { ReplyBar(it) { connection.replying.remove(conversation.id) } }
+        EditorTools(field, connection, null, false)
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.xl)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.xl)).padding(space(1.5f)),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(space(1)),
         ) {
             BasicTextField(
-                text,
-                { text = it },
+                field.value,
+                field.change,
                 Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).semantics { contentDescription = label },
                 textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                 cursorBrush = SolidColor(c.accent),

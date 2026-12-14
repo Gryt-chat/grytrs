@@ -7,6 +7,13 @@ use std::time::{Duration, SystemTime};
 
 use gryt_core::theme::settings::ThemeSettings;
 
+#[cfg(test)]
+pub fn config_base() -> Option<std::path::PathBuf> {
+    thread_local!(static TEST_DIR: tempfile::TempDir = tempfile::tempdir().expect("test configuration directory"));
+    Some(TEST_DIR.with(|dir| dir.path().to_owned()))
+}
+
+#[cfg(not(test))]
 pub fn config_base() -> Option<std::path::PathBuf> {
     std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
@@ -34,7 +41,7 @@ fn stamp(p: &Path) -> Option<(SystemTime, u64)> {
     settled.then_some((modified, m.len()))
 }
 
-fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let nonce = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     let tmp = p.with_extension(format!("json.{}-{nonce}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
