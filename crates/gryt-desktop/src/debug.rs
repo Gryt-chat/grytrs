@@ -837,7 +837,30 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
     }
 }
 
+pub fn token_path(port: u16) -> Option<std::path::PathBuf> {
+    Some(crate::local_store::config_base()?.join("gryt-rs").join(format!("debug-{port}.token")))
+}
+
+// Only this user can read the file, and a browser POSTing here never sends the token as its first line.
+fn write_token(port: u16) -> Option<String> {
+    let path = token_path(port)?;
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    let token = gryt_core::bug_report::random_uuid();
+    file.open(&path).ok()?.write_all(token.as_bytes()).ok()?;
+    Some(token)
+}
+
 pub fn serve(port: u16, target: Arc<Mutex<crate::ActiveTarget>>, tx: UnboundedSender<Request>) {
+    let Some(token) = write_token(port) else {
+        eprintln!("debug    cannot write the token for port {port}");
+        return;
+    };
+    let auth = format!("auth {token}");
     std::thread::spawn(move || {
         let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
         let listener = match TcpListener::bind(addr) {
@@ -851,11 +874,16 @@ pub fn serve(port: u16, target: Arc<Mutex<crate::ActiveTarget>>, tx: UnboundedSe
         for stream in listener.incoming().flatten() {
             let target = target.clone();
             let tx = tx.clone();
+            let auth = auth.clone();
             std::thread::spawn(move || {
                 let Ok(mut out) = stream.try_clone() else {
                     return;
                 };
-                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                let mut lines = BufReader::new(stream).lines().map_while(Result::ok);
+                if lines.next().as_deref() != Some(auth.as_str()) {
+                    return;
+                }
+                for line in lines {
                     let shared = target.lock().expect("active target").shared.clone();
                     let answer = handle(&line, &shared, &tx);
                     if writeln!(out, "{answer}").is_err() {
