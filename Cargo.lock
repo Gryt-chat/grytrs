@@ -3246,6 +3246,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "oo7",
+ "resvg",
  "security-framework",
  "serde_json",
  "tempfile",
