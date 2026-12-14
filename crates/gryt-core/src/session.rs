@@ -429,6 +429,16 @@ pub enum Command {
     AvatarUpdated,
     Deliver(Box<Event>),
     Ping,
+    LatencyReport(LatencyReport),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LatencyReport {
+    pub estimated_one_way_ms: Option<f64>,
+    pub network_rtt_ms: Option<f64>,
+    pub jitter_ms: Option<f64>,
+    pub codec: Option<String>,
+    pub bitrate_kbps: Option<f64>,
 }
 
 fn send_payload(conversation_id: String, text: String, reply_to: Option<String>, attachments: Vec<String>, thread_id: Option<String>) -> Value {
@@ -940,6 +950,10 @@ impl Session {
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),
+            ),
+            Command::LatencyReport(r) => self.emit(
+                events::VOICE_LATENCY_REPORT,
+                json!({ "estimatedOneWayMs": r.estimated_one_way_ms, "networkRttMs": r.network_rtt_ms, "jitterMs": r.jitter_ms, "codec": r.codec, "bitrateKbps": r.bitrate_kbps }),
             ),
             Command::Poll {
                 conversation_id,
@@ -2448,6 +2462,17 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_latency_report_carries_the_fields_the_ts_client_sends() {
+        let mut s = session();
+        s.access_token = Some("test".into());
+        let report = LatencyReport { estimated_one_way_ms: Some(21.5), network_rtt_ms: Some(43.0), codec: Some("audio/opus".into()), ..Default::default() };
+        let out = sent(&s.apply(Command::LatencyReport(report)).into_iter().collect::<Vec<_>>());
+        let (name, payload) = out[0].strip_prefix("42").and_then(|f| serde_json::from_str::<(String, Value)>(f).ok()).unwrap();
+        assert_eq!(name, "voice:latency:report");
+        assert_eq!(payload, json!({ "estimatedOneWayMs": 21.5, "networkRttMs": 43.0, "jitterMs": null, "codec": "audio/opus", "bitrateKbps": null, "accessToken": "test" }));
     }
 
     #[test]

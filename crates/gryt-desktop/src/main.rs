@@ -10405,27 +10405,52 @@ fn start_engine_drain(cx: &mut Context<Client>) {
 }
 
 fn start_call_stats(cx: &mut Context<Client>) {
-    cx.spawn(async move |this, cx| loop {
-        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
-        let alive = this.update(cx, |client, cx| {
-            if !crate::share_ui::watched().is_empty() {
-                cx.notify();
+    cx.spawn(async move |this, cx| {
+        let mut reported_at: Option<i64> = None;
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+            let alive = this.update(cx, |client, cx| {
+                if !crate::share_ui::watched().is_empty() {
+                    cx.notify();
+                }
+                let voice = client.servers.iter().find_map(|s| {
+                    let st = s.shared.lock().expect("ui state");
+                    let connected = st.voice_state == gryt_core::voice_lifecycle::Connection::Connected;
+                    st.in_voice.is_some().then_some((st.latency_ms, connected, &s.commands))
+                });
+                let voice = voice.map(|(latency, connected, commands)| {
+                    let _ = commands.send(Command::Ping);
+                    if !connected {
+                        reported_at = None;
+                    } else if reported_at.is_none_or(|t| now_ms() - t >= LATENCY_REPORT_MS) {
+                        reported_at = Some(now_ms());
+                        let _ = commands.send(Command::LatencyReport(latency_report()));
+                    }
+                    latency
+                });
+                if voice.is_none() {
+                    reported_at = None;
+                }
+                call_stats::tick(voice.is_some(), voice.flatten(), away::focused());
+            });
+            if alive.is_err() {
+                break;
             }
-            let voice = client.servers.iter().find_map(|s| {
-                let st = s.shared.lock().expect("ui state");
-                st.in_voice.is_some().then_some((st.latency_ms, &s.commands))
-            });
-            let voice = voice.map(|(latency, commands)| {
-                let _ = commands.send(Command::Ping);
-                latency
-            });
-            call_stats::tick(voice.is_some(), voice.flatten(), away::focused());
-        });
-        if alive.is_err() {
-            break;
         }
     })
     .detach();
+}
+
+const LATENCY_REPORT_MS: i64 = 2000;
+
+fn latency_report() -> gryt_core::session::LatencyReport {
+    let rtt = call_stats::worst().0;
+    gryt_core::session::LatencyReport {
+        estimated_one_way_ms: rtt.map(|r| r / 2.0),
+        network_rtt_ms: rtt,
+        codec: Some("audio/opus".into()),
+        ..Default::default()
+    }
 }
 
 fn push_contact_prefs(server: &Server) {
