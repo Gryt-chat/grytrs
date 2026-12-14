@@ -584,3 +584,49 @@ mod tests {
         assert!(super::unhex("zz").is_none());
     }
 }
+
+fn legacy_copy(body: &[u8]) -> Option<bool> {
+    let account: Value = serde_json::from_slice(body).ok()?;
+    let attrs = account.get("attributes")?.as_object()?;
+    let values = attrs.get("grytMessageVault")?.as_array()?;
+    if values.iter().any(|v| !v.is_string()) { return None; }
+    Some(values.iter().any(|v| v.as_str().is_some_and(|s| !s.is_empty())))
+}
+
+pub fn check_legacy_copy(shared: Arc<Mutex<Shared>>) {
+    let Some(profile) = profile() else { return };
+    let realm = issuer();
+    std::thread::spawn(move || {
+        let status = block_on(async {
+            let token = fresh_access_token().await?;
+            let claims = oidc::claims(&token)?;
+            let origin = realm.trim_end_matches('/');
+            if !origin.starts_with("https://") || claims["iss"].as_str()? != origin || claims["sub"].as_str()? != profile.sub {
+                return None;
+            }
+            let url = format!("{}/", oidc::account_url(origin));
+            let result = gryt_core::http::send_with_headers("GET", &url, 256 * 1024, Some(&token), None, &[("Accept", "application/json")]).await.ok()?;
+            if result.status != 200 { return None; }
+            legacy_copy(&result.body)
+        });
+        if issuer() != realm || !stored().is_some_and(|s| s.certificate.sub == profile.sub) { return; }
+        let message = match status {
+            Some(true) => "An older message key backup is on your account. Keep it until you verify that your recovery words restore the same key.",
+            Some(false) => "The account reports an empty legacy backup.",
+            None => "Could not confirm backup status. Your account may hide the legacy field.",
+        };
+        let mut st = shared.lock().expect("ui state");
+        crate::toasts::push(&mut st, crate::toasts::line("legacy-backup", message, crate::toasts::Tone::Plain, crate::now_ms()));
+        drop(st);
+        crate::wake();
+    });
+}
+
+#[test]
+fn legacy_copy_distinguishes_missing_and_malformed_data_from_an_empty_backup() {
+    assert_eq!(legacy_copy(br#"{"attributes":{"grytMessageVault":["synthetic"]}}"#), Some(true));
+    assert_eq!(legacy_copy(br#"{"attributes":{"grytMessageVault":[]}}"#), Some(false));
+    assert_eq!(legacy_copy(br#"{"attributes":{"grytMessageVault":[42]}}"#), None);
+    assert_eq!(legacy_copy(br#"{"attributes":{}}"#), None);
+    assert_eq!(legacy_copy(b"truncated"), None);
+}
