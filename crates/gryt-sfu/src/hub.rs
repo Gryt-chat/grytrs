@@ -144,7 +144,13 @@ impl Hub {
             let mut s = self.state.lock().unwrap();
             s.next_id = s.next_id.wrapping_add(1);
             let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), is_virtual, out, close, bytes: OnceLock::new(), st: Mutex::default() });
-            let old = s.rooms.entry(room_id.into()).or_default().insert(peer_id.into(), m.clone());
+            let room = s.rooms.entry(room_id.into()).or_default();
+            let old = room.insert(peer_id.into(), m.clone());
+            if let Some(previous) = &old {
+                for viewer in room.values() {
+                    viewer.st.lock().unwrap().wants.remove(&previous.id);
+                }
+            }
             (m, old)
         };
         if let Some(c) = old.1.as_ref().and_then(|o| o.close.as_ref()) {
@@ -363,6 +369,28 @@ mod tests {
 
     fn piece(track: u8, frame: u8) -> Vec<u8> {
         vec![2, 0, track, 0, 0, frame, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa]
+    }
+
+    #[test]
+    fn replacing_a_sender_discards_only_its_old_layer_requests() {
+        let hub = Hub::new(VIDEO);
+        let join = |id| hub.join("r", id, Box::new(Rec(Arc::default())), None);
+        let viewer = join("viewer");
+        let other = join("other");
+        let mut sender = join("sender");
+        viewer.st.lock().unwrap().wants.insert(other.id, [(1, 2)].into());
+        for _ in 0..8 {
+            viewer.st.lock().unwrap().wants.insert(sender.id, [(1, 1)].into());
+            let next = join("sender");
+            assert_eq!(viewer.st.lock().unwrap().wants.len(), 1);
+            viewer.st.lock().unwrap().wants.insert(next.id, [(1, 3)].into());
+            hub.leave(&sender);
+            assert_eq!(hub.senders("r")["sender"], next.id);
+            let state = viewer.st.lock().unwrap();
+            assert_eq!(state.wants[&other.id][&1], 2);
+            assert_eq!(state.wants[&next.id][&1], 3);
+            sender = next;
+        }
     }
 
     #[test]
