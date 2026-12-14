@@ -130,13 +130,26 @@ fn apply(release: &Release, path: &Path) -> Result<(), String> {
     let result = written.and_then(|()| {
         #[cfg(unix)]
         std::fs::set_permissions(&temp, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
-        // Windows won't overwrite a running exe but will rename it away.
         #[cfg(windows)]
-        let _ = std::fs::rename(path, old_path(path));
+        return replace_windows(path, &temp);
+        #[cfg(not(windows))]
         std::fs::rename(&temp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
     });
     let _ = std::fs::remove_file(&temp);
     result
+}
+
+#[cfg(any(windows, test))]
+fn replace_windows(path: &Path, temp: &Path) -> Result<(), String> {
+    let backup = old_path(path);
+    std::fs::rename(path, &backup).map_err(|e| format!("cannot back up {}: {e}", path.display()))?;
+    if let Err(install) = std::fs::rename(temp, path) {
+        std::fs::rename(&backup, path).map_err(|restore| {
+            format!("cannot replace {}: {install}. Restore failed: {restore}. Previous executable: {}", path.display(), backup.display())
+        })?;
+        return Err(format!("cannot replace {}: {install}. Restored previous executable.", path.display()));
+    }
+    Ok(())
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -239,6 +252,30 @@ mod tests {
         h.extend_from_slice(body);
         h.resize(512 + body.len().div_ceil(512) * 512, 0);
         h
+    }
+
+    #[test]
+    fn failed_replacement_restores_the_original() {
+        let dir = std::env::temp_dir().join(format!("gryt-replace-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("gryt.exe");
+        let stage = dir.join("stage");
+        let backup = old_path(&path);
+        std::fs::write(&path, b"previous").unwrap();
+        assert!(replace_windows(&path, &stage).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        assert!(!backup.exists());
+        std::fs::write(&stage, b"next").unwrap();
+        std::fs::create_dir(&backup).unwrap();
+        assert!(replace_windows(&path, &stage).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        std::fs::remove_dir(&backup).unwrap();
+        replace_windows(&path, &stage).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"next");
+        assert_eq!(std::fs::read(&backup).unwrap(), b"previous");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(backup).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
