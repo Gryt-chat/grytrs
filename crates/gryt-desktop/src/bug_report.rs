@@ -15,6 +15,7 @@ pub struct Form {
     pub error: Option<(String, String)>,
     pub sent: bool,
     pub screen: Option<br::Screen>,
+    pub crashed: bool,
 }
 
 impl Form {
@@ -28,6 +29,7 @@ impl Form {
             error: None,
             sent: false,
             screen,
+            crashed: false,
         }
     }
 }
@@ -114,7 +116,7 @@ fn body(
     field: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> gpui::Div {
-    let copy = br::copy(form.kind);
+    let copy = if form.crashed { br::CRASH } else { br::copy(form.kind) };
     let message = field.read(cx).text().to_string();
     let report = br::build(form.kind, &message, None, &diagnostics(view, form));
     let lines = br::describe(&report);
