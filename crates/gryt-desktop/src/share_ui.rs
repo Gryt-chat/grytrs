@@ -643,7 +643,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             open_picker(true);
             cx.notify();
         }));
-    let item = |id: &'static str, label: &'static str, colour: u32| {
+    let item = |id: &'static str, _label: &'static str, colour: u32| {
         div()
             .id(id)
             .px_2p5()

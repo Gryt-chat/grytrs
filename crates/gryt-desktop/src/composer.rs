@@ -2002,7 +2002,7 @@ impl Composer {
                     .id(("staged-open", ix))
                     .w_full()
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, _cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
                         let at = pictures.iter().position(|s| std::ptr::eq(*s, &this.staged[ix])).unwrap_or(0);
                         let paths: Vec<String> = pictures.iter().map(|s| s.path.to_string_lossy().into_owned()).collect();

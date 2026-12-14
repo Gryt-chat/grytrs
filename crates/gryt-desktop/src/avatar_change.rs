@@ -93,7 +93,7 @@ fn tell(t: &Target, worn: Option<&str>) {
     let _ = t.commands.send(Command::FetchMembers);
 }
 
-pub fn choose(c: &mut Client, tab: String, cx: &mut gpui::Context<Client>) {
+pub fn choose(_c: &mut Client, tab: String, cx: &mut gpui::Context<Client>) {
     if UPLOADING.load(Ordering::Relaxed) || REMOVING.load(Ordering::Relaxed) {
         return;
     }

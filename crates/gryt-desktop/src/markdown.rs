@@ -488,7 +488,7 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     let text: &str = &crate::emoji::shortcodes(text);
     let mut out = Vec::new();
     let mut blurs = 0usize;
-    let mut styled = |body: &str, blurs: &mut usize| {
+    let styled = |body: &str, blurs: &mut usize| {
         let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), weights: Vec::new(), pills: Vec::new(), emoji: Vec::new(), images: Vec::new() };
         inline(body, Marks::default(), &mut o, ctx, blurs);
         (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, weights: o.weights, pills: o.pills, emoji: o.emoji }, o.images)

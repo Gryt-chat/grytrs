@@ -12329,9 +12329,9 @@ impl Render for Client {
             })
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
-                pop("card_page_dialog", &view, |view| card_page::dialog(self, h, cx))
+                pop("card_page_dialog", &view, |_view| card_page::dialog(self, h, cx))
             })
-            .children(pop("owl_designer_dialog", &view, |view| owl_designer::dialog(self, cx)))
+            .children(pop("owl_designer_dialog", &view, |_view| owl_designer::dialog(self, cx)))
             .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
@@ -12346,9 +12346,9 @@ impl Render for Client {
                 d
             })
             .children(profile::remove_confirm(self, cx))
-            .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
-            .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))
-            .children(pop("ptt_modal_dialog", &view, |view| ptt_modal::dialog(self, cx)))
+            .children(pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)))
+            .children(pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)))
+            .children(pop("ptt_modal_dialog", &view, |_view| ptt_modal::dialog(self, cx)))
             .children(pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))))
             .children(share_ui::audio_dialog(cx))
             .children(theme_editor::panel(self, window, cx))
@@ -12600,7 +12600,7 @@ fn spawn_voice_joiner(
                     }
                 };
                 match attempt {
-                    Ok((mut udp, link)) => {
+                    Ok((udp, link)) => {
                         #[cfg(target_os = "linux")]
                         if let Some(url) = udp.ws_url.take() {
                             udp.ws_url = Some(gryt_core::ws_relay::local_url(&url).await.unwrap_or(url));

@@ -320,7 +320,7 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHan
     let blocked = gryt_core::report_user::is_blocked(&view.blocked, &row.id);
     let keys: Vec<&'static str> = if mine { vec!["id", "style"] } else { vec!["id", "block", "style"] };
     let marked = view.card_menu_keyed.then(|| keys.get(view.card_menu_at).copied()).flatten();
-    let mut item = |key: &'static str, label: &'static str, colour: Rgba| {
+    let item = |key: &'static str, label: &'static str, colour: Rgba| {
         div()
             .id(key)
             .px(px(8.0))

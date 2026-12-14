@@ -342,7 +342,7 @@ fn desktop(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
         .child(plain_heading(us::CHAT_TITLE))

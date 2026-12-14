@@ -179,7 +179,7 @@ fn line_with_post(id: &str, line: &str, post: Option<&str>) -> AnyElement {
         .into_any_element()
 }
 
-fn release_body(r: &Release, cx: &mut Context<Client>) -> gpui::Div {
+fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
     let changes = r.changes.clone().unwrap_or_default();
     if changes.is_empty() {
         return div().text_size(px(14.4)).line_height(px(14.4 * 1.52))
