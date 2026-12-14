@@ -233,7 +233,7 @@ impl Store {
     // As Gryt's useMlsConversation: the row says why, and its text goes back to the message box.
     fn fail(&mut self, conversation_id: &str, content: Content, code: &str) {
         let Content::Message { text, .. } = &content else { return };
-        self.shared.lock().expect("ui state").returned.push((conversation_id.into(), text.clone()));
+        self.shared.lock().expect("ui state").returned_uploads.push(crate::attach_upload::Draft { dm: true, conversation_id: conversation_id.into(), thread_id: None, text: text.clone(), files: Vec::new(), reply_to: None });
         let at = self.held.iter().find(|(_, h, _)| h.id() == content.id()).map_or_else(now_ms, |h| h.2);
         self.failed_sends.push((conversation_id.into(), content, at, gryt_core::mls_notice::send_failure(code)));
         self.show(conversation_id);
@@ -1259,7 +1259,7 @@ mod tests {
         let rows = || shared.lock().unwrap().dm_messages.get("dm_1").map(|r| r.iter().map(|m| (m.message_id.clone(), m.failed, m.failure.clone())).collect::<Vec<_>>()).unwrap_or_default();
         let why = "Not sent. The server didn't answer in time. It's back in the message box. Press Send to try again.";
         assert_eq!(rows(), [(id.clone(), true, Some(why.into()))]);
-        assert_eq!(shared.lock().unwrap().returned, [("dm_1".to_string(), "hei".to_string())]);
+        assert!(matches!(&shared.lock().unwrap().returned_uploads[..], [d] if d.dm && d.conversation_id == "dm_1" && d.text == "hei"));
         assert!(s.take_failed("dm_1", "other").is_none());
         assert_eq!(s.take_failed("dm_1", &id), Some(c));
         assert!(rows().is_empty());
