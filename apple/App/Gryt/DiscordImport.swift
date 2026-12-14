@@ -60,7 +60,8 @@ struct DiscordImportSheet: View {
     }
 
     @ViewBuilder private func pick(_ dms: [DiscordDm], busy: Bool, error: String?) -> some View {
-        hint("Your package has \(fmt(dms.count)) DMs. The one you talk most in is first. Tap the one to import.")
+        hint("Your package has \(fmt(dms.count)) \(dms.count == 1 ? "DM" : "DMs"). The one you talk most in is first. Tap the one to import.")
+        let duplicates = Set(Dictionary(grouping: dms, by: \.name).filter { $0.value.count > 1 }.keys)
         ForEach(dms) { dm in
             Button { if !busy { connection.discordPlan(dm) } } label: {
                 HStack(spacing: 12) {
@@ -75,7 +76,8 @@ struct DiscordImportSheet: View {
                     .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(dm.name).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
-                        Text("\(fmt(dm.messages)) messages from you · \(fmt(dm.files)) \(dm.files == 1 ? "file" : "files")").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
+                        if duplicates.contains(dm.name) { Text(dm.channelId).font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                        Text("\(fmt(dm.messages)) \(dm.messages == 1 ? "message" : "messages") from you · \(fmt(dm.files)) \(dm.files == 1 ? "file" : "files")").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)
                 }
