@@ -3184,7 +3184,6 @@ dependencies = [
  "gryt-core",
  "gryt-helper",
  "gryt-session",
- "gtk",
  "image",
  "libc",
  "mp4parse",
