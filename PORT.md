@@ -4432,8 +4432,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       until you changed them, since every connection is a new session.
       Checked through a proxy that unmasks the frames: `false` on join,
       `true` 60 seconds after starting unfocused, and `true` again after a
-      cut and rejoin. Coming back by focus or input isn't checked yet,
-      since that needs the mouse.
+      cut and rejoin. Input over the debug socket clears it, and with
+      system idle on the next tick sets it again, since the OS saw no real
+      input. So coming back by focus or input still needs a real mouse.
       Windows reads the computer's idle time too now, with
       `GetLastInputInfo` against `GetTickCount`, the difference taken on the
       32-bit counts so it survives their wrap at 49.7 days. So on Windows,
@@ -4514,7 +4515,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `__MACOSX/` copies and folders are passed over, and the rest are kept
       or counted as not a picture, empty or too large. It matches Gryt's own function on
       80 zips in `tests/emoji_zip_fixtures.json`, cut and damaged ones
-      included. The emoji tab doesn't call it yet.
+      included. The emoji tab reads dropped and picked zips with it, in
+      `emoji_upload.rs`.
 - [x] The 24 words and the keys a guest works out from them, as `seed.rs`:
       `seed-words.ts` both ways with its error messages, the guest P-256 key
       per server from the client's `identity-seed.ts`, and `dm-keys.ts`'s
