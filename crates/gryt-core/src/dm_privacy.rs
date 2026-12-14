@@ -17,6 +17,7 @@ pub enum Blocked {
     Changed,
     Unusable,
     NoKey,
+    OwnKey,
 }
 
 pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'static str> {
@@ -24,6 +25,7 @@ pub fn plaintext_reason(decision: Decision, blocked_by: &[Blocked]) -> Option<&'
         return None;
     }
     for (kind, line) in [
+        (Blocked::OwnKey, "This device has no DM key yet."),
         (Blocked::Changed, "Somebody here changed their key."),
         (Blocked::Unusable, "Somebody here has a key this app can\u{2019}t use."),
         (Blocked::NoKey, "Somebody here hasn\u{2019}t set up a key yet."),
@@ -132,6 +134,10 @@ mod tests {
     #[test]
     fn a_changed_key_is_named_ahead_of_a_missing_one() {
         let all = [Blocked::NoKey, Blocked::Unusable, Blocked::Changed];
+        assert_eq!(
+            plaintext_reason(Decision::Plaintext, &[Blocked::Changed, Blocked::OwnKey]),
+            Some("This device has no DM key yet.")
+        );
         assert_eq!(
             plaintext_reason(Decision::Plaintext, &all),
             Some("Somebody here changed their key.")

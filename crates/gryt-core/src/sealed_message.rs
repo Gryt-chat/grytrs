@@ -162,6 +162,7 @@ pub enum Blocked {
     NoKey,
     Changed,
     Unusable,
+    OwnKey,
 }
 
 impl Blocked {
@@ -170,6 +171,7 @@ impl Blocked {
             Blocked::NoKey => "no-key",
             Blocked::Changed => "changed",
             Blocked::Unusable => "unusable",
+            Blocked::OwnKey => "own-key",
         }
     }
 }
@@ -181,7 +183,7 @@ pub enum SealDecision {
 }
 
 pub fn decide_sealing(members: &[(String, Option<&Decision>)], me: Option<&Recipient>) -> SealDecision {
-    let Some(me) = me else { return SealDecision::Plaintext(Vec::new()) };
+    let Some(me) = me else { return SealDecision::Plaintext(vec![(String::new(), Blocked::OwnKey)]) };
     let mut recipients = vec![me.clone()];
     let mut blocked = Vec::new();
     for (member, decision) in members {
@@ -328,5 +330,9 @@ mod tests {
             SealDecision::Seal(_) => panic!("b has no key"),
         }
         assert!(matches!(decide_for_members(["a"], &states, Some(("a", a.public_key))), SealDecision::Seal(r) if r.len() == 1));
+        match decide_for_members(["a", "b"], &states, None) {
+            SealDecision::Plaintext(b) => assert_eq!(b, [(String::new(), Blocked::OwnKey)]),
+            SealDecision::Seal(_) => panic!("this device has no key"),
+        }
     }
 }
