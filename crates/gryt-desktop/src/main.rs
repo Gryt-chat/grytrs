@@ -731,6 +731,7 @@ pub struct Shared {
     pub roles_menu: Option<String>,
     pub folder_move: Option<sidebar_drag::FolderMove>,
     pub folder_move_action: Option<&'static str>,
+    pub follow_after_move: Option<(String, String, String, i64)>,
     pub grid_query: String,
     pub grid_compare: bool,
     pub replace_open: Option<u8>,
@@ -6187,12 +6188,15 @@ impl Client {
     }
 
     pub fn answer_folder_move(&self, follow: Option<bool>) {
-        let Some(mv) = self.shared.lock().expect("ui state").folder_move.take() else { return };
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(mv) = st.folder_move.take() else { return };
         let Some(follow) = follow else { return };
-        let _ = self.commands.send(Command::SidebarReorder(mv.order));
         if follow {
-            let _ = self.commands.send(Command::FollowFolder { channel_id: mv.channel_id });
+            // A follow that reaches the server before the move follows nothing, so it waits for the sidebar.
+            st.follow_after_move = Some((mv.item_id, mv.channel_id, mv.folder_id, now_ms() + 10_000));
         }
+        drop(st);
+        let _ = self.commands.send(Command::SidebarReorder(mv.order));
     }
 
     pub fn edit_ban(&self, f: impl FnOnce(&mut usize, &mut bool, &mut bool)) {
@@ -12968,7 +12972,16 @@ fn spawn_session(
                             }
                             st.state.apply_scope(state, want);
                         }
-                        Event::Sidebar(items) => st.state.apply_sidebar(items),
+                        Event::Sidebar(items) => {
+                            st.state.apply_sidebar(items);
+                            if let Some((item, channel_id, folder, until)) = st.follow_after_move.take() {
+                                if gryt_core::sidebar::folder_of(&st.sidebar, &item).as_deref() == Some(folder.as_str()) {
+                                    let _ = auto_tx.send(Command::FollowFolder { channel_id });
+                                } else if now_ms() <= until {
+                                    st.follow_after_move = Some((item, channel_id, folder, until));
+                                }
+                            }
+                        }
                         Event::Channels(cs) => {
                             st.state.apply_channels(cs);
                             let (host, saved) = (st.host.clone(), last_channels::get(&st.host));
