@@ -444,10 +444,12 @@ struct Composer: View {
     @State private var polling = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var typedAt: Date?
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    @State private var selection = NSRange(location: 0, length: 0)
 
     var body: some View {
         VStack(spacing: 8) {
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: channel.id) }
             if let editing {
                 ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[key] {
@@ -467,14 +469,11 @@ struct Composer: View {
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     if editing == nil { add }
-                    TextField("", text: $draft, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: .vertical)
-                        .font(Theme.font(16))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1...6)
-                        .focused($focused)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
-                        .accessibilityLabel(placeholder)
+                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: placeholder)
+                        .overlay(alignment: .leading) {
+                            if draft.isEmpty { Text(placeholder).font(Theme.font(16)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 8)
                     if !trimmed(draft).isEmpty || !staged.isEmpty {
                         Button(action: send) {
                             Group {
@@ -496,8 +495,18 @@ struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
+        .disabled(uploading)
+        .onChange(of: draftKey, initial: true) { _, _ in
+            uploading = draftKey != nil && connection.pendingDrafts[channel.id] == draftKey
+            if editing == nil { restoreDraft() }
+        }
+        .onChange(of: editing != nil) { _, active in
+            if active { staged = [] }
+        }
+        .onChange(of: staged.map(\.id)) { _, _ in keepDraft() }
         .onChange(of: draft) { _, text in
-            if trimmed(text).isEmpty { return stopTyping() }
+            keepDraft()
+            if !focused || trimmed(text).isEmpty { return stopTyping() }
             if typedAt.map({ Date().timeIntervalSince($0) >= 3 }) ?? true {
                 typedAt = Date()
                 connection.ask(.typing(conversationId: channel.id, threadId: threadId, typing: true))
@@ -520,13 +529,21 @@ struct Composer: View {
         .onChange(of: connection.filesSent[channel.id]) { _, done in
             guard let done, uploading else { return }
             uploading = false
-            if let error = done.error { problem = error } else { (draft, staged, connection.replying[key]) = ("", [], nil) }
+            if let error = done.error {
+                problem = error
+            } else {
+                (draft, staged, connection.replying[key]) = ("", [], nil)
+                keepDraft()
+            }
         }
         .onChange(of: connection.replying[key]?.messageId) { _, id in
             if id != nil { focused = true }
         }
         .onChange(of: editing?.messageId, initial: true) { _, id in
-            if id != nil, let editing { (draft, focused) = (editing.draft ?? editing.text, true) }
+            if id != nil, let editing {
+                (draft, focused) = (editing.draft ?? editing.text, true)
+                selection = NSRange(location: draft.utf16.count, length: 0)
+            }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: room, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: photos) { _, items in
@@ -589,8 +606,28 @@ struct Composer: View {
     private var key: String { threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
     private var placeholder: String { editing != nil ? "Edit your message" : threadId != nil ? "Reply in thread" : "Message #\(channel.name)" }
 
+    private var draftKey: String? {
+        guard let me = connection.me else { return nil }
+        let parts = [server.host, me, channel.id, threadId ?? ""]
+        return "gryt.draft." + parts.map { "\($0.utf8.count):\($0)" }.joined()
+    }
+
+    private func restoreDraft() {
+        guard let draftKey else { (draft, staged) = ("", []); return }
+        let saved = ChannelDraft.read(draftKey)
+        draft = saved?.text ?? ""
+        staged = saved?.files.compactMap { $0.restore() } ?? []
+        if staged.count < (saved?.files.count ?? 0) { problem = "Some draft attachments are no longer available." }
+    }
+
+    private func keepDraft() {
+        guard editing == nil, let draftKey else { return }
+        ChannelDraft(text: draft, files: staged.map { ChannelDraft.File($0.file) }).save(draftKey)
+    }
+
     private func stopEditing() {
-        (connection.editing[key], draft) = (nil, "")
+        connection.editing[key] = nil
+        restoreDraft()
     }
 
     private func stopTyping() {
@@ -613,7 +650,13 @@ struct Composer: View {
         if staged.isEmpty {
             connection.send(trimmed(draft), to: channel.id, replyTo: replyTo, threadId: threadId)
             (draft, connection.replying[key]) = ("", nil)
+            keepDraft()
         } else {
+            guard let draftKey, connection.pendingDrafts[channel.id] == nil else {
+                return shell.show("Still sending files", "Wait for the previous upload to finish.")
+            }
+            keepDraft()
+            connection.pendingDrafts[channel.id] = draftKey
             (uploading, problem) = (true, nil)
             connection.send(trimmed(draft), to: channel.id, files: staged.map(\.file), replyTo: replyTo, threadId: threadId)
         }
