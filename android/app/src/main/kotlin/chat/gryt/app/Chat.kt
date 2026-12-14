@@ -342,10 +342,14 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     val key = threadId?.let { "${channel.id}/$it" } ?: channel.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember(key) { mutableStateOf("") }
-    var staged by remember(key) { mutableStateOf(listOf<StagedFile>()) }
-    var uploading by remember(key) { mutableStateOf(false) }
-    var problem by remember(key) { mutableStateOf<String?>(null) }
+    val draft = remember(connection, connection.me, key) { connection.composers.getOrPut(key) { ChannelDraft() } }
+    var staged by draft::staged
+    val uploading = draft.uploading
+    var problem by draft::problem
+    val editing = connection.editing[key]
+    var editText by remember(connection, key, editing?.id) { mutableStateOf(editing?.draft ?: editing?.text.orEmpty()) }
+    val text = if (editing != null) editText else draft.text
+    val field = rememberEditor(connection, key, editing?.id, text) { if (editing != null) editText = it else draft.text = it }
     var typedAt by remember(key) { mutableLongStateOf(0L) }
     val stopTyping = { if (typedAt != 0L) { typedAt = 0L; connection.sendTyping(channel.id, threadId, false) } }
     LaunchedEffect(text) {
@@ -358,17 +362,15 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
         lifecycle.addObserver(away)
         onDispose { lifecycle.removeObserver(away); stopTyping() }
     }
-    LaunchedEffect(connection.returned[channel.id]) { connection.returned.remove(channel.id)?.let { text = it } }
+    LaunchedEffect(connection, key, connection.returned[channel.id], text, editing, uploading, staged) {
+        if (threadId == null && editing == null && text.isEmpty() && !uploading && staged.isEmpty()) {
+            connection.returned.remove(channel.id)?.let { draft.text = it }
+        }
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(connection.replying[key]?.id) { if (connection.replying[key] != null) focus.requestFocus() }
-    val editing = connection.editing[key]
-    LaunchedEffect(editing?.id) { if (editing != null) { text = editing.draft ?: editing.text; focus.requestFocus() } }
-    val stopEditing = { connection.editing.remove(key); text = "" }
-    LaunchedEffect(connection.filesSent[channel.id]) {
-        val done = connection.filesSent.remove(channel.id) ?: return@LaunchedEffect
-        uploading = false
-        if (done.error != null) problem = done.error else { text = ""; staged = emptyList(); connection.replying.remove(key) }
-    }
+    LaunchedEffect(editing?.id) { if (editing != null) focus.requestFocus() }
+    val stopEditing = { connection.editing.remove(key); Unit }
     val room = MAX_ATTACHMENTS - staged.size
     val take = { uris: List<android.net.Uri>, photo: Boolean ->
         scope.launch {
@@ -377,9 +379,10 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
             staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
         }
     }
-    LaunchedEffect(connection.shared[channel.id]) {
+    LaunchedEffect(connection, key, connection.shared[channel.id]) {
+        if (threadId != null) return@LaunchedEffect
         val incoming = connection.shared.remove(channel.id) ?: return@LaunchedEffect
-        if (text.isBlank()) incoming.text?.let { text = it }
+        if (draft.text.isBlank()) incoming.text?.let { draft.text = it }
         take(incoming.files.map { it.uri }, true)
     }
     var shot by remember { mutableStateOf<java.io.File?>(null) }
@@ -408,16 +411,21 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
         if (editing != null) {
             connection.edit(channel.id, editing, body)
             stopEditing()
-        } else if (!uploading) shell.whenTermsAgreed {
+        } else if (!uploading) {
             val replyTo = connection.replying[key]?.id
-            if (staged.isEmpty()) {
-                connection.send(channel.id, body, replyTo = replyTo, threadId = threadId)
-                connection.replying.remove(key)
-                text = ""
-            } else {
-                uploading = true
-                problem = null
-                connection.send(channel.id, body, staged.map { it.json }, replyTo, threadId)
+            val files = staged
+            shell.whenTermsAgreed {
+                if (!draft.uploading && draft.text == text && files == draft.staged && replyTo == connection.replying[key]?.id) {
+                    if (files.isEmpty()) {
+                        if (connection.send(channel.id, body, replyTo = replyTo, threadId = threadId)) {
+                            connection.replying.remove(key)
+                            draft.text = ""
+                        } else problem = "Reconnect before sending."
+                    } else {
+                        val id = draft.begin(replyTo)
+                        if (!connection.send(channel.id, body, files.map { it.json }, replyTo, threadId, id)) draft.interrupt()
+                    }
+                }
             }
         }
     }
@@ -431,13 +439,14 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
         if (editing != null) EditBar(editing, stopEditing)
         else connection.replying[key]?.let { ReplyBar(it) { connection.replying.remove(key) } }
         Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)) {
-            if (staged.isNotEmpty()) {
+            if (editing == null && staged.isNotEmpty()) {
                 StagedStrip(staged, uploading) { gone ->
                     if (staged.size == 1) problem = null
                     staged = staged - gone
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
             }
+            EditorTools(field, connection, channel.id, editing == null)
             problem?.let { Txt(it, c.danger, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
             Row(
                 Modifier.fillMaxWidth().padding(space(1.5f)),
@@ -450,8 +459,8 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                     contentAlignment = Alignment.Center,
                 ) { IconView(Icon.PlusBold, 18.dp, c.text) }
                 BasicTextField(
-                    text,
-                    { text = it },
+                    field.value,
+                    field.change,
                     Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).onFocusChanged { if (!it.isFocused) stopTyping() }.semantics { contentDescription = label },
                     textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
                     cursorBrush = SolidColor(c.accent),
