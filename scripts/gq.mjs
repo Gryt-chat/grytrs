@@ -11,11 +11,16 @@
 //
 // scripts/compare-layout.mjs puts a `tree` beside the web client's scripts/dom-dump.js.
 // GRYT_RS_SEED_FILE=<file> runs on a test identity, with no Keychain prompt after a rebuild.
+// The window writes a token to <config>/gryt-rs/debug-<port>.token, so run this with the same
+// APPDATA / XDG_CONFIG_HOME the window was started with.
 //
 // Exists so the window can be driven from a terminal rather than from the
 // mouse, which is also how its behaviour gets checked without a screenshot.
 
+import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 
 const port = Number(process.env.GRYT_DEBUG_PORT || 7777);
 const line = process.argv.slice(2).join(" ");
@@ -24,7 +29,17 @@ if (!line) {
   process.exit(2);
 }
 
-const socket = net.connect(port, "127.0.0.1", () => socket.write(`${line}\n`));
+const base = process.env.APPDATA || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+const tokenFile = path.join(base, "gryt-rs", `debug-${port}.token`);
+let token;
+try {
+  token = fs.readFileSync(tokenFile, "utf8").trim();
+} catch {
+  console.error(`no token at ${tokenFile}: start the window with the same APPDATA / XDG_CONFIG_HOME`);
+  process.exit(1);
+}
+
+const socket = net.connect(port, "127.0.0.1", () => socket.write(`auth ${token}\n${line}\n`));
 let out = "";
 socket.on("data", (d) => {
   out += d;
