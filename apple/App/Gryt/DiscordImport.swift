@@ -64,12 +64,15 @@ struct DiscordImportSheet: View {
         ForEach(dms) { dm in
             Button { if !busy { connection.discordPlan(dm) } } label: {
                 HStack(spacing: 12) {
-                    if let url = dm.avatarUrl.flatMap(URL.init(string:)) {
-                        Avatar(size: 32, picture: url)
-                    } else {
-                        Text(dm.name.prefix(1).uppercased()).font(Theme.font(15, 800)).foregroundStyle(Theme.muted)
-                            .frame(width: 32, height: 32).background(Theme.surfaceHover, in: Circle())
+                    AsyncImage(url: dm.avatarUrl.flatMap(URL.init(string:))) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Text(dm.name.prefix(1).uppercased()).font(Theme.font(15, 800)).foregroundStyle(Theme.muted)
+                        }
                     }
+                    .frame(width: 32, height: 32).background(Theme.surfaceHover).clipShape(Circle())
+                    .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(dm.name).font(Theme.font(15, 700)).foregroundStyle(Theme.text)
                         Text("\(fmt(dm.messages)) messages from you · \(fmt(dm.files)) \(dm.files == 1 ? "file" : "files")").font(Theme.font(12.5)).foregroundStyle(Theme.muted)
