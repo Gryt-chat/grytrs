@@ -242,11 +242,11 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 cx.notify();
             }));
         let mut rows = fields(cx);
-        if cfg!(any(target_os = "macos", windows)) {
+        if cfg!(any(target_os = "macos", windows, target_os = "linux")) {
             let mirror = rows.len() - 1;
-            rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
+            rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", !cfg!(target_os = "linux"), cx));
         }
-        let centre = (cfg!(any(target_os = "macos", windows)) && !crate::face::enabled()).then(|| {
+        let centre = (cfg!(any(target_os = "macos", windows, target_os = "linux")) && !crate::face::enabled()).then(|| {
             div()
                 .id("camera-centre")
                 .px(px(10.0))
@@ -327,9 +327,9 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         cx.notify();
     }));
     let mut rows = fields(cx);
-    if cfg!(any(target_os = "macos", windows)) {
+    if cfg!(any(target_os = "macos", windows, target_os = "linux")) {
         let mirror = rows.len() - 1;
-        rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
+        rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", !cfg!(target_os = "linux"), cx));
     }
     rows.push(switch_row("camera-preview-first", "Show this preview first", "cameraPreviewFirst", true, cx));
     (

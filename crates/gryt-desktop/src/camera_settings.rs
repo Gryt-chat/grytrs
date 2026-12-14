@@ -208,7 +208,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             },
             cx,
         ))
-        .children(cfg!(any(target_os = "macos", windows)).then(|| crate::user_settings::toggle(
+        .children(cfg!(any(target_os = "macos", windows, target_os = "linux")).then(|| crate::user_settings::toggle(
             "camera-face",
             "Keep my face centered",
             "Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video.",

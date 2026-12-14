@@ -1,5 +1,8 @@
+#[cfg(windows)]
 use windows::AI::MachineLearning::{LearningModel, LearningModelBinding, LearningModelDevice, LearningModelDeviceKind, LearningModelSession, TensorFloat};
+#[cfg(windows)]
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference};
+#[cfg(windows)]
 use windows::core::{HSTRING, Interface};
 
 use crate::h264::Nv12;
@@ -12,6 +15,7 @@ const MAX_GAIN: f32 = 6.0;
 const OVERLAP: f64 = 0.3;
 const NEAR: f64 = 2.0;
 
+#[cfg(windows)]
 pub struct Gpu {
     session: LearningModelSession,
     last: std::sync::Mutex<Option<(f64, f64, f64, f64)>>,
@@ -138,6 +142,7 @@ fn decode(scores: &[f32], boxes: &[f32], fit: Letterbox) -> Vec<(f64, f64, f64, 
     kept
 }
 
+#[cfg(windows)]
 fn values(result: &windows::AI::MachineLearning::LearningModelEvaluationResult, name: &str, len: usize) -> windows::core::Result<Vec<f32>> {
     let tensor: TensorFloat = result.Outputs()?.Lookup(&HSTRING::from(name))?.cast()?;
     let mut out = vec![0.0f32; len];
@@ -145,6 +150,7 @@ fn values(result: &windows::AI::MachineLearning::LearningModelEvaluationResult, 
     Ok(out)
 }
 
+#[cfg(windows)]
 impl Gpu {
     pub fn new() -> windows::core::Result<Gpu> {
         let stream = InMemoryRandomAccessStream::new()?;
@@ -178,6 +184,25 @@ impl Gpu {
         let (scores, boxes) = (values(&result, "scores", 4420 * 2)?, values(&result, "boxes", 4420 * 4)?);
         Ok(decode(&scores, &boxes, fit).into_iter().map(|b| in_frame(b, r, (picture.width, picture.height))).collect())
     }
+}
+
+#[cfg(target_os = "linux")]
+pub fn cpu() -> tract_onnx::prelude::TractResult<impl Fn(&Nv12) -> Option<(f64, f64)>> {
+    use tract_onnx::prelude::*;
+    let mut model = tract_onnx::onnx().model_for_read(&mut &MODEL[..])?;
+    model.set_input_fact(0, f32::fact([1, 3, H, W]).into())?;
+    let plan = model.into_optimized()?.into_runnable()?;
+    Ok(move |picture: &Nv12| {
+        let (data, fit) = input(picture, whole(picture));
+        let tensor = Tensor::from_shape(&[1, 3, H, W], &data).ok()?;
+        let output = plan.run(tvec![tensor.into()]).ok()?;
+        let scores = output.first()?.as_slice::<f32>().ok()?;
+        let boxes = output.get(1)?.as_slice::<f32>().ok()?;
+        let best = decode(scores, boxes, fit).into_iter()
+            .filter(|b| b.2 > 0.0 && b.3 > 0.0)
+            .max_by(|a, b| (a.2 * a.3).total_cmp(&(b.2 * b.3)))?;
+        Some((best.0 + best.2 / 2.0, best.1 + best.3 / 2.0))
+    })
 }
 
 #[cfg(test)]
@@ -224,6 +249,14 @@ mod tests {
         assert!((b.0 - back.0).abs() < 1e-9 && (b.1 - back.1).abs() < 1e-9 && (b.2 - 0.25 * r.width as f64 / 960.0).abs() < 1e-9);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_blank_frame_has_no_face_on_the_cpu() {
+        let detect = cpu().unwrap();
+        assert_eq!(detect(&Nv12 { width: 320, height: 240, data: vec![128; 320 * 240 * 3 / 2] }), None);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn a_blank_frame_has_no_face_on_the_gpu() {
         let Ok(gpu) = Gpu::new() else { return };
