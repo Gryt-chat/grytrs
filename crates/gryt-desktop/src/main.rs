@@ -9176,16 +9176,15 @@ impl Client {
         st.picking_for = None;
     }
 
-    fn failed_send(&self, message_id: &str, again: bool) {
+    fn discard_failed(&self, message_id: &str) {
         let Some((conversation_id, mls)) = self.dm_shown() else { return };
-        let id = message_id.to_string();
-        let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
+        let _ = mls.send(mls_desktop::Job::Discard { conversation_id, id: message_id.to_string() });
     }
 
     fn delete(&self, message_id: &str) {
         let failed = self.dm_shown().is_some() && shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
         if failed {
-            return self.failed_send(message_id, false);
+            return self.discard_failed(message_id);
         }
         let group = group_dm::open_group(&self.shared.lock().expect("ui state"));
         if group.is_none() && let Some((conversation_id, mls)) = self.dm_shown() {
@@ -11619,7 +11618,7 @@ impl Render for Client {
         let returned = {
             let mut st = self.shared.lock().expect("ui state");
             let in_dm = st.panel == Panel::Messages && st.dm_open.is_some();
-            let open = if in_dm { None } else { st.open.clone() };
+            let open = if in_dm { st.dm_open.clone() } else { st.open.clone() };
             gryt_core::send_queue::take_returned(&mut st.returned, open.as_deref())
         };
         if let Some(text) = returned {
