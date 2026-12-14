@@ -2989,8 +2989,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Rotation, Line weight, Strength, the fade, and the pattern's colour
       with Use the card's own, Shuffle and Reset. The Held at line shows when
       the strength gets turned down. Gradient stops with a position read now,
-      which the Gradient and Dusk patterns need. Dusk's middle stop is left
-      out, so it's drawn from its two ends. It's only been checked on
+      which the Gradient and Dusk patterns need. Dusk's middle stop is drawn as two
+      gradients, since GPUI's take two stops. It's only been checked on
       screen, not saved with a pattern yet. From your avatar is in as well.
       An owl is drawn 64 wide with GPUI's own SVG renderer, and an uploaded
       picture is fetched and decoded on its own thread. Both are then read

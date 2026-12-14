@@ -57,9 +57,12 @@ pub fn css_colour(s: &str) -> Option<Rgba> {
     hex(s)
 }
 
+#[derive(Debug)]
 enum Paint {
     Solid(Rgba),
     Linear { angle: f32, from: Rgba, to: Rgba, stops: (f32, f32) },
+    // GPUI gradients take two stops, so a top-to-bottom one with a middle stop (Dusk) is two quads.
+    Split { from: Rgba, mid: Rgba, at: f32, to: Rgba },
 }
 
 fn css_paint(s: &str) -> Option<Paint> {
@@ -71,6 +74,11 @@ fn css_paint(s: &str) -> Option<Paint> {
         Some(deg) => (deg, &parts[1..]),
         None => (180.0, &parts[..]),
     };
+    if let ([first, middle, last], 180.0) = (stops, angle) {
+        if let ((from, _), (mid, Some(at)), (to, _)) = (stop(first)?, stop(middle)?, stop(last)?) {
+            return Some(Paint::Split { from, mid, at, to });
+        }
+    }
     let (from, at0) = stop(stops.first()?)?;
     let (to, at1) = stop(stops.last()?)?;
     Some(Paint::Linear { angle, from, to, stops: (at0.unwrap_or(0.0), at1.unwrap_or(1.0)) })
@@ -106,9 +114,20 @@ fn paint_layer(paint: Paint, radii: gpui::Corners<gpui::Pixels>) -> AnyElement {
     gpui::canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
+            let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
             let bg: Background = match paint {
                 Paint::Solid(c) => c.into(),
-                Paint::Linear { angle, from, to, stops } => css_gradient(angle, from, to, stops, f32::from(bounds.size.width), f32::from(bounds.size.height)),
+                Paint::Linear { angle, from, to, stops } => css_gradient(angle, from, to, stops, w, h),
+                Paint::Split { from, mid, at, to } => {
+                    let top = gpui::Bounds::new(bounds.origin, gpui::size(bounds.size.width, px(h * at)));
+                    let bottom = gpui::Bounds::new(gpui::point(bounds.origin.x, top.bottom()), gpui::size(bounds.size.width, px(h * (1.0 - at))));
+                    let top_radii = gpui::Corners { bottom_left: px(0.0), bottom_right: px(0.0), ..radii };
+                    let bottom_radii = gpui::Corners { top_left: px(0.0), top_right: px(0.0), ..radii };
+                    for (b, r, bg) in [(top, top_radii, css_gradient(180.0, from, mid, (0.0, 1.0), w, h * at)), (bottom, bottom_radii, css_gradient(180.0, mid, to, (0.0, 1.0), w, h * (1.0 - at)))] {
+                        window.paint_quad(gpui::quad(b, r, bg, gpui::Edges::default(), gpui::transparent_black(), gpui::BorderStyle::default()));
+                    }
+                    return;
+                }
             };
             window.paint_quad(gpui::quad(bounds, radii, bg, gpui::Edges::default(), gpui::transparent_black(), gpui::BorderStyle::default()));
         },
@@ -162,7 +181,8 @@ fn cover_layer(url: &str, scale: f32) -> AnyElement {
                     if let Ok(mut held) = SIZE.lock() {
                         if *held != Some(now) {
                             *held = Some(now);
-                            window.refresh();
+                            // refresh() is dropped mid-draw, which left the pattern off until something else redrew.
+                            window.request_animation_frame();
                         }
                     }
                 },
@@ -795,5 +815,19 @@ pub(crate) fn card_video(url: &str, still: Option<std::sync::Arc<gpui::Image>>, 
     {
         let _ = url;
         still.map_or_else(|| div().size_full().into_any_element(), |i| shape(gpui::img(i)).size_full().into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dusk_keeps_its_middle_stop() {
+        let d = gryt_core::card_pattern::Draw { ink: "#fff".into(), alpha: 0.1, scale: 1.0, rotate: 0.0, fade: "none", seed: 1, stroke: None, tile: None, mark: None };
+        let base = gryt_core::card_pattern::pattern_layers("dusk", &d, "#7c5cff", "#ffffff", "#101018").base.expect("dusk is a base");
+        let Some(Paint::Split { at, mid, from, to }) = css_paint(&base) else { panic!("{base}") };
+        assert!((at - 0.72).abs() < 1e-6);
+        assert!(mid != from && mid != to);
     }
 }
