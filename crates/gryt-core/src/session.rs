@@ -81,6 +81,7 @@ pub enum Event {
     MergeUser { from: String, to: String },
     PurgeUser { gone: String },
     Typing(protocol::Typing, bool),
+    DoctorRoom(Result<protocol::VoiceGrant, String>),
     VoiceGranted(protocol::VoiceGrant),
     VoiceDropped { reason: &'static str, toast: Option<String> },
     DirectMessages {
@@ -397,6 +398,7 @@ pub enum Command {
     React { conversation_id: String, message_id: String, src: String },
     Typing { conversation_id: String, thread_id: Option<String>, typing: bool },
     JoinVoice(String),
+    DoctorRoom,
     VoiceJoined(bool),
     VoiceStream(String),
     VoiceState { muted: bool, deafened: bool, afk: bool },
@@ -865,6 +867,7 @@ impl Session {
                 events::VOICE_ROOM_REQUEST,
                 &[json!(channel_id)],
             ))),
+            Command::DoctorRoom => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event("voice:doctor:request", &[]))),
             Command::VoiceJoined(joined) => Some(Action::Send(socketio::encode_event(
                 events::VOICE_CHANNEL_JOINED,
                 &[json!(joined)],
@@ -1809,6 +1812,15 @@ impl Session {
                 }
             }
             events::PRESENCE_STALE => vec![Action::Event(Event::Stale)],
+            "voice:doctor:granted" => {
+                let grant = serde_json::from_value::<protocol::VoiceGrant>(first)
+                    .ok().filter(|g| !g.room_id.is_empty() && !g.sfu_url.is_empty() && g.join_token.room_id == g.room_id)
+                    .ok_or_else(|| "The test room response was incomplete.".to_string());
+                vec![Action::Event(Event::DoctorRoom(grant))]
+            }
+            "voice:doctor:error" => vec![Action::Event(Event::DoctorRoom(Err(
+                first["message"].as_str().unwrap_or("The server declined the test room.").to_string()
+            )))],
             events::VOICE_ROOM_GRANTED => {
                 match serde_json::from_value::<protocol::VoiceGrant>(first) {
                     Ok(g) => vec![Action::Event(Event::VoiceGranted(g))],
@@ -2910,6 +2922,19 @@ mod tests {
     fn we_answer_the_servers_ping() {
         let mut s = session();
         assert_eq!(sent(&s.on_frame("2")), vec!["3"]);
+    }
+
+    #[test]
+    fn doctor_room_responses_never_start_the_normal_voice_engine() {
+        let mut s = session();
+        assert!(s.apply(Command::DoctorRoom).is_none());
+        s.access_token = Some("test".into());
+        assert!(matches!(s.apply(Command::DoctorRoom), Some(Action::Send(_))));
+        let ok = s.on_frame(r#"42["voice:doctor:granted",{"room_id":"a","sfu_url":"wss://voice.example","join_token":{"room_id":"a"}}]"#);
+        assert!(matches!(&events(&ok)[..], [Event::DoctorRoom(Ok(_))]));
+        for frame in [r#"42["voice:doctor:error",{"message":"denied"}]"#, r#"42["voice:doctor:granted",{}]"#] {
+            assert!(matches!(&events(&s.on_frame(frame))[..], [Event::DoctorRoom(Err(_))]));
+        }
     }
 
     #[test]
