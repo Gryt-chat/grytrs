@@ -115,10 +115,12 @@ mod plus_menu;
 mod attach_upload;
 #[cfg(target_os = "macos")]
 mod avplayer;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cursor_hide;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod media_player;
+#[cfg(target_os = "linux")]
+mod mpv_player;
 #[cfg(windows)]
 mod mf_player;
 mod account_menu;
@@ -11606,7 +11608,7 @@ impl Render for Client {
             appearance::know_fonts(window.text_system().all_font_names());
         }
         google_fonts::sync(window, cx);
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::sweep(window);
         #[cfg(windows)]
         face_debug::sweep(window);
@@ -11673,9 +11675,9 @@ impl Render for Client {
             self.set_camera(false);
             toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         let playing = media_player::any_playing();
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
         let playing = false;
         if lightbox::take_finished() {
             self.close_lightbox();
@@ -11741,7 +11743,7 @@ impl Render for Client {
             self.thread_scrolled();
             window.request_animation_frame();
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
         crash::ask(window, cx);
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
@@ -12264,9 +12266,9 @@ impl Render for Client {
             .children(pop("discord_import_dialog", &view, |view| discord_import::dialog(&view, &self.discord_query.clone(), cx)))
             .children(pop("discord_import_receipt", &view, |view| discord_import::receipt(&view, cx)))
             .children({
-                #[cfg(any(target_os = "macos", windows))]
+                #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                 let full = media_player::fullscreen(cx);
-                #[cfg(not(any(target_os = "macos", windows)))]
+                #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
                 let full: Option<gpui::AnyElement> = None;
                 full
             })

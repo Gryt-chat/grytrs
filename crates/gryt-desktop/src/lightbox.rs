@@ -333,8 +333,8 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     )
                     .into_any_element()
             }
-            #[cfg(any(target_os = "macos", windows))]
-            (0, _) if phase == Phase::Open && is_video(i) && !pulling => {
+            #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+            (0, _) if phase == Phase::Open && is_video(i) && !pulling && crate::media_player::available() => {
                 let file = files[i].clone().expect("a video has its attachment");
                 let poster = file.has_thumbnail.then(|| view.file_url(&file.file_id, true)).flatten();
                 div().absolute().left(px(left)).top(px(top)).child(crate::media_player::sized(&file, urls[i].clone(), poster, (w, h), cx)).into_any_element()
