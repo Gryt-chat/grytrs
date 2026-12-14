@@ -14,6 +14,9 @@ fn path() -> Option<std::path::PathBuf> {
 }
 
 pub fn agreed() -> bool {
+    if cfg!(debug_assertions) {
+        return true;
+    }
     READ.call_once(|| {
         let held = path().and_then(|p| std::fs::read_to_string(p).ok());
         if tm::covers(held.as_deref().and_then(tm::parse_agreement).as_ref(), tm::TERMS_VERSION) {
