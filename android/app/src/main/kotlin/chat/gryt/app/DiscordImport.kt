@@ -23,6 +23,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,17 +139,16 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
                 }
                 d.dms.isNotEmpty() -> {
                     Hint("Your package has ${fmt(d.dms.size)} DMs. The one you talk most in is first. Tap the one to import.")
+                    val duplicates = remember(d.dms) { d.dms.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
                     d.dms.forEach { dm ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surfaceRaised).clickable(role = Role.Button) { if (!d.busy) connection.discordPlan(dm) }.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            // shortcut: initials only, no Discord avatar download; add one if the phone app's avatars are missed.
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(c.surfaceHover), contentAlignment = Alignment.Center) {
-                                Txt(dm.name.take(1).uppercase(), c.muted, 15.sp, weight = FontWeight.W800)
-                            }
+                            ImportAvatar(dm)
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Txt(dm.name, c.text, 15.sp, weight = FontWeight.W700)
+                                if (dm.name in duplicates) Txt(dm.channelId, c.muted, 12.sp)
                                 Txt("${fmt(dm.messages)} messages from you · ${fmt(dm.files)} ${if (dm.files == 1) "file" else "files"}", c.muted, 12.5.sp)
                             }
                         }
@@ -198,5 +202,53 @@ private fun Option(title: String, sub: String, on: Boolean, pick: () -> Unit) {
             Txt(title, c.text, 15.5.sp, weight = FontWeight.W700)
             Hint(sub)
         }
+    }
+}
+
+private val avatarSlots = kotlinx.coroutines.sync.Semaphore(3)
+internal val avatarAddress = Regex("""https://cdn[.]discordapp[.]com/avatars/[0-9]{1,24}/[a-zA-Z0-9_]{1,80}[.]png[?]size=64""")
+
+@Composable
+private fun ImportAvatar(dm: DiscordDm) {
+    val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, dm.avatarUrl) {
+        value = null
+        val url = dm.avatarUrl?.takeIf { avatarAddress.matches(it) } ?: return@produceState
+        value = avatarSlots.withPermit {
+            withContext(Dispatchers.IO) {
+                try {
+                    val request = java.net.URL(url).openConnection() as javax.net.ssl.HttpsURLConnection
+                    try {
+                        request.instanceFollowRedirects = false
+                        request.connectTimeout = 4000
+                        request.readTimeout = 4000
+                        if (request.responseCode != 200) return@withContext null
+                        val bytes = request.inputStream.use { input ->
+                            val buffer = ByteArray(256 * 1024)
+                            var used = 0
+                            while (used < buffer.size) {
+                                val count = input.read(buffer, used, buffer.size - used)
+                                if (count < 0) break
+                                used += count
+                            }
+                            if (input.read() != -1) return@withContext null
+                            buffer.copyOf(used)
+                        }
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        if (bounds.outWidth !in 1..256 || bounds.outHeight !in 1..256) return@withContext null
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    } finally {
+                        request.disconnect()
+                    }
+                } catch (_: java.io.IOException) {
+                    null
+                }
+            }
+        }
+    }
+    Box(Modifier.size(32.dp).clip(CircleShape).background(colors.surfaceHover), contentAlignment = Alignment.Center) {
+        val avatar = picture
+        if (avatar != null) Image(avatar, null, Modifier.size(32.dp))
+        else Txt(dm.name.take(1).uppercase().ifBlank { "?" }, colors.muted, 15.sp, weight = FontWeight.W800)
     }
 }
