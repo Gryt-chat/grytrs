@@ -446,6 +446,15 @@ impl GrytSession {
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
             (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
             (Some("video_watch"), _) => video::watch(&self.video, &command),
+            (Some("screen"), Some(l)) => {
+                let shares = if command.get("on").and_then(Value::as_bool) == Some(true) {
+                    vec![("gryt-video:1".to_owned(), "Screen".to_owned())]
+                } else {
+                    Vec::new()
+                };
+                let _ = l.commands.send(Command::ScreenState { shares });
+                None
+            }
             (Some("camera"), Some(l)) => {
                 let _ = l.commands.send(Command::CameraState(command.get("on").and_then(Value::as_bool).unwrap_or(false)));
                 None
