@@ -132,7 +132,7 @@ pub struct Composer {
     pub link_editing: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Staged {
     pub path: std::path::PathBuf,
     pub name: String,
@@ -798,7 +798,11 @@ impl Composer {
                         None if self.staged.is_empty() => {
                             let _ = mls.send(Job::Send { conversation_id, content: crate::mls_desktop::message(text.clone(), reply_to), attachment_ids: Vec::new() });
                         }
-                        None => crate::attach_upload::send_sealed(&target.shared, (st.http_base(), st.token.clone()), mls, conversation_id, std::mem::take(&mut self.staged), text.clone(), reply_to),
+                        None => {
+                            let auth = (st.http_base(), st.token.clone());
+                            drop(st);
+                            crate::attach_upload::send_sealed(&target.shared, auth, mls, conversation_id, std::mem::take(&mut self.staged), text.clone(), reply_to);
+                        }
                     }
                     Some(())
                 }
@@ -858,7 +862,10 @@ impl Composer {
             return;
         }
         if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
-            self.target.lock().expect("active target").shared.lock().expect("ui state").terms_queued = Some(command);
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            st.terms_files = self.staged.clone();
+            st.terms_queued = Some(command);
             crate::wake();
             cx.notify();
             return;

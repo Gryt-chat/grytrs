@@ -9,7 +9,7 @@ final class MessagesUITests: GrytUITestCase {
         XCTAssert(person.waitForExistence(timeout: 10), "\(peer) isn't offered")
         shot("new-message")
         person.tap()
-        let field = app.textFields["Message \(peer)"]
+        let field = app.textViews["Message \(peer)"]
         XCTAssert(field.waitForExistence(timeout: 10), "the conversation never opened")
         field.tap()
         let text = "Hi \(Int(Date().timeIntervalSince1970) % 10000)"
@@ -45,7 +45,7 @@ final class FriendsUITests: GrytUITestCase {
         XCTAssert(app.buttons["Message \(peer)"].waitForExistence(timeout: 15), "\(peer) never became a friend")
         shot("friends")
         app.buttons["Message \(peer)"].tap()
-        XCTAssert(app.textFields["Message \(peer)"].waitForExistence(timeout: 10), "the conversation never opened")
+        XCTAssert(app.textViews["Message \(peer)"].waitForExistence(timeout: 10), "the conversation never opened")
     }
 }
 
@@ -68,7 +68,7 @@ final class GroupsUITests: GrytUITestCase {
         name.typeText("Crew")
         shot("group-name")
         app.buttons["Done"].tap()
-        let field = app.textFields["Message Crew"]
+        let field = app.textViews["Message Crew"]
         XCTAssert(field.waitForExistence(timeout: 10), "the group never opened")
         field.tap()
         let text = "Hi all \(Int(Date().timeIntervalSince1970) % 10000)"
