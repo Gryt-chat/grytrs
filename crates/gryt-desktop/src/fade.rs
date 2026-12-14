@@ -18,10 +18,6 @@ pub fn fill(child: Stateful<Div>, rest: impl Into<Hsla>, hover: impl Into<Hsla>)
     Fade { child: child.hover(|s| s), fill: Some((Some(rest.into()), hover.into())), text: None, border: None, underline: None, opacity: None, lit: false }
 }
 
-pub fn plain(child: Stateful<Div>) -> Fade {
-    Fade { child: child.hover(|s| s), fill: None, text: None, border: None, underline: None, opacity: None, lit: false }
-}
-
 // The resting colours are read off the child at paint, so a caller's later bg or text_color still counts.
 pub fn over(child: Stateful<Div>, hover: impl Into<Hsla>, hover_text: Option<Hsla>) -> Fade {
     Fade { child: child.hover(|s| s), fill: Some((None, hover.into())), text: hover_text.map(|h| (None, h)), border: None, underline: None, opacity: None, lit: false }
@@ -33,18 +29,8 @@ impl Fade {
         self
     }
 
-    pub fn ink(mut self, hover: impl Into<Hsla>) -> Self {
-        self.text = Some((None, hover.into()));
-        self
-    }
-
     pub fn lit(mut self, on: bool) -> Self {
         self.lit = on;
-        self
-    }
-
-    pub fn underline_to(mut self, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Self {
-        self.underline = Some((rest.into(), hover.into()));
         self
     }
 
@@ -52,11 +38,6 @@ impl Fade {
         let (fill, text) = (fill.into(), text.into());
         self.fill = Some((Some(fill), fill));
         self.text = Some((Some(text), text));
-        self
-    }
-
-    pub fn opacity_to(mut self, rest: f32, hover: f32) -> Self {
-        self.opacity = Some((rest, hover));
         self
     }
 

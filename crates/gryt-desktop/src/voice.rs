@@ -100,10 +100,6 @@ impl Engine {
         Ok(Self { _helper: Some(helper), tx: cmd_tx, rx })
     }
 
-    pub fn commands(&self) -> std::sync::mpsc::Sender<String> {
-        self.tx.clone()
-    }
-
     pub fn synthetic(members: u32) -> Self {
         let (cmd_tx, _cmd_rx) = channel::<String>();
         let (tx, rx) = channel();
