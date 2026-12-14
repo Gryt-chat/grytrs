@@ -473,6 +473,12 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                 continue;
             }
         }
+        if let Some((n, url)) = crate::emoji_pack::at_start(rest) {
+            flush!();
+            out.emoji(url, marks);
+            rest = &rest[n..];
+            continue;
+        }
         let c = rest.chars().next().expect("not empty");
         plain.push(c);
         rest = &rest[c.len_utf8()..];
@@ -542,6 +548,9 @@ pub fn is_plain(text: &str) -> bool {
         return false;
     }
     if text.contains([BLUR_START, BLUR_END]) {
+        return false;
+    }
+    if text.char_indices().any(|(i, _)| crate::emoji_pack::at_start(&text[i..]).is_some()) {
         return false;
     }
     if text.contains(['*', '_', '~', '`', '|', '['])
@@ -674,7 +683,9 @@ three")), [0.0, 0.0, 1.5]);
     #[test]
     fn a_shortcode_goes_through_the_parser() {
         assert!(!is_plain("nice :tada:"));
-        assert_eq!(one("nice :tada:").text, "nice \u{1f389}");
+        let line = one("nice :tada:");
+        assert!(line.text.starts_with("nice "));
+        assert_eq!(line.emoji.iter().map(|(_, url)| url.as_str()).collect::<Vec<_>>(), ["gryt-emoji:\u{1f389}"]);
     }
 
     #[test]
