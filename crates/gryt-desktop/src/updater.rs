@@ -7,6 +7,8 @@ use gryt_core::update_check as uc;
 use gryt_core::update_toast::Status;
 
 static STAGED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+#[cfg(windows)]
+static FOLDERS: Mutex<()> = Mutex::new(());
 const UPDATED_TO: &str = "gryt_rs_updated_to";
 const RESUME: &str = "gryt_rs_resume";
 const AUTO_UPDATE: &str = "gryt_rs_auto_update";
@@ -126,22 +128,26 @@ pub fn resume() -> Option<Resume> {
     };
     Some(Resume { bounds, host: v["host"].as_str()?.to_string() })
 }
+#[cfg(target_os = "macos")]
 const TEAM: &str = "8883W2XTQ8";
+#[cfg(target_os = "macos")]
 const BUNDLE_ID: &str = "chat.gryt.rs.mac";
 
 pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+// Any feed may serve a release, since only a manifest signed with a key in update_sign::KEYS is installed.
 fn feed() -> String {
-    feed_for(std::env::var("GRYT_RS_UPDATE_FEED").ok().as_deref(), cfg!(debug_assertions))
+    feed_for(std::env::var("GRYT_RS_UPDATE_FEED").ok().as_deref())
 }
 
-fn feed_for(stand_in: Option<&str>, debug: bool) -> String {
+fn feed_for(stand_in: Option<&str>) -> String {
     let loopback = |f: &str| ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|p| f.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
-    stand_in.filter(|f| debug && (f.starts_with("https://") || loopback(f))).unwrap_or(uc::FEED).to_string()
+    stand_in.filter(|f| f.starts_with("https://") || loopback(f)).unwrap_or(uc::FEED).to_string()
 }
 
+#[cfg(target_os = "macos")]
 fn bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let app = exe.parent()?.parent()?.parent()?;
@@ -152,11 +158,13 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime").block_on(f)
 }
 
+#[cfg(target_os = "macos")]
 fn signed_by_gryt(app: &Path) -> bool {
     let requirement = format!("=anchor apple generic and certificate leaf[subject.OU] = \"{TEAM}\" and identifier \"{BUNDLE_ID}\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists");
     std::process::Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R"]).arg(requirement).arg(app).status().is_ok_and(|s| s.success())
 }
 
+#[cfg(target_os = "macos")]
 fn bundle_version(app: &Path) -> Option<String> {
     let out = std::process::Command::new("/usr/bin/plutil").args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"]).arg(app.join("Contents/Info.plist")).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
@@ -171,6 +179,7 @@ fn installable(advertised: &str, bundled: Option<&str>, running: &str, leaving_b
     bundled == Some(advertised) && (gryt_core::semver::gt(advertised, running) || leaving_beta && stable)
 }
 
+#[cfg(target_os = "macos")]
 fn verify(app: &Path, version: &str) -> Result<(), String> {
     if !signed_by_gryt(app) {
         return Err(format!("{version} isn't signed by Gryt"));
@@ -185,6 +194,7 @@ fn bare_file_name(name: &str) -> bool {
     !name.contains(['/', '\\']) && Path::new(name).file_name().is_some_and(|f| f == name)
 }
 
+#[cfg(target_os = "macos")]
 fn sole_app(dir: &Path) -> Option<PathBuf> {
     let mut entries = std::fs::read_dir(dir).ok()?;
     let app = entries.next()?.ok()?.path();
@@ -194,6 +204,7 @@ fn sole_app(dir: &Path) -> Option<PathBuf> {
     links_stay_inside(&app.canonicalize().ok()?, &app).then_some(app)
 }
 
+#[cfg(target_os = "macos")]
 fn links_stay_inside(root: &Path, dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|entries| {
         entries.into_iter().all(|e| {
@@ -211,12 +222,14 @@ fn links_stay_inside(root: &Path, dir: &Path) -> bool {
 fn fresh_dir(prefix: &str) -> std::io::Result<PathBuf> {
     use std::hash::{BuildHasher, Hasher};
     let dir = std::env::temp_dir().join(format!("{prefix}-{:016x}", std::hash::RandomState::new().build_hasher().finish()));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(&dir).map(|_| dir)
 }
 
+#[cfg(target_os = "macos")]
 fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, String> {
     let file = dir.join(name);
     std::fs::write(&file, zip).map_err(|e| e.to_string())?;
@@ -231,6 +244,86 @@ fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, 
     Ok(app)
 }
 
+// The launcher, GrytRS.exe, sits beside an app-<version> folder per version and starts the one `current` names.
+#[cfg(windows)]
+pub fn install_root() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let root = dir.parent()?;
+    let in_app_dir = dir.file_name()?.to_str()?.starts_with("app-");
+    (in_app_dir && root.join("GrytRS.exe").is_file() && root.join("current").is_file()).then(|| root.to_path_buf())
+}
+
+// What a shortcut, a protocol handler or a login item should start: the launcher when installed.
+#[cfg(windows)]
+pub fn launch_exe() -> std::io::Result<PathBuf> {
+    install_root().map(|r| r.join("GrytRS.exe")).map_or_else(std::env::current_exe, Ok)
+}
+
+#[cfg(windows)]
+fn folder_safe(version: &str) -> bool {
+    !version.is_empty() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) && !version.contains("..")
+}
+
+#[cfg(windows)]
+fn put(root: &Path, key: &str, value: &str) -> std::io::Result<()> {
+    let temp = root.join(format!("{key}.new"));
+    std::fs::write(&temp, value)?;
+    std::fs::rename(temp, root.join(key))
+}
+
+#[cfg(windows)]
+fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, String> {
+    use std::os::windows::process::CommandExt as _;
+    let root = install_root().ok_or("GrytRS isn't installed")?;
+    if !folder_safe(version) || !installable(version, Some(version), current(), leaving_beta()) {
+        return Err(format!("{version} can't be installed over {}", current()));
+    }
+    let file = dir.join(name);
+    std::fs::write(&file, zip).map_err(|e| e.to_string())?;
+    let _folders = FOLDERS.lock().unwrap();
+    let staging = root.join(format!("app-{version}.tmp"));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(r"System32\tar.exe");
+    let unpacked = std::process::Command::new(tar).arg("-xf").arg(&file).arg("-C").arg(&staging).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success());
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_dir(dir);
+    if !unpacked || !staging.join("gryt-desktop.exe").is_file() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("{version} didn't unpack"));
+    }
+    let into = root.join(format!("app-{version}"));
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::rename(&staging, &into).map_err(|e| e.to_string())?;
+    *STAGED.lock().unwrap() = Some((version.to_string(), into.clone()));
+    Ok(into)
+}
+
+fn skipped() -> Option<String> {
+    #[cfg(windows)]
+    return install_root().and_then(|r| std::fs::read_to_string(r.join("skip")).ok()).map(|s| s.trim().to_string());
+    #[cfg(not(windows))]
+    None
+}
+
+// Once this version has stayed up a while, the launcher stops counting its starts and old folders go.
+#[cfg(windows)]
+fn settle(root: PathBuf) {
+    std::thread::sleep(Duration::from_secs(20));
+    let _folders = FOLDERS.lock().unwrap();
+    let _ = std::fs::remove_file(root.join("trial"));
+    let mut keep: Vec<String> = ["current", "previous"].iter().filter_map(|f| std::fs::read_to_string(root.join(f)).ok()).map(|v| format!("app-{}", v.trim())).collect();
+    keep.extend(std::env::current_exe().ok().and_then(|e| Some(e.parent()?.file_name()?.to_string_lossy().to_string())));
+    keep.extend(STAGED.lock().unwrap().as_ref().map(|(v, _)| format!("app-{v}")));
+    for entry in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("app-") && !keep.contains(&name) && entry.path().is_dir() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     report(State::Checking, None);
     let feed = feed();
@@ -240,11 +333,16 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     let beta = beta();
     let floor = gryt_core::update_feed::version_to_beat(staged.as_deref().unwrap_or(current()), beta, false);
     let tries = if leaving_beta() { 1 } else { usize::MAX };
-    for (tag, version) in gryt_core::update_feed::newer_release_tags(&tags, &floor, beta).into_iter().take(tries) {
+    let skip = skipped();
+    for (tag, version) in gryt_core::update_feed::newer_release_tags(&tags, &floor, beta).into_iter().filter(|(_, v)| skip.as_ref() != Some(v)).take(tries) {
         let base = uc::download_base(&feed, &tag);
         let Ok(r) = block_on(gryt_core::http::get_following(&format!("{base}{}", uc::MANIFEST), 64 * 1024)) else { continue };
         if r.status != 200 {
             continue;
+        }
+        let sig = block_on(gryt_core::http::get_following(&format!("{base}{}", gryt_core::update_sign::sig_name(uc::MANIFEST)), 4 * 1024)).map_err(|e| e.0)?;
+        if sig.status != 200 || !gryt_core::update_sign::verify(&r.body, &sig.body) {
+            return Err(format!("the manifest for {version} isn't signed by Gryt"));
         }
         let Some(manifest) = uc::parse_manifest(&String::from_utf8_lossy(&r.body)).filter(|m| m.version == version && bare_file_name(&m.url)) else {
             return Err(format!("the manifest for {version} doesn't check out"));
@@ -283,9 +381,17 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
 }
 
 pub fn start() {
-    let Some(app) = bundle() else { return };
-    if !signed_by_gryt(&app) {
-        return;
+    #[cfg(target_os = "macos")]
+    {
+        let Some(app) = bundle() else { return };
+        if !signed_by_gryt(&app) {
+            return;
+        }
+    }
+    #[cfg(windows)]
+    {
+        let Some(root) = install_root() else { return };
+        std::thread::Builder::new().name("settle".into()).spawn(move || settle(root)).ok();
     }
     std::thread::Builder::new()
         .name("updater".into())
@@ -303,6 +409,52 @@ pub fn tick(in_call: bool, window_active: bool, window: gpui::WindowBounds, host
     if (in_call || window_active) && !NOW.load(Ordering::Relaxed) {
         return;
     }
+    #[cfg(windows)]
+    return switch(window, host);
+    #[cfg(target_os = "macos")]
+    swap(window, host);
+}
+
+#[cfg(windows)]
+fn switch(window: gpui::WindowBounds, host: &str) {
+    if STAGED.lock().unwrap().is_none() {
+        return;
+    }
+    let Some(root) = install_root() else { return };
+    let Some((version, app)) = STAGED.lock().unwrap().take() else { return };
+    NOW.store(false, Ordering::Relaxed);
+    let was = std::fs::read_to_string(root.join("current")).map(|s| s.trim().to_string()).unwrap_or_default();
+    if !folder_safe(&was) || !app.join("gryt-desktop.exe").is_file() {
+        return eprintln!("update   couldn't switch to {version}: the install folders aren't as expected");
+    }
+    let switched = put(&root, "previous", &was).and_then(|_| put(&root, "trial", "0")).and_then(|_| put(&root, "current", &version));
+    if let Err(e) = switched {
+        let _ = put(&root, "current", &was);
+        return eprintln!("update   couldn't switch to {version}: {e}");
+    }
+    remember(window, host, version.clone());
+    if std::process::Command::new(root.join("GrytRS.exe")).args(crate::crash::launch_args()).current_dir(&root).spawn().is_ok() {
+        std::process::exit(0);
+    }
+    let _ = put(&root, "current", &was);
+    let _ = std::fs::remove_file(root.join("trial"));
+    crate::local_store::remove_item(UPDATED_TO);
+    crate::local_store::remove_item(RESUME);
+    eprintln!("update   couldn't start the launcher for {version}");
+}
+
+fn remember(window: gpui::WindowBounds, host: &str, version: String) {
+    let (kind, b) = match window {
+        gpui::WindowBounds::Windowed(b) => ("windowed", b),
+        gpui::WindowBounds::Maximized(b) => ("maximized", b),
+        gpui::WindowBounds::Fullscreen(b) => ("fullscreen", b),
+    };
+    crate::local_store::set_item(RESUME, serde_json::json!({ "kind": kind, "bounds": bounds_json(b), "host": host }).to_string());
+    crate::local_store::set_item(UPDATED_TO, version);
+}
+
+#[cfg(target_os = "macos")]
+fn swap(window: gpui::WindowBounds, host: &str) {
     let Some(app) = bundle() else { return };
     let Some((version, new_app)) = STAGED.lock().unwrap().take() else { return };
     NOW.store(false, Ordering::Relaxed);
@@ -323,13 +475,7 @@ pub fn tick(in_call: bool, window_active: bool, window: gpui::WindowBounds, host
         return eprintln!("update   couldn't put {version} in place: {e}");
     }
     let _ = std::fs::remove_dir_all(&old);
-    let (kind, b) = match window {
-        gpui::WindowBounds::Windowed(b) => ("windowed", b),
-        gpui::WindowBounds::Maximized(b) => ("maximized", b),
-        gpui::WindowBounds::Fullscreen(b) => ("fullscreen", b),
-    };
-    crate::local_store::set_item(RESUME, serde_json::json!({ "kind": kind, "bounds": bounds_json(b), "host": host }).to_string());
-    crate::local_store::set_item(UPDATED_TO, version);
+    remember(window, host, version);
     crate::crash::relaunch();
 }
 
@@ -350,6 +496,7 @@ pub fn announce(st: &mut crate::Shared) {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("grytrs-updater-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -377,6 +524,15 @@ mod tests {
         assert!(!installable("1.14.0", Some("1.13.0"), "1.15.0-beta.4", true));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_version_only_ever_names_a_plain_folder() {
+        assert!(folder_safe("0.2.0-beta.1"));
+        for bad in ["", "..", "1.0/../x", r"1.0\x", "C:", "1..0"] {
+            assert!(!folder_safe(bad), "{bad}");
+        }
+    }
+
     #[test]
     fn staging_dirs_are_fresh_and_private() {
         let a = fresh_dir("grytrs-updater-test-fresh").unwrap();
@@ -389,20 +545,19 @@ mod tests {
     }
 
     #[test]
-    fn stand_in_feed_only_in_debug_and_never_plain_http_off_loopback() {
-        assert_eq!(feed_for(Some("https://example.test/x"), false), uc::FEED);
-        assert_eq!(feed_for(Some("http://localhost:8000"), false), uc::FEED);
-        assert_eq!(feed_for(None, true), uc::FEED);
-        assert_eq!(feed_for(Some("https://example.test/x"), true), "https://example.test/x");
-        assert_eq!(feed_for(Some("http://127.0.0.1:8000/feed"), true), "http://127.0.0.1:8000/feed");
-        assert_eq!(feed_for(Some("http://[::1]:8000"), true), "http://[::1]:8000");
+    fn stand_in_feed_is_never_plain_http_off_loopback() {
+        assert_eq!(feed_for(None), uc::FEED);
+        assert_eq!(feed_for(Some("https://example.test/x")), "https://example.test/x");
+        assert_eq!(feed_for(Some("http://127.0.0.1:8000/feed")), "http://127.0.0.1:8000/feed");
+        assert_eq!(feed_for(Some("http://localhost:8000")), "http://localhost:8000");
+        assert_eq!(feed_for(Some("http://[::1]:8000")), "http://[::1]:8000");
         for bad in ["http://example.test", "http://localhost.example.test", "http://127.0.0.1.example.test", "file:///tmp"] {
-            assert_eq!(feed_for(Some(bad), true), uc::FEED, "{bad}");
+            assert_eq!(feed_for(Some(bad)), uc::FEED, "{bad}");
         }
         assert!(uc::FEED.starts_with("https://"));
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     #[test]
     fn unpacked_zip_must_hold_one_app_with_no_links_out() {
         let dir = scratch("sole");

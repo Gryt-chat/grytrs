@@ -757,8 +757,9 @@ fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
 }
 
 fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     {
+        if !crate::media_player::available() { return None; }
         let mime = f.mime.as_deref().unwrap_or("");
         let url = view.file_url(&f.file_id, false)?;
         if mime.starts_with("video/") {

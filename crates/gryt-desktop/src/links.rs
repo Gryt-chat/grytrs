@@ -83,6 +83,9 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
 
 #[cfg(not(target_os = "linux"))]
 pub fn register() -> Result<String, String> {
+    #[cfg(windows)]
+    let exe = crate::updater::launch_exe().map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let key = format!(r"HKCU\Software\Classes\{}", deep_link::PROTOCOL);
     let command = format!("\"{}\" \"%1\"", exe.display());
