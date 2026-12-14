@@ -187,9 +187,9 @@ fn release(repo: &str, installed: &str, location: &str) -> Release {
     let Some(tag) = location.strip_prefix(&format!("https://github.com/{repo}/releases/tag/")) else {
         return Release::Unavailable;
     };
-    let parse = |s: &str| semver::Version::parse(ad::tag_version(s)).ok();
+    let parse = |s: &str| gryt_core::semver::parse(ad::tag_version(s));
     let (Some(current), Some(next)) = (parse(installed), parse(tag)) else { return Release::Unavailable };
-    if !next.pre.is_empty() || next.cmp_precedence(&current).is_le() {
+    if !next.prerelease.is_empty() || gryt_core::semver::compare_versions(&next, &current).is_le() {
         return Release::Current;
     }
     Release::New(next.to_string(), location.into())
