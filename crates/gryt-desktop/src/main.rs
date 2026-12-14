@@ -393,7 +393,6 @@ pub fn bind_keys(cx: &mut App) {
 
 const SIDEBAR_WIDTH: f32 = 200.0;
 
-const ROW_H: f32 = 52.0;
 const PAGE: u32 = 50;
 
 fn clock(m: &Message) -> String {
@@ -605,6 +604,7 @@ pub struct Shared {
     pub status: String,
     pub loading_since: i64,
     pub doctor_open: bool,
+    doctor_reply: Arc<Mutex<Option<tokio::sync::oneshot::Sender<Result<gryt_core::protocol::VoiceGrant, String>>>>>,
     pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub state: gryt_session::state::ServerState,
     pub replying_to: Option<Message>,
@@ -670,6 +670,8 @@ pub struct Shared {
     pub group_open: Option<String>,
     pub server_settings_open: bool,
     pub server_settings_tab: String,
+    setup_seen: Option<String>,
+    setup_pending: bool,
     pub server_settings_page: String,
     pub card_refusal: Option<String>,
     pub discord_link_open: bool,
@@ -703,6 +705,7 @@ pub struct Shared {
     pub tour: Option<tour::State>,
     pub tour_settings: Option<(String, String)>,
     pub owner_tour_checked: bool,
+    pub terms_files: Vec<composer::Staged>,
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
     pub service_banner: Option<gryt_core::service_status::Banner>,
@@ -840,7 +843,8 @@ pub struct Shared {
     pub appended: u64,
     pub sends: gryt_core::send_queue::SendQueue<Command>,
     pub failed_sends: std::collections::HashSet<String>,
-    pub returned: Vec<(String, String)>,
+    pub pending_files: std::collections::HashMap<String, Vec<composer::Staged>>,
+    pub returned_uploads: Vec<attach_upload::Draft>,
 }
 
 impl std::ops::Deref for Shared {
@@ -3476,12 +3480,6 @@ impl Client {
     }
 
     fn tick(&mut self) {
-        for server in &self.servers {
-            let mut st = server.shared.lock().expect("ui state");
-            if st.sends.next_at().is_some_and(|at| at <= now_ms() as f64) {
-                pump_sends(&mut st, &server.commands);
-            }
-        }
         for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
             let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
             if !moved.is_empty() {
@@ -4417,21 +4415,6 @@ impl Client {
         voice_view::set_share_volume(audio, percent);
         let line = self.gains_line();
         self.engine.send(&format!("gains {line}"));
-    }
-
-    fn bump_gain(&mut self, member_id: &str) {
-        let Some(id) = self.shared.lock().expect("ui state").sender_of(member_id) else {
-            return;
-        };
-        let next = match self.gains.get(&id).copied().unwrap_or(1.0) {
-            g if g >= 2.0 => 1.0,
-            g => (g + 0.5).min(2.0),
-        };
-        self.gains.insert(id, next);
-        let line = self.gains_line();
-        self.engine.send(&format!("gains {line}"));
-        self.shared.lock().expect("ui state").status =
-            format!("{member_id} at {:.0}%", next * 100.0);
     }
 
     pub fn send_mass(&mut self, thread: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -5669,11 +5652,6 @@ impl Client {
 
     pub fn revoke_bot(&self, registration_id: &str) {
         self.bot_emit(Command::RevokeBot(registration_id.to_string()));
-    }
-
-    pub fn set_bot_name(&self, name: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.bot_name = name.chars().take(gryt_core::bots::MAX_NICKNAME).collect();
     }
 
     pub fn register_bot(&self) {
@@ -7123,11 +7101,6 @@ impl Client {
         }
     }
 
-    pub fn set_roles_query(&self, query: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.roles_query = query.to_string();
-    }
-
     pub fn edit_role(&self, id: &str, cx: &mut Context<Self>) {
         self.commit_role_name(cx);
         self.shared.lock().expect("ui state").role_editing = Some(id.to_string());
@@ -7619,15 +7592,36 @@ impl Client {
 
     fn agree_to_terms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         terms::agree();
-        let queued = self.shared.lock().expect("ui state").terms_queued.take();
-        let files = !self.composer.read(cx).staged.is_empty();
-        match queued {
-            Some(Command::Send { thread_id: None, .. }) if files => self.composer.update(cx, |c, cx| c.submit_now(window, cx)),
-            Some(command) => {
-                let _ = self.commands.send(command);
-                self.composer.update(cx, |c, cx| c.clear(window, cx));
-            }
-            None => {}
+        let (command, files, active) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(command) = st.terms_queued.take() else { return };
+            let active = match &command {
+                Command::Send { conversation_id, thread_id: Some(t), .. } =>
+                    st.thread.as_ref().is_some_and(|o| &o.thread.thread_id == t && &o.thread.conversation_id == conversation_id),
+                Command::Send { conversation_id, .. } | Command::Edit { conversation_id, .. } =>
+                    st.open.as_ref() == Some(conversation_id) && !(st.panel == Panel::Messages && st.dm_open.is_some()),
+                _ => false,
+            };
+            (command, std::mem::take(&mut st.terms_files), active)
+        };
+        let thread = matches!(&command, Command::Send { thread_id: Some(_), .. });
+        let field = if thread { &self.thread_composer } else { &self.composer };
+        let editor = field.read(cx);
+        let same = active && editor.staged == files && match &command {
+            Command::Send { text, .. } | Command::Edit { text, .. } => editor.wire_text().trim() == text,
+            _ => false,
+        };
+        if same {
+            field.update(cx, |c, cx| {
+                c.staged.clear();
+                c.clear(window, cx);
+                cx.notify();
+            });
+        }
+        if !files.is_empty() && matches!(command, Command::Send { .. }) {
+            attach_upload::send(&self.shared, self.commands.clone(), files, command);
+        } else {
+            send_chat(&self.shared, &self.commands, command);
         }
     }
 
@@ -9052,13 +9046,14 @@ impl Client {
         }
     }
 
-    pub fn run_doctor(&self) {
+    pub fn run_doctor(&mut self) {
         let (host, connected, sfu_hosts) = {
             let mut st = self.shared.lock().expect("ui state");
             st.doctor_open = true;
             (st.host.clone(), !st.failed, st.sfu_hosts.clone())
         };
-        doctor::run(self.doctor.clone(), host, connected, sfu_hosts);
+        self.doctor = Default::default();
+        doctor::run(self.doctor.clone(), host, connected, sfu_hosts, self.shared.clone(), self.commands.clone());
     }
 
     fn resume_here(&self) {
@@ -9178,16 +9173,15 @@ impl Client {
         st.picking_for = None;
     }
 
-    fn failed_send(&self, message_id: &str, again: bool) {
+    fn discard_failed(&self, message_id: &str) {
         let Some((conversation_id, mls)) = self.dm_shown() else { return };
-        let id = message_id.to_string();
-        let _ = mls.send(if again { mls_desktop::Job::Retry { conversation_id, id } } else { mls_desktop::Job::Discard { conversation_id, id } });
+        let _ = mls.send(mls_desktop::Job::Discard { conversation_id, id: message_id.to_string() });
     }
 
     fn delete(&self, message_id: &str) {
         let failed = self.dm_shown().is_some() && shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
         if failed {
-            return self.failed_send(message_id, false);
+            return self.discard_failed(message_id);
         }
         let group = group_dm::open_group(&self.shared.lock().expect("ui state"));
         if group.is_none() && let Some((conversation_id, mls)) = self.dm_shown() {
@@ -11525,6 +11519,10 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                     .iter()
                     .filter(|s| {
                         let mut st = s.shared.lock().expect("ui state");
+                        if st.sends.next_at().is_some_and(|at| at <= now_ms() as f64) {
+                            pump_sends(&mut st, &s.commands);
+                            wake();
+                        }
                         if st.ringing.as_ref().is_some_and(|r| r.expires_at <= now_ms()) {
                             st.ringing = None;
                             wake();
@@ -11616,16 +11614,38 @@ impl Render for Client {
             window.set_zoom(display::ui_scale(), cx);
         }
         self.drain_debug(window, cx);
+        let setup = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.is_owner && !st.failed && !st.server_settings_open && std::mem::take(&mut st.setup_pending)
+        };
+        if setup {
+            self.open_server_settings("settings/profile", cx);
+        }
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
-        let returned = {
-            let mut st = self.shared.lock().expect("ui state");
-            let in_dm = st.panel == Panel::Messages && st.dm_open.is_some();
-            let open = if in_dm { None } else { st.open.clone() };
-            gryt_core::send_queue::take_returned(&mut st.returned, open.as_deref())
-        };
-        if let Some(text) = returned {
-            self.composer.update(cx, |c, cx| c.set_text(text, window, cx));
+        for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
+            let editor = field.read(cx);
+            let (draft, names) = {
+                let mut st = self.shared.lock().expect("ui state");
+                if st.editing.is_some() || st.replying_to.is_some() || st.terms_queued.is_some() {
+                    continue;
+                }
+                let dm = st.panel == Panel::Messages && st.dm_open.is_some();
+                let target = if thread {
+                    st.thread.as_ref().map(|o| (o.thread.conversation_id.clone(), Some(o.thread.thread_id.clone())))
+                } else {
+                    (if dm { &st.dm_open } else { &st.open }).clone().map(|id| (id, None))
+                };
+                let Some((id, thread_id)) = target else { continue };
+                let Some(draft) = take_draft(&mut st, &id, thread_id.as_deref(), dm, !editor.text().is_empty() || !editor.staged.is_empty()) else { continue };
+                st.replying_to = draft.reply_to.as_deref().and_then(|id| shown_message(&st, id));
+                let names: Vec<_> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+                (draft, names)
+            };
+            field.update(cx, |c, cx| {
+                c.staged = draft.files;
+                c.set_text_with_mentions(&draft.text, &|id| names.iter().find(|(k, _)| k == id).map(|(_, name)| name.clone()), window, cx);
+            });
         }
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
@@ -12285,9 +12305,9 @@ impl Render for Client {
             })
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
-                pop("card_page_dialog", &view, |view| card_page::dialog(self, h, cx))
+                pop("card_page_dialog", &view, |_view| card_page::dialog(self, h, cx))
             })
-            .children(pop("owl_designer_dialog", &view, |view| owl_designer::dialog(self, cx)))
+            .children(pop("owl_designer_dialog", &view, |_view| owl_designer::dialog(self, cx)))
             .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
@@ -12302,9 +12322,9 @@ impl Render for Client {
                 d
             })
             .children(profile::remove_confirm(self, cx))
-            .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
-            .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))
-            .children(pop("ptt_modal_dialog", &view, |view| ptt_modal::dialog(self, cx)))
+            .children(pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)))
+            .children(pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)))
+            .children(pop("ptt_modal_dialog", &view, |_view| ptt_modal::dialog(self, cx)))
             .children(pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))))
             .children(share_ui::audio_dialog(cx))
             .children(theme_editor::panel(self, window, cx))
@@ -12556,7 +12576,7 @@ fn spawn_voice_joiner(
                     }
                 };
                 match attempt {
-                    Ok((mut udp, link)) => {
+                    Ok((udp, link)) => {
                         #[cfg(target_os = "linux")]
                         if let Some(url) = udp.ws_url.take() {
                             udp.ws_url = Some(gryt_core::ws_relay::local_url(&url).await.unwrap_or(url));
@@ -12639,9 +12659,23 @@ fn spawn_voice_joiner(
     });
 }
 
+fn take_draft(st: &mut Shared, id: &str, thread: Option<&str>, dm: bool, occupied: bool) -> Option<attach_upload::Draft> {
+    if occupied {
+        return None;
+    }
+    let index = st.returned_uploads.iter().position(|d| d.conversation_id == id && d.thread_id.as_deref() == thread && d.dm == dm)?;
+    Some(st.returned_uploads.remove(index))
+}
+
 pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command) {
+    send_with_files(shared, commands, command, vec![]);
+}
+
+fn send_with_files(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command, files: Vec<composer::Staged>) {
     let Command::Send { thread_id: None, conversation_id, text, reply_to, .. } = &command else {
-        let _ = commands.send(command);
+        if let Err(tokio::sync::mpsc::error::SendError(Command::Send { conversation_id, thread_id, text, reply_to, .. })) = commands.send(command) {
+            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files }, "Disconnected before sending.".into());
+        }
         return;
     };
     let nonce = mls_desktop::new_id();
@@ -12658,6 +12692,9 @@ pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command
             st.appended += 1;
         }
     }
+    if !files.is_empty() {
+        st.pending_files.insert(nonce.clone(), files);
+    }
     st.sends.add(&nonce, command, now_ms() as f64);
     pump_sends(&mut st, commands);
 }
@@ -12672,12 +12709,23 @@ fn pump_sends(st: &mut Shared, commands: &UnboundedSender<Command>) {
         }
     }
     mark_sends(st);
-    redraw_at(st.sends.next_at());
+}
+
+fn send_echoed(st: &mut Shared, commands: &UnboundedSender<Command>, nonce: &str) {
+    st.pending_files.remove(nonce);
+    st.sends.echoed(nonce);
+    st.failed_sends.remove(nonce);
+    let id = format!("pending-{nonce}");
+    for list in st.state.lists_mut() {
+        list.retain(|r| r.message_id != id);
+    }
+    pump_sends(st, commands);
 }
 
 fn give_back(st: &mut Shared, nonce: String, send: Command) {
-    if let Command::Send { conversation_id, text, .. } = send {
-        st.returned.push((conversation_id, text));
+    if let Command::Send { conversation_id, text, thread_id, reply_to, .. } = send {
+        let files = st.pending_files.remove(&nonce).unwrap_or_default();
+        st.returned_uploads.push(attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files });
     }
     st.failed_sends.insert(nonce);
 }
@@ -12791,6 +12839,19 @@ fn spawn_session(
                     }
                     let mut st = shared.lock().expect("ui state");
                     wake();
+                    if matches!(&event, Event::Ready | Event::InfoUpdated | Event::ServerSettings(_)) {
+                        if let Some((id, name, description)) = s.setup_defaults() {
+                            if st.setup_seen.as_deref() != Some(id) {
+                                st.setup_seen = Some(id.into());
+                                st.setup_pending = true;
+                                st.overview.display_name = name.into();
+                                st.overview.description = description.into();
+                                st.overview.filled += 1;
+                            }
+                        } else {
+                            st.setup_pending = false;
+                        }
+                    }
                     match event {
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
@@ -12970,12 +13031,7 @@ fn spawn_session(
                         Event::Message(mut m) => {
                             st.revision += 1;
                             if let Some(nonce) = m.nonce.clone() {
-                                st.sends.echoed(&nonce);
-                                st.failed_sends.remove(&nonce);
-                                let id = format!("pending-{nonce}");
-                                for list in st.state.lists_mut() {
-                                    list.retain(|r| r.message_id != id);
-                                }
+                                send_echoed(&mut st, &auto_tx, &nonce);
                             }
                             group_dm::open(&shared, &st.host, &mut m);
                             let id = m.conversation_id.clone();
@@ -13452,6 +13508,11 @@ fn spawn_session(
                         }
                         Event::ProfileError(text) => st.card_refusal = Some(text),
                         Event::DeviceSwitch { message, new_device } => st.state.apply_device_switch(message, new_device),
+                        Event::DoctorRoom(result) => {
+                            if let Some(reply) = st.doctor_reply.lock().expect("doctor reply").take() {
+                                let _ = reply.send(result);
+                            }
+                        }
                         Event::VoiceGranted(g) => {
                             let (status, joined) = st.state.apply_voice_granted(&g);
                             st.status = status;
@@ -14552,6 +14613,45 @@ mod send_queue_tests {
     use std::sync::{Arc, Mutex};
 
     #[test]
+    fn disconnected_thread_recovers_files_and_reply_only_in_that_thread() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        drop(rx);
+        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain" };
+        super::send_with_files(&shared, &tx, Command::Send {
+            conversation_id: "c".into(), thread_id: Some("t".into()), text: String::new(),
+            reply_to: Some("parent".into()), attachments: vec![],
+        }, vec![file]);
+        let mut st = shared.lock().unwrap();
+        assert!(super::take_draft(&mut st, "c", None, false, false).is_none());
+        let recovered = super::take_draft(&mut st, "c", Some("t"), false, false).unwrap();
+        assert_eq!(recovered.files[0].name, "a");
+        assert_eq!(recovered.reply_to.as_deref(), Some("parent"));
+    }
+
+    #[test]
+    fn reconnect_echo_immediately_releases_the_next_message() {
+        let mut st = Shared::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for id in ["a", "b"] {
+            let command = Command::Send {
+                conversation_id: "c".into(), thread_id: None, text: id.into(), reply_to: None, attachments: vec![],
+            };
+            st.sends.add(id, command, super::now_ms() as f64);
+        }
+        st.sends.restored();
+        pump_sends(&mut st, &tx);
+        assert!(matches!(rx.try_recv(), Ok(Command::Nonced { nonce, .. }) if nonce == "a"));
+        assert!(rx.try_recv().is_err());
+        super::send_echoed(&mut st, &tx, "a");
+        assert!(matches!(rx.try_recv(), Ok(Command::Nonced { nonce, .. }) if nonce == "b"));
+        super::send_echoed(&mut st, &tx, "a");
+        super::send_echoed(&mut st, &tx, "b");
+        assert!(rx.try_recv().is_err());
+        assert_eq!(st.sends.next_at(), None);
+    }
+
+    #[test]
     fn a_channel_send_waits_goes_with_its_nonce_and_fails_on_a_second_refusal() {
         let state = gryt_session::state::ServerState { open: Some("c".into()), me: "u1".into(), ..Default::default() };
         let shared = Arc::new(Mutex::new(Shared { state, ..Default::default() }));
@@ -14573,7 +14673,11 @@ mod send_queue_tests {
         }
         mark_sends(&mut st);
         assert!(st.messages[0].failed);
-        assert_eq!(st.returned, vec![("c".to_string(), "hi".to_string())]);
+        assert!(super::take_draft(&mut st, "c", None, false, true).is_none());
+        assert!(super::take_draft(&mut st, "c", None, true, false).is_none());
+        assert!(super::take_draft(&mut st, "c", Some("thread"), false, false).is_none());
+        assert_eq!(super::take_draft(&mut st, "c", None, false, false).unwrap().text, "hi");
+        assert!(st.returned_uploads.is_empty());
     }
 }
 

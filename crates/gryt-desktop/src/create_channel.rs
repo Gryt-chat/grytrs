@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::rgb;
 
-use gryt_core::channel_kind::{self as kinds, Kind, Level};
+use gryt_core::channel_kind::{self as kinds, Kind};
 
 use crate::theme as t;
 use crate::ui::{self, Size, Tone};

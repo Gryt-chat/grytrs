@@ -634,12 +634,11 @@ here, ahead of everything else, against the TSX.
       address, pressed Enter twice, and the server's copy of the message
       came back as `[docs](https://.../docs)` with its embed. Collapsing,
       Escape then collapsing, and clicking away each dropped an untouched
-      link, and one with a real address stayed. Two differences left. A
-      click in the composer's text doesn't move the caret in this port yet,
-      so clicking back into it keeps the selection and the link, where Gryt
-      collapses it and drops an untouched one. And an address holding `)`
-      ends the Markdown early here, which Gryt's node tree doesn't; that one
-      isn't checked.
+      link, and one with a real address stayed. A click in the text places
+      the caret, shift-click extends the selection and a drag selects, so
+      clicking back in collapses the selection and drops an untouched link as
+      Gryt does. An address may hold balanced parentheses, as CommonMark
+      allows, so a Wikipedia link stays whole in the bar and in the message.
 - [x] `composerLexical` — not applicable. It turns a Lexical node tree into
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
@@ -2796,10 +2795,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked mid-slide and settled at width 700.
 - [x] A DM message that gives up sending (GRYT-2465): `Message.failed`, kept in
       the MLS task's `Store` for the run, drawn dimmed to 0.5 on `QUICK` with
-      "Failed to send", Retry and Delete under it. A send the server refuses
-      fails at once; one held offline fails after its five minutes. Delete in
-      the message menu does the same as the link. `dm failed <text>` draws a row.
-      Checked settled in the running app; Retry and Delete only in a test.
+      the reason under it ("Not sent. ... Press Send to try again.") and its
+      text back in the composer, as `useMlsConversation` does. Files don't come
+      back. A send the server refuses fails at once; one held offline fails
+      after its five minutes. Delete in the message menu drops the row.
+      `dm failed <text>` draws a row. Checked with a rate-limited send.
       Channel sends queue too now (`send_queue.rs`, after Gryt's `SendQueue`).
       A channel send that gives up (GRYT-2667) keeps its dimmed "Failed to send" row with
       no links, and its text replaces the composer's once that channel is open, as Gryt does.
@@ -4670,8 +4670,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `scripts/mls-interop.mjs` runs the web client's driver and
       crypto against `--example mls_echo_bot` on a Rust server: both ways, a
       reaction, the placeholder line, the sealed preview, and a second device
-      linked with `addOwnDevice`. Run again on 2026-12-10 against the web client's main: 17 of 17
-      checks passed. The two Ed25519 edge cases in `CORE.md` (GRYT-2534) wait on a decision.
+      linked with `addOwnDevice`. Given the bot's exe it starts the bot itself and also checks each
+      side joining a DM by itself from GroupInfo the other left. On 2026-12-14 against the web
+      client's main: 22 of 22. The client before crypto 0.18.1 fails the Rust device's join. The two Ed25519 edge cases in `CORE.md` (GRYT-2534) wait on a decision.
 
 ## Services
 

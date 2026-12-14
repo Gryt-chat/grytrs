@@ -2,31 +2,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gpui::{div, prelude::*, px, AnyElement};
-use gryt_core::spring::{Preset, Spring};
 
 thread_local! {
-    static OPEN: RefCell<HashMap<String, (Spring, i64)>> = RefCell::new(HashMap::new());
     static TWEENS: RefCell<HashMap<String, (f32, f32, i64)>> = RefCell::new(HashMap::new());
-}
-
-fn amount(key: &str, open: bool, preset: Preset, animate_mount: bool) -> f32 {
-    let now = crate::now_ms();
-    OPEN.with(|all| {
-        let mut all = all.borrow_mut();
-        let start = if open && !animate_mount { 1.0 } else { 0.0 };
-        let (spring, at) = all.entry(key.to_string()).or_insert((Spring::new(start, preset), now));
-        spring.set_target(if open { 1.0 } else { 0.0 });
-        spring.step((now - *at).max(0) as f64 / 1000.0);
-        *at = now;
-        if !spring.is_settled() {
-            crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
-        }
-        spring.value as f32
-    })
-}
-
-pub fn reveal(key: &str, open: bool, preset: Preset, animate_mount: bool, gap: f32, content: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
-    shape(key, open, amount(key, open, preset, animate_mount), gap, content)
 }
 
 fn tween_at(from: f32, to: f32, start: i64, now: i64, ms: f32, ease: &impl Fn(f32) -> f32) -> f32 {
@@ -105,13 +83,6 @@ fn shape(key: &str, open: bool, a: f32, gap: f32, content: impl FnOnce() -> AnyE
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn open_on_first_sight_is_just_open_unless_the_mount_animates() {
-        assert_eq!(amount("a", true, gryt_core::spring::QUICK, false), 1.0);
-        assert_eq!(amount("b", true, gryt_core::spring::QUICK, true), 0.0);
-        assert_eq!(amount("c", false, gryt_core::spring::QUICK, false), 0.0);
-    }
 
     #[test]
     fn a_tween_opens_after_any_pause_and_turns_round_from_where_it_was() {

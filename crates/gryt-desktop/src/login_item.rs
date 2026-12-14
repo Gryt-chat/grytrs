@@ -41,10 +41,12 @@ pub fn set_start_minimized(on: bool) {
     crate::tray::set_config(MINIMIZED_KEY, on);
 }
 
+#[cfg(windows)]
 pub fn start_hidden() -> bool {
     launched_at_login(std::env::args()) && start_minimized()
 }
 
+#[cfg(any(windows, test))]
 fn launched_at_login<S: AsRef<str>>(args: impl IntoIterator<Item = S>) -> bool {
     args.into_iter().any(|a| a.as_ref() == AUTO_START_ARG)
 }
