@@ -105,7 +105,8 @@ async fn own_transport_clients_get_no_webrtc_signalling_and_hear_each_other() {
         ("DEBUG", "false".into()),
         ("SFU_REQUIRE_CLIENT_TOKEN", "false".into()),
     ];
-    let cfg = gryt_sfu::config::Config::from(&env.into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap();
+    let mut cfg = gryt_sfu::config::Config::from(&env.into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap();
+    cfg.public_host = "127.0.0.1".into();
     tokio::spawn(gryt_sfu::http::run(cfg));
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (mut server, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{CONTROL}/server")).await.unwrap();

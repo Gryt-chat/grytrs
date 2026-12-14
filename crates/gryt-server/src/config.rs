@@ -49,6 +49,7 @@ pub struct Config {
     pub voice_channel_id: Option<String>,
     pub voice_channel_name: Option<String>,
     pub additional_channels: Option<String>,
+    pub metrics_port: u16,
 }
 
 impl Config {
@@ -121,6 +122,11 @@ impl Config {
                 _ => std::env::args().any(|a| a == "--dev"),
             },
             trusted_proxy_hops: get("GRYT_TRUSTED_PROXY_HOPS").and_then(crate::js::parse_int).filter(|h| *h > 0).unwrap_or(0) as usize,
+            metrics_port: match get("METRICS_PORT").map(str::parse::<u16>) {
+                None => 9091,
+                Some(Ok(p)) => p,
+                Some(Err(_)) => 0,
+            },
         }
     }
 
