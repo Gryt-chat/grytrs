@@ -117,9 +117,7 @@ and keys, codes and errors come out the same. Where TS throws and Rust has an `O
 | `seed-words`: `SEED_BYTES`, `BACKUP_WORDS`, `assertUsableSeed`, `seedToWords`, `wordsToSeed` | `seed.rs`: the same names in snake case |
 
 The MLS groups aren't in the parity script. `tests/mls_matches_gryt.rs` runs them live against ts-mls,
-and `scripts/mls-interop.mjs` runs the web client against a Rust server. Two Ed25519 edge cases still
-differ (GRYT-2534): `verifyDmPreviewKey` accepts a small-order key, and noble's cofactored check
-accepts a signature with torsion in R that `verify_strict` refuses. The script lists them as known.
+and `scripts/mls-interop.mjs` runs the web client against a Rust server.
 
 ## Still in gryt-desktop
 
