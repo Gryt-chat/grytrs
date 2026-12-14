@@ -22,7 +22,10 @@ use windows::Win32::UI::Notifications::{
 };
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
-use windows::Win32::UI::Shell::{IShellLinkW, ITaskbarList3, SHStrDupW, ShellLink, TaskbarList};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{
+    FOLDERID_Desktop, IShellLinkW, ITaskbarList3, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHStrDupW, ShellLink, TaskbarList,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, DestroyIcon, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, HICON,
     ICONINFO,
@@ -85,21 +88,54 @@ fn registered() -> Result<()> {
     static DONE: OnceLock<std::result::Result<(), String>> = OnceLock::new();
     DONE.get_or_init(|| shortcut().map_err(|e| e.to_string()))
         .clone()
-        .map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e))
+        .map_err(|e| fail(&e))
+}
+
+fn fail(e: &dyn std::fmt::Display) -> windows::core::Error {
+    windows::core::Error::new(windows::core::HRESULT(-1), e.to_string())
 }
 
 fn shortcut() -> Result<()> {
-    let fail = |e: &dyn std::fmt::Display| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string());
-    let exe = crate::updater::launch_exe().map_err(|e| fail(&e))?;
     let programs = std::path::PathBuf::from(std::env::var_os("APPDATA").ok_or_else(|| fail(&"no APPDATA"))?)
         .join("Microsoft\\Windows\\Start Menu\\Programs");
+    save_link(&programs, true)
+}
+
+pub fn install_shortcuts(desktop: bool) -> Result<()> {
+    shortcut()?;
+    if !desktop {
+        return Ok(());
+    }
+    let dir = unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
+        let dir = path.to_string().map_err(|e| fail(&e));
+        CoTaskMemFree(Some(path.0 as *const _));
+        dir?
+    };
+    save_link(std::path::Path::new(&dir), false)
+}
+
+fn save_link(dir: &std::path::Path, ids: bool) -> Result<()> {
+    let exe = crate::updater::launch_exe().map_err(|e| fail(&e))?;
+    std::fs::create_dir_all(dir).map_err(|e| fail(&e))?;
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(&HSTRING::from(exe.as_os_str()))?;
-        if let Some(dir) = exe.parent() {
-            link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
+        if let Some(work) = exe.parent() {
+            link.SetWorkingDirectory(&HSTRING::from(work.as_os_str()))?;
         }
+        if ids {
+            set_ids(&link)?;
+        }
+        let file: IPersistFile = link.cast()?;
+        file.Save(&HSTRING::from(dir.join("GrytRS.lnk").as_os_str()), true)?;
+    }
+    Ok(())
+}
+
+unsafe fn set_ids(link: &IShellLinkW) -> Result<()> {
+    unsafe {
         let store: IPropertyStore = link.cast()?;
         let mut id = PROPVARIANT::default();
         (*id.Anonymous.Anonymous).vt = VT_LPWSTR;
@@ -111,11 +147,8 @@ fn shortcut() -> Result<()> {
             .and_then(|_| store.Commit());
         let _ = PropVariantClear(&mut id);
         let _ = PropVariantClear(&mut class);
-        set?;
-        let file: IPersistFile = link.cast()?;
-        file.Save(&HSTRING::from(programs.join("GrytRS.lnk").as_os_str()), true)?;
+        set
     }
-    Ok(())
 }
 
 fn escaped(s: &str) -> String {

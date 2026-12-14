@@ -27,6 +27,40 @@ fn valid_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= 64 && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) && !v.contains("..")
 }
 
+// Appended: with_extension would turn both app-0.1.0 and app-0.1.1 into app-0.1.removing.
+fn set_aside(app: &std::path::Path) -> std::path::PathBuf {
+    let mut name = app.as_os_str().to_owned();
+    name.push(".removing");
+    name.into()
+}
+
+// Semver order: build metadata ignored, a release beats its own prereleases.
+fn newer(a: &str, b: &str) -> bool {
+    use std::cmp::Ordering;
+    fn part(x: &str, y: &str) -> Ordering {
+        match (x.parse::<u64>(), y.parse::<u64>()) {
+            (Ok(x), Ok(y)) => x.cmp(&y),
+            (Ok(_), Err(_)) => Ordering::Less,
+            (Err(_), Ok(_)) => Ordering::Greater,
+            (Err(_), Err(_)) => x.cmp(y),
+        }
+    }
+    let split = |v: &str| {
+        let v = v.split('+').next().unwrap_or("");
+        let (core, pre) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p.to_string())));
+        (core.split('.').map(str::to_string).collect::<Vec<_>>(), pre)
+    };
+    let ((ca, pa), (cb, pb)) = (split(a), split(b));
+    let dotted = |x: &[String], y: &[String]| x.iter().zip(y).map(|(x, y)| part(x, y)).find(|o| o.is_ne()).unwrap_or(x.len().cmp(&y.len()));
+    let order = dotted(&ca, &cb).then_with(|| match (pa, pb) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(x), Some(y)) => dotted(&x.split('.').map(str::to_string).collect::<Vec<_>>(), &y.split('.').map(str::to_string).collect::<Vec<_>>()),
+    });
+    order.is_gt()
+}
+
 // A shortcut stores its target as UTF-16, and sometimes also in the ANSI code page.
 fn mentions(file: &[u8], path: &str) -> bool {
     let wide: Vec<u8> = path.encode_utf16().flat_map(u16::to_le_bytes).collect();
@@ -71,10 +105,83 @@ mod win {
     const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const RUN_NAME: &str = "chat.gryt.rs";
+    const PUBLISHER: &str = "Gryt Chat";
+    const SITE: &str = "https://gryt.chat";
+    const LINK: &str = "GrytRS.lnk";
+
+    type Hwnd = *mut core::ffi::c_void;
+
+    #[repr(C)]
+    struct Msg {
+        hwnd: Hwnd,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: [i32; 2],
+        private: u32,
+    }
 
     #[link(name = "user32")]
     unsafe extern "system" {
-        fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
+        fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, kind: u32) -> i32;
+        fn SetProcessDPIAware() -> i32;
+        fn GetDpiForSystem() -> u32;
+        fn GetSystemMetrics(index: i32) -> i32;
+        fn CreateWindowExW(ex: u32, class: *const u16, name: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: Hwnd, menu: Hwnd, instance: Hwnd, param: Hwnd) -> Hwnd;
+        fn DestroyWindow(hwnd: Hwnd) -> i32;
+        fn SendMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+        fn TranslateMessage(msg: *const Msg) -> i32;
+        fn DispatchMessageW(msg: *const Msg) -> isize;
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateFontW(h: i32, w: i32, esc: i32, orient: i32, weight: i32, italic: u32, underline: u32, strike: u32, charset: u32, out: u32, clip: u32, quality: u32, pitch: u32, face: *const u16) -> Hwnd;
+        fn DeleteObject(object: Hwnd) -> i32;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    // Runs `work` off the UI thread, and only shows "Installing GrytRS…" if it takes long enough to notice.
+    fn with_progress<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+        std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            scope.spawn(move || tx.send(work()));
+            if let Ok(done) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
+                return done;
+            }
+            let (window, font) = unsafe {
+                SetProcessDPIAware();
+                let scale = |px: i32| px * GetDpiForSystem() as i32 / 96;
+                let (w, h) = (scale(320), scale(90));
+                let (x, y) = ((GetSystemMetrics(0) - w) / 2, (GetSystemMetrics(1) - h) / 2);
+                // WS_POPUP | WS_VISIBLE | WS_BORDER, with SS_CENTER | SS_CENTERIMAGE on the static control.
+                let window = CreateWindowExW(0, wide("STATIC").as_ptr(), wide("Installing GrytRS\u{2026}").as_ptr(), 0x9080_0201, x, y, w, h, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+                let font = CreateFontW(-scale(15), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
+                SendMessageW(window, 0x0030, font as usize, 1);
+                (window, font)
+            };
+            loop {
+                let mut msg = Msg { hwnd: std::ptr::null_mut(), message: 0, wparam: 0, lparam: 0, time: 0, pt: [0; 2], private: 0 };
+                while unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 1) } != 0 {
+                    unsafe {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+                if let Ok(done) = rx.recv_timeout(std::time::Duration::from_millis(15)) {
+                    unsafe {
+                        DestroyWindow(window);
+                        DeleteObject(font);
+                    }
+                    return done;
+                }
+            }
+        })
     }
 
     pub fn main() {
@@ -102,7 +209,6 @@ mod win {
     }
 
     fn message(text: &str, kind: u32) -> i32 {
-        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("GrytRS").as_ptr(), kind) }
     }
 
@@ -161,20 +267,35 @@ mod win {
             }
         }
         let dir = root.join(format!("app-{version}"));
-        Command::new(dir.join(APP_EXE)).args(args).current_dir(&dir).spawn().map(drop).map_err(|e| format!("GrytRS {version} wouldn't start: {e}"))
+        Command::new(dir.join(APP_EXE)).args(args).current_dir(&dir).spawn().map_err(|e| format!("GrytRS {version} wouldn't start: {e}"))?;
+        // An update or a rollback changed the version, so Apps and features catches up once the app is on its way.
+        if read(&root.join("listed")).as_deref() != Some(version.as_str()) && reg_value(UNINSTALL, Some("UninstallString")).is_some() {
+            register_uninstall(&root, &version);
+        }
+        Ok(())
     }
 
     fn install(exe: &[u8], zip: &[u8], version: &str, quiet: bool) -> Result<(), String> {
         let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("No local app data folder.")?).join("Programs").join("GrytRS");
+        let current = read(&root.join("current")).filter(|v| root.join(format!("app-{v}")).join(APP_EXE).is_file());
+        // Running an old setup again must not undo an update, so an install that's as new just opens.
+        if current.as_deref().is_some_and(|c| !newer(version, c)) {
+            if !quiet {
+                Command::new(root.join("GrytRS.exe")).current_dir(&root).spawn().map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
         std::fs::create_dir_all(&root).map_err(|e| format!("Can't create {}: {e}", root.display()))?;
         let dir = root.join(format!("app-{version}"));
         let staging = root.join(format!("app-{version}.tmp"));
         let _ = std::fs::remove_dir_all(&staging);
         std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
         let package = root.join(format!("app-{version}.zip"));
-        std::fs::write(&package, zip).map_err(|e| e.to_string())?;
-        let unpacked = unzip(&package, &staging);
-        let _ = std::fs::remove_file(&package);
+        let unpacked = with_progress(|| {
+            let unpacked = std::fs::write(&package, zip).is_ok() && unzip(&package, &staging);
+            let _ = std::fs::remove_file(&package);
+            unpacked
+        });
         if !unpacked || !staging.join(APP_EXE).is_file() {
             let _ = std::fs::remove_dir_all(&staging);
             return Err("This setup didn't unpack. Download it again.".into());
@@ -185,12 +306,12 @@ mod win {
         }
         std::fs::rename(&staging, &dir).map_err(|e| e.to_string())?;
         let launcher = root.join("GrytRS.exe");
-        let fresh = root.join("GrytRS.exe.new");
-        std::fs::write(&fresh, exe).map_err(|e| e.to_string())?;
-        if std::fs::rename(&fresh, &launcher).is_err() && !launcher.is_file() {
+        let next = root.join("GrytRS.exe.new");
+        std::fs::write(&next, exe).map_err(|e| e.to_string())?;
+        if std::fs::rename(&next, &launcher).is_err() && !launcher.is_file() {
             return Err("Can't put GrytRS.exe in place.".into());
         }
-        let _ = std::fs::remove_file(&fresh);
+        let _ = std::fs::remove_file(&next);
         if let Some(old) = read(&root.join("current")).filter(|o| o != version) {
             let _ = std::fs::write(root.join("previous"), old);
         }
@@ -199,6 +320,13 @@ mod win {
             let _ = std::fs::remove_file(root.join(marker));
         }
         register_uninstall(&root, version);
+        // The app writes the shortcuts, since the Start menu one carries its notification ids.
+        let mut shortcuts = Command::new(dir.join(APP_EXE));
+        shortcuts.arg("--install-shortcuts").current_dir(&dir).creation_flags(NO_WINDOW);
+        if current.is_none() {
+            shortcuts.arg("--desktop");
+        }
+        let _ = shortcuts.status();
         if !quiet {
             Command::new(&launcher).current_dir(&root).spawn().map_err(|e| e.to_string())?;
         }
@@ -229,12 +357,14 @@ mod win {
         let launcher = root.join("GrytRS.exe").display().to_string();
         let uninstall = format!("\"{launcher}\" --uninstall");
         let location = root.display().to_string();
-        for (name, value) in [("DisplayName", "GrytRS"), ("Publisher", "Gryt"), ("DisplayVersion", version), ("DisplayIcon", &launcher), ("InstallLocation", &location), ("UninstallString", &uninstall)] {
+        for (name, value) in [("DisplayName", "GrytRS"), ("Publisher", PUBLISHER), ("DisplayVersion", version), ("DisplayIcon", &launcher), ("InstallLocation", &location), ("UninstallString", &uninstall), ("URLInfoAbout", SITE), ("HelpLink", SITE)] {
             reg(&["add", UNINSTALL, "/v", name, "/d", value, "/f"]);
         }
-        for name in ["NoModify", "NoRepair"] {
-            reg(&["add", UNINSTALL, "/v", name, "/t", "REG_DWORD", "/d", "1", "/f"]);
+        let kb = std::fs::read_dir(root.join(format!("app-{version}"))).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum::<u64>() / 1024;
+        for (name, value) in [("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", kb)] {
+            reg(&["add", UNINSTALL, "/v", name, "/t", "REG_DWORD", "/d", &value.to_string(), "/f"]);
         }
+        let _ = std::fs::write(root.join("listed"), version);
     }
 
     fn uninstall(quiet: bool) -> Result<(), String> {
@@ -244,11 +374,16 @@ mod win {
             return Ok(());
         }
         let apps: Vec<PathBuf> = std::fs::read_dir(&root).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("app-")) && p.is_dir()).collect();
+        let mut moved: Vec<(&PathBuf, PathBuf)> = Vec::new();
         for app in &apps {
-            let aside = app.with_extension("removing");
+            let aside = set_aside(app);
             if std::fs::rename(app, &aside).is_err() {
+                for (app, aside) in moved.iter().rev() {
+                    let _ = std::fs::rename(aside, app);
+                }
                 return Err("GrytRS is running. Quit it, then remove it again.".into());
             }
+            moved.push((app, aside));
         }
         let ours = |v: Option<String>| v.is_some_and(|v| v.to_lowercase().contains(&root.display().to_string().to_lowercase()));
         if ours(reg_value(RUN, Some(RUN_NAME))) {
@@ -263,8 +398,10 @@ mod win {
             reg(&["delete", &server, "/f"]);
             reg(&["delete", r"HKCU\Software\Classes\AppUserModelId\Gryt.Desktop", "/f"]);
         }
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            let link = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\GrytRS.lnk");
+        let start = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs"));
+        let desktop = reg_value(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders", Some("Desktop")).map(PathBuf::from);
+        let links = [start.as_ref().map(|s| s.join(LINK)), start.map(|s| s.join("Gryt.lnk")), desktop.map(|d| d.join(LINK))];
+        for link in links.into_iter().flatten() {
             if std::fs::read(&link).is_ok_and(|bytes| mentions(&bytes, &root.display().to_string())) {
                 let _ = std::fs::remove_file(link);
             }
@@ -326,6 +463,25 @@ mod tests {
         assert!(mentions(format!("xx{root}\\GrytRS.exe").as_bytes(), root));
         assert!(!mentions(b"C:\\Program Files\\Gryt\\Gryt.exe", root));
         assert!(!mentions(b"anything", ""));
+    }
+
+    #[test]
+    fn every_version_folder_is_set_aside_under_its_own_name() {
+        let root = std::path::Path::new("GrytRS");
+        assert_eq!(set_aside(&root.join("app-0.1.0")), root.join("app-0.1.0.removing"));
+        assert_ne!(set_aside(&root.join("app-0.1.0")), set_aside(&root.join("app-0.1.1")));
+    }
+
+    #[test]
+    fn only_a_newer_version_counts_as_newer() {
+        for (a, b) in [("0.1.1", "0.1.0"), ("0.2.0", "0.1.9"), ("0.10.0", "0.9.0"), ("1.0.0", "1.0.0-beta.9"), ("1.0.0-beta.10", "1.0.0-beta.9"), ("1.0.0-beta.1", "1.0.0-alpha.3"), ("1.0.0-beta", "1.0.0-1")] {
+            assert!(newer(a, b), "{a} > {b}");
+            assert!(!newer(b, a), "{b} < {a}");
+        }
+        for same in ["0.1.0", "1.0.0-beta.2"] {
+            assert!(!newer(same, same));
+        }
+        assert!(!newer("1.0.0+build.2", "1.0.0+build.1"));
     }
 
     #[test]
