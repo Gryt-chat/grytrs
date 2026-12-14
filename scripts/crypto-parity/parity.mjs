@@ -837,6 +837,18 @@ const header = (n) => ({ alg: "ES256", typ: "JWT", jwk: realJwk(ids[n]) });
 const dmBinding = (n, key, s = scope) => signRaw(ids[n], header(n), { iss: "gryt:dm-key", scope: s, dm: b64(key), iat: 1_790_000_200 });
 const personBinding = (n, key, s = scope) => signRaw(ids[n], header(n), { iss: "gryt:mls-person-key", scope: s, person: b64(key), iat: 1_790_000_300 });
 const thumb = (n) => C.jwkThumbprint(realJwk(ids[n]));
+const holder = async (n, sub) => {
+  const sc = C.asIdentityScope(scope);
+  const dm = C.deriveDmKeyPair(bytes(`peer-${n}`, 32), sc);
+  const person = C.derivePersonKeyPair(bytes(`peer-${n}`, 32), sc);
+  const id = { scope: sc, identityPrivateKey: signer(ids[1]), identityPublicJwk: realJwk(ids[1]), serverUserId: sub, now: 1_790_000_400 };
+  return {
+    serverUserId: sub,
+    dmKeyBinding: await C.signDmKeyBinding({ ...id, dmPublicKey: dm.publicKey, dmPrivateKey: dm.privateKey }),
+    personKeyBinding: await C.signPersonKeyBinding({ ...id, personPublicKey: person.publicKey, personPrivateKey: person.privateKey }),
+  };
+};
+const [h1, h2, h3] = [await holder(5, "h1"), await holder(5, "h2"), await holder(5, "h3")];
 const pinSteps = [
   { step: "evaluatePeerKey", memberId: "m1", binding: null },
   { step: "evaluatePeerKey", memberId: "m1", binding: "" },
@@ -887,6 +899,11 @@ const pinSteps = [
   { step: "evaluateMemberKeys", members: [{ serverUserId: "me", dmKeyBinding: "junk", personKeyBinding: "junk" }], ownKey: hex(dmKey(9)), ownPersonKey: hex(personKey(9)), me: "me", now: 6100 },
   { step: "evaluateMemberKeys", members: [{ serverUserId: "", dmKeyBinding: dmBinding(0, dmKey(9)) }], ownKey: hex(dmKey(1)), ownPersonKey: null, me: "", now: 6200 },
   { step: "evaluateMemberKeys", members: [{ serverUserId: "q", dmKeyBinding: dmBinding(2, dmKey(7)) }], ownKey: null, me: null, now: 6300 },
+  { step: "evaluateMemberKeys", members: [h1, h2], ownKey: null, ownPersonKey: null, me: "me", now: 7000 },
+  { step: "evaluateMemberKeys", members: [h1, h2], ownKey: null, ownPersonKey: null, me: "me", now: 7100 },
+  { step: "evaluateMemberKeys", members: [h3], ownKey: null, ownPersonKey: null, me: "me", now: 7200 },
+  { step: "trustPinnedPersonKeys", memberIds: ["h1", "h2"], ownPersonKey: hex(personKey(8)), certificate: { scope, personPublicKey: hex(personKey(5)) } },
+  { step: "evaluatePeerKey", memberId: "h3", binding: h3.dmKeyBinding },
   { step: "listPeerPins" },
   { step: "forgetPeerPinsForScope", scope: "srv:abc123" },
   { step: "listPeerPins" },
