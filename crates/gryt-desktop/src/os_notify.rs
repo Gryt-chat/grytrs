@@ -19,6 +19,11 @@ pub fn on(key: &str) -> bool {
     crate::user_store_file::read().get(key, serde_json::json!(true)).as_bool().unwrap_or(true)
 }
 
+#[cfg(windows)]
+pub fn install_shortcuts(desktop: bool) -> Result<(), String> {
+    platform::install_shortcuts(desktop).map_err(|e| e.to_string())
+}
+
 pub fn prepare() {
     #[cfg(target_os = "macos")]
     if on(DESKTOP_KEY) {
