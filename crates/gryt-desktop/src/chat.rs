@@ -247,7 +247,7 @@ impl gpui::Element for Pills {
     }
 }
 
-fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::RenderImage>> {
+pub(crate) fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::RenderImage>> {
     static HELD: std::sync::Mutex<Option<std::collections::HashMap<String, Option<std::sync::Arc<gpui::RenderImage>>>>> = std::sync::Mutex::new(None);
     let image = images::cache().get(url)?;
     let mut held = HELD.lock().expect("emoji frames");
@@ -942,7 +942,7 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
                 .text_size(px(14.0 * k))
                 .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
                 .cursor_pointer()
-                .child(div().child(src.clone()))
+                .child(crate::emoji_pack::picture(&src, 16.0 * k, cx).unwrap_or_else(|| div().child(src.clone()).into_any_element()))
                 .child(div().child(r.amount.to_string()))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -999,7 +999,7 @@ fn emoji_cell(
         .rounded(px(t::radius_control()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .children(glyph.map(|g| div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g)))
+        .children(glyph.map(|g| crate::emoji_pack::picture(g, 28.0, cx).unwrap_or_else(|| div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g).into_any_element())))
         .children(picture.map(|image| {
             gpui::img(image)
                 .size(px(28.0))
@@ -4080,7 +4080,7 @@ fn emoji_suggestions(
                             .justify_center()
                             .size(px(24.0))
                             .text_size(px(20.0))
-                            .child(hit.emoji),
+                            .child(crate::emoji_pack::picture(hit.emoji, 20.0, cx).unwrap_or_else(|| hit.emoji.into_any_element())),
                     )
                     .child(
                         div()

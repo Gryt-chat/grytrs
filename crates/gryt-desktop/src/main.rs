@@ -198,6 +198,7 @@ mod templates;
 mod create_channel;
 mod custom_emoji;
 mod emoji_list;
+mod emoji_pack;
 mod emoji_upload;
 mod emote_import;
 mod embeds;
