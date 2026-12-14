@@ -11639,8 +11639,7 @@ impl Render for Client {
         webhooks::drain(self, cx);
         for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
             let editor = field.read(cx);
-
-            let recovery = {
+            let (draft, names) = {
                 let mut st = self.shared.lock().expect("ui state");
                 if st.editing.is_some() || st.replying_to.is_some() || st.terms_queued.is_some() {
                     continue;
@@ -11657,7 +11656,6 @@ impl Render for Client {
                 let names: Vec<_> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
                 (draft, names)
             };
-            let (draft, names) = recovery;
             field.update(cx, |c, cx| {
                 c.staged = draft.files;
                 c.set_text_with_mentions(&draft.text, &|id| names.iter().find(|(k, _)| k == id).map(|(_, name)| name.clone()), window, cx);
