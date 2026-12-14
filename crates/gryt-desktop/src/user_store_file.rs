@@ -34,53 +34,110 @@ pub fn bitrate_kbps() -> u32 {
     us::voice_bitrate_kbps(&us::load_audio(&read()))
 }
 
-fn write(store: &UserStore) {
-    if let Some(p) = path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+fn update_at<T>(path: &std::path::Path, edit: impl FnOnce(&mut UserStore) -> T) -> std::io::Result<T> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock"))?;
+    lock.lock()?;
+    let mut store = match std::fs::read(path) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(map) => UserStore(map),
+            Err(e) => {
+                eprintln!("User preferences were unreadable ({e}), kept them as .corrupt and started fresh");
+                std::fs::rename(path, path.with_extension("corrupt"))?;
+                UserStore::default()
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => UserStore::default(),
+        Err(e) => return Err(e),
+    };
+    let result = edit(&mut store);
+    crate::local_store::write_atomically(path, &store.to_json())?;
+    Ok(result)
+}
+
+fn update<T>(edit: impl FnOnce(&mut UserStore) -> T) -> Option<T> {
+    match update_at(&path()?, edit) {
+        Ok(value) => Some(value),
+        Err(e) => {
+            eprintln!("Could not save user preferences: {e}");
+            None
         }
-        let _ = std::fs::write(p, store.to_json());
     }
 }
 
 pub fn set(key: &str, value: serde_json::Value) {
-    let mut store = read();
-    store.set(key, value);
-    write(&store);
+    update(|store| store.set(key, value));
 }
 
 pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
-    let mut store = read();
-    us::save_audio_effects(&mut store, a);
-    write(&store);
+    update(|store| us::save_audio_effects(store, a));
 }
 
 pub fn set_user_volume(server_user_id: &str, percent: Option<u32>) -> std::collections::BTreeMap<String, u32> {
-    let mut store = read();
-    us::set_user_volume(&mut store, server_user_id, percent);
-    write(&store);
-    us::user_volumes(&store)
+    update(|store| {
+        us::set_user_volume(store, server_user_id, percent);
+        us::user_volumes(store)
+    }).unwrap_or_else(|| us::user_volumes(&read()))
 }
 
 pub fn servers() -> Vec<String> {
     read().get("servers", serde_json::json!({})).as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
 }
 
-pub fn save_server(host: &str, name: &str) {
-    let mut all = read().get("servers", serde_json::json!({}));
+fn remember(store: &mut UserStore, host: &str, name: &str) {
+    let mut all = store.get("servers", serde_json::json!({}));
     let Some(map) = all.as_object_mut() else { return };
     let entry = map.entry(host.to_string()).or_insert_with(|| serde_json::json!({ "host": host, "name": "" }));
     if !name.is_empty() {
         entry["name"] = serde_json::json!(name);
     }
-    set("servers", all);
+    store.set("servers", all);
+}
+
+pub fn save_server(host: &str, name: &str) {
+    update(|store| remember(store, host, name));
 }
 
 pub fn forget_server(host: &str) {
-    let mut all = read().get("servers", serde_json::json!({}));
-    if let Some(map) = all.as_object_mut() {
-        if map.remove(host).is_some() {
-            set("servers", all);
+    update(|store| {
+        if let Some(map) = store.0.get_mut("servers").and_then(serde_json::Value::as_object_mut) {
+            map.remove(host);
         }
+    });
+}
+
+#[test]
+fn simultaneous_servers_and_preferences_survive_and_invalid_json_is_set_aside() {
+    let path = std::env::temp_dir().join(format!("gryt-store-{}.json", std::process::id()));
+    let start = std::sync::Barrier::new(12);
+    std::thread::scope(|scope| {
+        for i in 0..12 {
+            let (path, start) = (&path, &start);
+            scope.spawn(move || {
+                start.wait();
+                update_at(path, |store| {
+                    if i % 2 == 0 {
+                        remember(store, &format!("{i}.example"), "test");
+                    } else {
+                        store.set(&format!("setting-{i}"), i.into());
+                    }
+                }).unwrap();
+            });
+        }
+    });
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["servers"].as_object().unwrap().len(), 6);
+    for i in (1..12).step_by(2) {
+        assert_eq!(saved[format!("setting-{i}")], i);
     }
+    std::fs::write(&path, b"invalid").unwrap();
+    update_at(&path, |store| store.set("after", 1.into())).unwrap();
+    assert_eq!(std::fs::read(path.with_extension("corrupt")).unwrap(), b"invalid");
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["after"], 1);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(path.with_extension("corrupt")).unwrap();
+    std::fs::remove_file(path.with_extension("lock")).unwrap();
 }

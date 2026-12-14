@@ -81,6 +81,7 @@ final class ServerConnection {
     var pins: [String: [Message]] = [:]
     var me: String?
     var pictureSaving = false
+    var pendingDrafts: [String: String] = [:]
     var filesSent: [String: FilesSent] = [:]
     var linkCards: [String: LinkCard?] = [:]
     var cards: [String: MemberCardArt] = [:]
@@ -117,6 +118,7 @@ final class ServerConnection {
     var emojiPicker: (custom: [EmojiItem], recent: [EmojiItem], groups: [EmojiGroup])?
     var customEmojis: [String: URL] = [:]
     var emojiResults: (query: String, items: [EmojiItem])?
+    var mentionCandidates: (requestId: String, items: [MentionCandidate])?
     var typing: (conversationId: String, label: String)?
     var threadTyping: (threadId: String, label: String)?
     var searchAnswer: SearchTab?
@@ -132,6 +134,7 @@ final class ServerConnection {
     var unconfirmed: [Person] = []
     var incoming: [Person] = []
     var held: HeldSend?
+    var privateDrafts: [String: String] = [:]
     var returned: [String: String] = [:]
     var replying: [String: Message] = [:]
     var editing: [String: Message] = [:]
@@ -557,6 +560,7 @@ final class ServerConnection {
         case let .ready(name, me):
             status = .ready
             online = true
+            if self.me != me { privateDrafts.removeAll() }
             self.me = me
             try? session?.send(.friends)
             try? session?.send(.unread)
@@ -573,6 +577,7 @@ final class ServerConnection {
         case let .emojiPicker(custom, recent, groups): emojiPicker = (custom, recent, groups)
         case let .customEmojis(list): customEmojis = Dictionary(list.compactMap { e in URL(string: e.url).map { (e.name, $0) } }) { a, _ in a }
         case let .emojiResults(query, items): emojiResults = (query, items)
+        case let .mentionCandidates(requestId, items): mentionCandidates = (requestId, items)
         case let .channels(list, may, roles):
             serverMay = may
             pollRoles = roles
@@ -796,6 +801,9 @@ final class ServerConnection {
         case let .moderationDone(message), let .reportUser(_, message):
             onChatError(message)
         case let .filesSent(conversationId, error):
+            if let key = pendingDrafts.removeValue(forKey: conversationId), error == nil {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             filesSent[conversationId] = FilesSent(error: error)
         case let .discordDms(list, error):
             discord.busy = false
