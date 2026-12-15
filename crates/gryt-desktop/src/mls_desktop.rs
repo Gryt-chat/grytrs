@@ -770,7 +770,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         member_keys::evaluate(&mut pins, &scope, None, None, &members, Some(&me), now_ms());
                         save_pins(&pins);
                     }
-                    crate::group_dm::reopen(&shared);
+                    crate::group_dm::settle(&shared);
                     if let Some(d) = driver.as_mut().filter(|_| !unlinked) {
                         d.note_held();
                         d.retry_unattributed();
@@ -803,7 +803,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         drop(pins);
                         shared.lock().expect("ui state").key_states = key_states.clone();
                         crate::group_dm::flush(&shared);
-                        crate::group_dm::reopen(&shared);
+                        crate::group_dm::settle(&shared);
                     }
                     if let Some(d) = driver.as_mut() {
                         d.retry_unattributed();
