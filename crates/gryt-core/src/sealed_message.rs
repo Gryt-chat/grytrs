@@ -239,8 +239,7 @@ pub fn placeholder(state: SealedState) -> Option<&'static str> {
     }
 }
 
-// The envelope names its own sender key, so a row only opens when that key is the one pinned for `sender_id`.
-// No pin yet leaves it Opening, for the caller to try again once the sender's key is evaluated.
+// The envelope names its own sender key, so a row opens only on the pin for `sender_id`; no pin yet stays Opening.
 pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>, pinned: impl FnOnce(&str) -> Option<[u8; 32]>) -> BTreeMap<String, SealedAttachmentKey> {
     let Some(sealed) = m.sealed.as_deref().filter(|_| m.sealed_state.is_none_or(|s| s == SealedState::Opening)) else { return BTreeMap::new() };
     let Some((member, keys)) = me else {
