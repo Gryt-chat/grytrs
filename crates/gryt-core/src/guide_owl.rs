@@ -162,8 +162,8 @@ pub fn scene(p: &Pose) -> Vec<Value> {
     let (ex, ey) = (88.0 * p.look_x, 88.0 * p.look_y);
     let a = (p.aim + 540.0).rem_euclid(360.0) - 180.0;
     let aim = if p.left { if a > 0.0 { 180.0 - a } else { -180.0 - a } } else { a };
-    let out = (p.arm * 2.0).min(1.0);
-    let turn = (aim.clamp(-70.0, 80.0) - ARM_ANGLE) * p.arm + (120.0 - ARM_ANGLE) * (1.0 - p.arm);
+    let out = (p.arm / 0.15).min(1.0);
+    let turn = (aim.clamp(-100.0, 80.0) - ARM_ANGLE) * p.arm + (120.0 - ARM_ANGLE) * (1.0 - p.arm);
     let blink = if p.still { 0.0 } else { blink_at(p.now) };
     let beak = if p.talking && !p.still { ((p.now / 55.0).sin() * 0.6 + (p.now / 37.0).sin() * 0.4).max(0.0) } else { 0.0 };
     let inner = tr(70.0 * p.shift, dy);
@@ -193,7 +193,7 @@ pub fn scene(p: &Pose) -> Vec<Value> {
         let arm = (p.arm > 0.01).then(|| {
             let mirror = if p.left { mul(tr(VIEWBOX, 0.0), sc(-1.0, 1.0)) } else { I };
             let turned = mul(mirror, mul(tr(70.0 * p.shift * if p.left { -1.0 } else { 1.0 }, dy), rot(turn, PIVOT.0, PIVOT.1)));
-            (turned, p.paws * (p.arm * 3.0).min(1.0))
+            (turned, p.paws * out)
         });
         // The 4px shadow above the edge that the web's paw filter draws, under all three shapes.
         s.push(fill(json!("paw_l"), "#2E2D5F", 0.4 * left_a, lift, false));
