@@ -405,7 +405,7 @@ impl GrytSession {
                 Some(store) => identity::restore(store, &command),
             }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
-            (Some("link_start" | "link_ready" | "link_committed" | "link_history_kept" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
+            (Some("link_start" | "link_ready" | "link_committed" | "link_history_kept" | "link_match" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
             (Some("reconnect"), Some(l)) => {
                 l.nudge.notify_one();

@@ -146,6 +146,7 @@ struct NewDevice {
     ready: Option<oneshot::Sender<Vec<ServerDevice>>>,
     committed: mpsc::Sender<Result<(), String>>,
     kept: mpsc::Sender<Result<(), String>>,
+    matched: tokio::sync::mpsc::UnboundedSender<()>,
 }
 
 struct Approving {
@@ -306,7 +307,8 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             let (ready, ready_rx) = oneshot::channel();
             let (committed, answer) = mpsc::channel();
             let (kept, kept_rx) = mpsc::channel();
-            runs.link = Some(NewDevice { stop, ready: Some(ready), committed, kept });
+            let (matched, matched_rx) = tokio::sync::mpsc::unbounded_channel();
+            runs.link = Some(NewDevice { stop, ready: Some(ready), committed, kept, matched });
             let schemes = Arc::new(Mutex::new(HashMap::new()));
             let named = schemes.clone();
             let own_hosts: Vec<String> = command["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
@@ -336,6 +338,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                 stop: stop_rx,
                 ready: ready_rx,
                 history: Some(history_needs(events.clone(), schemes, kept_rx)),
+                matched: matched_rx,
             };
             spawn("link-device", async move {
                 pn::run(o).await;
@@ -358,6 +361,11 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             let Some(l) = runs.link.as_ref() else { return error("no link is running") };
             let ok = command["ok"].as_bool().unwrap_or(false);
             let _ = l.committed.send(if ok { Ok(()) } else { Err(text(command, "message").unwrap_or_default()) });
+            None
+        }
+        Some("link_match") => {
+            let Some(l) = runs.link.as_ref() else { return error("no link is running") };
+            let _ = l.matched.send(());
             None
         }
         Some("link_stop") => {

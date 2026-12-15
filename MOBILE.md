@@ -424,7 +424,7 @@ emulator when it's given one of each.
   `relay`, the device's `name`, `app` and `platform`, and `qr_relay` when the QR should name a relay of its own) links
   this phone as a new device; `link` events carry each `phase` of gryt-core's `pairing_new_device` (`showing` with the
   `qr` and `code`, `comparing` with the `emoji`, `joining` with the `servers`, then `linked`, `done` or `ended` with a
-  `reason`). Once everything is checked, `link_commit` hands the app the `envelope` (base64url, the same wire format
+  `reason`). Nothing from the other device is kept until the app sends `link_match`, once its user says the pictures match. Once everything is checked, `link_commit` hands the app the `envelope` (base64url, the same wire format
   `@gryt/crypto` reads) and the account `tokens`, and waits up to a minute for `link_committed` with `ok`. At `joining`,
   `link_ready` sends the MLS `devices` per host. `approve_start` (the `relay` and a scanned `qr` or a typed `code`)
   approves one; `approve` events carry pairing_approver's phases, and `approve` takes the app's `envelope` and an
