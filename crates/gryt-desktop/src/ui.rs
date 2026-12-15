@@ -890,8 +890,20 @@ pub fn scrims_drawn() -> usize {
     SCRIMS.with(|s| s.borrow().len())
 }
 
-// `gryt-dialog-backdrop`; a dialog opened over another gets none, as Base UI draws no nested Backdrop.
+// Blocks clicks to what's behind, and a press outside the dialog closes it the way Escape does.
 pub fn scrim(id: &'static str) -> Stateful<Div> {
+    scrim_layer(id).occlude().on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
+        if POPUPS.with(|p| p.borrow().get(id).is_some_and(|b| b.contains(&e.position))) {
+            return;
+        }
+        if crate::confirm_dialog::escape(window, cx) {
+            window.refresh();
+        }
+    })
+}
+
+// `gryt-dialog-backdrop`; a dialog opened over another gets none, as Base UI draws no nested Backdrop.
+pub fn scrim_layer(id: &'static str) -> Stateful<Div> {
     let nested = SCRIMS.with(|s| {
         let mut s = s.borrow_mut();
         s.push(id);
