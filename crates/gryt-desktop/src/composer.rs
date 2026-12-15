@@ -33,11 +33,26 @@ actions!(
         Cut,
         Cancel,
         Complete,
+        FocusPrev,
         Up,
         Down,
         Newline,
     ]
 );
+
+// Tab stays inside the dialog on top, as Base UI's focus trap does.
+pub fn tab(forward: bool, window: &mut Window, cx: &mut App) {
+    let top = crate::ui::top_dialog_focus();
+    for _ in 0..64 {
+        if forward { window.focus_next(cx) } else { window.focus_prev(cx) }
+        if top.as_ref().is_none_or(|t| t.contains_focused(window, cx)) {
+            return;
+        }
+    }
+    if let Some(top) = top {
+        window.focus(&top, cx);
+    }
+}
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -49,6 +64,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", Complete, None),
         KeyBinding::new("up", Up, None),
         KeyBinding::new("down", Down, None),
+        KeyBinding::new("shift-tab", FocusPrev, None),
         KeyBinding::new("escape", Cancel, None),
         KeyBinding::new("backspace", Backspace, None),
         KeyBinding::new("delete", Delete, None),
@@ -589,7 +605,9 @@ impl Composer {
 
     fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.highlighted();
-        if !self.mentions().is_empty() {
+        if self.mentions().is_empty() && self.emoji_query().is_none() {
+            cx.propagate();
+        } else if !self.mentions().is_empty() {
             self.pick_mention(at, window, cx);
         } else {
             self.pick_suggestion(at, window, cx);
@@ -1806,6 +1824,7 @@ impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let has_focus = self.focus_handle.is_focused(window);
         let empty = self.content.trim().is_empty() && self.staged.is_empty();
+        let _ = self.focus_handle.clone().tab_stop(true);
         if self.role == Role::Field {
             let plain = self.icon.is_none() && !self.bare;
             let small = self.height == Some(SMALL_FIELD);

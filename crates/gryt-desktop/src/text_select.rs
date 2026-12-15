@@ -57,6 +57,10 @@ fn current_panel() -> Panel {
     PANEL.with(Cell::get)
 }
 
+pub fn root_focus() -> Option<FocusHandle> {
+    FOCUS.with(|f| f.borrow().clone())
+}
+
 pub fn focus_handle(cx: &mut gpui::App) -> FocusHandle {
     FOCUS.with(|f| f.borrow_mut().get_or_insert_with(|| cx.focus_handle()).clone())
 }

@@ -1858,6 +1858,19 @@ impl Client {
                     }),
                     Err(e) => println!("press    {e:?}"),
                 },
+                R::Focused => {
+                    let root = text_select::root_focus();
+                    let f = window.focused(cx);
+                    println!("focused  {:?} root={}", f, f.is_some() && f == root);
+                }
+                R::Click(x, y) => window.defer(cx, move |window, cx| {
+                    let position = gpui::point(gpui::px(x), gpui::px(y));
+                    let down = gpui::MouseDownEvent { button: gpui::MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false };
+                    let up = gpui::MouseUpEvent { button: gpui::MouseButton::Left, position, modifiers: Default::default(), click_count: 1 };
+                    window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }), cx);
+                    window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+                    window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+                }),
                 R::UserSettings(rest) => {
                     if let Some(y) = rest.trim().strip_prefix("scroll ").and_then(|y| y.trim().parse::<f32>().ok()) {
                         self.settings_page_scroll.set_offset(gpui::point(gpui::px(0.0), gpui::px(-y)));
@@ -11634,6 +11647,14 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
+        ui::dialog_focus_pool(cx);
+        // Focus on nothing, or on something no longer drawn (a closed dialog), leaves keys short of the window's actions.
+        window.defer(cx, |window, cx| {
+            let root = text_select::focus_handle(cx);
+            if !root.contains_focused(window, cx) {
+                window.focus(&root, cx);
+            }
+        });
         ui::scrims_begin();
         let _timed = frame_timing::Timed::start();
         frame_timing::display(window.refresh_interval(cx));
@@ -12059,6 +12080,8 @@ impl Render for Client {
         let app = div()
             .key_context("Gryt")
             .track_focus(&text_select::focus_handle(cx))
+            .on_action(|_: &composer::Complete, window, cx| composer::tab(true, window, cx))
+            .on_action(|_: &composer::FocusPrev, window, cx| composer::tab(false, window, cx))
             .on_drag_move(cx.listener(
                 |this, e: &gpui::DragMoveEvent<voice_grip::GripDrag>, _, cx| {
                     this.grip_dragged(f32::from(e.event.position.x));
