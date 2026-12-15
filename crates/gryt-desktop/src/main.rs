@@ -12479,6 +12479,9 @@ fn parse() -> Result<Args, String> {
             host => out.hosts.push(host.to_string()),
         }
     }
+    if out.link.is_some() && (out.secret.is_some() || out.voice_exe.is_some() || out.debug_port.is_some()) {
+        return Err("a gryt:// link can't come with --secret, --voice or --debug-port".into());
+    }
     Ok(out)
 }
 
@@ -12855,7 +12858,13 @@ fn spawn_session(
         shared.lock().expect("ui state").secure = secure;
         rt.block_on(async move {
             let (mls_requests, mut mls_requests_rx) = tokio::sync::mpsc::unbounded_channel();
-            let mls = seed.map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
+            let pins_broken = seed.is_some() && mls_desktop::pins_unreadable();
+            if pins_broken {
+                eprintln!("mls      peer-pins.json doesn't parse, DMs stay off");
+                let toast = toasts::line("dm-pins", "Your saved DM keys couldn't be read, so DMs are off.", toasts::Tone::Bad, now_ms());
+                toasts::push(&mut shared.lock().expect("ui state"), toasts::Toast { until: i64::MAX, close: true, ..toast });
+            }
+            let mls = seed.filter(|_| !pins_broken).map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
             if let Some((jobs, _)) = &mls {
                 shared.lock().expect("ui state").mls = Some(jobs.clone());
                 reencrypt_run::watch(shared.clone(), auto_tx.clone());
