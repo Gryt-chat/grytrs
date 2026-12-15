@@ -11241,6 +11241,8 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     )
 }
 
+const DMS_LATER: &str = "Direct messages open once you\u{2019}ve joined a server. That\u{2019}s where you\u{2019}ll meet people to talk to.";
+
 fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
                 .flex()
@@ -11248,7 +11250,20 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                 .gap_4()
                 .pt_2()
                 .items_center()
-                .child(
+                .when(items.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .id("dms-later")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(t::ICON_MD))
+                            .aria_label("Direct messages")
+                            .tooltip(ui::tip(DMS_LATER))
+                            .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)),
+                    )
+                })
+                .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
                         .aria_label("Direct messages")
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
@@ -11260,7 +11275,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                 cx.notify();
                             }),
                         ),
-                )
+                ))
                 .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
                 .child(
                     div()
