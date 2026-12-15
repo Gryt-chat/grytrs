@@ -21,6 +21,19 @@ pub fn config_base() -> Option<std::path::PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
 }
 
+// Keys, pins and the seed: 0600 in a 0700 folder, so another account on the machine can't read them.
+pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    }
+    std::fs::write(path, bytes)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(())
+}
+
 fn path() -> Option<std::path::PathBuf> {
     let base = config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("local-storage.json"))
@@ -121,6 +134,17 @@ pub fn save(write: impl FnOnce(&mut ThemeSettings) -> (&'static str, String)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("gryt-private-{}", std::process::id())).join("inner");
+        write_private(&dir.join("pins.json"), b"{}").unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(dir.join("pins.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
 
     #[test]
     fn writes_from_many_threads_all_land_and_outside_edits_are_read() {

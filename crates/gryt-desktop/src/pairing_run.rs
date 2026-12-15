@@ -58,12 +58,20 @@ fn shown(state: &State) -> Approver {
 }
 
 fn open_in_browser(url: &str) {
+    if !gryt_core::links::safe_href(url) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let _ = std::os::windows::process::CommandExt::creation_flags(std::process::Command::new("cmd").args(["/c", "start", "", url]), 0x0800_0000).spawn();
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+// States can carry the pairing code, so the log only gets the name.
+fn variant(s: &impl std::fmt::Debug) -> String {
+    format!("{s:?}").split([' ', '{', '(']).next().unwrap_or_default().to_string()
 }
 
 pub fn start(c: &Client, claim: Claim) {
@@ -85,7 +93,7 @@ pub fn start(c: &Client, claim: Claim) {
             let set = {
                 let shared = shared.clone();
                 move |s: &State| {
-                    println!("pairing  approver {s:?}");
+                    println!("pairing  approver {}", variant(s));
                     let in_flight = matches!(s, State::SigningIn { .. } | State::Browser { .. } | State::WaitingReady { .. } | State::Adding { .. } | State::Sending { .. });
                     let over = matches!(s, State::Done { .. } | State::Ended { .. });
                     if in_flight && !held.swap(true, Ordering::Relaxed) {
@@ -418,7 +426,7 @@ pub fn start_link(c: &Client) {
             let (ready_tx, ready_rx) = oneshot::channel::<Vec<ServerDevice>>();
             let ready_tx = Mutex::new(Some(ready_tx));
             let set = move |s: &pn::State| {
-                println!("pairing  new device {s:?}");
+                println!("pairing  new device {}", variant(s));
                 if let pn::State::Joining { servers, .. } = s {
                     if let Some(tx) = ready_tx.lock().unwrap().take() {
                         let hosts: Vec<String> = servers.iter().map(|s| s.host.clone()).collect();
@@ -511,5 +519,23 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
 pub fn stop_link(reason: &'static str) {
     if let Some(tx) = LINKING.lock().unwrap().take() {
         let _ = tx.send(Some(reason));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[derive(Debug)]
+    #[allow(dead_code)]
+    enum S {
+        Showing { code: String },
+        Waiting,
+        Joined(u8),
+    }
+
+    #[test]
+    fn the_log_gets_only_the_state_name() {
+        assert_eq!(super::variant(&S::Showing { code: "123456".into() }), "Showing");
+        assert_eq!(super::variant(&S::Waiting), "Waiting");
+        assert_eq!(super::variant(&S::Joined(3)), "Joined");
     }
 }

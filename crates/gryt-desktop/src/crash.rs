@@ -59,7 +59,7 @@ pub fn launch_args() -> Vec<String> {
     let mut args = Vec::new();
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
-        if a == "--invite" || a == "--crashed" {
+        if a == "--invite" || a == "--crashed" || a == "--secret" {
             it.next();
         } else if gryt_core::deep_link::in_args([a.as_str()]).is_none() {
             args.push(a);
