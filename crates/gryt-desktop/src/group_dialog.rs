@@ -193,9 +193,9 @@ fn face_fields(
                         .text_color(rgb(t::ON_ACCENT))
                         .overflow_hidden()
                         .child(match picture.flatten() {
-                            Some(image) => gpui::img(image).size(px(FACE)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
+                            Some(image) => gpui::img(image).size(px(FACE)).rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover).into_any_element(),
                             None => match ui::face(seed, None, None) {
-                                Some(owl) => gpui::img(owl).size(px(FACE)).into_any_element(),
+                                Some(owl) => gpui::img(owl).size(px(FACE)).rounded(px(t::radius_md())).into_any_element(),
                                 None => t::initial(seed).into_any_element(),
                             },
                         }),
