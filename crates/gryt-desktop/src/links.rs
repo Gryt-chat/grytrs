@@ -1,5 +1,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(windows)]
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Mutex;
 
 use gpui::{Context, Window};
@@ -7,15 +10,39 @@ use gryt_core::deep_link::{self, DeepLink};
 
 use crate::{toasts, Client};
 
+#[cfg(windows)]
 const PORT: u16 = 47_801;
 const SHOW: &str = "gryt-rs:show";
 static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 
-// One port per profile, as Electron's single-instance lock is per profile, so a second profile never takes the first one's links.
-fn port() -> u16 {
+// One lock per profile, as Electron's single-instance lock is per profile, so a second profile never takes the first one's links.
+fn profile_hash() -> u64 {
     let profile = crate::local_store::config_base().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let hash = profile.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    PORT + (hash % 1000) as u16
+    profile.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+#[cfg(windows)]
+fn port() -> u16 {
+    PORT + (profile_hash() % 1000) as u16
+}
+
+// A socket in a folder only this account can open, so another account can't take the lock or push links in.
+#[cfg(unix)]
+fn socket() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "macos")]
+    let dir = Some(std::env::temp_dir());
+    #[cfg(not(target_os = "macos"))]
+    let dir = match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(run) => Some(std::path::PathBuf::from(run)),
+        None => crate::local_store::config_base().map(|d| d.join("gryt-rs")).filter(|d| {
+            std::fs::create_dir_all(d).is_ok() && std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700)).is_ok()
+        }),
+    };
+    let dir = dir?;
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(&dir).ok()?;
+    let ours = meta.uid() == unsafe { libc::getuid() } && meta.mode() & 0o077 == 0;
+    ours.then(|| dir.join(format!("gryt-rs-{:016x}.sock", profile_hash())))
 }
 
 // Asks a copy already running on this profile to come forward; true means it answered, so this one can quit.
@@ -26,16 +53,45 @@ pub fn show_running() -> bool {
     hand_over(SHOW)
 }
 
+#[cfg(windows)]
+fn connect() -> Option<TcpStream> {
+    TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port()).into(), std::time::Duration::from_millis(300)).ok()
+}
+
+#[cfg(unix)]
+fn connect() -> Option<UnixStream> {
+    let stream = UnixStream::connect(socket()?).ok()?;
+    stream.set_write_timeout(Some(std::time::Duration::from_millis(300))).ok()?;
+    Some(stream)
+}
+
+#[cfg(windows)]
+fn bind() -> Option<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port())).ok()
+}
+
+// A socket file left by a copy that crashed answers nothing, so it's removed and bound again.
+#[cfg(unix)]
+fn bind() -> Option<UnixListener> {
+    let path = socket()?;
+    if UnixStream::connect(&path).is_ok() {
+        return None;
+    }
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).ok()?;
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).ok()?;
+    Some(listener)
+}
+
 pub fn hand_over(url: &str) -> bool {
-    let at = (Ipv4Addr::LOCALHOST, port()).into();
-    let Ok(mut stream) = TcpStream::connect_timeout(&at, std::time::Duration::from_millis(300)) else { return false };
+    let Some(mut stream) = connect() else { return false };
     #[cfg(target_os = "linux")]
     let url = format!("{url}\n{}", std::env::var("XDG_ACTIVATION_TOKEN").or_else(|_| std::env::var("DESKTOP_STARTUP_ID")).unwrap_or_default());
     writeln!(stream, "{url}").is_ok()
 }
 
 pub fn listen() {
-    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port())) else { return };
+    let Some(listener) = bind() else { return };
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut line = String::new();
