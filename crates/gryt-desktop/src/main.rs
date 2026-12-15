@@ -12421,6 +12421,10 @@ impl Render for Client {
                 tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::height()), window, cx)
             })
             .children(first_run::splash(&view));
+        // An animation that started while building `app` asked for frames after the check above ran.
+        if now_ms() < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed) {
+            window.request_animation_frame();
+        }
         div()
             .flex()
             .flex_col()
