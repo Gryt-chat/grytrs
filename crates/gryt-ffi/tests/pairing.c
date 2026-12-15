@@ -79,6 +79,7 @@ int main(int argc, char **argv) {
     CHECK(e != NULL && emoji(e, n_emoji, sizeof n_emoji));
     gryt_string_free(e);
     CHECK(strcmp(a_emoji, n_emoji) == 0);
+    CHECK(send(n, "{\"type\":\"link_match\"}") == 0);
 
     char envelope[1024];
     base64url("{\"v\":1,\"seed\":\"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA\",\"keys\":[],\"servers\":[{\"host\":\"127.0.0.1:5013\",\"name\":\"Test\",\"scope\":\"s1\"}],\"pins\":{},\"from\":\"C A\"}", envelope);

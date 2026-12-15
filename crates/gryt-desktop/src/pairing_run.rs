@@ -335,6 +335,14 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
 use gryt_core::pairing_new_device::{self as pn, ServerDevice};
 
 static LINKING: Mutex<Option<watch::Sender<Option<&'static str>>>> = Mutex::new(None);
+static MATCHED: Mutex<Option<tokio::sync::mpsc::UnboundedSender<()>>> = Mutex::new(None);
+
+pub fn link_matched(c: &mut Client) {
+    let sent = MATCHED.lock().unwrap().as_ref().is_some_and(|tx| tx.send(()).is_ok());
+    if let (true, Some(crate::linking::NewDevice::Comparing { matched, .. })) = (sent, &mut c.shared.lock().expect("ui state").linking.link) {
+        *matched = true;
+    }
+}
 static TO_JOIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static JOINED: Mutex<BTreeMap<String, Arc<Mutex<crate::Shared>>>> = Mutex::new(BTreeMap::new());
 static SCOPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
@@ -366,7 +374,7 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     match state {
         pn::State::Opening => N::Opening,
         pn::State::Showing { qr, code, renewed, .. } => N::Showing { qr: qr.clone(), code: code.clone(), renewed: renewed.is_some() },
-        pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms },
+        pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms, matched: false },
         pn::State::SigningIn { username, .. } => N::SigningIn(username.clone()),
         pn::State::Joining { servers, .. } => N::Joining(servers.len()),
         pn::State::Linked { from } => N::Linked { from: from.clone(), done: false },
@@ -411,6 +419,8 @@ pub fn start_link(c: &Client) {
     stop_link("cancelled");
     let (stop_tx, stop_rx) = watch::channel(None);
     *LINKING.lock().unwrap() = Some(stop_tx);
+    let (match_tx, matched) = tokio::sync::mpsc::unbounded_channel();
+    *MATCHED.lock().unwrap() = Some(match_tx);
     let window = Window(c.target.clone());
     let window2 = window.clone();
     let fresh = c.servers.is_empty();
@@ -449,6 +459,7 @@ pub fn start_link(c: &Client) {
                 stop: stop_rx,
                 ready: ready_rx,
                 history: fresh.then(|| history_needs(window2)),
+                matched,
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             rt.block_on(pn::run(o));
