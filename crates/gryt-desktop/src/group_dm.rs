@@ -11,7 +11,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::composer::Staged;
 use crate::{toasts, Shared};
 
-static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair)>>> = LazyLock::new(Default::default);
+static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair, String)>>> = LazyLock::new(Default::default);
 static PLAINTEXT_OK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SEALED_V1: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static OLDER: LazyLock<Mutex<HashMap<String, (bool, bool)>>> = LazyLock::new(Default::default);
@@ -27,9 +27,16 @@ pub struct Held {
     pub asked_for: Option<String>,
 }
 
-pub fn set_keys(shared: &Arc<Mutex<Shared>>, me: &str, keys: DmKeyPair) {
+pub fn set_keys(shared: &Arc<Mutex<Shared>>, scope: &str, me: &str, keys: DmKeyPair) {
+    let host = shared.lock().expect("ui state").host.clone();
+    KEYS.lock().expect("dm keys").insert(host, (me.to_string(), keys, scope.to_string()));
+    reopen(shared);
+    flush(shared);
+}
+
+// Rows wait while their sender has no pin, so this runs again whenever member keys are evaluated.
+pub fn reopen(shared: &Arc<Mutex<Shared>>) {
     let mut st = shared.lock().expect("ui state");
-    KEYS.lock().expect("dm keys").insert(st.host.clone(), (me.to_string(), keys));
     let host = st.host.clone();
     let mut files = BTreeMap::new();
     for list in st.state.lists_mut() {
@@ -42,7 +49,6 @@ pub fn set_keys(shared: &Arc<Mutex<Shared>>, me: &str, keys: DmKeyPair) {
     for (id, (conversation, key)) in files {
         crate::sealed_files::register(&id, &conversation, key, shared.clone());
     }
-    flush(shared);
     crate::wake();
 }
 
@@ -58,7 +64,8 @@ fn open_one(host: &str, m: &mut Message) -> BTreeMap<String, gryt_core::sealed_a
         return BTreeMap::new();
     }
     let keys = KEYS.lock().expect("dm keys");
-    sm::open_row(m, keys.get(host).map(|(me, k)| (me.as_str(), k)))
+    let Some((me, k, scope)) = keys.get(host) else { return sm::open_row(m, None, |_| None) };
+    sm::open_row(m, Some((me, k)), |sender| if sender == me { Some(k.public_key) } else { crate::mls_desktop::pinned_dm_key(scope, sender) })
 }
 
 pub fn open(shared: &Arc<Mutex<Shared>>, host: &str, m: &mut Message) {
@@ -122,7 +129,7 @@ pub fn paged(host: &str, of: &gryt_core::protocol::PageOf, got: usize) -> bool {
 
 pub fn decision(st: &Shared, c: &gryt_core::dm::Conversation) -> SealDecision {
     let keys = KEYS.lock().expect("dm keys");
-    let me = keys.get(&st.host).map(|(me, k)| (me.as_str(), k.public_key));
+    let me = keys.get(&st.host).map(|(me, k, _)| (me.as_str(), k.public_key));
     sm::decide_for_members(c.members.iter().map(|m| m.server_user_id.as_str()), &st.key_states, me)
 }
 
@@ -188,7 +195,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
             return;
         }
     }
-    let keys = KEYS.lock().expect("dm keys").get(&host).map(|(_, k)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
+    let keys = KEYS.lock().expect("dm keys").get(&host).map(|(_, k, _)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
     let Held { conversation_id, text, reply_to, files, edit, .. } = held;
     if let Some(message_id) = edit {
         let _ = commands.send(Command::Edit { conversation_id, message_id, text });
