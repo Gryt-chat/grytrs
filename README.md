@@ -10,9 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml"><img src="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/license-AGPL--3.0-orange" alt="AGPL-3.0">
-  <img src="https://img.shields.io/badge/status-not%20safe%20yet-red" alt="Not safe yet">
+  <a href="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Gryt-chat/grytrs/ci.yml?branch=main&style=flat-square&label=ci&color=D9682E" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-D9682E?style=flat-square" alt="License: AGPL-3.0"></a>
+  <a href="https://docs.gryt.chat"><img src="https://img.shields.io/badge/docs-docs.gryt.chat-D9682E?style=flat-square" alt="Docs"></a>
+  <img src="https://img.shields.io/badge/status-not%20safe%20yet-red?style=flat-square" alt="Not safe yet">
 </p>
 
 > [!CAUTION]
