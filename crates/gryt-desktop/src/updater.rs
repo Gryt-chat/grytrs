@@ -437,7 +437,7 @@ fn switch(window: gpui::WindowBounds, host: &str) {
     }
     remember(window, host, version.clone());
     if std::process::Command::new(root.join("GrytRS.exe")).args(crate::crash::launch_args()).env(crate::crash::RESTARTED, "1").current_dir(&root).spawn().is_ok() {
-        std::process::exit(0);
+        crate::crash::leave(0);
     }
     let _ = put(&root, "current", &was);
     let _ = std::fs::remove_file(root.join("trial"));

@@ -47,7 +47,7 @@ pub fn install() {
         args.push("--crashed".into());
         args.push(message_of(info));
         if std::process::Command::new(exe).args(args).env(RESTARTED, "1").spawn().is_ok() {
-            std::process::exit(101);
+            leave(101);
         }
     }));
 }
@@ -71,9 +71,22 @@ pub fn launch_args() -> Vec<String> {
 pub fn relaunch() {
     if let Ok(exe) = std::env::current_exe() {
         if std::process::Command::new(exe).args(launch_args()).env(RESTARTED, "1").spawn().is_ok() {
-            std::process::exit(0);
+            leave(0);
         }
     }
+}
+
+// Ending outright skips Windows exit handlers that free Direct2D after WARP stops (0xc000000d).
+pub fn leave(code: i32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        let _ = TerminateProcess(GetCurrentProcess(), code as u32);
+    }
+    std::process::exit(code)
 }
 
 // The hook stays off until the form closes, so a crash at startup can't loop.
