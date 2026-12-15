@@ -76,6 +76,12 @@ pub fn peer_pins() -> Pins {
     PEER_PINS.lock().expect("peer pins").clone()
 }
 
+pub fn pinned_dm_key(scope: &str, member: &str) -> Option<[u8; 32]> {
+    let pins = PEER_PINS.lock().expect("peer pins");
+    let pin = gryt_core::peer_pins::get(&pins, scope, member)?;
+    gryt_core::server_pins::base64url_decode(&pin.dm_public_key)?.try_into().ok()
+}
+
 pub fn merge_peer_pins(from_link: Pins) {
     let mut pins = PEER_PINS.lock().expect("peer pins");
     for (key, pin) in from_link {
@@ -682,7 +688,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         continue;
                     }
                     if let Ok(dm) = gryt_core::seed::dm_key_pair(&seed, &scope) {
-                        crate::group_dm::set_keys(&shared, &me, dm);
+                        crate::group_dm::set_keys(&shared, &scope, &me, dm);
                     }
                     let registered = file(&scope, "state").is_some_and(|p| p.exists());
                     if driver.is_none() {
@@ -764,6 +770,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         member_keys::evaluate(&mut pins, &scope, None, None, &members, Some(&me), now_ms());
                         save_pins(&pins);
                     }
+                    crate::group_dm::reopen(&shared);
                     if let Some(d) = driver.as_mut().filter(|_| !unlinked) {
                         d.note_held();
                         d.retry_unattributed();
@@ -793,8 +800,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let mut pins = PEER_PINS.lock().expect("peer pins");
                         key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
                         save_pins(&pins);
+                        drop(pins);
                         shared.lock().expect("ui state").key_states = key_states.clone();
                         crate::group_dm::flush(&shared);
+                        crate::group_dm::reopen(&shared);
                     }
                     if let Some(d) = driver.as_mut() {
                         d.retry_unattributed();
