@@ -275,7 +275,7 @@ impl Images {
                     };
                     let image = match got {
                         Ok(r) if r.status == 200 && too_big(&r.content_type, &r.body) => {
-                            eprintln!("image    too large to decode for {url}");
+                            eprintln!("image    too large to decode for {}", crate::log_capture::host(&url));
                             None
                         }
                         Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
@@ -300,11 +300,11 @@ impl Images {
                             format.map(|format| Arc::new(Image::from_bytes(format, r.body)))
                         }
                         Ok(r) => {
-                            eprintln!("image    {} for {}", r.status, url.split('?').next().unwrap_or_default());
+                            eprintln!("image    {} for {}", r.status, crate::log_capture::host(&url));
                             None
                         }
                         Err(e) => {
-                            eprintln!("image    {e} for {}", url.split('?').next().unwrap_or_default());
+                            eprintln!("image    {e} for {}", crate::log_capture::host(&url));
                             None
                         }
                     };
