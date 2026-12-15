@@ -656,6 +656,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
         .border_l_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
+        .rounded_r(t::inner(t::radius_surface()))
         .child({
             let (top, under, shown) = faded(encode_worn(&d.look), crate::now_ms());
             let layer = |worn: &str| (!seed.is_empty()).then(|| crate::owls::designed(&seed, worn)).flatten().map(|a| gpui::img(a).absolute().inset_0().size_full().rounded_full());
@@ -741,7 +742,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex().flex_col().flex_none().w(px(192.0)).gap_1().p_3().border_r_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(rail))
+        .child(div().flex().flex_col().flex_none().w(px(192.0)).gap_1().p_3().border_r_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).rounded_l(t::inner(t::radius_surface())).children(rail))
         .child(middle)
         .child(side);
     backdrop("owl-designer-backdrop", popup, cx)

@@ -173,6 +173,7 @@ pub fn preview(theme: &GrytTheme, light: bool, width: f32) -> AnyElement {
         .p(p(16.0))
         .gap(p(16.0))
         .bg(bg)
+        .rounded(t::inner(t::radius_md()))
         .overflow_hidden()
         .child(rail)
         .child(channels)

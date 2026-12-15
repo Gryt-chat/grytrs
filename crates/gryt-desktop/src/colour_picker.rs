@@ -171,16 +171,17 @@ pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
         .cursor_crosshair()
         .bg(colour_of(&hsv_to_hex(Hsv { h, s: 1.0, v: 1.0 })))
         .child(area(Part::Square).absolute().inset_0())
-        .child(div().absolute().inset_0().bg(gpui::linear_gradient(90.0, gpui::linear_color_stop(white, 0.0), gpui::linear_color_stop(clear(white), 1.0))))
-        .child(div().absolute().inset_0().bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(clear(black), 0.0), gpui::linear_color_stop(black, 1.0))))
+        .child(div().absolute().inset_0().rounded(px(t::radius_sm())).bg(gpui::linear_gradient(90.0, gpui::linear_color_stop(white, 0.0), gpui::linear_color_stop(clear(white), 1.0))))
+        .child(div().absolute().inset_0().rounded(px(t::radius_sm())).bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(clear(black), 0.0), gpui::linear_color_stop(black, 1.0))))
         .child(ring(div().absolute().size(px(12.0))).left(px(s as f32 * SQUARE_W - 6.0)).top(px((1.0 - v as f32) * SQUARE_H - 6.0)))
         .on_mouse_down(MouseButton::Left, cx.listener(|c, e: &gpui::MouseDownEvent, window, cx| {
             with_pick(|p| p.drag = Some(Part::Square));
             pick_from(c, Part::Square, e.position, cx);
             window.refresh();
         }));
-    let pieces = STRIP_STOPS.windows(2).map(|w| {
-        div().flex_1().h_full().bg(gpui::linear_gradient(90.0, gpui::linear_color_stop(colour_of(w[0]), 0.0), gpui::linear_color_stop(colour_of(w[1]), 1.0)))
+    let last = STRIP_STOPS.len().saturating_sub(2);
+    let pieces = STRIP_STOPS.windows(2).enumerate().map(move |(i, w)| {
+        div().flex_1().h_full().when(i == 0, |d| d.rounded_l_full()).when(i == last, |d| d.rounded_r_full()).bg(gpui::linear_gradient(90.0, gpui::linear_color_stop(colour_of(w[0]), 0.0), gpui::linear_color_stop(colour_of(w[1]), 1.0)))
     });
     let strip = div()
         .id("theme-pick-strip")

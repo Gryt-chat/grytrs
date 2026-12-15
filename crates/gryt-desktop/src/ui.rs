@@ -871,6 +871,47 @@ impl gpui::Render for Tip {
     }
 }
 
+// A coloured edge on a rounded box, cut to the box's curve the way CSS clipping cuts it.
+pub fn edge_stripe(colour: gpui::Rgba, width: f32, radius: gpui::Pixels) -> gpui::Canvas<()> {
+    gpui::canvas(|_, _, _| {}, move |b, _, window, _| {
+        let (x0, y0, h) = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.height));
+        let r = f32::from(radius).min(h / 2.0).max(0.0);
+        let dy = |x: f32| r - (r * r - (r - x.min(r)).powi(2)).max(0.0).sqrt();
+        let xs: Vec<f32> = (0..=8).map(|i| width * i as f32 / 8.0).collect();
+        let mut pts: Vec<_> = xs.iter().map(|&x| gpui::point(px(x0 + x), px(y0 + dy(x)))).collect();
+        pts.extend(xs.iter().rev().map(|&x| gpui::point(px(x0 + x), px(y0 + h - dy(x)))));
+        let mut path = gpui::PathBuilder::fill();
+        path.add_polygon(&pts, true);
+        if let Ok(path) = path.build() {
+            window.paint_path(path, colour);
+        }
+    })
+}
+
+// Paints the four corners outside a rounded box's curve in the colour behind it, for content that can't round itself.
+pub fn corner_caps(radius: f32, behind: gpui::Rgba) -> gpui::Canvas<()> {
+    gpui::canvas(|_, _, _| {}, move |b, _, window, _| {
+        let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+        let (x1, y1) = (x0 + f32::from(b.size.width), y0 + f32::from(b.size.height));
+        let r = radius.min(f32::from(b.size.width).min(f32::from(b.size.height)) / 2.0).max(0.0);
+        if r <= 0.0 {
+            return;
+        }
+        let mut path = gpui::PathBuilder::fill();
+        for (cx, cy, sx, sy) in [(x0, y0, 1.0, 1.0), (x1, y0, -1.0, 1.0), (x1, y1, -1.0, -1.0), (x0, y1, 1.0, -1.0)] {
+            let mut pts = vec![gpui::point(px(cx), px(cy))];
+            pts.extend((0..=8).map(|i| {
+                let a = std::f32::consts::FRAC_PI_2 * i as f32 / 8.0;
+                gpui::point(px(cx + sx * (r - r * a.cos())), px(cy + sy * (r - r * a.sin())))
+            }));
+            path.add_polygon(&pts, true);
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, behind);
+        }
+    })
+}
+
 pub fn tip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
     let text = text.into();
     move |_, cx| cx.new(|_| Tip(text.clone())).into()

@@ -299,6 +299,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
                 .child(shade(0.0, by, bx, bh))
                 .child(shade(bx + bw, by, fw - bx - bw, bh))
         })
+        .child(crate::ui::corner_caps(t::radius_lg(), rgb(t::SURFACE)).absolute().inset_0())
         .child(
             div()
                 .id("picture-crop-box")

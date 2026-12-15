@@ -942,8 +942,9 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                         .items_center()
                         .justify_center()
                         .bg(rgb(0x000000))
+                        .rounded_t(px(12.0))
                         .child(match picture {
-                            Some(p) => img(p).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element(),
+                            Some(p) => img(p).size_full().rounded_t(px(12.0)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
                             None => icons::icon(glyph, 24.0, t::MUTED).into_any_element(),
                         }),
                 )
