@@ -185,9 +185,14 @@ fn matrix(
     let lit = |id: &str| highlight.iter().any(|h| h == id);
     let accent_tint = rgba((t::ACCENT_9 << 8) | 0x1a);
 
+    let r = t::inner(t::radius_md());
+    let last_role = roles.len().saturating_sub(1);
+    let rows = groups.iter().map(|g| g.permissions.len()).sum::<usize>();
+    let mut row_ix = 0;
     let mut header = div()
         .flex()
         .bg(rgb(t::SURFACE_RAISED))
+        .rounded_t(r)
         .child(
             div()
                 .flex_1()
@@ -200,7 +205,7 @@ fn matrix(
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(rg::PERMISSION_HEADER),
         );
-    for role in roles {
+    for (i, role) in roles.iter().enumerate() {
         header = header.child(
             div()
                 .flex()
@@ -212,6 +217,7 @@ fn matrix(
                 .items_center()
                 .justify_end()
                 .gap_1()
+                .when(i == last_role, |d| d.rounded_tr(r))
                 .when(lit(&role.id), |d| d.bg(accent_tint))
                 .child(dot(role.color.as_deref()))
                 .child(
@@ -253,15 +259,18 @@ fn matrix(
         );
         for permission in &group.permissions {
             let danger = rg::is_destructive(&permission.id);
+            row_ix += 1;
+            let bottom = row_ix == rows;
             let mut row = div()
                 .relative()
                 .flex()
                 .items_center()
                 .border_t_1()
                 .border_color(rgba((t::BORDER << 8) | 0x80))
+                .when(bottom, |d| d.rounded_b(r))
                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                 .children(danger.then(|| {
-                    div().absolute().left_0().top_0().bottom_0().w(px(3.0)).bg(rgb(t::DANGER_9))
+                    div().absolute().left_0().top_0().bottom_0().w(px(3.0)).when(bottom, |d| d.rounded_bl(r)).bg(rgb(t::DANGER_9))
                 }))
                 .child(
                     div()
@@ -284,7 +293,7 @@ fn matrix(
                             div().flex_none().child(icons::icon(icons::INFO_BOLD, 12.0, t::MUTED))
                         })),
                 );
-            for role in roles {
+            for (i, role) in roles.iter().enumerate() {
                 let locked = gryt_core::role_order::read_only(&role.id);
                 let on = role.permissions.iter().any(|p| *p == permission.id);
                 let role_id = role.id.clone();
@@ -296,6 +305,7 @@ fn matrix(
                     .w(px(rg::ROLE_COLUMN))
                     .justify_center()
                     .py(px(6.0))
+                    .when(bottom && i == last_role, |d| d.rounded_br(r))
                     .when(lit(&role.id), |d| d.bg(accent_tint))
                     .child(pill(on, locked));
                 if !locked {

@@ -341,7 +341,7 @@ fn picture(card: f32, releases: &[Release]) -> Option<AnyElement> {
             .border_1()
             .border_color(rgba(t::NEUTRAL_A4))
             .bg(rgb(t::NEUTRAL_3))
-            .child(gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+            .child(gpui::img(image).size_full().rounded(t::inner(12.0)).object_fit(gpui::ObjectFit::Cover))
             .into_any_element(),
     )
 }
@@ -397,6 +397,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .border_t_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
+        .rounded_b(t::inner(t::radius_surface()))
         .child(
             div()
                 .id("whats-new-link")

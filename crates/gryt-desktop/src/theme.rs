@@ -127,6 +127,10 @@ pub fn radius_field() -> f32 {
 pub fn radius_surface() -> f32 {
     radius("surface", 20.0)
 }
+// GPUI clips to a square, so a strip or picture at a rounded edge needs this radius of its own.
+pub fn inner(radius: f32) -> gpui::Pixels {
+    gpui::px((radius - 1.0).max(0.0))
+}
 pub fn radius_popup() -> f32 {
     radius("popup", 20.0)
 }
