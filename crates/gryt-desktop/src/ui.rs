@@ -909,7 +909,10 @@ pub fn scrim_layer(id: &'static str) -> Stateful<Div> {
         s.push(id);
         s.len() > 1
     });
+    let level = SCRIMS.with(|s| s.borrow().len()) - 1;
+    // A press in the dialog leaves a field, as one outside it does, and Tab can tell what is inside.
     div()
+        .when_some(DIALOG_FOCUS.with(|p| p.borrow().get(level).cloned()), |d, f| d.track_focus(&f))
         .on_children_prepainted(move |b, _, _| {
             if let Some(popup) = b.last() {
                 POPUPS.with(|p| p.borrow_mut().insert(id, *popup));
@@ -923,6 +926,22 @@ pub fn scrim_layer(id: &'static str) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .when(!nested, |d| d.child(Unsettle(div().absolute().inset_0().bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR)).into_any_element())))
+}
+
+thread_local!(static DIALOG_FOCUS: std::cell::RefCell<Vec<gpui::FocusHandle>> = const { std::cell::RefCell::new(Vec::new()) });
+
+pub fn dialog_focus_pool(cx: &mut gpui::App) {
+    DIALOG_FOCUS.with(|p| {
+        let mut p = p.borrow_mut();
+        while p.len() < 8 {
+            p.push(cx.focus_handle());
+        }
+    });
+}
+
+pub fn top_dialog_focus() -> Option<gpui::FocusHandle> {
+    let level = SCRIMS.with(|s| s.borrow().len()).checked_sub(1)?;
+    DIALOG_FOCUS.with(|p| p.borrow().get(level).cloned())
 }
 
 const NESTED_MS: f32 = 160.0;
