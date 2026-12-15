@@ -244,6 +244,7 @@ mod linking;
 mod first_run;
 mod audio_settings;
 mod member_card;
+mod presence;
 mod probe;
 mod owl;
 mod tour;

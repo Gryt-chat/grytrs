@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -84,25 +86,91 @@ pub fn with_icon(mut toast: Toast, icon: &'static str) -> Toast {
 const GUTTER: f32 = 16.0;
 const MAX_W: f32 = 350.0;
 
+// react-hot-toast 2.6.0, which Gryt uses: 8px between toasts, and these times and curves.
+const GAP: f32 = 8.0;
+const ENTER_MS: f32 = 350.0;
+const EXIT_MS: f32 = 400.0;
+const REFLOW_MS: f32 = 230.0;
+const GUESSED_HEIGHT: f32 = 56.0;
+
+#[derive(Clone)]
+enum Item {
+    Update(gryt_core::update_toast::Shown),
+    Game(String, Option<String>),
+    Toast(Toast),
+}
+
+thread_local! {
+    static SHOWN: RefCell<crate::presence::Presence<(Item, f32)>> = RefCell::new(Default::default());
+}
+
+fn enter_ease(p: f32) -> f32 {
+    t::cubic_bezier(0.21, 1.02, 0.73, 1.0, p)
+}
+
+fn exit_ease(p: f32) -> f32 {
+    t::cubic_bezier(0.06, 0.71, 0.55, 1.0, p)
+}
+
+fn height(key: &str) -> Option<f32> {
+    crate::probe::bounds(key).map(|b| f32::from(b.size.height))
+}
+
+fn draw(item: &Item, cx: &mut Context<Client>) -> AnyElement {
+    match item {
+        Item::Update(shown) => crate::service_banner::update_card(shown, cx),
+        Item::Game(id, name) => game_prompt(id, name.as_deref(), cx),
+        Item::Toast(toast) => one(toast, cx),
+    }
+}
+
 pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let update = crate::service_banner::update_toast(view, cx);
-    if view.toasts.is_empty() && view.game_prompts.is_empty() && update.is_none() {
+    let now = crate::now_ms();
+    let still = gryt_core::spring::reduced();
+    let mut items: Vec<(String, Item)> = view.toasts.iter().rev().map(|t| (format!("toast:{}", t.id), Item::Toast(t.clone()))).collect();
+    items.extend(view.game_prompts.iter().rev().map(|(id, name)| (format!("toast:game:{id}"), Item::Game(id.clone(), name.clone()))));
+    if let Some(shown) = view.update_toast.as_ref().filter(|s| !s.dismissed) {
+        items.push(("toast:update".into(), Item::Update(shown.clone())));
+    }
+    let mut bottom = 0.0;
+    let live: Vec<(String, (Item, f32))> = items
+        .into_iter()
+        .map(|(key, item)| {
+            let at = crate::call_motion::glide(&key, bottom, REFLOW_MS, now, enter_ease);
+            bottom += height(&key).map_or(0.0, |h| h + GAP);
+            (key, (item, at))
+        })
+        .collect();
+    let lift = |key: &str, k: f32| if still { 0.0 } else { k * height(key).unwrap_or(GUESSED_HEIGHT) };
+
+    let mut cards = Vec::new();
+    SHOWN.with(|shown| {
+        let mut shown = shown.borrow_mut();
+        let since = shown.step(&live, now, EXIT_MS);
+        for ((key, (item, at)), since) in live.iter().zip(since) {
+            let p = crate::call_motion::tween(since, ENTER_MS, now, enter_ease);
+            cards.push(
+                div()
+                    .absolute()
+                    .right_0()
+                    .bottom(px(at - lift(key, (1.0 - p) * 2.0)))
+                    .opacity(if still { p } else { 0.5 + 0.5 * p })
+                    .occlude()
+                    .child(draw(item, cx))
+                    .child(crate::probe::probe(key.clone()))
+                    .into_any_element(),
+            );
+        }
+        for gone in shown.leaving() {
+            let p = crate::call_motion::tween(gone.since, EXIT_MS, now, exit_ease);
+            let (item, at) = &gone.item;
+            cards.push(div().absolute().right_0().bottom(px(at - lift(&gone.key, p * 1.5))).opacity(1.0 - p).child(draw(item, cx)).child(crate::probe::probe(format!("leaving:{}", gone.key))).into_any_element());
+        }
+    });
+    if cards.is_empty() {
         return None;
     }
-    Some(
-        div()
-            .absolute()
-            .right(px(GUTTER))
-            .bottom(px(GUTTER))
-            .flex()
-            .flex_col()
-            .items_end()
-            .gap_2()
-            .children(update)
-            .children(view.game_prompts.iter().map(|(id, name)| div().occlude().child(game_prompt(id, name.as_deref(), cx))))
-            .children(view.toasts.iter().map(|toast| div().occlude().child(one(toast, cx))))
-            .into_any_element(),
-    )
+    Some(div().absolute().right(px(GUTTER)).bottom(px(GUTTER)).w(px(MAX_W)).h(px(0.0)).children(cards).into_any_element())
 }
 
 fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
