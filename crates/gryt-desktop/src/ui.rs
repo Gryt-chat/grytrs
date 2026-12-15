@@ -939,12 +939,6 @@ pub fn dialog_focus_pool(cx: &mut gpui::App) {
     });
 }
 
-// Called before `scrims_begin`, so it counts the dialogs drawn last frame.
-pub fn closed_dialog(f: &gpui::FocusHandle) -> bool {
-    let drawn = SCRIMS.with(|s| s.borrow().len());
-    DIALOG_FOCUS.with(|p| p.borrow().iter().skip(drawn).any(|h| h == f))
-}
-
 pub fn top_dialog_focus() -> Option<gpui::FocusHandle> {
     let level = SCRIMS.with(|s| s.borrow().len()).checked_sub(1)?;
     DIALOG_FOCUS.with(|p| p.borrow().get(level).cloned())
