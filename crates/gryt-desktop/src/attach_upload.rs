@@ -37,7 +37,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
             match rt.block_on(upload_file(&base, &token, f)) {
                 Ok(id) => ids.push(id),
                 Err(why) => {
-                    eprintln!("attach   {} refused: {why}", f.name);
+                    eprintln!("attach   a file was refused: {why}");
                     if let Command::Send { conversation_id, thread_id, text, reply_to, .. } = command {
                         restore(&shared, Draft { dm: false, conversation_id, thread_id, text, reply_to, files }, why);
                     }
@@ -83,7 +83,7 @@ pub fn upload_sealed(base: &str, token: &str, conversation_id: &str, files: &[St
             let (ciphertext, key) = gryt_core::sealed_attachment::seal(&bytes, conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
             let id = rt.block_on(upload(base, token, "sealed.bin", "application/octet-stream", &ciphertext, &[("sealed", "1")]))?;
             Ok((id, key))
-        }).inspect_err(|why| eprintln!("attach   {} refused: {why}", f.name))?;
+        }).inspect_err(|why| eprintln!("attach   a sealed file was refused: {why}"))?;
         keys.insert(id.clone(), serde_json::to_value(key).expect("a key serializes"));
         ids.push(id);
     }
