@@ -2035,9 +2035,13 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let (side, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
-                    if side == "new" && matches!(verb, "run" | "mismatch") {
+                    if side == "new" && matches!(verb, "run" | "match" | "mismatch") {
                         drop(st);
-                        if verb == "run" { pairing_run::start_link(self) } else { pairing_run::stop_link("mismatch") }
+                        match verb {
+                            "run" => pairing_run::start_link(self),
+                            "match" => pairing_run::link_matched(self),
+                            _ => pairing_run::stop_link("mismatch"),
+                        }
                         continue;
                     }
                     if side == "approve" && matches!(verb, "run" | "yes" | "deny" | "mismatch") {
