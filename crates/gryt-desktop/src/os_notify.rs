@@ -304,6 +304,8 @@ mod platform {
             if let Some(image) = &image {
                 hints.insert("image-path", Value::from(image.as_str()));
             }
+            // Notification servers may read the body as markup, so a stranger's tags stay text.
+            let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
             let args = ("GrytRS", 0u32, crate::APP_ID, title.as_str(), body.as_str(), vec!["default", "Open"], hints, -1i32);
             let sent = conn.call_method(Some(BUS), "/org/freedesktop/Notifications", Some(BUS), "Notify", &args);
             match futures_lite::future::block_on(sent).and_then(|reply| reply.body().deserialize::<u32>()) {

@@ -366,7 +366,7 @@ fn line_text(
     if line.links.is_empty() {
         crate::ui::lift(text).into_any_element()
     } else {
-        let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
+        let targets: Vec<(String, String)> = line.links.iter().map(|(r, href)| (line.text.get(r.clone()).unwrap_or_default().to_string(), href.clone())).collect();
         let actions = actions.clone();
         let message = message.to_string();
         crate::ui::lift(InteractiveText::new(("link", id), text)
@@ -374,7 +374,7 @@ fn line_text(
                 line.links.iter().map(|(r, _)| r.clone()).collect(),
                 move |hit, window, cx| {
                     cx.stop_propagation();
-                    let Some(url) = targets.get(hit) else { return };
+                    let Some((label, url)) = targets.get(hit) else { return };
                     if let Some(n) = url.strip_prefix("blur:") {
                         let _ = actions.send(crate::debug::Request::Reveal {
                             message: message.clone(),
@@ -392,7 +392,9 @@ fn line_text(
                         }
                         return;
                     }
-                    if gryt_core::links::safe_href(url) {
+                    if gryt_core::links::hides_target(label, url) {
+                        crate::confirm_dialog::open_link(url);
+                    } else if gryt_core::links::safe_href(url) {
                         cx.open_url(url);
                     }
                 },
@@ -1954,7 +1956,7 @@ fn link_card(
         view.host
     );
     let Some(data) = previews::cache().get(&base, &view.token, url) else {
-        if previews::cache().refused(url) {
+        if previews::cache().refused(&base, url) {
             return None;
         }
         return Some(card_skeleton(url, view));
@@ -1983,7 +1985,7 @@ fn link_card(
         .image_id
         .as_deref()
         .and_then(|id| view.preview_image_url(id))
-        .or_else(|| data.image.clone().filter(|_| crate::embeds::remote_images_ok(url)))
+        .or_else(|| crate::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)))
         .and_then(|src| images::cache().get(&src));
     let show_image = picture.is_some() && !matches!(layout, Layout::Text | Layout::Bare);
 

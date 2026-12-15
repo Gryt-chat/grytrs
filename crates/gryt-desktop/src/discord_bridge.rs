@@ -232,7 +232,11 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 ui::button("discord-open-invite", ui::Tone::Primary, ui::Size::Small)
                                     .child(icons::icon(icons::DISCORD_LOGO, 16.0, t::ON_ACCENT))
                                     .child(db::OPEN_INVITE)
-                                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&open))),
+                                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                                        if gryt_core::links::safe_href(&open) {
+                                            cx.open_url(&open);
+                                        }
+                                    })),
                             )
                             .child(ui::button("discord-copy-invite", ui::Tone::Ghost, ui::Size::Small).child(db::COPY_LINK).on_mouse_down(
                                 MouseButton::Left,

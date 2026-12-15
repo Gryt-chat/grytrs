@@ -39,6 +39,25 @@ pub fn safe_href(href: &str) -> bool {
     matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto")
 }
 
+fn host_of(s: &str) -> Option<String> {
+    let s = s.trim();
+    let url = if s.contains("://") { s.to_string() } else { format!("https://{s}") };
+    let host = crate::md_image::parse(&url)?.host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    host.contains('.').then_some(host)
+}
+
+// True when a link's text reads as a web address on another host than where it goes.
+pub fn hides_target(label: &str, href: &str) -> bool {
+    if label.trim().contains(char::is_whitespace) {
+        return false;
+    }
+    match (host_of(label), host_of(href)) {
+        (Some(shown), Some(real)) => shown != real,
+        _ => false,
+    }
+}
+
 fn url_char(c: char) -> bool {
     !c.is_whitespace() && !"<>[](){}'\"`,".contains(c)
 }
@@ -360,6 +379,16 @@ fn parse_hex(colour: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_whose_text_names_another_host_is_caught() {
+        assert!(hides_target("https://gryt.chat/download", "https://evil.example/x.exe"));
+        assert!(hides_target("gryt.chat", "https://gryt.chat.evil.example/"));
+        assert!(!hides_target("https://gryt.chat/a", "https://gryt.chat/b"));
+        assert!(!hides_target("www.gryt.chat", "https://gryt.chat/"));
+        assert!(!hides_target("click here", "https://evil.example/"));
+        assert!(!hides_target("docs", "https://docs.gryt.chat/"));
+    }
 
     #[test]
     fn only_web_and_mail_links_open() {
