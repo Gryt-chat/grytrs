@@ -50,38 +50,6 @@ thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default()
 thread_local!(static FULL: RefCell<Option<(Attachment, String)>> = Default::default());
 
 static OPENED: LazyLock<std::sync::Mutex<HashMap<String, Option<std::path::PathBuf>>>> = LazyLock::new(Default::default);
-static LISTED: LazyLock<std::sync::Mutex<HashMap<String, f64>>> = LazyLock::new(Default::default);
-static PROBES: LazyLock<std::sync::Mutex<std::sync::mpsc::Sender<(String, String)>>> = LazyLock::new(|| {
-    let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
-    std::thread::spawn(move || {
-        for (id, url) in rx {
-            if url.strip_prefix(crate::sealed_files::PREFIX).is_some_and(crate::sealed_files::waiting_for_address) {
-                LISTED.lock().expect("listed").remove(&id);
-                continue;
-            }
-            let source = match url.strip_prefix(crate::sealed_files::PREFIX) {
-                Some(file_id) => crate::sealed_files::to_temp(file_id).map(|p| p.to_string_lossy().into_owned()),
-                None => Some(url),
-            };
-            let seconds = source.and_then(|s| Player::duration_of(&s)).unwrap_or(0.0);
-            LISTED.lock().expect("listed").insert(id, seconds);
-            crate::wake();
-        }
-    });
-    std::sync::Mutex::new(tx)
-});
-
-// Gryt's <audio preload="metadata"> shows the length before play; one header read at a time, nothing left open.
-fn listed_duration(id: &str, url: &str) -> f64 {
-    let mut listed = LISTED.lock().expect("listed");
-    if let Some(seconds) = listed.get(id) {
-        return *seconds;
-    }
-    listed.insert(id.to_string(), 0.0);
-    let _ = PROBES.lock().expect("probes").send((id.to_string(), url.to_string()));
-    0.0
-}
-
 fn volume_path() -> Option<std::path::PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("chat-media-volume"))
 }
@@ -1050,8 +1018,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                 cx,
             )))
             .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child({
-                let length = if known { s.duration } else { listed_duration(&id, &url) };
-                clock(length, length > 0.0)
+                clock(s.duration, known)
             }))
             .when(!narrow, |d| {
                 let (ih, ia) = (iv.clone(), iv.clone());
