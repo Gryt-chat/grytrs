@@ -11648,10 +11648,13 @@ impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
         ui::dialog_focus_pool(cx);
-        // Unfocused, or on a closed dialog's handle, keys start at the root view and miss the window's actions.
-        if window.focused(cx).is_none_or(|f| ui::closed_dialog(&f)) {
-            window.focus(&text_select::focus_handle(cx), cx);
-        }
+        // Focus on nothing, or on something no longer drawn (a closed dialog), leaves keys short of the window's actions.
+        window.defer(cx, |window, cx| {
+            let root = text_select::focus_handle(cx);
+            if !root.contains_focused(window, cx) {
+                window.focus(&root, cx);
+            }
+        });
         ui::scrims_begin();
         let _timed = frame_timing::Timed::start();
         frame_timing::display(window.refresh_interval(cx));

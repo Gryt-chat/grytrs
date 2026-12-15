@@ -1824,8 +1824,8 @@ impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let has_focus = self.focus_handle.is_focused(window);
         let empty = self.content.trim().is_empty() && self.staged.is_empty();
+        let _ = self.focus_handle.clone().tab_stop(true);
         if self.role == Role::Field {
-            let _ = self.focus_handle.clone().tab_stop(true);
             let plain = self.icon.is_none() && !self.bare;
             let small = self.height == Some(SMALL_FIELD);
             return div()
