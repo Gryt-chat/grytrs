@@ -13781,13 +13781,13 @@ fn main() {
     let (engine, real_voice) = match args.voice_exe.as_ref().or(bundled.as_ref()) {
         Some(path) => match voice::Engine::spawn(path) {
             Ok(engine) => {
-                println!("voice    {path}");
+                println!("voice    {}", std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy());
                 configure_engine(&engine);
                 audio_devices::watch();
                 (engine, true)
             }
             Err(e) => {
-                eprintln!("voice    {path} would not start: {e} — falling back to synthetic");
+                eprintln!("voice    {} would not start: {e} — falling back to synthetic", std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy());
                 (voice::Engine::synthetic(12), false)
             }
         },

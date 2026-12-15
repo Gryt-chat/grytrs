@@ -132,7 +132,8 @@ fn serve(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             return Ok(json!({ "id": id, "version": w.version, "theme": w.theme }));
         }
         "log" => {
-            let line = format!("[addon:{id}] {}", str_of("message").unwrap_or_default());
+            let message: String = str_of("message").unwrap_or_default().chars().map(|c| if c.is_control() { ' ' } else { c }).take(500).collect();
+            let line = format!("[addon:{id}] {message}");
             match str_of("level") {
                 Some("info") => println!("{line}"),
                 Some("warn" | "error") => eprintln!("{line}"),
