@@ -282,7 +282,7 @@ fn link_card(
             .rounded_bl(px(4.0))
             .bg(rgb(PAPER))
             .shadow_lg()
-            .children(picture.map(|image| img(image).w_full().h(px(90.0))))
+            .children(picture.map(|image| img(image).w_full().h(px(90.0)).rounded_t(px(14.0))))
             .child(
                 div()
                     .flex()

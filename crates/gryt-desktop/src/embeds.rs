@@ -157,12 +157,13 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
             .max_w_full()
             .h(px(tall))
             .bg(rgb(t::NEUTRAL_3))
-            .children(picture.map(|image| gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover)))
+            .children(picture.map(|image| gpui::img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
             .child(div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))
             .into_any_element();
     }
     let subtitle = format!("{} \u{b7} Opens in your browser", provider.name);
     let overlay_title = plays_here.then(|| title.clone());
+    let r = if plays_here { px(t::radius_md()) } else { t::inner(t::radius_md()) };
     container(large)
         .id(("embed-player", n as u64))
         .cursor_pointer()
@@ -175,8 +176,12 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
                 .max_w_full()
                 .h(px(tall))
                 .bg(rgb(t::NEUTRAL_3))
+                .rounded_t(r)
+                .when(plays_here, |d| d.rounded_b(r))
                 .overflow_hidden()
-                .children(picture.map(|image| gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover)))
+                .children(picture.map(|image| {
+                    gpui::img(image).size_full().rounded_t(r).when(plays_here, |d| d.rounded_b(r)).object_fit(gpui::ObjectFit::Cover)
+                }))
                 .child(
                     div()
                         .absolute()
@@ -206,6 +211,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
                         .px(px(14.0))
                         .pt(px(12.0))
                         .pb(px(24.0))
+                        .rounded_t(r)
                         .bg(fade)
                         .text_size(px(14.0))
                         .line_height(px(20.0))
@@ -286,6 +292,7 @@ pub fn image(n: usize, url: &str, large: bool, cx: &mut Context<Client>) -> AnyE
                     gpui::img(image)
                         .w_full()
                         .max_h(px(tallest))
+                        .rounded(px(t::radius_md()))
                         .object_fit(gpui::ObjectFit::Cover)
                 }))
                 .on_mouse_down(

@@ -461,12 +461,13 @@ fn grid_tile(
         .cursor_pointer()
         .child(crate::probe::probe(format!("thumb-fill:{}", file.file_id)))
         .children(picture.map(|image| {
-            img(image).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element()
+            img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover).into_any_element()
         }))
         .children((more > 0).then(|| {
             div()
                 .absolute()
                 .inset_0()
+                .rounded(px(t::radius_md()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1486,6 +1487,8 @@ fn poll_card(
                             .w(gpui::relative(
                                 crate::call_motion::glide(&format!("poll-{}-{i}", m.message_id), pct as f32, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p)) / 100.0,
                             ))
+                            .rounded_l(px(11.0))
+                            .when(pct >= 100, |d| d.rounded_r(px(11.0)))
                             .bg(rgb(if picked || winner { t::ACCENT_5 } else { t::NEUTRAL_5 })),
                     );
                 }
@@ -1692,7 +1695,7 @@ fn webhook_card(
                 .size(px(40.0))
                 .rounded(px(t::radius_sm()))
                 .overflow_hidden()
-                .child(gpui::img(thumb).size_full().object_fit(gpui::ObjectFit::Cover)),
+                .child(gpui::img(thumb).size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover)),
         );
     }
     let mut lines = div()
@@ -1834,7 +1837,7 @@ fn webhook_card(
                 .max_h(px(288.0))
                 .overflow_hidden()
                 .rounded(px(t::radius_sm()))
-                .child(gpui::img(picture).w_full()),
+                .child(gpui::img(picture).w_full().rounded(px(t::radius_sm()))),
         );
     }
 
@@ -2050,6 +2053,7 @@ fn link_card(
                 .child(
                     gpui::img(picture.clone().expect("shown"))
                         .size_full()
+                        .rounded(px(t::radius_sm()))
                         .object_fit(gpui::ObjectFit::Cover),
                 ),
         );
@@ -2066,7 +2070,8 @@ fn link_card(
                 .items_center()
                 .justify_center()
                 .bg(rgb(t::NEUTRAL_3))
-                .child(gpui::img(picture.expect("shown")).w_full()),
+                .rounded_br(t::inner(t::radius_md()))
+                .child(gpui::img(picture.expect("shown")).w_full().rounded_br(t::inner(t::radius_md()))),
         );
     }
 
@@ -2079,7 +2084,7 @@ fn link_card(
             .flex()
             .border_1()
             .cursor_pointer()
-            .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
+            .child(crate::ui::edge_stripe(rgb(accent), 4.0, t::inner(t::radius_md())).w(px(4.0)).flex_none())
             .child(inner)
             .on_mouse_down(
                 MouseButton::Left,
@@ -2155,7 +2160,7 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
         .border_color(rgb(t::NEUTRAL_5))
-        .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
+        .child(crate::ui::edge_stripe(rgb(accent), 4.0, t::inner(t::radius_md())).w(px(4.0)).flex_none())
         .child(
             div()
                 .flex()
@@ -3936,6 +3941,7 @@ fn mention_suggestions(
                             .child(match picture {
                                 Some(image) => gpui::img(image)
                                     .size_full()
+                                    .rounded_full()
                                     .object_fit(gpui::ObjectFit::Cover)
                                     .into_any_element(),
                                 None if hit.kind == gryt_core::mention_bar::Kind::Member => crate::ui::owl_fill_for(&hit.name, view.worn_of(&hit.id)),
