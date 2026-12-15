@@ -73,7 +73,7 @@ fn face_png(face: &gryt_core::owl_avatar::Face<String>) -> Option<std::path::Pat
         Face::Uploaded(url) => uploaded(url),
         Face::Named(seed) => owl(&gryt_core::owl::svg(seed, FACE)),
     }?;
-    let dir = std::env::temp_dir().join("gryt-faces");
+    let dir = crate::local_store::private_temp().join("gryt-faces");
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(format!("{:016x}.png", fingerprint(img.as_raw())));
     if !path.exists() {

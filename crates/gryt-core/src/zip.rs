@@ -5,6 +5,7 @@ pub struct BadDeflate;
 
 struct Bits<'a> {
     data: &'a [u8],
+    limit: usize,
     pos: usize,
     buf: u32,
     cnt: u32,
@@ -90,6 +91,9 @@ const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 
 
 fn codes(b: &mut Bits, out: &mut Vec<u8>, lit: &Huffman, dist: &Huffman) -> Result<(), BadDeflate> {
     loop {
+        if out.len() > b.limit {
+            return Err(BadDeflate);
+        }
         let sym = decode(b, lit)? as usize;
         match sym {
             0..=255 => out.push(sym as u8),
@@ -116,7 +120,12 @@ fn codes(b: &mut Bits, out: &mut Vec<u8>, lit: &Huffman, dist: &Huffman) -> Resu
 }
 
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>, BadDeflate> {
-    let mut b = Bits { data, pos: 0, buf: 0, cnt: 0 };
+    inflate_at_most(data, usize::MAX)
+}
+
+// A few KB can inflate to gigabytes, so stop past what the entry says it holds.
+pub fn inflate_at_most(data: &[u8], limit: usize) -> Result<Vec<u8>, BadDeflate> {
+    let mut b = Bits { data, limit, pos: 0, buf: 0, cnt: 0 };
     let mut out = Vec::new();
     loop {
         let last = b.bits(1)?;
@@ -131,6 +140,9 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, BadDeflate> {
                 let end = b.pos + len as usize;
                 out.extend_from_slice(data.get(b.pos..end).ok_or(BadDeflate)?);
                 b.pos = end;
+                if out.len() > limit {
+                    return Err(BadDeflate);
+                }
             }
             1 => {
                 let mut l = [0u8; 288];
@@ -293,6 +305,7 @@ fn text(b: &[u8]) -> String {
 struct Entry {
     method: u64,
     compressed_size: u64,
+    size: u64,
     local_offset: u64,
 }
 
@@ -300,6 +313,8 @@ pub struct Zip<S: Source + ?Sized> {
     entries: Vec<(String, Entry)>,
     file: Box<S>,
 }
+
+const MAX_ENTRY: u64 = 1 << 30;
 
 fn io(e: std::io::Error) -> ZipError {
     ZipError::Io(e.to_string())
@@ -325,7 +340,7 @@ impl<S: Source + ?Sized> Zip<S> {
             let name_length = u16_at(&dir, p + 28)? as usize;
             let name = utf8(dir.get(p + 46..p + 46 + name_length).ok_or(ZipError::Truncated)?);
             if !name.ends_with('/') {
-                let e = Entry { method: u16_at(&dir, p + 10)?, compressed_size: u32_at(&dir, p + 20)?, local_offset: u32_at(&dir, p + 42)? };
+                let e = Entry { method: u16_at(&dir, p + 10)?, compressed_size: u32_at(&dir, p + 20)?, size: u32_at(&dir, p + 24)?, local_offset: u32_at(&dir, p + 42)? };
                 match entries.iter_mut().find(|(k, _)| *k == name) {
                     Some(slot) => slot.1 = e,
                     None => entries.push((name, e)),
@@ -341,6 +356,19 @@ impl<S: Source + ?Sized> Zip<S> {
         self.entries.iter().map(|(n, _)| n.as_str()).collect()
     }
 
+    pub fn size(&self, name: &str) -> Option<u64> {
+        self.entries.iter().find(|(n, _)| n == name).map(|(_, e)| e.size)
+    }
+
+    fn unpack(&self, name: &str) -> Result<(u64, Vec<u8>), ZipError> {
+        let size = self.size(name).unwrap_or(0).min(MAX_ENTRY) as usize;
+        match self.stored(name)? {
+            (0, data) => Ok((0, data)),
+            (8, data) => inflate_at_most(&data, size).map(|b| (8, b)).map_err(|_| ZipError::Inflate),
+            _ => Err(ZipError::Packing(name.to_string())),
+        }
+    }
+
     fn stored(&self, name: &str) -> Result<(u64, Vec<u8>), ZipError> {
         let e = self.entries.iter().find(|(n, _)| n == name).ok_or_else(|| ZipError::Missing(name.to_string()))?.1;
         let head = self.file.slice(e.local_offset, e.local_offset + 30).map_err(io)?;
@@ -352,18 +380,67 @@ impl<S: Source + ?Sized> Zip<S> {
     }
 
     pub fn read(&self, name: &str) -> Result<String, ZipError> {
-        match self.stored(name)? {
-            (0, data) => Ok(text(&data)),
-            (8, data) => inflate(&data).map(|b| utf8(&b)).map_err(|_| ZipError::Inflate),
-            _ => Err(ZipError::Packing(name.to_string())),
-        }
+        let (method, bytes) = self.unpack(name)?;
+        Ok(if method == 0 { text(&bytes) } else { utf8(&bytes) })
     }
 
     pub fn read_bytes(&self, name: &str) -> Result<Vec<u8>, ZipError> {
-        match self.stored(name)? {
-            (0, data) => Ok(data),
-            (8, data) => inflate(&data).map_err(|_| ZipError::Inflate),
-            _ => Err(ZipError::Packing(name.to_string())),
+        self.unpack(name).map(|(_, b)| b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inflate_stops_past_its_limit() {
+        let stored = |n: u16| [&[1u8][..], &n.to_le_bytes(), &(!n).to_le_bytes(), &vec![7u8; n as usize]].concat();
+        assert_eq!(inflate_at_most(&stored(100), 100).map(|b| b.len()), Ok(100));
+        assert!(inflate_at_most(&stored(100), 99).is_err());
+        // Fixed Huffman: one literal, then the longest copy over and over, ends far past the limit.
+        let mut bomb = Vec::new();
+        let mut w = BitWriter::default();
+        w.put(1, 1);
+        w.put(1, 2);
+        w.code(0b00110000, 8);
+        for _ in 0..10_000 {
+            w.code(0b11000101, 8);
+            w.code(0, 5);
+        }
+        w.code(0, 7);
+        bomb.extend(w.done());
+        assert_eq!(inflate(&bomb).map(|b| b.len()), Ok(1 + 10_000 * 258));
+        assert!(inflate_at_most(&bomb, 1000).is_err());
+    }
+
+    #[derive(Default)]
+    struct BitWriter {
+        out: Vec<u8>,
+        acc: u32,
+        n: u32,
+    }
+
+    impl BitWriter {
+        fn put(&mut self, v: u32, bits: u32) {
+            self.acc |= v << self.n;
+            self.n += bits;
+            while self.n >= 8 {
+                self.out.push(self.acc as u8);
+                self.acc >>= 8;
+                self.n -= 8;
+            }
+        }
+        fn code(&mut self, v: u32, bits: u32) {
+            for i in (0..bits).rev() {
+                self.put((v >> i) & 1, 1);
+            }
+        }
+        fn done(mut self) -> Vec<u8> {
+            if self.n > 0 {
+                self.out.push(self.acc as u8);
+            }
+            self.out
         }
     }
 }

@@ -114,7 +114,7 @@ fn banner_video(bytes: &[u8]) -> Option<&'static str> {
 fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
     static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let file = std::env::temp_dir().join(format!("gryt-banner-{}-{n}.{}", std::process::id(), mime.trim_start_matches("video/")));
+    let file = crate::local_store::private_temp().join(format!("gryt-banner-{}-{n}.{}", std::process::id(), mime.trim_start_matches("video/")));
     if let Err(e) = std::fs::write(&file, &bytes) {
         return toast(c, format!("{}: {e}", ce::CANT_OPEN), toasts::Tone::Bad);
     }

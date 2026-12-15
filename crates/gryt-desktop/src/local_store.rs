@@ -21,6 +21,22 @@ pub fn config_base() -> Option<std::path::PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
 }
 
+// Linux /tmp is shared by every account, so decrypted and downloaded files go in a 0700 folder of our own.
+pub fn private_temp() -> std::path::PathBuf {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let cache = std::env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache")));
+        if let Some(dir) = cache.map(|c| c.join("gryt-rs").join("tmp")) {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            let made = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
+            if made.is_ok() && std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).is_ok() {
+                return dir;
+            }
+        }
+    }
+    std::env::temp_dir()
+}
+
 fn path() -> Option<std::path::PathBuf> {
     let base = config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("local-storage.json"))

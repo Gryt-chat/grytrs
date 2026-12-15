@@ -10,9 +10,9 @@ use crate::Shared;
 pub const PREFIX: &str = "sealed:";
 const CAP: usize = 100 * 1024 * 1024;
 
+// Any message can name any file id, so every key offered is kept and the one that authenticates wins.
 struct File {
-    conversation_id: String,
-    key: SealedAttachmentKey,
+    keys: Vec<(String, SealedAttachmentKey)>,
     shared: Arc<Mutex<Shared>>,
 }
 
@@ -26,7 +26,12 @@ pub fn register(file_id: &str, conversation_id: &str, key: SealedAttachmentKey, 
     if !valid_id(file_id) {
         return;
     }
-    FILES.lock().expect("sealed files").insert(file_id.into(), File { conversation_id: conversation_id.into(), key, shared });
+    let mut files = FILES.lock().expect("sealed files");
+    let file = files.entry(file_id.into()).or_insert_with(|| File { keys: Vec::new(), shared });
+    let offered = (conversation_id.to_string(), key);
+    if !file.keys.contains(&offered) {
+        file.keys.push(offered);
+    }
 }
 
 pub fn ids() -> Vec<String> {
@@ -38,19 +43,33 @@ pub fn url(file_id: &str) -> Option<String> {
 }
 
 pub async fn fetch(file_id: &str) -> Result<gryt_core::http::Response, gryt_core::http::Error> {
+    opened(file_id).await.map(|(r, _)| r)
+}
+
+async fn opened(file_id: &str) -> Result<(gryt_core::http::Response, Option<SealedAttachmentKey>), gryt_core::http::Error> {
     let fail = |e: &str| gryt_core::http::Error(e.to_string());
-    let (conversation_id, key, shared) = {
+    let (keys, shared) = {
         let files = FILES.lock().expect("sealed files");
         let f = files.get(file_id).ok_or_else(|| fail("not a sealed file"))?;
-        (f.conversation_id.clone(), f.key.clone(), f.shared.clone())
+        (f.keys.clone(), f.shared.clone())
     };
     let url = shared.lock().expect("ui state").server_file_url(file_id, false).ok_or_else(|| fail("no file address yet"))?;
     let mut r = gryt_core::http::get(&url, CAP).await?;
-    if r.status == 200 {
-        r.body = sealed_attachment::open(&r.body, &conversation_id, &key).map_err(|e| fail(&e))?;
-        r.content_type = key.mime.unwrap_or_else(|| "application/octet-stream".into());
+    if r.status != 200 {
+        return Ok((r, None));
     }
-    Ok(r)
+    let mut last = String::from("no key");
+    for (conversation_id, key) in keys {
+        match sealed_attachment::open(&r.body, &conversation_id, &key) {
+            Ok(body) => {
+                r.body = body;
+                r.content_type = key.mime.clone().unwrap_or_else(|| "application/octet-stream".into());
+                return Ok((r, Some(key)));
+            }
+            Err(e) => last = e,
+        }
+    }
+    Err(fail(&last))
 }
 
 pub fn waiting_for_address(file_id: &str) -> bool {
@@ -59,7 +78,7 @@ pub fn waiting_for_address(file_id: &str) -> bool {
 }
 
 pub fn clear_temp() {
-    let _ = std::fs::remove_dir_all(std::env::temp_dir().join("gryt-dm-files"));
+    let _ = std::fs::remove_dir_all(crate::local_store::private_temp().join("gryt-dm-files"));
 }
 
 pub fn open_url(cx: &mut gpui::App, url: &str) {
@@ -162,9 +181,9 @@ fn save(file_id: &str) -> Option<(PathBuf, bool)> {
         return None;
     }
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    let opened = match rt.block_on(fetch(file_id)) {
-        Ok(r) if r.status == 200 => r.body,
-        Ok(r) => {
+    let (opened, key) = match rt.block_on(opened(file_id)) {
+        Ok((r, key)) if r.status == 200 => (r.body, key),
+        Ok((r, _)) => {
             eprintln!("sealed   {} for {file_id}", r.status);
             return None;
         }
@@ -173,8 +192,8 @@ fn save(file_id: &str) -> Option<(PathBuf, bool)> {
             return None;
         }
     };
-    let name = FILES.lock().expect("sealed files").get(file_id).and_then(|f| f.key.name.clone());
-    let dir = std::env::temp_dir().join("gryt-dm-files").join(file_id);
+    let name = key.and_then(|k| k.name);
+    let dir = crate::local_store::private_temp().join("gryt-dm-files").join(file_id);
     let path = dir.join(temp_name(name.as_deref()));
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok()?;
     let marked = mark_downloaded(&path);

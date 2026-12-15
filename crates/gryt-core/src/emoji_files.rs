@@ -182,9 +182,8 @@ pub struct ZipImages {
 }
 
 pub fn images_from_zip<S: crate::zip::Source + ?Sized>(zip: &crate::zip::Zip<S>, max_bytes: u64) -> Result<ZipImages, crate::zip::ZipError> {
-    let entries = zip.names().into_iter().map(|path| zip.read_bytes(path).map(|b| (path, b))).collect::<Result<Vec<_>, _>>()?;
     let mut out = ZipImages::default();
-    for (path, bytes) in entries {
+    for path in zip.names() {
         if path.starts_with("__MACOSX/") {
             continue;
         }
@@ -194,7 +193,14 @@ pub fn images_from_zip<S: crate::zip::Source + ?Sized>(zip: &crate::zip::Zip<S>,
         };
         if !is_image(name) {
             out.skipped_non_image += 1;
-        } else if bytes.is_empty() {
+            continue;
+        }
+        if zip.size(path).is_some_and(|n| n > max_bytes) {
+            out.skipped_too_large += 1;
+            continue;
+        }
+        let bytes = zip.read_bytes(path)?;
+        if bytes.is_empty() {
             out.skipped_empty += 1;
         } else if bytes.len() as u64 > max_bytes {
             out.skipped_too_large += 1;
