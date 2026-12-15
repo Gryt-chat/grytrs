@@ -21,19 +21,6 @@ pub fn config_base() -> Option<std::path::PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
 }
 
-// Keys, pins and the seed: 0600 in a 0700 folder, so another account on the machine can't read them.
-pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-        #[cfg(unix)]
-        std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-    }
-    std::fs::write(path, bytes)?;
-    #[cfg(unix)]
-    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-    Ok(())
-}
-
 fn path() -> Option<std::path::PathBuf> {
     let base = config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("local-storage.json"))
@@ -129,6 +116,19 @@ pub fn theme_with(system_dark: bool) -> ThemeSettings {
 pub fn save(write: impl FnOnce(&mut ThemeSettings) -> (&'static str, String)) {
     let (key, value) = write(&mut theme());
     set_item(key, value);
+}
+
+// Keys, pins and the seed: 0600 in a 0700 folder, so another account on the machine can't read them.
+pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    }
+    std::fs::write(path, bytes)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(())
 }
 
 #[cfg(test)]
