@@ -7,6 +7,17 @@ static LINES: Mutex<VecDeque<(i64, String)>> = Mutex::new(VecDeque::new());
 
 const CHUNK: usize = 4096;
 
+// Captured lines go into bug reports, so a URL from a message is logged by its host alone.
+pub fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#']).next().unwrap_or_default().rsplit('@').next().unwrap_or_default()
+}
+
+// A Debug print of a state can carry codes, names and hosts; this keeps the variant name.
+pub fn variant(value: &impl std::fmt::Debug) -> String {
+    format!("{value:?}").split([' ', '{', '(']).next().unwrap_or_default().to_string()
+}
+
 fn push(at: i64, text: &str) {
     let mut held = LINES.lock().unwrap_or_else(|e| e.into_inner());
     held.push_back((at, br::log_line(at, text)));
@@ -189,4 +200,23 @@ fn capture(which: u32) {
             },
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls_and_states_are_logged_without_their_contents() {
+        assert_eq!(host("https://user:pw@docs.example.com:8443/d/abc?usp=sharing#x"), "docs.example.com:8443");
+        assert_eq!(host("chat.example/uploads/a.png"), "chat.example");
+        #[derive(Debug)]
+        #[allow(dead_code)]
+        enum State {
+            SigningIn { username: String },
+            Done,
+        }
+        assert_eq!(variant(&State::SigningIn { username: "someone".into() }), "SigningIn");
+        assert_eq!(variant(&State::Done), "Done");
+    }
 }

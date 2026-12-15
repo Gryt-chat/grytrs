@@ -139,11 +139,11 @@ pub fn queue(url: &str) {
     match deep_link::parse(url) {
         Some(DeepLink::Auth(_)) => println!("link     ignored a sign-in callback, which is the Electron app's (GrytRS signs in over loopback)"),
         Some(link) => {
-            println!("link     {link:?}");
+            println!("link     {}", crate::log_capture::variant(&link));
             WAITING.lock().expect("links").push(link);
             crate::wake();
         }
-        None => println!("link     ignored {url:?}"),
+        None => println!("link     ignored a link it cannot read"),
     }
 }
 

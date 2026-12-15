@@ -63,7 +63,7 @@ impl Previews {
                 let failure = match got {
                     Ok(Ok(r)) if r.status == 200 => {
                         let preview = serde_json::from_slice::<Preview>(&r.body)
-                            .map_err(|e| eprintln!("preview  unreadable answer for {url}: {e}"))
+                            .map_err(|e| eprintln!("preview  unreadable answer for {}: {e}", crate::log_capture::host(&url)))
                             .ok();
                         into.lock().expect("previews").insert(key(&base, &url), preview);
                         continue;
@@ -74,14 +74,14 @@ impl Previews {
                         Failure::Status { status: r.status, retry_after: r.retry_after, retry_after_ms }
                     }
                     Ok(Err(e)) => {
-                        eprintln!("preview  {e} for {url}");
+                        eprintln!("preview  {e} for {}", crate::log_capture::host(&url));
                         Failure::Network
                     }
                     Err(_) => Failure::Network,
                 };
                 match next_preview_step(&failure, attempt, random(), crate::now_ms() as f64) {
                     Step::Retry { delay_ms } => {
-                        eprintln!("preview  try {} for {url} failed, again in {delay_ms} ms", attempt + 1);
+                        eprintln!("preview  try {} for {} failed, again in {delay_ms} ms", attempt + 1, crate::log_capture::host(&url));
                         let again = again.clone();
                         std::thread::spawn(move || {
                             std::thread::sleep(std::time::Duration::from_millis(delay_ms as u64));

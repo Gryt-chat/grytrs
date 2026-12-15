@@ -70,9 +70,7 @@ fn open_in_browser(url: &str) {
 }
 
 // States can carry the pairing code, so the log only gets the name.
-fn variant(s: &impl std::fmt::Debug) -> String {
-    format!("{s:?}").split([' ', '{', '(']).next().unwrap_or_default().to_string()
-}
+use crate::log_capture::variant;
 
 pub fn start(c: &Client, claim: Claim) {
     stop("cancelled");
