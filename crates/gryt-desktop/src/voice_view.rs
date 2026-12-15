@@ -544,7 +544,7 @@ fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Con
         .text_size(px(t::TEXT_XS))
         .cursor_pointer()
         .child(div().pl(px(9.0)).pr(px(6.0)).py(px(2.0)).text_color(rgb(ON_VIDEO_TEXT)).child(gryt_core::stream_quality::resolution_label(st.height)))
-        .child(div().pl(px(6.0)).pr(px(9.0)).py(px(2.0)).bg(rgb(ON_VIDEO_FPS_BG)).text_color(rgb(ON_VIDEO_FPS)).child(format!("{} fps", st.fps.round() as u32)))
+        .child(div().pl(px(6.0)).pr(px(9.0)).py(px(2.0)).rounded_r_full().bg(rgb(ON_VIDEO_FPS_BG)).text_color(rgb(ON_VIDEO_FPS)).child(format!("{} fps", st.fps.round() as u32)))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |_, _, _, cx| {

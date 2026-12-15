@@ -224,11 +224,13 @@ fn row(
                     div()
                         .w_full()
                         .h(px(7.0))
+                        .rounded_b(px(t::radius_sm()))
                         .bg(rgba(0x00000059))
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(f32::from(item.progress) / 100.0))
+                                .rounded_bl(px(t::radius_sm()))
                                 .bg(rgb(t::ACCENT_9)),
                         ),
                 ),
