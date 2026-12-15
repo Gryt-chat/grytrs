@@ -14,6 +14,7 @@ use crate::{toasts, Shared};
 static KEYS: LazyLock<Mutex<HashMap<String, (String, DmKeyPair, String)>>> = LazyLock::new(Default::default);
 static PLAINTEXT_OK: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SEALED_V1: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static SETTLED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static OLDER: LazyLock<Mutex<HashMap<String, (bool, bool)>>> = LazyLock::new(Default::default);
 static WAITING: LazyLock<Mutex<Vec<(UnboundedSender<Command>, Held)>>> = LazyLock::new(Default::default);
 
@@ -32,6 +33,11 @@ pub fn set_keys(shared: &Arc<Mutex<Shared>>, scope: &str, me: &str, keys: DmKeyP
     KEYS.lock().expect("dm keys").insert(host, (me.to_string(), keys, scope.to_string()));
     reopen(shared);
     flush(shared);
+}
+
+pub fn settle(shared: &Arc<Mutex<Shared>>) {
+    SETTLED.lock().expect("settled").insert(shared.lock().expect("ui state").host.clone());
+    reopen(shared);
 }
 
 // Rows wait while their sender has no pin, so this runs again whenever member keys are evaluated.
@@ -64,8 +70,9 @@ fn open_one(host: &str, m: &mut Message) -> BTreeMap<String, gryt_core::sealed_a
         return BTreeMap::new();
     }
     let keys = KEYS.lock().expect("dm keys");
-    let Some((me, k, scope)) = keys.get(host) else { return sm::open_row(m, None, |_| None) };
-    sm::open_row(m, Some((me, k)), |sender| if sender == me { Some(k.public_key) } else { crate::mls_desktop::pinned_dm_key(scope, sender) })
+    let Some((me, k, scope)) = keys.get(host) else { return sm::open_row(m, None, |_| None, false) };
+    let settled = SETTLED.lock().expect("settled").contains(host);
+    sm::open_row(m, Some((me, k)), |sender| if sender == me { Some(k.public_key) } else { crate::mls_desktop::pinned_dm_key(scope, sender) }, settled)
 }
 
 pub fn open(shared: &Arc<Mutex<Shared>>, host: &str, m: &mut Message) {
