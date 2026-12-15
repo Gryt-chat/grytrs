@@ -224,8 +224,24 @@ mod win {
         std::fs::read(std::env::current_exe().ok()?).ok()
     }
 
+    fn install_root() -> Result<PathBuf, String> {
+        Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("No local app data folder.")?).join("Programs").join("GrytRS"))
+    }
+
+    // A bare "reg" or "cmd" would be looked up next to the setup first, which is usually Downloads.
+    fn system32(exe: &str) -> PathBuf {
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32").join(exe)
+    }
+
     fn here() -> Result<PathBuf, String> {
         std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).ok_or_else(|| "Can't find where GrytRS is installed.".into())
+    }
+
+    fn same_dir(a: &Path, b: &Path) -> bool {
+        match (a.canonicalize(), b.canonicalize()) {
+            (Ok(a), Ok(b)) => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
+            _ => false,
+        }
     }
 
     fn read(path: &Path) -> Option<String> {
@@ -276,7 +292,7 @@ mod win {
     }
 
     fn install(exe: &[u8], zip: &[u8], version: &str, quiet: bool) -> Result<(), String> {
-        let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("No local app data folder.")?).join("Programs").join("GrytRS");
+        let root = install_root()?;
         let current = read(&root.join("current")).filter(|v| root.join(format!("app-{v}")).join(APP_EXE).is_file());
         // Running an old setup again must not undo an update, so an install that's as new just opens.
         if current.as_deref().is_some_and(|c| !newer(version, c)) {
@@ -334,16 +350,15 @@ mod win {
     }
 
     fn unzip(zip: &Path, into: &Path) -> bool {
-        let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join(r"System32\tar.exe");
-        Command::new(tar).arg("-xf").arg(zip).arg("-C").arg(into).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success())
+        Command::new(system32("tar.exe")).arg("-xf").arg(zip).arg("-C").arg(into).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success())
     }
 
     fn reg(args: &[&str]) -> bool {
-        Command::new("reg").args(args).creation_flags(NO_WINDOW).output().is_ok_and(|o| o.status.success())
+        Command::new(system32("reg.exe")).args(args).creation_flags(NO_WINDOW).output().is_ok_and(|o| o.status.success())
     }
 
     fn reg_value(key: &str, name: Option<&str>) -> Option<String> {
-        let mut cmd = Command::new("reg");
+        let mut cmd = Command::new(system32("reg.exe"));
         cmd.args(["query", key]).creation_flags(NO_WINDOW);
         match name {
             Some(n) => cmd.args(["/v", n]),
@@ -369,6 +384,10 @@ mod win {
 
     fn uninstall(quiet: bool) -> Result<(), String> {
         let root = here()?;
+        // The last step deletes this whole folder, so it has to be the one setup installs to.
+        if !same_dir(&root, &install_root()?) || !root.join("current").is_file() {
+            return Err(format!("{} isn't where GrytRS is installed, so nothing was removed.", root.display()));
+        }
         const YES: i32 = 6;
         if !quiet && message("Remove GrytRS from this PC?\n\nYour accounts, messages and settings stay, so installing it again picks up where you left off.", 0x24) != YES {
             return Ok(());
@@ -409,7 +428,7 @@ mod win {
         reg(&["delete", UNINSTALL, "/f"]);
         // The running launcher can't delete itself, so a hidden shell removes the folder once it has exited.
         let line = format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", root.display());
-        Command::new("cmd").raw_arg(line).creation_flags(NO_WINDOW).spawn().map(drop).map_err(|e| e.to_string())
+        Command::new(system32("cmd.exe")).raw_arg(line).creation_flags(NO_WINDOW).spawn().map(drop).map_err(|e| e.to_string())
     }
 
     fn make_setup(args: &[OsString]) -> Result<(), String> {
