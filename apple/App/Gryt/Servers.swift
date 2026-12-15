@@ -970,6 +970,7 @@ final class Shell {
     private var scanTurn = 0
     private var approving = false
     var link: Pairing?
+    var linkMatched = false
     var linkRole: LinkRole?
     var linkQr: UIImage?
     private var linkHosts: [String] = []
@@ -1203,6 +1204,12 @@ final class Shell {
         }
     }
 
+    func linkMatch() {
+        guard link?.phase == "comparing", linkRole == .newDevice else { return }
+        try? pairing?.send(.linkMatch)
+        linkMatched = true
+    }
+
     func mismatch() {
         guard link?.phase == "comparing" else { return }
         try? pairing?.send(.linkStop(reason: "mismatch"))
@@ -1225,6 +1232,7 @@ final class Shell {
         switch event {
         case let .link(state), let .approve(state):
             link = state
+            if state.phase == "comparing" { linkMatched = false }
             if state.phase == "showing", let qr = state.qr { try? pairing?.send(.qr(text: qr, px: 512)) }
             if state.phase == "joining" { sendReady(force: false) }
             if state.phase == "browser", let url = state.url.flatMap(URL.init(string:)) { UIApplication.shared.open(url) }

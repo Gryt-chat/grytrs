@@ -88,6 +88,7 @@ public enum Command: Encodable, Sendable {
     case linkReady(devices: [LinkedDevice])
     case linkHistoryKept(ok: Bool)
     case linkStop(reason: String)
+    case linkMatch
     case approveStart(relay: String, code: String? = nil, qr: String? = nil)
     case scan(text: String, want: String)
     case approve(servers: [ApprovedServer], name: String)
@@ -512,6 +513,8 @@ public enum Command: Encodable, Sendable {
         case let .linkStop(reason):
             try c.encode("link_stop", forKey: .type)
             try c.encode(reason, forKey: .reason)
+        case .linkMatch:
+            try c.encode("link_match", forKey: .type)
         case let .approveStart(relay, code, qr):
             try c.encode("approve_start", forKey: .type)
             try c.encode(relay, forKey: .relay)

@@ -236,13 +236,14 @@ struct LinkScreen: View {
                 .accessibilityIdentifier("link-code")
             line("On a device that already has your Gryt, open You, then Link a device, and type this code.")
         case (_, "comparing"), (_, "confirming"):
-            if role == .approver { line("\(device) wants to link. Check it shows these four, in this order.") } else { line("Check your other device shows these four, in this order. You confirm it there.") }
+            if role == .approver { line("\(device) wants to link. Check it shows these four, in this order.") } else { line("Check your other device shows these four, in this order. If it does, tap They match here and approve it there.") }
             if role == .approver, let near = state?.near { line(near) }
             emoji(state?.emoji ?? [])
             if role == .approver {
                 GrytButton(title: "They match", wide: true) { shell.answerMatch(true) }
                 GrytButton(title: "They don't match", tone: .neutral, wide: true) { shell.answerMatch(false) }
             } else {
+                if shell.linkMatched { line("Waiting for your other device…") } else { GrytButton(title: "They match", wide: true) { shell.linkMatch() } }
                 GrytButton(title: "They don't match", tone: .neutral, wide: true) { shell.mismatch() }
             }
         case (.approver, "claiming"), (.approver, "waiting"):

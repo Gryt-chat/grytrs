@@ -2071,7 +2071,7 @@ impl Client {
                                 renewed: arg == "renewed",
                             })
                         }
-                        ("new", "comparing") => l.link = Some(NewDevice::Comparing { emoji: linking::sample_emoji(), deadline: now + 60_000 }),
+                        ("new", "comparing") => l.link = Some(NewDevice::Comparing { emoji: linking::sample_emoji(), deadline: now + 60_000, matched: false }),
                         ("new", "signing") => l.link = Some(NewDevice::SigningIn("sivert".into())),
                         ("new", "joining") => l.link = Some(NewDevice::Joining(arg.parse().unwrap_or(1))),
                         ("new", "linked" | "done") => {

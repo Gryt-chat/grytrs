@@ -1256,6 +1256,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private var approving = false
     var link by mutableStateOf<PairingState?>(null)
         private set
+    var linkMatched by mutableStateOf(false)
+        private set
     var linkRole by mutableStateOf<LinkRole?>(null)
         private set
     var linkQr by mutableStateOf<ImageBitmap?>(null)
@@ -1495,6 +1497,12 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         }
     }
 
+    fun linkMatch() {
+        if (link?.phase != "comparing" || linkRole != LinkRole.NewDevice) return
+        pairing?.send(JSONObject(mapOf("type" to "link_match")))
+        linkMatched = true
+    }
+
     fun mismatch() {
         if (link?.phase == "comparing") pairing?.send(JSONObject(mapOf("type" to "link_stop", "reason" to "mismatch")))
     }
@@ -1526,6 +1534,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 val emoji = e.optJSONArray("emoji")?.objects()?.map { it.getString("emoji") to it.getString("name") }.orEmpty()
                 val state = PairingState(e.getString("phase"), e.text("code"), emoji, e.text("from"), e.optJSONObject("device")?.text("name"), e.text("text"), e.text("near"), e.text("url"))
                 link = state
+                if (state.phase == "comparing") linkMatched = false
                 if (state.phase == "browser") state.url?.let { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 if (state.phase == "showing") e.text("qr")?.let { pairing?.send(JSONObject(mapOf("type" to "qr", "text" to it, "px" to 512))) }
                 if (state.phase == "joining") {

@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::pairing_crypto::{self as pc, PairingKey, Session};
 use crate::pairing_envelope::{self as pe, Account, Envelope, Server};
@@ -59,6 +59,7 @@ pub struct Options {
     pub stop: watch::Receiver<Option<&'static str>>,
     pub ready: oneshot::Receiver<Vec<ServerDevice>>,
     pub history: Option<HistoryNeeds>,
+    pub matched: mpsc::UnboundedReceiver<()>,
 }
 
 struct Current {
@@ -106,6 +107,7 @@ async fn attempt(o: &mut Options, current: &mut Option<Current>, renewed: Option
     let deadline_ms = now_ms() + o.approval_ms;
     let hello = json!({ "t": "hello", "name": o.device.name, "app": o.device.app, "platform": o.device.platform, "deadline": deadline_ms });
     o.relay.post(&created.id, &created.token, json!({ "type": "sealed", "body": seal_json(session, &hello)? })).await?;
+    while o.matched.try_recv().is_ok() {}
     (o.on_state)(&State::Comparing { emoji: session.emoji, deadline_ms });
 
     let sealed = or_stop(&mut o.stop, async { Ok(cur.mailbox.next(&o.relay, Some(deadline_ms)).await?) }).await?;
@@ -234,6 +236,9 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
             Attempt::Renew(why) => outcome = attempt(o, current, Some(why)).await?,
         }
     };
+    // Nothing from the envelope is kept until this device's user has matched the pictures too.
+    let matched = &mut o.matched;
+    or_stop(&mut o.stop, async { matched.recv().await.ok_or_else(|| ended("cancelled")) }).await?;
     let cur = current.as_mut().ok_or_else(|| ended("relay_error"))?;
     let tokens = match &envelope.account {
         Some(account) => Some(sign_in(o, cur, account, &envelope.from).await?),
@@ -313,6 +318,7 @@ mod tests {
         let (ready_tx, ready) = oneshot::channel();
         let ready_tx = std::sync::Mutex::new(Some(ready_tx));
         let (_stop_tx, stop) = watch::channel(None);
+        let (match_tx, matched) = mpsc::unbounded_channel();
         let o = Options {
             relay: Relay::new(&origin),
             device: DeviceInfo { name: "Mac".into(), app: "Gryt desktop".into(), platform: "macOS".into() },
@@ -326,6 +332,7 @@ mod tests {
                 println!("N {s:?}");
                 match s {
                     State::Showing { code, .. } => std::fs::write(&code_file, code).unwrap(),
+                    State::Comparing { .. } => match_tx.send(()).unwrap(),
                     State::Joining { .. } => {
                         let devices = vec![ServerDevice { host: "127.0.0.1:5013".into(), device_id: "dev-n".into() }];
                         let _ = ready_tx.lock().unwrap().take().unwrap().send(devices);
@@ -336,6 +343,7 @@ mod tests {
             stop,
             ready,
             history: None,
+            matched,
         };
         assert!(matches!(run(o).await, State::Done { .. }));
     }

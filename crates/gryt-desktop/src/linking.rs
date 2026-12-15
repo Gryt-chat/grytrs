@@ -13,7 +13,7 @@ pub enum NewDevice {
     Warn,
     Opening,
     Showing { qr: String, code: String, renewed: bool },
-    Comparing { emoji: Emoji, deadline: i64 },
+    Comparing { emoji: Emoji, deadline: i64, matched: bool },
     SigningIn(String),
     Joining(usize),
     Linked { from: String, done: bool },
@@ -223,12 +223,14 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .children(renewed.then(|| muted_xs(p::LINK_RENEWED)))
             .child(waiting("link-waiting", p::LINK_WAITING))
             .into_any_element(),
-        NewDevice::Comparing { emoji, deadline } => col(16.0)
+        NewDevice::Comparing { emoji, deadline, matched } => col(16.0)
             .child(description(p::LINK_COMPARE))
             .child(emoji_row(&emoji))
             .child(muted_xs(p::seconds_left_text(p::seconds_left(Some(deadline), crate::now_ms()))))
+            .children(matched.then(|| waiting("link-matched", p::LINK_WAITING)))
             .child(
                 row()
+                    .children((!matched).then(|| small("link-match", ui::Tone::Primary, p::LINK_MATCH, crate::pairing_run::link_matched, cx)))
                     .child(small("link-mismatch", ui::Tone::Danger, p::LINK_MISMATCH, |_| crate::pairing_run::stop_link("mismatch"), cx))
                     .child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)),
             )
