@@ -396,21 +396,6 @@ impl Player {
     pub fn open_bgra(source: &str) -> Option<Self> {
         Self::open(source, true)
     }
-    pub fn duration_of(source: &str) -> Option<f64> {
-        let player = Self::open(source, false)?;
-        let start = Instant::now();
-        while start.elapsed().as_secs() < 5 {
-            if player.status() == Status::Failed {
-                break;
-            }
-            let duration = player.duration();
-            if duration > 0.0 {
-                return Some(duration);
-            }
-            std::thread::sleep(Duration::from_millis(80));
-        }
-        None
-    }
     pub fn status(&self) -> Status {
         self.state.lock().expect("player").status
     }
