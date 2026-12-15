@@ -33,12 +33,12 @@ pub fn set(on: bool) {
     #[cfg(target_os = "macos")]
     mac::apply(on);
     #[cfg(windows)]
-    win::apply(on);
+    win::apply(on, true);
 }
 
 pub fn sync() {
     #[cfg(windows)]
-    std::thread::spawn(|| win::apply(enabled()));
+    std::thread::spawn(|| win::apply(enabled(), false));
 }
 
 pub fn start_minimized() -> bool {
@@ -75,10 +75,12 @@ mod win {
         reg.args(args).output().is_ok_and(|o| o.status.success())
     }
 
-    pub fn apply(on: bool) {
+    // Task Manager's off switch for the Run value lives in APPROVED, so only the in-app switch clears it.
+    pub fn apply(on: bool, by_user: bool) {
         let name = crate::APP_ID;
-        // Task Manager's off switch for the Run value lives here; a stale one would keep it from starting.
-        reg(&["delete", APPROVED, "/v", name, "/f"]);
+        if by_user {
+            reg(&["delete", APPROVED, "/v", name, "/f"]);
+        }
         if !on {
             reg(&["delete", RUN, "/v", name, "/f"]);
             return;
