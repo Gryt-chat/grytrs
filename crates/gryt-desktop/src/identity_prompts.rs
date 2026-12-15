@@ -243,6 +243,16 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                                let copied = copy.clone();
+                                cx.spawn(async move |_, cx| {
+                                    cx.background_executor().timer(std::time::Duration::from_secs(60)).await;
+                                    let _ = cx.update(|cx| {
+                                        if cx.read_from_clipboard().and_then(|i| i.text()).as_deref() == Some(copied.as_str()) {
+                                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+                                        }
+                                    });
+                                })
+                                .detach();
                             }),
                         ),
                 )

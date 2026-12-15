@@ -61,9 +61,7 @@ impl gryt_session::storage::Storage for Store {
     }
 
     fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
-        let path = file(key)?;
-        std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
-        std::fs::write(path, value).map_err(|e| e.to_string())
+        crate::local_store::write_private(&file(key)?, value).map_err(|e| e.to_string())
     }
 
     fn delete(&self, key: &str) -> Result<(), String> {
