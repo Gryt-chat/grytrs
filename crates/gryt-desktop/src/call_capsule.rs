@@ -190,7 +190,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 match crate::owls::designed_for(&m.name, m.worn.as_deref())
                                     .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
                                 {
-                                    Some(image) => disc.child(img(image).size_full()),
+                                    Some(image) => disc.child(img(image).size_full().rounded_full()),
                                     None => disc
                                         .flex()
                                         .items_center()

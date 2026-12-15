@@ -91,7 +91,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_wrap()
         .items_center()
         .gap_4()
-        .child(div().size(px(64.0)).flex_none().rounded_full().overflow_hidden().bg(rgb(t::NEUTRAL_3)).child(gpui::img(picture).size(px(64.0))))
+        .child(div().size(px(64.0)).flex_none().rounded_full().overflow_hidden().bg(rgb(t::NEUTRAL_3)).child(gpui::img(picture).size(px(64.0)).rounded_full()))
         .child(
             div()
                 .flex()
