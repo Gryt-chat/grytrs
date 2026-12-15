@@ -285,7 +285,12 @@ fn attachments_of(v: Option<&J>) -> Vec<String> {
         Some(J::Str(s)) => s.split(crate::js::is_space).map(str::to_string).collect(),
         _ => Vec::new(),
     };
-    list.into_iter().filter(|u| u.starts_with("https://")).collect()
+    list.into_iter().filter(|u| on_discord_cdn(u)).collect()
+}
+
+// The export is a file someone may have handed over, so its links are only fetched from Discord's own CDN.
+fn on_discord_cdn(url: &str) -> bool {
+    crate::md_image::parse(url).is_some_and(|u| u.scheme == "https" && matches!(u.host.as_str(), "cdn.discordapp.com" | "media.discordapp.net"))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -572,4 +577,18 @@ pub fn links_expire_at(urls: &[String]) -> Option<f64> {
         }
     }
     soonest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attachments_only_come_from_discord() {
+        assert!(on_discord_cdn("https://cdn.discordapp.com/attachments/1/2/a.png"));
+        assert!(on_discord_cdn("https://media.discordapp.net/attachments/1/2/a.png?x=1"));
+        assert!(!on_discord_cdn("https://intranet.example/secret"));
+        assert!(!on_discord_cdn("https://cdn.discordapp.com.example/a.png"));
+        assert!(!on_discord_cdn("http://cdn.discordapp.com/a.png"));
+    }
 }
