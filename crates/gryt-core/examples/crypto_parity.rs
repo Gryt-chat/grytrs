@@ -320,7 +320,7 @@ fn run(op: &str, a: &Value) -> Out {
             // The TS side has no pin here, so the envelope's own sender stands in for it.
             let sender = serde_json::from_str::<Value>(row.sealed.as_deref().unwrap_or("null")).ok().and_then(|v| gryt_core::server_pins::base64url_decode(v["sender"].as_str()?).and_then(|b| b.try_into().ok()));
             row.sender_id.get_or_insert_with(|| "sender".into());
-            let files = sealed_message::open_row(&mut row, Some((text(&a["memberId"]), &k)), |_| sender);
+            let files = sealed_message::open_row(&mut row, Some((text(&a["memberId"]), &k)), |_| sender, false);
             let state = match row.sealed_state {
                 Some(sealed_message::SealedState::Open) => "open",
                 Some(sealed_message::SealedState::Locked) => "locked",

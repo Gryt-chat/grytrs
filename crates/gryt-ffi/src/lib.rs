@@ -305,7 +305,7 @@ fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES], files: &
         gryt_core::server_pins::base64url_decode(&pin.dm_public_key)?.try_into().ok()
     };
     for m in rows {
-        let opened = sealed_message::open_row(m, Some((&me, &keys)), pinned);
+        let opened = sealed_message::open_row(m, Some((&me, &keys)), pinned, false);
         sealed::keep(files, &m.conversation_id, opened);
     }
 }
