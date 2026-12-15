@@ -55,13 +55,16 @@ fn file(scope: &str, kind: &str) -> Option<std::path::PathBuf> {
 }
 
 pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) {
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
     let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, bytes).is_ok() {
+    if crate::local_store::write_private(&tmp, bytes).is_ok() {
         let _ = std::fs::rename(&tmp, path);
     }
+}
+
+// A pin file that exists but doesn't parse would reset every pin, so DMs stay off until it's fixed.
+pub fn pins_unreadable() -> bool {
+    let text = dir().and_then(|d| std::fs::read_to_string(d.join("peer-pins.json")).ok());
+    text.is_some_and(|t| serde_json::from_str::<Pins>(&t).is_err())
 }
 
 static PEER_PINS: LazyLock<Arc<Mutex<Pins>>> = LazyLock::new(|| {
@@ -102,6 +105,9 @@ pub(crate) fn note_account_sign_in() {
 }
 
 fn save_pins(pins: &Pins) {
+    if pins_unreadable() {
+        return;
+    }
     if let (Some(d), Ok(text)) = (dir(), serde_json::to_string(pins)) {
         write(&d.join("peer-pins.json"), text.as_bytes());
     }
@@ -168,8 +174,7 @@ impl gryt_session::storage::Storage for Files {
 
     fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
         let path = dir().ok_or("No folder for Gryt's files.")?.join(key);
-        std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
-        std::fs::write(path, value).map_err(|e| e.to_string())
+        crate::local_store::write_private(&path, value).map_err(|e| e.to_string())
     }
 
     fn delete(&self, key: &str) -> Result<(), String> {
