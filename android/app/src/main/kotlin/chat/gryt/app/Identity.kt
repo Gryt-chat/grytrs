@@ -239,7 +239,7 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                 Line("On a device that already has your Gryt, open You, then Link a device, and type this code.")
             }
             role to "comparing", role to "confirming" -> {
-                Line(if (role == LinkRole.Approver) "$device wants to link. Check it shows these four, in this order." else "Check your other device shows these four, in this order. You confirm it there.")
+                Line(if (role == LinkRole.Approver) "$device wants to link. Check it shows these four, in this order." else "Check your other device shows these four, in this order. If it does, tap They match here and approve it there.")
                 if (role == LinkRole.Approver) state?.near?.let { Line(it) }
                 Row(Modifier.fillMaxWidth().padding(vertical = space(3))) {
                     state?.emoji.orEmpty().forEach { (glyph, name) ->
@@ -253,6 +253,7 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                     GrytButton("They match", modifier = Modifier.fillMaxWidth()) { shell.answerMatch(true) }
                     GrytButton("They don't match", Tone.Neutral, Modifier.fillMaxWidth()) { shell.answerMatch(false) }
                 } else {
+                    if (shell.linkMatched) Line("Waiting for your other device…") else GrytButton("They match", modifier = Modifier.fillMaxWidth()) { shell.linkMatch() }
                     GrytButton("They don't match", Tone.Neutral, Modifier.fillMaxWidth()) { shell.mismatch() }
                 }
             }
