@@ -1368,6 +1368,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .border_l_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
+        .rounded_br(t::inner(t::radius_surface()))
         .child(with_a_game(c, cx))
         .child(staged(c, cx))
         .children(used_before(cx))
