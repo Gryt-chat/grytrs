@@ -100,8 +100,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let shown = view.update_toast.as_ref().filter(|s| !s.dismissed)?;
+pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
     let (plain, action) = ut::subtitle(shown);
     let phase = shown.phase;
     let pill = div()
@@ -171,32 +170,30 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     cx.notify();
                 }))
         }));
-    Some(
-        div()
-            .w(px(350.0))
-            .px(px(10.0))
-            .py_2()
-            .rounded(px(8.0))
-            .bg(rgb(t::NEUTRAL_2))
-            .border_1()
-            .border_color(rgb(t::NEUTRAL_6))
-            .shadow_lg()
-            .text_size(px(t::TEXT_SM))
-            .line_height(px(t::TEXT_SM * 1.4))
-            .text_color(rgb(t::TEXT))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(div().min_w_0().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ut::TITLE))
-                    .child(div().flex().flex_none().items_center().gap_2().child(pill).child(close)),
-            )
-            .children(bar)
-            .child(subtitle)
-            .into_any_element(),
-    )
+    div()
+        .w(px(350.0))
+        .px(px(10.0))
+        .py_2()
+        .rounded(px(8.0))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .shadow_lg()
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(t::TEXT_SM * 1.4))
+        .text_color(rgb(t::TEXT))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(div().min_w_0().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ut::TITLE))
+                .child(div().flex().flex_none().items_center().gap_2().child(pill).child(close)),
+        )
+        .children(bar)
+        .child(subtitle)
+        .into_any_element()
 }
 
 pub fn feed(st: &mut Shared, status: ut::Status, now: i64) {
