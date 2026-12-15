@@ -557,7 +557,16 @@ fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
                 .rounded(px(t::radius_sm()))
                 .border_1()
                 .border_color(rgb(t::BORDER))
-                .children(steps.iter().map(|s| div().h(px(24.0)).flex_1().min_w(px(0.0)).bg(crate::member_card::css_colour(s).unwrap_or_else(|| rgb(t::SURFACE))))),
+                .children(steps.iter().enumerate().map(|(i, s)| {
+                    let r = t::inner(t::radius_sm());
+                    div()
+                        .h(px(24.0))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .when(i == 0, |d| d.rounded_l(r))
+                        .when(i + 1 == steps.len(), |d| d.rounded_r(r))
+                        .bg(crate::member_card::css_colour(s).unwrap_or_else(|| rgb(t::SURFACE)))
+                })),
         )
         .into_any_element()
 }
@@ -779,6 +788,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .border_b_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
+        .rounded_t(t::inner(t::radius_lg()))
         .px_3()
         .py_2()
         .cursor(if dragging { gpui::CursorStyle::ClosedHand } else { gpui::CursorStyle::OpenHand })
@@ -823,6 +833,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .border_t_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
+        .rounded_b(t::inner(t::radius_lg()))
         .px_3()
         .py_2()
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(if dirty { ed::NOT_SAVED } else { ed::SAVED }))

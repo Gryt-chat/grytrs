@@ -132,7 +132,7 @@ fn quote() -> gpui::Div {
         .pl(px(12.0))
         .pr(px(12.0))
         .py(px(10.0))
-        .child(div().absolute().left_0().top_0().bottom_0().w(px(3.0)).bg(rgb(t::DANGER_8)))
+        .child(crate::ui::edge_stripe(rgb(t::DANGER_8), 3.0, px(t::radius_md())).absolute().left_0().top_0().bottom_0().w(px(3.0)))
 }
 
 fn header(name: &str, count: i64, unverified: bool) -> AnyElement {

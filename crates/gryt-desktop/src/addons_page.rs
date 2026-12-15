@@ -263,8 +263,8 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
     let theme = addon.text("type") == Some("theme");
     let on = enabled(&id);
     let top = match banner(addon) {
-        Some(b) => div().w_full().h(px(120.0)).overflow_hidden().child(gpui::img(gpui::ImageSource::Render(b)).size_full().object_fit(gpui::ObjectFit::Cover)).into_any_element(),
-        None => div().w_full().h(px(120.0)).bg(rgb(if theme { t::ACCENT_9 } else { t::SECONDARY_9 })).into_any_element(),
+        Some(b) => div().w_full().h(px(120.0)).overflow_hidden().child(gpui::img(gpui::ImageSource::Render(b)).size_full().rounded_t(t::inner(t::radius_md())).object_fit(gpui::ObjectFit::Cover)).into_any_element(),
+        None => div().w_full().h(px(120.0)).rounded_t(t::inner(t::radius_md())).bg(rgb(if theme { t::ACCENT_9 } else { t::SECONDARY_9 })).into_any_element(),
     };
     let key = id.clone();
     div()

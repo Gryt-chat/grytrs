@@ -144,6 +144,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .max_h(px(384.0))
         .overflow_y_scroll()
         .children(view.pins.iter().cloned().enumerate().map(|(i, m)| {
+            let last = i + 1 == view.pins.len();
             let body: String = m.body().chars().take(300).collect();
             let id = m.message_id.clone();
             div()
@@ -154,6 +155,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .px_3()
                 .py_2()
                 .cursor_pointer()
+                .when(last, |d| d.rounded_b(t::inner(t::radius_popup())))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     close_pins(this);
