@@ -126,7 +126,7 @@ fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
 pub fn crop_preview(c: &Client, key: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
     let shared = c.shared.clone();
     let view = shared.lock().expect("ui state");
-    let mut row = my_row(&view)?;
+    let mut row = my_row(c, &view)?;
     if c.card_edit.open {
         row.profile = draft_now(c, cx);
     }
@@ -209,7 +209,7 @@ fn read_avatar(c: &mut Client, cx: &mut Context<Client>) {
     use gryt_core::owl_avatar::{face, Face};
     let found = {
         let st = c.shared.lock().expect("ui state");
-        my_row(&st).map(|row| {
+        my_row(c, &st).map(|row| {
             let url = row.avatar.as_deref().and_then(|a| st.file_url(a, false));
             (face(url, &row.name, row.worn.as_deref()), st.token.clone())
         })
@@ -255,8 +255,34 @@ fn read_avatar(c: &mut Client, cx: &mut Context<Client>) {
     c.card_edit.avatar = read_pixels(&rgba, size.width.0 as usize, size.height.0 as usize);
 }
 
-fn my_row(view: &Shared) -> Option<crate::Row> {
-    view.members.iter().find(|m| m.id == view.me).cloned()
+// Off every server there's no member row, so the preview is drawn from the nickname and owl, as Gryt does.
+fn my_row(c: &Client, view: &Shared) -> Option<crate::Row> {
+    view.members.iter().find(|m| m.id == view.me).cloned().or_else(|| solo_row(&c.session.nickname))
+}
+
+fn solo_row(name: &str) -> Option<crate::Row> {
+    (!name.is_empty()).then(|| crate::Row {
+        id: name.to_string(),
+        name: name.to_string(),
+        tag: None,
+        role: "member".into(),
+        presence: "online".into(),
+        voice: None,
+        level: 0.0,
+        target: 0.0,
+        avatar: None,
+        worn: crate::local_store::get_item(gryt_core::owl_designer::STORED_WORN_KEY).filter(|w| !w.is_empty()),
+        banner: None,
+        avatar_video: false,
+        activity: None,
+        game: None,
+        tier: String::new(),
+        roles: Vec::new(),
+        joined_ms: None,
+        renames: (None, None),
+        fingerprint: None,
+        profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
+    })
 }
 
 fn text_of(_c: &Client, field: &gpui::Entity<crate::composer::Composer>, cx: &Context<Client>) -> String {
@@ -299,13 +325,13 @@ fn fill_fields(c: &Client, card: &CardProfile, window: &mut Window, cx: &mut Con
     set(&c.card_status, card.status_line.clone().unwrap_or_default(), window, cx);
     set(&c.card_c1, card.card_style.c1.clone().unwrap_or_else(|| ce::START.0.into()), window, cx);
     set(&c.card_c2, card.card_style.c2.clone().unwrap_or_else(|| ce::START.1.into()), window, cx);
-    let ink = card.card_style.p_ink.clone().or_else(|| paint(&c.shared.lock().expect("ui state"), &card.card_style).map(|p| p.drawn_ink));
+    let ink = card.card_style.p_ink.clone().or_else(|| paint(c, &c.shared.lock().expect("ui state"), &card.card_style).map(|p| p.drawn_ink));
     set(&c.card_ink, ink.clone().unwrap_or_default(), window, cx);
     c.card_ink_shown.lock().expect("ink").clone_from(&ink);
 }
 
 pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
-    let saved = my_row(&c.shared.lock().expect("ui state")).map(|r| r.profile).unwrap_or_default();
+    let saved = my_row(c, &c.shared.lock().expect("ui state")).map(|r| r.profile).unwrap_or_default();
     c.card_edit = Edit { open: true, draft: saved.clone(), saved: saved.clone(), ..Edit::default() };
     fill_fields(c, &saved, window, cx);
     read_avatar(c, cx);
@@ -324,7 +350,7 @@ pub fn show_shared(c: &mut Client, text: &str, window: &mut Window, cx: &mut Con
 
 fn banner_colours(c: &Client) -> Option<gryt_core::banner_colours::BannerColours> {
     let st = c.shared.lock().expect("ui state");
-    let (id, video) = my_row(&st)?.banner?;
+    let (id, video) = my_row(c, &st)?.banner?;
     if video {
         return None;
     }
@@ -451,7 +477,7 @@ pub fn pick_preset(c: &mut Client, id: &str, window: &mut Window, cx: &mut Conte
         Some(None) => {
             let shown = match &c.card_edit.banner {
                 Some(pending) => pending.is_some(),
-                None => my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some()),
+                None => my_row(c, &c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some()),
             };
             if shown {
                 c.card_edit.banner = Some(None);
@@ -615,7 +641,7 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
 }
 
 fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
-    let playing = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.game.is_some());
+    let playing = my_row(c, &c.shared.lock().expect("ui state")).is_some_and(|r| r.game.is_some());
     let light = stage_light(c);
     let stage = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<Client>| {
         ui::toggle(id, label, light == on, false).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -688,7 +714,7 @@ fn staged(c: &Client, cx: &mut Context<Client>) -> AnyElement {
 fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let shared = c.shared.clone();
     let view = shared.lock().expect("ui state");
-    let Some(mut row) = my_row(&view) else { return Vec::new() };
+    let Some(mut row) = my_row(c, &view) else { return Vec::new() };
     if c.card_edit.open {
         row.profile = draft_now(c, cx);
     }
@@ -877,9 +903,9 @@ struct Paint {
     base: String,
 }
 
-fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Paint> {
+fn paint(c: &Client, view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Paint> {
     use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
-    let row = my_row(view)?;
+    let row = my_row(c, view)?;
     let owl = crate::member_card::owl_of(&row);
     let seed = gryt_core::card_pattern::seed_from_id(&row.id);
     let mut plain = style.clone();
@@ -958,7 +984,7 @@ fn range(id: &'static str, label: &'static str, (min, max, step): (u32, u32, u32
 fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::card_style::{PATTERN_FADES, P_OPACITY, P_ROTATE, P_SCALE, P_STROKE};
     let style = card.card_style.clone();
-    let Some(p) = paint(&c.shared.lock().expect("ui state"), &style) else { return Vec::new() };
+    let Some(p) = paint(c, &c.shared.lock().expect("ui state"), &style) else { return Vec::new() };
     let current = ce::pattern(&style.pattern);
     let all = ce::patterns();
     let mut picker = div()
@@ -1024,7 +1050,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
         let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
         out.push(group(ce::PATTERN_COVERS.0, ce::PATTERN_COVERS.1).child(select("card-covers", label, options, cx)).into_any_element());
     }
-    let has_banner = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some());
+    let has_banner = my_row(c, &c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some());
     if has_banner && style.pattern != "none" {
         let on = if style.p_layer_front { "front" } else { "behind" };
         let options = ce::SITS.iter().map(|(v, l)| {
@@ -1140,7 +1166,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     if !hosts.is_empty() {
         let has = match &c.card_edit.banner {
             Some(pending) => pending.is_some(),
-            None => my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some()),
+            None => my_row(c, &c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some()),
         };
         let busy = c.card_edit.busy;
         let buttons = div()
