@@ -285,7 +285,7 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
     out
 }
 
-fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES], files: &sealed::Files) {
+fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES], files: &sealed::Files, store: Option<&dyn Storage>) {
     let rows: Vec<&mut Message> = match event {
         Event::Message(m) | Event::Edited(m) => vec![m],
         Event::History(ms, _) => ms.iter_mut().collect(),
@@ -294,9 +294,18 @@ fn open_sealed(event: &mut Event, s: &Session, seed: &[u8; SEED_BYTES], files: &
     if !rows.iter().any(|m| m.sealed.is_some()) {
         return;
     }
-    let (Some(me), Ok(keys)) = (s.server_user_id(), gryt_core::seed::dm_key_pair(seed, &s.identity_scope())) else { return };
+    let scope = s.identity_scope();
+    let (Some(me), Ok(keys)) = (s.server_user_id(), gryt_core::seed::dm_key_pair(seed, &scope)) else { return };
+    let pins = store.and_then(|st| gryt_session::storage::load_peer_pins(st).ok()).unwrap_or_default();
+    let pinned = |sender: &str| {
+        if sender == me {
+            return Some(keys.public_key);
+        }
+        let pin = gryt_core::peer_pins::get(&pins, &scope, sender)?;
+        gryt_core::server_pins::base64url_decode(&pin.dm_public_key)?.try_into().ok()
+    };
     for m in rows {
-        let opened = sealed_message::open_row(m, Some((&me, &keys)));
+        let opened = sealed_message::open_row(m, Some((&me, &keys)), pinned);
         sealed::keep(files, &m.conversation_id, opened);
     }
 }
@@ -795,7 +804,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 return false;
             }
             if let Some(seed) = &dm_seed {
-                open_sealed(&mut event, s, seed, &files);
+                open_sealed(&mut event, s, seed, &files, storage.as_deref().map(|st| st as &dyn Storage));
             }
             if let (Event::PinsChanged(pins), Some(storage), Some(shared)) = (&event, storage.as_deref(), &shared_pins) {
                 match save_pin_changes(storage, &known_pins, pins) {

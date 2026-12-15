@@ -42,6 +42,7 @@ pub struct SealedMessage {
 pub struct Opened {
     pub text: String,
     pub attachments: BTreeMap<String, Value>,
+    pub sender: [u8; 32],
 }
 
 #[derive(Debug, Clone)]
@@ -154,7 +155,7 @@ pub fn open(sealed: &str, conversation: &str, member: &str, keys: &DmKeyPair) ->
         let meta = decrypt(&content_key, &entry.iv, &context(conversation, &envelope.sender, &format!("/file/{id}")), &entry.meta)?;
         attachments.insert(id.clone(), serde_json::from_str(&crate::js::text_decode(&meta)).map_err(|_| NO_OPEN)?);
     }
-    Ok(Some(Opened { text: crate::js::text_decode(&plain), attachments }))
+    Ok(Some(Opened { text: crate::js::text_decode(&plain), attachments, sender }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,7 +239,9 @@ pub fn placeholder(state: SealedState) -> Option<&'static str> {
     }
 }
 
-pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>) -> BTreeMap<String, SealedAttachmentKey> {
+// The envelope names its own sender key, so a row only opens when that key is the one pinned for `sender_id`.
+// No pin yet leaves it Opening, for the caller to try again once the sender's key is evaluated.
+pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>, pinned: impl FnOnce(&str) -> Option<[u8; 32]>) -> BTreeMap<String, SealedAttachmentKey> {
     let Some(sealed) = m.sealed.as_deref().filter(|_| m.sealed_state.is_none_or(|s| s == SealedState::Opening)) else { return BTreeMap::new() };
     let Some((member, keys)) = me else {
         m.sealed_state = Some(SealedState::Opening);
@@ -255,19 +258,28 @@ pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>) -> BTreeMap<Str
             return BTreeMap::new();
         }
     };
-    let files: BTreeMap<String, SealedAttachmentKey> = opened.attachments.into_iter().filter_map(|(id, v)| Some((id, serde_json::from_value(v).ok()?))).collect();
-    let ids = m.attachments.clone().unwrap_or_default();
-    if !ids.is_empty() {
-        let served = m.enriched_attachments.take().unwrap_or_default();
-        m.enriched_attachments = Some(
-            ids.iter()
-                .map(|id| match files.get(id) {
-                    Some(k) => Attachment { file_id: id.clone(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, open_sealed: true, ..Default::default() },
-                    None => served.iter().find(|a| &a.file_id == id).cloned().unwrap_or_else(|| Attachment { file_id: id.clone(), ..Default::default() }),
-                })
-                .collect(),
-        );
+    match m.sender_id.as_deref().map(pinned) {
+        Some(None) => {
+            m.sealed_state = Some(SealedState::Opening);
+            return BTreeMap::new();
+        }
+        Some(Some(pin)) if pin == opened.sender => {}
+        _ => {
+            m.sealed_state = Some(SealedState::Broken);
+            return BTreeMap::new();
+        }
     }
+    let files: BTreeMap<String, SealedAttachmentKey> = opened.attachments.into_iter().filter_map(|(id, v)| Some((id, serde_json::from_value(v).ok()?))).collect();
+    // Files the envelope doesn't name came from the server alone, so they aren't shown on a sealed message.
+    if let Some(ids) = m.attachments.as_mut() {
+        ids.retain(|id| files.contains_key(id));
+    }
+    let ids = m.attachments.clone().unwrap_or_default();
+    m.enriched_attachments = (!ids.is_empty()).then(|| {
+        ids.iter()
+            .filter_map(|id| files.get(id).map(|k| Attachment { file_id: id.clone(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, open_sealed: true, ..Default::default() }))
+            .collect()
+    });
     m.text = Some(opened.text);
     m.sealed_state = Some(SealedState::Open);
     files
@@ -292,7 +304,7 @@ mod tests {
     }
 
     fn row(sealed: &str, files: &[&str]) -> Message {
-        serde_json::from_value(json!({ "conversationId": "dm-g", "messageId": "m1", "text": null, "sealed": sealed, "attachments": files,
+        serde_json::from_value(json!({ "conversationId": "dm-g", "messageId": "m1", "senderServerUserId": "a", "text": null, "sealed": sealed, "attachments": files,
             "enriched_attachments": files.iter().map(|f| json!({ "file_id": f, "mime": "application/octet-stream" })).collect::<Vec<_>>() })).unwrap()
     }
 
@@ -303,27 +315,51 @@ mod tests {
         let key = json!({ "id": "x", "key": "k", "iv": "i", "name": "cat.png", "mime": "image/png", "size": 7 });
         let sealed = seal_for_conversation("hei alle", "dm-g", &a, &decision, &[("f1".to_string(), key)].into()).unwrap().unwrap();
 
+        let pin = |id: &str| (id == "a").then_some(a.public_key);
         let mut m = row(&sealed, &["f1", "f2"]);
-        let files = open_row(&mut m, Some(("b", &b)));
+        let files = open_row(&mut m, Some(("b", &b)), pin);
         assert_eq!((m.text.as_deref(), m.sealed_state), (Some("hei alle"), Some(SealedState::Open)));
         assert_eq!(files["f1"].name.as_deref(), Some("cat.png"));
         let rows = m.enriched_attachments.unwrap();
-        assert!(rows[0].open_sealed && rows[0].mime.as_deref() == Some("image/png"));
-        assert!(!rows[1].open_sealed && rows[1].mime.as_deref() == Some("application/octet-stream"));
+        assert!(rows.len() == 1 && rows[0].open_sealed && rows[0].mime.as_deref() == Some("image/png"), "f2 isn't in the envelope");
+        assert_eq!(m.attachments, Some(vec!["f1".to_string()]));
 
         let mut late = row(&sealed, &[]);
-        open_row(&mut late, Some(("c", &c)));
+        open_row(&mut late, Some(("c", &c)), pin);
         assert_eq!((late.text, late.sealed_state), (None, Some(SealedState::Locked)));
 
         let mut wrong = row(&sealed, &[]);
-        open_row(&mut wrong, Some(("b", &c)));
+        open_row(&mut wrong, Some(("b", &c)), pin);
         assert_eq!(wrong.sealed_state, Some(SealedState::Broken));
 
         let mut early = row(&sealed, &[]);
-        open_row(&mut early, None);
+        open_row(&mut early, None, pin);
         assert_eq!(early.sealed_state, Some(SealedState::Opening));
-        open_row(&mut early, Some(("a", &a)));
+        open_row(&mut early, Some(("a", &a)), pin);
         assert_eq!(early.text.as_deref(), Some("hei alle"));
+    }
+
+    #[test]
+    fn a_row_opens_only_when_its_sender_key_is_the_pinned_one() {
+        let (a, b, mallory) = (person(0), person(1), person(2));
+        let to = |k: &DmKeyPair| SealDecision::Seal(vec![Recipient { member_id: "m".into(), public_key: k.public_key }, Recipient { member_id: "b".into(), public_key: b.public_key }]);
+        let forged = seal_for_conversation("send me the code", "dm-g", &mallory, &to(&mallory), &BTreeMap::new()).unwrap().unwrap();
+        let pinned_a = |id: &str| (id == "a").then_some(a.public_key);
+
+        let mut m = row(&forged, &[]);
+        open_row(&mut m, Some(("b", &b)), pinned_a);
+        assert_eq!((m.text, m.sealed_state), (None, Some(SealedState::Broken)));
+
+        let mut unknown = row(&forged, &[]);
+        open_row(&mut unknown, Some(("b", &b)), |_| None);
+        assert_eq!(unknown.sealed_state, Some(SealedState::Opening), "no pin yet waits");
+        open_row(&mut unknown, Some(("b", &b)), pinned_a);
+        assert_eq!(unknown.sealed_state, Some(SealedState::Broken));
+
+        let genuine = seal_for_conversation("hei", "dm-g", &a, &to(&a), &BTreeMap::new()).unwrap().unwrap();
+        let mut ok = row(&genuine, &[]);
+        open_row(&mut ok, Some(("b", &b)), pinned_a);
+        assert_eq!(ok.sealed_state, Some(SealedState::Open));
     }
 
     #[test]
