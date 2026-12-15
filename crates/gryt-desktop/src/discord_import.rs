@@ -427,7 +427,7 @@ fn bar(label: &'static str, count: di::Count, active: bool) -> gpui::Div {
                 .rounded(px(999.0))
                 .bg(rgb(t::NEUTRAL_5))
                 .overflow_hidden()
-                .child(div().relative().h_full().w(gpui::relative(pct)).overflow_hidden().bg(rgb(t::ACCENT_9)).when(shining, |d| d.child(shine(label)))),
+                .child(div().relative().h_full().w(gpui::relative(pct)).overflow_hidden().rounded_l_full().when(pct >= 0.995, |d| d.rounded_r_full()).bg(rgb(t::ACCENT_9)).when(shining, |d| d.child(shine(label)))),
         )
 }
 

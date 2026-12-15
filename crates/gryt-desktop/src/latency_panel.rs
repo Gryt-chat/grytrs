@@ -63,7 +63,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().h(px(20.0)).rounded(px(t::radius_sm())).overflow_hidden().bg(rgb(t::NEUTRAL_4)).child(div().size_full().bg(rgb(t::SUCCESS_9))))
+            .child(div().h(px(20.0)).rounded(px(t::radius_sm())).overflow_hidden().bg(rgb(t::NEUTRAL_4)).child(div().size_full().rounded(px(t::radius_sm())).bg(rgb(t::SUCCESS_9))))
             .child(
                 div()
                     .flex()
