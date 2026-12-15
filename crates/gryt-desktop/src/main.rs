@@ -12478,7 +12478,11 @@ fn parse() -> Result<Args, String> {
             login_item::AUTO_START_ARG => {}
             "-Embedding" => {}
             "--crashed" => crash::crashed(it.next().ok_or("--crashed wants a message")?),
-            link if gryt_core::deep_link::in_args([link]).is_some() => out.link = Some(link.to_string()),
+            // The shell passes a link as "%1", so a quote inside it can add arguments; none after it count.
+            link if link.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("gryt:")) => {
+                out.link = gryt_core::deep_link::in_args([link]).map(str::to_string);
+                break;
+            }
             flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
             host => out.hosts.push(host.to_string()),
         }
