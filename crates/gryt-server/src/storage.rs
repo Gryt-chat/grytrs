@@ -8,8 +8,10 @@ pub(crate) fn disabled() -> bool {
     ["DISABLE_UPLOADS", "DISABLE_S3"].iter().any(|k| std::env::var(k).is_ok_and(|v| v.trim().eq_ignore_ascii_case("true")))
 }
 
+// Keys can come from stored settings; one that would leave the bucket gets a name nothing ever writes.
 pub(crate) fn path(data_dir: &std::path::Path, key: &str) -> PathBuf {
-    data_dir.join(folder()).join(key)
+    let plain = !key.is_empty() && !key.contains(['\\', '\0']) && std::path::Path::new(key).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    data_dir.join(folder()).join(if plain { key } else { ".refused-key" })
 }
 
 pub(crate) fn remove(data_dir: &std::path::Path, key: &str) -> std::io::Result<()> {
@@ -56,6 +58,16 @@ pub(crate) fn range(header: Option<&str>, size: u64) -> Range {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_key_never_leaves_the_bucket() {
+        let dir = std::path::Path::new("data");
+        let bucket = dir.join(super::folder());
+        assert_eq!(super::path(dir, "server-icons/h/a.avif"), bucket.join("server-icons/h/a.avif"));
+        for bad in ["../gryt.db", "a/../../b", "/srv/other.png", "", "a\\..\\..\\b", "./a"] {
+            assert_eq!(super::path(dir, bad), bucket.join(".refused-key"), "{bad}");
+        }
+    }
+
     use super::{Range, range};
 
     #[test]

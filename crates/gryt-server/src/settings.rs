@@ -139,6 +139,12 @@ fn bytes(v: Option<&Value>, min: f64, max: f64, zero_ok: bool) -> Option<Option<
     Some(Some(n.floor().clamp(min, max) as i64))
 }
 
+// Only the icon upload and the Discord bridge make icon keys; /icon reads whatever is stored here.
+fn icon_key(k: &str) -> bool {
+    let seg = |s: &str| s.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    k.strip_prefix("server-icons/").is_some_and(|rest| rest.split('/').all(seg))
+}
+
 fn one_of(v: Option<&Value>, list: &[&'static str]) -> Option<&'static str> {
     let s = v?.as_str()?;
     list.iter().find(|x| **x == s).copied()
@@ -149,7 +155,7 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
     let flag = |k: &str| p.get(k).and_then(Value::as_bool);
     let display_name = text("displayName", 80);
     let description = text("description", 300);
-    let icon = if p.get("iconUrl").is_some_and(Value::is_null) { Some(None) } else { text("iconUrl", 500).map(Some) };
+    let icon = if p.get("iconUrl").is_some_and(Value::is_null) { Some(None) } else { text("iconUrl", 500).filter(|k| k.is_empty() || icon_key(k)).map(Some) };
     let system = if p.get("systemChannelId").is_some_and(Value::is_null) { Some(None) } else { text("systemChannelId", 64).map(|s| Some(s).filter(|s| !s.is_empty())) };
     let spam_filter = flag("spamFilter");
     let spam_sensitivity = one_of(p.get("spamSensitivity"), &SPAM_SENSITIVITIES);
@@ -236,6 +242,18 @@ pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
         Err(e) => {
             eprintln!("server:settings:update failed {e}");
             fail(conn, "settings_update_failed", "Failed to update settings.");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_icon_keys_the_server_makes_are_taken() {
+        assert!(super::icon_key("server-icons/chat.example.com/0b8f4c3e-5d2a-4c1b-9e7f-1a2b3c4d5e6f.avif"));
+        assert!(super::icon_key("server-icons/discord-bridge/x.avif"));
+        for bad in ["../../other.png", "/srv/other.png", "server-icons/../../gryt.db", "server-icons/a/../b", "server-icons/", "server-icons//a", "uploads/a.png", "server-icons/a\\..\\b"] {
+            assert!(!super::icon_key(bad), "{bad}");
         }
     }
 }
