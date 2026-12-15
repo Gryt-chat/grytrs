@@ -126,7 +126,7 @@ pub fn skipped_line(selection: &emoji_files::Skipped, zip_non_image: usize, zip_
 
 pub fn sweep_unpacked() {
     let prefix = format!("gryt-emoji-zip-{}-", std::process::id());
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    let Ok(entries) = std::fs::read_dir(crate::local_store::private_temp()) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with(&prefix) {
             let _ = std::fs::remove_dir_all(entry.path());
@@ -152,7 +152,7 @@ pub fn unpack_zip(zip: &std::path::Path, max_bytes: u64) -> Unpacked {
         return Unpacked { paths: Vec::new(), non_image, dropped, note: Some(format!("\"{label}\": no valid images found in archive.")), label };
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::local_store::private_temp().join(format!(
         "gryt-emoji-zip-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

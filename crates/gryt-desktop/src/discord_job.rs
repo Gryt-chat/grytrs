@@ -247,7 +247,7 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 
 fn store_path(url: &str) -> std::path::PathBuf {
     let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-    std::env::temp_dir().join("gryt-discord-import").join(format!("{hash:016x}"))
+    crate::local_store::private_temp().join("gryt-discord-import").join(format!("{hash:016x}"))
 }
 
 impl Deps for Desktop {
@@ -273,6 +273,9 @@ impl Deps for Desktop {
     }
 
     fn download(&self, url: &str) -> Download {
+        if !gryt_core::discord_package::on_discord_cdn(url) {
+            return Download::Gone;
+        }
         match block_on(gryt_core::http::get(url, DOWNLOAD_CAP)) {
             Ok(r) if r.status == 429 => Download::RetryAfter(job::retry_after_ms(r.retry_after.as_deref())),
             Ok(r) if (200..300).contains(&r.status) => Download::Got(File { mime: r.content_type, bytes: r.body }),
