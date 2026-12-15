@@ -239,9 +239,9 @@ pub fn placeholder(state: SealedState) -> Option<&'static str> {
     }
 }
 
-// The envelope names its own sender key, so a row opens only on the pin for `sender_id`; no pin yet stays Opening.
-pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>, pinned: impl FnOnce(&str) -> Option<[u8; 32]>) -> BTreeMap<String, SealedAttachmentKey> {
-    let Some(sealed) = m.sealed.as_deref().filter(|_| m.sealed_state.is_none_or(|s| s == SealedState::Opening)) else { return BTreeMap::new() };
+// Opens only on the pin for `sender_id`; no pin is Opening until `settled`, then Broken, and Broken rows are retried.
+pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>, pinned: impl FnOnce(&str) -> Option<[u8; 32]>, settled: bool) -> BTreeMap<String, SealedAttachmentKey> {
+    let Some(sealed) = m.sealed.as_deref().filter(|_| m.sealed_state.is_none_or(|s| matches!(s, SealedState::Opening | SealedState::Broken))) else { return BTreeMap::new() };
     let Some((member, keys)) = me else {
         m.sealed_state = Some(SealedState::Opening);
         return BTreeMap::new();
@@ -259,7 +259,7 @@ pub fn open_row(m: &mut Message, me: Option<(&str, &DmKeyPair)>, pinned: impl Fn
     };
     match m.sender_id.as_deref().map(pinned) {
         Some(None) => {
-            m.sealed_state = Some(SealedState::Opening);
+            m.sealed_state = Some(if settled { SealedState::Broken } else { SealedState::Opening });
             return BTreeMap::new();
         }
         Some(Some(pin)) if pin == opened.sender => {}
@@ -316,7 +316,7 @@ mod tests {
 
         let pin = |id: &str| (id == "a").then_some(a.public_key);
         let mut m = row(&sealed, &["f1", "f2"]);
-        let files = open_row(&mut m, Some(("b", &b)), pin);
+        let files = open_row(&mut m, Some(("b", &b)), pin, false);
         assert_eq!((m.text.as_deref(), m.sealed_state), (Some("hei alle"), Some(SealedState::Open)));
         assert_eq!(files["f1"].name.as_deref(), Some("cat.png"));
         let rows = m.enriched_attachments.unwrap();
@@ -324,17 +324,17 @@ mod tests {
         assert_eq!(m.attachments, Some(vec!["f1".to_string()]));
 
         let mut late = row(&sealed, &[]);
-        open_row(&mut late, Some(("c", &c)), pin);
+        open_row(&mut late, Some(("c", &c)), pin, false);
         assert_eq!((late.text, late.sealed_state), (None, Some(SealedState::Locked)));
 
         let mut wrong = row(&sealed, &[]);
-        open_row(&mut wrong, Some(("b", &c)), pin);
+        open_row(&mut wrong, Some(("b", &c)), pin, false);
         assert_eq!(wrong.sealed_state, Some(SealedState::Broken));
 
         let mut early = row(&sealed, &[]);
-        open_row(&mut early, None, pin);
+        open_row(&mut early, None, pin, false);
         assert_eq!(early.sealed_state, Some(SealedState::Opening));
-        open_row(&mut early, Some(("a", &a)), pin);
+        open_row(&mut early, Some(("a", &a)), pin, false);
         assert_eq!(early.text.as_deref(), Some("hei alle"));
     }
 
@@ -346,18 +346,22 @@ mod tests {
         let pinned_a = |id: &str| (id == "a").then_some(a.public_key);
 
         let mut m = row(&forged, &[]);
-        open_row(&mut m, Some(("b", &b)), pinned_a);
+        open_row(&mut m, Some(("b", &b)), pinned_a, false);
         assert_eq!((m.text, m.sealed_state), (None, Some(SealedState::Broken)));
 
         let mut unknown = row(&forged, &[]);
-        open_row(&mut unknown, Some(("b", &b)), |_| None);
+        open_row(&mut unknown, Some(("b", &b)), |_| None, false);
         assert_eq!(unknown.sealed_state, Some(SealedState::Opening), "no pin yet waits");
-        open_row(&mut unknown, Some(("b", &b)), pinned_a);
+        open_row(&mut unknown, Some(("b", &b)), |_| None, true);
+        assert_eq!(unknown.sealed_state, Some(SealedState::Broken), "no pin once members are evaluated");
+        open_row(&mut unknown, Some(("b", &b)), pinned_a, true);
         assert_eq!(unknown.sealed_state, Some(SealedState::Broken));
 
         let genuine = seal_for_conversation("hei", "dm-g", &a, &to(&a), &BTreeMap::new()).unwrap().unwrap();
         let mut ok = row(&genuine, &[]);
-        open_row(&mut ok, Some(("b", &b)), pinned_a);
+        open_row(&mut ok, Some(("b", &b)), |_| None, true);
+        assert_eq!(ok.sealed_state, Some(SealedState::Broken));
+        open_row(&mut ok, Some(("b", &b)), pinned_a, true);
         assert_eq!(ok.sealed_state, Some(SealedState::Open));
     }
 
