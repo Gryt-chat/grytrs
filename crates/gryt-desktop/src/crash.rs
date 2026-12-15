@@ -76,8 +76,7 @@ pub fn relaunch() {
     }
 }
 
-// Exiting mid-run skips GPUI's cleanup, so Windows' exit handlers would release Direct2D after
-// stopping WARP's threads and crash (0xc000000d). Ending the process outright skips them.
+// Ending outright skips Windows exit handlers that free Direct2D after WARP stops (0xc000000d).
 pub fn leave(code: i32) -> ! {
     use std::io::Write;
     let _ = std::io::stdout().flush();
