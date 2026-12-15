@@ -252,63 +252,67 @@ impl Images {
         let held: Held = Arc::new(Mutex::new(HashMap::new()));
         let unreadable: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
         let (tx, rx) = channel::<String>();
-        let into = held.clone();
-        let count = unreadable.clone();
-        std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime");
-            while let Ok(url) = rx.recv() {
-                let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
-                    Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
-                    None if url.starts_with(crate::emoji_pack::PREFIX) => crate::emoji_pack::bytes(&url)
-                        .map(|b| gryt_core::http::Response { status: 200, content_type: "image/avif".into(), retry_after: None, location: None, body: b.to_vec() })
-                        .ok_or_else(|| gryt_core::http::Error("not in the emoji pack".into())),
-                    None if local_allowed(&url) => std::fs::read(&url)
-                        .map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body })
-                        .map_err(|e| gryt_core::http::Error(e.to_string())),
-                    None => rt.block_on(gryt_core::http::get(&url, CAP)),
-                };
-                let image = match got {
-                    Ok(r) if r.status == 200 && too_big(&r.content_type, &r.body) => {
-                        eprintln!("image    too large to decode for {url}");
-                        None
-                    }
-                    Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
-                        Some(pam) => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))),
-                        None => {
-                            *count.lock().expect("images").entry("image/avif".into()).or_insert(0) += 1;
+        let rx = Arc::new(Mutex::new(rx));
+        // Several fetchers, so one slow URL can't hold up every avatar and emoji behind it.
+        for _ in 0..4 {
+            let (rx, into, count) = (rx.clone(), held.clone(), unreadable.clone());
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime");
+                loop {
+                    let Ok(url) = rx.lock().expect("images").recv() else { break };
+                    let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
+                        Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
+                        None if url.starts_with(crate::emoji_pack::PREFIX) => crate::emoji_pack::bytes(&url)
+                            .map(|b| gryt_core::http::Response { status: 200, content_type: "image/avif".into(), retry_after: None, location: None, body: b.to_vec() })
+                            .ok_or_else(|| gryt_core::http::Error("not in the emoji pack".into())),
+                        None if local_allowed(&url) => std::fs::read(&url)
+                            .map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body })
+                            .map_err(|e| gryt_core::http::Error(e.to_string())),
+                        None => rt.block_on(gryt_core::http::get(&url, CAP)),
+                    };
+                    let image = match got {
+                        Ok(r) if r.status == 200 && too_big(&r.content_type, &r.body) => {
+                            eprintln!("image    too large to decode for {url}");
                             None
                         }
-                    },
-                    Ok(r) if r.status == 200 => {
-                        let format = format_of(&r.content_type, &r.body);
-                        if format.is_none() {
-                            let mime = r
-                                .content_type
-                                .split(';')
-                                .next()
-                                .unwrap_or("")
-                                .trim()
-                                .to_string();
-                            *count.lock().expect("images").entry(mime).or_insert(0) += 1;
+                        Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
+                            Some(pam) => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))),
+                            None => {
+                                *count.lock().expect("images").entry("image/avif".into()).or_insert(0) += 1;
+                                None
+                            }
+                        },
+                        Ok(r) if r.status == 200 => {
+                            let format = format_of(&r.content_type, &r.body);
+                            if format.is_none() {
+                                let mime = r
+                                    .content_type
+                                    .split(';')
+                                    .next()
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_string();
+                                *count.lock().expect("images").entry(mime).or_insert(0) += 1;
+                            }
+                            format.map(|format| Arc::new(Image::from_bytes(format, r.body)))
                         }
-                        format.map(|format| Arc::new(Image::from_bytes(format, r.body)))
-                    }
-                    Ok(r) => {
-                        eprintln!("image    {} for {}", r.status, url.split('?').next().unwrap_or_default());
-                        None
-                    }
-                    Err(e) => {
-                        eprintln!("image    {e} for {}", url.split('?').next().unwrap_or_default());
-                        None
-                    }
-                };
-                into.lock().expect("images").insert(url, image);
-                crate::wake();
-            }
-        });
+                        Ok(r) => {
+                            eprintln!("image    {} for {}", r.status, url.split('?').next().unwrap_or_default());
+                            None
+                        }
+                        Err(e) => {
+                            eprintln!("image    {e} for {}", url.split('?').next().unwrap_or_default());
+                            None
+                        }
+                    };
+                    into.lock().expect("images").insert(url, image);
+                    crate::wake();
+                }
+            });
+        }
         Self { held, asked: Mutex::new(HashSet::new()), unreadable, tx }
     }
 

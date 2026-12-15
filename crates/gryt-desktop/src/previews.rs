@@ -22,6 +22,11 @@ pub struct Previews {
     tx: Sender<Ask>,
 }
 
+// Each server fetches its own preview, so one server's answer is never shown for another.
+fn key(base: &str, url: &str) -> String {
+    format!("{base} {url}")
+}
+
 pub fn cache() -> &'static Previews {
     static PREVIEWS: OnceLock<Previews> = OnceLock::new();
     PREVIEWS.get_or_init(Previews::new)
@@ -60,7 +65,7 @@ impl Previews {
                         let preview = serde_json::from_slice::<Preview>(&r.body)
                             .map_err(|e| eprintln!("preview  unreadable answer for {url}: {e}"))
                             .ok();
-                        into.lock().expect("previews").insert(url, preview);
+                        into.lock().expect("previews").insert(key(&base, &url), preview);
                         continue;
                     }
                     Ok(Ok(r)) => {
@@ -84,7 +89,7 @@ impl Previews {
                         });
                     }
                     Step::Refuse | Step::GiveUp => {
-                        into.lock().expect("previews").insert(url, None);
+                        into.lock().expect("previews").insert(key(&base, &url), None);
                     }
                 }
             }
@@ -93,20 +98,20 @@ impl Previews {
     }
 
     pub fn get(&self, base: &str, token: &str, url: &str) -> Option<Preview> {
-        if let Some(slot) = self.held.lock().expect("previews").get(url) {
+        if let Some(slot) = self.held.lock().expect("previews").get(&key(base, url)) {
             return slot.clone();
         }
         if token.is_empty() {
             return None;
         }
-        if self.asked.lock().expect("previews").insert(url.to_string()) {
+        if self.asked.lock().expect("previews").insert(key(base, url)) {
             let _ = self.tx.send((base.to_string(), token.to_string(), url.to_string(), 0));
         }
         None
     }
 
-    pub fn refused(&self, url: &str) -> bool {
-        matches!(self.held.lock().expect("previews").get(url), Some(None))
+    pub fn refused(&self, base: &str, url: &str) -> bool {
+        matches!(self.held.lock().expect("previews").get(&key(base, url)), Some(None))
     }
 }
 
