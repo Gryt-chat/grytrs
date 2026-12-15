@@ -81,13 +81,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_toned_joined_and_keycap_emoji_and_skips_flags() {
+    fn finds_toned_joined_keycap_and_flag_emoji() {
         assert_eq!(at_start("😊 hi").map(|(n, _)| n), Some("😊".len()));
         assert_eq!(at_start("👋🏽!").map(|(n, _)| n), Some("👋🏽".len()));
         assert_eq!(at_start("🧑‍💻 x").map(|(n, _)| n), Some("🧑‍💻".len()));
         assert_eq!(at_start("❤️ x").map(|(n, u)| (n, u)), Some(("❤️".len(), format!("{PREFIX}❤"))));
         assert_eq!(at_start("1️⃣").map(|(n, _)| n), Some("1️⃣".len()));
-        assert_eq!(at_start("🇳🇴"), None);
+        assert_eq!(at_start("🇳🇴🇸🇪").map(|(n, u)| (n, u)), Some(("🇳🇴".len(), format!("{PREFIX}🇳🇴"))));
+        assert_eq!(at_start("🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} x").map(|(n, _)| n), Some(28));
+        assert_eq!(at_start("🏴 x").map(|(n, _)| n), Some("🏴".len()));
         assert_eq!(at_start("hello"), None);
         assert!(bytes(&at_start("🔥").unwrap().1).is_some_and(|b| &b[4..8] == b"ftyp"));
     }

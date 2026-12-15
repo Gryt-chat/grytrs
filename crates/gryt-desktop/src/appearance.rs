@@ -53,6 +53,7 @@ pub const EMOJI_GROUP: (&str, &str) = (
     "Emoji style",
     "Gryt draws emoji the same on every computer and phone. System uses the emoji that come with your device.",
 );
+pub const EMOJI_CREDIT: &str = "Emoji from Microsoft Fluent Emoji (MIT). Flags from Twemoji, \u{a9} Twitter, Inc and other contributors, CC-BY 4.0.";
 pub const GOOGLE_GROUP: (&str, &str) = (
     "Typefaces from Google",
     "A theme can name any typeface. Turning this on lets Gryt fetch the ones that are not already on this machine from fonts.google.com, which means Google sees your address and that you are running Gryt. Off, a theme that names one of those falls back to a face you already have.",
@@ -173,7 +174,11 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                     .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(gryt_core::theme::editor::OPEN_EDITOR_TEXT)),
             ),
         )
-        .child(crate::user_settings::group(EMOJI_GROUP.0, EMOJI_GROUP.1).child(div().flex().flex_col().gap_2().children(emoji_radios)))
+        .child(
+            crate::user_settings::group(EMOJI_GROUP.0, EMOJI_GROUP.1)
+                .child(div().flex().flex_col().gap_2().children(emoji_radios))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(EMOJI_CREDIT)),
+        )
         .child(crate::user_settings::group(GOOGLE_GROUP.0, GOOGLE_GROUP.1).child(
             div()
                 .id("theme-google-fonts")
