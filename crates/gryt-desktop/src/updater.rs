@@ -142,8 +142,11 @@ fn feed() -> String {
     feed_for(std::env::var("GRYT_RS_UPDATE_FEED").ok().as_deref())
 }
 
+pub(crate) fn loopback(f: &str) -> bool {
+    ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|p| f.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])))
+}
+
 fn feed_for(stand_in: Option<&str>) -> String {
-    let loopback = |f: &str| ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|p| f.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])));
     stand_in.filter(|f| f.starts_with("https://") || loopback(f)).unwrap_or(uc::FEED).to_string()
 }
 
