@@ -285,11 +285,11 @@ fn attachments_of(v: Option<&J>) -> Vec<String> {
         Some(J::Str(s)) => s.split(crate::js::is_space).map(str::to_string).collect(),
         _ => Vec::new(),
     };
-    list.into_iter().filter(|u| on_discord_cdn(u)).collect()
+    list.into_iter().filter(|u| u.starts_with("https://")).collect()
 }
 
 // The export is a file someone may have handed over, so its links are only fetched from Discord's own CDN.
-fn on_discord_cdn(url: &str) -> bool {
+pub fn on_discord_cdn(url: &str) -> bool {
     crate::md_image::parse(url).is_some_and(|u| u.scheme == "https" && matches!(u.host.as_str(), "cdn.discordapp.com" | "media.discordapp.net"))
 }
 

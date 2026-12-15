@@ -273,6 +273,9 @@ impl Deps for Desktop {
     }
 
     fn download(&self, url: &str) -> Download {
+        if !gryt_core::discord_package::on_discord_cdn(url) {
+            return Download::Gone;
+        }
         match block_on(gryt_core::http::get(url, DOWNLOAD_CAP)) {
             Ok(r) if r.status == 429 => Download::RetryAfter(job::retry_after_ms(r.retry_after.as_deref())),
             Ok(r) if (200..300).contains(&r.status) => Download::Got(File { mime: r.content_type, bytes: r.body }),
