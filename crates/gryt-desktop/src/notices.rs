@@ -10,6 +10,15 @@ const CHANGELOG_URL: &str = "https://gryt.chat/changelog.json";
 
 const CAP: usize = 2 * 1024 * 1024;
 
+// The changelog isn't signed and carries security notices, so only a test server on this machine may stand in.
+fn changelog_url() -> String {
+    changelog_for(std::env::var("GRYT_RS_CHANGELOG").ok().as_deref())
+}
+
+fn changelog_for(stand_in: Option<&str>) -> String {
+    stand_in.filter(|u| crate::updater::loopback(u)).unwrap_or(CHANGELOG_URL).to_string()
+}
+
 type Held = Arc<Mutex<Option<Vec<gryt_core::security_notices::Notice>>>>;
 
 fn feed() -> &'static Held {
@@ -60,7 +69,7 @@ pub fn load() {
             .enable_all()
             .build()
             .expect("runtime");
-        let ok = match rt.block_on(gryt_core::http::get(CHANGELOG_URL, CAP)) {
+        let ok = match rt.block_on(gryt_core::http::get(&changelog_url(), CAP)) {
             // Read through `Value`: the desktop crate has serde_json but not serde, and one field isn't worth a dependency.
             Ok(r) if r.status == 200 => match serde_json::from_slice::<serde_json::Value>(&r.body)
             {
@@ -85,7 +94,7 @@ pub fn load() {
                 }
             },
             Ok(r) => {
-                eprintln!("notices  {} for {CHANGELOG_URL}", r.status);
+                eprintln!("notices  {} for the changelog", r.status);
                 false
             }
             Err(e) => {
@@ -224,5 +233,14 @@ mod tests {
         assert_eq!(waits, [5, 30, 120, 3600, 5]);
         assert_eq!(next_wait(&mut failures, true), MAX_AGE);
         assert_eq!(failures, 0);
+    }
+
+    #[test]
+    fn only_a_changelog_on_this_machine_stands_in() {
+        assert_eq!(changelog_for(None), CHANGELOG_URL);
+        assert_eq!(changelog_for(Some("http://127.0.0.1:8123/changelog.json")), "http://127.0.0.1:8123/changelog.json");
+        for bad in ["https://example.com/changelog.json", "http://127.0.0.1.example.com/c.json", "file:///c.json"] {
+            assert_eq!(changelog_for(Some(bad)), CHANGELOG_URL, "{bad}");
+        }
     }
 }
