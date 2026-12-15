@@ -11732,9 +11732,8 @@ impl Render for Client {
         }
         #[cfg(any(target_os = "macos", windows))]
         {
-            let in_call = self.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
             let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
-            updater::tick(in_call, window.is_window_active(), window.window_bounds(), &host);
+            updater::tick(window.window_bounds(), &host);
             updater::pump(&mut self.shared.lock().expect("ui state"));
             if window.is_window_active() {
                 updater::announce(&mut self.shared.lock().expect("ui state"));
@@ -13881,6 +13880,8 @@ fn main() {
         cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         cx.on_app_quit(|_| async { camera::stop() }).detach();
+        #[cfg(windows)]
+        cx.on_app_quit(|_| async { updater::apply_on_quit() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         #[cfg(target_os = "macos")]

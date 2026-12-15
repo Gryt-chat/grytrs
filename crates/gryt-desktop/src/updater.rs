@@ -408,8 +408,9 @@ pub fn start() {
         .ok();
 }
 
-pub fn tick(in_call: bool, window_active: bool, window: gpui::WindowBounds, host: &str) {
-    if (in_call || window_active) && !NOW.load(Ordering::Relaxed) {
+// Like Electron's updater: a downloaded update waits for "Restart now", or goes in on quit.
+pub fn tick(window: gpui::WindowBounds, host: &str) {
+    if !NOW.load(Ordering::Relaxed) {
         return;
     }
     #[cfg(windows)]
@@ -444,6 +445,21 @@ fn switch(window: gpui::WindowBounds, host: &str) {
     crate::local_store::remove_item(UPDATED_TO);
     crate::local_store::remove_item(RESUME);
     eprintln!("update   couldn't start the launcher for {version}");
+}
+
+#[cfg(windows)]
+pub fn apply_on_quit() {
+    let Some(root) = install_root() else { return };
+    let Some((version, app)) = STAGED.lock().unwrap().take() else { return };
+    let was = std::fs::read_to_string(root.join("current")).map(|s| s.trim().to_string()).unwrap_or_default();
+    if !folder_safe(&was) || !app.join("gryt-desktop.exe").is_file() {
+        return;
+    }
+    if put(&root, "previous", &was).and_then(|_| put(&root, "trial", "0")).and_then(|_| put(&root, "current", &version)).is_err() {
+        let _ = put(&root, "current", &was);
+        return;
+    }
+    crate::local_store::set_item(UPDATED_TO, version);
 }
 
 fn remember(window: gpui::WindowBounds, host: &str, version: String) {
