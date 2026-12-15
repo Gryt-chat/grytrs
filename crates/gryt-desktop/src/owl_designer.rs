@@ -282,7 +282,7 @@ fn label(text: &'static str) -> gpui::Div {
 }
 
 fn backdrop(id: &'static str, popup: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
-    crate::ui::scrim(id)
+    crate::ui::scrim_layer(id)
         .occlude()
         .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
             close();

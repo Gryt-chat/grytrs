@@ -259,7 +259,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(save_button),
         );
     Some(
-        crate::ui::scrim("theme-import-backdrop")
+        crate::ui::scrim_layer("theme-import-backdrop")
             .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                 close();
