@@ -3928,9 +3928,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       them. An invite opens the join dialog, an owl opens the designer on its
       look, a card opens the editor with its style unsaved, and a sign-in
       link is left to the loopback listener `account.rs` already waits on. A link on the command line is opened once the
-      window is up. A later launch with a link hands it to the port already
-      running over loopback port 47801, then exits, which is Electron's
-      `second-instance`. It isn't a single-instance lock, so a second port
+      window is up. A later launch with a link hands it to the copy already
+      running, then exits, which is Electron's `second-instance`. They
+      talk over a Unix socket in a folder only this account can open, or a
+      named pipe on Windows that only this account can open (GRYT-2735). It isn't a single-instance lock, so a second port
       can still run as the Echo member. On Windows every launch registers
       `gryt://` under `HKCU\Software\Classes\gryt`, pointing at the running
       exe, as Gryt's `setAsDefaultProtocolClient` does, so the last client
