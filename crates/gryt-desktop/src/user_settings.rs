@@ -1361,6 +1361,14 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
 pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     let tab = view.user_settings.as_ref()?;
     let (active, active_page) = us::resolve(tab);
+    crate::confirm_dialog::escape_closes(cx, |this, window, cx| {
+        {
+            let mut st = this.shared.lock().expect("ui state");
+            st.user_settings = None;
+            st.settings_drawer_open = false;
+        }
+        this.clear_settings_search(window, cx);
+    });
     let query = search.read(cx).text().to_string();
     let searching = !query.trim().is_empty();
     let close = ui::icon_button("settings-x", ui::Tone::Ghost, ui::Size::Medium)
