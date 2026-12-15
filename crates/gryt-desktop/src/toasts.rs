@@ -402,7 +402,7 @@ fn server_error(place: &Place, message: &str) -> AnyElement {
         .bg(rgb(t::NEUTRAL_3))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
-        .child(gpui::img(crate::owls::for_server(&place.server)).size_full());
+        .child(gpui::img(crate::owls::for_server(&place.server)).size_full().rounded(t::inner(t::radius_md())));
     let ellipsis = |d: gpui::Div| d.overflow_hidden().text_ellipsis().whitespace_nowrap();
     let where_ = div()
         .flex()

@@ -276,7 +276,7 @@ fn avatar(view: &Shared, hook: &wh::Webhook, name: &str) -> AnyElement {
     let frame = ui::avatar_frame(48.0).text_size(px(16.0));
     match picture {
         Some(image) => frame
-            .child(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+            .child(img(image).size_full().rounded_full().object_fit(gpui::ObjectFit::Cover))
             .into_any_element(),
         None => frame.child(wh::fallback_letter(name)).into_any_element(),
     }

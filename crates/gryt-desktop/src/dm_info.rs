@@ -469,7 +469,7 @@ fn shared_files(view: &Shared, room: f32) -> AnyElement {
                         .rounded(px(t::radius_md()))
                         .bg(rgb(t::NEUTRAL_4));
                     match picture {
-                        Some(image) => cell_div.child(gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover)),
+                        Some(image) => cell_div.child(gpui::img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)),
                         None => cell_div.child(icons::icon(icons::FILE_FILL, 20.0, t::ACCENT_11)),
                     }
                 }))

@@ -224,7 +224,7 @@ fn avatar(view: &Shared, id: &str, name: &str) -> AnyElement {
     let frame = ui::avatar_frame(24.0).text_size(px(10.0));
     match view.avatar_url(id).and_then(|url| images::cache().get(&url)) {
         Some(image) => frame
-            .child(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+            .child(img(image).size_full().rounded_full().object_fit(gpui::ObjectFit::Cover))
             .into_any_element(),
         None => frame
             .child(name.chars().next().map(String::from).unwrap_or_default())

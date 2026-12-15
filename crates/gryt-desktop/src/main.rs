@@ -10671,7 +10671,7 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
     const SIDE: f32 = 56.0;
     let slot = div().relative().flex_none().size(px(SIDE)).rounded(px((SIDE * 0.24).min(t::radius_md())));
     match gryt_core::activity::game_icon_url(app_id).and_then(|url| images::cache().get(&url)) {
-        Some(icon) => slot.overflow_hidden().child(gpui::img(icon).size_full()).into_any_element(),
+        Some(icon) => slot.overflow_hidden().child(gpui::img(icon).size_full().rounded(px((SIDE * 0.24).min(t::radius_md())))).into_any_element(),
         None => slot
             .flex()
             .items_center()

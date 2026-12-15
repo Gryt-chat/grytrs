@@ -139,7 +139,7 @@ pub fn view() -> AnyElement {
         .rounded(px(t::radius_md()))
         .overflow_hidden()
         .bg(rgb(t::NEUTRAL_3))
-        .children(image(&seen).map(|i| gpui::img(gpui::ImageSource::Render(i)).size_full()))
+        .children(image(&seen).map(|i| gpui::img(gpui::ImageSource::Render(i)).size_full().rounded(px(t::radius_md()))))
         .child(outline(crop(f64::from(w) / f64::from(h.max(1)), TILE, (fx, fy)), size, t::ACCENT))
         .children(face.map(|(b, stale)| outline(b, size, t::SUCCESS).opacity(if stale { 0.35 } else { 1.0 })))
         .child(div().absolute().left(px(fx as f32 * size.0 - 4.0)).top(px(fy as f32 * size.1 - 4.0)).size(px(8.0)).rounded_full().bg(rgb(t::ACCENT)))

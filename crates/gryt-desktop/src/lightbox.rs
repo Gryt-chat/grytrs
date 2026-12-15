@@ -299,8 +299,8 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         };
         let (left, top) = (cx0 + x + shift - w / 2.0, cy0 - h / 2.0);
         let still = if is_video(i) { files[i].as_ref().filter(|a| a.has_thumbnail).and_then(|a| view.file_url(&a.file_id, true)) } else { Some(urls[i].clone()) };
-        let picture = still.and_then(|u| images::cache().get(&u)).map(|image| img(image).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element());
-        let picture = picture.unwrap_or_else(|| div().size_full().bg(rgba(0xffffff14)).into_any_element());
+        let picture = still.and_then(|u| images::cache().get(&u)).map(|image| img(image).size_full().rounded(px(RADIUS)).object_fit(gpui::ObjectFit::Cover).into_any_element());
+        let picture = picture.unwrap_or_else(|| div().size_full().rounded(px(RADIUS)).bg(rgba(0xffffff14)).into_any_element());
         let el = match (k, origin) {
             (0, Some((b, crop))) if p < 1.0 => {
                 let crop = if crop[0].is_nan() {
@@ -399,7 +399,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     .border_2()
                     .border_color(if on { rgba(0xffffffff) } else { rgba(0x00000000) })
                     .opacity(if on { 1.0 } else { 0.55 })
-                    .children(images::cache().get(u).map(|image| img(image).size_full().object_fit(gpui::ObjectFit::Cover)))
+                    .children(images::cache().get(u).map(|image| img(image).size_full().rounded(px(6.0)).object_fit(gpui::ObjectFit::Cover)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         M.with_borrow_mut(|m| {

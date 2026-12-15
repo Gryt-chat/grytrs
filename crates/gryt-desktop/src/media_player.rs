@@ -187,8 +187,8 @@ pub use crate::mpv_player::available;
 pub fn available() -> bool { true }
 
 #[cfg(target_os = "linux")]
-fn picture_of(frame: std::sync::Arc<gpui::RenderImage>) -> AnyElement {
-    gpui::img(gpui::ImageSource::Render(frame)).object_fit(gpui::ObjectFit::Contain).size_full().into_any_element()
+fn picture_of(frame: std::sync::Arc<gpui::RenderImage>, radius: f32) -> AnyElement {
+    gpui::img(gpui::ImageSource::Render(frame)).object_fit(gpui::ObjectFit::Contain).size_full().rounded(px(radius)).into_any_element()
 }
 
 struct Seen {
@@ -258,15 +258,15 @@ fn surface(p: &Player) -> Option<gpui::SurfaceSource> {
 }
 
 #[cfg(target_os = "macos")]
-fn picture_of(f: gpui::SurfaceSource) -> AnyElement {
-    gpui::surface(f).size_full().into_any_element()
+fn picture_of(f: gpui::SurfaceSource, radius: f32) -> AnyElement {
+    gpui::surface(f).size_full().rounded(px(radius)).into_any_element()
 }
 
 #[cfg(windows)]
-fn picture_of(f: gpui::SurfaceSource) -> AnyElement {
+fn picture_of(f: gpui::SurfaceSource, radius: f32) -> AnyElement {
     match f {
-        gpui::SurfaceSource::Underlay(id) => crate::video_presenter::video_tile(id, 0.0).into_any_element(),
-        f => gpui::surface(f).size_full().into_any_element(),
+        gpui::SurfaceSource::Underlay(id) => crate::video_presenter::video_tile(id, radius).into_any_element(),
+        f => gpui::surface(f).size_full().rounded(px(radius)).into_any_element(),
     }
 }
 
@@ -510,10 +510,11 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
     let (ff, uf) = (file.clone(), url.clone());
     let (fb, ub) = (file.clone(), url.clone());
 
+    let radius = if full { 0.0 } else if size.is_some() { 12.0 } else { t::radius_md() };
     let picture: AnyElement = match (&s.frame, poster) {
-        (Some(f), _) => picture_of(f.clone()),
-        (None, Some(p)) => gpui::img(p).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element(),
-        (None, None) => div().size_full().flex().items_center().justify_center().bg(rgb(t::SURFACE_RAISED)).child(icons::icon(icons::FILM_STRIP_REGULAR, 40.0, t::MUTED)).into_any_element(),
+        (Some(f), _) => picture_of(f.clone(), radius),
+        (None, Some(p)) => gpui::img(p).size_full().rounded(px(radius)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
+        (None, None) => div().size_full().rounded(px(radius)).flex().items_center().justify_center().bg(rgb(t::SURFACE_RAISED)).child(icons::icon(icons::FILM_STRIP_REGULAR, 40.0, t::MUTED)).into_any_element(),
     };
 
     div()
@@ -617,6 +618,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
                     .items_center()
                     .justify_center()
                     .gap_3()
+                    .rounded(px(radius))
                     .bg(rgba(0x000000bf))
                     .text_color(rgb(0xffffff))
                     .child(icons::icon(icons::WARNING_CIRCLE_REGULAR, 32.0, 0xffffff))
@@ -806,8 +808,8 @@ fn slider(
                 .rounded_full()
                 .overflow_hidden()
                 .bg(rgba(track | 0x26))
-                .child(div().absolute().top_0().bottom_0().left_0().w(gpui::relative(behind.max(done))).bg(rgba(track | 0x4d)))
-                .child(div().absolute().top_0().bottom_0().left_0().w(gpui::relative(done)).bg(rgb(t::ACCENT_9))),
+                .child(div().absolute().top_0().bottom_0().left_0().w(gpui::relative(behind.max(done))).rounded_l_full().when(behind.max(done) >= 0.995, |d| d.rounded_r_full()).bg(rgba(track | 0x4d)))
+                .child(div().absolute().top_0().bottom_0().left_0().w(gpui::relative(done)).rounded_l_full().when(done >= 0.995, |d| d.rounded_r_full()).bg(rgb(t::ACCENT_9))),
         )
         .child(
             div().absolute().left_0().right(px(THUMB)).top(px(height / 2.0 - THUMB / 2.0)).h(px(THUMB)).child(

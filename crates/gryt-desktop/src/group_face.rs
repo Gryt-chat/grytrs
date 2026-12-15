@@ -48,13 +48,19 @@ pub fn face_on(view: &Shared, host: &str, c: &Conversation, size: f32) -> AnyEle
             people
                 .iter()
                 .zip(cells)
-                .map(|(p, cell)| one(view, host, p, cell))
+                .map(|(p, cell)| one(view, host, p, cell, size, radius))
                 .collect::<Vec<_>>(),
         )
         .into_any_element()
 }
 
-fn one(view: &Shared, host: &str, p: &Participant, cell: gf::Cell) -> AnyElement {
+fn one(view: &Shared, host: &str, p: &Participant, cell: gf::Cell, size: f32, radius: f32) -> AnyElement {
+    let (l, tp) = (cell.left < 0.5, cell.top < 0.5);
+    let (r, b) = (cell.left + cell.width > size - 0.5, cell.top + cell.height > size - 0.5);
+    let round = |d: gpui::Div| {
+        let c = px(radius);
+        d.when(l && tp, |d| d.rounded_tl(c)).when(r && tp, |d| d.rounded_tr(c)).when(l && b, |d| d.rounded_bl(c)).when(r && b, |d| d.rounded_br(c))
+    };
     let slot = div()
         .absolute()
         .left(px(cell.left))
@@ -67,8 +73,12 @@ fn one(view: &Shared, host: &str, p: &Participant, cell: gf::Cell) -> AnyElement
         .or_else(|| p.avatar_file_id.as_deref().and_then(|f| crate::file_url_on(view, host, f, true)).and_then(|url| images::cache().get(&url)))
         .or_else(|| (host == view.host).then(|| view.avatar_url(&p.server_user_id)).flatten().and_then(|url| images::cache().get(&url)))
     {
-        Some(image) => slot.child(img(image).size_full()).into_any_element(),
-        None => slot
+        Some(image) => {
+            let c = px(radius);
+            let pic = img(image).size_full().when(l && tp, |d| d.rounded_tl(c)).when(r && tp, |d| d.rounded_tr(c)).when(l && b, |d| d.rounded_bl(c)).when(r && b, |d| d.rounded_br(c));
+            slot.child(pic).into_any_element()
+        }
+        None => round(slot)
             .flex()
             .items_center()
             .justify_center()
