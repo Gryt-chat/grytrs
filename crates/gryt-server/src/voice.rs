@@ -461,15 +461,21 @@ pub(crate) fn channel_joined(state: &State, conn: &Conn, p: &Value) {
     crate::members::sync_all_clients(state);
 }
 
-pub(crate) fn peer_connected(state: &State, p: &Value, up: bool) {
-    let Some(stream) = p.as_str() else { return };
-    let found = {
+// Clients report peers they see in their own call; only someone in that call may report them.
+pub(crate) fn peer_connected(state: &State, reporter: &str, p: &Value, up: bool) {
+    let Some(stream) = p.as_str().filter(|s| !s.is_empty()) else { return };
+    let changed = {
         let mut clients = state.clients.lock().unwrap();
+        let Some(room) = clients.get(reporter).filter(|c| c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty()).map(|c| c.voice.voice_channel_id.clone()) else { return };
         let mut ids: Vec<(u64, String)> = clients.iter().filter(|(_, c)| c.voice.stream_id == stream).map(|(id, c)| (c.seq, id.clone())).collect();
         ids.sort();
-        ids.first().and_then(|(_, id)| clients.get_mut(id)).map(|c| c.voice.is_connected_to_voice = up).is_some()
+        ids.first()
+            .and_then(|(_, id)| clients.get_mut(id))
+            .filter(|c| c.voice.has_joined_channel && c.voice.voice_channel_id == room && c.voice.is_connected_to_voice != up)
+            .map(|c| c.voice.is_connected_to_voice = up)
+            .is_some()
     };
-    if found {
+    if changed {
         crate::members::announce(state);
     }
 }
@@ -953,5 +959,41 @@ pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
     }
     if forget && let Some(sid) = c.server_user_id.as_deref() {
         forget_stash(state, sid);
+    }
+}
+
+#[cfg(test)]
+mod peer_tests {
+    use crate::http::{Client, State};
+    use serde_json::json;
+
+    fn member(state: &State, id: &str, seq: u64, room: &str, stream: &str) {
+        let mut c = Client { seq, ..Default::default() };
+        (c.voice.has_joined_channel, c.voice.voice_channel_id, c.voice.stream_id) = (!room.is_empty(), room.into(), stream.into());
+        state.clients.lock().unwrap().insert(id.into(), c);
+    }
+
+    fn connected(state: &State, id: &str) -> bool {
+        state.clients.lock().unwrap()[id].voice.is_connected_to_voice
+    }
+
+    #[test]
+    fn only_someone_in_the_same_call_reports_a_peer() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        member(&state, "a", 1, "lounge", "stream-a");
+        member(&state, "b", 2, "lounge", "stream-b");
+        member(&state, "c", 3, "games", "stream-c");
+        member(&state, "d", 4, "", "");
+        member(&state, "e", 5, "", "");
+        super::peer_connected(&state, "a", &json!("stream-b"), true);
+        assert!(connected(&state, "b"));
+        super::peer_connected(&state, "c", &json!("stream-b"), false);
+        super::peer_connected(&state, "d", &json!("stream-b"), false);
+        assert!(connected(&state, "b"));
+        super::peer_connected(&state, "a", &json!(""), true);
+        super::peer_connected(&state, "a", &json!("stream-c"), true);
+        assert!(!connected(&state, "e") && !connected(&state, "c"));
+        super::peer_connected(&state, "a", &json!("stream-b"), false);
+        assert!(!connected(&state, "b"));
     }
 }
