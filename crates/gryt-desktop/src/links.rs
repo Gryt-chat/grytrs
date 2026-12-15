@@ -1,6 +1,6 @@
-use std::io::{BufRead, BufReader, Read, Write};
-#[cfg(windows)]
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Mutex;
@@ -10,8 +10,6 @@ use gryt_core::deep_link::{self, DeepLink};
 
 use crate::{toasts, Client};
 
-#[cfg(windows)]
-const PORT: u16 = 47_801;
 const SHOW: &str = "gryt-rs:show";
 static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 
@@ -21,9 +19,10 @@ fn profile_hash() -> u64 {
     profile.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
+// gryt-helper's pipe: only this account may open it, and a client checks the server runs as this account too.
 #[cfg(windows)]
-fn port() -> u16 {
-    PORT + (profile_hash() % 1000) as u16
+fn pipe() -> std::path::PathBuf {
+    format!(r"\\.\pipe\gryt-rs-{:016x}", profile_hash()).into()
 }
 
 // A socket in a folder only this account can open, so another account can't take the lock or push links in.
@@ -54,8 +53,8 @@ pub fn show_running() -> bool {
 }
 
 #[cfg(windows)]
-fn connect() -> Option<TcpStream> {
-    TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port()).into(), std::time::Duration::from_millis(300)).ok()
+fn connect() -> Option<Box<dyn gryt_helper::duplex::Duplex>> {
+    gryt_helper::platform::connect_private(&pipe())
 }
 
 #[cfg(unix)]
@@ -66,8 +65,18 @@ fn connect() -> Option<UnixStream> {
 }
 
 #[cfg(windows)]
-fn bind() -> Option<TcpListener> {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, port())).ok()
+fn bind() -> Option<std::sync::Arc<dyn gryt_helper::duplex::Claimed>> {
+    gryt_helper::platform::listen_private(&pipe()).ok()
+}
+
+#[cfg(windows)]
+struct PipeRead(Box<dyn gryt_helper::duplex::Duplex>);
+
+#[cfg(windows)]
+impl Read for PipeRead {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        Ok(self.0.read_some(buf, std::time::Duration::from_secs(1))?.unwrap_or(0))
+    }
 }
 
 // A socket file left by a copy that crashed answers nothing, so it's removed and bound again.
@@ -87,13 +96,21 @@ pub fn hand_over(url: &str) -> bool {
     let Some(mut stream) = connect() else { return false };
     #[cfg(target_os = "linux")]
     let url = format!("{url}\n{}", std::env::var("XDG_ACTIVATION_TOKEN").or_else(|_| std::env::var("DESKTOP_STARTUP_ID")).unwrap_or_default());
-    writeln!(stream, "{url}").is_ok()
+    let sent = stream.write_all(format!("{url}\n").as_bytes()).is_ok();
+    // Holds the pipe open until the running copy has read the line and closed its end.
+    #[cfg(windows)]
+    let _ = stream.read_some(&mut [0], std::time::Duration::from_secs(1));
+    sent
 }
 
 pub fn listen() {
     let Some(listener) = bind() else { return };
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        #[cfg(unix)]
+        let streams = listener.incoming().flatten();
+        #[cfg(windows)]
+        let streams = std::iter::from_fn(|| listener.accept().ok().flatten().map(PipeRead));
+        for stream in streams {
             let mut line = String::new();
             let mut reader = BufReader::new(stream.take(4096));
             let _ = reader.read_line(&mut line);
