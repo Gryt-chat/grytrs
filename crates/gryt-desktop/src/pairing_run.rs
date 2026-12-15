@@ -333,6 +333,8 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
 use gryt_core::pairing_new_device::{self as pn, ServerDevice};
 
 static LINKING: Mutex<Option<watch::Sender<Option<&'static str>>>> = Mutex::new(None);
+// Bumped on cancel, so a closed or replaced run's last states can't reopen its dialog.
+static LINK_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static MATCHED: Mutex<Option<tokio::sync::mpsc::UnboundedSender<()>>> = Mutex::new(None);
 
 pub fn link_matched(c: &mut Client) {
@@ -417,6 +419,7 @@ pub fn start_link(c: &Client) {
     stop_link("cancelled");
     let (stop_tx, stop_rx) = watch::channel(None);
     *LINKING.lock().unwrap() = Some(stop_tx);
+    let run = LINK_RUN.load(std::sync::atomic::Ordering::SeqCst);
     let (match_tx, matched) = tokio::sync::mpsc::unbounded_channel();
     *MATCHED.lock().unwrap() = Some(match_tx);
     let window = Window(c.target.clone());
@@ -443,7 +446,12 @@ pub fn start_link(c: &Client) {
                         });
                     }
                 }
-                window.now().lock().expect("ui state").linking.link = Some(shown_link(s));
+                let shared = window.now();
+                let mut st = shared.lock().expect("ui state");
+                if LINK_RUN.load(std::sync::atomic::Ordering::SeqCst) == run {
+                    st.linking.link = Some(shown_link(s));
+                }
+                drop(st);
                 crate::wake();
             };
             let o = pn::Options {
@@ -527,6 +535,9 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
 
 pub fn stop_link(reason: &'static str) {
     if let Some(tx) = LINKING.lock().unwrap().take() {
+        if reason == "cancelled" {
+            LINK_RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         let _ = tx.send(Some(reason));
     }
 }
