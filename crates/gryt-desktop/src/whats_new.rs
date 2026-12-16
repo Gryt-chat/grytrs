@@ -20,6 +20,7 @@ pub struct Shown {
     pub since: Option<String>,
     pub capped: bool,
     pub ahead: Option<Ahead>,
+    pub jump: Option<(String, String)>,
 }
 
 const ACCENT_A3: u32 = 0x968aff24;
@@ -300,7 +301,38 @@ fn release_list(releases: &[Release], cx: &mut Context<Client>) -> gpui::Div {
     }))
 }
 
+fn version_chip(version: &str, now: bool) -> gpui::Div {
+    let (border, bg, ink) = if now { (t::ACCENT_6, t::ACCENT_3, t::ACCENT_11) } else { (t::BORDER, t::SURFACE_RAISED, t::MUTED) };
+    div()
+        .px(px(10.0))
+        .py(px(2.0))
+        .rounded(px(t::radius_control()))
+        .border_1()
+        .border_color(rgb(border))
+        .bg(rgb(bg))
+        .font_family(t::font_mono())
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(ink))
+        .child(version.to_string())
+}
+
+fn jump(from: &str, to: &str) -> AnyElement {
+    div()
+        .mt(px(6.0))
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(version_chip(from, false))
+        .child(icons::icon(icons::ARROW_RIGHT_BOLD, 14.0, t::MUTED))
+        .child(version_chip(to, true))
+        .into_any_element()
+}
+
 fn head(title: String, meta: String) -> gpui::Div {
+    head_with(title, div().mt(px(3.0)).font_family(t::font_mono()).text_size(px(11.52)).text_color(rgb(t::MUTED)).child(meta).into_any_element())
+}
+
+fn head_with(title: String, below: AnyElement) -> gpui::Div {
     div()
         .flex()
         .items_center()
@@ -324,7 +356,7 @@ fn head(title: String, meta: String) -> gpui::Div {
                 .flex()
                 .flex_col()
                 .child(div().text_size(px(15.52)).line_height(px(15.52 * 1.3)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title))
-                .child(div().mt(px(3.0)).font_family(t::font_mono()).text_size(px(11.52)).text_color(rgb(t::MUTED)).child(meta)),
+                .child(below),
         )
 }
 
@@ -376,14 +408,23 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             }
             pad = pad.child(update_steps(crate::embedded_server::hosted_at(&view.host).is_some()));
         }
-        None => {
+        None if shown.releases.is_empty() => {
+            let (from, to) = shown.jump.clone().unwrap_or_default();
             pad = pad
-                .child(head(wn::greeting(several, shown.since.as_deref()), wn::meta(&shown.releases, several, shown.capped)))
-                .children(picture(card, &shown.releases));
+                .child(head_with(wn::UPDATED.into(), jump(&from, &to)))
+                .child(text_14(wn::NO_NOTES).mt_4().pt(px(11.0)).border_t_1().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)));
+        }
+        None => {
+            let title = wn::greeting(several && shown.jump.is_none(), shown.since.as_deref());
+            let top = match &shown.jump {
+                Some((from, to)) => head_with(title, jump(from, to)),
+                None => head(title, wn::meta(&shown.releases, several, shown.capped)),
+            };
+            pad = pad.child(top).children(picture(card, &shown.releases));
             pad = if several { pad.child(release_list(&shown.releases, cx)) } else { pad.child(release_body(&newest, cx)) };
         }
     }
-    let (href, label) = wn::foot_link(several, &newest.version, shown.ahead.as_ref().map(|_| wn::SERVER_CHANGELOG));
+    let (href, label) = wn::foot_link(several || shown.releases.is_empty(), &newest.version, shown.ahead.as_ref().map(|_| wn::SERVER_CHANGELOG));
     let foot = div()
         .flex_none()
         .flex()
@@ -442,10 +483,10 @@ pub fn open(st: &mut Shared, running: Option<&str>, seen: Option<&str>) -> Resul
     let running = running.map(str::to_string).or_else(|| app.iter().find(|r| r.channel.is_none()).map(|r| r.version.clone())).ok_or("no releases")?;
     let beta = running.contains('-');
     let picked = wn::releases_to_show(&app, seen, &running, beta);
-    if picked.releases.is_empty() {
+    if picked.releases.is_empty() && seen.is_none() {
         return Err("no line for that version");
     }
-    st.whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None });
+    st.whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None, jump: seen.map(|s| (s.to_string(), running.clone())) });
     Ok(())
 }
 
@@ -461,6 +502,7 @@ pub fn open_ahead(st: &mut Shared, running: &str, latest: Option<&str>, beta: bo
         since: None,
         capped,
         ahead: Some(Ahead { running: running.into(), latest, empty: wn::NO_NOTES_YET.into() }),
+        jump: None,
     });
     Ok(())
 }
@@ -497,9 +539,9 @@ pub fn at_launch(c: &Client) {
     let Some((app, _)) = crate::notices::releases() else { return };
     DONE.store(true, Relaxed);
     let picked = wn::releases_to_show(&app, seen.as_deref(), running, running.contains('-'));
-    if picked.releases.is_empty() {
+    if picked.releases.is_empty() && seen.is_none() {
         return;
     }
-    c.shared.lock().expect("ui state").whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None });
+    c.shared.lock().expect("ui state").whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None, jump: seen.map(|s| (s, running.to_string())) });
     remember(running);
 }
