@@ -1,4 +1,4 @@
-use crate::{icons, theme as t, ui, Client, Shared};
+use crate::{theme as t, ui, Client, Shared};
 use gpui::{
     div, prelude::*, px, AnyElement, Context, MouseButton,
 };
@@ -40,7 +40,7 @@ pub fn dialog(
             .gap(px(8.0))
             .text_size(px(t::TEXT_SM))
             .cursor_pointer()
-            .child(checkbox(also_block))
+            .child(ui::checkbox("report-user-block-box", also_block))
             .child(ru::BLOCK_LABEL)
             .on_mouse_down(
                 MouseButton::Left,
@@ -125,19 +125,4 @@ pub fn dialog(
             )
             .into_any_element(),
     )
-}
-
-fn checkbox(checked: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(18.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(rgb(if checked { t::ACCENT_9 } else { t::NEUTRAL_7 }))
-        .when(checked, |d| d.bg(rgb(t::ACCENT_9)))
-        .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
-        .into_any_element()
 }
