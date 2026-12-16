@@ -1,13 +1,17 @@
-use gpui::{AnyElement, App, AvailableSpace, Bounds, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Size, Style, Window};
+use gpui::{AnyElement, App, AvailableSpace, Bounds, ElementId, GlobalElementId, InspectorElementId, Length, LayoutId, Pixels, Size, Style, Window};
 
 // A fixed-size slot whose child is built, laid out and painted only while the slot is inside the clip.
 pub struct Lazy {
-    size: Size<Pixels>,
+    size: Size<Length>,
     build: Option<Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>>,
 }
 
 pub fn lazy(size: Size<Pixels>, build: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static) -> Lazy {
-    Lazy { size, build: Some(Box::new(build)) }
+    Lazy { size: size.map(Into::into), build: Some(Box::new(build)) }
+}
+
+pub fn lazy_row(height: Pixels, build: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static) -> Lazy {
+    Lazy { size: Size { width: gpui::relative(1.0).into(), height: height.into() }, build: Some(Box::new(build)) }
 }
 
 impl gpui::IntoElement for Lazy {
@@ -31,7 +35,7 @@ impl gpui::Element for Lazy {
 
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
         let mut style = Style::default();
-        style.size = self.size.map(Into::into);
+        style.size = self.size;
         style.flex_shrink = 0.0;
         (window.request_layout(style, None, cx), ())
     }

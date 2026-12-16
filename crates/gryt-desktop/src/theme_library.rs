@@ -245,10 +245,38 @@ fn generator_link(id: &str, theme: &GrytTheme) -> String {
     LINKS.lock().expect("theme links").get_or_insert_with(Default::default).entry(id.to_string()).or_insert_with(|| lib::generator_link(theme)).clone()
 }
 
-fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytTheme, active: bool, acts: &[Act], cx: &mut Context<Client>) -> AnyElement {
-    let light = !crate::appearance::is_dark();
+struct Row {
+    id: String,
+    name: String,
+    note: String,
+    source: Option<String>,
+    swatch: Swatch,
+    radius: f64,
+    link: String,
+    active: bool,
+    acts: &'static [Act],
+}
+
+fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytTheme, active: bool, acts: &'static [Act], cx: &mut Context<Client>) -> AnyElement {
+    let r = Row {
+        link: generator_link(&id, theme),
+        id,
+        name: name.to_string(),
+        note: note.to_string(),
+        source: source.map(String::from),
+        swatch: Swatch::of(theme, !crate::appearance::is_dark()),
+        radius: theme.radius.get("lg").copied().unwrap_or(0.0),
+        active,
+        acts,
+    };
+    let client = cx.entity().downgrade();
+    let height = preview_size(lib::PREVIEW_WIDTH as f32).height + px(20.0);
+    crate::lazy::lazy_row(height, move |_, _| draw_row(r, client)).into_any_element()
+}
+
+fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
+    let Row { id, name, note, source, swatch, radius, link, active, acts } = r;
     let pick = id.clone();
-    let link = generator_link(&id, theme);
     let ghost = |key: String, glyph: &'static str| ui::button(gpui::SharedString::from(key), ui::Tone::Ghost, ui::Size::XSmall).child(icons::icon(glyph, 14.0, t::TEXT));
     let buttons = acts.iter().map(|a| match a {
         Act::Generator => {
@@ -256,26 +284,29 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
             ghost(format!("theme-gen-{id}"), icons::PENCIL_SIMPLE_BOLD).on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&link)).into_any_element()
         }
         Act::Copy => {
-            let link = link.clone();
+            let (link, client) = (link.clone(), client.clone());
             ghost(format!("theme-copy-{id}"), icons::LINK_SIMPLE_BOLD)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
-                    let mut st = this.shared.lock().expect("ui state");
-                    crate::toasts::push(&mut st, crate::toasts::line("theme", lib::COPIED.to_string(), crate::toasts::Tone::Good, crate::now_ms()));
-                }))
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    let _ = client.update(cx, |this, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
+                        let mut st = this.shared.lock().expect("ui state");
+                        crate::toasts::push(&mut st, crate::toasts::line("theme", lib::COPIED.to_string(), crate::toasts::Tone::Good, crate::now_ms()));
+                    });
+                })
                 .into_any_element()
         }
         Act::Delete => {
-            let (key, name) = (id.clone(), name.to_string());
+            let (key, name, client) = (id.clone(), name.clone(), client.clone());
             ghost(format!("theme-del-{id}"), icons::TRASH_SIMPLE_BOLD)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     *DELETING.lock().expect("theme delete") = Some((key.clone(), name.clone()));
-                    cx.notify();
-                }))
+                    let _ = client.update(cx, |_, cx| cx.notify());
+                })
                 .into_any_element()
         }
     });
     div()
+        .size_full()
         .flex()
         .items_center()
         .gap_3()
@@ -294,7 +325,7 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                 .gap_3()
                 .cursor_pointer()
                 .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child({
-                    let (swatch, width) = (Swatch::of(theme, light), lib::PREVIEW_WIDTH as f32);
+                    let width = lib::PREVIEW_WIDTH as f32;
                     crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width))
                 }))
                 .child(
@@ -303,16 +334,16 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.to_string()))
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note.to_string()))
-                        .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s.to_string()))),
+                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.clone()))
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note))
+                        .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s))),
                 )
-                .child(radius_glyph(theme.radius.get("lg").copied().unwrap_or(0.0)))
+                .child(radius_glyph(radius))
                 .children(active.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     use_theme(if pick == "preset:gryt" { None } else { Some(&pick) });
                     cx.refresh_windows();
-                })),
+                }),
         )
         .children(buttons)
         .when(!active, |d| d.hover(|s| s.bg(rgb(t::NEUTRAL_3))))
