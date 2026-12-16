@@ -20,6 +20,7 @@ pub struct Config {
     // Not read from the environment, since Go has no such setting; tests set it to stay on loopback.
     pub public_host: String,
     pub max_peers: usize,
+    pub max_peers_per_server: usize,
     pub ping_interval: Duration,
     pub pong_timeout: Duration,
     pub call_alone_timeout: Duration,
@@ -154,6 +155,7 @@ impl Config {
             control_host: host("SFU_CONTROL_HOST", "take registration from")?,
             public_host: String::new(),
             max_peers,
+            max_peers_per_server: go_atoi(get("SFU_MAX_PEERS_PER_SERVER")).filter(|n| *n > 0).unwrap_or(0) as usize,
             ping_interval,
             pong_timeout,
             call_alone_timeout: seconds("SFU_CALL_ALONE_TIMEOUT", 120),

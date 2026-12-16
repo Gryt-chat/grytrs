@@ -173,6 +173,12 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
         c.send("room_error", format!("Sorry, there are no seats left in this voice server ({current}/{max}). Try again later."));
         return Ended::Full;
     }
+    let per_server = sfu.cfg.max_peers_per_server;
+    let theirs = sfu.rooms.peers_of_server(field(&join, "server_id"));
+    if per_server > 0 && theirs >= per_server {
+        c.send("room_error", format!("Sorry, this server has no seats left on this voice server ({theirs}/{per_server}). Try again later."));
+        return Ended::Full;
+    }
     if let Err(e) = sfu.rooms.add_peer(&room_id, &c.id, &user_id, c.clone(), claims) {
         eprintln!("❌ Error adding peer {} to room {room_id}: {e}", c.id);
         c.send("room_error", "Failed to join room".into());

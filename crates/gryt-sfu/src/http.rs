@@ -43,8 +43,66 @@ where
     Some(res)
 }
 
+const SIGNAL_LIMIT: usize = 64 * 1024;
+const CONTROL_LIMIT: usize = 1024 * 1024;
+const SIGNAL_PER_ADDRESS: usize = 64;
+
+#[derive(Clone, Copy)]
+struct PeerAddr(std::net::IpAddr);
+
+static PER_ADDRESS: std::sync::Mutex<Option<std::collections::HashMap<std::net::IpAddr, usize>>> = std::sync::Mutex::new(None);
+
+struct AddressSlot(std::net::IpAddr);
+
+impl Drop for AddressSlot {
+    fn drop(&mut self) {
+        let mut lock = PER_ADDRESS.lock().unwrap();
+        let all = lock.get_or_insert_default();
+        if let Some(n) = all.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(&self.0);
+            }
+        }
+    }
+}
+
+// Only public addresses count: a reverse proxy or a LAN shows up as one private address for everyone.
+fn counted(ip: std::net::IpAddr) -> bool {
+    match ip.to_canonical() {
+        std::net::IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || (v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64)),
+        std::net::IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local() || v6.is_unspecified()),
+    }
+}
+
+fn claim(ip: std::net::IpAddr, max: usize) -> Result<Option<AddressSlot>, ()> {
+    if !counted(ip) {
+        return Ok(None);
+    }
+    let ip = ip.to_canonical();
+    let mut lock = PER_ADDRESS.lock().unwrap();
+    let n = lock.get_or_insert_default().entry(ip).or_default();
+    if *n >= max {
+        return Err(());
+    }
+    *n += 1;
+    Ok(Some(AddressSlot(ip)))
+}
+
 fn signalling(sfu: Arc<Sfu>, req: Request<Incoming>, server: bool) -> Option<Res> {
-    upgrade(req, None, move |ws| crate::signal::connection(sfu, ws, server))
+    let slot = match req.extensions().get::<PeerAddr>().filter(|_| !server) {
+        Some(PeerAddr(ip)) => match claim(*ip, SIGNAL_PER_ADDRESS) {
+            Ok(slot) => slot,
+            Err(()) => return Some(http_error(StatusCode::TOO_MANY_REQUESTS, "Too many connections from this address\n")),
+        },
+        None => None,
+    };
+    let limit = if server { CONTROL_LIMIT } else { SIGNAL_LIMIT };
+    let config = WebSocketConfig::default().max_message_size(Some(limit)).max_frame_size(Some(limit));
+    upgrade(req, Some(config), move |ws| async move {
+        let _slot = slot;
+        crate::signal::connection(sfu, ws, server).await
+    })
 }
 
 fn http_error(status: StatusCode, body: &str) -> Res {
@@ -256,10 +314,11 @@ where
     F: Fn(Request<Incoming>) -> Fut + Clone + Send + 'static,
     Fut: std::future::Future<Output = Res> + Send,
 {
-    while let Ok((stream, _)) = listener.accept().await {
+    while let Ok((stream, addr)) = listener.accept().await {
         let handler = handler.clone();
         tokio::spawn(async move {
-            let svc = service_fn(move |req| {
+            let svc = service_fn(move |mut req: Request<Incoming>| {
+                req.extensions_mut().insert(PeerAddr(addr.ip()));
                 let handler = handler.clone();
                 async move { Ok::<_, Infallible>(handler(req).await) }
             });
@@ -382,6 +441,23 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_public_addresses_are_capped() {
+        use super::{claim, counted};
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        for private in ["127.0.0.1", "10.1.2.3", "192.168.77.5", "172.20.0.4", "100.101.102.103", "::1", "fd00::1", "fe80::1", "::ffff:192.168.77.5"] {
+            assert!(!counted(ip(private)), "{private}");
+            assert!(matches!(claim(ip(private), 0), Ok(None)), "{private}");
+        }
+        assert!(counted(ip("198.51.100.9")) && counted(ip("2001:db8::1")) && counted(ip("::ffff:198.51.100.9")));
+        let a = claim(ip("198.51.100.9"), 2).unwrap();
+        let b = claim(ip("::ffff:198.51.100.9"), 2).unwrap();
+        assert!(claim(ip("198.51.100.9"), 2).is_err());
+        drop(a);
+        assert!(claim(ip("198.51.100.9"), 2).unwrap().is_some());
+        drop(b);
+    }
+
     use std::sync::{Arc, Mutex};
 
     use crate::hub::{AUDIO, Hub, Out, VIDEO};
