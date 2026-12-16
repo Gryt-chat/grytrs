@@ -156,9 +156,9 @@ mod camera_ui;
 mod camera_settings;
 mod recovery_key;
 mod reencrypt_run;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod updater;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod updates_page;
 mod account;
 mod approve_ask;
@@ -332,7 +332,7 @@ pub(crate) fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 static RESUME_HOST: Mutex<Option<String>> = Mutex::new(None);
 
 pub use wakeups::wake;
@@ -1942,15 +1942,15 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let status = match words.as_slice() {
-                        #[cfg(any(target_os = "macos", windows))]
+                        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                         ["check"] => return updater::check_now(),
-                        #[cfg(any(target_os = "macos", windows))]
+                        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                         ["restart"] => return updater::restart_now(),
-                        #[cfg(any(target_os = "macos", windows))]
+                        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                         ["auto", on] => return updater::set_auto_update(*on == "on"),
-                        #[cfg(any(target_os = "macos", windows))]
+                        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                         ["beta", on] => return updates_page::ask_beta(*on == "on"),
-                        #[cfg(any(target_os = "macos", windows))]
+                        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                         ["confirm"] => return updates_page::confirm_beta(),
                         ["announce", v, how @ ..] => Some(Status::Announced {
                             version: Some(v.to_string()),
@@ -11736,13 +11736,13 @@ impl Render for Client {
                 st.device_select_open = false;
             }
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if let Some(host) = RESUME_HOST.lock().expect("resume").take() {
             if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
                 self.switch_to(ix);
             }
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         {
             let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
             updater::tick(window.window_bounds(), &host);
@@ -12386,9 +12386,9 @@ impl Render for Client {
             .children(passkeys::confirm(self, cx))
             .children(my_servers::delete_dialog(self, cx))
             .children({
-                #[cfg(any(target_os = "macos", windows))]
+                #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                 let d = updates_page::switch_dialog(cx);
-                #[cfg(not(any(target_os = "macos", windows)))]
+                #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
                 let d: Option<gpui::AnyElement> = None;
                 d
             })
@@ -13765,7 +13765,7 @@ fn main() {
 
     log_capture::install();
     crash::install();
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     updater::start();
     // Gryt registers gryt:// on every launch, so the last client started owns it.
     #[cfg(windows)]
@@ -13898,7 +13898,7 @@ fn main() {
         cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         cx.on_app_quit(|_| async { camera::stop() }).detach();
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         cx.on_app_quit(|_| async { updater::apply_on_quit() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
@@ -13907,11 +13907,11 @@ fn main() {
         hotkeys::intercept(cx);
         os_notify::prepare();
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         let resumed = updater::resume();
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         let resumed: Option<WindowBounds> = None;
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         let resumed = resumed.map(|r| {
             *RESUME_HOST.lock().expect("resume") = Some(r.host);
             r.bounds

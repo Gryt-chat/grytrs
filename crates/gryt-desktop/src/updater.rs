@@ -299,6 +299,41 @@ fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, 
     Ok(into)
 }
 
+// APPIMAGE is inherited by anything an AppImage starts, so it counts only when this binary runs from its mount.
+#[cfg(target_os = "linux")]
+fn appimage() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let image = PathBuf::from(std::env::var_os("APPIMAGE")?);
+    let mount = PathBuf::from(std::env::var_os("APPDIR")?);
+    let dir = std::ffi::CString::new(image.parent()?.as_os_str().as_bytes()).ok()?;
+    let ours = std::env::current_exe().ok()?.starts_with(&mount) && image.is_file();
+    (ours && unsafe { libc::access(dir.as_ptr(), libc::W_OK) } == 0).then_some(image)
+}
+
+#[cfg(target_os = "linux")]
+fn staged_beside(image: &Path) -> PathBuf {
+    image.with_file_name(format!(".{}.update", image.file_name().unwrap_or_default().to_string_lossy()))
+}
+
+#[cfg(target_os = "linux")]
+fn unpack(dir: &Path, _name: &str, bytes: &[u8], version: &str) -> Result<PathBuf, String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let _ = std::fs::remove_dir(dir);
+    let image = appimage().ok_or("GrytRS isn't running from an AppImage it can replace")?;
+    if !installable(version, Some(version), current(), leaving_beta()) {
+        return Err(format!("{version} can't be installed over {}", current()));
+    }
+    let staged = staged_beside(&image);
+    let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o755).open(&staged).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all()));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&staged);
+        return Err(format!("{version} couldn't be saved: {e}"));
+    }
+    *STAGED.lock().unwrap() = Some((version.to_string(), staged.clone()));
+    Ok(staged)
+}
+
 fn skipped() -> Option<String> {
     #[cfg(windows)]
     return install_root().and_then(|r| std::fs::read_to_string(r.join("skip")).ok()).map(|s| s.trim().to_string());
@@ -392,6 +427,11 @@ pub fn start() {
         let Some(root) = install_root() else { return };
         std::thread::Builder::new().name("settle".into()).spawn(move || settle(root)).ok();
     }
+    #[cfg(target_os = "linux")]
+    {
+        let Some(image) = appimage() else { return };
+        let _ = std::fs::remove_file(staged_beside(&image));
+    }
     std::thread::Builder::new()
         .name("updater".into())
         .spawn(|| {
@@ -413,6 +453,44 @@ pub fn tick(window: gpui::WindowBounds, host: &str) {
     return switch(window, host);
     #[cfg(target_os = "macos")]
     swap(window, host);
+    #[cfg(target_os = "linux")]
+    replace(window, host);
+}
+
+// Renaming over the AppImage is safe while it runs: the old file stays open until this process ends.
+#[cfg(target_os = "linux")]
+fn put_in_place() -> Option<(String, PathBuf)> {
+    let image = appimage()?;
+    let (version, staged) = STAGED.lock().unwrap().take()?;
+    match std::fs::rename(&staged, &image) {
+        Ok(()) => Some((version, image)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&staged);
+            eprintln!("update   couldn't put {version} in place: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn replace(window: gpui::WindowBounds, host: &str) {
+    if STAGED.lock().unwrap().is_none() {
+        return;
+    }
+    NOW.store(false, Ordering::Relaxed);
+    let Some((version, image)) = put_in_place() else { return };
+    remember(window, host, version);
+    if std::process::Command::new(&image).args(crate::crash::launch_args()).env(crate::crash::RESTARTED, "1").spawn().is_ok() {
+        crate::crash::leave(0);
+    }
+    eprintln!("update   couldn't start the new AppImage; it runs next time");
+}
+
+#[cfg(target_os = "linux")]
+pub fn apply_on_quit() {
+    if let Some((version, _)) = put_in_place() {
+        crate::local_store::set_item(UPDATED_TO, version);
+    }
 }
 
 #[cfg(windows)]
