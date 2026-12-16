@@ -87,8 +87,9 @@ pub fn slider(
     let f = if max > min { (value.clamp(min, max) - min) as f32 / (max - min) as f32 } else { 0.0 };
     let (down, moved) = (on_change.clone(), on_change);
     let me = cx.entity().downgrade();
-    div()
-        .id(id)
+    let key = gpui::SharedString::from(format!("slider:{id}"));
+    let k = crate::press_scale::now(&key, crate::press_scale::Scales { rest: 1.0, hover: 1.12, press: 0.94 });
+    crate::press_scale::listen(key, div().id(id))
         .w_full()
         .py_2()
         .cursor_pointer()
@@ -131,7 +132,7 @@ pub fn slider(
                     .inset_0(),
                 )
                 .child(div().absolute().left_0().top_0().h_full().w(relative(f)).rounded_full().bg(rgb(t::ACCENT)))
-                .child(div().absolute().top(px(-5.0)).left(relative(f)).ml(px(-8.0)).size(px(16.0)).rounded_full().bg(rgb(t::TEXT))),
+                .child(crate::ui::scaled(k, div().absolute().top(px(-5.0)).left(relative(f)).ml(px(-8.0)).size(px(16.0)).rounded_full().bg(rgb(t::TEXT)))),
         )
         .on_mouse_down(
             MouseButton::Left,

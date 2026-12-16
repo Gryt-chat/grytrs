@@ -12,20 +12,26 @@ pub struct Fade {
     underline: Option<(Hsla, Hsla)>,
     opacity: Option<(f32, f32)>,
     lit: bool,
+    press: Option<crate::press_scale::Scales>,
 }
 
 pub fn fill(child: Stateful<Div>, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Fade {
-    Fade { child: child.hover(|s| s), fill: Some((Some(rest.into()), hover.into())), text: None, border: None, underline: None, opacity: None, lit: false }
+    Fade { child: child.hover(|s| s), fill: Some((Some(rest.into()), hover.into())), text: None, border: None, underline: None, opacity: None, lit: false, press: None }
 }
 
 // The resting colours are read off the child at paint, so a caller's later bg or text_color still counts.
 pub fn over(child: Stateful<Div>, hover: impl Into<Hsla>, hover_text: Option<Hsla>) -> Fade {
-    Fade { child: child.hover(|s| s), fill: Some((None, hover.into())), text: hover_text.map(|h| (None, h)), border: None, underline: None, opacity: None, lit: false }
+    Fade { child: child.hover(|s| s), fill: Some((None, hover.into())), text: hover_text.map(|h| (None, h)), border: None, underline: None, opacity: None, lit: false, press: None }
 }
 
 impl Fade {
     pub fn text(mut self, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Self {
         self.text = Some((Some(rest.into()), hover.into()));
+        self
+    }
+
+    pub fn press(mut self, scales: crate::press_scale::Scales) -> Self {
+        self.press = Some(scales);
         self
     }
 
@@ -38,6 +44,7 @@ impl Fade {
         let (fill, text) = (fill.into(), text.into());
         self.fill = Some((Some(fill), fill));
         self.text = Some((Some(text), text));
+        self.press = None;
         self
     }
 
@@ -80,6 +87,51 @@ struct State {
 }
 
 struct Shown(f32);
+
+struct Pressed {
+    down: std::rc::Rc<std::cell::Cell<bool>>,
+    from: f32,
+    to: f32,
+    since: i64,
+}
+
+impl Pressed {
+    fn at(&self, now: i64) -> f32 {
+        let p = (now - self.since) as f32 / crate::theme::DUR_SPRING_MS as f32;
+        self.from + (self.to - self.from) * crate::theme::ease_spring(p)
+    }
+}
+
+// Gryt's `hover:scale` and `active:scale`, on `--gryt-dur-spring` with `ease-spring`.
+fn pressed_scale(id: &GlobalElementId, s: crate::press_scale::Scales, hitbox: &Hitbox, now: i64, window: &mut Window) -> f32 {
+    let (k, down) = window.with_element_state::<Pressed, _>(id, |state, window| {
+        let mut p = state.unwrap_or(Pressed { down: Default::default(), from: s.rest, to: s.rest, since: 0 });
+        let target = if p.down.get() { s.press } else if hitbox.is_hovered(window) { s.hover } else { s.rest };
+        if gryt_core::spring::reduced() {
+            p = Pressed { from: target, to: target, since: 0, ..p };
+        } else if target != p.to {
+            p = Pressed { from: p.at(now), to: target, since: now, ..p };
+        }
+        if now - p.since < crate::theme::DUR_SPRING_MS as i64 {
+            window.request_animation_frame();
+        }
+        ((p.at(now), p.down.clone()), p)
+    });
+    let hit = hitbox.clone();
+    let pressing = down.clone();
+    window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, _| {
+        if phase.bubble() && e.button == gpui::MouseButton::Left && hit.is_hovered(window) {
+            pressing.set(true);
+            window.refresh();
+        }
+    });
+    window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, window, _| {
+        if phase.capture() && e.button == gpui::MouseButton::Left && down.replace(false) {
+            window.refresh();
+        }
+    });
+    k
+}
 
 impl IntoElement for Fade {
     type Element = Self;
@@ -176,7 +228,15 @@ impl Element for Fade {
         if let Some((rest, hover)) = self.opacity {
             self.child.style().opacity = Some(rest + (hover - rest) * t);
         }
-        self.child.paint(id, inspector, bounds, layout, hitbox, window, cx);
+        let k = match (id, self.press, hitbox.as_ref()) {
+            (Some(id), Some(s), Some(hit)) => pressed_scale(id, s, hit, now, window),
+            _ => 1.0,
+        };
+        if (k - 1.0).abs() < 1e-4 {
+            self.child.paint(id, inspector, bounds, layout, hitbox, window, cx);
+        } else {
+            window.with_element_scale(k, bounds.center(), |window| self.child.paint(id, inspector, bounds, layout, hitbox, window, cx));
+        }
     }
 }
 
