@@ -401,3 +401,15 @@ jobs:
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" || true
           fi
           echo "::notice::$TAG is cleared. Fix the failure and run again with bump=none to reuse the number."
+
+  images:
+    name: Docker images
+    needs: [prepare, publish]
+    uses: ./.github/workflows/images.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
