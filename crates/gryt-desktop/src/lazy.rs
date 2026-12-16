@@ -3,10 +3,10 @@ use gpui::{AnyElement, App, AvailableSpace, Bounds, ElementId, GlobalElementId, 
 // A fixed-size slot whose child is built, laid out and painted only while the slot is inside the clip.
 pub struct Lazy {
     size: Size<Pixels>,
-    build: Option<Box<dyn FnOnce() -> AnyElement>>,
+    build: Option<Box<dyn FnOnce(&mut Window, &mut App) -> AnyElement>>,
 }
 
-pub fn lazy(size: Size<Pixels>, build: impl FnOnce() -> AnyElement + 'static) -> Lazy {
+pub fn lazy(size: Size<Pixels>, build: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static) -> Lazy {
     Lazy { size, build: Some(Box::new(build)) }
 }
 
@@ -40,7 +40,7 @@ impl gpui::Element for Lazy {
         if !window.content_mask().bounds.intersects(&bounds) {
             return None;
         }
-        let mut child = (self.build.take()?)();
+        let mut child = (self.build.take()?)(window, cx);
         child.prepaint_as_root(bounds.origin, bounds.size.map(AvailableSpace::Definite), window, cx);
         Some(child)
     }

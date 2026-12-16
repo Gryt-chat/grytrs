@@ -295,7 +295,7 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                 .cursor_pointer()
                 .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child({
                     let (swatch, width) = (Swatch::of(theme, light), lib::PREVIEW_WIDTH as f32);
-                    crate::lazy::lazy(preview_size(width), move || draw(swatch, width))
+                    crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width))
                 }))
                 .child(
                     div()
