@@ -12,6 +12,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let anchor = crate::probe::bounds(TRIGGER)?;
     let close: fn(&Client) = Client::close_account_menu;
+    let anchored = |item: AnyElement, name: &'static str| div().relative().child(item).child(crate::tour::anchor(name)).into_any_element();
     let bug = |kind| move |this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>| this.open_bug_report(kind, "", window, cx);
     let items = vec![
         div()
@@ -20,8 +21,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(crate::tour::anchor("menu-settings"))
             .into_any_element(),
         rule(),
-        item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx),
-        item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx),
+        anchored(item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx), "menu-feedback"),
+        anchored(item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx), "menu-bug"),
         rule(),
     ];
     let mut items = items;
@@ -33,7 +34,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             items.push(item_in("account-menu-another", None, "Use another account".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), true, cx), cx));
             items.push(item_in("account-menu-sign-out", None, "Sign out".into(), t::DANGER, true, close, |this, _, _| crate::account::sign_out(this.shared.clone()), cx));
         }
-        None => items.push(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx)),
+        None => items.push(anchored(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx), "menu-sign-in")),
     }
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_account_menu());
@@ -63,7 +64,9 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .border_color(rgb(t::BORDER))
                         .text_color(rgb(t::TEXT))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .children(items),
+                        .relative()
+                        .children(items)
+                        .child(crate::tour::anchor("profile-menu")),
                 ),
             )
             .into_any_element(),

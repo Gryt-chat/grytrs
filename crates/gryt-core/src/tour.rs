@@ -20,16 +20,29 @@ pub struct Step {
     pub enter: Option<Enter>,
     pub via: &'static [&'static str],
     pub via_if_hidden: bool,
+    pub points: &'static [(&'static str, &'static str)],
 }
 
 const fn step(id: &'static str, target: &'static str, title: &'static str, body: &'static str) -> Step {
-    Step { id, target, title, body, mood: Mood::Open, point: true, enter: None, via: &[], via_if_hidden: false }
+    Step { id, target, title, body, mood: Mood::Open, point: true, enter: None, via: &[], via_if_hidden: false, points: &[] }
 }
 
 pub const STEPS: [Step; 6] = [
     Step {
         enter: Some(Enter::Reset),
-        ..step("menu", "profile", "Everything about you is here", "Your profile, your settings, and signing in when you want to, all from this menu.")
+        via: &["profile"],
+        points: &[
+            ("menu-settings", "Your settings"),
+            ("menu-feedback", "Ideas and feedback go here"),
+            ("menu-bug", "Report anything that breaks"),
+            ("menu-sign-in", "Sign in whenever you want"),
+        ],
+        ..step(
+            "menu",
+            "profile-menu",
+            "Everything about you is here",
+            "Your profile, your settings, and signing in when you want to. If something breaks or you have an idea, you can tell us from here too.",
+        )
     },
     Step {
         mood: Mood::Wink,
@@ -109,6 +122,8 @@ pub const FLY_MS: i64 = 1300;
 pub const HOP_MS: i64 = 420;
 pub const SETTLE_MS: i64 = 650;
 pub const FORCE_MS: i64 = 500;
+// Reading time for each of a step's points, so reduced motion keeps it.
+pub const POINT_MS: i64 = 1200;
 
 pub const SKIP: &str = "Skip";
 pub const BACK: &str = "Back";
