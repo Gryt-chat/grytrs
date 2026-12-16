@@ -152,6 +152,12 @@ jobs:
           GRYT_VOICE_DENOISE: "1"
         run: |
           set -euo pipefail
+          # Git for Windows has no shasum, which voice's opus fetch checks the tarball with.
+          shim="$(cygpath -u "$RUNNER_TEMP")/shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\n[ "$1" = -a ] && shift 2\nexec sha256sum "$@"\n' > "$shim/shasum"
+          chmod +x "$shim/shasum"
+          export PATH="$shim:$PATH"
           mkdir -p helper
           (cd voice-src && node native/tools/build-helper.mjs "$GITHUB_WORKSPACE/helper/gryt-voice.exe" "C:/Program Files/LLVM/bin/clang.exe")
 
