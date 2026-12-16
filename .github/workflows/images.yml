@@ -1,0 +1,169 @@
+name: Images
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, e.g. v1.0.1 or v1.1.0-beta.2"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - "crates/*/Dockerfile"
+      - "crates/*/Dockerfile.dockerignore"
+      - "crates/*/docker/**"
+      - ".github/workflows/images.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [server, image-worker, sfu]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    # Native arm64 runners: Rust and ffmpeg under QEMU take hours.
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
+      REPO: ghcr.io/gryt-chat/${{ matrix.image }}-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          version="${version:-0.0.0-dev}"
+          if [[ "$PUSH" == "true" ]]; then
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::$TAG is not a release tag"; exit 1; }
+            output="type=image,name=$REPO,push-by-digest=true,name-canonical=true,push=true"
+          else
+            output="type=cacheonly"
+          fi
+          docker buildx build \
+            --platform "linux/$ARCH" \
+            -f "crates/gryt-$IMAGE/Dockerfile" \
+            --build-arg VERSION="$version" \
+            --build-arg IMAGE_WORKER_VERSION="$version" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.version="$version" \
+            --cache-from "type=gha,scope=$IMAGE-$ARCH" \
+            --cache-to "type=gha,mode=max,scope=$IMAGE-$ARCH" \
+            --output "$output" \
+            --metadata-file "$RUNNER_TEMP/meta.json" \
+            .
+          if [[ "$PUSH" == "true" ]]; then
+            mkdir -p "$RUNNER_TEMP/digests"
+            jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta.json" > "$RUNNER_TEMP/digests/$ARCH"
+          fi
+
+      - if: env.PUSH == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    if: github.event_name != 'pull_request'
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [server, image-worker, sfu]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      REPO: ghcr.io/gryt-chat/${{ matrix.image }}-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-${{ matrix.image }}-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Tag the multi-arch image
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          tags=(-t "$REPO:$version")
+          if [[ "$version" == *-beta.* ]]; then
+            tags+=(-t "$REPO:latest-beta")
+          else
+            IFS=. read -r major minor _ <<< "$version"
+            tags+=(-t "$REPO:$major.$minor" -t "$REPO:$major" -t "$REPO:latest")
+            # latest-beta follows a stable release unless a beta of a newer version is out.
+            beta=$(git tag --list 'v*-beta.*' --sort=-v:refname | head -n 1)
+            beta_core="${beta#v}"
+            beta_core="${beta_core%%-*}"
+            if [[ -z "$beta" || "$(printf '%s\n' "$beta_core" "$version" | sort -V | tail -n 1)" == "$version" ]]; then
+              tags+=(-t "$REPO:latest-beta")
+            fi
+          fi
+          sources=()
+          for f in "$RUNNER_TEMP"/digests/*; do sources+=("$REPO@$(cat "$f")"); done
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$REPO:$version" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "::notice::$REPO:$version ($digest)"
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.tag.outputs.digest }}
+          push-to-registry: true
