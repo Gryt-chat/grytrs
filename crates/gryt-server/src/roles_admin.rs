@@ -314,6 +314,10 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
     finish(state, conn, done, "server:roles:definitions:save", "roles_update_failed", "Failed to save role.");
 }
 
+fn may_reassign_to(role_id: &str, rank: Option<i64>, actor_rank: i64) -> bool {
+    role_id != "owner" && rank.is_some_and(|r| r < actor_rank)
+}
+
 pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<bool> {
@@ -339,6 +343,11 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
         } else {
             cfg.as_ref().map(|c| c.default_role_account.clone()).filter(|d| !d.is_empty()).unwrap_or("member".into())
         };
+        let reassign_rank = roles::role_definition(&db, &reassign)?.map(|d| d.rank);
+        if !may_reassign_to(&reassign, reassign_rank, st.rank) {
+            fail(conn, "forbidden", "Cannot move members to a role at or above your own.");
+            return Ok(false);
+        }
         let now = crate::time::iso_now();
         let tx = db.unchecked_transaction()?;
         tx.execute(
@@ -395,5 +404,19 @@ pub(crate) fn defaults(state: &State, conn: &Conn, p: &Value) {
     if let Err(e) = result {
         eprintln!("server:roles:defaults:set failed {e}");
         fail(conn, "roles_update_failed", "Failed to set joining defaults.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_reassign_to;
+
+    #[test]
+    fn a_deleted_roles_members_only_move_to_a_role_below_the_actor() {
+        assert!(may_reassign_to("member", Some(10), 50));
+        assert!(!may_reassign_to("admin", Some(50), 50));
+        assert!(!may_reassign_to("owner", Some(100), 50));
+        assert!(!may_reassign_to("owner", Some(100), 101));
+        assert!(!may_reassign_to("gone", None, 50));
     }
 }
