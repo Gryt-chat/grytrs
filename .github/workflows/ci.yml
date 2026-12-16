@@ -28,6 +28,8 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y libdav1d-dev pkg-config
       - run: node scripts/check-comments.mjs
       - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
@@ -46,6 +48,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: runner.os == 'macOS'
         run: brew install dav1d pkg-config
       - if: runner.os == 'Linux'
