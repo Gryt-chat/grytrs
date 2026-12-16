@@ -43,7 +43,7 @@ The app side:
 | `gryt-helper` | A small helper process for game detection and Discord Rich Presence. |
 | `gryt-addon`, `gryt-plugin` | Client add-ons and server plugins. |
 
-Ports of Gryt's services, for testing against. Gryt doesn't run any of these:
+Ports of Gryt's services:
 
 | Crate | Port of |
 |---|---|
