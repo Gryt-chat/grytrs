@@ -28,6 +28,8 @@ pub struct Config {
 
 const PACKAGE_VERSION: &str = "1.0.6";
 const MAX_HEALTH_CONNECTIONS: usize = 16;
+const MAX_TRIES: u32 = 3;
+const GAVE_UP: &str = "Gave up after 3 attempts that never finished";
 
 fn clamp_int(v: Option<String>, fallback: i64, min: i64, max: i64) -> i64 {
     match v.and_then(|s| s.trim().parse::<f64>().ok()).filter(|n| n.is_finite()) {
@@ -130,6 +132,15 @@ impl Worker {
                 return;
             }
         };
+        let tries = format!("job:{job_id}");
+        if begin_try(&self.cfg.data_dir, &tries) > MAX_TRIES {
+            eprintln!("[ImageWorker] Job {job_id} failed: gave up after {MAX_TRIES} attempts that never finished");
+            self.errors.fetch_add(1, Ordering::Relaxed);
+            if self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(GAVE_UP)))).is_ok() {
+                forget_tries(&self.cfg.data_dir, &tries);
+            }
+            return;
+        }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
             if job.raw_content_type.to_ascii_lowercase().starts_with("video/") {
                 return self.video_job(job_id, &job);
@@ -162,6 +173,7 @@ impl Worker {
                 eprintln!("Failed to update job status {e}");
             }
         }
+        forget_tries(&self.cfg.data_dir, &tries);
     }
 
     fn quarantine_job(&self, job_id: &str, file_id: &str, raw_key: &str, raw_bytes: i64, u: Use) -> Result<(), String> {
@@ -309,7 +321,14 @@ impl Worker {
             if self.in_flight.load(Ordering::Relaxed) >= self.cfg.concurrency {
                 return;
             }
-            match self.store.get(&key, MAX_QUARANTINE_BYTES).map(|b| legacy::colour_of(&b)) {
+            let tries = format!("colour:{file_id}");
+            if begin_try(&self.cfg.data_dir, &tries) > MAX_TRIES {
+                self.mark_unreadable(&file_id);
+                continue;
+            }
+            let colour = self.store.get(&key, MAX_QUARANTINE_BYTES).map(|b| legacy::colour_of(&b));
+            forget_tries(&self.cfg.data_dir, &tries);
+            match colour {
                 Ok(Some(c)) => {
                     if self.db(|d| db::update_file(d, &file_id, &[("dominant_color", s(&c))])).is_ok() {
                         self.coloured.fetch_add(1, Ordering::Relaxed);
@@ -335,9 +354,15 @@ impl Worker {
             if self.unreadable(&file_id) {
                 continue;
             }
+            let tries = format!("thumb:{file_id}");
+            if begin_try(&self.cfg.data_dir, &tries) > MAX_TRIES {
+                self.mark_unreadable(&file_id);
+                continue;
+            }
             let thumb = self.store.get(&key, MAX_QUARANTINE_BYTES).and_then(|b| {
                 std::panic::catch_unwind(|| legacy::thumbnail_cover(&b, px)).unwrap_or_else(|_| Err("decoder panicked".into()))
             });
+            forget_tries(&self.cfg.data_dir, &tries);
             match thumb.and_then(|t| self.store.put(&thumb_key, &t, "image/avif")).and_then(|_| self.db(|d| db::update_file(d, &file_id, &[("thumbnail_px", n(px))]))) {
                 Ok(()) => {
                     self.rethumbed.fetch_add(1, Ordering::Relaxed);
@@ -454,6 +479,45 @@ fn job_lock(dir: &std::path::Path, id: &str) -> std::io::Result<Option<std::fs::
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
+}
+
+fn tries_path(dir: &Path, key: &str) -> PathBuf {
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    dir.join("image-tries").join(format!("{h:016x}"))
+}
+
+// A decoder that kills the process never reaches forget_tries, so the count on disk survives the restart.
+fn begin_try(dir: &Path, key: &str) -> u32 {
+    let p = tries_path(dir, key);
+    let n = std::fs::read_to_string(&p).ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0).saturating_add(1);
+    let _ = std::fs::create_dir_all(dir.join("image-tries")).and_then(|_| std::fs::write(&p, n.to_string()));
+    n
+}
+
+fn forget_tries(dir: &Path, key: &str) {
+    let _ = std::fs::remove_file(tries_path(dir, key));
+}
+
+#[test]
+fn a_job_that_keeps_killing_the_worker_is_given_up() {
+    let dir = std::env::temp_dir().join(format!("gryt-tries-{}", std::process::id()));
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: None, backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, image_jail: None };
+    let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
+    w.db(|d| {
+        d.execute_batch("CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, status TEXT, updated_at TEXT, created_at TEXT, file_id TEXT,
+            raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER, error_message TEXT);
+            INSERT INTO image_jobs VALUES ('job', 'processing', datetime('now', '-2 hours'), '', 'file', 'uploads/file.png', 'image/png', 3, NULL);")
+    })
+    .unwrap();
+    for _ in 0..MAX_TRIES {
+        begin_try(&dir, "job:job");
+    }
+    w.run_one("job");
+    let (status, msg): (String, String) = w.db(|d| d.query_row("SELECT status, error_message FROM image_jobs", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
+    assert_eq!((status.as_str(), msg.as_str()), ("error", GAVE_UP));
+    assert_eq!(begin_try(&dir, "job:job"), 1);
+    drop(w);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
