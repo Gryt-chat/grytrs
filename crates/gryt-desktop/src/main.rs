@@ -14057,6 +14057,7 @@ fn main() {
                 let add_address = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::EXAMPLES[0]);
                     f.keys_pass = true;
+                    f.pad_right = Some(44.0);
                     f
                 });
                 let add_note = cx.new(|cx| {
