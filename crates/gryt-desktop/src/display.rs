@@ -117,12 +117,14 @@ fn point(id: &'static str, v: u32) -> bool {
 fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Option<u32> {
     let held = TRACKS.lock().expect("slider tracks");
     let b = held.as_ref()?.get(id)?;
-    let w = f32::from(b.size.width).max(1.0);
-    let f = ((f32::from(x) - f32::from(b.origin.x)) / w).clamp(0.0, 1.0);
+    let w = (f32::from(b.size.width) - THUMB).max(1.0);
+    let f = ((f32::from(x) - f32::from(b.origin.x) - THUMB / 2.0) / w).clamp(0.0, 1.0);
     let raw = min as f32 + f * (max - min) as f32;
     let stepped = ((raw - min as f32) / step as f32).round() as u32 * step + min;
     Some(stepped.clamp(min, max))
 }
+
+const THUMB: f32 = 16.0;
 
 pub fn slider(
     id: &'static str,
@@ -185,8 +187,17 @@ pub fn slider(
                     .absolute()
                     .inset_0(),
                 )
-                .child(div().absolute().left_0().top_0().h_full().w(relative(f)).rounded_full().bg(rgb(t::ACCENT)))
-                .child(crate::ui::scaled(k, div().absolute().top(px(-5.0)).left(relative(f)).ml(px(-8.0)).size(px(16.0)).rounded_full().bg(rgb(t::TEXT)))),
+                .when(f > 0.0, |d| d.child(div().absolute().left_0().top_0().h_full().w(px(THUMB)).rounded_full().bg(rgb(t::ACCENT))))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(THUMB / 2.0))
+                        .right(px(THUMB / 2.0))
+                        .child(div().absolute().left_0().top_0().h_full().w(relative(f)).bg(rgb(t::ACCENT)))
+                        .child(crate::ui::scaled(k, div().absolute().top(px(-5.0)).left(relative(f)).ml(px(-THUMB / 2.0)).size(px(THUMB)).rounded_full().bg(rgb(t::TEXT)))),
+                ),
         )
         .on_mouse_down(
             MouseButton::Left,
