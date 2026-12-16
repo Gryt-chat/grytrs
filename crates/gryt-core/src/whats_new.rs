@@ -314,6 +314,8 @@ pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
     ("Gryt desktop app", Some("Nothing to do. It updates when the app does."), "", None),
 ];
 pub const SHOWS_THE_NAME: &str = " shows the name.";
+pub const UPDATED: &str = "Gryt updated";
+pub const NO_NOTES: &str = "No notes for this version yet.";
 pub const NO_NOTES_YET: &str = "There aren\u{2019}t any notes for these releases yet.";
 pub const SERVER_CHANGELOG: &str = "https://gryt.chat/changelog?surface=server";
 

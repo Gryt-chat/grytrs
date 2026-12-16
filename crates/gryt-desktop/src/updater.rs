@@ -507,7 +507,8 @@ pub fn announce(st: &mut crate::Shared) {
     crate::local_store::remove_item(UPDATED_TO);
     let mut toast = crate::toasts::line("updated", format!("Gryt updated to v{version}"), crate::toasts::Tone::Good, crate::now_ms());
     toast.action = Some(("What\u{2019}s new".into(), crate::toasts::Action::WhatsNew { version }));
-    toast.until = crate::now_ms() + 10_000;
+    toast.until = i64::MAX;
+    toast.close = true;
     crate::toasts::push(st, toast);
 }
 

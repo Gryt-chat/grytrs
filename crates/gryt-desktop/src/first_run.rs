@@ -154,7 +154,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .text_size(px(t::TEXT_SM))
         .line_height(px(24.0))
         .text_color(rgb(t::TEXT))
-        .children(fr::WELCOME.iter().enumerate().map(|(i, p)| div().when(i > 0, |d| d.mt(px(10.0))).child(*p)));
+        .children(fr::WELCOME.iter().enumerate().map(|(i, p)| div().when(i > 0, |d| d.mt(px(10.0))).child(crate::chat::with_emoji(p))));
     let buttons = div()
         .flex()
         .gap_2()
