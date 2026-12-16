@@ -344,8 +344,18 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     let segments: Vec<String> = rest.trim_start_matches('/').trim_end_matches('/').split('/').filter(|s| !s.is_empty()).map(crate::http::percent_decode).collect();
     let cannot = || crate::http::cannot(&parts.method, &format!("/api/emojis{rest}"));
     let get = matches!(parts.method, Method::GET | Method::HEAD);
-    if get && let Some(res) = crate::emoji_imports::get(state, &segments, parts.uri.query()).await {
-        return res;
+    if get && segments.len() >= 2 && matches!(segments[0].as_str(), "bttv" | "emojigg") {
+        let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
+        let allowed = {
+            let db = db.lock().unwrap();
+            crate::api::bearer(state, &db, header("authorization").as_deref(), &host).and_then(|p| crate::api::may(&db, &p, "manage_emojis"))
+        };
+        if let Err(res) = allowed {
+            return res;
+        }
+        if let Some(res) = crate::emoji_imports::get(state, &segments, parts.uri.query()).await {
+            return res;
+        }
     }
     if parts.method == Method::POST && segments.len() == 2 && segments[0] == "bttv" && segments[1] == "import" {
         return crate::emoji_imports::bttv_import(state, &parts.headers, body).await;
