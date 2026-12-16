@@ -178,6 +178,16 @@ struct Pills {
     radius: f32,
 }
 
+// Plain UI text otherwise falls back to the system emoji font, which has no flags on Windows.
+pub(crate) fn with_emoji(text: &str) -> AnyElement {
+    let Some(line) = markdown::parse_with(text, &markdown::Ctx::default()).into_iter().next().map(|b| b.line).filter(|l| !l.emoji.is_empty()) else {
+        return gpui::SharedString::from(text.to_string()).into_any_element();
+    };
+    let styled = gpui::StyledText::new(line.text.clone()).with_highlights(line.highlights.clone());
+    let layout = styled.layout().clone();
+    Pills { child: styled.into_any_element(), layout, pills: Vec::new(), emoji: line.emoji, emoji_em: 1.4, pad: 2.0, radius: t::radius_sm() }.into_any_element()
+}
+
 pub(crate) fn marked(text: String, marks: Vec<(std::ops::Range<usize>, gpui::Hsla)>, ink: gpui::Hsla, pad: f32, radius: f32) -> AnyElement {
     let styled = gpui::StyledText::new(text).with_highlights(marks.iter().map(|(r, _)| (r.clone(), gpui::HighlightStyle { color: Some(ink), ..Default::default() })));
     let layout = styled.layout().clone();
