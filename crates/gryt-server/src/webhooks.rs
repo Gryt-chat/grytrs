@@ -93,6 +93,14 @@ fn may_use_avatar(db: &Connection, p: &TokenPayload, id: Option<&str>) -> bool {
     id.is_none_or(|id| matches!(crate::files::read_verdict(db, id, Some(&p.server_user_id), Some(&p.gryt_user_id)), crate::files::Verdict::Allowed))
 }
 
+fn channel_ok(visible: &std::collections::HashSet<String>, channel: &str, may_send: impl FnOnce() -> bool) -> bool {
+    channel.is_empty() || (visible.contains(channel) && may_send())
+}
+
+fn seen(visible: &std::collections::HashSet<String>, w: &Map<String, Value>) -> bool {
+    channel_ok(visible, w.get("channel_id").and_then(Value::as_str).unwrap_or(""), || true)
+}
+
 fn not_found() -> Res {
     json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" }))
 }
@@ -140,6 +148,9 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
         return res;
     }
     let hops = state.cfg.trusted_proxy_hops;
+    let visible = crate::permissions::visible_channel_ids(&db, Some(&p.server_user_id), Some(&p.gryt_user_id));
+    let may_post = |c: &str| channel_ok(&visible, c, || crate::permissions::may_in_channel(&db, c, Some(&p.server_user_id), "send_messages", Some(&p.gryt_user_id)));
+    let forbidden = || json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "You can only add webhooks to channels you can post in." }));
     let run = || -> rusqlite::Result<Res> {
         Ok(match (&parts.method, id) {
             (&Method::POST, None) => {
@@ -148,6 +159,9 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
                     Err(res) => return Ok(res),
                 };
                 let channel = crate::js::trim(&channel.unwrap_or_default()).to_string();
+                if !may_post(&channel) {
+                    return Ok(forbidden());
+                }
                 let name = name.map(|n| crate::js::trim(&n).to_string()).filter(|n| !n.is_empty()).map_or("Webhook".to_string(), |n| crate::js::slice(&n, DISPLAY_NAME_MAX).to_string());
                 let avatar = avatar.flatten();
                 if !may_use_avatar(&db, &p, avatar.as_deref()) {
@@ -166,22 +180,25 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
                 json(StatusCode::CREATED, &with_url(w, headers, hops))
             }
             (_, None) => {
-                let visible = crate::permissions::visible_channel_ids(&db, Some(&p.server_user_id), Some(&p.gryt_user_id));
                 let items: Vec<Value> = db
                     .prepare("SELECT * FROM webhooks ORDER BY created_at DESC")?
                     .query_map([], record)?
                     .collect::<rusqlite::Result<Vec<_>>>()?
                     .into_iter()
-                    .filter(|w| w["channel_id"].as_str().is_none_or(|c| c.is_empty() || visible.contains(c)))
+                    .filter(|w| seen(&visible, w))
                     .map(Value::Object)
                     .collect();
                 json(StatusCode::OK, &json!({ "items": items }))
             }
+            (_, Some(id)) if !by_id(&db, &id)?.is_some_and(|w| seen(&visible, &w)) => not_found(),
             (&Method::PATCH, Some(id)) => {
                 let (channel, name, avatar) = match parse(&body) {
                     Ok(v) => v,
                     Err(res) => return Ok(res),
                 };
+                if channel.as_deref().is_some_and(|c| !may_post(c)) {
+                    return Ok(forbidden());
+                }
                 if !may_use_avatar(&db, &p, avatar.clone().flatten().as_deref()) {
                     return Ok(json(StatusCode::NOT_FOUND, &json!({ "error": "file_not_found" })));
                 }
@@ -222,6 +239,24 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
         })
     };
     run().unwrap_or_else(failed)
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::{channel_ok, seen};
+    use serde_json::{Map, Value, json};
+
+    #[test]
+    fn webhooks_stay_in_channels_the_caller_can_see_and_post_in() {
+        let visible = ["general".to_string()].into_iter().collect();
+        assert!(channel_ok(&visible, "general", || true));
+        assert!(!channel_ok(&visible, "general", || false));
+        assert!(!channel_ok(&visible, "staff", || true));
+        assert!(channel_ok(&visible, "", || false));
+        let hook = |c: &str| -> Map<String, Value> { json!({ "channel_id": c }).as_object().unwrap().clone() };
+        assert!(seen(&visible, &hook("general")));
+        assert!(!seen(&visible, &hook("staff")));
+    }
 }
 
 const SEND: crate::rate::Rule = crate::rate::Rule { limit: 30, window_ms: 60_000, ban_ms: Some(60_000), score_per_action: 1.0, max_score: 15.0, score_decay_ms: 2000 };
