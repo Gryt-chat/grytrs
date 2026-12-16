@@ -1872,6 +1872,12 @@ impl Client {
                     window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
                     window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
                 }),
+                R::Wheel(x, y, dy) => window.defer(cx, move |window, cx| {
+                    let position = gpui::point(gpui::px(x), gpui::px(y));
+                    window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }), cx);
+                    let delta = gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(dy)));
+                    window.dispatch_event(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position, delta, ..Default::default() }), cx);
+                }),
                 R::UserSettings(rest) => {
                     if let Some(y) = rest.trim().strip_prefix("scroll ").and_then(|y| y.trim().parse::<f32>().ok()) {
                         self.settings_page_scroll.set_offset(gpui::point(gpui::px(0.0), gpui::px(-y)));

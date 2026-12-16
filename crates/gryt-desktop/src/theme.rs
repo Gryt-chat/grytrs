@@ -10,6 +10,7 @@ pub const NEUTRAL_6: u32 = 0x2b303d;
 pub const NEUTRAL_A3: u32 = 0xcdcfff12;
 pub const NEUTRAL_A4: u32 = 0xbcd2ff1a;
 pub const NEUTRAL_A5: u32 = 0xb3ccff21;
+pub const NEUTRAL_A7: u32 = 0xbcd0ff37;
 pub const NEUTRAL_7: u32 = 0x363c4a;
 pub const NEUTRAL_8: u32 = 0x484e5d;
 pub const NEUTRAL_9: u32 = 0x646975;
