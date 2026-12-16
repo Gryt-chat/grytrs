@@ -100,6 +100,7 @@ pub enum Request {
     Profile(String),
     Press(String),
     Click(f32, f32),
+    Wheel(f32, f32, f32),
     Focused,
     Seal(String),
     Sheet(String),
@@ -730,6 +731,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "click" => match rest.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>().as_deref() {
             Ok([x, y]) => send(Request::Click(*x, *y)),
             _ => "usage: click <x> <y>".into(),
+        },
+        "wheel" => match rest.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>().as_deref() {
+            Ok([x, y, dy]) => send(Request::Wheel(*x, *y, *dy)),
+            _ => "usage: wheel <x> <y> <dy>".into(),
         },
         "seal" => send(Request::Seal(rest.trim().into())),
         "newmsg" => send(Request::NewMessage(rest.trim().into())),

@@ -641,6 +641,36 @@ struct Grab {
 
 thread_local! {
     static GRAB: std::cell::RefCell<Option<Grab>> = const { std::cell::RefCell::new(None) };
+    static PULL: std::cell::RefCell<std::collections::HashMap<&'static str, (f32, i64)>> = std::cell::RefCell::new(Default::default());
+}
+
+const PULL_SETTLE_MS: f32 = 140.0;
+
+fn pull_at(pulled: f32, since: i64, now: i64) -> f32 {
+    pulled * (-((now - since).max(0) as f32) / PULL_SETTLE_MS).exp()
+}
+
+// Wheel past an end, in px: positive past the bottom, negative past the top.
+fn pull_now(id: &'static str) -> f32 {
+    let now = crate::now_ms();
+    let p = PULL.with_borrow(|m| m.get(id).map_or(0.0, |&(p, at)| pull_at(p, at, now)));
+    if p.abs() > 0.5 {
+        crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+    }
+    p
+}
+
+fn pull(id: &'static str, by: f32) {
+    let now = crate::now_ms();
+    PULL.with_borrow_mut(|m| {
+        let was = m.get(id).map_or(0.0, |&(p, at)| pull_at(p, at, now));
+        let kept = if was.signum() == by.signum() { was } else { 0.0 };
+        m.insert(id, ((kept + by).clamp(-400.0, 400.0), now));
+    });
+}
+
+fn squashed(thumb: f32, pulled: f32) -> f32 {
+    thumb * 0.5 * (1.0 - (-pulled.abs() / 120.0).exp())
 }
 
 struct Bar {
@@ -650,12 +680,15 @@ struct Bar {
     max: f32,
     scrolled: f32,
     set: Scroll,
+    live: std::rc::Rc<dyn Fn() -> f32>,
 }
 
 fn bar(b: Bar) -> gpui::AnyElement {
-    let Bar { id, top: track_top, view, max, scrolled, set } = b;
+    let Bar { id, top: track_top, view, max, scrolled, set, live } = b;
     let thumb = (view * view / (view + max)).max(SCROLLBAR * 2.0);
-    let top = scrolled / max * (view - thumb);
+    let pulled = if gryt_core::spring::reduced() { 0.0 } else { pull_now(id) };
+    let shown = thumb - squashed(thumb, pulled);
+    let top = if pulled > 0.0 { view - shown } else if pulled < 0.0 { 0.0 } else { scrolled / max * (view - thumb) };
     let ratio = max / (view - thumb).max(1.0);
     let (on_thumb, on_track) = (set.clone(), set);
     let page = move |ev_y: f32, window: &mut gpui::Window| {
@@ -664,7 +697,15 @@ fn bar(b: Bar) -> gpui::AnyElement {
         on_track(if at < thumb_top { scrolled - view } else { scrolled + view });
         window.refresh();
     };
-    div()
+    let past_end = div().absolute().inset_0().on_scroll_wheel(move |ev, window, _| {
+        let by = -f32::from(ev.delta.pixel_delta(window.line_height()).y);
+        let at = live();
+        if (by > 0.0 && at >= max - 0.5) || (by < 0.0 && at <= 0.5) {
+            pull(id, by);
+            window.refresh();
+        }
+    });
+    let track = div()
         .id((gpui::ElementId::from(id), "track"))
         .absolute()
         .top_0()
@@ -692,10 +733,10 @@ fn bar(b: Bar) -> gpui::AnyElement {
                 .top(px(top))
                 .right_0()
                 .w(px(SCROLLBAR))
-                .h(px(thumb))
+                .h(px(shown))
                 .rounded(px(SCROLLBAR / 2.0))
-                .bg(rgba(0xffffff1a))
-                .hover(|d| d.bg(rgba(0xffffff33)))
+                .bg(rgba(t::NEUTRAL_A5))
+                .hover(|d| d.bg(rgba(t::NEUTRAL_A7)))
                 .on_mouse_down(gpui::MouseButton::Left, move |ev, _, cx| {
                     cx.stop_propagation();
                     GRAB.with_borrow_mut(|g| {
@@ -703,8 +744,8 @@ fn bar(b: Bar) -> gpui::AnyElement {
                     });
                 })
                 .on_drag(ThumbDrag, |_, _, _, cx| cx.new(|_| crate::drag_list::NoGhost)),
-        )
-        .into_any_element()
+        );
+    div().absolute().inset_0().child(past_end).child(track).into_any_element()
 }
 
 pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
@@ -723,6 +764,10 @@ pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::
         view,
         max,
         scrolled: (-f32::from(handle.offset().y)).clamp(0.0, max),
+        live: {
+            let h = handle.clone();
+            std::rc::Rc::new(move || -f32::from(h.offset().y))
+        },
         set: std::rc::Rc::new(move |y| {
             let max = f32::from(owned.max_offset().y);
             owned.set_offset(gpui::point(owned.offset().x, px(-y.clamp(0.0, max))));
@@ -743,6 +788,10 @@ pub fn list_scrollbar(id: &'static str, state: &gpui::ListState) -> Option<gpui:
         view,
         max,
         scrolled: f32::from(state.scroll_px_offset_for_scrollbar().y).abs().clamp(0.0, max),
+        live: {
+            let s = state.clone();
+            std::rc::Rc::new(move || f32::from(s.scroll_px_offset_for_scrollbar().y).abs())
+        },
         set: std::rc::Rc::new(move |y| owned.set_offset_from_scrollbar(gpui::point(px(0.0), px(-y)))),
     }))
 }
@@ -1020,4 +1069,24 @@ pub fn over_nested(key: &'static str, below: usize, closing: Option<std::time::D
         )
         .child(overlay)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod overscroll_tests {
+    use super::*;
+
+    #[test]
+    fn pushing_past_an_end_squashes_at_most_half_the_thumb_and_springs_back() {
+        assert_eq!(squashed(100.0, 0.0), 0.0);
+        assert!(squashed(100.0, 60.0) > 15.0 && squashed(100.0, 60.0) < 30.0);
+        assert!(squashed(100.0, -400.0) < 50.0);
+        assert!(pull_at(100.0, 0, 500) < 3.0);
+    }
+
+    #[test]
+    fn turning_round_starts_the_pull_over() {
+        pull("t", 80.0);
+        pull("t", -10.0);
+        assert!(PULL.with_borrow(|m| m["t"].0) < 0.0);
+    }
 }
