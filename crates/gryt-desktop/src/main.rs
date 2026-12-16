@@ -12660,6 +12660,8 @@ fn spawn_voice_joiner(
                 match attempt {
                     Ok((udp, link)) => {
                         #[cfg(target_os = "linux")]
+                        let mut udp = udp;
+                        #[cfg(target_os = "linux")]
                         if let Some(url) = udp.ws_url.take() {
                             udp.ws_url = Some(gryt_core::ws_relay::local_url(&url).await.unwrap_or(url));
                         }
