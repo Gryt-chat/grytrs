@@ -12,6 +12,8 @@ const ICON_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/webp", "image/g
 const MAX_ICON_FRAMES: u64 = 480;
 const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
 
+const NOT_OWNER: &str = "Only the server owner can change the icon";
+
 fn max_bytes() -> i64 {
     let raw = ["GRYT_SERVER_ICON_MAX_MB", "SERVER_ICON_MAX_MB"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).unwrap_or("25".into());
     let mb = crate::js::number(raw.trim());
@@ -28,7 +30,11 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
     let checked = {
         let db = db.lock().unwrap();
         crate::api::bearer(&state, &db, auth.as_deref(), &host).and_then(|p| {
-            let mode = crate::db::members::server_config(&db).ok().flatten().map_or("active", |c| c.plan_mode);
+            let cfg = crate::db::members::server_config(&db).ok().flatten();
+            if cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && o != p.gryt_user_id) {
+                return Err(refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER));
+            }
+            let mode = cfg.map_or("active", |c| c.plan_mode);
             match crate::upload_post::refused_for_storage(&db, mode, 0) {
                 Ok(Some(res)) => Err(res),
                 _ => Ok(p),
@@ -70,7 +76,7 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
         return refuse(StatusCode::CONFLICT, "no_owner", "Server has no owner configured");
     }
     if cfg.owner_gryt_user_id.as_deref() != Some(p.gryt_user_id.as_str()) {
-        return refuse(StatusCode::FORBIDDEN, "forbidden", "Only the server owner can change the icon");
+        return refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER);
     }
     let Some(file) = file else { return refuse(StatusCode::BAD_REQUEST, "file_required", "file is required") };
     if crate::storage::disabled() {
@@ -180,7 +186,7 @@ pub(crate) fn delete(state: &State, auth: Option<&str>, host: &str) -> Res {
             return refuse(StatusCode::CONFLICT, "no_owner", "Server has no owner configured");
         };
         if cfg.owner_gryt_user_id.as_deref() != Some(p.gryt_user_id.as_str()) {
-            return refuse(StatusCode::FORBIDDEN, "forbidden", "Only the server owner can change the icon");
+            return refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER);
         }
         let Some(prev) = cfg.icon_url.filter(|k| !k.is_empty()) else { return json(StatusCode::OK, &json!({ "ok": true, "cleared": false })) };
         if let Err(e) = db.execute("UPDATE server_config SET updated_at = ?, icon_url = ?, is_configured = ? WHERE id = ?", rusqlite::params![crate::time::iso_now(), None::<String>, 1, crate::db::members::SERVER_CONFIG_ID]) {
