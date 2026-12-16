@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use crate::http::{Res, State, json};
-use crate::upload_post::{Verdict, error, megabytes, read_form, refused_for_storage, settle_quarantine};
+use crate::upload_post::{Verdict, error, megabytes, over_quota, read_form, refused_for_storage, settle_quarantine};
 
 const DEFAULT_AVATAR_MAX: i64 = 8 * 1024 * 1024;
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
@@ -294,7 +294,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
             let p = crate::api::bearer(&state, &db, auth.as_deref(), &host)?;
             crate::api::may(&db, &p, purpose.permission())?;
             let cfg = crate::db::members::server_config(&db).ok().flatten();
-            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
+            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
                 return Err(res);
             }
             let avatar = cfg.as_ref().and_then(|c| c.avatar_max_bytes).unwrap_or(DEFAULT_AVATAR_MAX);
@@ -312,6 +312,10 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Err(res) => return res,
     };
     let Some(file) = form.file() else { return error(StatusCode::BAD_REQUEST, "file_required", "file is required") };
+    if let Some(res) = over_quota(&state, &form) {
+        form.discard().await;
+        return res;
+    }
     let work = state.clone();
     let sid = p.server_user_id.clone();
     let upload = file.clone();
