@@ -131,6 +131,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
     let member = view.members.iter().find(|m| m.id == seat.user);
     let worn = member.and_then(|m| m.worn.clone());
     let level = member.map_or(0.0, |m| m.level);
+    let target = member.map_or(0.0, |m| m.target);
     let (muted, deafened) = if me { (view.muted, view.deafened) } else { (seat.muted, seat.deafened) };
     let connecting = if me {
         view.in_voice.as_deref() == Some(channel) && view.voice_state == gryt_core::voice_lifecycle::Connection::Connecting
@@ -231,7 +232,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                                 .items_center()
                                 .justify_center()
                                 .size(px(if live.is_some() { LIVE } else { AVATAR }))
-                                .child(crate::voice_view::halo(hue, level, AVATAR))
+                                .child(crate::voice_view::halo(&seat.user, hue, target, AVATAR))
                                 .child(match live {
                                     Some(underlay) => live_dot(&seat.client, channel, if card && crate::video_presenter::second_view(underlay).is_none() { face } else { crate::video_presenter::video_tile(underlay, LIVE / 2.0).into_any_element() }, cx),
                                     None => div().relative().size(px(AVATAR)).child(face).child(ring).into_any_element(),

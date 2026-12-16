@@ -46,6 +46,7 @@ struct Cache {
     path: Option<PathBuf>,
     stamp: Option<(SystemTime, u64)>,
     all: BTreeMap<String, String>,
+    dirty: bool,
 }
 
 static STORE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -70,24 +71,64 @@ pub(crate) fn write_atomically(p: &Path, text: &str) -> std::io::Result<()> {
 }
 
 fn with_store<R>(path: Option<PathBuf>, f: impl FnOnce(&mut BTreeMap<String, String>) -> (bool, R)) -> R {
+    with_store_then(path, false, f)
+}
+
+fn with_store_then<R>(path: Option<PathBuf>, later: bool, f: impl FnOnce(&mut BTreeMap<String, String>) -> (bool, R)) -> R {
     let mut guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = path.as_deref().and_then(stamp);
     let cache = match guard.take() {
-        Some(c) if c.path == path && now.is_some() && c.stamp == now => c,
+        Some(c) if c.path == path && (c.dirty || (now.is_some() && c.stamp == now)) => c,
+        Some(mut c) if c.dirty => {
+            write_cache(&mut c);
+            let all = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            Cache { path, stamp: now, all, dirty: false }
+        }
         _ => {
             let all = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            Cache { path, stamp: now, all }
+            Cache { path, stamp: now, all, dirty: false }
         }
     };
     let cache = guard.insert(cache);
     let (changed, out) = f(&mut cache.all);
-    if let (true, Some(p), Ok(text)) = (changed, &cache.path, serde_json::to_string(&cache.all)) {
+    if changed && later {
+        cache.dirty = true;
+        drop(guard);
+        write_soon();
+    } else if changed || cache.dirty {
+        write_cache(cache);
+    }
+    out
+}
+
+fn write_cache(cache: &mut Cache) {
+    if let (Some(p), Ok(text)) = (&cache.path, serde_json::to_string(&cache.all)) {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         cache.stamp = write_atomically(p, &text).ok().and_then(|()| stamp(p));
     }
-    out
+    cache.dirty = false;
+}
+
+// A dragged slider saves on every step; the file is written once it settles, on its own thread, so a frame never waits on fsync.
+fn write_soon() {
+    static WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WAITING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(150));
+        WAITING.store(false, Ordering::Release);
+        flush();
+    });
+}
+
+pub fn flush() {
+    let mut guard = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(cache) = guard.as_mut().filter(|c| c.dirty) {
+        write_cache(cache);
+    }
 }
 
 fn read() -> BTreeMap<String, String> {
@@ -95,7 +136,7 @@ fn read() -> BTreeMap<String, String> {
 }
 
 pub fn set_item(key: &str, value: String) {
-    with_store(path(), |all| (all.get(key) != Some(&value), all.insert(key.to_string(), value)));
+    with_store_then(path(), true, |all| (all.get(key) != Some(&value), all.insert(key.to_string(), value)));
 }
 
 pub fn contact_prefs() -> gryt_core::contact_prefs::Stored {
@@ -178,5 +219,15 @@ mod tests {
         std::fs::write(&file, r#"{"k":"outside"}"#).unwrap();
         assert_eq!(with_store(Some(file), |all| (false, all.clone())), BTreeMap::from([("k".to_string(), "outside".to_string())]));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_deferred_write_reads_back_at_once_and_reaches_the_file() {
+        let file = path().unwrap();
+        set_item("deferred", "1".into());
+        assert_eq!(get_item("deferred").as_deref(), Some("1"));
+        flush();
+        let on_disk: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(on_disk.get("deferred").map(String::as_str), Some("1"));
     }
 }

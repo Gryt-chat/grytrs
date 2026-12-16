@@ -16,6 +16,11 @@ pub fn smooth(current: f32, level: f32) -> f32 {
     current + (level - current) * rate
 }
 
+pub fn ease(current: f32, level: f32, dt: f32) -> f32 {
+    let rate: f32 = if level > current { 0.45 } else { 0.1 };
+    current + (level - current) * (1.0 - (1.0 - rate).powf(dt * 60.0))
+}
+
 pub fn halo_scale(level: f32) -> f32 {
     1.0 + level * (HALO_MAX_SCALE - 1.0)
 }
@@ -62,5 +67,14 @@ mod tests {
         assert!((halo_scale(1.0) - HALO_MAX_SCALE).abs() < 1e-6);
         assert!((halo_opacity(0.0) - 0.18).abs() < 1e-6);
         assert!((halo_opacity(1.0) - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_halo_eases_the_same_at_any_frame_rate() {
+        assert!((ease(0.0, 1.0, 1.0 / 60.0) - smooth(0.0, 1.0)).abs() < 1e-6);
+        for (up, down) in [(1.0, 0.0), (0.0, 1.0)] {
+            let at = |hz: u32| (0..hz / 4).fold(up, |v, _| ease(v, down, 1.0 / hz as f32));
+            assert!((at(60) - at(240)).abs() < 1e-3);
+        }
     }
 }
