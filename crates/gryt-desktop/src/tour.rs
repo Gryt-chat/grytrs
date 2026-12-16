@@ -13,6 +13,7 @@ enum Phase {
     Fade(i64),
     Hops(Vec<&'static str>, i64),
     Settle(i64),
+    Point(Vec<(&'static str, &'static str)>, i64),
     Seek(i64),
     Fly(i64),
     Shown,
@@ -29,6 +30,7 @@ pub struct State {
     shown: usize,
     rect: Option<Rect>,
     hop: Option<Rect>,
+    pointing: Option<(Rect, &'static str, &'static str)>,
     bye_at: Option<i64>,
     gone: bool,
     entered_at: i64,
@@ -137,6 +139,7 @@ fn begin_tour(st: &mut Shared, owner: bool) {
         shown: 0,
         rect: None,
         hop: None,
+        pointing: None,
         bye_at: None,
         gone: false,
         entered_at: now,
@@ -154,6 +157,7 @@ pub fn go_to(tour: &mut State, index: usize) {
     tour.acted = false;
     tour.walking = true;
     tour.focusing = false;
+    tour.pointing = None;
     tour.phase = if tour.greeted { begin(tour, now) } else { Phase::Hello(now + pause(tr::HELLO_MS)) };
 }
 
@@ -237,6 +241,10 @@ pub fn tick(st: &mut Shared) {
             Phase::Fade(until) if now >= until => {
                 tour.rect = None;
                 tour.shown = tour.index;
+                // Before the route, so a Back into this step presses from the same place.
+                if step.enter == Some(Enter::Reset) {
+                    enter(st, Enter::Reset);
+                }
                 let route = if step.via_if_hidden && rect(step.target).is_some() { vec![] } else { step.via.to_vec() };
                 // What opens without a click, Gryt opens with the force, as in the film.
                 let force = !step.via.is_empty() || step.enter.is_some();
@@ -254,7 +262,9 @@ pub fn tick(st: &mut Shared) {
                     Some(Phase::Settle(now + pause(tr::SETTLE_MS)))
                 } else {
                     let anchor = route.remove(0);
-                    match drawn(anchor) {
+                    // The previous step can leave a menu open, and pressing its trigger again would shut it.
+                    let ahead = route.first().is_some_and(|next| drawn(next).is_some());
+                    match drawn(anchor).filter(|_| !ahead) {
                         Some(b) => {
                             tour.press = Some((f32::from(b.origin.x + b.size.width / 2.0), f32::from(b.origin.y + b.size.height / 2.0)));
                             Some(Phase::Hops(route, now + pause(tr::HOP_MS)))
@@ -265,7 +275,24 @@ pub fn tick(st: &mut Shared) {
             }
             Phase::Settle(until) if now >= until => {
                 tour.focusing = false;
-                Some(Phase::Seek(now + tr::TARGET_WAIT_MS))
+                Some(Phase::Point(step.points.to_vec(), now))
+            }
+            Phase::Point(mut points, at) if now >= at => {
+                if points.is_empty() {
+                    tour.pointing = None;
+                    tour.entered_at = now;
+                    Some(Phase::Seek(now + tr::TARGET_WAIT_MS))
+                } else {
+                    let (target, said) = points.remove(0);
+                    match rect(target) {
+                        Some(r) => {
+                            tour.pointing = Some((r, target, said));
+                            tour.hop = Some(r);
+                            Some(Phase::Point(points, now + tr::POINT_MS))
+                        }
+                        None => Some(Phase::Point(points, now)),
+                    }
+                }
             }
             Phase::Seek(deadline) => match rect(step.target) {
                 Some(r) => {
@@ -290,7 +317,7 @@ pub fn tick(st: &mut Shared) {
         }
     }
     // An absent or zero-sized target is waited for and then skipped.
-    if !tour.walking {
+    if !tour.walking && !matches!(tour.phase, Phase::Point(..)) {
         match rect(step.target) {
             Some(r) => tour.rect = Some(r),
             None if tour.acted && now - tour.entered_at >= tr::TARGET_WAIT_MS => forward(&mut tour),
@@ -421,9 +448,12 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
         Some(line("bye", goodbye_line, None))
     } else if tour.waving {
         Some(line("hello", hello, None))
+    } else if let Some((_, id, said)) = tour.pointing {
+        Some(line(id, said, None))
     } else {
         lit.map(|_| line(shown.id, shown.title, Some(shown.body)))
     };
+    let spot = lit.or(tour.pointing.filter(|_| !bye).map(|p| p.0));
     let props = Props {
         target: tour.hop.or(lit),
         line: said,
@@ -440,7 +470,7 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let f = owl::frame(&props, size, cursor, now);
 
     let mut layer = div().absolute().inset_0();
-    if let Some(target) = lit {
+    if let Some(target) = spot {
         let c = if reduced { tr::cut(target) } else { gliding(tr::cut(target), now) };
         layer = layer
             .child(gpui::canvas(|_, _, _| {}, move |bounds, _, window, _| paint_scrim(bounds, c, window)).absolute().inset_0())
