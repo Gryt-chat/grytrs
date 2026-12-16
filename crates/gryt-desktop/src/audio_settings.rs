@@ -77,20 +77,11 @@ fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> 
     let options = [VoicePreset::Quality, VoicePreset::LowLatency, VoicePreset::Esports, VoicePreset::Custom]
         .into_iter()
         .filter(|p| *p != VoicePreset::Custom || current == VoicePreset::Custom);
+    let rows = options.clone().count();
     let list = open.then(|| {
         div()
-            .absolute()
-            .top(px(48.0))
-            .left_0()
-            .right_0()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .children(options.map(|p| {
                 let on = p == current;
                 div()
@@ -114,7 +105,7 @@ fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> 
                     }))
             }))
     });
-    div().relative().child(trigger).children(list).into_any_element()
+    div().relative().child(trigger).children(list.map(|l| gpui::deferred(crate::select::dropdown("voice-preset", rows, None, l)).with_priority(1))).into_any_element()
 }
 
 pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
@@ -309,20 +300,11 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             this.audio_device_open = if this.audio_device_open == Some(menu) { None } else { Some(menu) };
             cx.notify();
         }));
+    let rows = options.len();
     let list = open.then(|| {
         div()
-            .absolute()
-            .top(px(48.0))
-            .left_0()
-            .right_0()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .children(options.into_iter().enumerate().map(|(ix, (label, value))| {
                 let on = current.as_deref() == Some(label.as_str());
                 div()
@@ -362,7 +344,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
         .flex_col()
         .gap_2()
         .child(div().flex().items_center().justify_between().child(medium(title.to_string())).child(refresh))
-        .child(div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(1))))
+        .child(div().relative().child(trigger).children(list.map(|l| gpui::deferred(crate::select::dropdown(id, rows, None, l)).with_priority(1))))
         .into_any_element()
 }
 
