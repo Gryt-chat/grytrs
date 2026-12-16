@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-latest]
+        os: [windows-2022, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -48,6 +48,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - if: runner.os == 'macOS'
         run: brew install dav1d pkg-config
+      - if: runner.os == 'Linux'
+        run: sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libfontconfig-dev libdav1d-dev
       - if: runner.os == 'Windows'
         id: dav1d
         uses: actions/cache@v4
@@ -63,4 +65,8 @@ jobs:
           echo "SYSTEM_DEPS_DAV1D_LIB=dav1d" >> "$GITHUB_ENV"
           echo "SYSTEM_DEPS_DAV1D_LINK=static" >> "$GITHUB_ENV"
           echo "SYSTEM_DEPS_DAV1D_SEARCH_NATIVE=C:\\vcpkg-installed\\x64-windows-static-md\\lib" >> "$GITHUB_ENV"
-      - run: cargo test -p gryt-desktop --locked
+      - if: runner.os != 'Linux'
+        run: cargo test -p gryt-desktop --locked
+      # Linux has never run these tests, so it only has to build until they're known to pass there.
+      - if: runner.os == 'Linux'
+        run: cargo check -p gryt-desktop --tests --locked
