@@ -281,7 +281,7 @@ pub fn edit(
                 body.push(toggle(
                     "esports",
                     "eSports Mode",
-                    "Lowest latency: PTT, no RNNoise, 128 kbps bitrate, 10ms Opus",
+                    "Lowest latency: PTT, no noise suppression, 128 kbps bitrate, 10ms Opus",
                     view.edit_esports,
                     true,
                     cx,
@@ -296,7 +296,7 @@ pub fn edit(
                 ));
                 body.push(toggle(
                     "rnnoise",
-                    "Disable Noise Reduction",
+                    "Disable Noise Suppression",
                     "Raw audio with no processing for lower latency",
                     view.edit_rnnoise,
                     !view.edit_esports,
