@@ -670,7 +670,7 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
     let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
     let hops = state.cfg.trusted_proxy_hops;
     let from = (crate::address::client_ip(&peer.ip().to_string(), &forwarded, hops), crate::address::is_own(&forwarded, hops));
-    let slot = if from.1 { None } else {
+    let slot = if !crate::address::is_public(&from.0) { None } else {
         match socket::IpSlot::claim(&from.0, state.cfg.sockets_per_ip) {
             Some(s) => Some(s),
             None => return engine_error(true, 3, "Too many connections from this address"),
