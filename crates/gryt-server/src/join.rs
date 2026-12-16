@@ -302,7 +302,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         used_invite = Some(invite);
         cooldowns.lock().unwrap().clear(&key, &conn.ip);
     } else if gate {
-        let lan = cfg.as_ref().is_some_and(|c| c.lan_open) && crate::address::is_private(&conn.ip);
+        let lan = state.cfg.lan_join && cfg.as_ref().is_some_and(|c| c.lan_open) && crate::address::is_private(&conn.ip);
         if lan && !conn.own_address && !WARNED_LAN_PROXY.swap(true, std::sync::atomic::Ordering::Relaxed) {
             eprintln!("\"Allow anyone on LAN to join\" is on, but this request came through a proxy and GRYT_TRUSTED_PROXY_HOPS is 0, so {} is the proxy's address. The invite requirement still applies. Set GRYT_TRUSTED_PROXY_HOPS to the number of proxies in front of this server.", conn.ip);
         }
