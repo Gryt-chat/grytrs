@@ -369,6 +369,17 @@ fn handle(_sfu: &Sfu, state: &State, text: &str) {
 }
 
 #[cfg(test)]
+pub(crate) fn attached(server_id: &str) -> (Arc<Sfu>, mpsc::UnboundedReceiver<Message>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let sfu = Sfu {
+        server_id: server_id.into(), secret: "sec".into(), host: Mutex::default(), out: Mutex::new(Some(tx)), registered: Mutex::default(),
+        to_reregister: Mutex::default(), active: Mutex::default(), healthy: true.into(), reconnect_attempts: 0.into(),
+        virtual_peers: Mutex::default(), on_virtual_audio: Mutex::default(),
+    };
+    (Arc::new(sfu), rx)
+}
+
+#[cfg(test)]
 mod tests {
     const SECRET: &str = "shared-server-secret";
 

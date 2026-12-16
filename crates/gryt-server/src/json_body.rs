@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::Write;
 
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
@@ -80,40 +80,176 @@ async fn read_bytes(headers: &HeaderMap, body: Incoming, limit: usize) -> Result
     if length.is_some_and(|n| n > limit) {
         return Err(too_large(limit));
     }
-    let raw_cap = if encoding == "identity" { limit } else { usize::MAX };
-    let mut raw = Vec::new();
+    let mut sink = Sink::new(&encoding, limit);
     let mut body = body;
     while let Some(frame) = body.frame().await {
         let Ok(frame) = frame else { return Err(invalid(StatusCode::BAD_REQUEST, "request aborted")) };
         if let Ok(data) = frame.into_data() {
-            raw.extend_from_slice(&data);
-            if raw.len() > raw_cap {
-                return Err(too_large(limit));
-            }
+            sink.push(&data)?;
         }
     }
-    if length.is_some_and(|n| n != raw.len()) {
+    if length.is_some_and(|n| n != sink.seen) {
         return Err(invalid(StatusCode::BAD_REQUEST, "request size did not match content length"));
     }
-    match encoding.as_str() {
-        "gzip" => inflate(flate2::read::MultiGzDecoder::new(&raw[..]), limit),
-        "deflate" => inflate(flate2::read::ZlibDecoder::new(&raw[..]), limit),
-        _ => Ok(raw),
+    sink.finish()
+}
+
+struct Capped {
+    out: Vec<u8>,
+    limit: usize,
+    over: bool,
+}
+
+impl Write for Capped {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.out.len() + buf.len() > self.limit {
+            self.over = true;
+            return Err(std::io::Error::other("body too large"));
+        }
+        self.out.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
-fn inflate(mut r: impl Read, limit: usize) -> Result<Vec<u8>, Res> {
-    let mut out = Vec::new();
-    match r.by_ref().take(limit as u64 + 1).read_to_end(&mut out) {
-        Ok(_) if out.len() > limit => Err(too_large(limit)),
-        Ok(_) => Ok(out),
-        Err(_) => Err(invalid(StatusCode::BAD_REQUEST, "incorrect header check")),
+enum Decoder {
+    Identity(Capped),
+    Gzip(flate2::write::MultiGzDecoder<Capped>),
+    Deflate(flate2::write::ZlibDecoder<Capped>),
+}
+
+struct Sink {
+    decoder: Decoder,
+    seen: usize,
+    limit: usize,
+}
+
+impl Sink {
+    fn new(encoding: &str, limit: usize) -> Self {
+        let out = Capped { out: Vec::new(), limit, over: false };
+        let decoder = match encoding {
+            "gzip" => Decoder::Gzip(flate2::write::MultiGzDecoder::new(out)),
+            "deflate" => Decoder::Deflate(flate2::write::ZlibDecoder::new(out)),
+            _ => Decoder::Identity(out),
+        };
+        Self { decoder, seen: 0, limit }
+    }
+
+    fn out(&mut self) -> &mut Capped {
+        match &mut self.decoder {
+            Decoder::Identity(c) => c,
+            Decoder::Gzip(d) => d.get_mut(),
+            Decoder::Deflate(d) => d.get_mut(),
+        }
+    }
+
+    fn fail(&mut self) -> Res {
+        if self.out().over { too_large(self.limit) } else { invalid(StatusCode::BAD_REQUEST, "incorrect header check") }
+    }
+
+    fn push(&mut self, mut data: &[u8]) -> Result<(), Res> {
+        self.seen += data.len();
+        if self.seen > self.limit {
+            return Err(too_large(self.limit));
+        }
+        while !data.is_empty() {
+            let wrote = match &mut self.decoder {
+                Decoder::Identity(c) => c.write(data),
+                Decoder::Gzip(d) => d.write(data),
+                Decoder::Deflate(d) => d.write(data),
+            };
+            match wrote {
+                // A zlib stream takes nothing after its end, and trailing bytes were always ignored.
+                Ok(0) => return Ok(()),
+                Ok(n) => data = &data[n..],
+                Err(_) => return Err(self.fail()),
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<Vec<u8>, Res> {
+        let done = match &mut self.decoder {
+            Decoder::Identity(_) => Ok(()),
+            Decoder::Gzip(d) => d.try_finish(),
+            Decoder::Deflate(d) => d.try_finish(),
+        };
+        match done {
+            Ok(()) => Ok(std::mem::take(&mut self.out().out)),
+            Err(_) => Err(self.fail()),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use std::io::{Read, Write};
+
+    use super::{Sink, decode};
+
+    fn run(encoding: &str, limit: usize, body: &[u8]) -> Result<Vec<u8>, u16> {
+        let mut sink = Sink::new(encoding, limit);
+        for chunk in body.chunks(7) {
+            sink.push(chunk).map_err(|r| r.status().as_u16())?;
+        }
+        sink.finish().map_err(|r| r.status().as_u16())
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    fn zlib(data: &[u8]) -> Vec<u8> {
+        let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[test]
+    fn compressed_bodies_inflate_as_before() {
+        let text = b"{\"a\":1}";
+        assert_eq!(run("gzip", 1024, &gzip(text)).unwrap(), text);
+        assert_eq!(run("deflate", 1024, &zlib(text)).unwrap(), text);
+        assert_eq!(run("identity", 1024, text).unwrap(), text);
+        let mut two = gzip(b"{\"a\":");
+        two.extend(gzip(b"1}"));
+        assert_eq!(run("gzip", 1024, &two).unwrap(), text);
+        let mut tail = zlib(text);
+        tail.extend(b"junk");
+        assert_eq!(run("deflate", 1024, &tail).unwrap(), text);
+        let mut old = Vec::new();
+        flate2::read::ZlibDecoder::new(&tail[..]).read_to_end(&mut old).unwrap();
+        assert_eq!(old, text);
+    }
+
+    #[test]
+    fn broken_compressed_bodies_are_refused() {
+        let whole = gzip(b"{\"a\":1}");
+        assert_eq!(run("gzip", 1024, &whole[..whole.len() - 3]), Err(400));
+        assert_eq!(run("gzip", 1024, b"not gzip at all"), Err(400));
+        assert_eq!(run("deflate", 1024, b"not zlib at all"), Err(400));
+        let mut junk = whole.clone();
+        junk.extend(b"junk");
+        assert_eq!(run("gzip", 1024, &junk), Err(400));
+    }
+
+    #[test]
+    fn inflated_and_compressed_sizes_are_both_capped() {
+        let bomb = gzip(&vec![b' '; 10 * 1024 * 1024]);
+        assert!(bomb.len() < 64 * 1024);
+        assert_eq!(run("gzip", 64 * 1024, &bomb), Err(413));
+        assert_eq!(run("deflate", 64 * 1024, &zlib(&vec![b' '; 10 * 1024 * 1024])), Err(413));
+        let members: Vec<u8> = std::iter::repeat_n(gzip(b""), 200).flatten().collect();
+        assert!(members.len() > 2048);
+        assert_eq!(run("gzip", 2048, &members), Err(413));
+        assert_eq!(run("identity", 4, b"12345"), Err(413));
+        assert_eq!(run("identity", 5, b"12345").unwrap(), b"12345");
+    }
 
     fn utf16(text: &str, big: bool) -> Vec<u8> {
         text.encode_utf16().flat_map(|u| if big { u.to_be_bytes() } else { u.to_le_bytes() }).collect()
