@@ -42,6 +42,7 @@ pub struct Config {
     pub display_name: Option<String>,
     pub discoverable: bool,
     pub lan_join: bool,
+    pub mdns: bool,
     pub sfu_secret: Option<String>,
     pub stun_hosts: Vec<String>,
     pub voice_seat_limit: Option<i64>,
@@ -79,6 +80,7 @@ impl Config {
             display_name: get("SERVER_DISPLAY_NAME").or(get("SERVER_NAME")).map(String::from),
             discoverable: get("SERVER_DISCOVERABLE").is_none_or(|v| v.to_lowercase() != "false"),
             lan_join: get("GRYT_LAN_JOIN").is_none_or(|v| v.to_lowercase() != "false"),
+            mdns: get("GRYT_MDNS").is_none_or(|v| v.to_lowercase() != "false"),
             sfu_secret: get("SERVER_PASSWORD").map(str::trim).filter(|s| !s.is_empty()).map(String::from),
             stun_hosts: if env.get("DISABLE_STUN").is_some_and(|v| v.to_lowercase() == "true") {
                 Vec::new()
@@ -226,6 +228,12 @@ mod tests {
     fn lan_joins_stay_on_unless_turned_off() {
         assert!(cfg(&[]).lan_join);
         assert!(!cfg(&[("GRYT_LAN_JOIN", "False")]).lan_join);
+    }
+
+    #[test]
+    fn mdns_stays_on_unless_turned_off() {
+        assert!(cfg(&[]).mdns);
+        assert!(!cfg(&[("GRYT_MDNS", "FALSE")]).mdns);
     }
 
     #[test]
