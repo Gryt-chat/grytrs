@@ -3,6 +3,9 @@ use crate::theme::{rgb};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::time::Instant;
+
+use gryt_core::spring::{Preset, Spring, SLIDER};
 
 use crate::{theme as t, Client};
 
@@ -63,6 +66,52 @@ static TRACKS: Mutex<Option<HashMap<&'static str, Bounds<Pixels>>>> = Mutex::new
 
 thread_local! {
     static DRAGGING: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    static WISH: std::cell::RefCell<HashMap<&'static str, (u32, u32)>> = std::cell::RefCell::new(HashMap::new());
+    static FOLLOW: std::cell::RefCell<HashMap<(&'static str, usize), (Spring, Instant, u64)>> = std::cell::RefCell::new(HashMap::new());
+}
+
+pub fn follow(key: &'static str, ix: usize, target: f64, preset: Preset) -> (f64, bool) {
+    let (now, frame) = (Instant::now(), crate::FRAMES.load(Ordering::Relaxed));
+    FOLLOW.with(|all| {
+        let mut all = all.borrow_mut();
+        let (s, at, drawn) = all.entry((key, ix)).or_insert((Spring::new(target, preset), now, frame));
+        // Not drawn last frame, so it opens where it is rather than sliding in from an old value.
+        if *drawn + 1 < frame {
+            *s = Spring::new(target, preset);
+        }
+        if s.is_settled() {
+            *at = now;
+        }
+        s.preset = crate::theme::timed(preset);
+        s.set_target(target);
+        s.step(now.duration_since(*at).as_secs_f64());
+        (*at, *drawn) = (now, frame);
+        (s.value, !s.is_settled())
+    })
+}
+
+pub fn keep_drawing(moving: bool) -> gpui::Canvas<()> {
+    gpui::canvas(move |_, window, _| if moving { window.request_animation_frame() }, |_, _, _, _| {})
+}
+
+fn wish(id: &'static str, value: u32) -> u32 {
+    WISH.with(|w| {
+        let mut w = w.borrow_mut();
+        let (wish, seen) = w.entry(id).or_insert((value, value));
+        if *seen != value && DRAGGING.get() != Some(id) {
+            *wish = value;
+        }
+        *seen = value;
+        *wish
+    })
+}
+
+fn point(id: &'static str, v: u32) -> bool {
+    WISH.with(|w| {
+        let mut w = w.borrow_mut();
+        let (wish, _) = w.entry(id).or_insert((u32::MAX, u32::MAX));
+        std::mem::replace(wish, v) != v
+    })
 }
 
 fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Option<u32> {
@@ -84,7 +133,9 @@ pub fn slider(
     on_change: impl Fn(&mut Client, u32) + Clone + 'static,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let f = if max > min { (value.clamp(min, max) - min) as f32 / (max - min) as f32 } else { 0.0 };
+    let frac = |v: u32| if max > min { (v.clamp(min, max) - min) as f64 / (max - min) as f64 } else { 0.0 };
+    let (f, moving) = follow(id, 0, frac(wish(id, value)), SLIDER);
+    let f = f as f32;
     let (down, moved) = (on_change.clone(), on_change);
     let me = cx.entity().downgrade();
     let key = gpui::SharedString::from(format!("slider:{id}"));
@@ -102,8 +153,11 @@ pub fn slider(
                 .bg(rgb(t::SURFACE_RAISED))
                 .child(
                     gpui::canvas(
-                        move |bounds, _, _| {
+                        move |bounds, window, _| {
                             TRACKS.lock().expect("slider tracks").get_or_insert_with(HashMap::new).insert(id, bounds);
+                            if moving {
+                                window.request_animation_frame();
+                            }
                         },
                         // A drag keeps going past the track's edges, as a pointer capture does.
                         move |_, _, window, _| {
@@ -118,7 +172,7 @@ pub fn slider(
                                     DRAGGING.set(None);
                                     return;
                                 }
-                                if let Some(v) = value_at(id, e.position.x, min, max, step) {
+                                if let Some(v) = value_at(id, e.position.x, min, max, step).filter(|&v| point(id, v)) {
                                     let _ = me.update(cx, |this, cx| {
                                         moved(this, v);
                                         cx.notify();
@@ -140,9 +194,10 @@ pub fn slider(
                 cx.stop_propagation();
                 DRAGGING.set(Some(id));
                 if let Some(v) = value_at(id, e.position.x, min, max, step) {
+                    point(id, v);
                     down(this, v);
-                    cx.notify();
                 }
+                cx.notify();
             }),
         )
         .into_any_element()

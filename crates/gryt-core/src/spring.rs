@@ -14,6 +14,8 @@ pub const SNAPPY: Preset = preset(520.0, 34.0);
 pub const LIST: Preset = preset(350.0, 30.0);
 pub const BOUNCY: Preset = preset(500.0, 25.0);
 pub const QUICK: Preset = preset(1400.0, 75.0);
+pub const SLIDER: Preset = preset(900.0, 60.0);
+pub const LEVEL: Preset = preset(1600.0, 80.0);
 
 static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -120,7 +122,7 @@ mod tests {
 
     #[test]
     fn every_refresh_rate_and_uneven_gaps_trace_the_same_curve() {
-        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK] {
+        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL] {
             for hz in [60.0, 120.0, 144.0, 240.0] {
                 for (t, v) in run(preset, std::iter::repeat(1.0 / hz), 1.0) {
                     assert!((v - exact(preset, t)).abs() < REST, "{hz} Hz at {t}");
@@ -135,7 +137,7 @@ mod tests {
 
     #[test]
     fn it_settles_on_the_target() {
-        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK] {
+        for preset in [PANEL, SNAPPY, LIST, BOUNCY, QUICK, SLIDER, LEVEL] {
             let mut s = Spring::new(0.0, preset);
             s.set_target(1.0);
             let mut frames = 0;
@@ -150,7 +152,7 @@ mod tests {
     #[test]
     fn critically_damped_never_overshoots() {
         let critical = Preset { stiffness: 400.0, damping: 40.0, mass: 1.0 };
-        for p in [critical, QUICK, Preset { stiffness: 200.0, damping: 60.0, mass: 2.0 }] {
+        for p in [critical, QUICK, SLIDER, LEVEL, Preset { stiffness: 200.0, damping: 60.0, mass: 2.0 }] {
             let mut s = Spring::new(0.0, p);
             s.set_target(100.0);
             while s.step(1.0 / 144.0) {
@@ -164,6 +166,21 @@ mod tests {
             peak = peak.max(s.value);
         }
         assert!(peak > 100.0, "the bouncy one does bounce");
+    }
+
+    #[test]
+    fn a_long_frame_lands_without_overshoot() {
+        for p in [SLIDER, LEVEL] {
+            let mut s = Spring::new(0.0, p);
+            s.set_target(1.0);
+            s.step(0.05);
+            let early = s.value;
+            s.step(0.5);
+            assert!(early > 0.0 && s.value >= early && s.value <= 1.0, "{p:?} at {}", s.value);
+            s.set_target(0.0);
+            s.step(5.0);
+            assert_eq!((s.value, s.velocity), (0.0, 0.0));
+        }
     }
 
     #[test]
