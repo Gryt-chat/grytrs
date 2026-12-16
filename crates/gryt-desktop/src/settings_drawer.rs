@@ -19,7 +19,7 @@ pub fn header(title: gpui::Div, here: &str, cx: &mut Context<Client>) -> AnyElem
         .items_center()
         .gap_2()
         .child(button)
-        .child(div().flex().flex_col().min_w_0().child(title).child(div().truncate().text_size(px(t::TEXT_XS)).text_color(gpui::rgb(t::MUTED)).child(here.to_string())))
+        .child(div().flex().flex_col().min_w_0().child(title).child(div().truncate().text_size(px(t::TEXT_XS)).text_color(t::rgb(t::MUTED)).child(here.to_string())))
         .into_any_element()
 }
 
@@ -54,9 +54,9 @@ pub fn layer(open: bool, page: AnyElement, rail: AnyElement, body_w: f32, cx: &m
                     .gap_2()
                     .px(px(12.0))
                     .py(px(16.0))
-                    .bg(gpui::rgb(t::NEUTRAL_3))
+                    .bg(t::rgb(t::NEUTRAL_3))
                     .border_r_1()
-                    .border_color(gpui::rgba(t::NEUTRAL_A4))
+                    .border_color(t::rgba(t::NEUTRAL_A4))
                     .shadow_lg()
                     .occlude()
                     .child(div().flex().items_center().gap_2().child(close).child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("Settings")))
