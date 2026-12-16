@@ -1830,7 +1830,7 @@ impl Element for Line {
 }
 
 impl Render for Composer {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_focus = self.focus_handle.is_focused(window);
         let empty = self.content.trim().is_empty() && self.staged.is_empty();
         let _ = self.focus_handle.clone().tab_stop(true);
