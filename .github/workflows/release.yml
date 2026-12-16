@@ -279,7 +279,7 @@ jobs:
           fi
           scripts/bundle-mac.sh helper/gryt-voice "Developer ID Application" dist "$profile"
           rm -rf dist/GrytRS.app
-          cargo run -q --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist
+          cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -347,7 +347,7 @@ jobs:
           rm -rf "dist/$name"
           scripts/appimage-linux.sh "dist/$name.tar.gz" appimage
           mv "appimage/$name.AppImage" dist/
-          cargo run -q --locked -p gryt-core --example update_release -- manifest "dist/$name.AppImage" "$VERSION" linux "$key" dist
+          cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/$name.AppImage" "$VERSION" linux "$key" dist
 
       - uses: actions/upload-artifact@v4
         with:
