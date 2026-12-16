@@ -13899,6 +13899,7 @@ fn main() {
         cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
+        cx.on_app_quit(|_| async { user_store_file::flush() }).detach();
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         cx.on_app_quit(|_| async { camera::stop() }).detach();
         #[cfg(any(windows, target_os = "linux"))]

@@ -5,8 +5,59 @@ fn path() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("user-store.json"))
 }
 
+static PENDING: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, serde_json::Map<String, serde_json::Value>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 pub fn read() -> UserStore {
-    path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| UserStore::from_json(&t)).unwrap_or_default()
+    let Some(p) = path() else { return UserStore::default() };
+    let mut store = std::fs::read_to_string(&p).ok().map(|t| UserStore::from_json(&t)).unwrap_or_default();
+    if let Some(waiting) = PENDING.lock().expect("user store").get(&p) {
+        store.0.extend(waiting.clone());
+    }
+    store
+}
+
+// A dragged slider sets on every move; the write waits a moment on its own thread, so a frame never waits on fsync.
+fn later(values: serde_json::Map<String, serde_json::Value>) {
+    let Some(path) = path() else { return };
+    let mut pending = PENDING.lock().expect("user store");
+    let idle = !pending.contains_key(&path);
+    pending.entry(path.clone()).or_default().extend(values);
+    drop(pending);
+    if idle {
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            if !write_pending(&path) {
+                break;
+            }
+        });
+    }
+}
+
+fn write_pending(path: &std::path::Path) -> bool {
+    let batch = {
+        let mut pending = PENDING.lock().expect("user store");
+        match pending.get(path) {
+            Some(b) if !b.is_empty() => b.clone(),
+            _ => {
+                pending.remove(path);
+                return false;
+            }
+        }
+    };
+    if let Err(e) = update_at(path, |store| store.0.extend(batch.clone())) {
+        eprintln!("Could not save user preferences: {e}");
+    }
+    if let Some(left) = PENDING.lock().expect("user store").get_mut(path) {
+        left.retain(|k, v| batch.get(k) != Some(v));
+    }
+    true
+}
+
+pub fn flush() {
+    if let Some(p) = path() {
+        write_pending(&p);
+    }
 }
 
 pub fn audio() -> gryt_core::voice_effects::Audio {
@@ -68,18 +119,20 @@ fn update<T>(edit: impl FnOnce(&mut UserStore) -> T) -> Option<T> {
 }
 
 pub fn set(key: &str, value: serde_json::Value) {
-    update(|store| store.set(key, value));
+    later(serde_json::Map::from_iter([(key.to_string(), value)]));
 }
 
 pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
-    update(|store| us::save_audio_effects(store, a));
+    let mut store = UserStore::default();
+    us::save_audio_effects(&mut store, a);
+    later(store.0);
 }
 
 pub fn set_user_volume(server_user_id: &str, percent: Option<u32>) -> std::collections::BTreeMap<String, u32> {
-    update(|store| {
-        us::set_user_volume(store, server_user_id, percent);
-        us::user_volumes(store)
-    }).unwrap_or_else(|| us::user_volumes(&read()))
+    let mut store = read();
+    us::set_user_volume(&mut store, server_user_id, percent);
+    set(us::USER_VOLUMES, store.get(us::USER_VOLUMES, serde_json::json!({})));
+    us::user_volumes(&store)
 }
 
 pub fn servers() -> Vec<String> {
@@ -106,6 +159,16 @@ pub fn forget_server(host: &str) {
             map.remove(host);
         }
     });
+}
+
+#[test]
+fn a_setting_reads_back_at_once_and_reaches_the_disk_on_flush() {
+    set("laterTest", 7.into());
+    assert_eq!(read().get("laterTest", serde_json::Value::Null), 7);
+    flush();
+    let disk = UserStore::from_json(&std::fs::read_to_string(path().unwrap()).unwrap());
+    assert_eq!(disk.get("laterTest", serde_json::Value::Null), 7);
+    assert_eq!(read().get("laterTest", serde_json::Value::Null), 7);
 }
 
 #[test]
