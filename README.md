@@ -10,24 +10,29 @@
 </p>
 
 <p align="center">
+  <b>Written by Claude, an AI. Designed, directed and tested by Sivert.</b>
+</p>
+
+<p align="center">
   <a href="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Gryt-chat/grytrs/ci.yml?branch=main&style=flat-square&label=ci&color=D9682E" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-D9682E?style=flat-square" alt="License: AGPL-3.0"></a>
   <a href="https://docs.gryt.chat"><img src="https://img.shields.io/badge/docs-docs.gryt.chat-D9682E?style=flat-square" alt="Docs"></a>
-  <img src="https://img.shields.io/badge/status-not%20safe%20yet-red?style=flat-square" alt="Not safe yet">
+  <img src="https://img.shields.io/badge/code-written%20by%20AI-D9682E?style=flat-square" alt="Code written by AI">
+  <img src="https://img.shields.io/badge/status-early%20release-red?style=flat-square" alt="Early release">
 </p>
 
 > [!CAUTION]
-> **This is not a safe release.** Don't use it for anything you need to keep private or working.
+> **This is an early release.** For anything you need to keep private or working, use [Gryt's TypeScript client](https://github.com/Gryt-chat/client). It's the one Gryt ships, and every change to it is read line by line before it merges.
 >
-> Claude wrote all of it. Sivert decided what to build and tested it by hand, but nobody has read the code line by line. Most of it was written with Claude Opus 5.5 on Extra effort. Some commits used Opus 5 (109 commits) and Sonnet 5.5 (76 commits). Every commit names its model in the `Co-Authored-By` line, so `git log` shows which wrote what.
+> GrytRS is a port of that client. Sivert made the architecture decisions, picked what to build and tested it by hand. Claude wrote all of the Rust, and nobody has read it line by line. Most of it was written with Claude Opus 5.5 on Extra effort. Some commits used Opus 5 (109 commits) and Sonnet 5.5 (76 commits). Every commit names its model in the `Co-Authored-By` line, so `git log` shows which wrote what.
 >
 > The port took 33 days, from 8 November to 11 December 2026. That's about 1,800 commits and 252,000 lines of Rust.
 >
-> - Nobody has done a security review. That includes the code that makes and stores your keys, signs you in and encrypts your messages. We don't know how much of it is insecure, so assume some of it is.
+> - No person has done a security review. That includes the code that makes and stores your keys, signs you in and encrypts your messages. We don't know how much of it is insecure, so assume some of it is.
 > - As of 11 December there were 2,147 automated tests, and most of them covered the shared core. The desktop app was 103,000 lines with 257 tests, so most of the UI has only been tried by hand. The add-on and plugin crates have no tests at all.
 > - This repo also has Rust ports of the server, the SFU, push, reports and the image worker. Each release publishes the server, SFU and image worker as Docker images (`ghcr.io/gryt-chat/server-rs`, `sfu-rs` and `image-worker-rs`), and Gryt has started testing them. Everything above applies to them too. Push and reports aren't used anywhere yet.
 >
-> The TypeScript client is still the one Gryt ships. If you try this one anyway, please report what breaks. There's more in Gryt's [AI policy](https://docs.gryt.chat/docs/about/ai).
+> If you try it, please report what breaks. There's more in Gryt's [AI policy](https://docs.gryt.chat/docs/about/ai).
 
 ## What's in here
 
