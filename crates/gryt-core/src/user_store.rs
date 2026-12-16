@@ -27,7 +27,7 @@ impl UserStore {
 pub fn audio_defaults() -> Map<String, Value> {
     let v = json!({
         "outputDeviceID": "", "micVolume": 50, "outputVolume": 100, "noiseGate": 50, "noiseGateRelease": 200,
-        "rnnoiseEnabled": true, "autoGainEnabled": false, "autoGainTargetDb": -20, "compressorEnabled": true,
+        "rnnoiseEnabled": true, "autoGainEnabled": true, "autoGainTargetDb": -20, "compressorEnabled": true,
         "compressorAmount": 50, "voiceBitrateKbps": 510, "eSportsModeEnabled": false, "inputMode": "voice_activity",
         "pushToTalkKey": "", "pushToMuteKey": "", "muteHotkey": "", "deafenHotkey": "", "disconnectHotkey": "",
         "connectSoundEnabled": true, "disconnectSoundEnabled": true, "connectSoundVolume": 60, "disconnectSoundVolume": 60,

@@ -3,7 +3,7 @@ use serde::{Serialize, Serializer};
 pub const MESSAGE_MAX: usize = 8000;
 pub const TITLE_MAX: usize = 120;
 pub const DEFAULT_URL: &str = "https://reports.gryt.chat";
-pub const APP: &str = "desktop";
+pub const APP: &str = "grytrs";
 pub const TIMEOUT_MS: u64 = 15_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
