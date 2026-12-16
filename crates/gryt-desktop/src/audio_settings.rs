@@ -377,9 +377,11 @@ fn gate_meter(c: &Client, threshold: f32, cx: &mut Context<Client>) -> AnyElemen
         return slider;
     };
     let live = raw > threshold;
-    let f = (shown / 100.0).clamp(0.0, 1.0);
+    let (shown, moving) = crate::display::follow("gate-meter", 0, f64::from(shown), gryt_core::spring::LEVEL);
+    let f = (shown as f32 / 100.0).clamp(0.0, 1.0);
     let meter = div()
         .relative()
+        .child(crate::display::keep_drawing(moving).absolute())
         .child(
             div()
                 .absolute()
@@ -426,14 +428,17 @@ fn spectrum_box(c: &Client) -> Option<AnyElement> {
         return None;
     }
     let live = level.is_some_and(|l| l.round() > c.audio.noise_gate as f32);
-    let bars = bins.iter().take(32).map(|&v| {
+    let mut moving = false;
+    let bars: Vec<_> = bins.iter().take(32).enumerate().map(|(i, &v)| {
+        let (v, m) = crate::display::follow("mic-spectrum", i, f64::from(v), gryt_core::spring::LEVEL);
+        moving |= m;
         div()
             .w(px(3.0))
             .h(px((v as f32 / 255.0 * 40.0).max(2.0)))
             .mr(px(1.0))
             .rounded(px(1.0))
             .bg(rgb(if live { t::SUCCESS_9 } else { t::NEUTRAL_9 }))
-    });
+    }).collect();
     let status = if c.test_mic { "Status: Active | Playback on" } else { "Status: Active" };
     let frame = div()
         .flex()
@@ -445,7 +450,8 @@ fn spectrum_box(c: &Client) -> Option<AnyElement> {
         .border_color(rgb(t::NEUTRAL_6))
         .rounded(px(4.0))
         .bg(rgb(t::NEUTRAL_3))
-        .child(div().flex().items_end().h(px(40.0)).p(px(4.0)).children(bars));
+        .child(div().flex().items_end().h(px(40.0)).p(px(4.0)).children(bars))
+        .child(crate::display::keep_drawing(moving).absolute());
     Some(
         div()
             .flex()
