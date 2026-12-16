@@ -588,7 +588,7 @@ fn checkbox_row(id: &'static str, on: bool, label: &'static str, toggle: fn(bool
         .cursor_pointer()
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::MUTED))
-        .child(crate::bug_report::checkbox(on))
+        .child(crate::ui::checkbox(gpui::SharedString::from(format!("{id}-box")), on))
         .child(label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
             toggle(!on);

@@ -665,7 +665,7 @@ fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .cursor_pointer()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::TEXT))
-                .child(crate::bug_report::checkbox(!c.card_edit.no_game))
+                .child(crate::ui::checkbox("card-with-game-box", !c.card_edit.no_game))
                 .child(if playing { ce::SHOW_YOUR_GAME } else { ce::WITH_A_GAME })
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     this.card_edit.no_game = !this.card_edit.no_game;
