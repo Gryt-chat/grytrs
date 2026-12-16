@@ -258,71 +258,83 @@ fn matrix(
                 .child(group.title.to_uppercase()),
         );
         for permission in &group.permissions {
-            let danger = rg::is_destructive(&permission.id);
             row_ix += 1;
             let bottom = row_ix == rows;
-            let mut row = div()
-                .relative()
-                .flex()
-                .items_center()
-                .border_t_1()
-                .border_color(rgba((t::BORDER << 8) | 0x80))
-                .when(bottom, |d| d.rounded_b(r))
-                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                .children(danger.then(|| {
-                    div().absolute().left_0().top_0().bottom_0().w(px(3.0)).when(bottom, |d| d.rounded_bl(r)).bg(rgb(t::DANGER_9))
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w(px(rg::PERMISSION_COLUMN))
-                        .items_center()
-                        .gap(px(6.0))
-                        .px_3()
-                        .py(px(6.0))
-                        .child(
-                            div()
-                                .min_w(px(0.0))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(permission.label.clone()),
-                        )
-                        .children((!permission.description.is_empty()).then(|| {
-                            div().flex_none().child(icons::icon(icons::INFO_BOLD, 12.0, t::MUTED))
-                        })),
-                );
-            for (i, role) in roles.iter().enumerate() {
-                let locked = gryt_core::role_order::read_only(&role.id);
-                let on = role.permissions.iter().any(|p| *p == permission.id);
-                let role_id = role.id.clone();
-                let perm = permission.id.clone();
-                let mut cell = div()
-                    .id(gpui::SharedString::from(format!("grid-{}-{}", role.id, permission.id)))
-                    .flex()
-                    .flex_none()
-                    .w(px(rg::ROLE_COLUMN))
-                    .justify_center()
-                    .py(px(6.0))
-                    .when(bottom && i == last_role, |d| d.rounded_br(r))
-                    .when(lit(&role.id), |d| d.bg(accent_tint))
-                    .child(pill(on, locked));
-                if !locked {
-                    cell = cell.cursor_pointer().on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            this.toggle_grid_cell(&role_id.clone(), &perm.clone());
-                            cx.notify();
-                        }),
-                    );
-                }
-                row = row.child(cell);
-            }
-            table = table.child(row);
+            let cells: Vec<Cell> = roles
+                .iter()
+                .map(|role| Cell {
+                    role: role.id.clone(),
+                    on: role.permissions.iter().any(|p| *p == permission.id),
+                    locked: gryt_core::role_order::read_only(&role.id),
+                    lit: lit(&role.id),
+                })
+                .collect();
+            let (label, info, perm, client) = (permission.label.clone(), !permission.description.is_empty(), permission.id.clone(), cx.entity().downgrade());
+            table = table.child(crate::lazy::lazy_row(px(ROW_HEIGHT), move |_, _| grid_row(label, info, perm, bottom, cells, client)));
         }
     }
     table.into_any_element()
+}
+
+const ROW_HEIGHT: f32 = 37.0;
+
+struct Cell {
+    role: String,
+    on: bool,
+    locked: bool,
+    lit: bool,
+}
+
+fn grid_row(label: String, info: bool, perm: String, bottom: bool, cells: Vec<Cell>, client: gpui::WeakEntity<Client>) -> AnyElement {
+    let r = t::inner(t::radius_md());
+    let accent_tint = rgba((t::ACCENT_9 << 8) | 0x1a);
+    let last = cells.len().saturating_sub(1);
+    let danger = rg::is_destructive(&perm);
+    let mut row = div()
+        .relative()
+        .size_full()
+        .flex()
+        .items_center()
+        .border_t_1()
+        .border_color(rgba((t::BORDER << 8) | 0x80))
+        .when(bottom, |d| d.rounded_b(r))
+        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+        .children(danger.then(|| div().absolute().left_0().top_0().bottom_0().w(px(3.0)).when(bottom, |d| d.rounded_bl(r)).bg(rgb(t::DANGER_9))))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(rg::PERMISSION_COLUMN))
+                .items_center()
+                .gap(px(6.0))
+                .px_3()
+                .py(px(6.0))
+                .child(div().min_w(px(0.0)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+                .children(info.then(|| div().flex_none().child(icons::icon(icons::INFO_BOLD, 12.0, t::MUTED)))),
+        );
+    for (i, c) in cells.into_iter().enumerate() {
+        let mut cell = div()
+            .id(gpui::SharedString::from(format!("grid-{}-{}", c.role, perm)))
+            .flex()
+            .flex_none()
+            .w(px(rg::ROLE_COLUMN))
+            .justify_center()
+            .py(px(6.0))
+            .when(bottom && i == last, |d| d.rounded_br(r))
+            .when(c.lit, |d| d.bg(accent_tint))
+            .child(pill(c.on, c.locked));
+        if !c.locked {
+            let (client, perm) = (client.clone(), perm.clone());
+            cell = cell.cursor_pointer().on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                let _ = client.update(cx, |this, cx| {
+                    this.toggle_grid_cell(&c.role, &perm);
+                    cx.notify();
+                });
+            });
+        }
+        row = row.child(cell);
+    }
+    row.into_any_element()
 }
 
 fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>) -> AnyElement {
