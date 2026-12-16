@@ -130,6 +130,7 @@ mod local_store;
 mod prefs;
 mod user_store_file;
 mod debug_overlay;
+mod log_console;
 mod avatar_change;
 mod avatar_store;
 mod pins_store;
@@ -378,6 +379,7 @@ gpui::actions!(
         FocusSearch,
         GripWider,
         GripNarrower,
+        ToggleLogs,
     ]
 );
 
@@ -392,6 +394,7 @@ pub fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-right", GripWider, None),
         gpui::KeyBinding::new("alt-left", GripNarrower, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
+        gpui::KeyBinding::new("f2", ToggleLogs, None),
     ]);
 }
 
@@ -12154,6 +12157,7 @@ impl Render for Client {
                 this.open_panel(Panel::Search);
                 cx.notify();
             }))
+            .on_action(cx.listener(|_, _: &ToggleLogs, _, cx| log_console::toggle(cx)))
             .relative()
             .flex()
             .flex_1()
@@ -12415,6 +12419,7 @@ impl Render for Client {
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
+            .children(log_console::panel(cx))
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
