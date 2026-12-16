@@ -109,9 +109,11 @@ The differences, all known:
 - The pixel count comes from the header before any pixel is decoded: 100 megapixels, counting every
   frame in the file for an animation, counted from the GIF blocks or WebP chunks (sharp's
   `limitInputPixels` with `pages: -1`). At most 300 frames are decoded.
-- An AVIF's size comes from its `ispe` boxes, because image's AVIF decoder runs dav1d on the whole
-  picture as soon as it's opened. One with no `ispe` is refused. The AV1 stream itself isn't
-  checked against it, so a file whose `ispe` lies still reaches dav1d.
+- An AVIF's size comes from its `ispe` boxes first, and one with no `ispe` is refused. But `ispe`
+  doesn't have to match the frames, and image runs dav1d with no frame size limit as soon as it
+  opens the file. So every frame in the colour and alpha items goes through dav1d first, with its
+  frame size limit set to the same 100 megapixels. An item with no frame is refused too, since
+  image would wait for one forever. The server's upload check does the same.
 - The decoders get image's default 512 MB allocation limit. A JPEG with no EOI after its scan
   is refused as truncated, as libjpeg would.
 - Box averaging before Lanczos keeps the resampling buffers near the output size, and a cover fit
