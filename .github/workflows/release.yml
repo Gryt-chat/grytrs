@@ -1,0 +1,310 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel"
+        required: true
+        default: "beta"
+        type: choice
+        options:
+          - beta
+          - latest
+      bump:
+        description: "Version change"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
+          - custom
+      custom_version:
+        description: 'Version if "custom" is picked, e.g. 1.2.3'
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # The voice helper is built from this commit of Gryt-chat/voice. Move it on purpose, not by tag.
+  VOICE_REF: a19ad4b83d850efc4ebb145da5b9f51240fec100
+
+jobs:
+  prepare:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
+          CUSTOM: ${{ inputs.custom_version }}
+        run: |
+          set -euo pipefail
+          current=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/gryt-desktop/Cargo.toml | head -n 1)
+          IFS=. read -r major minor patch <<< "${current%%-*}"
+          case "$BUMP" in
+            none) ;;
+            patch) patch=$((patch + 1)) ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            custom)
+              [[ "$CUSTOM" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::custom_version must look like 1.2.3"; exit 1; }
+              IFS=. read -r major minor patch <<< "$CUSTOM" ;;
+          esac
+          core="$major.$minor.$patch"
+          if [[ "$CHANNEL" == "latest" ]]; then
+            version="$core"
+            prerelease=false
+          else
+            last=$(git tag --list "v$core-beta.*" | sed "s/^v$core-beta\.//" | grep -E '^[0-9]+$' | sort -n | tail -n 1)
+            version="$core-beta.$(( ${last:-0} + 1 ))"
+            prerelease=true
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already tagged"
+            exit 1
+          fi
+          echo "Releasing $version (was $current)"
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Commit the version and tag it
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          sed -i "0,/^version = \".*\"$/s//version = \"$VERSION\"/" crates/gryt-desktop/Cargo.toml
+          # Cargo.lock records the desktop crate's version on the line after its name.
+          sed -i "/^name = \"gryt-desktop\"$/{n;s/^version = \".*\"$/version = \"$VERSION\"/}" Cargo.lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git commit -am "Release v$VERSION"
+          fi
+          git tag "v$VERSION"
+          git push origin HEAD:main "v$VERSION"
+
+  build-windows:
+    name: Build Windows
+    needs: prepare
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - id: dav1d
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-installed
+          key: dav1d-x64-windows-static-md-v1
+      - if: steps.dav1d.outputs.cache-hit != 'true'
+        run: vcpkg install dav1d:x64-windows-static-md --x-install-root=C:\vcpkg-installed
+      - shell: bash
+        run: |
+          echo "SYSTEM_DEPS_DAV1D_NO_PKG_CONFIG=1" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_LIB=dav1d" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_LINK=static" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_SEARCH_NATIVE=C:\\vcpkg-installed\\x64-windows-static-md\\lib" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/voice
+          ref: ${{ env.VOICE_REF }}
+          path: voice-src
+      - name: Build the voice helper
+        shell: bash
+        env:
+          GRYT_VOICE_DENOISE: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p helper
+          (cd voice-src && node native/tools/build-helper.mjs "$GITHUB_WORKSPACE/helper/gryt-voice.exe" "C:/Program Files/LLVM/bin/clang.exe")
+
+      - name: Bundle
+        shell: bash
+        env:
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          key="$RUNNER_TEMP/update.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-win.sh helper/gryt-voice.exe "$key" dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  build-mac:
+    name: Build macOS
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # The voice helper is universal, so its denoiser is built for both.
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: brew install dav1d pkg-config
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/voice
+          ref: ${{ env.VOICE_REF }}
+          path: voice-src
+      - name: Build the voice helper
+        env:
+          GRYT_VOICE_DENOISE: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p helper
+          (cd voice-src && node native/tools/build-helper.mjs "$GITHUB_WORKSPACE/helper/gryt-voice")
+
+      - name: Prepare the signing keychain
+        env:
+          CERT: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ -n "$CERT" && -n "$CERT_PASSWORD" ]] || { echo "::error::MACOS_CERT_P12_BASE64 and MACOS_CERT_PASSWORD must be set"; exit 1; }
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          printf '%s' "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security default-keychain -s "$keychain"
+
+      - name: Bundle, sign and notarize
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          APPLE_KEY: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          PROFILE: ${{ secrets.GRYTRS_MAC_PROVISIONING_PROFILE_BASE64 }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$APPLE_KEY" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER" ]] || { echo "::error::the APPLE_API_* secrets must be set"; exit 1; }
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          export NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8"
+          key="$RUNNER_TEMP/update.key"
+          trap 'rm -f "$NOTARY_KEY" "$key" "$RUNNER_TEMP/rs.provisionprofile"' EXIT
+          printf '%s' "$APPLE_KEY" | base64 --decode > "$NOTARY_KEY"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          profile=""
+          if [[ -n "$PROFILE" ]]; then
+            profile="$RUNNER_TEMP/rs.provisionprofile"
+            printf '%s' "$PROFILE" | base64 --decode > "$profile"
+          fi
+          scripts/bundle-mac.sh helper/gryt-voice "Developer ID Application" dist "$profile"
+          rm -rf dist/GrytRS.app
+          cargo run -q --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [prepare, build-windows, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft, upload, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ls -la dist
+          flags=(--draft --title "GrytRS $VERSION" --notes "GrytRS $VERSION. Windows: GrytRS-Setup-$VERSION.exe. macOS: GrytRS-$VERSION-mac-arm64.zip.")
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" dist/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  cleanup:
+    name: Clean up a failed release
+    needs: [prepare, build-windows, build-mac, publish]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.build-windows.result != 'success' ||
+      needs.build-mac.result != 'success' ||
+      needs.publish.result != 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete the tag and any draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [[ "$draft" == "false" ]]; then
+            echo "$TAG is published; leaving it."
+            exit 0
+          fi
+          if [[ "$draft" == "true" ]]; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          else
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" || true
+          fi
+          echo "::notice::$TAG is cleared. Fix the failure and run again with bump=none to reuse the number."
