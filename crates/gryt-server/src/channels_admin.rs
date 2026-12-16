@@ -163,6 +163,10 @@ pub(crate) fn upsert(state: &State, conn: &Conn, p: &Value) {
             Some(_) => return Err(rusqlite::Error::InvalidQuery),
         };
         let channel_id = given.unwrap_or_else(|| format!("chan_{}", &crate::db::members::random_uuid()[..10]));
+        if crate::dm::is_conversation_id(&channel_id) {
+            fail(conn, "invalid_channel_id", "Channel ids cannot start with dm_.");
+            return Ok(None);
+        }
         let is_new = match channels::list_channels(&db) {
             Ok(c) => !c.iter().any(|c| c.channel_id == channel_id),
             Err(e) => {
