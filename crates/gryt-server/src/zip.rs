@@ -1,6 +1,7 @@
 use std::io::Read;
 
 const ENTRY_MAX: u64 = 256 * 1024 * 1024;
+const TOTAL_MAX: u64 = 256 * 1024 * 1024;
 
 fn b2(d: &[u8], at: usize) -> Option<usize> {
     d.get(at..at + 2).map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
@@ -15,6 +16,10 @@ fn b8(d: &[u8], at: usize) -> Option<u64> {
 }
 
 pub(crate) fn unzip(d: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+    unzip_capped(d, TOTAL_MAX)
+}
+
+fn unzip_capped(d: &[u8], total_max: u64) -> Option<Vec<(String, Vec<u8>)>> {
     let mut e = d.len().checked_sub(22)?;
     while b4(d, e)? != 0x0605_4b50 {
         if e == 0 || d.len() - e > 65558 {
@@ -37,6 +42,7 @@ pub(crate) fn unzip(d: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         }
     }
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total: u64 = 0;
     for _ in 0..count {
         let name_len = b2(d, at + 28)?;
         let extra_len = b2(d, at + 30)?;
@@ -76,6 +82,11 @@ pub(crate) fn unzip(d: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         let off = off as usize;
         let body = off + 30 + b2(d, off + 26)? + b2(d, off + 28)?;
         let packed = d.get(body..body.checked_add(sc as usize)?)?;
+        // Entries can share one stored body, so the cap counts what each one unpacks to.
+        total = total.checked_add(if method == 0 { sc } else { su })?;
+        if total > total_max {
+            return None;
+        }
         let data = match method {
             0 => packed.to_vec(),
             8 => {
@@ -104,5 +115,7 @@ mod tests {
         let got: Vec<(String, usize)> = super::unzip(Z).unwrap().into_iter().map(|(n, d)| (n, d.len())).collect();
         assert_eq!(got, vec![("a.png".into(), 2), ("dir/b.gif".into(), 150), ("bl\u{e5}.webp".into(), 1)]);
         assert_eq!(super::unzip(b"not a zip"), None);
+        assert!(super::unzip_capped(Z, 153).is_some());
+        assert_eq!(super::unzip_capped(Z, 152), None);
     }
 }
