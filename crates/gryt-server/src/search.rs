@@ -152,7 +152,7 @@ pub(crate) fn search_messages(state: &State, conn: &Conn, p: &Value) {
     let result = (|| -> rusqlite::Result<()> {
         let visible = crate::permissions::visible_channel_ids(&db, Some(&sid), gryt.as_deref());
         let text: Vec<String> = crate::db::channels::list_channels(&db)?.into_iter().filter(|c| c.kind == "text").map(|c| c.channel_id).collect();
-        let mut conversation_ids: Vec<String> = visible.into_iter().filter(|id| text.contains(id)).collect();
+        let mut conversation_ids: Vec<String> = visible.into_iter().filter(|id| text.contains(id) && !crate::dm::is_conversation_id(id)).collect();
         let scoped = p.get("conversationId").and_then(Value::as_str);
         if let Some(c) = scoped {
             conversation_ids = if conversation_ids.iter().any(|id| id == c) { vec![c.into()] } else { Vec::new() };

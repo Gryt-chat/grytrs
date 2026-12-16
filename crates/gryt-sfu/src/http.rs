@@ -60,7 +60,7 @@ fn media_ws(sfu: &Sfu, req: Request<Incoming>, video: bool) -> Res {
         (true, Some(v)) => (&wt.video_tickets, v.clone(), crate::wt::VIDEO_WS_READ_LIMIT, crate::wt::VIDEO_WS_QUEUE),
         (true, None) => return http_error(StatusCode::NOT_FOUND, "404 page not found\n"),
     };
-    let Some((peer_id, room_id)) = tickets.redeem(crate::wt::ticket_of(req.uri().query())) else {
+    let Some((peer_id, room_id)) = tickets.redeem(crate::wt::ticket_of(req.uri().query())).filter(|(p, r)| hub.admitted(r, p)) else {
         return http_error(StatusCode::UNAUTHORIZED, "no such ticket\n");
     };
     let config = WebSocketConfig::default().max_message_size(Some(limit)).max_frame_size(Some(limit));
@@ -276,6 +276,10 @@ fn gate(sfu: &Arc<Sfu>) {
         let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
         let _ = video.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_share(room, peer, cap(b)))));
     }
+    for hub in [Some(&sfu.audio), sfu.video.as_ref()].into_iter().flatten() {
+        let w = Arc::downgrade(sfu);
+        let _ = hub.admits.set(Box::new(move |room, peer| w.upgrade().is_some_and(|s| s.rooms.has_peer(room, peer))));
+    }
     let hubs: Vec<_> = [Some(&sfu.audio), sfu.video.as_ref()].into_iter().flatten().map(Arc::downgrade).collect();
     let _ = sfu.rooms.on_withheld.set(Box::new(move |room, w| hubs.iter().filter_map(std::sync::Weak::upgrade).for_each(|h| h.set_withheld(room, w.clone()))));
 }
@@ -395,25 +399,44 @@ mod tests {
         let (audio, video) = (Arc::new(Hub::new(AUDIO)), Arc::new(Hub::new(VIDEO)));
         let sfu = Arc::new(crate::signal::Sfu { rooms: crate::rooms::Manager::new(false, None), cfg, audio: audio.clone(), video: Some(video.clone()), udp: None, wt: None, virtual_users: Default::default() });
         super::gate(&sfu);
-        sfu.rooms.register_server("s", "secret", "r").unwrap();
+        sfu.rooms.register_server("s", "secret", "s_r").unwrap();
         let caps = |c: &[&str]| crate::token::Claims { capabilities: c.iter().map(|s| s.to_string()).collect() };
-        sfu.rooms.add_peer("r", "ca", "ua", crate::conn::Conn::detached("ca"), caps(&["speak", "video_checked", "share_screen"])).unwrap();
-        sfu.rooms.add_peer("r", "cb", "ub", crate::conn::Conn::detached("cb"), caps(&[])).unwrap();
+        sfu.rooms.add_peer("s_r", "ca", "ua", crate::conn::Conn::detached("ca"), caps(&["speak", "video_checked", "share_screen"])).unwrap();
+        sfu.rooms.add_peer("s_r", "cb", "ub", crate::conn::Conn::detached("cb"), caps(&[])).unwrap();
         let (gate_a, gate_v) = (audio.may_send.get().unwrap(), video.may_send.get().unwrap());
-        assert!(gate_a("r", "ca", &[1, 0, 0]) && !gate_a("r", "cb", &[1, 0, 0]));
-        assert!(!gate_v("r", "ca", &[2, 0, 0]) && gate_v("r", "ca", &[2, 0, 1]) && gate_v("r", "ca", &[2, 0, 0x81]), "camera needs share_video, the rest share_screen");
+        assert!(gate_a("s_r", "ca", &[1, 0, 0]) && !gate_a("s_r", "cb", &[1, 0, 0]));
+        assert!(!gate_v("s_r", "ca", &[2, 0, 0]) && gate_v("s_r", "ca", &[2, 0, 1]) && gate_v("s_r", "ca", &[2, 0, 0x81]), "camera needs share_video, the rest share_screen");
 
-        sfu.rooms.set_deafened("r", "ub", true);
+        sfu.rooms.set_deafened("s_r", "ub", true);
         let (got_a, got_v) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
-        let ma = audio.join("r", "ca", Box::new(Rec(Arc::default())), None);
-        audio.join("r", "cb", Box::new(Rec(got_a.clone())), None);
-        let va = video.join("r", "ca", Box::new(Rec(Arc::default())), None);
-        video.join("r", "cb", Box::new(Rec(got_v.clone())), None);
+        let ma = audio.join("s_r", "ca", Box::new(Rec(Arc::default())), None);
+        audio.join("s_r", "cb", Box::new(Rec(got_a.clone())), None);
+        let va = video.join("s_r", "ca", Box::new(Rec(Arc::default())), None);
+        video.join("s_r", "cb", Box::new(Rec(got_v.clone())), None);
         let now = std::time::Instant::now();
         audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         video.forward(&va, &[2, 0, 0x81, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa], now);
         video.forward(&va, &[2, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa], now);
         assert_eq!((got_a.lock().unwrap().len(), got_v.lock().unwrap().iter().map(|p| p[6]).collect::<Vec<_>>()), (0, vec![1]), "deafen didn't reach both hubs");
+    }
+
+    #[test]
+    fn media_joins_only_while_the_peer_is_in_the_room() {
+        let cfg = crate::config::Config::from(&[("SFU_REQUIRE_CLIENT_TOKEN".to_string(), "false".to_string())].into()).unwrap();
+        let (audio, video) = (Arc::new(Hub::new(AUDIO)), Arc::new(Hub::new(VIDEO)));
+        let sfu = Arc::new(crate::signal::Sfu { rooms: crate::rooms::Manager::new(false, None), cfg, audio: audio.clone(), video: Some(video.clone()), udp: None, wt: None, virtual_users: Default::default() });
+        super::gate(&sfu);
+        sfu.rooms.register_server("s", "secret", "s_r").unwrap();
+        sfu.rooms.add_peer("s_r", "ca", "ua", crate::conn::Conn::detached("ca"), Default::default()).unwrap();
+        let out = || Box::new(Rec(Arc::default()));
+        assert!(audio.join_checked("s_r", "ca", out(), None).is_some() && video.join_checked("s_r", "ca", out(), None).is_some());
+        assert!(audio.join_checked("s_r", "stranger", out(), None).is_none() && !audio.admitted("s_r", "stranger"));
+        assert!(audio.join_checked("other", "ca", out(), None).is_none(), "a ticket's room has to match the peer's");
+        sfu.rooms.remove_peer("s_r", "ca");
+        assert!(!audio.admitted("s_r", "ca") && !video.admitted("s_r", "ca"));
+        assert!(video.join_checked("s_r", "ca", out(), None).is_none());
+        assert!(video.senders("s_r").is_empty(), "a refused join left a member behind");
+        assert!(audio.senders("stranger").is_empty() && audio.senders("other").is_empty());
     }
 
     #[test]
