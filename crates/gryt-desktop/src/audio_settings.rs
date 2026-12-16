@@ -7,8 +7,8 @@ use crate::{icons, theme as t, ui, Client};
 
 fn labels(p: VoicePreset) -> (&'static str, &'static str) {
     match p {
-        VoicePreset::Quality => ("Best quality \u{b7} about 36 ms", "Noise reduction, auto gain and the compressor are on. Together they add about 36 ms before your voice is sent."),
-        VoicePreset::LowLatency => ("Low latency \u{b7} no processing", "Noise reduction, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key."),
+        VoicePreset::Quality => ("Best quality \u{b7} about 40 ms", "Noise suppression, auto gain and the compressor are on. Noise suppression adds about 40 ms before your voice is sent."),
+        VoicePreset::LowLatency => ("Low latency \u{b7} no processing", "Noise suppression, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key."),
         VoicePreset::Esports => ("eSports \u{b7} lowest", "Everything off, push to talk, and your voice sent in 10 ms pieces. The lowest delay Gryt has."),
         VoicePreset::Custom => ("Custom", "Your own mix of the switches below. Pick a preset to set them all at once."),
     }
@@ -181,14 +181,14 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(rule())
         .child(section("Voice Processing"))
         .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(ui::lift(
-            "While any of these is on, a limiter also runs to catch loud peaks. It adds about 10 ms.",
+            "While any of these is on, a limiter also runs to catch loud peaks.",
         )))
         .child(toggle_with(
-            "noise-reduction",
-            "Noise reduction",
-            "Removes background noise before your voice is sent. Runs in an AudioWorklet off the main thread, and adds about 20 ms.",
+            "noise-suppression",
+            "Noise suppression",
+            "Removes background noise before your voice is sent. It adds about 40 ms.",
             c.rnnoise,
-            c.rnnoise.then_some("RNNoise is active \u{2014} background noise will be filtered"),
+            c.rnnoise.then_some("Noise suppression is on \u{2014} background noise will be filtered"),
             |c, on| {
                 c.rnnoise = on;
                 c.apply_audio();
@@ -217,7 +217,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(toggle_with(
             "compressor",
             "Compressor",
-            "Narrows the gap between your quietest and loudest, so your level stays steadier. Runs after auto gain, and adds about 6 ms.",
+            "Narrows the gap between your quietest and loudest, so your level stays steadier. Runs after auto gain.",
             a.compressor,
             a.compressor.then_some("Compressor is active \u{2014} dynamic peaks will be tamed"),
             |c, on| c.set_effect(6, if on { 1.0 } else { 0.0 }),

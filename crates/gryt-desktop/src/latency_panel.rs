@@ -114,7 +114,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(heading("Local Pipeline"))
                 .child(row("AudioContext base", dash(), None))
                 .child(row("AudioContext output", dash(), None))
-                .child(row("RNNoise buffer", dash(), None))
+                .child(row("Noise suppression buffer", dash(), None))
                 .child(row("Total pipeline", dash(), None)),
         );
     if connected && rtt.is_some() {

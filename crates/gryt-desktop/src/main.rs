@@ -9461,7 +9461,7 @@ impl Client {
             }
             if no_rnnoise {
                 self.rnnoise = false;
-                applied.push("RNNoise disabled");
+                applied.push("Noise suppression off");
             }
         }
         self.apply_audio();
