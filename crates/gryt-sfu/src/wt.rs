@@ -63,7 +63,7 @@ pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crat
     let (tx, mut rx) = tokio::sync::mpsc::channel(queue);
     let stop = Arc::new(tokio::sync::Notify::new());
     let s = stop.clone();
-    let m = hub.join(&room_id, &peer_id, Box::new(QueueOut(tx.clone())), Some(Box::new(move || s.notify_one())));
+    let Some(m) = hub.join_checked(&room_id, &peer_id, Box::new(QueueOut(tx.clone())), Some(Box::new(move || s.notify_one()))) else { return };
     let writer_stop = stop.clone();
     let mut writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
@@ -168,7 +168,7 @@ impl Wt {
                 refuse(&mut stream, StatusCode::BAD_REQUEST, "webtransport only\n").await;
                 continue;
             }
-            let Some((peer_id, room_id)) = tickets.redeem(ticket_of(req.uri().query())) else {
+            let Some((peer_id, room_id)) = tickets.redeem(ticket_of(req.uri().query())).filter(|(p, r)| hub.admitted(r, p)) else {
                 refuse(&mut stream, StatusCode::UNAUTHORIZED, "no such ticket\n").await;
                 continue;
             };
@@ -181,7 +181,7 @@ impl Wt {
 async fn session_loop(hub: &Arc<Hub>, peer_id: &str, room_id: &str, session: h3_webtransport::server::WebTransportSession<h3_quinn::Connection, Bytes>) {
     let stop = Arc::new(tokio::sync::Notify::new());
     let s = stop.clone();
-    let m = hub.join(room_id, peer_id, Box::new(DatagramOut(Mutex::new(session.datagram_sender()))), Some(Box::new(move || s.notify_one())));
+    let Some(m) = hub.join_checked(room_id, peer_id, Box::new(DatagramOut(Mutex::new(session.datagram_sender()))), Some(Box::new(move || s.notify_one()))) else { return };
     let mut reader = session.datagram_reader();
     loop {
         tokio::select! {
