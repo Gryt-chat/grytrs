@@ -117,12 +117,13 @@ pub struct Hub {
     pub changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
     pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     pub may_send: OnceLock<Box<dyn Fn(&str, &str, &[u8]) -> bool + Send + Sync>>,
+    pub admits: OnceLock<Box<dyn Fn(&str, &str) -> bool + Send + Sync>>,
     withheld: Mutex<HashMap<String, Arc<Withheld>>>,
 }
 
 impl Hub {
     pub fn new(kind: Kind) -> Self {
-        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new(), withheld: Mutex::default() }
+        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new(), admits: OnceLock::new(), withheld: Mutex::default() }
     }
 
     fn notify(&self, room_id: &str) {
@@ -133,6 +134,20 @@ impl Hub {
 
     pub fn join(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>) -> Arc<Member> {
         self.join_as(room_id, peer_id, out, close, false)
+    }
+
+    pub fn admitted(&self, room_id: &str, peer_id: &str) -> bool {
+        self.admits.get().is_none_or(|f| f(room_id, peer_id))
+    }
+
+    // Checked again after the insert: the peer's signalling may end between a ticket's redeem and this join.
+    pub fn join_checked(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>) -> Option<Arc<Member>> {
+        let m = self.join(room_id, peer_id, out, close);
+        if self.admitted(room_id, peer_id) {
+            return Some(m);
+        }
+        self.end(&m);
+        None
     }
 
     pub fn join_virtual(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>) -> Arc<Member> {
