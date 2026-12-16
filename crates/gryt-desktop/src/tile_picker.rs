@@ -169,7 +169,7 @@ pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str
             "eSports mode",
             "Lowest possible latency. Disables all audio processing, enables push-to-talk, caps bitrate at 128kbps (studio quality), and optimizes Opus packetization (10ms frames).",
             esports,
-            esports.then_some("Active \u{2014} RNNoise off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms"),
+            esports.then_some("Active \u{2014} noise suppression off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms"),
             |c, on| {
                 c.esports_mode = on;
                 c.apply_audio();
