@@ -859,7 +859,7 @@ fn bar(b: Bar) -> gpui::AnyElement {
         on_track(if at < thumb_top { scrolled - view } else { scrolled + view });
         window.refresh();
     };
-    let past_end = div().absolute().inset_0().on_scroll_wheel(move |ev, window, _| {
+    let past_end = div().absolute().inset_0().on_scroll(move |ev, window, _| {
         let by = -f32::from(ev.delta.pixel_delta(window.line_height()).y);
         let at = live();
         if (by > 0.0 && at >= max - 0.5) || (by < 0.0 && at <= 0.5) {

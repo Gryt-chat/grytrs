@@ -130,7 +130,7 @@ pub fn video(view: &Shared, window: &mut Window) -> Option<AnyElement> {
     let (sending, inbound): (Option<serde_json::Value>, Vec<()>) = (None, Vec::new());
     let connected = view.voice_state == gryt_core::voice_lifecycle::Connection::Connected;
     let has_video = sending.is_some() || !inbound.is_empty();
-    let (encoder, decoder) = if cfg!(target_os = "macos") { ("VideoToolbox", "VideoToolbox") } else { ("Media Foundation", "software") };
+    let encoder = if cfg!(target_os = "macos") { "VideoToolbox" } else { "Media Foundation" };
     let active = connected && has_video;
     let mut panel = frame(icons::CAMERA_FILL, dbg::VIDEO_TITLE, active, dbg::status(active, dbg::video_status(connected, has_video))).child(section(
         "Connection:",
@@ -167,7 +167,7 @@ pub fn video(view: &Shared, window: &mut Window) -> Option<AnyElement> {
                 line(format!("Decode: {:.2} ms/frame avg", s.decode_ms)),
                 line(format!("Behind the sender: {}", or_dash(s.shown_ms.map(f64::from), " ms", 0))),
                 line(format!("Freezes: {}", s.freezes)),
-                line(format!("Decoder: {decoder}")),
+                line(format!("Decoder: {}", if cfg!(target_os = "macos") { "VideoToolbox" } else { "software" })),
             ],
         ));
     }

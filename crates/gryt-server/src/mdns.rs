@@ -1,4 +1,4 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -224,7 +224,7 @@ fn ifaces() -> Ifaces {
             }
             let ip = match (*i.ifa_addr).sa_family as i32 {
                 libc::AF_INET => IpAddr::V4(Ipv4Addr::from((*(i.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr.to_ne_bytes())),
-                libc::AF_INET6 => IpAddr::V6(Ipv6Addr::from((*(i.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr)),
+                libc::AF_INET6 => IpAddr::V6(std::net::Ipv6Addr::from((*(i.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr)),
                 _ => continue,
             };
             if let IpAddr::V4(v4) = ip {
@@ -467,6 +467,7 @@ pub fn start(cfg: &Config, db: &Connection) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv6Addr;
     use gryt_core::lan_discovery::{Change, Found, LanServer, handle_response, ptr_query};
 
     fn params() -> Params {
