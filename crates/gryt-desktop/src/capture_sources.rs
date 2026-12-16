@@ -70,7 +70,7 @@ pub fn list() -> Vec<Source> {
         }
         true.into()
     }
-    unsafe { EnumDisplayMonitors(None, None, Some(monitor), LPARAM(&mut monitors as *mut _ as isize)) };
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(monitor), LPARAM(&mut monitors as *mut _ as isize)) };
     monitors.sort_by_key(|m| !matches!(m, Source::Monitor { primary: true, .. }));
 
     let mut windows: Vec<Source> = Vec::new();

@@ -30,7 +30,7 @@ pub fn video_device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
         )?;
     }
     let device = device.unwrap();
-    unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
+    let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
     Ok((device, context.unwrap()))
 }
 

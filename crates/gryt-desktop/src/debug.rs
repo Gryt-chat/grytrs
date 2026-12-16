@@ -63,7 +63,7 @@ pub enum Request {
     Notice(String),
     Plugins(String),
     Discord(String),
-    Media(String),
+    Media(#[cfg_attr(not(target_os = "macos"), allow(dead_code))] String),
     Identity(String),
     Game(String),
     Pairing(String),

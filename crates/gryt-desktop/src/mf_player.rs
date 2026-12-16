@@ -206,7 +206,7 @@ impl Player {
             Some(_) => false,
             None => {
                 let swap = chain(gpu, tile).inspect_err(|e| eprintln!("media    swap chain: {e}")).ok()?;
-                gpui_windows::register_underlay(id, unsafe { swap.cast() }.ok()?);
+                gpui_windows::register_underlay(id, swap.cast().ok()?);
                 chains.insert(id, (tile, swap));
                 true
             }
