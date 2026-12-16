@@ -123,6 +123,7 @@ fn is(pid: u32, name: &str) -> bool {
     std::path::Path::new(image).file_stem().is_some_and(|s| s == name)
 }
 
+#[cfg_attr(windows, allow(unused_variables))]
 fn end(pid: u32, name: &str) {
     #[cfg(windows)]
     let _ = quiet(Command::new("taskkill").args(["/PID", &pid.to_string(), "/F", "/T"])).status();
