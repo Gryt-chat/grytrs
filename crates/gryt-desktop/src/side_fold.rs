@@ -131,7 +131,7 @@ pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx:
         .justify_center()
         .overflow_hidden()
         .w(px(HOVER_PX * (1.0 - open)))
-        .child(div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().bg(gpui::rgba(t::NEUTRAL_A4)).opacity(0.5));
+        .child(div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().bg(t::rgba(t::NEUTRAL_A4)).opacity(0.5));
     let (first, second) = if side == Side::Left { (clip.into_any_element(), grip.into_any_element()) } else { (grip.into_any_element(), clip.into_any_element()) };
     div()
         .id(if side == Side::Left { "left-list" } else { "right-list" })
