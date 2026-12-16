@@ -122,6 +122,11 @@ The differences, all known:
   it. Whether the peak fits under it on Linux hasn't been measured.
 - No `unwrap` on anything from a file, a panic in a job is caught and fails that job, and the
   jail's answer is read back as untrusted.
+- Some crashes can't be caught as a panic, like a C decoder faulting or the kernel killing the
+  worker for memory. Those take the whole process down. So each job and each backfilled file gets
+  a count in `DATA_DIR/image-tries` before it starts, and the count is cleared when it finishes. A
+  job that's started three times without finishing fails with "Gave up after 3 attempts that
+  never finished". The backfills skip a file after three.
 - Storage keys from the database that climb out of the uploads folder are refused.
 - The colour backfill never reads a quarantined row. The Node worker's does, which decodes an
   upload the jail refused outside the jail (GRYT-2360).
