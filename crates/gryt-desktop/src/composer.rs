@@ -1244,6 +1244,13 @@ impl Composer {
         if !self.last_bounds.is_some_and(|b| b.contains(&e.position)) {
             return;
         }
+        if e.click_count >= 2 && self.role == Role::Field {
+            self.selected_range = 0..self.content.len();
+            self.selection_reversed = false;
+            self.selecting = false;
+            cx.notify();
+            return;
+        }
         let Some(ix) = self.index_for_mouse(e.position) else { return };
         if e.modifiers.shift { self.select_to(ix, cx) } else { self.move_to(ix, cx) }
         self.selecting = true;
