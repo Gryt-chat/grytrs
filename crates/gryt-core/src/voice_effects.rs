@@ -13,7 +13,7 @@ pub const DEFAULTS: Audio = Audio {
     volume: 50.0,
     noise_gate: 50.0,
     noise_gate_release_ms: 200.0,
-    auto_gain: false,
+    auto_gain: true,
     auto_gain_target_db: -20.0,
     compressor: true,
     compressor_amount: 50.0,
