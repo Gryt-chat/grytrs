@@ -16,7 +16,11 @@ fn changelog_url() -> String {
 }
 
 fn changelog_for(stand_in: Option<&str>) -> String {
-    stand_in.filter(|u| crate::updater::loopback(u)).unwrap_or(CHANGELOG_URL).to_string()
+    stand_in.filter(|u| loopback(u)).unwrap_or(CHANGELOG_URL).to_string()
+}
+
+pub(crate) fn loopback(f: &str) -> bool {
+    ["http://localhost", "http://127.0.0.1", "http://[::1]"].iter().any(|p| f.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with([':', '/'])))
 }
 
 type Held = Arc<Mutex<Option<Vec<gryt_core::security_notices::Notice>>>>;
