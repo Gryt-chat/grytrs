@@ -611,7 +611,7 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     if member {
         body["version"] = cfg.server_version.clone().into();
     }
-    body["lanOpen"] = row.as_ref().is_some_and(|r| r.lan_open).into();
+    body["lanOpen"] = (cfg.lan_join && row.as_ref().is_some_and(|r| r.lan_open)).into();
     body["identityTiers"] = json!(cfg.identity_tiers);
     body["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     body["linkHistory"] = (!cfg.uploads_disabled && row.as_ref().is_none_or(|r| r.link_history_enabled)).into();
