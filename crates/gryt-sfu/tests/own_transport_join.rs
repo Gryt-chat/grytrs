@@ -148,4 +148,11 @@ async fn own_transport_clients_get_no_webrtc_signalling_and_hear_each_other() {
     let seen_a = events(&mut ws_a, Duration::from_millis(500)).await;
     assert!(names(&seen_a).iter().all(|e| ROOM_EVENTS.contains(e)), "unexpected events: {:?}", names(&seen_a));
     assert_eq!(last_wanted(&seen_a), Some(false));
+
+    let media = |joined: &Value| format!("ws://127.0.0.1:{PUBLIC}/audio-ws?ticket={}", joined["audio_transport"]["ticket"].as_str().unwrap());
+    match tokio_tungstenite::connect_async(media(&joined_c)).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(res)) => assert_eq!(res.status(), 401),
+        other => panic!("a ticket was redeemed after its peer left: {:?}", other.map(|_| ())),
+    }
+    assert!(tokio_tungstenite::connect_async(media(&joined_a)).await.is_ok(), "a peer still in the room lost its ticket");
 }
