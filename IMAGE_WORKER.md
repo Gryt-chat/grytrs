@@ -109,9 +109,11 @@ The differences, all known:
 - The pixel count comes from the header before any pixel is decoded: 100 megapixels, counting every
   frame in the file for an animation, counted from the GIF blocks or WebP chunks (sharp's
   `limitInputPixels` with `pages: -1`). At most 300 frames are decoded.
-- An AVIF's size comes from its `ispe` boxes, because image's AVIF decoder runs dav1d on the whole
-  picture as soon as it's opened. One with no `ispe` is refused. The AV1 stream itself isn't
-  checked against it, so a file whose `ispe` lies still reaches dav1d.
+- An AVIF's size comes from its `ispe` boxes first, and one with no `ispe` is refused. But `ispe`
+  doesn't have to match the frames, and image runs dav1d with no frame size limit as soon as it
+  opens the file. So every frame in the colour and alpha items goes through dav1d first, with its
+  frame size limit set to the same 100 megapixels. An item with no frame is refused too, since
+  image would wait for one forever. The server's upload check does the same.
 - The decoders get image's default 512 MB allocation limit. A JPEG with no EOI after its scan
   is refused as truncated, as libjpeg would.
 - Box averaging before Lanczos keeps the resampling buffers near the output size, and a cover fit
@@ -120,6 +122,11 @@ The differences, all known:
   it. Whether the peak fits under it on Linux hasn't been measured.
 - No `unwrap` on anything from a file, a panic in a job is caught and fails that job, and the
   jail's answer is read back as untrusted.
+- Some crashes can't be caught as a panic, like a C decoder faulting or the kernel killing the
+  worker for memory. Those take the whole process down. So each job and each backfilled file gets
+  a count in `DATA_DIR/image-tries` before it starts, and the count is cleared when it finishes. A
+  job that's started three times without finishing fails with "Gave up after 3 attempts that
+  never finished". The backfills skip a file after three.
 - Storage keys from the database that climb out of the uploads folder are refused.
 - The colour backfill never reads a quarantined row. The Node worker's does, which decodes an
   upload the jail refused outside the jail (GRYT-2360).

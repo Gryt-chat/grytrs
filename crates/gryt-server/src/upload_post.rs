@@ -14,6 +14,8 @@ use crate::http::{Res, State, json};
 use crate::multipart::{Event, Parser};
 
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
+const MAX_PARTS: usize = 100;
+const MAX_FIELD_BYTES: usize = 1024 * 1024;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
 static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
@@ -115,20 +117,37 @@ pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
-pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<Res>> {
+fn fits(used: i64, incoming: i64, limit: i64) -> bool {
+    used < limit && used.saturating_add(incoming) <= limit
+}
+
+#[test]
+fn an_upload_that_would_cross_the_storage_limit_is_refused() {
+    assert!(fits(0, 10, 10));
+    assert!(fits(9, 0, 10));
+    assert!(!fits(5, 6, 10));
+    assert!(!fits(10, 0, 10));
+    assert!(!fits(1, i64::MAX, 10));
+}
+
+pub(crate) fn refused_for_storage(db: &Connection, mode: &str, incoming: i64) -> rusqlite::Result<Option<Res>> {
     if mode != "active" {
         return Ok(Some(error(StatusCode::FORBIDDEN, mode, crate::details::plan_message(mode))));
     }
     let Some(limit) = crate::storage_admin::plan_storage_bytes().as_i64() else { return Ok(None) };
     let used: i64 = db.query_row("SELECT COALESCE(SUM(size), 0) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0))?;
-    if used < limit {
+    if fits(used, incoming, limit) {
         return Ok(None);
     }
     let gb = limit as f64 / 1024f64.powi(3);
     let size = if gb >= 10.0 { format!("{}", gb.round()) } else { format!("{gb:.1}") };
     Ok(Some(json(StatusCode::PAYLOAD_TOO_LARGE, &json!({
         "error": "storage_full",
-        "message": format!("This server has used all of its {size} GB of storage. Delete old files, or ask the owner to upgrade."),
+        "message": if used < limit {
+            format!("This file would take the server past its {size} GB of storage. Delete old files, or ask the owner to upgrade.")
+        } else {
+            format!("This server has used all of its {size} GB of storage. Delete old files, or ask the owner to upgrade.")
+        },
         "used": used,
         "limit": limit,
     }))))
@@ -141,6 +160,12 @@ pub(crate) struct Upload {
     pub size: u64,
     pub mime: String,
     pub name: String,
+}
+
+pub(crate) fn over_quota(state: &State, form: &Form) -> Option<Res> {
+    let db = state.db.as_ref()?.lock().unwrap();
+    let mode = crate::db::members::server_config(&db).ok().flatten().map_or("active", |c| c.plan_mode);
+    refused_for_storage(&db, mode, form.files.iter().map(|f| f.size as i64).sum()).unwrap_or(None)
 }
 
 #[derive(Default)]
@@ -187,6 +212,30 @@ fn brackets(mut s: &str) -> bool {
     true
 }
 
+#[derive(Default)]
+struct Tally {
+    parts: usize,
+    field_bytes: usize,
+}
+
+impl Tally {
+    fn count(&mut self, e: &Event) -> Result<(), &'static str> {
+        match e {
+            Event::Field(name, value, _) => self.field_bytes += name.as_ref().map_or(0, String::len) + value.len(),
+            Event::File { .. } => {}
+            _ => return Ok(()),
+        }
+        self.parts += 1;
+        if self.parts > MAX_PARTS {
+            return Err("LIMIT_PART_COUNT");
+        }
+        if self.field_bytes > MAX_FIELD_BYTES {
+            return Err("LIMIT_FIELD_VALUE");
+        }
+        Ok(())
+    }
+}
+
 fn multer_error(code: &str) -> Res {
     if code == "LIMIT_FILE_SIZE" {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", "File too large.");
@@ -194,6 +243,7 @@ fn multer_error(code: &str) -> Res {
     let message = match code {
         "LIMIT_UNEXPECTED_FILE" => "Unexpected field",
         "LIMIT_FIELD_VALUE" => "Field value too long",
+        "LIMIT_PART_COUNT" => "Too many parts",
         _ => "Field name missing",
     };
     error(StatusCode::INTERNAL_SERVER_ERROR, code, message)
@@ -249,6 +299,7 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
     let mut open: Option<tokio::fs::File> = None;
     let mut writing = false;
     let mut events = Vec::new();
+    let mut tally = Tally::default();
     while let Some(frame) = body.frame().await {
         let Ok(frame) = frame else {
             failed.get_or_insert_with(|| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Request aborted"));
@@ -263,6 +314,10 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
         }
         for e in events.drain(..) {
             if failed.is_some() {
+                break;
+            }
+            if let Err(code) = tally.count(&e) {
+                failed = Some(multer_error(code));
                 break;
             }
             match e {
@@ -542,7 +597,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
             let p = crate::api::bearer(&state, &db, auth.as_deref(), &host)?;
             crate::api::may(&db, &p, "attach_files")?;
             let cfg = crate::db::members::server_config(&db).ok().flatten();
-            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
+            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
                 return Err(res);
             }
             Ok((p, cfg.and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX)))
@@ -559,6 +614,10 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
     if form.file().is_none() {
         return json(StatusCode::BAD_REQUEST, &json!({ "error": "file is required" }));
     }
+    if let Some(res) = over_quota(&state, &form) {
+        form.discard().await;
+        return res;
+    }
     let res = {
         let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
         let db = db.lock().unwrap();
@@ -570,7 +629,8 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, extension, sniff};
+    use super::{Form, MAX_PARTS, Tally, extension, sniff};
+    use crate::multipart::Event;
 
     #[test]
     fn reads_types_as_mime_types_and_sniff_media_do() {
@@ -582,5 +642,21 @@ mod tests {
         assert_eq!(sniff(b"RIFF0000WEBPVP8 "), Some("image/webp"));
         let form = Form { files: Vec::new(), fields: vec![("sealed".into(), "1".into()), ("width".into(), "1".into()), ("width".into(), "2".into()), ("height[x]".into(), "3".into())] };
         assert_eq!((form.text("sealed"), form.text("width"), form.text("height")), (Some("1"), None, None));
+    }
+
+    #[test]
+    fn a_form_has_a_cap_on_parts_and_on_field_bytes() {
+        let file = || Event::File { field: Some("files".into()), filename: "a.png".into(), mime: "image/png".into() };
+        let mut t = Tally::default();
+        for _ in 0..MAX_PARTS {
+            assert_eq!(t.count(&file()), Ok(()));
+            assert_eq!(t.count(&Event::Data(vec![0; 10], false)), Ok(()));
+            assert_eq!(t.count(&Event::FileEnd), Ok(()));
+        }
+        assert_eq!(t.count(&Event::Field(Some("x".into()), "1".into(), false)), Err("LIMIT_PART_COUNT"));
+        let mut t = Tally::default();
+        let half = "x".repeat(512 * 1024);
+        assert_eq!(t.count(&Event::Field(Some("a".into()), half.clone(), false)), Ok(()));
+        assert_eq!(t.count(&Event::Field(Some("b".into()), half, false)), Err("LIMIT_FIELD_VALUE"));
     }
 }
