@@ -103,6 +103,10 @@ impl Manager {
         self.state.lock().unwrap().rooms.values().map(|r| r.peers.len()).sum()
     }
 
+    pub fn peers_of_server(&self, server_id: &str) -> usize {
+        self.state.lock().unwrap().rooms.values().filter(|r| r.server_id == server_id).map(|r| r.peers.len()).sum()
+    }
+
     pub fn stats(&self) -> (usize, usize) {
         let s = self.state.lock().unwrap();
         (s.rooms.values().filter(|r| !r.peers.is_empty()).count(), s.rooms.values().map(|r| r.peers.len()).sum())

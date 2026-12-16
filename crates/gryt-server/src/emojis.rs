@@ -185,8 +185,11 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
             Ok(p) => p,
             Err(res) => return res,
         };
+        if let Err(res) = crate::api::may(&db, &p, "manage_emojis") {
+            return res;
+        }
         let cfg = crate::db::members::server_config(&db).ok().flatten();
-        if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
+        if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
             return res;
         }
         let max: Option<i64> = db.query_row("SELECT emoji_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
@@ -196,6 +199,10 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
         Ok(f) => f,
         Err(res) => return res,
     };
+    if let Some(res) = crate::upload_post::over_quota(state, &form) {
+        form.discard().await;
+        return res;
+    }
     let res = if stage { stage_all(state, &p, &form, max).await } else { store_all(state, &p, &form, max).await };
     form.discard().await;
     res
@@ -344,8 +351,18 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     let segments: Vec<String> = rest.trim_start_matches('/').trim_end_matches('/').split('/').filter(|s| !s.is_empty()).map(crate::http::percent_decode).collect();
     let cannot = || crate::http::cannot(&parts.method, &format!("/api/emojis{rest}"));
     let get = matches!(parts.method, Method::GET | Method::HEAD);
-    if get && let Some(res) = crate::emoji_imports::get(state, &segments, parts.uri.query()).await {
-        return res;
+    if get && segments.len() >= 2 && matches!(segments[0].as_str(), "bttv" | "emojigg") {
+        let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
+        let allowed = {
+            let db = db.lock().unwrap();
+            crate::api::bearer(state, &db, header("authorization").as_deref(), &host).and_then(|p| crate::api::may(&db, &p, "manage_emojis"))
+        };
+        if let Err(res) = allowed {
+            return res;
+        }
+        if let Some(res) = crate::emoji_imports::get(state, &segments, parts.uri.query()).await {
+            return res;
+        }
     }
     if parts.method == Method::POST && segments.len() == 2 && segments[0] == "bttv" && segments[1] == "import" {
         return crate::emoji_imports::bttv_import(state, &parts.headers, body).await;

@@ -9,7 +9,7 @@ P=${PORT:-6120}
 rm -rf "$WORK/data-ts" "$WORK/data-rs"
 mkdir -p "$WORK/data-ts" "$WORK/data-rs"
 NODE=$(command -v node)
-base="env -i PATH=$(dirname "$NODE"):/usr/bin:/bin HOME=$HOME NODE_ENV=development JWT_SECRET=parity-secret-that-is-long-enough-for-prod-0123456789 HOST=127.0.0.1 GRYT_IDENTITY_TIERS=local GRYT_DISABLE_RATE_LIMITS=true STORAGE_BACKEND=filesystem SERVER_ID=srv-x METRICS_PORT=0"
+base="env -i PATH=$(dirname "$NODE"):/usr/bin:/bin HOME=$HOME NODE_ENV=development JWT_SECRET=parity-secret-that-is-long-enough-for-prod-0123456789 HOST=127.0.0.1 GRYT_IDENTITY_TIERS=local GRYT_DISABLE_RATE_LIMITS=true GRYT_ALLOW_UNJAILED_IMAGES=1 STORAGE_BACKEND=filesystem SERVER_ID=srv-x METRICS_PORT=0"
 (cd "$TS_SERVER" && exec $base DATA_DIR="$WORK/data-ts" PORT=$P NODE_PATH="$NODE_MODULES" node -r ts-node/register/transpile-only src/index.ts > "$WORK/ts.log" 2>&1) &
 TS=$!
 (cd "$WORK" && exec $base DATA_DIR="$WORK/data-rs" PORT=$((P + 1)) "$RS_BIN" > "$WORK/rs.log" 2>&1) &
