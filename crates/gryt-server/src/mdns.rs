@@ -451,6 +451,9 @@ pub fn sync(db: &Connection) {
 }
 
 pub fn start(cfg: &Config, db: &Connection) {
+    if !cfg.mdns {
+        return;
+    }
     let interface = std::env::var("MDNS_INTERFACE").ok().and_then(|v| v.parse().ok());
     let _ = PARAMS.set(Params {
         name: cfg.server_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "Gryt Server".into()),
