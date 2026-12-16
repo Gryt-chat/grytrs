@@ -86,9 +86,17 @@ pub(crate) fn socket_closed() {
     SOCKETS.fetch_sub(1, Ordering::Relaxed);
 }
 
+const MAX_SERIES: usize = 500;
+
 pub(crate) fn observe(method: &Method, route: String, status: StatusCode, took: Duration) {
-    let secs = took.as_secs_f64();
-    let mut s = SERIES.lock().unwrap();
+    record(&mut SERIES.lock().unwrap(), method, route, status, took.as_secs_f64());
+}
+
+fn record(s: &mut Series, method: &Method, route: String, status: StatusCode, secs: f64) {
+    let standard = [Method::GET, Method::HEAD, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS, Method::CONNECT, Method::TRACE];
+    let method = if standard.contains(method) { method.as_str() } else { "OTHER" };
+    // Unmatched paths are labelled as sent, so past the cap new ones share one series.
+    let route = if s.durations.len() >= MAX_SERIES && !s.durations.iter().any(|((m, r), ..)| m == method && *r == route) { "other".into() } else { route };
     let key = (method.to_string(), route, status.as_u16());
     match s.requests.iter_mut().find(|(k, _)| *k == key) {
         Some((_, n)) => *n += 1,
@@ -170,6 +178,21 @@ pub(crate) fn start(port: u16) {
 #[cfg(test)]
 mod tests {
     use hyper::Method;
+
+    #[test]
+    fn made_up_paths_and_methods_stop_adding_series() {
+        let mut s = super::Series { requests: Vec::new(), durations: Vec::new() };
+        let odd = Method::from_bytes(b"MADEUP").unwrap();
+        for i in 0..2000 {
+            let m = if i % 2 == 0 { Method::GET } else { Method::from_bytes(format!("M{i}").as_bytes()).unwrap() };
+            super::record(&mut s, &m, format!("/nope/{i}"), hyper::StatusCode::NOT_FOUND, 0.001);
+        }
+        super::record(&mut s, &odd, "/nope/x".into(), hyper::StatusCode::NOT_FOUND, 0.001);
+        assert!(s.durations.len() <= super::MAX_SERIES + 10 && s.requests.len() <= super::MAX_SERIES + 10, "{}", s.durations.len());
+        assert!(s.durations.iter().any(|((m, r), ..)| m == "OTHER" && r == "other"));
+        super::record(&mut s, &Method::GET, "/nope/0".into(), hyper::StatusCode::NOT_FOUND, 0.001);
+        assert!(s.durations.iter().any(|((m, r), _, n, _)| m == "GET" && r == "/nope/0" && *n == 2));
+    }
 
     #[test]
     fn labels_are_expresss_routes() {
