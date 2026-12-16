@@ -371,6 +371,24 @@ mod tests {
     }
 
     #[test]
+    fn every_file_paints_tokens_through_the_theme() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut bad = Vec::new();
+        for entry in std::fs::read_dir(dir).expect("src") {
+            let path = entry.expect("entry").path();
+            if path.ends_with("theme.rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap_or_default();
+            let gpui_imports = src.split("use gpui::{").skip(1).filter_map(|rest| rest.split_once("};").map(|(names, _)| names));
+            if gpui_imports.flat_map(|names| names.split(',')).any(|n| matches!(n.trim(), "rgb" | "rgba")) || src.contains("gpui::rgb(t::") || src.contains("gpui::rgba(t::") {
+                bad.push(path.file_name().expect("name").to_string_lossy().into_owned());
+            }
+        }
+        assert!(bad.is_empty(), "gpui's rgb skips the theme; use crate::theme::rgb in {bad:?}");
+    }
+
+    #[test]
     fn gryt_dark_maps_every_token_to_itself() {
         let t = table_for(Appearance::Dark);
         for (key, name) in TOKENS {
