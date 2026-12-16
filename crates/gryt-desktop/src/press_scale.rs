@@ -66,16 +66,20 @@ fn set(id: &SharedString, f: impl FnOnce(&mut Entry)) {
 }
 
 pub fn wrap(id: SharedString, size: f32, s: Scales, face: gpui::Stateful<gpui::Div>) -> gpui::Div {
-    let k = scale(&id, s, crate::now_ms(), gryt_core::spring::reduced());
+    let k = now(&id, s);
+    div().relative().flex_none().size(px(size)).child(crate::ui::scaled(k, listen(id, face.size(px(size)))))
+}
+
+pub fn now(id: &SharedString, s: Scales) -> f32 {
+    scale(id, s, crate::now_ms(), gryt_core::spring::reduced())
+}
+
+pub fn listen(id: SharedString, face: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
     let (h, d, u, o) = (id.clone(), id.clone(), id.clone(), id);
-    div().relative().flex_none().size(px(size)).child(crate::ui::scaled(
-        k,
-        face.size(px(size))
-            .on_hover(move |on: &bool, _, _| set(&h, |e| e.hover = *on))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| set(&d, |e| e.press = true))
-            .on_mouse_up(gpui::MouseButton::Left, move |_, _, _| set(&u, |e| e.press = false))
-            .on_mouse_up_out(gpui::MouseButton::Left, move |_, _, _| set(&o, |e| e.press = false)),
-    ))
+    face.on_hover(move |on: &bool, _, _| set(&h, |e| e.hover = *on))
+        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| set(&d, |e| e.press = true))
+        .on_mouse_up(gpui::MouseButton::Left, move |_, _, _| set(&u, |e| e.press = false))
+        .on_mouse_up_out(gpui::MouseButton::Left, move |_, _, _| set(&o, |e| e.press = false))
 }
 
 #[cfg(test)]
