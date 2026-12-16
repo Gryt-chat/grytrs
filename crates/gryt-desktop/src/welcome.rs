@@ -137,11 +137,27 @@ fn form(s: &add_server::AddServer, c: &Client, cx: &mut Context<Client>) -> AnyE
             div()
                 .flex()
                 .gap(px(10.0))
-                .child(div().relative().flex_1().min_w_0().child(c.add_address.clone()).child(crate::tour::anchor("join-address")))
+                .child(div().relative().flex_1().min_w_0().child(c.add_address.clone()).child(crate::tour::anchor("join-address")).children(clear(s, cx)))
                 .child(add_server::join_button(s, c, cx)),
         )
         .children(add_server::details(s, already_member, "welcome", 12.0, c))
         .into_any_element()
+}
+
+fn clear(s: &add_server::AddServer, cx: &mut Context<Client>) -> Option<AnyElement> {
+    (!s.host.is_empty()).then(|| {
+        let x = ui::icon_button("welcome-clear", ui::Tone::Ghost, ui::Size::XSmall)
+            .aria_label("Clear")
+            .child(icons::icon(icons::X_BOLD, 12.0, t::MUTED))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.add_address.update(cx, |f, cx| f.set_text("", window, cx));
+                let focus = this.add_address.read(cx).focus_handle.clone();
+                window.focus(&focus, cx);
+                cx.notify();
+            }));
+        div().absolute().top_0().bottom_0().right(px(6.0)).flex().items_center().child(x).into_any_element()
+    })
 }
 
 pub fn desktop_note(centered: bool) -> AnyElement {
