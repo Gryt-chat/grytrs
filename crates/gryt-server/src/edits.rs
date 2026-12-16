@@ -53,9 +53,20 @@ pub(crate) fn toggle(reactions: &[Value], src: &Value, sid: &str) -> Vec<Value> 
     next.into_iter().filter(|r| r.get("amount").and_then(Value::as_f64).is_some_and(|a| a > 0.0)).collect()
 }
 
+const REACTION_SRC_MAX_CHARS: usize = 64;
+const DISTINCT_REACTIONS_MAX: usize = 20;
+
+fn reaction_src_ok(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= REACTION_SRC_MAX_CHARS)
+}
+
+fn room_for(reactions: &[Value], src: &Value) -> bool {
+    reactions.len() < DISTINCT_REACTIONS_MAX || reactions.iter().any(|r| r.get("src") == Some(src))
+}
+
 pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
     let truthy = |k: &str| crate::js::truthy(p.get(k));
-    if !p.is_object() || !["conversationId", "messageId", "reactionSrc", "accessToken"].iter().all(|k| truthy(k)) {
+    if !p.is_object() || !["conversationId", "messageId", "reactionSrc", "accessToken"].iter().all(|k| truthy(k)) || !reaction_src_ok(&p["reactionSrc"]) {
         return conn.emit("chat:error", "Invalid reaction payload".into());
     }
     run(state, conn, "Failed to add reaction", |db| {
@@ -74,6 +85,10 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         };
         let old = message.get("reactions").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !room_for(&old, &p["reactionSrc"]) {
+            conn.emit("chat:error", json!({ "error": "too_many_reactions", "message": format!("A message can have {DISTINCT_REACTIONS_MAX} different reactions.") }));
+            return Ok(());
+        }
         let next = toggle(&old, &p["reactionSrc"], &sid);
         let stored = (!next.is_empty()).then(|| Value::Array(next.clone()));
         db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![stored.as_ref().map(Value::to_string), conversation_id, message_id])?;
@@ -264,6 +279,18 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    #[test]
+    fn a_reaction_is_a_short_string_and_a_message_holds_twenty_kinds() {
+        assert!(super::reaction_src_ok(&json!(":party:")));
+        assert!(!super::reaction_src_ok(&json!("x".repeat(65))));
+        assert!(!super::reaction_src_ok(&json!({ "src": "a" })));
+        assert!(!super::reaction_src_ok(&json!("  ")));
+        let full: Vec<_> = (0..20).map(|i| json!({ "src": format!(":e{i}:"), "amount": 1, "users": ["u"] })).collect();
+        assert!(super::room_for(&full, &json!(":e3:")));
+        assert!(!super::room_for(&full, &json!(":new:")));
+        assert!(super::room_for(&full[..19], &json!(":new:")));
+    }
 
     #[test]
     fn a_second_reaction_takes_the_first_back() {
