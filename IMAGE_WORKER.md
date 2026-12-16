@@ -131,6 +131,9 @@ The differences, all known:
 - The colour backfill never reads a quarantined row. The Node worker's does, which decodes an
   upload the jail refused outside the jail (GRYT-2360).
 - libwebp is C, and only encodes: it sees pixels this worker decoded, never the upload.
+- Pictures are only decoded inside the image jail, by the worker and by the server alike. With no
+  jail, the worker leaves legacy jobs, the colour backfill and avatar thumbnails alone, and the
+  server refuses picture uploads. `GRYT_ALLOW_UNJAILED_IMAGES=1` lifts that, for development only.
 
 ## Slices
 

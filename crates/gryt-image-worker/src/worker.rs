@@ -23,6 +23,7 @@ pub struct Config {
     pub backfill_batch: usize,
     pub version: String,
     pub production: bool,
+    pub allow_unjailed: bool,
     pub image_jail: Option<String>,
 }
 
@@ -58,12 +59,13 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PACKAGE_VERSION.into(), |v| v.strip_prefix('v').unwrap_or(&v).to_string()),
             production: env("NODE_ENV").as_deref() == Some("production"),
+            allow_unjailed: env("GRYT_ALLOW_UNJAILED_IMAGES").as_deref() == Some("1"),
             image_jail: env("IMAGEJAIL_SOCKET"),
         }
     }
 }
 
-const UNJAILED: &str = "Only quarantined uploads are decoded in production, and they go through the jail";
+const UNJAILED: &str = "Pictures are only decoded in the image jail, unless GRYT_ALLOW_UNJAILED_IMAGES=1 is set";
 
 pub struct Worker {
     pub cfg: Config,
@@ -150,7 +152,7 @@ impl Worker {
             if let Some(u) = use_of_key(&job.raw_s3_key) {
                 return self.quarantine_job(job_id, &job.file_id, &job.raw_s3_key, job.raw_bytes, u);
             }
-            if self.cfg.production {
+            if !self.cfg.allow_unjailed {
                 return Err(UNJAILED.into());
             }
             let max = self.db(db::upload_max_bytes)?;
@@ -186,7 +188,7 @@ impl Worker {
             return Err("File is too large to process".into());
         }
         let bytes = self.store.get(raw_key, MAX_QUARANTINE_BYTES)?;
-        let out = jail::reencode_in_jail(&bytes, u, self.cfg.image_jail.as_deref(), self.cfg.production)?;
+        let out = jail::reencode_in_jail(&bytes, u, self.cfg.image_jail.as_deref(), self.cfg.allow_unjailed)?;
         let (key, thumb_key) = output_keys(u, file_id, out.ext, "avif");
         self.store.put(&key, &out.body, out.mime)?;
         if let Some(t) = &out.thumb {
@@ -318,7 +320,7 @@ impl Worker {
     }
 
     pub fn backfill_colours(&self) {
-        if self.cfg.production {
+        if !self.cfg.allow_unjailed {
             return;
         }
         let Ok(pending) = self.db(|d| db::files_missing_colour(d, self.cfg.backfill_batch)) else { return };
@@ -353,7 +355,7 @@ impl Worker {
     }
 
     pub fn upgrade_avatar_thumbnails(&self) {
-        if self.cfg.production {
+        if !self.cfg.allow_unjailed {
             return;
         }
         let Ok(Some(px)) = self.db(|d| Ok(db::avatar_thumb_px(d))) else {
@@ -406,7 +408,7 @@ impl Worker {
         let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| Path::new(s).exists()) else { return };
         let mut sample = Vec::new();
         let _ = image::RgbImage::from_pixel(8, 8, image::Rgb([0x88, 0x88, 0x88])).write_to(&mut std::io::Cursor::new(&mut sample), image::ImageFormat::Png);
-        match jail::reencode_in_jail(&sample, Use::Emoji, Some(socket), self.cfg.production) {
+        match jail::reencode_in_jail(&sample, Use::Emoji, Some(socket), self.cfg.allow_unjailed) {
             Ok(_) => {
                 self.image_jail_works.store(true, Ordering::Relaxed);
                 eprintln!("[ImageWorker] Image jail: a test picture went through, so uploads can be quarantined");
@@ -419,7 +421,7 @@ impl Worker {
         if path == "/version" {
             return serde_json::json!({ "name": "image-worker", "version": self.cfg.version }).to_string();
         }
-        let clears = !self.cfg.production || self.image_jail_works.load(Ordering::Relaxed);
+        let clears = self.cfg.allow_unjailed || self.image_jail_works.load(Ordering::Relaxed);
         serde_json::json!({
             "status": "ok",
             "version": self.cfg.version,
@@ -512,7 +514,7 @@ fn forget_tries(dir: &Path, key: &str) {
 #[test]
 fn a_job_that_keeps_killing_the_worker_is_given_up() {
     let dir = std::env::temp_dir().join(format!("gryt-tries-{}", std::process::id()));
-    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: None, backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, image_jail: None };
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: None, backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, allow_unjailed: false, image_jail: None };
     let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
     w.db(|d| {
         d.execute_batch("CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, status TEXT, updated_at TEXT, created_at TEXT, file_id TEXT,
@@ -534,7 +536,7 @@ fn a_job_that_keeps_killing_the_worker_is_given_up() {
 #[test]
 fn idle_connections_do_not_lock_out_the_health_poll() {
     let dir = std::env::temp_dir().join(format!("gryt-health-{}", std::process::id()));
-    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: Some("127.0.0.1".into()), backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, image_jail: None };
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: Some("127.0.0.1".into()), backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, allow_unjailed: false, image_jail: None };
     let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
     let addr = w.serve_health().unwrap();
     let idle: Vec<_> = (0..MAX_HEALTH_CONNECTIONS * 2).map(|_| std::net::TcpStream::connect(addr).unwrap()).collect();
@@ -563,9 +565,9 @@ fn a_live_worker_keeps_its_claim_even_if_the_job_is_slow() {
 }
 
 #[test]
-fn production_never_decodes_outside_the_jail() {
-    for production in [true, false] {
-        let dir = std::env::temp_dir().join(format!("gryt-unjailed-{}-{production}", std::process::id()));
+fn nothing_is_decoded_outside_the_jail_without_the_flag() {
+    for allow_unjailed in [false, true] {
+        let dir = std::env::temp_dir().join(format!("gryt-unjailed-{}-{allow_unjailed}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::new(dir.join("uploads"));
         let mut png = Vec::new();
@@ -584,7 +586,7 @@ fn production_never_decodes_outside_the_jail() {
         )
         .unwrap();
         drop(d);
-        let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 1, health_host: None, backfill_ms: 5000, backfill_batch: 20, version: "t".into(), production, image_jail: None };
+        let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 1, health_host: None, backfill_ms: 5000, backfill_batch: 20, version: "t".into(), production: true, allow_unjailed, image_jail: None };
         let w = Worker::new(cfg, store).unwrap();
         w.run_one("j");
         w.backfill_colours();
@@ -592,7 +594,7 @@ fn production_never_decodes_outside_the_jail() {
         let status: String = w.db(|d| d.query_row("SELECT status FROM image_jobs", [], |r| r.get(0))).unwrap();
         let colour: Option<String> = w.db(|d| d.query_row("SELECT dominant_color FROM files WHERE file_id = 'a'", [], |r| r.get(0))).unwrap();
         let thumb_px: i64 = w.db(|d| d.query_row("SELECT thumbnail_px FROM files WHERE file_id = 'b'", [], |r| r.get(0))).unwrap();
-        if production {
+        if !allow_unjailed {
             assert_eq!((status.as_str(), colour, thumb_px), ("error", None, 64));
         } else {
             assert_eq!(status, "done");

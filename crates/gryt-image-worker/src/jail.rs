@@ -177,9 +177,9 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
     Ok(RunResult { code: status.code(), stdout, stderr, timed_out, too_big })
 }
 
-pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, production: bool) -> Result<Reencoded, String> {
+pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjailed: bool) -> Result<Reencoded, String> {
     let Some(socket) = socket.filter(|s| !s.is_empty()) else {
-        if production {
+        if !allow_unjailed {
             return Err("No image jail, so the upload stays in quarantine".into());
         }
         return std::panic::catch_unwind(|| reencode(bytes, u)).unwrap_or_else(|_| Err("The upload could not be decoded".into()));

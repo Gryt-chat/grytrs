@@ -31,6 +31,7 @@ pub fn main(args: &[String]) -> i32 {
 }
 
 fn run(file: &str) -> Result<String, String> {
+    crate::image_check::allow_in_process();
     let data_dir = super::data_dir();
     let db = super::open().map_err(|e| format!("Failed to set the icon {e}"))?;
     let body = std::fs::read(file).map_err(|e| format!("Failed to set the icon {}", node_error(&e, file)))?;
