@@ -41,6 +41,7 @@ pub struct Config {
     pub sfu_ws_host: Option<String>,
     pub display_name: Option<String>,
     pub discoverable: bool,
+    pub lan_join: bool,
     pub sfu_secret: Option<String>,
     pub stun_hosts: Vec<String>,
     pub voice_seat_limit: Option<i64>,
@@ -77,6 +78,7 @@ impl Config {
             sfu_ws_host: get("SFU_WS_HOST").map(String::from),
             display_name: get("SERVER_DISPLAY_NAME").or(get("SERVER_NAME")).map(String::from),
             discoverable: get("SERVER_DISCOVERABLE").is_none_or(|v| v.to_lowercase() != "false"),
+            lan_join: get("GRYT_LAN_JOIN").is_none_or(|v| v.to_lowercase() != "false"),
             sfu_secret: get("SERVER_PASSWORD").map(str::trim).filter(|s| !s.is_empty()).map(String::from),
             stun_hosts: if env.get("DISABLE_STUN").is_some_and(|v| v.to_lowercase() == "true") {
                 Vec::new()
@@ -218,6 +220,12 @@ mod tests {
     fn production_drops_the_dev_origins() {
         let c = cfg(&[("NODE_ENV", "Production"), ("CORS_ORIGIN", " https://a.test ,,")]);
         assert_eq!(c.cors_origins, ["https://a.test"]);
+    }
+
+    #[test]
+    fn lan_joins_stay_on_unless_turned_off() {
+        assert!(cfg(&[]).lan_join);
+        assert!(!cfg(&[("GRYT_LAN_JOIN", "False")]).lan_join);
     }
 
     #[test]
