@@ -160,12 +160,12 @@ pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
                 .underline()
                 .child(label)
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_this, _, _, cx| {
-                    #[cfg(any(target_os = "macos", windows))]
+                    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                     match phase {
                         Phase::Ready => crate::updater::restart_now(),
                         _ => crate::updater::download_now(),
                     }
-                    #[cfg(not(any(target_os = "macos", windows)))]
+                    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
                     let _ = phase;
                     cx.notify();
                 }))
