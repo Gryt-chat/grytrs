@@ -95,7 +95,7 @@ fn generate() -> (SigningKey, Claims, Value) {
     (signing, public.as_object().unwrap().clone(), private)
 }
 
-fn write_private(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write as _;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);

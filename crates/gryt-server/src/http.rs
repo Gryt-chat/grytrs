@@ -111,7 +111,8 @@ impl State {
     }
 }
 
-pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
+pub async fn serve(listener: TcpListener, mut cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
+    cfg.load_jwt_secret().map_err(std::io::Error::other)?;
     let cfg = Arc::new(State::new(cfg, db));
     let _ = cfg.this.set(Arc::downgrade(&cfg));
     crate::diagnostics::mark_start();
@@ -670,9 +671,16 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
     let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
     let hops = state.cfg.trusted_proxy_hops;
     let from = (crate::address::client_ip(&peer.ip().to_string(), &forwarded, hops), crate::address::is_own(&forwarded, hops));
+    let slot = if !crate::address::is_public(&from.0) { None } else {
+        match socket::IpSlot::claim(&from.0, state.cfg.sockets_per_ip) {
+            Some(s) => Some(s),
+            None => return engine_error(true, 3, "Too many connections from this address"),
+        }
+    };
 
     let on_upgrade = hyper::upgrade::on(req);
     tokio::spawn(async move {
+        let _slot = slot;
         let Ok(upgraded) = on_upgrade.await else { return };
         let config = WebSocketConfig::default().max_message_size(Some(socket::MAX_PAYLOAD)).max_frame_size(Some(socket::MAX_PAYLOAD));
         let ws = WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await;

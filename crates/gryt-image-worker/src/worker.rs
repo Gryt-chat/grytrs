@@ -23,11 +23,14 @@ pub struct Config {
     pub backfill_batch: usize,
     pub version: String,
     pub production: bool,
+    pub allow_unjailed: bool,
     pub image_jail: Option<String>,
 }
 
 const PACKAGE_VERSION: &str = "1.0.6";
 const MAX_HEALTH_CONNECTIONS: usize = 16;
+const MAX_TRIES: u32 = 3;
+const GAVE_UP: &str = "Gave up after 3 attempts that never finished";
 
 fn clamp_int(v: Option<String>, fallback: i64, min: i64, max: i64) -> i64 {
     match v.and_then(|s| s.trim().parse::<f64>().ok()).filter(|n| n.is_finite()) {
@@ -56,10 +59,13 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PACKAGE_VERSION.into(), |v| v.strip_prefix('v').unwrap_or(&v).to_string()),
             production: env("NODE_ENV").as_deref() == Some("production"),
+            allow_unjailed: env("GRYT_ALLOW_UNJAILED_IMAGES").as_deref() == Some("1"),
             image_jail: env("IMAGEJAIL_SOCKET"),
         }
     }
 }
+
+const UNJAILED: &str = "Pictures are only decoded in the image jail, unless GRYT_ALLOW_UNJAILED_IMAGES=1 is set";
 
 pub struct Worker {
     pub cfg: Config,
@@ -130,12 +136,24 @@ impl Worker {
                 return;
             }
         };
+        let tries = format!("job:{job_id}");
+        if begin_try(&self.cfg.data_dir, &tries) > MAX_TRIES {
+            eprintln!("[ImageWorker] Job {job_id} failed: gave up after {MAX_TRIES} attempts that never finished");
+            self.errors.fetch_add(1, Ordering::Relaxed);
+            if self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(GAVE_UP)))).is_ok() {
+                forget_tries(&self.cfg.data_dir, &tries);
+            }
+            return;
+        }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
             if job.raw_content_type.to_ascii_lowercase().starts_with("video/") {
                 return self.video_job(job_id, &job);
             }
             if let Some(u) = use_of_key(&job.raw_s3_key) {
                 return self.quarantine_job(job_id, &job.file_id, &job.raw_s3_key, job.raw_bytes, u);
+            }
+            if !self.cfg.allow_unjailed {
+                return Err(UNJAILED.into());
             }
             let max = self.db(db::upload_max_bytes)?;
             let r = legacy::process(&self.store, &job.file_id, &job.raw_s3_key, &job.raw_content_type, job.raw_bytes, max)?;
@@ -162,6 +180,7 @@ impl Worker {
                 eprintln!("Failed to update job status {e}");
             }
         }
+        forget_tries(&self.cfg.data_dir, &tries);
     }
 
     fn quarantine_job(&self, job_id: &str, file_id: &str, raw_key: &str, raw_bytes: i64, u: Use) -> Result<(), String> {
@@ -169,7 +188,7 @@ impl Worker {
             return Err("File is too large to process".into());
         }
         let bytes = self.store.get(raw_key, MAX_QUARANTINE_BYTES)?;
-        let out = jail::reencode_in_jail(&bytes, u, self.cfg.image_jail.as_deref(), self.cfg.production)?;
+        let out = jail::reencode_in_jail(&bytes, u, self.cfg.image_jail.as_deref(), self.cfg.allow_unjailed)?;
         let (key, thumb_key) = output_keys(u, file_id, out.ext, "avif");
         self.store.put(&key, &out.body, out.mime)?;
         if let Some(t) = &out.thumb {
@@ -301,6 +320,9 @@ impl Worker {
     }
 
     pub fn backfill_colours(&self) {
+        if !self.cfg.allow_unjailed {
+            return;
+        }
         let Ok(pending) = self.db(|d| db::files_missing_colour(d, self.cfg.backfill_batch)) else { return };
         for (file_id, key, _) in pending {
             if self.unreadable(&file_id) {
@@ -309,7 +331,14 @@ impl Worker {
             if self.in_flight.load(Ordering::Relaxed) >= self.cfg.concurrency {
                 return;
             }
-            match self.store.get(&key, MAX_QUARANTINE_BYTES).map(|b| legacy::colour_of(&b)) {
+            let tries = format!("colour:{file_id}");
+            if begin_try(&self.cfg.data_dir, &tries) > MAX_TRIES {
+                self.mark_unreadable(&file_id);
+                continue;
+            }
+            let colour = self.store.get(&key, MAX_QUARANTINE_BYTES).map(|b| legacy::colour_of(&b));
+            forget_tries(&self.cfg.data_dir, &tries);
+            match colour {
                 Ok(Some(c)) => {
                     if self.db(|d| db::update_file(d, &file_id, &[("dominant_color", s(&c))])).is_ok() {
                         self.coloured.fetch_add(1, Ordering::Relaxed);
@@ -326,6 +355,9 @@ impl Worker {
     }
 
     pub fn upgrade_avatar_thumbnails(&self) {
+        if !self.cfg.allow_unjailed {
+            return;
+        }
         let Ok(Some(px)) = self.db(|d| Ok(db::avatar_thumb_px(d))) else {
             eprintln!("[ImageWorker] Server publishes no avatar thumbnail size — skipping thumbnail upgrade");
             return;
@@ -335,9 +367,15 @@ impl Worker {
             if self.unreadable(&file_id) {
                 continue;
             }
+            let tries = format!("thumb:{file_id}");
+            if begin_try(&self.cfg.data_dir, &tries) > MAX_TRIES {
+                self.mark_unreadable(&file_id);
+                continue;
+            }
             let thumb = self.store.get(&key, MAX_QUARANTINE_BYTES).and_then(|b| {
                 std::panic::catch_unwind(|| legacy::thumbnail_cover(&b, px)).unwrap_or_else(|_| Err("decoder panicked".into()))
             });
+            forget_tries(&self.cfg.data_dir, &tries);
             match thumb.and_then(|t| self.store.put(&thumb_key, &t, "image/avif")).and_then(|_| self.db(|d| db::update_file(d, &file_id, &[("thumbnail_px", n(px))]))) {
                 Ok(()) => {
                     self.rethumbed.fetch_add(1, Ordering::Relaxed);
@@ -370,7 +408,7 @@ impl Worker {
         let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| Path::new(s).exists()) else { return };
         let mut sample = Vec::new();
         let _ = image::RgbImage::from_pixel(8, 8, image::Rgb([0x88, 0x88, 0x88])).write_to(&mut std::io::Cursor::new(&mut sample), image::ImageFormat::Png);
-        match jail::reencode_in_jail(&sample, Use::Emoji, Some(socket), self.cfg.production) {
+        match jail::reencode_in_jail(&sample, Use::Emoji, Some(socket), self.cfg.allow_unjailed) {
             Ok(_) => {
                 self.image_jail_works.store(true, Ordering::Relaxed);
                 eprintln!("[ImageWorker] Image jail: a test picture went through, so uploads can be quarantined");
@@ -383,7 +421,7 @@ impl Worker {
         if path == "/version" {
             return serde_json::json!({ "name": "image-worker", "version": self.cfg.version }).to_string();
         }
-        let clears = !self.cfg.production || self.image_jail_works.load(Ordering::Relaxed);
+        let clears = self.cfg.allow_unjailed || self.image_jail_works.load(Ordering::Relaxed);
         serde_json::json!({
             "status": "ok",
             "version": self.cfg.version,
@@ -401,29 +439,38 @@ impl Worker {
         .to_string()
     }
 
-    pub fn serve_health(self: &Arc<Self>) -> std::io::Result<()> {
+    pub fn serve_health(self: &Arc<Self>) -> std::io::Result<std::net::SocketAddr> {
         let port = self.cfg.health_port;
         let listener = match self.cfg.health_host.as_deref() {
             Some(h) => std::net::TcpListener::bind((h, port))?,
             None => std::net::TcpListener::bind(("::", port)).or_else(|_| std::net::TcpListener::bind(("0.0.0.0", port)))?,
         };
-        eprintln!("[ImageWorker] Health server on {}:{}", self.cfg.health_host.as_deref().unwrap_or("*"), self.cfg.health_port);
+        let addr = listener.local_addr()?;
+        eprintln!("[ImageWorker] Health server on {}:{}", self.cfg.health_host.as_deref().unwrap_or("*"), addr.port());
         let me = self.clone();
         std::thread::spawn(move || {
-            let open = Arc::new(AtomicUsize::new(0));
-            for conn in listener.incoming().flatten() {
-                if open.fetch_add(1, Ordering::Relaxed) >= MAX_HEALTH_CONNECTIONS {
-                    open.fetch_sub(1, Ordering::Relaxed);
-                    continue;
+            // Full slots close the oldest connection, so idle ones can't lock out the server's poll.
+            let open: Arc<Mutex<std::collections::VecDeque<(u64, std::net::TcpStream)>>> = Arc::default();
+            for (n, conn) in (0u64..).zip(listener.incoming().flatten()) {
+                let Ok(handle) = conn.try_clone() else { continue };
+                if let Ok(mut open) = open.lock() {
+                    if open.len() >= MAX_HEALTH_CONNECTIONS
+                        && let Some((_, oldest)) = open.pop_front()
+                    {
+                        let _ = oldest.shutdown(std::net::Shutdown::Both);
+                    }
+                    open.push_back((n, handle));
                 }
                 let (me, open) = (me.clone(), open.clone());
                 std::thread::spawn(move || {
                     me.answer(conn);
-                    open.fetch_sub(1, Ordering::Relaxed);
+                    if let Ok(mut open) = open.lock() {
+                        open.retain(|(id, _)| *id != n);
+                    }
                 });
             }
         });
-        Ok(())
+        Ok(addr)
     }
 
     fn answer(&self, mut conn: std::net::TcpStream) {
@@ -447,6 +494,61 @@ fn job_lock(dir: &std::path::Path, id: &str) -> std::io::Result<Option<std::fs::
     }
 }
 
+fn tries_path(dir: &Path, key: &str) -> PathBuf {
+    let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    dir.join("image-tries").join(format!("{h:016x}"))
+}
+
+// A decoder that kills the process never reaches forget_tries, so the count on disk survives the restart.
+fn begin_try(dir: &Path, key: &str) -> u32 {
+    let p = tries_path(dir, key);
+    let n = std::fs::read_to_string(&p).ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0).saturating_add(1);
+    let _ = std::fs::create_dir_all(dir.join("image-tries")).and_then(|_| std::fs::write(&p, n.to_string()));
+    n
+}
+
+fn forget_tries(dir: &Path, key: &str) {
+    let _ = std::fs::remove_file(tries_path(dir, key));
+}
+
+#[test]
+fn a_job_that_keeps_killing_the_worker_is_given_up() {
+    let dir = std::env::temp_dir().join(format!("gryt-tries-{}", std::process::id()));
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: None, backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, allow_unjailed: false, image_jail: None };
+    let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
+    w.db(|d| {
+        d.execute_batch("CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, status TEXT, updated_at TEXT, created_at TEXT, file_id TEXT,
+            raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER, error_message TEXT);
+            INSERT INTO image_jobs VALUES ('job', 'processing', datetime('now', '-2 hours'), '', 'file', 'uploads/file.png', 'image/png', 3, NULL);")
+    })
+    .unwrap();
+    for _ in 0..MAX_TRIES {
+        begin_try(&dir, "job:job");
+    }
+    w.run_one("job");
+    let (status, msg): (String, String) = w.db(|d| d.query_row("SELECT status, error_message FROM image_jobs", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
+    assert_eq!((status.as_str(), msg.as_str()), ("error", GAVE_UP));
+    assert_eq!(begin_try(&dir, "job:job"), 1);
+    drop(w);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn idle_connections_do_not_lock_out_the_health_poll() {
+    let dir = std::env::temp_dir().join(format!("gryt-health-{}", std::process::id()));
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: Some("127.0.0.1".into()), backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, allow_unjailed: false, image_jail: None };
+    let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
+    let addr = w.serve_health().unwrap();
+    let idle: Vec<_> = (0..MAX_HEALTH_CONNECTIONS * 2).map(|_| std::net::TcpStream::connect(addr).unwrap()).collect();
+    let mut poll = std::net::TcpStream::connect(addr).unwrap();
+    poll.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    poll.write_all(b"GET /health HTTP/1.1\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = poll.read_to_string(&mut answer);
+    assert!(answer.contains("\"status\":\"ok\""), "{answer:?}");
+    drop(idle);
+}
+
 #[test]
 fn a_live_worker_keeps_its_claim_even_if_the_job_is_slow() {
     let dir = std::env::temp_dir().join(format!("gryt-worker-{}", std::process::id()));
@@ -460,4 +562,46 @@ fn a_live_worker_keeps_its_claim_even_if_the_job_is_slow() {
         std::fs::remove_file(dir.join(format!("image-job-{slot}.lock"))).unwrap();
     }
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn nothing_is_decoded_outside_the_jail_without_the_flag() {
+    for allow_unjailed in [false, true] {
+        let dir = std::env::temp_dir().join(format!("gryt-unjailed-{}-{allow_unjailed}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::new(dir.join("uploads"));
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(64, 64, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        for key in ["uploads/a.png", "avatars/b.png", "thumbnails/b.avif"] {
+            store.put(key, &png, "image/png").unwrap();
+        }
+        let d = db::open(&dir).unwrap();
+        d.execute_batch(
+            "CREATE TABLE files (file_id TEXT, s3_key TEXT, mime TEXT, size INTEGER, thumbnail_key TEXT, thumbnail_px INTEGER, dominant_color TEXT, created_at TEXT);
+             CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, file_id TEXT, status TEXT, raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER, error_message TEXT, created_at TEXT, updated_at TEXT);
+             CREATE TABLE server_config (id TEXT, avatar_thumb_px REAL, upload_max_bytes INTEGER, chat_video_mode TEXT);
+             INSERT INTO server_config VALUES ('config', 256, NULL, NULL);
+             INSERT INTO files VALUES ('a', 'uploads/a.png', 'image/png', 1, NULL, NULL, NULL, '1'), ('b', 'avatars/b.png', 'image/png', 1, 'thumbnails/b.avif', 64, '#000000', '2');
+             INSERT INTO image_jobs VALUES ('j', 'a', 'queued', 'uploads/a.png', 'image/png', 1, NULL, '1', '1');",
+        )
+        .unwrap();
+        drop(d);
+        let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 1, health_host: None, backfill_ms: 5000, backfill_batch: 20, version: "t".into(), production: true, allow_unjailed, image_jail: None };
+        let w = Worker::new(cfg, store).unwrap();
+        w.run_one("j");
+        w.backfill_colours();
+        w.upgrade_avatar_thumbnails();
+        let status: String = w.db(|d| d.query_row("SELECT status FROM image_jobs", [], |r| r.get(0))).unwrap();
+        let colour: Option<String> = w.db(|d| d.query_row("SELECT dominant_color FROM files WHERE file_id = 'a'", [], |r| r.get(0))).unwrap();
+        let thumb_px: i64 = w.db(|d| d.query_row("SELECT thumbnail_px FROM files WHERE file_id = 'b'", [], |r| r.get(0))).unwrap();
+        if !allow_unjailed {
+            assert_eq!((status.as_str(), colour, thumb_px), ("error", None, 64));
+        } else {
+            assert_eq!(status, "done");
+            assert!(colour.is_some());
+            assert_eq!(thumb_px, 256);
+        }
+        drop(w);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
