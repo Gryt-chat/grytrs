@@ -134,20 +134,11 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
             drop(st);
             cx.notify();
         }));
+    let rows = options.len();
     let list = open.then(|| {
         div()
-            .absolute()
-            .top(px(36.0))
-            .left_0()
-            .right_0()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .children(options.into_iter().enumerate().map(|(ix, (label, value, fresh))| {
                 let on = label == current;
                 div()
@@ -177,7 +168,7 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
                     }))
             }))
     });
-    div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(1))).into_any_element()
+    div().relative().child(trigger).children(list.map(|l| gpui::deferred(crate::select::dropdown(id, rows, None, l)).with_priority(1))).into_any_element()
 }
 
 pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {

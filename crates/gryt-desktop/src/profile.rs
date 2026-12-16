@@ -172,20 +172,11 @@ fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Cli
             SELECT_OPEN.fetch_xor(true, Ordering::Relaxed);
             cx.notify();
         }));
+    let rows = list.len();
     let menu = open.then(|| {
         div()
-            .absolute()
-            .top(px(48.0))
-            .left_0()
-            .right_0()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .children(list.into_iter().enumerate().map(|(i, (value, label))| {
                 let on = value == active;
                 div()
@@ -212,7 +203,7 @@ fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Cli
         .flex()
         .justify_center()
         .py_1()
-        .child(div().relative().child(trigger).children(menu.map(|m| gpui::deferred(m).with_priority(1))))
+        .child(div().relative().child(trigger).children(menu.map(|m| gpui::deferred(crate::select::dropdown("profile-server-select", rows, None, m)).with_priority(1))))
         .into_any_element()
 }
 
