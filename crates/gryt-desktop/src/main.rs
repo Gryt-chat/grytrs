@@ -5,6 +5,7 @@
 mod call_bubbles;
 mod call_motion;
 mod fade;
+mod lazy;
 mod reduced_motion;
 mod panel_motion;
 mod reveal;
