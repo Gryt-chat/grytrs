@@ -3,7 +3,8 @@ use sha2::{Digest, Sha512};
 pub const FEED: &str = "https://github.com/Gryt-chat/grytrs";
 pub const MAC_MANIFEST: &str = "latest-mac-rs.yml";
 pub const WIN_MANIFEST: &str = "latest-win-rs.yml";
-pub const MANIFEST: &str = if cfg!(windows) { WIN_MANIFEST } else { MAC_MANIFEST };
+pub const LINUX_MANIFEST: &str = "latest-linux-rs.yml";
+pub const MANIFEST: &str = if cfg!(windows) { WIN_MANIFEST } else if cfg!(target_os = "linux") { LINUX_MANIFEST } else { MAC_MANIFEST };
 pub const INTERVAL_SECS: u64 = 10 * 60;
 pub const LAUNCH_DELAY_SECS: u64 = 10;
 
