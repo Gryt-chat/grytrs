@@ -19,7 +19,21 @@ env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.affected.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: affected
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: echo "packages=$(scripts/ci-affected.sh "$BASE")" >> "$GITHUB_OUTPUT"
+
   verify:
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,10 +46,19 @@ jobs:
       - run: node scripts/check-comments.mjs
       - run: sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
       - run: scripts/check-core-deps.sh
-      - run: cargo test --workspace
+      - name: Test what changed
+        env:
+          PACKAGES: ${{ needs.changes.outputs.packages }}
+        run: |
+          if [[ "$PACKAGES" == all ]]; then cargo test --workspace; exit; fi
+          args=()
+          for p in $PACKAGES; do [[ "$p" == gryt-desktop ]] || args+=(-p "$p"); done
+          if (( ${#args[@]} )); then cargo test "${args[@]}"; else echo "Only the desktop changed."; fi
 
   desktop:
     name: desktop (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.packages == 'all' || contains(format(' {0} ', needs.changes.outputs.packages), ' gryt-desktop ')
     strategy:
       fail-fast: false
       matrix:
