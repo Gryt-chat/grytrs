@@ -47,6 +47,7 @@ pub fn export(dir: &Path, out: &Path, server_version: &str) -> Result<(), String
         return Err(format!("No database at {}", db.display()));
     }
     let stage = std::env::temp_dir().join(format!("gryt-export-{}", crate::db::members::random_uuid()));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut b = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);

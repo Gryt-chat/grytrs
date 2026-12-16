@@ -90,8 +90,6 @@ unsafe extern "C" {
     fn dup(fd: i32) -> i32;
     fn dup2(from: i32, to: i32) -> i32;
     fn close(fd: i32) -> i32;
-    fn read(fd: i32, buf: *mut u8, len: usize) -> isize;
-    fn write(fd: i32, buf: *const u8, len: usize) -> isize;
     fn poll(fds: *mut PollFd, n: std::ffi::c_ulong, timeout: i32) -> i32;
 }
 
@@ -125,7 +123,7 @@ fn capture(fd: i32) {
     std::thread::spawn(move || {
         drain(
             |buf| loop {
-                let n = unsafe { read(input, buf.as_mut_ptr(), buf.len()) };
+                let n = unsafe { libc::read(input, buf.as_mut_ptr().cast(), buf.len()) };
                 if n >= 0 {
                     return Some(n as usize);
                 }
@@ -137,7 +135,7 @@ fn capture(fd: i32) {
             |bytes| unsafe {
                 let mut p = PollFd { fd: original, events: POLLOUT, revents: 0 };
                 if poll(&mut p, 1, 0) == 1 && p.revents & POLLOUT != 0 {
-                    write(original, bytes.as_ptr(), bytes.len());
+                    libc::write(original, bytes.as_ptr().cast(), bytes.len());
                 }
             },
             || unsafe {
