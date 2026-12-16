@@ -29,7 +29,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         let db = db.lock().unwrap();
         crate::api::bearer(&state, &db, auth.as_deref(), &host).and_then(|p| {
             let mode = crate::db::members::server_config(&db).ok().flatten().map_or("active", |c| c.plan_mode);
-            match crate::upload_post::refused_for_storage(&db, mode) {
+            match crate::upload_post::refused_for_storage(&db, mode, 0) {
                 Ok(Some(res)) => Err(res),
                 _ => Ok(p),
             }
@@ -43,6 +43,10 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Ok(f) => f,
         Err(res) => return res,
     };
+    if let Some(res) = crate::upload_post::over_quota(&state, &form) {
+        form.discard().await;
+        return res;
+    }
     let res = store(&state, &p, &host, form.file()).await;
     form.discard().await;
     res
