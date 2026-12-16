@@ -7,6 +7,10 @@ use crate::db::members;
 use crate::http::State;
 use crate::socket::Conn;
 
+pub fn is_conversation_id(id: &str) -> bool {
+    id.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("dm_"))
+}
+
 pub fn direct_conversation_id(a: &str, b: &str) -> String {
     let mut pair = [a, b];
     pair.sort();
@@ -553,5 +557,15 @@ mod tests {
     fn a_dm_id_is_the_same_from_either_side() {
         assert_eq!(super::direct_conversation_id("user_b", "user_a"), super::direct_conversation_id("user_a", "user_b"));
         assert_eq!(super::direct_conversation_id("user_b", "user_a"), "dm_77204b9dd823a88136c7d3b512968ee7");
+    }
+
+    #[test]
+    fn every_dm_id_shape_is_recognised() {
+        assert!(super::is_conversation_id(&super::direct_conversation_id("a", "b")));
+        assert!(super::is_conversation_id("dm_g0123"));
+        assert!(super::is_conversation_id("DM_abc"));
+        assert!(!super::is_conversation_id("chan_dm_x"));
+        assert!(!super::is_conversation_id("dm"));
+        assert!(!super::is_conversation_id("general"));
     }
 }
