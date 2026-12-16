@@ -95,21 +95,6 @@ pub fn set_mode(mode: &str) {
     refresh();
 }
 
-pub(crate) fn radio(on: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(20.0))
-        .rounded_full()
-        .border_1()
-        .border_color(rgb(if on { t::ACCENT } else { t::BORDER }))
-        .bg(rgb(t::SURFACE_RAISED))
-        .children(on.then(|| div().size(px(10.0)).rounded_full().bg(rgb(t::ACCENT))))
-        .into_any_element()
-}
-
 pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let mode = crate::local_store::theme().appearance_preference;
     let radios = MODES.iter().map(|&(value, label)| {
@@ -120,7 +105,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .gap_2()
             .text_size(px(t::TEXT_SM)).line_height(px(20.0))
             .cursor_pointer()
-            .child(radio(mode == value))
+            .child(crate::ui::radio(gpui::SharedString::from(format!("theme-mode-{value}-dot")), mode == value))
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                 set_mode(value);
@@ -137,7 +122,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .gap_2()
             .text_size(px(t::TEXT_SM)).line_height(px(20.0))
             .cursor_pointer()
-            .child(radio(gryt_emoji == on))
+            .child(crate::ui::radio(gpui::SharedString::from(format!("emoji-style-{on}-dot")), gryt_emoji == on))
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                 crate::emoji_pack::set(on);

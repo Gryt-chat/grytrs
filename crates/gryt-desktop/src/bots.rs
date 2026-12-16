@@ -354,7 +354,7 @@ fn permission_row(
         .w_full()
         .items_start()
         .gap_2()
-        .child(div().mt(px(4.0)).child(checkbox(checked, disabled)))
+        .child(div().mt(px(4.0)).child(ui::checkbox(gpui::SharedString::from(format!("perm-{permission}-box")), checked).when(disabled, |d| d.opacity(0.5))))
         .child(
             div()
                 .flex()
@@ -389,22 +389,6 @@ fn permission_row(
         );
     }
     row.into_any_element()
-}
-
-fn checkbox(checked: bool, disabled: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(18.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(rgb(if checked { t::ACCENT_9 } else { t::NEUTRAL_7 }))
-        .when(checked, |d| d.bg(rgb(t::ACCENT_9)))
-        .when(disabled, |d| d.opacity(0.5))
-        .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
-        .into_any_element()
 }
 
 fn register(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {

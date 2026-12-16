@@ -260,7 +260,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                         .items_center()
                         .gap_2()
                         .cursor_pointer()
-                        .child(crate::bug_report::checkbox(auto))
+                        .child(crate::ui::checkbox(gpui::SharedString::from(format!("hosted-auto-{id}-box")), auto))
                         .child(div().text_size(px(t::TEXT_XS)).child(h::AUTO_START))
                         .on_mouse_down(MouseButton::Left, move |_, _, _| es::set_auto_start(&auto_id, !auto)),
                 )

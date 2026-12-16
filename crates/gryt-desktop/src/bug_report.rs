@@ -159,7 +159,7 @@ fn body(
                 .cursor_pointer()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(checkbox(form.logs.is_some()))
+                .child(crate::ui::checkbox("bug-report-logs-box", form.logs.is_some()))
                 .child(div().flex_1().min_w_0().line_height(px(16.0)).child(br::LOGS_LABEL))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -369,20 +369,5 @@ fn json(text: &str) -> AnyElement {
             let indent = l.len() - l.trim_start().len();
             div().pl(px(indent as f32 * 3.6)).child(l.trim_start().to_string())
         }))
-        .into_any_element()
-}
-
-pub(crate) fn checkbox(checked: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(20.0))
-        .rounded(px(t::radius_sm()))
-        .border_1()
-        .border_color(if checked { gpui::transparent_black() } else { rgb(t::BORDER).into() })
-        .bg(rgb(if checked { t::ACCENT } else { t::SURFACE_RAISED }))
-        .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
         .into_any_element()
 }

@@ -281,7 +281,7 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
                 .w(px(COLS[0]))
                 .flex_none()
                 .cursor_pointer()
-                .child(crate::bug_report::checkbox(on))
+                .child(crate::ui::checkbox(gpui::SharedString::from(format!("storage-tick-{i}-box")), on))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
                     let picked = &mut st.storage_ui.view.picked;

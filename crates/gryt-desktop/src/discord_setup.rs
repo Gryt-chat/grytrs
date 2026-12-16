@@ -50,13 +50,13 @@ fn button(id: impl Into<gpui::SharedString>, tone: ui::Tone, label: impl Into<gp
 
 fn radio_row(id: String, on: bool, label: &str, hint: Option<&str>, pick: impl Fn(&mut Client, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
-        .id(gpui::SharedString::from(id))
+        .id(gpui::SharedString::from(id.clone()))
         .flex()
         .items_start()
         .gap_2()
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
-        .child(crate::appearance::radio(on))
+        .child(crate::ui::radio(gpui::SharedString::from(format!("{id}-dot")), on))
         .child(div().flex().flex_col().child(if hint.is_some() { medium(label.to_string()) } else { div().child(label.to_string()) }).children(hint.map(|h| div().text_color(rgb(t::MUTED)).child(h.to_string()))))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             pick(this, cx);

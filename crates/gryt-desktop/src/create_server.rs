@@ -406,7 +406,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                 .items_center()
                 .gap_2()
                 .cursor_pointer()
-                .child(crate::bug_report::checkbox(d.lan))
+                .child(crate::ui::checkbox("create-lan-box", d.lan))
                 .child(div().text_size(px(t::TEXT_SM)).child(h::LAN_CHECKBOX))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut().filter(|s| !s.draft.creating) {
