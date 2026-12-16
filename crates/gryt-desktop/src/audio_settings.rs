@@ -7,7 +7,7 @@ use crate::{icons, theme as t, ui, Client};
 
 fn labels(p: VoicePreset) -> (&'static str, &'static str) {
     match p {
-        VoicePreset::Quality => ("Best quality \u{b7} about 36 ms", "Noise reduction and the compressor are on. Together they add about 36 ms before your voice is sent."),
+        VoicePreset::Quality => ("Best quality \u{b7} about 36 ms", "Noise reduction, auto gain and the compressor are on. Together they add about 36 ms before your voice is sent."),
         VoicePreset::LowLatency => ("Low latency \u{b7} no processing", "Noise reduction, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key."),
         VoicePreset::Esports => ("eSports \u{b7} lowest", "Everything off, push to talk, and your voice sent in 10 ms pieces. The lowest delay Gryt has."),
         VoicePreset::Custom => ("Custom", "Your own mix of the switches below. Pick a preset to set them all at once."),

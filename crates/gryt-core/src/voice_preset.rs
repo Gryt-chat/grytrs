@@ -24,7 +24,7 @@ pub struct Switches {
     pub compressor: bool,
 }
 
-pub const QUALITY: Switches = Switches { rnnoise: true, auto_gain: false, compressor: true };
+pub const QUALITY: Switches = Switches { rnnoise: true, auto_gain: true, compressor: true };
 pub const LOW_LATENCY: Switches = Switches { rnnoise: false, auto_gain: false, compressor: false };
 pub const LOW_LATENCY_GATE: f64 = 0.0;
 pub const LOW_LATENCY_VOLUME: f64 = 100.0;

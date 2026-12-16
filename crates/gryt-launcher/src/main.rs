@@ -134,6 +134,7 @@ mod win {
         fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
         fn TranslateMessage(msg: *const Msg) -> i32;
         fn DispatchMessageW(msg: *const Msg) -> isize;
+        fn AllowSetForegroundWindow(pid: u32) -> i32;
     }
 
     #[link(name = "gdi32")]
@@ -184,7 +185,13 @@ mod win {
         })
     }
 
+    // The app is a grandchild of whatever the user clicked, and Windows only lets that first process take focus.
+    fn pass_focus_on() {
+        unsafe { AllowSetForegroundWindow(u32::MAX) };
+    }
+
     pub fn main() {
+        pass_focus_on();
         let args: Vec<OsString> = std::env::args_os().skip(1).collect();
         let quiet = args.iter().any(|a| a == "--quiet");
         let done = match args.first().and_then(|a| a.to_str()) {
@@ -283,6 +290,7 @@ mod win {
             }
         }
         let dir = root.join(format!("app-{version}"));
+        pass_focus_on();
         Command::new(dir.join(APP_EXE)).args(args).current_dir(&dir).spawn().map_err(|e| format!("GrytRS {version} wouldn't start: {e}"))?;
         // An update or a rollback changed the version, so Apps and features catches up once the app is on its way.
         if read(&root.join("listed")).as_deref() != Some(version.as_str()) && reg_value(UNINSTALL, Some("UninstallString")).is_some() {
@@ -297,6 +305,7 @@ mod win {
         // Running an old setup again must not undo an update, so an install that's as new just opens.
         if current.as_deref().is_some_and(|c| !newer(version, c)) {
             if !quiet {
+                pass_focus_on();
                 Command::new(root.join("GrytRS.exe")).current_dir(&root).spawn().map_err(|e| e.to_string())?;
             }
             return Ok(());
@@ -344,6 +353,7 @@ mod win {
         }
         let _ = shortcuts.status();
         if !quiet {
+            pass_focus_on();
             Command::new(&launcher).current_dir(&root).spawn().map_err(|e| e.to_string())?;
         }
         Ok(())
