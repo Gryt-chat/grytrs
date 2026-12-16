@@ -39,8 +39,10 @@ pub fn delete(id: &str) {
     store(&s);
 }
 
+// Gryt's own hexes are the keys theme::rgb remaps, so read them outside the active theme.
 fn colour(p: &gryt_core::theme::document::Palette, key: &str) -> Rgba {
-    p.get(key).and_then(|v| crate::member_card::css_colour(v)).unwrap_or_else(|| rgb(t::MUTED))
+    let own = t::scoped(&Default::default(), t::is_light(), || p.get(key).and_then(|v| crate::member_card::css_colour(v)));
+    own.unwrap_or_else(|| rgb(t::MUTED))
 }
 
 const CHANNEL_WIDTHS: [f32; 6] = [0.66, 0.48, 0.74, 0.41, 0.58, 0.69];
@@ -507,4 +509,27 @@ pub fn delete_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
     c.cancel_label = lib::KEEP.into();
     c.width = 420.0;
     Some(crate::confirm_dialog::confirm(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gryt_core::theme::create::{create_gryt_theme, Appearance};
+    use gryt_core::theme::document::theme_to_options;
+    use gryt_core::theme::presets::preset;
+
+    #[test]
+    fn a_preview_keeps_its_own_colours_under_another_theme() {
+        let mut active = preset("gryt").expect("gryt").theme.clone();
+        active.hue.insert("accent".into(), "#ffd400".into());
+        active.dark.insert("bg".into(), "#000000".into());
+        let vars = create_gryt_theme(&theme_to_options(&active, Appearance::Dark));
+        for id in ["gryt", "gryt-rounded"] {
+            let own = &preset(id).expect("preset").theme;
+            let (accent, bg) = t::scoped(&vars, false, || (colour(&own.hue, "accent"), colour(&own.dark, "bg")));
+            assert_eq!(accent, gpui::rgb(0x968ff8), "{id}");
+            assert_eq!(bg, gpui::rgb(0x111318), "{id}");
+        }
+        assert_ne!(t::scoped(&vars, false, || rgb(t::ACCENT)), gpui::rgb(0x968ff8));
+    }
 }
