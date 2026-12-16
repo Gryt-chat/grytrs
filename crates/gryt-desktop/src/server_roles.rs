@@ -300,23 +300,10 @@ fn row(
                                 cx.notify();
                             }))
                     });
+                    let rows = [kick.is_some(), replace.is_some(), ban.is_some()].iter().filter(|x| **x).count();
                     let menu = open.then(|| {
-                        div()
-                            .absolute()
-                            .top(px(40.0))
-                            .right_0()
-                            .flex()
-                            .flex_col()
-                            .min_w(px(180.0))
-                            .p_2()
-                            .rounded(px(t::radius_popup()))
-                            .bg(rgb(t::SURFACE))
-                            .border_1()
-                            .border_color(rgb(t::BORDER))
-                            .shadow_lg()
-                            .children(kick)
-                            .children(replace)
-                            .children(ban)
+                        let list = div().flex().flex_col().children(kick).children(replace).children(ban);
+                        div().absolute().top_0().right_0().w(px(180.0)).h_full().child(gpui::deferred(crate::select::dropdown(&format!("roles-menu-{}", m.id), rows, None, list)).with_priority(1))
                     });
                     div().relative().child(div()
                         .id(gpui::SharedString::from(format!("roles-menu-{}", m.id)))
@@ -337,7 +324,7 @@ fn row(
                                 drop(st);
                                 cx.notify();
                             }),
-                        )).children(menu.map(|m| gpui::deferred(m).with_priority(1)))
+                        )).children(menu)
                 })),
         )
         .into_any_element()
