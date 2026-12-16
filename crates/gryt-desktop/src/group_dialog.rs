@@ -5,7 +5,7 @@ use crate::theme::rgb;
 
 use gryt_core::group_dialog as gd;
 
-use crate::{emoji, icons, theme as t, ui, Client, Shared};
+use crate::{emoji, theme as t, ui, Client, Shared};
 
 const CARD: f32 = 440.0;
 const FACE: f32 = 80.0;
@@ -272,7 +272,7 @@ fn row(
         .when(!locked, |d| {
             d.cursor_pointer().hover(|h| h.bg(rgb(t::SURFACE_RAISED)))
         })
-        .child(checkbox(locked))
+        .child(ui::checkbox(gpui::SharedString::from(format!("group-add-{}-box", person.server_user_id)), locked).when(locked, |d| d.opacity(0.5)))
         .child(
             div()
                 .flex()
@@ -311,21 +311,6 @@ fn row(
                 }),
             )
         })
-        .into_any_element()
-}
-
-fn checkbox(checked: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(18.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(rgb(if checked { t::ACCENT_9 } else { t::NEUTRAL_7 }))
-        .when(checked, |d| d.bg(rgb(t::ACCENT_9)).opacity(0.5))
-        .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
         .into_any_element()
 }
 

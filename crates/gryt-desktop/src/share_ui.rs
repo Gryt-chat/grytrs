@@ -1146,6 +1146,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let whole = screen(&out).map(|s| s.sound);
     let row = |id: gpui::ElementId, on: bool| {
+        let mark = gpui::SharedString::from(format!("{id}-box"));
         div()
             .id(id)
             .flex()
@@ -1157,7 +1158,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
             .bg(rgb(if on { t::ACCENT_3 } else { t::NEUTRAL_3 }))
             .text_size(px(t::TEXT_SM))
             .cursor_pointer()
-            .child(crate::bug_report::checkbox(on))
+            .child(crate::ui::checkbox(mark, on))
     };
     let apps: Vec<AnyElement> = audio
         .windows
