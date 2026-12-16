@@ -26,7 +26,7 @@ pub const WELCOME_ROLE: &str = "Maintains Gryt";
 pub const WELCOME: [&str; 4] = [
     "Hey there! \u{1f44b} Welcome to Gryt!",
     "I\u{2019}m really glad you\u{2019}re here, and that you decided to give it a go. It\u{2019}s all built by me, a senior product engineer from Norway \u{1f1f3}\u{1f1f4}",
-    "It\u{2019}s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There\u{2019}s a Give feedback button in settings.",
+    "It\u{2019}s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There\u{2019}s a Give feedback button in your profile menu.",
     "If you\u{2019}re ready, I\u{2019}d be happy to show you around. Enjoy Gryt! \u{1f60a}",
 ];
 pub const GET_A_TOUR: &str = "Get a tour";
