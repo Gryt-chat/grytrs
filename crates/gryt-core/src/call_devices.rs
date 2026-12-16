@@ -22,11 +22,11 @@ pub fn level(mic_db: f32) -> f32 {
     (10f32.powf(mic_db / 20.0) * 4.0).clamp(0.0, 1.0)
 }
 
-pub fn mic_value<'a>(stored: Option<&'a str>, devices: &'a [String]) -> Option<&'a str> {
-    stored.filter(|s| !s.is_empty()).or_else(|| devices.first().map(String::as_str))
+pub fn chosen(stored: &str) -> &str {
+    if stored.is_empty() { DEFAULT } else { stored }
 }
 
-pub fn speaker_options(devices: &[String]) -> Vec<(String, Option<String>)> {
+pub fn device_options(devices: &[String]) -> Vec<(String, Option<String>)> {
     std::iter::once((DEFAULT.to_string(), None)).chain(devices.iter().map(|d| (d.clone(), Some(d.clone())))).collect()
 }
 
@@ -57,10 +57,9 @@ mod tests {
     #[test]
     fn picks_and_options() {
         let list = names(&["Mic A", "Mic B"]);
-        assert_eq!(mic_value(None, &list), Some("Mic A"));
-        assert_eq!(mic_value(Some(""), &list), Some("Mic A"));
-        assert_eq!(mic_value(Some("Mic B"), &list), Some("Mic B"));
-        let opts = speaker_options(&list);
+        assert_eq!(chosen(""), DEFAULT);
+        assert_eq!(chosen("Mic B"), "Mic B");
+        let opts = device_options(&list);
         assert_eq!(opts[0], ("Default".to_string(), None));
         assert_eq!(opts.len(), 3);
     }

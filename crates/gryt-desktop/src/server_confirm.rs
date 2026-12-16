@@ -68,18 +68,8 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         }));
     let list = open.then(|| {
         div()
-            .absolute()
-            .top(px(40.0))
-            .left_0()
-            .right_0()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .children(BAN_DURATIONS.iter().enumerate().map(|(ix, (_, label, _))| {
                 div()
                     .id(("ban-duration-option", ix))
@@ -108,7 +98,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         .flex_col()
         .gap_1()
         .child(div().text_size(px(t::TEXT_XS)).child(sc::DURATION))
-        .child(div().relative().child(trigger).children(list))
+        .child(div().relative().child(trigger).children(list.map(|l| gpui::deferred(crate::select::dropdown("ban-duration", BAN_DURATIONS.len(), None, l)).with_priority(1))))
         .into_any_element()
 }
 
