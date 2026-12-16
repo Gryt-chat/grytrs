@@ -374,7 +374,7 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         if r.status != 200 {
             continue;
         }
-        let sig = block_on(gryt_core::http::get_following(&format!("{base}{}", gryt_core::update_sign::sig_name(uc::MANIFEST)), 4 * 1024)).map_err(|e| e.0)?;
+        let sig = block_on(gryt_core::http::get_following(&format!("{base}{}", gryt_core::update_sign::sig_name(uc::MANIFEST)), 64 * 1024)).map_err(|e| e.0)?;
         if sig.status != 200 || !gryt_core::update_sign::verify(&r.body, &sig.body) {
             return Err(format!("the manifest for {version} isn't signed by Gryt"));
         }
