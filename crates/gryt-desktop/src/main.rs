@@ -5,6 +5,7 @@
 mod call_bubbles;
 mod call_motion;
 mod fade;
+mod dms_later;
 mod reduced_motion;
 mod panel_motion;
 mod reveal;
@@ -11248,8 +11249,6 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     )
 }
 
-const DMS_LATER: &str = "Direct messages open once you\u{2019}ve joined a server. That\u{2019}s where you\u{2019}ll meet people to talk to.";
-
 fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
                 .flex()
@@ -11257,19 +11256,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                 .gap_4()
                 .pt_2()
                 .items_center()
-                .when(items.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .id("dms-later")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(t::ICON_MD))
-                            .aria_label("Direct messages")
-                            .tooltip(ui::tip(DMS_LATER))
-                            .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)),
-                    )
-                })
+                .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
                         .aria_label("Direct messages")
@@ -11425,7 +11412,9 @@ fn server_rail(
         .flex_none()
         .items_center()
         .justify_between()
+        .relative()
         .child(rail_cache::wrap(rail_top(items, active, dms_open, discovery_button, cx), rail_key, top_live, cx))
+        .children(items.is_empty().then(|| dms_later::popover(cx)).flatten())
         .child(
             div()
                 .flex()
@@ -14217,7 +14206,7 @@ fn main() {
                             let _ = weak.update(cx, |_, cx| cx.notify());
                             return;
                         }
-                        if not_encrypted::close_if_open() {
+                        if not_encrypted::close_if_open() || dms_later::close_if_open() {
                             cx.stop_propagation();
                             let _ = weak.update(cx, |_, cx| cx.notify());
                             return;
