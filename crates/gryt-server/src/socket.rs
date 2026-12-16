@@ -139,6 +139,36 @@ pub fn open_packet(sid: &str) -> String {
 }
 
 static NEXT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const OUTBOX_FRAMES: usize = 4096;
+
+static PER_IP: std::sync::Mutex<Option<std::collections::HashMap<String, usize>>> = std::sync::Mutex::new(None);
+
+pub struct IpSlot(String);
+
+impl IpSlot {
+    pub fn claim(ip: &str, max: usize) -> Option<IpSlot> {
+        let mut lock = PER_IP.lock().unwrap();
+        let n = lock.get_or_insert_default().entry(ip.to_string()).or_default();
+        if *n >= max {
+            return None;
+        }
+        *n += 1;
+        Some(IpSlot(ip.to_string()))
+    }
+}
+
+impl Drop for IpSlot {
+    fn drop(&mut self) {
+        let mut lock = PER_IP.lock().unwrap();
+        let all = lock.get_or_insert_default();
+        if let Some(n) = all.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(&self.0);
+            }
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Conn {
@@ -149,10 +179,17 @@ pub struct Conn {
     pub connected_at: i64,
     pub ip: String,
     pub own_address: bool,
-    out: mpsc::UnboundedSender<Option<Frame>>,
+    out: mpsc::Sender<Option<Frame>>,
+    slow: Arc<tokio::sync::Notify>,
 }
 
 impl Conn {
+    fn push(&self, frame: Option<Frame>) {
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.out.try_send(frame) {
+            self.slow.notify_one();
+        }
+    }
+
     pub fn emit(&self, event: &str, data: Value) {
         self.emit_args(event, vec![data]);
     }
@@ -161,19 +198,19 @@ impl Conn {
         let mut frame = vec![Value::from(event)];
         frame.extend(args);
         for f in encode(2, None, Value::Array(frame)) {
-            let _ = self.out.send(Some(f));
+            self.push(Some(f));
         }
     }
 
     pub fn ack(&self, id: u64, data: Value) {
         for f in encode(3, Some(id), Value::Array(vec![data])) {
-            let _ = self.out.send(Some(f));
+            self.push(Some(f));
         }
     }
 
     pub fn disconnect(&self) {
-        let _ = self.out.send(Some(Frame::Text("41".into())));
-        let _ = self.out.send(None);
+        self.push(Some(Frame::Text("41".into())));
+        self.push(None);
     }
 }
 
@@ -188,7 +225,8 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
     if ws.send(Message::text(open_packet(&engine_sid))).await.is_err() {
         return;
     }
-    let (out, mut outbox) = mpsc::unbounded_channel();
+    let (out, mut outbox) = mpsc::channel(OUTBOX_FRAMES);
+    let slow = Arc::new(tokio::sync::Notify::new());
     let mut conn: Option<Conn> = None;
     let connect_deadline = tokio::time::sleep(CONNECT_TIMEOUT);
     tokio::pin!(connect_deadline);
@@ -206,6 +244,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
         };
         tokio::select! {
             _ = &mut connect_deadline, if conn.is_none() => break,
+            _ = slow.notified() => break,
             Some(frame) = outbox.recv() => {
                 let msg = match frame {
                     Some(Frame::Text(t)) => Message::text(t),
@@ -253,7 +292,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
-                        let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone() });
+                        let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone(), slow: slow.clone() });
                         handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, ack }) if conn.is_some() => {
@@ -276,6 +315,28 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_holds_at_most_its_share_of_sockets() {
+        let a = IpSlot::claim("203.0.113.7", 2).unwrap();
+        let b = IpSlot::claim("203.0.113.7", 2).unwrap();
+        assert!(IpSlot::claim("203.0.113.7", 2).is_none());
+        assert!(IpSlot::claim("203.0.113.8", 2).is_some());
+        drop(a);
+        assert!(IpSlot::claim("203.0.113.7", 2).is_some());
+        drop(b);
+    }
+
+    #[test]
+    fn a_full_outbox_tells_the_socket_to_close() {
+        let (out, _outbox) = mpsc::channel(1);
+        let slow = Arc::new(tokio::sync::Notify::new());
+        let c = Conn { id: "c".into(), host: None, user_agent: None, seq: 0, connected_at: 0, ip: String::new(), own_address: false, out, slow: slow.clone() };
+        c.emit("a", json!(1));
+        c.emit("b", json!(2));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        rt.block_on(async { tokio::time::timeout(Duration::from_millis(50), slow.notified()).await.expect("told to close") });
+    }
 
     fn from_corpus(v: &Value) -> Value {
         match v {
