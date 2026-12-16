@@ -123,9 +123,9 @@ async fn control(sfu: &Arc<Sfu>, c: &Conn, reader: &mut Reader) -> Ended {
                     Err(e) => c.send("room_error", format!("Registration failed: {e}")),
                 }
             }
-            "disconnect_user" if sfu.rooms.credentials_ok(server_id, password) => sfu.rooms.disconnect_user(room_id, user_id),
-            "user_audio_control" if sfu.rooms.credentials_ok(server_id, password) => sfu.rooms.set_deafened(room_id, user_id, d["is_deafened"] == true),
-            "user_hidden_peers" if sfu.rooms.credentials_ok(server_id, password) => {
+            "disconnect_user" if sfu.rooms.server_owns_room(server_id, password, room_id) => sfu.rooms.disconnect_user(room_id, user_id),
+            "user_audio_control" if sfu.rooms.server_owns_room(server_id, password, room_id) => sfu.rooms.set_deafened(room_id, user_id, d["is_deafened"] == true),
+            "user_hidden_peers" if sfu.rooms.server_owns_room(server_id, password, room_id) => {
                 let hidden = d["hidden"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
                 sfu.rooms.set_hidden(room_id, user_id, hidden);
             }

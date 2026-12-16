@@ -67,6 +67,10 @@ fn withheld_of(room: &Room) -> Withheld {
     Withheld { deaf: clients(&room.deafened), hidden }
 }
 
+fn named_for(room_id: &str, server_id: &str) -> bool {
+    room_id.strip_prefix(server_id).and_then(|r| r.strip_prefix('_')).is_some_and(|r| !r.is_empty())
+}
+
 pub fn is_call_room(room_id: &str, server_id: &str) -> bool {
     static CALL: LazyLock<Regex> = LazyLock::new(|| Regex::new("^dm_g?[0-9a-f]{32}$").expect("a fixed pattern"));
     !server_id.is_empty() && room_id.strip_prefix(&format!("{server_id}_")).is_some_and(|c| CALL.is_match(c))
@@ -120,9 +124,12 @@ impl Manager {
         if let Some(path) = &self.allowlist {
             allowed(path, server_id, secret)?;
         }
+        if !named_for(room_id, server_id) {
+            return Err(format!("room {room_id} is not named for server {server_id}"));
+        }
         let mut s = self.state.lock().unwrap();
         match s.servers.get(server_id) {
-            Some(existing) if existing != secret => {
+            Some(existing) if !same(existing, secret) => {
                 return Err(format!("server {server_id} is already registered with a different secret; if its key changed, restart this SFU so it forgets the old one"));
             }
             Some(_) => {}
@@ -148,7 +155,7 @@ impl Manager {
             token::verify(&secret, user_token, room_id, user_id, now_ms).map_err(|e| format!("client token rejected: {e}"))?
         } else if self.require_client_token {
             return Err("a client token is required".into());
-        } else if secret == password {
+        } else if same(&secret, password) {
             Claims { capabilities: vec![token::CAP_SPEAK.into()] }
         } else {
             return Err("client presented neither a valid token nor a matching server password".into());
@@ -156,6 +163,7 @@ impl Manager {
         match s.rooms.get(room_id) {
             Some(room) if room.server_id != server_id => return Err(format!("room {room_id} does not belong to server {server_id}")),
             Some(_) => {}
+            None if !named_for(room_id, server_id) => return Err(format!("room {room_id} is not named for server {server_id}")),
             None => {
                 s.rooms.insert(room_id.into(), Room::new(server_id));
                 s.server_rooms.entry(server_id.into()).or_default().push(room_id.into());
@@ -208,7 +216,7 @@ impl Manager {
     }
 
     pub fn credentials_ok(&self, server_id: &str, password: &str) -> bool {
-        self.state.lock().unwrap().servers.get(server_id).is_some_and(|p| p == password)
+        self.state.lock().unwrap().servers.get(server_id).is_some_and(|p| !p.is_empty() && same(p, password))
     }
 
     pub fn server_owns_room(&self, server_id: &str, password: &str, room_id: &str) -> bool {
@@ -344,15 +352,15 @@ mod tests {
         let got = Arc::new(Mutex::new(vec![]));
         let g = got.clone();
         let _ = m.on_withheld.set(Box::new(move |room, w| g.lock().unwrap().push((room.to_string(), w))));
-        m.register_server("s", "secret", "r").unwrap();
+        m.register_server("s", "secret", "s_r").unwrap();
         for (client, user) in [("ca", "ua"), ("cb", "ub")] {
-            m.add_peer("r", client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
+            m.add_peer("s_r", client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
         }
-        m.set_deafened("r", "ua", true);
-        m.set_hidden("r", "ub", vec!["ua".into(), "gone".into()]);
+        m.set_deafened("s_r", "ua", true);
+        m.set_hidden("s_r", "ub", vec!["ua".into(), "gone".into()]);
         let last = || got.lock().unwrap().last().cloned().unwrap();
-        assert_eq!(last(), ("r".into(), crate::hub::Withheld { deaf: ["ca".into()].into(), hidden: [("cb".into(), ["ca".into()].into())].into() }));
-        m.remove_peer("r", "ca");
+        assert_eq!(last(), ("s_r".into(), crate::hub::Withheld { deaf: ["ca".into()].into(), hidden: [("cb".into(), ["ca".into()].into())].into() }));
+        m.remove_peer("s_r", "ca");
         assert_eq!(last().1, Default::default(), "a member who left is still withheld from");
     }
 
@@ -367,15 +375,29 @@ mod tests {
     #[test]
     fn joins_are_checked_as_go_checks_them() {
         let m = super::Manager::new(true, None);
-        assert_eq!(m.register_server("s", "", "r"), Err("server s registered with an empty secret".into()));
-        m.register_server("s", "secret", "r").unwrap();
-        assert!(m.register_server("s", "other", "r").unwrap_err().contains("different secret"));
-        assert_eq!(m.validate_join("r", "s", "secret", "", "u", 0), Err("a client token is required".into()));
-        let t = crate::token::sign_v2("secret", "u", "r", "n", 10_000, &["speak"]);
-        assert!(m.validate_join("r", "s", "", &t, "u", 0).unwrap().can("speak"));
-        assert_eq!(m.validate_join("r", "x", "", &t, "u", 0), Err("server x not registered".into()));
+        assert_eq!(m.register_server("s", "", "s_r"), Err("server s registered with an empty secret".into()));
+        m.register_server("s", "secret", "s_r").unwrap();
+        assert!(m.register_server("s", "other", "s_r").unwrap_err().contains("different secret"));
+        assert_eq!(m.validate_join("s_r", "s", "secret", "", "u", 0), Err("a client token is required".into()));
+        let t = crate::token::sign_v2("secret", "u", "s_r", "n", 10_000, &["speak"]);
+        assert!(m.validate_join("s_r", "s", "", &t, "u", 0).unwrap().can("speak"));
+        assert_eq!(m.validate_join("s_r", "x", "", &t, "u", 0), Err("server x not registered".into()));
         let open = super::Manager::new(false, None);
-        open.register_server("s", "secret", "r").unwrap();
-        assert!(open.validate_join("r2", "s", "secret", "", "u", 0).is_ok());
+        open.register_server("s", "secret", "s_r").unwrap();
+        assert!(open.validate_join("s_r2", "s", "secret", "", "u", 0).is_ok());
+    }
+
+    #[test]
+    fn a_server_reaches_only_rooms_named_for_it() {
+        let m = super::Manager::new(false, None);
+        m.register_server("a", "secret-a", "a_voice").unwrap();
+        for room in ["b_voice", "a_", "a", "voice", ""] {
+            assert!(m.register_server("a", "secret-a", room).unwrap_err().contains("not named for server a"), "{room}");
+        }
+        assert!(m.validate_join("b_voice", "a", "secret-a", "", "u", 0).unwrap_err().contains("not named"));
+        m.register_server("b", "secret-b", "b_voice").unwrap();
+        assert!(m.server_owns_room("b", "secret-b", "b_voice") && !m.server_owns_room("a", "secret-a", "b_voice"));
+        assert!(!m.server_owns_room("b", "secret-a", "b_voice") && !m.server_owns_room("b", "", "b_voice"));
+        assert!(m.credentials_ok("a", "secret-a") && !m.credentials_ok("a", "secret-b") && !m.credentials_ok("a", ""));
     }
 }
