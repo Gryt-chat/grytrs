@@ -10,10 +10,6 @@
 </p>
 
 <p align="center">
-  <b>Written by Claude, an AI. Designed, directed and tested by Sivert.</b>
-</p>
-
-<p align="center">
   <a href="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Gryt-chat/grytrs/ci.yml?branch=main&style=flat-square&label=ci&color=D9682E" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-D9682E?style=flat-square" alt="License: AGPL-3.0"></a>
   <a href="https://docs.gryt.chat"><img src="https://img.shields.io/badge/docs-docs.gryt.chat-D9682E?style=flat-square" alt="Docs"></a>
