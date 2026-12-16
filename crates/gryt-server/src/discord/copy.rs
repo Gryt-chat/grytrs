@@ -338,10 +338,18 @@ fn take_identity(state: &State, rt: &Handle, guild: &Guild, tmp: &std::path::Pat
     if let Some(url) = icon {
         let files = rt.block_on(Cdn::fetch(tmp.join(crate::db::members::random_uuid()), max, [url.clone()]));
         if let Some((path, _)) = files.resolve(&url) {
-            let k = format!("server-icons/discord-bridge/{}.avif", crate::db::members::random_uuid());
-            let stored = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| crate::picture::server_icon(&b, false)).and_then(|body| crate::upload_post::put_bytes(&state.cfg.data_dir, &k, &body, "image/avif").map_err(|e| e.to_string()));
+            let cut = |b: Vec<u8>| -> Result<(Vec<u8>, String, String), String> {
+                if crate::upload_post::worker_clears() {
+                    return rt.block_on(crate::upload_post::reencode(state, &b, "image/png", "avatars"));
+                }
+                crate::picture::server_icon(&b, false).map(|body| (body, "image/avif".into(), "avif".into()))
+            };
+            let stored = std::fs::read(&path).map_err(|e| e.to_string()).and_then(cut).and_then(|(body, mime, ext)| {
+                let k = format!("server-icons/discord-bridge/{}.{ext}", crate::db::members::random_uuid());
+                crate::upload_post::put_bytes(&state.cfg.data_dir, &k, &body, &mime).map(|()| k).map_err(|e| e.to_string())
+            });
             match stored {
-                Ok(()) => key = Some(k),
+                Ok(k) => key = Some(k),
                 Err(e) => eprintln!("[DiscordBridge] couldn't store the Discord icon {e}"),
             }
         }

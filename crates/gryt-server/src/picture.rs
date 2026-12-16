@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use crate::http::State;
 
 fn format(bytes: &[u8]) -> Result<ImageFormat, String> {
+    crate::image_check::in_process()?;
     decode::format(bytes).or_else(|e| if image::guess_format(bytes).ok() == Some(ImageFormat::Tiff) { Ok(ImageFormat::Tiff) } else { Err(e) })
 }
 
