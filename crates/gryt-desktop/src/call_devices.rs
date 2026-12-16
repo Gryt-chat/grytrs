@@ -111,7 +111,11 @@ fn settings_link(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>, bool)>, open: bool, menu: Menu, cx: &mut Context<Client>) -> AnyElement {
+pub fn default_pill() -> gpui::Div {
+    div().ml_auto().px(px(6.0)).rounded_full().bg(rgb(t::NEUTRAL_6)).text_size(px(10.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(cd::DEFAULT)
+}
+
+pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>, bool)>, os_default: Option<&str>, open: bool, menu: Menu, cx: &mut Context<Client>) -> AnyElement {
     let trigger = div()
         .id(id)
         .flex()
@@ -141,6 +145,7 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
             .flex_col()
             .children(options.into_iter().enumerate().map(|(ix, (label, value, fresh))| {
                 let on = label == current;
+                let system = value.is_some() && value.as_deref() == os_default;
                 div()
                     .id((id, ix))
                     .flex()
@@ -156,6 +161,7 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
                     .children(fresh.then(|| {
                         div().ml_auto().px(px(6.0)).rounded_full().bg(rgb(t::SUCCESS_9)).text_size(px(10.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::SUCCESS_1)).child(cd::NEW)
                     }))
+                    .children((system && !fresh).then(default_pill))
                     .children(on.then(|| div().ml_auto().child(icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT))))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         match menu {
@@ -179,14 +185,14 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
     let mut width = 320.0;
     let body: Vec<AnyElement> = match menu {
         Menu::Mic => {
-            let current = cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).unwrap_or("").to_string();
-            let options = view.mic_devices.iter().map(|d| (d.clone(), Some(d.clone()), view.fresh_mics.contains(d))).collect();
+            let current = cd::chosen(&view.mic_name).to_string();
+            let options = cd::device_options(&view.mic_devices).into_iter().map(|(l, v)| { let fresh = v.as_ref().is_some_and(|d| view.fresh_mics.contains(d)); (l, v, fresh) }).collect();
             let level = if view.in_voice.is_some() { cd::level(view.mic_raw_db) } else { 0.0 };
             let muted = view.muted || view.server_muted;
             let rnnoise = c.rnnoise;
             vec![
                 header(cd::MICROPHONE).into_any_element(),
-                div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("mic-select", &current, options, select_open, menu, cx)).into_any_element(),
+                div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("mic-select", &current, options, view.os_mic.as_deref(), select_open, menu, cx)).into_any_element(),
                 div()
                     .px(px(10.0))
                     .pt(px(6.0))
@@ -221,11 +227,11 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
             ]
         }
         Menu::Speaker => {
-            let options: Vec<(String, Option<String>, bool)> = cd::speaker_options(&view.speaker_devices).into_iter().map(|(l, v)| (l, v, false)).collect();
-            let current = if view.speaker_name.is_empty() { cd::DEFAULT.to_string() } else { view.speaker_name.clone() };
+            let options: Vec<(String, Option<String>, bool)> = cd::device_options(&view.speaker_devices).into_iter().map(|(l, v)| (l, v, false)).collect();
+            let current = cd::chosen(&view.speaker_name).to_string();
             vec![
                 header(cd::SPEAKER).into_any_element(),
-                div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("speaker-select", &current, options, select_open, menu, cx)).into_any_element(),
+                div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("speaker-select", &current, options, view.os_speaker.as_deref(), select_open, menu, cx)).into_any_element(),
                 rule().into_any_element(),
                 settings_link(cx),
             ]

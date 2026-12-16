@@ -258,20 +258,22 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
     use crate::call_devices::Menu;
     use gryt_core::call_devices as cd;
     let view = c.shared.lock().expect("ui state");
-    let (title, placeholder, id, options, current): (&str, &str, &'static str, Vec<(String, Option<String>)>, Option<String>) = match menu {
+    let (title, placeholder, id, options, current, os_default): (&str, &str, &'static str, Vec<(String, Option<String>)>, Option<String>, Option<String>) = match menu {
         Menu::Mic => (
             "Microphone",
             "Select microphone device",
             "audio-mic",
-            view.mic_devices.iter().map(|d| (d.clone(), Some(d.clone()))).collect(),
-            cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).map(str::to_string),
+            cd::device_options(&view.mic_devices),
+            Some(cd::chosen(&view.mic_name).to_string()),
+            view.os_mic.clone(),
         ),
         Menu::Speaker => (
             "Speaker",
             "Select output device",
             "audio-speaker",
-            cd::speaker_options(&view.speaker_devices),
-            Some(if view.speaker_name.is_empty() { cd::DEFAULT.to_string() } else { view.speaker_name.clone() }),
+            cd::device_options(&view.speaker_devices),
+            Some(cd::chosen(&view.speaker_name).to_string()),
+            view.os_speaker.clone(),
         ),
         Menu::Camera => return div().into_any_element(),
     };
@@ -307,6 +309,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             .flex_col()
             .children(options.into_iter().enumerate().map(|(ix, (label, value))| {
                 let on = current.as_deref() == Some(label.as_str());
+                let system = value.is_some() && value == os_default;
                 div()
                     .id((id, ix))
                     .flex()
@@ -320,7 +323,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
                     .text_size(px(t::TEXT_SM))
                     .line_height(px(20.0))
                     .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
-                    .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
+                    .child(div().flex().items_center().gap_2().children(system.then(crate::call_devices::default_pill)).children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT))))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         match menu {
                             Menu::Mic => this.choose_mic(value.clone().unwrap_or_default()),
