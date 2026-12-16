@@ -236,9 +236,13 @@ enum Act {
     Delete,
 }
 
+// Presets never change, so their links are cached; a custom theme can change under the same id.
 fn generator_link(id: &str, theme: &GrytTheme) -> String {
+    if !id.starts_with("preset:") {
+        return lib::generator_link(theme);
+    }
     static LINKS: Mutex<Option<std::collections::HashMap<String, String>>> = Mutex::new(None);
-    LINKS.lock().expect("theme links").get_or_insert_with(Default::default).entry(format!("{id}\u{0}{}", theme.name.as_deref().unwrap_or(""))).or_insert_with(|| lib::generator_link(theme)).clone()
+    LINKS.lock().expect("theme links").get_or_insert_with(Default::default).entry(id.to_string()).or_insert_with(|| lib::generator_link(theme)).clone()
 }
 
 fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytTheme, active: bool, acts: &[Act], cx: &mut Context<Client>) -> AnyElement {
