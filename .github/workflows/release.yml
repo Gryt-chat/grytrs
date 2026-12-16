@@ -141,12 +141,19 @@ jobs:
           echo "SYSTEM_DEPS_DAV1D_LINK=static" >> "$GITHUB_ENV"
           echo "SYSTEM_DEPS_DAV1D_SEARCH_NATIVE=C:\\vcpkg-installed\\x64-windows-static-md\\lib" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - id: helper-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: helper
+          key: voice-helper-${{ runner.os }}-${{ env.VOICE_REF }}
+      - if: steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
         with:
           repository: Gryt-chat/voice
           ref: ${{ env.VOICE_REF }}
           path: voice-src
       - name: Build the voice helper
+        if: steps.helper-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           GRYT_VOICE_DENOISE: "1"
@@ -160,6 +167,11 @@ jobs:
           export PATH="$shim:$PATH"
           mkdir -p helper
           (cd voice-src && node native/tools/build-helper.mjs "$GITHUB_WORKSPACE/helper/gryt-voice.exe" "C:/Program Files/LLVM/bin/clang.exe")
+      - if: steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: helper
+          key: ${{ steps.helper-cache.outputs.cache-primary-key }}
 
       - name: Bundle
         shell: bash
@@ -200,18 +212,30 @@ jobs:
           node-version: 22
       - run: brew install dav1d pkg-config
 
-      - uses: actions/checkout@v4
+      - id: helper-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: helper
+          key: voice-helper-${{ runner.os }}-${{ env.VOICE_REF }}
+      - if: steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
         with:
           repository: Gryt-chat/voice
           ref: ${{ env.VOICE_REF }}
           path: voice-src
       - name: Build the voice helper
+        if: steps.helper-cache.outputs.cache-hit != 'true'
         env:
           GRYT_VOICE_DENOISE: "1"
         run: |
           set -euo pipefail
           mkdir -p helper
           (cd voice-src && node native/tools/build-helper.mjs "$GITHUB_WORKSPACE/helper/gryt-voice")
+      - if: steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: helper
+          key: ${{ steps.helper-cache.outputs.cache-primary-key }}
 
       - name: Prepare the signing keychain
         env:
@@ -283,18 +307,30 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y pkg-config libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libfontconfig-dev libdav1d-dev
 
-      - uses: actions/checkout@v4
+      - id: helper-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: helper
+          key: voice-helper-${{ runner.os }}-${{ env.VOICE_REF }}
+      - if: steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
         with:
           repository: Gryt-chat/voice
           ref: ${{ env.VOICE_REF }}
           path: voice-src
       - name: Build the voice helper
+        if: steps.helper-cache.outputs.cache-hit != 'true'
         env:
           GRYT_VOICE_DENOISE: "1"
         run: |
           set -euo pipefail
           mkdir -p helper
           (cd voice-src && node native/tools/build-helper.mjs "$GITHUB_WORKSPACE/helper/gryt-voice")
+      - if: steps.helper-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: helper
+          key: ${{ steps.helper-cache.outputs.cache-primary-key }}
 
       - name: Bundle
         env:
