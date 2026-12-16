@@ -401,29 +401,38 @@ impl Worker {
         .to_string()
     }
 
-    pub fn serve_health(self: &Arc<Self>) -> std::io::Result<()> {
+    pub fn serve_health(self: &Arc<Self>) -> std::io::Result<std::net::SocketAddr> {
         let port = self.cfg.health_port;
         let listener = match self.cfg.health_host.as_deref() {
             Some(h) => std::net::TcpListener::bind((h, port))?,
             None => std::net::TcpListener::bind(("::", port)).or_else(|_| std::net::TcpListener::bind(("0.0.0.0", port)))?,
         };
-        eprintln!("[ImageWorker] Health server on {}:{}", self.cfg.health_host.as_deref().unwrap_or("*"), self.cfg.health_port);
+        let addr = listener.local_addr()?;
+        eprintln!("[ImageWorker] Health server on {}:{}", self.cfg.health_host.as_deref().unwrap_or("*"), addr.port());
         let me = self.clone();
         std::thread::spawn(move || {
-            let open = Arc::new(AtomicUsize::new(0));
-            for conn in listener.incoming().flatten() {
-                if open.fetch_add(1, Ordering::Relaxed) >= MAX_HEALTH_CONNECTIONS {
-                    open.fetch_sub(1, Ordering::Relaxed);
-                    continue;
+            // Full slots close the oldest connection, so idle ones can't lock out the server's poll.
+            let open: Arc<Mutex<std::collections::VecDeque<(u64, std::net::TcpStream)>>> = Arc::default();
+            for (n, conn) in (0u64..).zip(listener.incoming().flatten()) {
+                let Ok(handle) = conn.try_clone() else { continue };
+                if let Ok(mut open) = open.lock() {
+                    if open.len() >= MAX_HEALTH_CONNECTIONS
+                        && let Some((_, oldest)) = open.pop_front()
+                    {
+                        let _ = oldest.shutdown(std::net::Shutdown::Both);
+                    }
+                    open.push_back((n, handle));
                 }
                 let (me, open) = (me.clone(), open.clone());
                 std::thread::spawn(move || {
                     me.answer(conn);
-                    open.fetch_sub(1, Ordering::Relaxed);
+                    if let Ok(mut open) = open.lock() {
+                        open.retain(|(id, _)| *id != n);
+                    }
                 });
             }
         });
-        Ok(())
+        Ok(addr)
     }
 
     fn answer(&self, mut conn: std::net::TcpStream) {
@@ -445,6 +454,22 @@ fn job_lock(dir: &std::path::Path, id: &str) -> std::io::Result<Option<std::fs::
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
+}
+
+#[test]
+fn idle_connections_do_not_lock_out_the_health_poll() {
+    let dir = std::env::temp_dir().join(format!("gryt-health-{}", std::process::id()));
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: Some("127.0.0.1".into()), backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, image_jail: None };
+    let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
+    let addr = w.serve_health().unwrap();
+    let idle: Vec<_> = (0..MAX_HEALTH_CONNECTIONS * 2).map(|_| std::net::TcpStream::connect(addr).unwrap()).collect();
+    let mut poll = std::net::TcpStream::connect(addr).unwrap();
+    poll.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    poll.write_all(b"GET /health HTTP/1.1\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    let _ = poll.read_to_string(&mut answer);
+    assert!(answer.contains("\"status\":\"ok\""), "{answer:?}");
+    drop(idle);
 }
 
 #[test]
