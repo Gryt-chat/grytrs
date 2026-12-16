@@ -405,10 +405,13 @@ pub(crate) fn user_replace(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<Option<String>> {
         let db = db.lock().unwrap();
-        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("replace_identity"))? else { return Ok(None) };
+        let Some((auth, st)) = auth_with(state, &db, conn, p, Some("replace_identity"))? else { return Ok(None) };
         let (target, new_gryt) = (crate::js::trim(target), crate::js::trim(new_gryt));
         if target.is_empty() || new_gryt.is_empty() {
             fail(conn, "invalid_payload", "IDs must not be empty.");
+            return Ok(None);
+        }
+        if target != auth.server_user_id && !outranks(&db, conn, &auth, &st, target, "replace the identity of") {
             return Ok(None);
         }
         let (old, owner_updated) = match replace_identity(&db, target, new_gryt)? {

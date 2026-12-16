@@ -51,6 +51,21 @@ fn drop_transfer(state: &State, all: &mut HashMap<String, Transfer>, id: &str) {
     }
 }
 
+fn make_room(all: &HashMap<String, Transfer>, keep: &str, adding: usize, max: usize) -> Option<Vec<String>> {
+    let mut total: usize = all.values().map(|t| t.bytes).sum::<usize>() + adding;
+    let mut oldest: Vec<(&String, &Transfer)> = all.iter().filter(|(id, _)| id.as_str() != keep).collect();
+    oldest.sort_by_key(|(_, t)| t.expires);
+    let mut evict = Vec::new();
+    for (id, t) in oldest {
+        if total <= max {
+            break;
+        }
+        total -= t.bytes;
+        evict.push(id.clone());
+    }
+    (total <= max).then_some(evict)
+}
+
 fn valid_id(id: &str) -> bool {
     (22..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
@@ -95,6 +110,11 @@ fn put(state: &State, owner: &str, id: &str, n: Option<u32>, body: &[u8]) -> Res
     let total = held.iter().map(|t| t.bytes).sum::<usize>() - previous + body.len();
     if total > USER_MAX {
         return Err("too_large");
+    }
+    let server_max = state.cfg.link_history_max_mb.saturating_mul(MIB);
+    let Some(evict) = make_room(all, id, body.len().saturating_sub(previous), server_max) else { return Err("too_large") };
+    for old in evict {
+        drop_transfer(state, all, &old);
     }
     let file = path(state, id, n);
     std::fs::create_dir_all(file.parent().expect("a chunk has a folder")).and_then(|()| std::fs::write(&file, body)).map_err(|_| "write_failed")?;
@@ -185,5 +205,23 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
             empty(StatusCode::NO_CONTENT)
         }
         _ => cannot(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transfer(bytes: usize, secs: u64) -> Transfer {
+        Transfer { owner: "u".into(), slots: HashMap::new(), bytes, expires: Instant::now() + Duration::from_secs(secs) }
+    }
+
+    #[test]
+    fn a_full_server_drops_the_oldest_transfers_first() {
+        let all: HashMap<String, Transfer> = [("old".to_string(), transfer(40, 10)), ("new".to_string(), transfer(40, 20)), ("mine".to_string(), transfer(10, 5))].into_iter().collect();
+        assert_eq!(make_room(&all, "mine", 5, 100), Some(vec![]));
+        assert_eq!(make_room(&all, "mine", 20, 100), Some(vec!["old".to_string()]));
+        assert_eq!(make_room(&all, "mine", 60, 100), Some(vec!["old".to_string(), "new".to_string()]));
+        assert_eq!(make_room(&all, "mine", 95, 100), None);
     }
 }
