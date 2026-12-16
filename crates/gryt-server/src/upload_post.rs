@@ -14,6 +14,8 @@ use crate::http::{Res, State, json};
 use crate::multipart::{Event, Parser};
 
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
+const MAX_PARTS: usize = 100;
+const MAX_FIELD_BYTES: usize = 1024 * 1024;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
 static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
@@ -210,6 +212,30 @@ fn brackets(mut s: &str) -> bool {
     true
 }
 
+#[derive(Default)]
+struct Tally {
+    parts: usize,
+    field_bytes: usize,
+}
+
+impl Tally {
+    fn count(&mut self, e: &Event) -> Result<(), &'static str> {
+        match e {
+            Event::Field(name, value, _) => self.field_bytes += name.as_ref().map_or(0, String::len) + value.len(),
+            Event::File { .. } => {}
+            _ => return Ok(()),
+        }
+        self.parts += 1;
+        if self.parts > MAX_PARTS {
+            return Err("LIMIT_PART_COUNT");
+        }
+        if self.field_bytes > MAX_FIELD_BYTES {
+            return Err("LIMIT_FIELD_VALUE");
+        }
+        Ok(())
+    }
+}
+
 fn multer_error(code: &str) -> Res {
     if code == "LIMIT_FILE_SIZE" {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", "File too large.");
@@ -217,6 +243,7 @@ fn multer_error(code: &str) -> Res {
     let message = match code {
         "LIMIT_UNEXPECTED_FILE" => "Unexpected field",
         "LIMIT_FIELD_VALUE" => "Field value too long",
+        "LIMIT_PART_COUNT" => "Too many parts",
         _ => "Field name missing",
     };
     error(StatusCode::INTERNAL_SERVER_ERROR, code, message)
@@ -272,6 +299,7 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
     let mut open: Option<tokio::fs::File> = None;
     let mut writing = false;
     let mut events = Vec::new();
+    let mut tally = Tally::default();
     while let Some(frame) = body.frame().await {
         let Ok(frame) = frame else {
             failed.get_or_insert_with(|| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Request aborted"));
@@ -286,6 +314,10 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
         }
         for e in events.drain(..) {
             if failed.is_some() {
+                break;
+            }
+            if let Err(code) = tally.count(&e) {
+                failed = Some(multer_error(code));
                 break;
             }
             match e {
@@ -597,7 +629,8 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, extension, sniff};
+    use super::{Form, MAX_PARTS, Tally, extension, sniff};
+    use crate::multipart::Event;
 
     #[test]
     fn reads_types_as_mime_types_and_sniff_media_do() {
@@ -609,5 +642,21 @@ mod tests {
         assert_eq!(sniff(b"RIFF0000WEBPVP8 "), Some("image/webp"));
         let form = Form { files: Vec::new(), fields: vec![("sealed".into(), "1".into()), ("width".into(), "1".into()), ("width".into(), "2".into()), ("height[x]".into(), "3".into())] };
         assert_eq!((form.text("sealed"), form.text("width"), form.text("height")), (Some("1"), None, None));
+    }
+
+    #[test]
+    fn a_form_has_a_cap_on_parts_and_on_field_bytes() {
+        let file = || Event::File { field: Some("files".into()), filename: "a.png".into(), mime: "image/png".into() };
+        let mut t = Tally::default();
+        for _ in 0..MAX_PARTS {
+            assert_eq!(t.count(&file()), Ok(()));
+            assert_eq!(t.count(&Event::Data(vec![0; 10], false)), Ok(()));
+            assert_eq!(t.count(&Event::FileEnd), Ok(()));
+        }
+        assert_eq!(t.count(&Event::Field(Some("x".into()), "1".into(), false)), Err("LIMIT_PART_COUNT"));
+        let mut t = Tally::default();
+        let half = "x".repeat(512 * 1024);
+        assert_eq!(t.count(&Event::Field(Some("a".into()), half.clone(), false)), Ok(()));
+        assert_eq!(t.count(&Event::Field(Some("b".into()), half, false)), Err("LIMIT_FIELD_VALUE"));
     }
 }
