@@ -1127,7 +1127,7 @@ fn picker(
     let grid_top = scroll.bounds().top();
     let active = starts
         .iter()
-        .rposition(|&ix| scroll.bounds_for_item(ix).is_some_and(|b| b.top() <= grid_top + px(1.0)))
+        .rposition(|&ix| scroll.bounds_for_item(ix).is_some_and(|b| b.top() + scroll.offset().y <= grid_top + px(1.0)))
         .unwrap_or(0);
     let rail: Vec<(&'static str, usize)> = sections.iter().zip(&starts).map(|(s, &ix)| (s.1, ix)).collect();
 
@@ -1198,8 +1198,7 @@ fn picker(
                                     MouseButton::Left,
                                     cx.listener(move |_, _, _, cx| {
                                         if let Some(b) = jump.bounds_for_item(start) {
-                                            let content_top = jump.bounds().top() + jump.offset().y;
-                                            jump.set_offset(gpui::point(px(0.0), content_top - b.top()));
+                                            jump.set_offset(gpui::point(px(0.0), jump.bounds().top() - b.top()));
                                         }
                                         cx.notify();
                                     }),
