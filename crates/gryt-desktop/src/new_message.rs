@@ -417,7 +417,7 @@ fn row(
             .when(checked, |d| d.bg(rgb(t::NEUTRAL_3)))
             .when(elsewhere, |d| d.opacity(0.45))
             .when(!elsewhere && !waiting, |d| d.cursor_pointer())
-            .child(checkbox(checked))
+            .child(ui::checkbox(gpui::SharedString::from(format!("nm-pick-{}-box", c.server_user_id)), checked))
             .child(face(view, c))
             .child(label)
             .when(!elsewhere && !waiting, |d| {
@@ -470,21 +470,6 @@ fn row(
         )
     })
     .into_any_element()
-}
-
-fn checkbox(checked: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(18.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(rgb(if checked { t::ACCENT_9 } else { t::NEUTRAL_7 }))
-        .when(checked, |d| d.bg(rgb(t::ACCENT_9)))
-        .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
-        .into_any_element()
 }
 
 fn footer(view: &Shared, waiting: bool, cx: &mut Context<Client>) -> AnyElement {

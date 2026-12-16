@@ -219,6 +219,48 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .child(scaled(scale, track.when(!on, |d| d.group_hover("switch", |h| h.border_color(rgb(t::ACCENT_LIGHT))))))
 }
 
+const PICK_SCALES: crate::press_scale::Scales = crate::press_scale::Scales { rest: 1.0, hover: 1.08, press: 0.92 };
+
+pub fn checkbox(id: impl Into<gpui::ElementId>, checked: bool) -> Stateful<Div> {
+    pick_box(id.into(), checked, true)
+}
+
+pub fn radio(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
+    pick_box(id.into(), on, false)
+}
+
+// Gryt's Checkbox and Radio: the mark springs in from scale 0, the box grows on hover and dips on press.
+fn pick_box(id: gpui::ElementId, on: bool, square: bool) -> Stateful<Div> {
+    let kind = if square { "checkbox" } else { "radio" };
+    let key = gpui::SharedString::from(format!("{kind}:{id}"));
+    let k = crate::transition::css(&key, if on { 1.0 } else { 0.0 }, t::DUR_SPRING_MS as f32, crate::transition::SPRING);
+    let shade = k.clamp(0.0, 1.0);
+    let scale = crate::press_scale::now(&key, PICK_SCALES);
+    let (filled, ringed) = (t::mix(t::ACCENT, t::SURFACE_RAISED, shade), t::mix(t::ACCENT, t::BORDER, shade));
+    let (fill, border): (gpui::Hsla, gpui::Hsla) = if square {
+        (gpui::rgb(filled).into(), gpui::Hsla::from(rgb(t::BORDER)).opacity(1.0 - shade))
+    } else {
+        (rgb(t::SURFACE_RAISED).into(), gpui::rgb(ringed).into())
+    };
+    let mark = if square {
+        crate::icons::icon(crate::icons::CHECK_BOLD, 12.0, t::ON_ACCENT).into_any_element()
+    } else {
+        div().size(px(10.0)).rounded_full().bg(rgb(t::ACCENT)).into_any_element()
+    };
+    let face = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size_full()
+        .rounded(px(if square { t::radius_sm() } else { t::radius_full() }))
+        .border_1()
+        .border_color(border)
+        .bg(fill)
+        .when(k > 0.0, |d| d.child(div().flex().opacity(shade).child(scaled(k, mark))))
+        .when(!on, |d| d.group_hover(kind, |h| h.border_color(rgb(t::ACCENT_LIGHT))));
+    crate::press_scale::listen(key, div().id(id).flex_none().size(px(20.0)).group(kind)).child(scaled(scale, face))
+}
+
 pub fn toggle_group() -> Div {
     div()
         .flex()

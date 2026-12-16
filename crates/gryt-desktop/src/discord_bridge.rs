@@ -355,7 +355,7 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
             .gap_2()
             .cursor_pointer()
             .text_size(px(t::TEXT_SM))
-            .child(crate::appearance::radio(direction == value))
+            .child(crate::ui::radio(gpui::SharedString::from(format!("discord-direction-{value}-dot")), direction == value))
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                 this.discord_settings(json!({ "direction": value }), cx);
