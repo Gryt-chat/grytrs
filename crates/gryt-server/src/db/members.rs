@@ -327,7 +327,7 @@ pub fn check_session(db: &Connection, gryt_user_id: &str, server_user_id: &str, 
         return Ok(Err(("banned", "You are banned from this server.")));
     }
     Ok(match user_by_server_id(db, server_user_id)? {
-        Some(u) if u.is_active => Ok(u),
+        Some(u) if u.is_active && u.gryt_user_id == gryt_user_id => Ok(u),
         _ => Err(("membership_required", "You are no longer a member of this server. Please rejoin.")),
     })
 }

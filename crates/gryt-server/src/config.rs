@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
 const PORTED_FROM: &str = "1.13.2";
-const DEFAULT_JWT_SECRET: &str = "your-secret-key-change-in-production";
+const JWT_SECRET_FILE: &str = "jwt_secret";
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
 
@@ -102,7 +102,7 @@ impl Config {
                 .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),
             production,
             member_secret: get("JWT_SECRET").unwrap_or("").to_string(),
-            jwt_secret: get("JWT_SECRET").unwrap_or(DEFAULT_JWT_SECRET).to_string(),
+            jwt_secret: get("JWT_SECRET").unwrap_or("").to_string(),
             trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
             service: service(env),
@@ -131,10 +131,33 @@ impl Config {
     }
 
     pub fn startup_error(&self) -> Option<&'static str> {
-        (self.production && self.jwt_secret == DEFAULT_JWT_SECRET).then_some(
-            "FATAL: JWT_SECRET is the default placeholder. Set a strong secret via JWT_SECRET env var before running in production.",
+        (self.production && self.jwt_secret.is_empty()).then_some(
+            "FATAL: JWT_SECRET is not set. Set a strong secret via JWT_SECRET env var before running in production.",
         )
     }
+
+    pub fn load_jwt_secret(&mut self) -> Result<(), String> {
+        if self.jwt_secret.is_empty() {
+            self.jwt_secret = stored_secret(&self.data_dir)?;
+        }
+        Ok(())
+    }
+}
+
+fn stored_secret(dir: &std::path::Path) -> Result<String, String> {
+    let path = dir.join(JWT_SECRET_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(s) if s.trim().len() >= 32 => return Ok(s.trim().to_string()),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not read {}: {e}", path.display())),
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut b = [0u8; 32];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    let secret: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    crate::auth::server_key::write_private(&path, &secret)?;
+    Ok(secret)
 }
 
 fn server_id(env: &HashMap<String, String>) -> String {
@@ -227,12 +250,29 @@ mod tests {
     }
 
     #[test]
-    fn issuers_lose_trailing_slashes_and_the_placeholder_secret_stops_production() {
+    fn issuers_lose_trailing_slashes_and_a_missing_secret_stops_production() {
         assert_eq!(cfg(&[]).trusted_cert_issuers, ["https://id.gryt.chat"]);
         assert_eq!(cfg(&[("GRYT_TRUSTED_CERT_ISSUERS", "https://a.test//, ,https://b.test")]).trusted_cert_issuers, ["https://a.test", "https://b.test"]);
         assert!(cfg(&[]).startup_error().is_none());
         assert!(cfg(&[("NODE_ENV", "production")]).startup_error().is_some());
         assert!(cfg(&[("NODE_ENV", "production"), ("JWT_SECRET", "s")]).startup_error().is_none());
+    }
+
+    #[test]
+    fn without_a_jwt_secret_one_is_made_once_and_kept() {
+        let dir = std::env::temp_dir().join(format!("gryt-server-jwt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let data = dir.to_string_lossy().to_string();
+        let mut first = cfg(&[("DATA_DIR", &data)]);
+        first.load_jwt_secret().unwrap();
+        assert_eq!(first.jwt_secret.len(), 64);
+        let mut again = cfg(&[("DATA_DIR", &data)]);
+        again.load_jwt_secret().unwrap();
+        assert_eq!(again.jwt_secret, first.jwt_secret);
+        let mut set = cfg(&[("DATA_DIR", &data), ("JWT_SECRET", "s")]);
+        set.load_jwt_secret().unwrap();
+        assert_eq!(set.jwt_secret, "s");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

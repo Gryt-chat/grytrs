@@ -111,7 +111,8 @@ impl State {
     }
 }
 
-pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
+pub async fn serve(listener: TcpListener, mut cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
+    cfg.load_jwt_secret().map_err(std::io::Error::other)?;
     let cfg = Arc::new(State::new(cfg, db));
     let _ = cfg.this.set(Arc::downgrade(&cfg));
     crate::diagnostics::mark_start();

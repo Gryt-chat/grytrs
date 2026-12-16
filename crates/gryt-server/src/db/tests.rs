@@ -220,6 +220,15 @@ mod members_tests {
     }
 
     #[test]
+    fn a_session_needs_the_member_and_identity_to_match() {
+        let db = open(&scratch()).unwrap();
+        let a = upsert_user(&db, "key:a", "A", None, NOW).unwrap();
+        upsert_user(&db, "key:b", "B", None, NOW).unwrap();
+        assert!(check_session(&db, "key:a", &a.server_user_id, NOW).unwrap().is_ok());
+        assert_eq!(check_session(&db, "key:b", &a.server_user_id, NOW).unwrap().unwrap_err().0, "membership_required");
+    }
+
+    #[test]
     fn refresh_tokens_last_the_configured_days() {
         let db = open(&scratch()).unwrap();
         let id = create_refresh_token(&db, "key:a", "user_1", 7, NOW).unwrap();
