@@ -5,7 +5,7 @@
 <h1 align="center">GrytRS</h1>
 
 <p align="center">
-  <a href="https://gryt.chat">Gryt</a>'s voice chat client, rewritten in Rust.<br>
+  <a href="https://gryt.chat">Gryt</a>'s voice chat client, ported to Rust.<br>
   The desktop runs on GPUI. The phones get native UI on top of the same Rust core.
 </p>
 
@@ -13,18 +13,18 @@
   <a href="https://github.com/Gryt-chat/grytrs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Gryt-chat/grytrs/ci.yml?branch=main&style=flat-square&label=ci&color=D9682E" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-D9682E?style=flat-square" alt="License: AGPL-3.0"></a>
   <a href="https://docs.gryt.chat"><img src="https://img.shields.io/badge/docs-docs.gryt.chat-D9682E?style=flat-square" alt="Docs"></a>
-  <img src="https://img.shields.io/badge/code-written%20by%20AI-D9682E?style=flat-square" alt="Code written by AI">
+  <img src="https://img.shields.io/badge/code-ported%20by%20AI-D9682E?style=flat-square" alt="Code ported by AI">
   <img src="https://img.shields.io/badge/status-early%20release-red?style=flat-square" alt="Early release">
 </p>
 
 > [!CAUTION]
 > **This is an early release.** For anything you need to keep private or working, use [Gryt's TypeScript client](https://github.com/Gryt-chat/client). It's the one Gryt ships, and every change to it is read line by line before it merges.
 >
-> GrytRS is a port of that client. Sivert made the architecture decisions, picked what to build and tested it by hand. Claude wrote all of the Rust, and nobody has read it line by line. Most of it was written with Claude Opus 5.5 on Extra effort. Some commits used Opus 5 (109 commits) and Sonnet 5.5 (76 commits). Every commit names its model in the `Co-Authored-By` line, so `git log` shows which wrote what.
+> GrytRS is an AI port of that client. Claude ported its TypeScript to Rust, following architecture decisions Sivert made. Sivert also picked what to port and tested it by hand. Nobody has read the Rust line by line yet. Most of the porting was done with Claude Opus 5.5 on Extra effort. Some commits used Opus 5 (109 commits) and Sonnet 5.5 (76 commits). Every commit names its model in the `Co-Authored-By` line, so `git log` shows which model did what.
 >
 > The port took 33 days, from 8 November to 11 December 2026. That's about 1,800 commits and 252,000 lines of Rust.
 >
-> - No person has done a security review. That includes the code that makes and stores your keys, signs you in and encrypts your messages. We don't know how much of it is insecure, so assume some of it is.
+> - No person has done a security review of GrytRS. That includes the code that makes and stores your keys, signs you in and encrypts your messages. We don't know how much of it is insecure, so assume some of it is.
 > - As of 11 December there were 2,147 automated tests, and most of them covered the shared core. The desktop app was 103,000 lines with 257 tests, so most of the UI has only been tried by hand. The add-on and plugin crates have no tests at all.
 > - This repo also has Rust ports of the server, the SFU, push, reports and the image worker. Each release publishes the server, SFU and image worker as Docker images (`ghcr.io/gryt-chat/server-rs`, `sfu-rs` and `image-worker-rs`), and Gryt has started testing them. Everything above applies to them too. Push and reports aren't used anywhere yet.
 >
