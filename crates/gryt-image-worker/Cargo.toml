@@ -16,6 +16,9 @@ path = "src/main.rs"
 image = { version = "0.25.10", default-features = false, features = ["avif", "avif-native", "gif", "jpeg", "png", "webp", "rayon"] }
 # Encoding animated WebP only. Decoding stays in Rust.
 libwebp-sys = { version = "0.14.4", default-features = false, features = ["std"] }
+# What image's avif-native already pulls in, used directly to bound the frame size before image decodes.
+dav1d = "0.11.1"
+mp4parse = "0.17.0"
 moxcms = "0.8.1"
 # CMYK JPEGs as stored, for moxcms; image only hands them over already turned into RGB.
 zune-jpeg = "0.5.15"
