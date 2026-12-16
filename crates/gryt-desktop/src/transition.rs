@@ -4,6 +4,8 @@ use std::collections::HashMap;
 // `cubic-bezier(0.4, 0, 0.2, 1)` over 0.36s: the composer, its previews and the thread panel.
 pub const STANDARD: (f32, f32, f32, f32) = (0.4, 0.0, 0.2, 1.0);
 pub const EASE_OUT: (f32, f32, f32, f32) = (0.0, 0.0, 0.58, 1.0);
+// Not a bezier: marks Gryt's `ease-spring`, which overshoots, so `progress` uses the sampled curve.
+pub const SPRING: (f32, f32, f32, f32) = (-1.0, -1.0, -1.0, -1.0);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Transition {
@@ -29,6 +31,7 @@ impl Transition {
         match (now - self.start) as f32 / self.ms {
             p if p <= 0.0 => 0.0,
             p if p >= 1.0 => 1.0,
+            p if ease == SPRING => crate::theme::ease_spring(p),
             p => crate::theme::cubic_bezier(ease.0, ease.1, ease.2, ease.3, p),
         }
     }

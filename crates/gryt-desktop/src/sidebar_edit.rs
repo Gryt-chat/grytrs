@@ -93,32 +93,8 @@ fn block(text: &str, optional: bool, control: AnyElement) -> AnyElement {
 
 fn switch(id: &'static str, on: bool, enabled: bool, cx: &mut Context<Client>) -> AnyElement {
     let which: &'static str = id;
-    div()
-        .id((which, 1u64))
-        .relative()
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(40.0))
-        .h(px(24.0))
-        .p(px(2.0))
-        .rounded(px(12.0))
-        .when(!on, |d| {
-            d.border_1()
-                .border_color(rgb(t::BORDER))
-                .bg(rgb(t::SURFACE_RAISED))
-        })
-        .when(on, |d| d.bg(rgb(t::ACCENT_9)))
-        .when(!enabled, |d| d.opacity(0.5))
-        .when(enabled, |d| d.cursor_pointer())
-        .child(
-            div()
-                .absolute()
-                .left(px(if on { 2.0 + 16.0 } else { 2.0 }))
-                .size(px(18.0))
-                .rounded(px(9.0))
-                .bg(rgb(if on { t::BG } else { t::TEXT })),
-        )
+    crate::ui::switch((which, 1u64), on)
+        .when(!enabled, |d| d.opacity(0.5).cursor_default())
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {

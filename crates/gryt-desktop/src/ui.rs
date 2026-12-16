@@ -105,8 +105,11 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::
         Some(c) => rgb(c).into(),
         None => rgba(WHITE_8).into(),
     };
-    crate::fade::over(d, hover, hover_text.map(|c| rgb(c).into()))
+    crate::fade::over(d, hover, hover_text.map(|c| rgb(c).into())).press(BUTTON_SCALES)
 }
+
+const BUTTON_SCALES: crate::press_scale::Scales = crate::press_scale::Scales { rest: 1.0, hover: 1.03, press: 0.96 };
+const ICON_SCALES: crate::press_scale::Scales = crate::press_scale::Scales { rest: 1.0, hover: 1.06, press: 0.94 };
 
 // Gryt's disabled Button drops the fill to surface-raised, mutes the text and stops hovering.
 pub fn off(b: crate::fade::Fade) -> crate::fade::Fade {
@@ -150,6 +153,7 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> cr
         Some(c) => crate::fade::over(d, rgb(c), None),
         None => crate::fade::over(d, rgba(WHITE_8), Some(rgb(t::TEXT).into())),
     }
+    .press(ICON_SCALES)
 }
 
 pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpui::StyledText {
@@ -194,27 +198,25 @@ pub fn spinner(id: &'static str, size: f32) -> gpui::AnyElement {
 }
 
 pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
-    div()
-        .id(id)
+    let id = id.into();
+    let key = gpui::SharedString::from(format!("switch:{id}"));
+    let k = crate::transition::css(&key, if on { 1.0 } else { 0.0 }, t::DUR_SPRING_MS as f32, crate::transition::SPRING);
+    let shade = k.clamp(0.0, 1.0);
+    let fill = t::mix(t::ACCENT_9, t::SURFACE_RAISED, shade);
+    let scale = crate::press_scale::now(&key, crate::press_scale::Scales { rest: 1.0, hover: 1.05, press: 0.95 });
+    let track = div()
         .flex()
-        .flex_none()
         .items_center()
-        .w(px(40.0))
-        .h(px(24.0))
+        .size_full()
         .p(px(2.0))
         .rounded_full()
         .border_1()
-        .border_color(if on { gpui::transparent_black() } else { rgb(t::BORDER).into() })
-        .bg(rgb(if on { t::ACCENT_9 } else { t::SURFACE_RAISED }))
-        .cursor_pointer()
-        .when(!on, |d| d.hover(|h| h.border_color(rgb(t::ACCENT_LIGHT))))
-        .child(
-            div()
-                .size(px(18.0))
-                .rounded_full()
-                .bg(rgb(if on { t::BG } else { t::TEXT }))
-                .when(on, |d| d.ml(px(16.0))),
-        )
+        .border_color(gpui::Hsla::from(rgb(t::BORDER)).opacity(1.0 - shade))
+        .bg(gpui::rgb(fill))
+        .child(div().size(px(18.0)).rounded_full().bg(rgb(if on { t::BG } else { t::TEXT })).ml(px(16.0 * k)));
+    let face = div().id(id).flex_none().w(px(40.0)).h(px(24.0)).cursor_pointer().group("switch");
+    crate::press_scale::listen(key, face)
+        .child(scaled(scale, track.when(!on, |d| d.group_hover("switch", |h| h.border_color(rgb(t::ACCENT_LIGHT))))))
 }
 
 pub fn toggle_group() -> Div {
@@ -230,8 +232,8 @@ pub fn toggle_group() -> Div {
         .bg(rgb(t::SURFACE))
 }
 
-pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, pressed: bool, disabled: bool) -> Stateful<Div> {
-    div()
+pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, pressed: bool, disabled: bool) -> crate::fade::Fade {
+    let face = div()
         .id(id)
         .flex()
         .flex_none()
@@ -248,20 +250,137 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .when(pressed, |d| d.bg(rgb(t::ACCENT)))
         .when(disabled, |d| d.opacity(0.5))
         .when(!disabled, |d| d.cursor_pointer())
-        .when(!pressed && !disabled, |d| d.hover(|h| h.bg(rgba(0xffffff14))))
-        .child(label.into())
+        .child(label.into());
+    match (pressed, disabled) {
+        (true, true) => crate::fade::over(face, rgb(t::ACCENT), None).still(rgb(t::ACCENT), rgb(t::ON_ACCENT)),
+        (false, true) => crate::fade::over(face, gpui::transparent_black(), None).still(gpui::transparent_black(), rgb(t::MUTED)),
+        (true, false) => crate::fade::over(face, rgb(t::ACCENT), None).press(TOGGLE_SCALES),
+        (false, false) => crate::fade::over(face, rgba(0xffffff14), None).press(TOGGLE_SCALES),
+    }
 }
 
-pub fn tab_list() -> Div {
-    div().flex().items_center().gap_1().p_1().rounded(px(t::radius_full())).bg(rgb(t::SURFACE_RAISED))
+const TOGGLE_SCALES: crate::press_scale::Scales = crate::press_scale::Scales { rest: 1.0, hover: 1.06, press: 0.94 };
+
+#[track_caller]
+pub fn tab_list() -> TabList {
+    let at = std::panic::Location::caller();
+    let id = gpui::ElementId::Name(format!("tab-list:{}:{}", at.file(), at.line()).into());
+    TabList { id, div: div().flex().items_center().gap_1().p_1().rounded(px(t::radius_full())).bg(rgb(t::SURFACE_RAISED)), active: None }
 }
 
-pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
+thread_local! {
+    static ACTIVE_TAB: std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>> = const { std::cell::Cell::new(None) };
+}
+
+fn active_mark() -> gpui::AnyElement {
+    gpui::canvas(|bounds, _, _| ACTIVE_TAB.set(Some(bounds)), |_, _, _, _| {}).absolute().inset_0().into_any_element()
+}
+
+// Gryt's Tabs.Indicator: one accent pill that slides to the chosen tab, rather than a fill per tab.
+pub struct TabList {
+    id: gpui::ElementId,
+    div: Div,
+    active: Option<gpui::Bounds<gpui::Pixels>>,
+}
+
+struct Slide {
+    from: gpui::Bounds<gpui::Pixels>,
+    to: gpui::Bounds<gpui::Pixels>,
+    since: i64,
+}
+
+impl Slide {
+    fn at(&self, now: i64) -> gpui::Bounds<gpui::Pixels> {
+        let k = t::ease_spring((now - self.since) as f32 / t::DUR_SPRING_MS as f32);
+        let l = |a: gpui::Pixels, b: gpui::Pixels| a + (b - a) * k;
+        gpui::Bounds::new(
+            gpui::point(l(self.from.origin.x, self.to.origin.x), l(self.from.origin.y, self.to.origin.y)),
+            gpui::size(l(self.from.size.width, self.to.size.width), l(self.from.size.height, self.to.size.height)),
+        )
+    }
+}
+
+impl IntoElement for TabList {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for TabList {
+    type RequestLayoutState = <Div as gpui::Element>::RequestLayoutState;
+    type PrepaintState = <Div as gpui::Element>::PrepaintState;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, id: Option<&gpui::GlobalElementId>, inspector: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, Self::RequestLayoutState) {
+        self.div.request_layout(id, inspector, window, cx)
+    }
+
+    fn prepaint(&mut self, id: Option<&gpui::GlobalElementId>, inspector: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, layout: &mut Self::RequestLayoutState, window: &mut gpui::Window, cx: &mut gpui::App) -> Self::PrepaintState {
+        ACTIVE_TAB.set(None);
+        let out = self.div.prepaint(id, inspector, bounds, layout, window, cx);
+        self.active = ACTIVE_TAB.take().map(|b| gpui::Bounds::new(gpui::point(b.origin.x - bounds.origin.x, b.origin.y - bounds.origin.y), b.size));
+        out
+    }
+
+    fn paint(&mut self, id: Option<&gpui::GlobalElementId>, inspector: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, layout: &mut Self::RequestLayoutState, prepaint: &mut Self::PrepaintState, window: &mut gpui::Window, cx: &mut gpui::App) {
+        let round = px(t::radius_full());
+        if let Some(bg) = self.div.style().background.take().and_then(|f| f.color()) {
+            window.paint_quad(gpui::fill(bounds, bg).corner_radii(gpui::Corners::all(round).clamp_radii_for_quad_size(bounds.size)));
+        }
+        if let (Some(id), Some(to)) = (id, self.active) {
+            let now = crate::now_ms();
+            let at = window.with_element_state::<Slide, _>(id, |slide, window| {
+                let mut slide = slide.unwrap_or(Slide { from: to, to, since: 0 });
+                if slide.to != to {
+                    let from = if gryt_core::spring::reduced() { to } else { slide.at(now) };
+                    slide = Slide { from, to, since: now };
+                }
+                if now - slide.since < t::DUR_SPRING_MS as i64 {
+                    window.request_animation_frame();
+                }
+                (slide.at(now), slide)
+            });
+            let pill = gpui::Bounds::new(gpui::point(bounds.origin.x + at.origin.x, bounds.origin.y + at.origin.y), at.size);
+            window.paint_quad(gpui::fill(pill, rgb(t::ACCENT_9)).corner_radii(gpui::Corners::all(round).clamp_radii_for_quad_size(pill.size)));
+        }
+        self.div.paint(id, inspector, bounds, layout, prepaint, window, cx);
+    }
+}
+
+impl Styled for TabList {
+    fn style(&mut self) -> &mut gpui::StyleRefinement {
+        self.div.style()
+    }
+}
+
+impl ParentElement for TabList {
+    fn extend(&mut self, elements: impl IntoIterator<Item = gpui::AnyElement>) {
+        self.div.extend(elements);
+    }
+}
+
+pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, on: bool) -> crate::fade::Fade {
     tab_base(id, on).child(lift(label.into()))
 }
 
-fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
-    div()
+// The label fades with the pill, on the same spring, as Gryt's `transition-[color]` does.
+fn tab_ink(id: &gpui::ElementId, on: bool) -> u32 {
+    let k = crate::transition::css(&format!("tab:{id}"), if on { 1.0 } else { 0.0 }, t::DUR_SPRING_MS as f32, crate::transition::SPRING);
+    t::mix(t::ON_ACCENT, t::MUTED, k.clamp(0.0, 1.0))
+}
+
+fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> crate::fade::Fade {
+    let id = id.into();
+    let ink = tab_ink(&id, on);
+    let face = div()
         .id(id)
         .flex()
         .items_center()
@@ -275,13 +394,14 @@ fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .line_height(px(20.0))
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgb(if on { t::ON_ACCENT } else { t::MUTED }))
-        .when(on, |d| d.bg(rgb(t::ACCENT_9)))
-        .when(!on, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
+        .when(on, |d| d.child(active_mark()));
+    let hover = if on { ink } else { t::TEXT };
+    crate::fade::over(face, gpui::transparent_black(), None).text(gpui::rgb(ink), rgb(hover)).press(BUTTON_SCALES)
 }
 
-pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
-    let ink = if on { t::ON_ACCENT } else { t::MUTED };
+pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: impl Into<gpui::SharedString>, on: bool) -> crate::fade::Fade {
+    let id = id.into();
+    let ink = tab_ink(&id, on);
     tab_base(id, on).gap_2().child(crate::icons::icon(icon, 16.0, ink)).child(lift(label.into()))
 }
 
