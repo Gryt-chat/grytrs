@@ -25,7 +25,7 @@
 >
 > - Nobody has done a security review. That includes the code that makes and stores your keys, signs you in and encrypts your messages. We don't know how much of it is insecure, so assume some of it is.
 > - There are 2,147 automated tests, and most of them cover the shared core. The desktop app is 103,000 lines with 257 tests, so most of the UI has only been tried by hand. The add-on and plugin crates have no tests at all.
-> - This repo also has Rust ports of the server, the SFU, push, reports and the image worker. Gryt doesn't run any of them. Don't put them on the internet.
+> - This repo also has Rust ports of the server, the SFU, push, reports and the image worker. Each release publishes the server, SFU and image worker as Docker images (`ghcr.io/gryt-chat/server-rs`, `sfu-rs` and `image-worker-rs`), and Gryt has started testing them. Everything above applies to them too. Push and reports aren't used anywhere yet.
 >
 > The TypeScript client is still the one Gryt ships. If you try this one anyway, please report what breaks. There's more in Gryt's [AI policy](https://docs.gryt.chat/docs/about/ai).
 
