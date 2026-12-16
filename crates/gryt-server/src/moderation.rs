@@ -174,5 +174,6 @@ pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: 
         c.emit("server:kicked", json!({ "action": action, "reason": message, "moderatorReason": trimmed }));
         c.disconnect();
     }
+    crate::voice::forget_member_voice(state, server_user_id);
     Ok(())
 }
