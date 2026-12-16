@@ -48,22 +48,58 @@ const MEMBER_WIDTHS: [f32; 5] = [0.56, 0.42, 0.64, 0.37, 0.50];
 const MEMBER_HUES: [&str; 5] = ["accent", "secondary", "success", "warning", "secondaryLight"];
 const MESSAGES: [(&str, &[f32], bool); 3] = [("secondary", &[0.93, 0.58], false), ("warning", &[0.7], false), ("accent", &[0.86, 0.47], true)];
 
-pub fn preview(theme: &GrytTheme, light: bool, width: f32) -> AnyElement {
-    let n = if light { &theme.light } else { &theme.dark };
-    let hues = if light { theme.light_hue.as_ref().unwrap_or(&theme.hue) } else { &theme.hue };
-    let (bg, surface, raised, hover, border, muted, text) = (
-        colour(n, "bg"),
-        colour(n, "surface"),
-        colour(n, "surfaceRaised"),
-        colour(n, "surfaceHover"),
-        colour(n, "border"),
-        colour(n, "muted"),
-        colour(n, "text"),
-    );
-    let hue = |k: &str| colour(hues, k);
+const HUES: [&str; 5] = ["accent", "secondary", "success", "warning", "secondaryLight"];
+const RADII: [&str; 5] = ["sm", "md", "lg", "xl", "full"];
+
+#[derive(Clone, Copy)]
+struct Swatch {
+    bg: Rgba,
+    surface: Rgba,
+    raised: Rgba,
+    hover: Rgba,
+    border: Rgba,
+    muted: Rgba,
+    text: Rgba,
+    hues: [Rgba; 5],
+    radii: [f32; 5],
+}
+
+impl Swatch {
+    fn of(theme: &GrytTheme, light: bool) -> Self {
+        let n = if light { &theme.light } else { &theme.dark };
+        let hues = if light { theme.light_hue.as_ref().unwrap_or(&theme.hue) } else { &theme.hue };
+        Swatch {
+            bg: colour(n, "bg"),
+            surface: colour(n, "surface"),
+            raised: colour(n, "surfaceRaised"),
+            hover: colour(n, "surfaceHover"),
+            border: colour(n, "border"),
+            muted: colour(n, "muted"),
+            text: colour(n, "text"),
+            hues: HUES.map(|k| colour(hues, k)),
+            radii: RADII.map(|k| theme.radius.get(k).copied().unwrap_or(0.0) as f32),
+        }
+    }
+
+    fn hue(&self, key: &str) -> Rgba {
+        HUES.iter().position(|h| *h == key).map_or_else(|| rgb(t::MUTED), |i| self.hues[i])
+    }
+
+    fn radius(&self, key: &str) -> f32 {
+        RADII.iter().position(|r| *r == key).map_or(0.0, |i| self.radii[i])
+    }
+}
+
+fn preview_size(width: f32) -> gpui::Size<gpui::Pixels> {
+    gpui::size(px(width), px((620.0 * width / 1040.0).round()))
+}
+
+fn draw(s: Swatch, width: f32) -> AnyElement {
+    let Swatch { bg, surface, raised, hover, border, muted, text, .. } = s;
+    let hue = move |k: &str| s.hue(k);
     let k = width / 1040.0;
     let p = move |v: f32| px(v * k);
-    let rad = |key: &str| px(theme.radius.get(key).copied().unwrap_or(0.0) as f32 * k);
+    let rad = move |key: &str| px(s.radius(key) * k);
     let line = move |size: f32| px((size * 0.72 * k).max(1.0));
     let bar = move |c: Rgba, opacity: f32, w: f32, size: f32| div().flex_none().w(relative(w)).h(line(size)).rounded(p(2.0)).bg(c).opacity(opacity);
     let disc = move |c: Rgba, d: f32| div().flex_none().size(p(d)).bg(c);
@@ -168,8 +204,8 @@ pub fn preview(theme: &GrytTheme, light: bool, width: f32) -> AnyElement {
     div()
         .flex()
         .flex_none()
-        .w(px(width))
-        .h(px((620.0 * k).round()))
+        .w(preview_size(width).width)
+        .h(preview_size(width).height)
         .p(p(16.0))
         .gap(p(16.0))
         .bg(bg)
@@ -200,10 +236,47 @@ enum Act {
     Delete,
 }
 
-fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytTheme, active: bool, acts: &[Act], cx: &mut Context<Client>) -> AnyElement {
-    let light = !crate::appearance::is_dark();
+// Presets never change, so their links are cached; a custom theme can change under the same id.
+fn generator_link(id: &str, theme: &GrytTheme) -> String {
+    if !id.starts_with("preset:") {
+        return lib::generator_link(theme);
+    }
+    static LINKS: Mutex<Option<std::collections::HashMap<String, String>>> = Mutex::new(None);
+    LINKS.lock().expect("theme links").get_or_insert_with(Default::default).entry(id.to_string()).or_insert_with(|| lib::generator_link(theme)).clone()
+}
+
+struct Row {
+    id: String,
+    name: String,
+    note: String,
+    source: Option<String>,
+    swatch: Swatch,
+    radius: f64,
+    link: String,
+    active: bool,
+    acts: &'static [Act],
+}
+
+fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytTheme, active: bool, acts: &'static [Act], cx: &mut Context<Client>) -> AnyElement {
+    let r = Row {
+        link: generator_link(&id, theme),
+        id,
+        name: name.to_string(),
+        note: note.to_string(),
+        source: source.map(String::from),
+        swatch: Swatch::of(theme, !crate::appearance::is_dark()),
+        radius: theme.radius.get("lg").copied().unwrap_or(0.0),
+        active,
+        acts,
+    };
+    let client = cx.entity().downgrade();
+    let height = preview_size(lib::PREVIEW_WIDTH as f32).height + px(20.0);
+    crate::lazy::lazy_row(height, move |_, _| draw_row(r, client)).into_any_element()
+}
+
+fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
+    let Row { id, name, note, source, swatch, radius, link, active, acts } = r;
     let pick = id.clone();
-    let link = lib::generator_link(theme);
     let ghost = |key: String, glyph: &'static str| ui::button(gpui::SharedString::from(key), ui::Tone::Ghost, ui::Size::XSmall).child(icons::icon(glyph, 14.0, t::TEXT));
     let buttons = acts.iter().map(|a| match a {
         Act::Generator => {
@@ -211,26 +284,29 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
             ghost(format!("theme-gen-{id}"), icons::PENCIL_SIMPLE_BOLD).on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&link)).into_any_element()
         }
         Act::Copy => {
-            let link = link.clone();
+            let (link, client) = (link.clone(), client.clone());
             ghost(format!("theme-copy-{id}"), icons::LINK_SIMPLE_BOLD)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
-                    let mut st = this.shared.lock().expect("ui state");
-                    crate::toasts::push(&mut st, crate::toasts::line("theme", lib::COPIED.to_string(), crate::toasts::Tone::Good, crate::now_ms()));
-                }))
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    let _ = client.update(cx, |this, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
+                        let mut st = this.shared.lock().expect("ui state");
+                        crate::toasts::push(&mut st, crate::toasts::line("theme", lib::COPIED.to_string(), crate::toasts::Tone::Good, crate::now_ms()));
+                    });
+                })
                 .into_any_element()
         }
         Act::Delete => {
-            let (key, name) = (id.clone(), name.to_string());
+            let (key, name, client) = (id.clone(), name.clone(), client.clone());
             ghost(format!("theme-del-{id}"), icons::TRASH_SIMPLE_BOLD)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     *DELETING.lock().expect("theme delete") = Some((key.clone(), name.clone()));
-                    cx.notify();
-                }))
+                    let _ = client.update(cx, |_, cx| cx.notify());
+                })
                 .into_any_element()
         }
     });
     div()
+        .size_full()
         .flex()
         .items_center()
         .gap_3()
@@ -248,23 +324,26 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                 .items_center()
                 .gap_3()
                 .cursor_pointer()
-                .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child(preview(theme, light, lib::PREVIEW_WIDTH as f32)))
+                .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child({
+                    let width = lib::PREVIEW_WIDTH as f32;
+                    crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width))
+                }))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.to_string()))
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note.to_string()))
-                        .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s.to_string()))),
+                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.clone()))
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note))
+                        .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s))),
                 )
-                .child(radius_glyph(theme.radius.get("lg").copied().unwrap_or(0.0)))
+                .child(radius_glyph(radius))
                 .children(active.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     use_theme(if pick == "preset:gryt" { None } else { Some(&pick) });
                     cx.refresh_windows();
-                })),
+                }),
         )
         .children(buttons)
         .when(!active, |d| d.hover(|s| s.bg(rgb(t::NEUTRAL_3))))
