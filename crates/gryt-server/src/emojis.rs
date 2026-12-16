@@ -186,7 +186,7 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
             Err(res) => return res,
         };
         let cfg = crate::db::members::server_config(&db).ok().flatten();
-        if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
+        if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
             return res;
         }
         let max: Option<i64> = db.query_row("SELECT emoji_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
@@ -196,6 +196,10 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
         Ok(f) => f,
         Err(res) => return res,
     };
+    if let Some(res) = crate::upload_post::over_quota(state, &form) {
+        form.discard().await;
+        return res;
+    }
     let res = if stage { stage_all(state, &p, &form, max).await } else { store_all(state, &p, &form, max).await };
     form.discard().await;
     res
