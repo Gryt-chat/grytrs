@@ -132,6 +132,15 @@ async fn own_transport_clients_get_no_webrtc_signalling_and_hear_each_other() {
     a.send(3, b"back");
     assert_eq!(b.receive(), b"back");
 
+    let (mut other, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{CONTROL}/server")).await.unwrap();
+    other.send(frame("server_register", &json!({ "server_id": "other", "server_password": "sec2", "room_id": "other_voice" }))).await.unwrap();
+    for event in ["user_audio_control", "user_hidden_peers", "disconnect_user"] {
+        other.send(frame(event, &json!({ "server_id": "other", "server_password": "sec2", "room_id": "srv_voice", "user_id": "b", "is_deafened": true, "hidden": ["a"] }))).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    a.send(4, b"still");
+    assert_eq!(b.receive(), b"still", "another server on this SFU reached into srv's room");
+
     let (seen_a, seen_b) = (events(&mut ws_a, Duration::from_millis(500)).await, events(&mut ws_b, Duration::from_millis(500)).await);
     for seen in [&seen_a, &seen_b] {
         assert!(names(seen).iter().all(|e| ROOM_EVENTS.contains(e)), "unexpected events: {:?}", names(seen));
