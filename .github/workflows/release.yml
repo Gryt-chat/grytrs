@@ -78,7 +78,7 @@ jobs:
             version="$core"
             prerelease=false
           else
-            last=$(git tag --list "v$core-beta.*" | sed "s/^v$core-beta\.//" | grep -E '^[0-9]+$' | sort -n | tail -n 1)
+            last=$(git tag --list "v$core-beta.*" | sed "s/^v$core-beta\.//" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)
             version="$core-beta.$(( ${last:-0} + 1 ))"
             prerelease=true
           fi
@@ -408,14 +408,3 @@ jobs:
           fi
           echo "::notice::$TAG is cleared. Fix the failure and run again with bump=none to reuse the number."
 
-  images:
-    name: Docker images
-    needs: [prepare, publish]
-    uses: ./.github/workflows/images.yml
-    with:
-      tag: ${{ needs.prepare.outputs.tag }}
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
