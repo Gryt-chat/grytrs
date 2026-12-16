@@ -81,6 +81,7 @@ struct Tile {
     name: String,
     worn: Option<String>,
     level: f32,
+    target: f32,
     muted: bool,
     deafened: bool,
     rtt: Option<f32>,
@@ -181,7 +182,7 @@ pub fn panel(
                 .load(std::sync::atomic::Ordering::Relaxed)
                 .then(|| if m.id == view.me { crate::call_stats::rtt().map(|r| r as f32) } else { view.peer_rtt.get(&m.id).copied() })
                 .flatten();
-            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt, camera: camera_underlay(view, &m.id) }
+            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, target: m.target, muted, deafened, rtt, camera: camera_underlay(view, &m.id) }
         })
         .collect();
     let mut shares = shares_here(view, open, &order);
@@ -1372,7 +1373,7 @@ fn tile(
         .bg(edge)
         .when(dragging, |d| d.opacity(0.85))
         .children(glow)
-        .child(halo(tint.hue, m.level, avatar))
+        .child(halo(&m.id, tint.hue, m.target, avatar))
         .child(div().relative().flex_none().size(px(avatar)).rounded(px(avatar / 2.0)).shadow(ui::avatar_ring()).child(
             match crate::owls::designed_for(&m.name, m.worn.as_deref())
                 .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
@@ -1676,8 +1677,31 @@ fn bar_button(
         .into_any_element()
 }
 
-pub fn halo(hue: f64, level: f32, avatar: f32) -> AnyElement {
+thread_local! {
+    static HALOS: std::cell::RefCell<std::collections::HashMap<String, (f32, std::time::Instant, u64)>> = Default::default();
+}
+
+fn eased(id: &str, target: f32) -> (f32, bool) {
+    let (now, frame) = (std::time::Instant::now(), crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed));
+    HALOS.with(|all| {
+        let mut all = all.borrow_mut();
+        let (v, at, drawn) = all.entry(id.to_string()).or_insert((target, now, frame));
+        if *drawn + 1 < frame {
+            *v = target;
+        }
+        *v = gryt_core::speaking::ease(*v, target, now.duration_since(*at).as_secs_f32());
+        let moving = (*v - target).abs() > 0.002;
+        if !moving {
+            *v = target;
+        }
+        (*at, *drawn) = (now, frame);
+        (*v, moving)
+    })
+}
+
+pub fn halo(id: &str, hue: f64, target: f32, avatar: f32) -> AnyElement {
     use gryt_core::speaking;
+    let (level, moving) = eased(id, target);
     let size = avatar * speaking::halo_scale(level);
     div()
         .absolute()
@@ -1686,6 +1710,7 @@ pub fn halo(hue: f64, level: f32, avatar: f32) -> AnyElement {
         .rounded(px(size / 2.0))
         .bg(gpui::hsla((hue / 360.0) as f32, 0.6, 0.62, 1.0))
         .opacity(speaking::halo_opacity(level))
+        .child(crate::display::keep_drawing(moving))
         .into_any_element()
 }
 
