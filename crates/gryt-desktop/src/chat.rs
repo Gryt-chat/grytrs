@@ -990,7 +990,8 @@ fn emoji_cell(
     n: usize,
     item: &Cell,
     message: &str,
-    cx: &mut Context<Client>,
+    client: gpui::WeakEntity<Client>,
+    cx: &mut gpui::App,
 ) -> gpui::Stateful<gpui::Div> {
     let src = item.src();
     let on = message.to_string();
@@ -1018,9 +1019,8 @@ fn emoji_cell(
                 .size(px(28.0))
                 .object_fit(gpui::ObjectFit::Contain)
         }))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            let _ = client.update(cx, |this, cx| {
                 if on == CARD_EMOJI {
                     this.card_edit.draft = crate::card_page::draft_now(this, cx);
                     let id = match src.strip_prefix(':').and_then(|s| s.strip_suffix(':')) {
@@ -1037,8 +1037,8 @@ fn emoji_cell(
                 this.toggle_picker("", window, cx);
                 this.close_menu();
                 cx.notify();
-            }),
-        )
+            });
+        })
 }
 
 pub const CARD_EMOJI: &str = "card-emoji";
@@ -1237,10 +1237,11 @@ fn picker(
                                         .into_any_element(),
                                 );
                                 for chunk in items.chunks(8) {
-                                    let row = div().flex().flex_none().h(px(44.0)).children(chunk.iter().map(|item| {
-                                        cell += 1;
-                                        emoji_cell(cell, item, &id, cx)
-                                    }));
+                                    let (first, cells, id, client) = (cell, chunk.to_vec(), id.clone(), cx.entity().downgrade());
+                                    cell += chunk.len();
+                                    let row = crate::lazy::lazy(gpui::size(px(352.0), px(44.0)), move |_, cx| {
+                                        div().flex().children(cells.iter().enumerate().map(|(i, item)| emoji_cell(first + i + 1, item, &id, client.clone(), cx))).into_any_element()
+                                    });
                                     children.push(row.into_any_element());
                                 }
                             }
