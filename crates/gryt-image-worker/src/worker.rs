@@ -63,6 +63,8 @@ impl Config {
     }
 }
 
+const UNJAILED: &str = "Only quarantined uploads are decoded in production, and they go through the jail";
+
 pub struct Worker {
     pub cfg: Config,
     db: Mutex<Connection>,
@@ -147,6 +149,9 @@ impl Worker {
             }
             if let Some(u) = use_of_key(&job.raw_s3_key) {
                 return self.quarantine_job(job_id, &job.file_id, &job.raw_s3_key, job.raw_bytes, u);
+            }
+            if self.cfg.production {
+                return Err(UNJAILED.into());
             }
             let max = self.db(db::upload_max_bytes)?;
             let r = legacy::process(&self.store, &job.file_id, &job.raw_s3_key, &job.raw_content_type, job.raw_bytes, max)?;
@@ -313,6 +318,9 @@ impl Worker {
     }
 
     pub fn backfill_colours(&self) {
+        if self.cfg.production {
+            return;
+        }
         let Ok(pending) = self.db(|d| db::files_missing_colour(d, self.cfg.backfill_batch)) else { return };
         for (file_id, key, _) in pending {
             if self.unreadable(&file_id) {
@@ -345,6 +353,9 @@ impl Worker {
     }
 
     pub fn upgrade_avatar_thumbnails(&self) {
+        if self.cfg.production {
+            return;
+        }
         let Ok(Some(px)) = self.db(|d| Ok(db::avatar_thumb_px(d))) else {
             eprintln!("[ImageWorker] Server publishes no avatar thumbnail size — skipping thumbnail upgrade");
             return;
@@ -549,4 +560,46 @@ fn a_live_worker_keeps_its_claim_even_if_the_job_is_slow() {
         std::fs::remove_file(dir.join(format!("image-job-{slot}.lock"))).unwrap();
     }
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn production_never_decodes_outside_the_jail() {
+    for production in [true, false] {
+        let dir = std::env::temp_dir().join(format!("gryt-unjailed-{}-{production}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::new(dir.join("uploads"));
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(64, 64, image::Rgb([200, 40, 40])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        for key in ["uploads/a.png", "avatars/b.png", "thumbnails/b.avif"] {
+            store.put(key, &png, "image/png").unwrap();
+        }
+        let d = db::open(&dir).unwrap();
+        d.execute_batch(
+            "CREATE TABLE files (file_id TEXT, s3_key TEXT, mime TEXT, size INTEGER, thumbnail_key TEXT, thumbnail_px INTEGER, dominant_color TEXT, created_at TEXT);
+             CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, file_id TEXT, status TEXT, raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER, error_message TEXT, created_at TEXT, updated_at TEXT);
+             CREATE TABLE server_config (id TEXT, avatar_thumb_px REAL, upload_max_bytes INTEGER, chat_video_mode TEXT);
+             INSERT INTO server_config VALUES ('config', 256, NULL, NULL);
+             INSERT INTO files VALUES ('a', 'uploads/a.png', 'image/png', 1, NULL, NULL, NULL, '1'), ('b', 'avatars/b.png', 'image/png', 1, 'thumbnails/b.avif', 64, '#000000', '2');
+             INSERT INTO image_jobs VALUES ('j', 'a', 'queued', 'uploads/a.png', 'image/png', 1, NULL, '1', '1');",
+        )
+        .unwrap();
+        drop(d);
+        let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 1, health_host: None, backfill_ms: 5000, backfill_batch: 20, version: "t".into(), production, image_jail: None };
+        let w = Worker::new(cfg, store).unwrap();
+        w.run_one("j");
+        w.backfill_colours();
+        w.upgrade_avatar_thumbnails();
+        let status: String = w.db(|d| d.query_row("SELECT status FROM image_jobs", [], |r| r.get(0))).unwrap();
+        let colour: Option<String> = w.db(|d| d.query_row("SELECT dominant_color FROM files WHERE file_id = 'a'", [], |r| r.get(0))).unwrap();
+        let thumb_px: i64 = w.db(|d| d.query_row("SELECT thumbnail_px FROM files WHERE file_id = 'b'", [], |r| r.get(0))).unwrap();
+        if production {
+            assert_eq!((status.as_str(), colour, thumb_px), ("error", None, 64));
+        } else {
+            assert_eq!(status, "done");
+            assert!(colour.is_some());
+            assert_eq!(thumb_px, 256);
+        }
+        drop(w);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
