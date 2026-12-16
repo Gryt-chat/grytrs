@@ -190,6 +190,9 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
     if (fmt == ImageFormat::Jpeg && !jpeg_complete(b)) || (fmt == ImageFormat::WebP && pages.is_some() && !webp_animation_whole(b)) {
         return Err(UNREADABLE);
     }
+    if fmt == ImageFormat::Avif {
+        gryt_image_worker::decode::check_av1_frames(b).map_err(|_| UNREADABLE)?;
+    }
     if ycbcr.is_none() {
         decode_first(b, fmt).map_err(|_| UNREADABLE)?;
     }

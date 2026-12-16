@@ -3292,12 +3292,14 @@ name = "gryt-image-worker"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dav1d",
  "flate2",
  "getrandom 0.3.4",
  "image",
  "libc",
  "libwebp-sys",
  "moxcms",
+ "mp4parse",
  "rusqlite",
  "serde_json",
  "tiff",
