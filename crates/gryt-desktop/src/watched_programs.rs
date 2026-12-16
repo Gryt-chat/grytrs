@@ -249,23 +249,11 @@ fn picker(options: Vec<String>, cx: &mut Context<Client>) -> AnyElement {
             MENU_OPEN.fetch_xor(true, Ordering::Relaxed);
             cx.notify();
         }));
+    let rows = options.len();
     let menu = (open && !options.is_empty()).then(|| {
         div()
-            .id("watched-pick-menu")
-            .absolute()
-            .top(px(48.0))
-            .left_0()
-            .right_0()
-            .max_h(px(240.0))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .children(options.into_iter().enumerate().map(|(i, name)| {
                 let on = name == picked;
                 div()
@@ -287,7 +275,7 @@ fn picker(options: Vec<String>, cx: &mut Context<Client>) -> AnyElement {
                     }))
             }))
     });
-    div().relative().child(trigger).children(menu.map(|m| gpui::deferred(m).with_priority(1))).into_any_element()
+    div().relative().child(trigger).children(menu.map(|m| gpui::deferred(crate::select::dropdown("watched-pick", rows, Some(240.0), m)).with_priority(1))).into_any_element()
 }
 
 fn field(label: &'static str, body: impl IntoElement) -> gpui::Div {

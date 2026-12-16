@@ -24,6 +24,120 @@ pub fn close() {
     *OPEN.lock().expect("select") = None;
 }
 
+const GAP: f32 = 4.0;
+const MARGIN: f32 = 8.0;
+
+pub fn list_height(rows: usize) -> f32 {
+    rows as f32 * 36.0 + 10.0
+}
+
+pub fn placement(top: f32, bottom: f32, viewport: f32, content: f32) -> (bool, f32) {
+    let below = viewport - bottom - GAP - MARGIN;
+    let above = top - GAP - MARGIN;
+    let up = content > below && (content <= above || above > below);
+    (up, if up { above } else { below }.max(0.0))
+}
+
+struct Ease {
+    flip: f32,
+    max: f32,
+    at: i64,
+}
+
+thread_local! {
+    static EASE: std::cell::RefCell<std::collections::HashMap<String, Ease>> = Default::default();
+    static SCROLL: std::cell::RefCell<std::collections::HashMap<String, gpui::ScrollHandle>> = Default::default();
+}
+
+pub struct Dropdown {
+    key: String,
+    content: f32,
+    cap: f32,
+    list: Option<gpui::Div>,
+}
+
+// Goes in the trigger's relative box; opens down or up and caps its height from the trigger's bounds every frame.
+pub fn dropdown(key: &str, rows: usize, cap: Option<f32>, list: gpui::Div) -> Dropdown {
+    let cap = cap.unwrap_or(f32::INFINITY);
+    Dropdown { key: key.to_string(), content: list_height(rows).min(cap), cap, list: Some(list) }
+}
+
+fn shell(key: &str, list: gpui::Div, width: gpui::Pixels, max: f32) -> AnyElement {
+    let handle = SCROLL.with_borrow_mut(|m| m.entry(key.to_string()).or_default().clone());
+    div()
+        .relative()
+        .w(width)
+        .rounded(px(t::radius_md()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .shadow_lg()
+        .occlude()
+        .child(div().id(gpui::SharedString::from(format!("{key}-list"))).max_h(px((max - 2.0).max(0.0))).overflow_y_scroll().track_scroll(&handle).p_1().child(list))
+        .children(crate::ui::scrollbar(self::key(format!("{key}-bar")), &handle))
+        .into_any_element()
+}
+
+impl IntoElement for Dropdown {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Dropdown {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<AnyElement>;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, ()) {
+        let mut style = gpui::Style::default();
+        style.position = gpui::Position::Absolute;
+        style.inset = gpui::Edges::all(px(0.0).into());
+        (window.request_layout(style, None, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) -> Option<AnyElement> {
+        let (top, bottom, view) = (f32::from(bounds.top()), f32::from(bounds.bottom()), f32::from(window.viewport_size().height));
+        let (up, room) = placement(top, bottom, view, self.content);
+        let (want_flip, want_max) = (if up { 1.0 } else { 0.0 }, room.min(self.cap));
+        let now = crate::now_ms();
+        let (flip, max, settled) = EASE.with_borrow_mut(|m| {
+            let e = m.entry(self.key.clone()).or_insert(Ease { flip: want_flip, max: want_max, at: 0 });
+            let k = if gryt_core::spring::reduced() || now - e.at > 250 { 1.0 } else { 1.0 - (-((now - e.at) as f32) / 60.0).exp() };
+            e.flip += (want_flip - e.flip) * k;
+            e.max = if want_max < e.max { want_max } else { e.max + (want_max - e.max) * k };
+            let settled = (want_flip - e.flip).abs() < 0.01 && (want_max - e.max).abs() < 0.5;
+            if settled {
+                (e.flip, e.max) = (want_flip, want_max);
+            }
+            e.at = now;
+            (e.flip, e.max, settled)
+        });
+        if !settled {
+            window.request_animation_frame();
+        }
+        let mut el = shell(&self.key, self.list.take()?, bounds.size.width, max);
+        let size = el.layout_as_root(gpui::size(gpui::AvailableSpace::Definite(bounds.size.width), gpui::AvailableSpace::MinContent), window, cx);
+        let (down, above) = (f32::from(bounds.size.height) + GAP, -GAP - f32::from(size.height));
+        el.prepaint_at(gpui::point(bounds.origin.x, bounds.origin.y + px(down + (above - down) * flip)), window, cx);
+        Some(el)
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), el: &mut Option<AnyElement>, window: &mut gpui::Window, cx: &mut gpui::App) {
+        if let Some(el) = el {
+            el.paint(window, cx);
+        }
+    }
+}
+
 pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
     sized(id, current, options, false, cx)
 }
@@ -57,21 +171,11 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
             drop(held);
             cx.notify();
         }));
+    let rows = options.len();
     let list = open.then(|| {
         div()
-            .absolute()
-            .top(px(if small { 40.0 } else { 48.0 }))
-            .left_0()
-            .right_0()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .shadow_lg()
-            .occlude()
             .children(options.into_iter().enumerate().map(|(ix, (label, on, pick))| {
                 div()
                     .id((id, ix))
@@ -94,7 +198,7 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
                     }))
             }))
     });
-    div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(2))).into_any_element()
+    div().relative().child(trigger).children(list.map(|l| gpui::deferred(dropdown(id, rows, None, l)).with_priority(2))).into_any_element()
 }
 
 pub fn combobox_small(
@@ -133,24 +237,11 @@ pub fn combobox_small(
             .into_any_element();
     }
     let typed = query.read(cx).text().trim().to_lowercase();
+    let rows = options.len().max(1);
     let shown: Vec<_> = options.into_iter().filter(|(label, _, _)| typed.is_empty() || label.to_lowercase().contains(&typed)).collect();
     let list = div()
-        .id(gpui::SharedString::from(format!("{id}-list")))
-        .absolute()
-        .top(px(40.0))
-        .left_0()
-        .right_0()
         .flex()
         .flex_col()
-        .p_1()
-        .max_h(px(240.0))
-        .overflow_y_scroll()
-        .rounded(px(t::radius_md()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .shadow_lg()
-        .occlude()
         .children((shown.is_empty()).then(|| div().px_3().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(empty)))
         .children(shown.into_iter().enumerate().map(|(ix, (label, on, pick))| {
             div()
@@ -192,6 +283,27 @@ pub fn combobox_small(
                 .text_size(px(t::TEXT_SM))
                 .child(div().flex_1().min_w(px(0.0)).child(query.clone())),
         )
-        .child(gpui::deferred(list).with_priority(2))
+        .child(gpui::deferred(dropdown(id, rows, Some(240.0), list)).with_priority(2))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{list_height, placement};
+
+    #[test]
+    fn a_list_opens_below_when_it_fits_and_above_when_only_that_fits() {
+        let list = list_height(9);
+        assert_eq!(placement(100.0, 144.0, 900.0, list), (false, 744.0));
+        assert_eq!(placement(700.0, 744.0, 900.0, list), (true, 688.0));
+    }
+
+    #[test]
+    fn a_list_that_fits_neither_way_takes_the_roomier_side() {
+        let list = list_height(30);
+        assert_eq!(placement(500.0, 544.0, 900.0, list), (true, 488.0));
+        assert_eq!(placement(100.0, 144.0, 900.0, list), (false, 744.0));
+        assert_eq!(placement(-200.0, -156.0, 900.0, list), (false, 1044.0));
+        assert_eq!(placement(950.0, 994.0, 900.0, list).1, 938.0);
+    }
 }

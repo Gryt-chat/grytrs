@@ -125,6 +125,10 @@ mod mac {
         0
     }
 
+    pub fn defaults() -> (Option<String>, Option<String>) {
+        (default(DEFAULT_IN).and_then(name), default(DEFAULT_OUT).and_then(name))
+    }
+
     pub fn watch() {
         for sel in [DEFAULT_IN, DEFAULT_OUT] {
             let a = addr(sel, GLOBAL);
@@ -184,6 +188,40 @@ pub fn list() -> Option<(Vec<String>, Vec<String>)> {
     return Some(mac::list());
     #[cfg(not(target_os = "macos"))]
     None
+}
+
+#[cfg(windows)]
+mod win {
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Media::Audio::{EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender};
+    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ};
+
+    const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
+
+    fn name(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Option<String> {
+        unsafe {
+            let store = e.GetDefaultAudioEndpoint(flow, eConsole).ok()?.OpenPropertyStore(STGM_READ).ok()?;
+            Some(store.GetValue(&FRIENDLY_NAME).ok()?.to_string()).filter(|n| !n.is_empty())
+        }
+    }
+
+    // The same friendly names the voice engine lists devices by.
+    pub fn defaults() -> (Option<String>, Option<String>) {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        match unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
+            Ok(e) => (name(&e, eCapture), name(&e, eRender)),
+            Err(_) => (None, None),
+        }
+    }
+}
+
+pub fn defaults() -> (Option<String>, Option<String>) {
+    #[cfg(target_os = "macos")]
+    return mac::defaults();
+    #[cfg(windows)]
+    return win::defaults();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    (None, None)
 }
 
 pub fn watch() {

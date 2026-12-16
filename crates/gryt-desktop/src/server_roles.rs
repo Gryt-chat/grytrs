@@ -337,7 +337,7 @@ fn row(
                                 drop(st);
                                 cx.notify();
                             }),
-                        )).children(menu)
+                        )).children(menu.map(|m| gpui::deferred(m).with_priority(1)))
                 })),
         )
         .into_any_element()

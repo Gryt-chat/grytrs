@@ -828,6 +828,8 @@ pub struct Shared {
     pub mic_devices: Vec<String>,
     pub speaker_devices: Vec<String>,
     pub fresh_mics: Vec<String>,
+    pub os_mic: Option<String>,
+    pub os_speaker: Option<String>,
     pub device_menu: Option<call_devices::Menu>,
     pub device_select_open: bool,
     pub mic_name: String,
@@ -4180,6 +4182,7 @@ impl Client {
         }
         st.mic_devices = mics.clone();
         st.speaker_devices = speakers.clone();
+        (st.os_mic, st.os_speaker) = audio_devices::defaults();
         self.devices = Some((mics, speakers));
     }
 
@@ -4223,7 +4226,7 @@ impl Client {
 
     pub fn choose_mic(&mut self, name: String) {
         self.engine.send(&format!("mic {name}"));
-        user_store_file::set("micID", serde_json::json!(name));
+        user_store_file::set("micID", serde_json::json!(if name.is_empty() { "default" } else { name.as_str() }));
         self.shared.lock().expect("ui state").mic_name = name;
     }
 
