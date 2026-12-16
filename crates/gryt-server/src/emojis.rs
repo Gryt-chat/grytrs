@@ -185,6 +185,9 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
             Ok(p) => p,
             Err(res) => return res,
         };
+        if let Err(res) = crate::api::may(&db, &p, "manage_emojis") {
+            return res;
+        }
         let cfg = crate::db::members::server_config(&db).ok().flatten();
         if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
             return res;
