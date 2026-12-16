@@ -482,6 +482,8 @@ pub(crate) fn peer_connected(state: &State, reporter: &str, p: &Value, up: bool)
 
 const VOICE_RECOVERY_GRACE_MS: i64 = 45_000;
 const SFU_RECONNECT_GRACE_MS: i64 = 10_000;
+// Long enough for apps to ask for their rooms again after this server restarts.
+const UNRECOGNISED_MS: i64 = 30_000;
 
 #[derive(Clone)]
 pub struct Stash {
@@ -806,7 +808,33 @@ pub(crate) fn push_capabilities(state: &State, room: &str, user: &str, always: b
     }
 }
 
+fn recognised(state: &State, room: &str, user: &str, joining: bool) -> bool {
+    let Some(channel) = room.strip_prefix(&format!("{}_", state.cfg.server_id)).filter(|c| !c.is_empty()) else { return false };
+    if channel.strip_prefix("doctor:") == Some(user) {
+        return true;
+    }
+    let granted = state.clients.lock().unwrap().values().any(|c| c.server_user_id.as_deref() == Some(user) && c.voice.voice_channel_id == channel && (joining || c.voice.has_joined_channel));
+    granted || state.stash.lock().unwrap().get(user).is_some_and(|s| s.voice_channel_id == channel)
+}
+
+pub(crate) fn forget_member_voice(state: &State, sid: &str) {
+    forget_stash(state, sid);
+    if let Some(sfu) = state.sfu.get()
+        && let Some(t) = sfu.tracked(sid)
+    {
+        sfu.disconnect_user(&t.room_id, sid);
+        sfu.untrack(sid);
+    }
+}
+
 pub(crate) fn on_peer_joined(state: &State, room: &str, user: &str) {
+    if !recognised(state, room, user, true) {
+        eprintln!("[Voice] {user} joined {room} on the SFU without asking this server; disconnecting");
+        if let Some(sfu) = state.sfu.get() {
+            sfu.disconnect_user(room, user);
+        }
+        return;
+    }
     clear_grace(state, user);
     if let Some(sfu) = state.sfu.get() {
         sfu.untrack(user);
@@ -840,10 +868,22 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
     let prefix = format!("{}_", state.cfg.server_id);
     let mut users: Vec<String> = Vec::new();
     let mut channel_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let now = crate::time::now_ms();
+    let mut strangers = std::collections::HashSet::new();
     for r in rooms {
         let room_id = r["room_id"].as_str().unwrap_or("");
         let channel = room_id.strip_prefix(&prefix).unwrap_or(room_id).to_string();
         for uid in r["user_ids"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if !recognised(state, room_id, uid, false) {
+                let key = format!("{room_id}|{uid}");
+                let since = *state.unrecognised.lock().unwrap().entry(key.clone()).or_insert(now);
+                strangers.insert(key);
+                if now - since >= UNRECOGNISED_MS {
+                    eprintln!("[Voice] {uid} is in {room_id} on the SFU but not in that channel here; disconnecting");
+                    sfu.disconnect_user(room_id, uid);
+                }
+                continue;
+            }
             if !users.iter().any(|u| u == uid) {
                 users.push(uid.into());
             }
@@ -858,6 +898,7 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
             }
         }
     }
+    state.unrecognised.lock().unwrap().retain(|k, _| strangers.contains(k));
     let has = |u: &str| users.iter().any(|x| x == u);
     let mut changed = false;
     for c in state.clients.lock().unwrap().values_mut() {
@@ -882,7 +923,6 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
         apply_stash(state, &sock, &held, &channel);
         changed = true;
     }
-    let now = crate::time::now_ms();
     let held: Vec<(String, Stash)> = state.stash.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     for (uid, s) in held {
         if has(&uid) || (grace_active(state, &uid, now) && recovering_socket(state, &uid, s.held_at).is_some()) {
@@ -975,6 +1015,52 @@ mod peer_tests {
 
     fn connected(state: &State, id: &str) -> bool {
         state.clients.lock().unwrap()[id].voice.is_connected_to_voice
+    }
+
+    #[test]
+    fn the_sfu_keeps_only_peers_this_server_put_in_that_channel() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let (sfu, mut rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu.clone());
+        let room = |channel: &str| format!("{}_{channel}", state.cfg.server_id);
+        let mut kicked = || {
+            let mut out = vec![];
+            while let Ok(m) = rx.try_recv() {
+                let v: serde_json::Value = serde_json::from_str(m.to_text().unwrap()).unwrap();
+                let d: serde_json::Value = serde_json::from_str(v["data"].as_str().unwrap()).unwrap();
+                if v["event"] == "disconnect_user" {
+                    out.push(format!("{}|{}", d["room_id"].as_str().unwrap(), d["user_id"].as_str().unwrap()));
+                }
+            }
+            out
+        };
+        let mut c = Client { seq: 1, server_user_id: Some("ua".into()), ..Default::default() };
+        c.voice.voice_channel_id = "lounge".into();
+        state.clients.lock().unwrap().insert("a".into(), c);
+
+        super::on_peer_joined(&state, &room("lounge"), "ua");
+        super::on_peer_joined(&state, &room("doctor:ua"), "ua");
+        assert!(kicked().is_empty() && sfu.tracked("ua").is_some(), "a granted join or its own doctor room was refused");
+        super::on_peer_joined(&state, &room("lounge"), "stranger");
+        super::on_peer_joined(&state, &room("games"), "ua");
+        super::on_peer_joined(&state, &room("doctor:ub"), "ua");
+        super::on_peer_joined(&state, "other_lounge", "ua");
+        assert_eq!(kicked(), [room("lounge|stranger"), room("games|ua"), room("doctor:ub|ua"), "other_lounge|ua".into()]);
+
+        let sync = |users: &[&str]| super::on_sync(&state, &[json!({ "room_id": room("lounge"), "user_ids": users })]);
+        sync(&["ua"]);
+        assert!(kicked().is_empty(), "a join still on its way was cut short");
+        for since in state.unrecognised.lock().unwrap().values_mut() {
+            *since -= super::UNRECOGNISED_MS;
+        }
+        sync(&["ua"]);
+        assert_eq!(kicked(), [room("lounge|ua")], "a peer that never said channel_joined stayed in");
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.has_joined_channel = true;
+        sync(&["ua"]);
+        assert!(kicked().is_empty() && state.unrecognised.lock().unwrap().is_empty());
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice = Default::default();
+        super::on_peer_joined(&state, &room("lounge"), "ua");
+        assert_eq!(kicked(), [room("lounge|ua")], "a peer kicked from voice got back in");
     }
 
     #[test]
