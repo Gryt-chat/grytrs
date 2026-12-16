@@ -136,6 +136,7 @@ pub fn start_inline(c: &Client) {
 }
 
 static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BIG_QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SCAN_SEEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static SCAN_OWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -211,17 +212,30 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         Some(N::Showing { qr, code, .. }) => Some((qr.clone(), code.clone())),
         _ => None,
     };
+    let big = BIG_QR.load(std::sync::atomic::Ordering::Relaxed);
+    let side = if big { 320.0 } else { 176.0 };
     let code_box = match &showing {
-        Some((qr, _)) => div().flex_none().size(px(128.0)).child(crate::linking::qr_code_sized(&p::link_url(qr), 128.0)),
+        Some((qr, _)) => div()
+            .id("account-scan-qr")
+            .flex_none()
+            .size(px(side))
+            .cursor_pointer()
+            .child(crate::linking::qr_code_sized(&p::link_url(qr), side))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                BIG_QR.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+                cx.notify();
+            }))
+            .into_any_element(),
         None => div()
             .flex_none()
-            .size(px(128.0))
+            .size(px(side))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(t::radius_md()))
             .bg(rgb(t::SURFACE_RAISED))
-            .child(ui::spinner("account-scan-spinner", 16.0)),
+            .child(ui::spinner("account-scan-spinner", 16.0))
+            .into_any_element(),
     };
     let no_camera = showing.map(|(_, code)| {
         div()
@@ -236,7 +250,8 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     });
     div()
         .flex()
-        .items_center()
+        .when(big, |d| d.flex_col().items_start())
+        .when(!big, |d| d.items_center())
         .gap_4()
         .child(code_box)
         .child(
