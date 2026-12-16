@@ -120,7 +120,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
         };
         let limit = match p.get("limit").and_then(Value::as_f64) {
             Some(l) if l.fract() != 0.0 || !l.is_finite() => return Err(rusqlite::Error::InvalidParameterName("limit".into())),
-            Some(l) => l as i64,
+            Some(l) => (l as i64).clamp(1, 100),
             None => 50,
         };
         let hidden = msgs::blocked_server_ids_for(&db, &sid)?;
