@@ -184,17 +184,20 @@ impl Udp {
         if unproven && self.follow(&s, addr, &opened, now) {
             return;
         }
-        let m = member.unwrap_or_else(|| {
-            let (udp, id) = (Arc::downgrade(self), s.id);
-            let close = move || {
-                if let Some(u) = udp.upgrade() {
-                    u.sessions.lock().unwrap().remove(&id);
-                }
-            };
-            let m = s.hub.join(&s.room_id, &s.peer_id, Box::new(SessionOut(Arc::downgrade(&s))), Some(Box::new(close)));
-            s.live.lock().unwrap().member = Some(m.clone());
-            m
-        });
+        let m = match member {
+            Some(m) => m,
+            None => {
+                let (udp, id) = (Arc::downgrade(self), s.id);
+                let close = move || {
+                    if let Some(u) = udp.upgrade() {
+                        u.sessions.lock().unwrap().remove(&id);
+                    }
+                };
+                let Some(m) = s.hub.join_checked(&s.room_id, &s.peer_id, Box::new(SessionOut(Arc::downgrade(&s))), Some(Box::new(close))) else { return };
+                s.live.lock().unwrap().member = Some(m.clone());
+                m
+            }
+        };
         if opened.1.is_empty() && s.live.lock().unwrap().proven(now) == Some(addr) {
             s.send_to(addr, &vec![0; 4 + s.hub.kind.header]);
         }
