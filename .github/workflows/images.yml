@@ -1,17 +1,34 @@
 name: Images
 
 on:
-  workflow_call:
-    inputs:
-      tag:
-        required: true
-        type: string
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag to build, e.g. v1.0.1 or v1.1.0-beta.2"
+      image:
+        description: "Image to release"
         required: true
-        type: string
+        type: choice
+        options:
+          - server
+          - sfu
+          - image-worker
+      channel:
+        description: "Release channel"
+        required: true
+        default: "beta"
+        type: choice
+        options:
+          - beta
+          - latest
+      bump:
+        description: "Version change"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
   pull_request:
     paths:
       - "crates/*/Dockerfile"
@@ -22,13 +39,66 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: images-${{ inputs.image || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    name: Work out the version
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - id: version
+        shell: bash
+        env:
+          IMAGE: ${{ inputs.image }}
+          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          stable=$(git tag --list "$IMAGE-v*" --sort=-v:refname | grep -v -- -beta | head -n 1 || true)
+          # 1.0.1 is the last version the desktop release pushed every image as.
+          stable="${stable:-$IMAGE-v1.0.1}"
+          IFS=. read -r major minor patch <<< "${stable#"$IMAGE"-v}"
+          case "$BUMP" in
+            none) ;;
+            patch) patch=$((patch + 1)) ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+          esac
+          core="$major.$minor.$patch"
+          if [[ "$CHANNEL" == "latest" ]]; then
+            version="$core"
+          else
+            last=$(git tag --list "$IMAGE-v$core-beta.*" | sed "s/^$IMAGE-v$core-beta\.//" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)
+            version="$core-beta.$(( ${last:-0} + 1 ))"
+          fi
+          if git rev-parse -q --verify "refs/tags/$IMAGE-v$version" >/dev/null; then
+            echo "::error::$IMAGE-v$version is already tagged"
+            exit 1
+          fi
+          echo "::notice::Releasing $IMAGE $version"
+          {
+            echo "version=$version"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.image }} (${{ matrix.arch }})
+    needs: prepare
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        image: [server, image-worker, sfu]
+        image: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.image) || '["server", "image-worker", "sfu"]') }}
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -46,7 +116,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.sha }}
+          ref: ${{ needs.prepare.outputs.sha || github.sha }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -60,15 +130,13 @@ jobs:
       - name: Build
         shell: bash
         env:
-          TAG: ${{ inputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          version="${version:-0.0.0-dev}"
+          version="${VERSION:-0.0.0-dev}"
           if [[ "$PUSH" == "true" ]]; then
-            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || { echo "::error::$TAG is not a release tag"; exit 1; }
             output="type=image,name=$REPO,push-by-digest=true,name-canonical=true,push=true"
           else
             output="type=cacheonly"
@@ -98,30 +166,28 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish ${{ matrix.image }}
-    if: github.event_name != 'pull_request'
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [server, image-worker, sfu]
+    name: Publish ${{ inputs.image }}
+    if: github.event_name == 'workflow_dispatch'
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       packages: write
       id-token: write
       attestations: write
     env:
-      REPO: ghcr.io/gryt-chat/${{ matrix.image }}-rs
+      REPO: ghcr.io/gryt-chat/${{ inputs.image }}-rs
+      IMAGE: ${{ inputs.image }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: digest-${{ matrix.image }}-*
+          pattern: digest-${{ inputs.image }}-*
           path: ${{ runner.temp }}/digests
           merge-multiple: true
 
@@ -136,11 +202,9 @@ jobs:
       - name: Tag the multi-arch image
         id: tag
         shell: bash
-        env:
-          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          version="${TAG#v}"
+          version="$VERSION"
           tags=(-t "$REPO:$version")
           if [[ "$version" == *-beta.* ]]; then
             tags+=(-t "$REPO:latest-beta")
@@ -148,8 +212,8 @@ jobs:
             IFS=. read -r major minor _ <<< "$version"
             tags+=(-t "$REPO:$major.$minor" -t "$REPO:$major" -t "$REPO:latest")
             # latest-beta follows a stable release unless a beta of a newer version is out.
-            beta=$(git tag --list 'v*-beta.*' --sort=-v:refname | head -n 1)
-            beta_core="${beta#v}"
+            beta=$(git tag --list "$IMAGE-v*-beta.*" --sort=-v:refname | head -n 1)
+            beta_core="${beta#"$IMAGE"-v}"
             beta_core="${beta_core%%-*}"
             if [[ -z "$beta" || "$(printf '%s\n' "$beta_core" "$version" | sort -V | tail -n 1)" == "$version" ]]; then
               tags+=(-t "$REPO:latest-beta")
@@ -167,3 +231,8 @@ jobs:
           subject-name: ${{ env.REPO }}
           subject-digest: ${{ steps.tag.outputs.digest }}
           push-to-registry: true
+
+      - name: Tag the commit
+        run: |
+          git tag "$IMAGE-v$VERSION"
+          git push origin "$IMAGE-v$VERSION"
