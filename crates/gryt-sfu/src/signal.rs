@@ -217,6 +217,8 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             sfu.rooms.still_here(&room_id);
         }
     };
+    // Out of the room first, so a media join racing this cleanup is refused rather than left behind.
+    sfu.rooms.remove_peer(&room_id, &c.id);
     if sfu.wt.is_some() {
         sfu.audio.drop_peer(&c.id);
         if let Some(video) = &sfu.video {
@@ -226,7 +228,6 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             udp.forget(&c.id);
         }
     }
-    sfu.rooms.remove_peer(&room_id, &c.id);
     room_changed(sfu, &room_id);
     ended
 }

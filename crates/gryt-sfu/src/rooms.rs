@@ -279,6 +279,10 @@ impl Manager {
         n
     }
 
+    pub fn has_peer(&self, room_id: &str, client_id: &str) -> bool {
+        self.state.lock().unwrap().rooms.get(room_id).is_some_and(|r| r.peers.iter().any(|(c, _)| c == client_id))
+    }
+
     pub fn may_speak(&self, room_id: &str, client_id: &str) -> bool {
         self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.can(token::CAP_SPEAK))
     }
