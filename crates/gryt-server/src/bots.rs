@@ -138,6 +138,10 @@ fn rank_of(conn: &Conn, st: &Standing, p: &Value) -> Option<f64> {
     Some(rank)
 }
 
+fn may_change(current: f64, next: f64, actor_rank: i64) -> bool {
+    current < actor_rank as f64 && next < actor_rank as f64
+}
+
 fn wanted(p: &Value) -> Vec<Permission> {
     p.get("permissions").map(normalize).unwrap_or_default()
 }
@@ -273,6 +277,10 @@ pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let rank = rank.max(0.0);
+        if !may_change(b.rank, rank, st.rank) {
+            fail(conn, "forbidden", "Cannot change a bot to or from your own rank or above.");
+            return Ok(None);
+        }
         db.execute(
             "UPDATE bots SET granted_permissions = ?, rank = ?, updated_at = ? WHERE registration_id = ?",
             params![perms_json(granted), rank as i64, crate::time::iso_now(), reg],
@@ -285,12 +293,16 @@ pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
 
 pub(crate) fn revoke(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "server:bots:revoke", "Failed to revoke the bot.", |db| {
-        let Some((auth, _)) = auth_with(state, db, conn, p, Some("manage_bots"))? else { return Ok(None) };
+        let Some((auth, st)) = auth_with(state, db, conn, p, Some("manage_bots"))? else { return Ok(None) };
         let Some(reg) = p.get("registrationId").and_then(Value::as_str).map(crate::js::trim) else {
             fail(conn, "invalid_payload", "registrationId is required.");
             return Ok(None);
         };
         let existing = by(db, "registration_id", reg)?;
+        if existing.as_ref().is_some_and(|b| !may_change(b.rank, 0.0, st.rank)) {
+            fail(conn, "forbidden", "Cannot revoke a bot at or above your own rank.");
+            return Ok(None);
+        }
         if db.execute("DELETE FROM bots WHERE registration_id = ?", [reg])? == 0 {
             fail(conn, "bot_missing", "No such bot.");
             return Ok(None);
@@ -316,4 +328,17 @@ pub(crate) fn policy(state: &State, conn: &Conn, p: &Value) {
         conn.emit("server:bots", view(db)?);
         Ok(None)
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_change;
+
+    #[test]
+    fn a_bot_is_only_changed_below_the_actors_rank() {
+        assert!(may_change(10.0, 20.0, 50));
+        assert!(!may_change(10.0, 50.0, 50));
+        assert!(!may_change(60.0, 10.0, 50));
+        assert!(!may_change(50.0, 0.0, 50));
+    }
 }
