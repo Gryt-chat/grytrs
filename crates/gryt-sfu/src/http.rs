@@ -75,6 +75,15 @@ fn counted(ip: std::net::IpAddr) -> bool {
     }
 }
 
+// The address `hops` proxies in from the right of X-Forwarded-For, or the socket's when the chain is short.
+fn client_addr(socket: std::net::IpAddr, forwarded: &str, hops: usize) -> std::net::IpAddr {
+    let chain: Vec<&str> = forwarded.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    match chain.len().checked_sub(hops) {
+        Some(i) if hops > 0 => chain[i].parse().unwrap_or(socket),
+        _ => socket,
+    }
+}
+
 fn claim(ip: std::net::IpAddr, max: usize) -> Result<Option<AddressSlot>, ()> {
     if !counted(ip) {
         return Ok(None);
@@ -89,9 +98,13 @@ fn claim(ip: std::net::IpAddr, max: usize) -> Result<Option<AddressSlot>, ()> {
     Ok(Some(AddressSlot(ip)))
 }
 
+fn forwarded_for(req: &Request<Incoming>) -> String {
+    req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",")
+}
+
 fn signalling(sfu: Arc<Sfu>, req: Request<Incoming>, server: bool) -> Option<Res> {
     let slot = match req.extensions().get::<PeerAddr>().filter(|_| !server) {
-        Some(PeerAddr(ip)) => match claim(*ip, SIGNAL_PER_ADDRESS) {
+        Some(PeerAddr(ip)) => match claim(client_addr(*ip, &forwarded_for(&req), sfu.cfg.trusted_proxy_hops), SIGNAL_PER_ADDRESS) {
             Ok(slot) => slot,
             Err(()) => return Some(http_error(StatusCode::TOO_MANY_REQUESTS, "Too many connections from this address\n")),
         },
@@ -456,6 +469,18 @@ mod tests {
         drop(a);
         assert!(claim(ip("198.51.100.9"), 2).unwrap().is_some());
         drop(b);
+    }
+
+    #[test]
+    fn a_trusted_proxy_hands_on_the_client_address() {
+        use super::client_addr;
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        let edge = ip("172.20.0.2");
+        assert_eq!(client_addr(edge, "198.51.100.9", 1), ip("198.51.100.9"));
+        assert_eq!(client_addr(edge, "203.0.113.1, 198.51.100.9", 1), ip("198.51.100.9"));
+        assert_eq!(client_addr(edge, "198.51.100.9", 0), edge);
+        assert_eq!(client_addr(edge, "", 1), edge);
+        assert_eq!(client_addr(edge, "not-an-address", 1), edge);
     }
 
     use std::sync::{Arc, Mutex};
