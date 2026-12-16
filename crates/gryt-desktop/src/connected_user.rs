@@ -1,5 +1,5 @@
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, AnimationExt, Context, MouseButton};
-use crate::{icons, images, skeletons, theme as t, Client, Shared};
+use gpui::{div, img, prelude::*, px, AnyElement, AnimationExt, Context, MouseButton};
+use crate::{icons, images, skeletons, theme as t, theme::{rgb, rgba}, Client, Shared};
 
 const AVATAR: f32 = 24.0;
 const RING: f32 = 2.0;
@@ -87,7 +87,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         return row;
     }
     let in_call = view.in_voice.as_deref() == Some(channel);
-    let edge = if in_call { rgb(t::ACCENT_6) } else { gpui::rgba(t::ACCENT_A3) };
+    let edge = if in_call { rgb(t::ACCENT_6) } else { rgba(t::ACCENT_A3) };
     let people: Vec<AnyElement> = here
         .iter()
         .map(|(seat, leaving)| {
