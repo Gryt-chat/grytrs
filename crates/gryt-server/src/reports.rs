@@ -167,6 +167,10 @@ pub(crate) fn report_message(state: &State, conn: &Conn, p: &Value) {
             chat_error(conn, json!({ "error": "forbidden", "message": "You do not have permission to report messages here.", "permission": "report_messages" }));
             return Ok(());
         }
+        if let Err(refusal) = crate::chat::conversation_access(&db, &conversation_id, me)? {
+            chat_error(conn, refusal);
+            return Ok(());
+        }
         if p.get("mls").is_some() {
             return report_mls_copy(&db, conn, me, &conversation_id, p);
         }
@@ -362,10 +366,13 @@ pub(crate) fn outranks(db: &Connection, conn: &Conn, me: &TokenPayload, st: &Sta
     true
 }
 
-fn everyone(state: &State) -> Vec<Conn> {
-    let mut s: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
-    s.sort_by_key(|c| c.seq);
-    s
+fn audience(state: &State, db: &Connection, conversation_id: &str) -> rusqlite::Result<Vec<Conn>> {
+    let is_dm = crate::db::messages::conversation_kind(db, conversation_id)?.is_some();
+    crate::edits::recipients(state, db, conversation_id, is_dm)
+}
+
+fn was_reported(db: &Connection, conversation_id: &str, message_id: &str) -> rusqlite::Result<bool> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM reports WHERE conversation_id = ? AND message_id = ?)", [conversation_id, message_id], |r| r.get(0))
 }
 
 pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
@@ -388,14 +395,18 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                 conn.emit("reports:resolved", json!({ "messageId": p["messageId"], "action": "approve" }));
             }
             Some("delete") => {
+                if let Some(c) = &conversation_id
+                    && !was_reported(&db, c, &message_id)?
+                {
+                    conn.emit("server:error", json!({ "error": "not_found", "message": "That message has not been reported." }));
+                    return Ok(());
+                }
                 resolve_for_message(&db, &message_id, "deleted", me, conversation_id.as_deref())?;
                 if let Some(c) = &conversation_id
-                    && crate::db::messages::message_by_id(&db, c, &message_id)?.is_some()
+                    && let Some(message) = crate::db::messages::message_by_id(&db, c, &message_id)?
                 {
-                    db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [c, &message_id])?;
-                    for s in everyone(state) {
-                        s.emit("chat:deleted", json!({ "conversation_id": c, "message_id": message_id }));
-                    }
+                    let is_dm = crate::db::messages::conversation_kind(&db, c)?.is_some();
+                    crate::edits::delete_everywhere(state, &db, c, &message_id, &message, is_dm)?;
                 }
                 audit(&db, Some(me), "report_delete", Some(&message_id), Some(json!({ "conversationId": conversation_id })).map(drop_null));
                 conn.emit("reports:resolved", json!({ "messageId": p["messageId"], "action": "delete" }));
@@ -405,6 +416,10 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                     conn.emit("server:error", json!({ "error": "invalid_payload", "message": "senderServerUserId required for ban." }));
                     return Ok(());
                 };
+                if !st.has("ban_members") || !st.has("manage_messages") {
+                    conn.emit("server:error", json!({ "error": "forbidden", "message": "Deleting everything and banning needs Ban members and Manage messages." }));
+                    return Ok(());
+                }
                 if !outranks(&db, conn, &auth, &st, &target, "ban") {
                     return Ok(());
                 }
@@ -417,20 +432,26 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                         resolve_for_message(&db, &a.first.message_id, "deleted", me, None)?;
                     }
                 }
-                let sockets = everyone(state);
-                for (c, m) in &deleted {
-                    for s in &sockets {
-                        s.emit("chat:deleted", json!({ "conversation_id": c, "message_id": m }));
-                    }
-                }
                 let mut affected: Vec<&str> = Vec::new();
                 for (c, _) in &deleted {
                     if !affected.contains(&c.as_str()) {
                         affected.push(c);
                     }
                 }
-                for s in &sockets {
-                    s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": affected }));
+                let mut seen_by: Vec<(Conn, Vec<&str>)> = Vec::new();
+                for c in &affected {
+                    for s in audience(state, &db, c)? {
+                        for (dc, m) in deleted.iter().filter(|(dc, _)| dc == c) {
+                            s.emit("chat:deleted", json!({ "conversation_id": dc, "message_id": m }));
+                        }
+                        match seen_by.iter_mut().find(|(x, _)| x.id == s.id) {
+                            Some((_, list)) => list.push(c),
+                            None => seen_by.push((s, vec![*c])),
+                        }
+                    }
+                }
+                for (s, list) in &seen_by {
+                    s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": list }));
                 }
                 let gryt = crate::moderation::gryt_of(state, &db, &target)?;
                 if let Some(g) = &gryt {
@@ -521,5 +542,19 @@ pub(crate) fn resolve_user(state: &State, conn: &Conn, p: &Value) {
     }
     if announce {
         crate::members::announce(state);
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::was_reported;
+
+    #[test]
+    fn only_a_reported_message_counts_as_reported() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE reports (conversation_id TEXT, message_id TEXT); INSERT INTO reports VALUES ('general', 'm1');").unwrap();
+        assert!(was_reported(&db, "general", "m1").unwrap());
+        assert!(!was_reported(&db, "general", "m2").unwrap());
+        assert!(!was_reported(&db, "dm_a", "m1").unwrap());
     }
 }
