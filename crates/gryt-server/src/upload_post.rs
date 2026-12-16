@@ -117,20 +117,37 @@ pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
-pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<Res>> {
+fn fits(used: i64, incoming: i64, limit: i64) -> bool {
+    used < limit && used.saturating_add(incoming) <= limit
+}
+
+#[test]
+fn an_upload_that_would_cross_the_storage_limit_is_refused() {
+    assert!(fits(0, 10, 10));
+    assert!(fits(9, 0, 10));
+    assert!(!fits(5, 6, 10));
+    assert!(!fits(10, 0, 10));
+    assert!(!fits(1, i64::MAX, 10));
+}
+
+pub(crate) fn refused_for_storage(db: &Connection, mode: &str, incoming: i64) -> rusqlite::Result<Option<Res>> {
     if mode != "active" {
         return Ok(Some(error(StatusCode::FORBIDDEN, mode, crate::details::plan_message(mode))));
     }
     let Some(limit) = crate::storage_admin::plan_storage_bytes().as_i64() else { return Ok(None) };
     let used: i64 = db.query_row("SELECT COALESCE(SUM(size), 0) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0))?;
-    if used < limit {
+    if fits(used, incoming, limit) {
         return Ok(None);
     }
     let gb = limit as f64 / 1024f64.powi(3);
     let size = if gb >= 10.0 { format!("{}", gb.round()) } else { format!("{gb:.1}") };
     Ok(Some(json(StatusCode::PAYLOAD_TOO_LARGE, &json!({
         "error": "storage_full",
-        "message": format!("This server has used all of its {size} GB of storage. Delete old files, or ask the owner to upgrade."),
+        "message": if used < limit {
+            format!("This file would take the server past its {size} GB of storage. Delete old files, or ask the owner to upgrade.")
+        } else {
+            format!("This server has used all of its {size} GB of storage. Delete old files, or ask the owner to upgrade.")
+        },
         "used": used,
         "limit": limit,
     }))))
@@ -143,6 +160,12 @@ pub(crate) struct Upload {
     pub size: u64,
     pub mime: String,
     pub name: String,
+}
+
+pub(crate) fn over_quota(state: &State, form: &Form) -> Option<Res> {
+    let db = state.db.as_ref()?.lock().unwrap();
+    let mode = crate::db::members::server_config(&db).ok().flatten().map_or("active", |c| c.plan_mode);
+    refused_for_storage(&db, mode, form.files.iter().map(|f| f.size as i64).sum()).unwrap_or(None)
 }
 
 #[derive(Default)]
@@ -574,7 +597,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
             let p = crate::api::bearer(&state, &db, auth.as_deref(), &host)?;
             crate::api::may(&db, &p, "attach_files")?;
             let cfg = crate::db::members::server_config(&db).ok().flatten();
-            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
+            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
                 return Err(res);
             }
             Ok((p, cfg.and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX)))
@@ -590,6 +613,10 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
     };
     if form.file().is_none() {
         return json(StatusCode::BAD_REQUEST, &json!({ "error": "file is required" }));
+    }
+    if let Some(res) = over_quota(&state, &form) {
+        form.discard().await;
+        return res;
     }
     let res = {
         let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };

@@ -1,4 +1,5 @@
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
@@ -8,6 +9,21 @@ pub(crate) const MAX_INPUT_PIXELS: u64 = 100_000_000;
 pub(crate) const UNREADABLE: &str = "Image appears to be corrupt or unreadable.";
 const HEIC: &str = "HEIC photos aren't supported yet. Send it as a JPEG or PNG.";
 const SVG: &str = "SVG images are not accepted. Please upload a PNG, JPEG, GIF, WebP or AVIF.";
+const NO_JAIL: &str = "This server can't take pictures right now. Its image jail isn't running.";
+
+static IN_PROCESS: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn allow_in_process() {
+    IN_PROCESS.store(true, Ordering::Relaxed);
+}
+
+// Pictures from members are decoded in the worker's jail. Doing it here needs GRYT_ALLOW_UNJAILED_IMAGES=1.
+pub(crate) fn in_process() -> Result<(), &'static str> {
+    if cfg!(test) || IN_PROCESS.load(Ordering::Relaxed) || std::env::var("GRYT_ALLOW_UNJAILED_IMAGES").as_deref() == Ok("1") {
+        return Ok(());
+    }
+    Err(NO_JAIL)
+}
 
 pub(crate) struct Checked {
     pub width: u64,
@@ -160,6 +176,7 @@ fn dimensions(b: &[u8], fmt: ImageFormat) -> image::ImageResult<(u32, u32)> {
 }
 
 pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str> {
+    in_process()?;
     if looks_svg(b) {
         return Err(SVG);
     }
@@ -189,6 +206,9 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
     }
     if (fmt == ImageFormat::Jpeg && !jpeg_complete(b)) || (fmt == ImageFormat::WebP && pages.is_some() && !webp_animation_whole(b)) {
         return Err(UNREADABLE);
+    }
+    if fmt == ImageFormat::Avif {
+        gryt_image_worker::decode::check_av1_frames(b).map_err(|_| UNREADABLE)?;
     }
     if ycbcr.is_none() {
         decode_first(b, fmt).map_err(|_| UNREADABLE)?;

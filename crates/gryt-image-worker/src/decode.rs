@@ -48,7 +48,52 @@ pub fn check_avif(b: &[u8], fmt: ImageFormat) -> Result<(), String> {
         return Ok(());
     }
     let (w, h) = avif_extent(b).ok_or("AVIF without an image size")?;
-    check_pixels(w, h, 1)
+    check_pixels(w, h, 1)?;
+    check_av1_frames(b)
+}
+
+// image runs dav1d with no frame size limit and ispe need not match the frames, so every frame is bounded here first.
+pub fn check_av1_frames(b: &[u8]) -> Result<(), String> {
+    let ctx = mp4parse::read_avif(&mut Cursor::new(b), mp4parse::ParseStrictness::Normal).map_err(err)?;
+    let primary = ctx.primary_item_coded_data().filter(|d| !d.is_empty()).ok_or("AVIF without image data")?;
+    av1_frames(primary, MAX_INPUT_PIXELS)?;
+    match ctx.alpha_item_coded_data().filter(|d| !d.is_empty()) {
+        Some(alpha) => av1_frames(alpha, MAX_INPUT_PIXELS),
+        None => Ok(()),
+    }
+}
+
+fn av1_frames(data: &[u8], limit: u64) -> Result<(), String> {
+    let mut s = dav1d::Settings::new();
+    s.set_frame_size_limit(u32::try_from(limit).map_err(err)?);
+    let mut d = dav1d::Decoder::with_settings(&s).map_err(err)?;
+    let mut sent = d.send_data(data.to_vec(), None, None, None);
+    let (mut pictures, mut idle) = (0u64, false);
+    loop {
+        match d.get_picture() {
+            Ok(p) => {
+                if u64::from(p.width()) * u64::from(p.height()) > limit {
+                    return Err(PIXEL_LIMIT.into());
+                }
+                pictures += 1;
+                idle = false;
+                continue;
+            }
+            Err(dav1d::Error::Again) => {}
+            Err(e) => return Err(err(e)),
+        }
+        // The first get_picture after the last send_data does not drain frame threads; the second does.
+        match sent {
+            Err(dav1d::Error::Again) => sent = d.send_pending_data(),
+            Ok(()) if !idle => idle = true,
+            Ok(()) => break,
+            Err(e) => return Err(err(e)),
+        }
+    }
+    if pictures == 0 {
+        return Err("AVIF without a frame".into());
+    }
+    Ok(())
 }
 
 pub struct Still {
@@ -349,6 +394,18 @@ mod tests {
         let frames = (0..3).map(|_| image::Frame::new(RgbaImage::new(5, 5)));
         image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
         assert_eq!(frame_count(&gif, ImageFormat::Gif), 3);
+    }
+
+    #[test]
+    fn av1_frames_are_bounded() {
+        let avif = crate::reencode::avif(&RgbaImage::new(64, 48), 50, 9).unwrap();
+        assert_eq!(check_av1_frames(&avif), Ok(()));
+        let ctx = mp4parse::read_avif(&mut Cursor::new(&avif), mp4parse::ParseStrictness::Normal).unwrap();
+        let item = ctx.primary_item_coded_data().unwrap();
+        assert_eq!(av1_frames(item, 64 * 48), Ok(()));
+        let refused = av1_frames(item, 64 * 48 - 1).unwrap_err();
+        assert_ne!(refused, PIXEL_LIMIT, "dav1d should refuse the frame before it allocates it");
+        assert_eq!(av1_frames(&[0x12, 0x00], 64 * 48).unwrap_err(), "AVIF without a frame");
     }
 
     #[test]

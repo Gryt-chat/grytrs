@@ -4840,15 +4840,16 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       when the server has no SHM. A screen's rectangle is read when the share
       starts and again every three seconds. A window under a non-compositing
       manager can show what covers it, and a minimised one gives no picture.
-      Not compiled or run.
+      Compiled in CI, not run.
       In Docker the portal calls ran up to xdg-desktop-portal-wlr, which
       can't capture under the pixman renderer (it wants a dmabuf format).
       A GStreamer BGRx stream on PipeWire was captured, scaled and encoded
       (`a_pipewire_node_captures_and_encodes`). A full share from KDE or
       GNOME to a viewer hasn't run yet. `scripts/bundle-linux.sh` makes a
       tarball and `scripts/appimage-linux.sh` turns it into an AppImage, with
-      appimagetool 1.9.1 pinned by sha256. The AppImage hasn't been built or
-      run. Not yet: CI (the repo is private and has no Actions) and a Flatpak.
+      appimagetool 1.9.1 pinned by sha256. The release job builds it, and from
+      the release after 1.0.0 it updates itself as the Windows and macOS builds
+      do (GRYT-2761). CI checks the desktop builds on Linux. No Flatpak yet.
       Nothing has run on a real Linux desktop yet.
 - [x] Voice packets cross the SFU both ways. A route only answers once
       someone else is in the call, because the SFU forwards a member's

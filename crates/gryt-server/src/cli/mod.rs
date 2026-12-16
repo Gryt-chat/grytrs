@@ -18,6 +18,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         "rotate-identity" => rotate_identity(rest),
         "archive" => archive::main(rest),
         "set-icon" => set_icon::main(rest),
+        "media-jobs" => media_jobs(),
         _ => return None,
     })
 }
@@ -198,6 +199,38 @@ fn rotate_identity(args: &[String]) -> i32 {
     }
 }
 
+fn media_jobs() -> i32 {
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+    match Connection::open_with_flags(data_dir().join("gryt.db"), flags).and_then(|db| recent_media_jobs(&db)) {
+        Ok(rows) => {
+            println!("{}", serde_json::Value::Array(rows));
+            0
+        }
+        Err(e) => {
+            consola::error(&format!("Could not read the media jobs {e}"));
+            1
+        }
+    }
+}
+
+fn recent_media_jobs(db: &Connection) -> rusqlite::Result<Vec<serde_json::Value>> {
+    let mut s = db.prepare(
+        "SELECT j.status, j.error_message, j.raw_content_type, j.raw_bytes, j.created_at, f.original_name
+           FROM image_jobs j LEFT JOIN files f ON f.file_id = j.file_id ORDER BY j.created_at DESC LIMIT 20",
+    )?;
+    s.query_map([], |r| {
+        Ok(json!({
+            "status": r.get::<_, String>(0)?,
+            "error_message": r.get::<_, Option<String>>(1)?,
+            "raw_content_type": r.get::<_, String>(2)?,
+            "raw_bytes": r.get::<_, i64>(3)?,
+            "created_at": r.get::<_, String>(4)?,
+            "original_name": r.get::<_, Option<String>>(5)?,
+        }))
+    })?
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +270,20 @@ mod tests {
         };
         assert_eq!(row("user_a"), (None, None, Some("reset".into())));
         assert_eq!(row("user_b"), (Some("dm2".into()), Some("pk2".into()), None));
+    }
+
+    #[test]
+    fn media_jobs_list_the_newest_first_with_the_file_name() {
+        let db = db();
+        db.execute_batch(
+            "INSERT INTO files (file_id, s3_key, original_name, created_at) VALUES ('f1', 'k1', 'cat.png', 'x');
+             INSERT INTO image_jobs (job_id, file_id, status, raw_s3_key, raw_content_type, raw_bytes, error_message, created_at, updated_at)
+               VALUES ('j1', 'f1', 'done', 'r1', 'image/png', 10, NULL, '2026-01-01', 'x'),
+                      ('j2', 'gone', 'failed', 'r2', 'image/gif', 20, 'bad', '2026-01-02', 'x');",
+        )
+        .unwrap();
+        let rows = recent_media_jobs(&db).unwrap();
+        assert_eq!(rows[0], json!({"status": "failed", "error_message": "bad", "raw_content_type": "image/gif", "raw_bytes": 20, "created_at": "2026-01-02", "original_name": null}));
+        assert_eq!(rows[1]["original_name"], "cat.png");
     }
 }

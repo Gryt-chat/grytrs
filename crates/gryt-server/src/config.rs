@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
 const PORTED_FROM: &str = "1.13.2";
-const DEFAULT_JWT_SECRET: &str = "your-secret-key-change-in-production";
+const JWT_SECRET_FILE: &str = "jwt_secret";
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
 
@@ -25,6 +25,7 @@ pub struct Config {
     pub identity_tiers: Vec<&'static str>,
     pub require_server_key: bool,
     pub uploads_disabled: bool,
+    pub sockets_per_ip: usize,
     pub production: bool,
     pub jwt_secret: String,
     pub member_secret: String,
@@ -36,11 +37,13 @@ pub struct Config {
     pub server_id: String,
     pub server_version: String,
     pub mls_retention_days: i64,
+    pub link_history_max_mb: usize,
     pub external_host: Option<String>,
     pub sfu_hosts: Vec<String>,
     pub sfu_ws_host: Option<String>,
     pub display_name: Option<String>,
     pub discoverable: bool,
+    pub lan_join: bool,
     pub sfu_secret: Option<String>,
     pub stun_hosts: Vec<String>,
     pub voice_seat_limit: Option<i64>,
@@ -77,6 +80,7 @@ impl Config {
             sfu_ws_host: get("SFU_WS_HOST").map(String::from),
             display_name: get("SERVER_DISPLAY_NAME").or(get("SERVER_NAME")).map(String::from),
             discoverable: get("SERVER_DISCOVERABLE").is_none_or(|v| v.to_lowercase() != "false"),
+            lan_join: get("GRYT_LAN_JOIN").is_none_or(|v| v.to_lowercase() != "false"),
             sfu_secret: get("SERVER_PASSWORD").map(str::trim).filter(|s| !s.is_empty()).map(String::from),
             stun_hosts: if env.get("DISABLE_STUN").is_some_and(|v| v.to_lowercase() == "true") {
                 Vec::new()
@@ -88,12 +92,14 @@ impl Config {
             max_members: crate::js::parse_int(get("MAX_MEMBERS").unwrap_or("100")),
             voice_channel_id: get("VOICE_CHANNEL_ID").map(String::from),
             voice_channel_name: get("VOICE_CHANNEL_NAME").map(String::from),
+            link_history_max_mb: get("GRYT_LINK_HISTORY_MAX_MB").and_then(|v| v.parse().ok()).unwrap_or(1024),
             additional_channels: get("ADDITIONAL_CHANNELS").map(String::from),
             data_dir: get("DATA_DIR").unwrap_or("./data").into(),
             port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(5000),
             server_name: get("SERVER_NAME").map(String::from),
             description: get("SERVER_DESCRIPTION").map(String::from),
             instance_id: get("SERVER_INSTANCE_ID").map(String::from),
+            sockets_per_ip: get("GRYT_SOCKETS_PER_IP").and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(64),
             cors_origins,
             identity_tiers: identity_tiers(get("GRYT_IDENTITY_TIERS").unwrap_or("")),
             require_server_key: get("GRYT_REQUIRE_SERVER_KEY") == Some("true"),
@@ -102,7 +108,7 @@ impl Config {
                 .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),
             production,
             member_secret: get("JWT_SECRET").unwrap_or("").to_string(),
-            jwt_secret: get("JWT_SECRET").unwrap_or(DEFAULT_JWT_SECRET).to_string(),
+            jwt_secret: get("JWT_SECRET").unwrap_or("").to_string(),
             trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
             service: service(env),
@@ -131,10 +137,33 @@ impl Config {
     }
 
     pub fn startup_error(&self) -> Option<&'static str> {
-        (self.production && self.jwt_secret == DEFAULT_JWT_SECRET).then_some(
-            "FATAL: JWT_SECRET is the default placeholder. Set a strong secret via JWT_SECRET env var before running in production.",
+        (self.production && self.jwt_secret.is_empty()).then_some(
+            "FATAL: JWT_SECRET is not set. Set a strong secret via JWT_SECRET env var before running in production.",
         )
     }
+
+    pub fn load_jwt_secret(&mut self) -> Result<(), String> {
+        if self.jwt_secret.is_empty() {
+            self.jwt_secret = stored_secret(&self.data_dir)?;
+        }
+        Ok(())
+    }
+}
+
+fn stored_secret(dir: &std::path::Path) -> Result<String, String> {
+    let path = dir.join(JWT_SECRET_FILE);
+    match std::fs::read_to_string(&path) {
+        Ok(s) if s.trim().len() >= 32 => return Ok(s.trim().to_string()),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("could not read {}: {e}", path.display())),
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut b = [0u8; 32];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    let secret: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    crate::auth::server_key::write_private(&path, &secret)?;
+    Ok(secret)
 }
 
 fn server_id(env: &HashMap<String, String>) -> String {
@@ -221,18 +250,41 @@ mod tests {
     }
 
     #[test]
+    fn lan_joins_stay_on_unless_turned_off() {
+        assert!(cfg(&[]).lan_join);
+        assert!(!cfg(&[("GRYT_LAN_JOIN", "False")]).lan_join);
+    }
+
+    #[test]
     fn tiers_dedupe_and_never_widen_on_junk() {
         assert_eq!(cfg(&[("GRYT_IDENTITY_TIERS", "Local, account,local")]).identity_tiers, ["local", "account"]);
         assert_eq!(cfg(&[("GRYT_IDENTITY_TIERS", "bot,anyone")]).identity_tiers, ["account"]);
     }
 
     #[test]
-    fn issuers_lose_trailing_slashes_and_the_placeholder_secret_stops_production() {
+    fn issuers_lose_trailing_slashes_and_a_missing_secret_stops_production() {
         assert_eq!(cfg(&[]).trusted_cert_issuers, ["https://id.gryt.chat"]);
         assert_eq!(cfg(&[("GRYT_TRUSTED_CERT_ISSUERS", "https://a.test//, ,https://b.test")]).trusted_cert_issuers, ["https://a.test", "https://b.test"]);
         assert!(cfg(&[]).startup_error().is_none());
         assert!(cfg(&[("NODE_ENV", "production")]).startup_error().is_some());
         assert!(cfg(&[("NODE_ENV", "production"), ("JWT_SECRET", "s")]).startup_error().is_none());
+    }
+
+    #[test]
+    fn without_a_jwt_secret_one_is_made_once_and_kept() {
+        let dir = std::env::temp_dir().join(format!("gryt-server-jwt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let data = dir.to_string_lossy().to_string();
+        let mut first = cfg(&[("DATA_DIR", &data)]);
+        first.load_jwt_secret().unwrap();
+        assert_eq!(first.jwt_secret.len(), 64);
+        let mut again = cfg(&[("DATA_DIR", &data)]);
+        again.load_jwt_secret().unwrap();
+        assert_eq!(again.jwt_secret, first.jwt_secret);
+        let mut set = cfg(&[("DATA_DIR", &data), ("JWT_SECRET", "s")]);
+        set.load_jwt_secret().unwrap();
+        assert_eq!(set.jwt_secret, "s");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::Path;
 const USAGE: &str = "usage:
   update_release keygen <key file>
   update_release pubkey <key file>
-  update_release manifest <zip> <version> <mac|win> <key file> <out dir>";
+  update_release manifest <zip> <version> <mac|win|linux> <key file> <out dir>";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -46,6 +46,7 @@ fn manifest(zip: &Path, version: &str, platform: &str, key: &Path, out: &Path) -
     let name = match platform {
         "mac" => uc::MAC_MANIFEST,
         "win" => uc::WIN_MANIFEST,
+        "linux" => uc::LINUX_MANIFEST,
         _ => return Err(USAGE.to_string()),
     };
     let secret = read_key(key)?;
