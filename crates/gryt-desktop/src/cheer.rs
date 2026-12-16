@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, rgb, AnyElement};
+use crate::theme::rgb;
+use gpui::{div, prelude::*, px, AnyElement};
 
 use crate::theme as t;
 

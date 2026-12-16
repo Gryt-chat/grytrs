@@ -770,6 +770,23 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             crate::wake();
             json!({"ok": ok}).to_string()
         }
+        "theme" => {
+            let id = rest.trim();
+            let ok = match id {
+                "light" | "dark" | "system" => {
+                    crate::appearance::set_mode(id);
+                    true
+                }
+                "off" => {
+                    crate::appearance::set_draft(None);
+                    true
+                }
+                id => gryt_core::theme::presets::preset(id).map(|p| crate::appearance::set_draft(Some(p.theme.clone()))).is_some(),
+            };
+            crate::appearance::refresh();
+            crate::wake();
+            json!({"ok": ok}).to_string()
+        }
         "overlay" => {
             let on = on_off(Some(rest), true);
             crate::prefs::set(&crate::debug_overlay::SHOW_MIC, on);

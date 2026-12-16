@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::add_server as a;
 use gryt_core::hosted_servers as h;
 
 use crate::add_server::{self, Step};
-use crate::{icons, theme as t, ui, Client, Shared};
+use crate::{icons, theme as t, theme::rgb, ui, Client, Shared};
 
 const GLIDE_MS: f32 = 1000.0;
 const FADE_MS: f32 = 600.0;
