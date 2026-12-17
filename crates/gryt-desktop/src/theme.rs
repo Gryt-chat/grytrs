@@ -148,7 +148,7 @@ pub fn backdrop_blur() -> f32 {
     glass("backdrop-blur", gryt_core::theme::document::DEFAULT_BACKDROP.blur as f32)
 }
 pub fn backdrop_opacity() -> f32 {
-    glass("backdrop-opacity", gryt_core::theme::document::DEFAULT_BACKDROP.opacity as f32)
+    glass("backdrop-opacity", 0.2)
 }
 
 const EASE_SPRING: [f32; 27] = [
@@ -594,16 +594,16 @@ pub struct DialogGlass {
 }
 
 pub fn dialog_glass() -> Option<DialogGlass> {
-    let blur = glass_set("dialog-blur")?;
-    let get = |k| glass_set(k).unwrap_or(0.0);
+    let blur = glass_set("dialog-blur").unwrap_or(16.0);
+    let get = |k, test: f32| glass_set(k).unwrap_or(test);
     Some(DialogGlass {
         blur,
-        opacity: glass_set("dialog-opacity").unwrap_or(1.0),
+        opacity: glass_set("dialog-opacity").unwrap_or(0.45),
         lens: gpui::BackdropLens {
-            refraction: gpui::px(get("dialog-refraction")),
-            width: gpui::px(get("dialog-edge")),
-            rim: get("dialog-rim"),
-            dispersion: get("dialog-dispersion"),
+            refraction: gpui::px(get("dialog-refraction", 14.0)),
+            width: gpui::px(get("dialog-edge", 22.0)),
+            rim: get("dialog-rim", 0.7),
+            dispersion: get("dialog-dispersion", 0.2),
         },
     })
 }
