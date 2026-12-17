@@ -7694,6 +7694,7 @@ impl Client {
                 crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, true);
             }
             toasts::Action::RetryCamera => {}
+            toasts::Action::Restart => crate::crash::relaunch(),
         }
         toasts::dismiss(&mut st, id);
     }

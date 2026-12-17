@@ -78,14 +78,25 @@ pub const HISTORY_TEXT: &str = "End-to-end encrypted DMs can only be read on the
 pub const HISTORY_OPENING: &str = "Opening…";
 pub const HISTORY_KEPT: &str = "Kept on this device, encrypted with a key your computer's keychain holds.";
 
+pub fn destinations() -> impl Iterator<Item = &'static Destination> {
+    listed(cfg!(debug_assertions))
+}
+
+fn listed(dev: bool) -> impl Iterator<Item = &'static Destination> {
+    DESTINATIONS.iter().filter(move |d| dev || d.value != "developer")
+}
+
 pub fn resolve(tab: &str) -> (&'static str, Option<&'static str>) {
+    resolve_listed(tab, cfg!(debug_assertions))
+}
+
+fn resolve_listed(tab: &str, dev: bool) -> (&'static str, Option<&'static str>) {
     let mut parts = tab.split('/');
     let first = parts.next().unwrap_or("");
     let second = parts.next();
-    let found = DESTINATIONS
-        .iter()
+    let found = listed(dev)
         .find(|d| d.value == first)
-        .or_else(|| DESTINATIONS.iter().find(|d| d.pages.iter().any(|p| p.value == first)));
+        .or_else(|| listed(dev).find(|d| d.pages.iter().any(|p| p.value == first)));
     let Some(d) = found else { return (DEFAULT_DESTINATION, None) };
     if d.pages.is_empty() {
         return (d.value, None);
@@ -209,6 +220,69 @@ pub const NEW_DEVICE: &str = "This is the new device";
 pub const LINK_THIS: &str = "Link this device";
 pub const LINK_THIS_TEXT: &str = "This device doesn't have your message key yet. Show a code here and scan it with your phone, or type it on a device you already use.";
 pub const ANOTHER_DEVICE: &str = "Add another device instead";
+
+pub const MESSAGE_KEY_TITLE: &str = "Your message key";
+pub const MESSAGE_KEY_TEXT: &str = "Your messages are encrypted with a key that lives on your devices. A new device gets it when you approve it from one you already use, or from your 24 words.";
+pub const WORDS_TITLE: &str = "Your 24 words";
+pub const WORDS_TEXT: &str = "Your message key, written out as 24 words.";
+pub const SHOW_WORDS: &str = "Show my 24 words";
+pub const WORDS_WARNING: &str = "Anyone with these words can read your direct messages and become you. Make sure nobody can see your screen.";
+pub const SHOW_THEM: &str = "Show them";
+pub const WORDS_NOTE: &str = "Save these in a password manager, or as a file. If you lose every device, they\u{2019}re the only way to get your messages back.";
+pub const COPY_WORDS: &str = "Copy words";
+pub const BRING_TEXT: &str = "Set this device up from your 24 words? Your messages come over when you link it to a device you already use.";
+pub const BRING: &str = "Bring my messages from another device";
+pub const NEW_KEY: &str = "Start again with a new key";
+pub const RESET_PHRASE: &str = "start again";
+pub const RESET_LABEL: &str = "Type \u{201c}start again\u{201d} to confirm";
+pub const RESET_MISMATCH: &str = "Type \"start again\" to confirm.";
+pub const RESET_WARNING: &str = "This makes a new message key. Everything already sealed with the old one stays unreadable \u{2014} on this device and every other. Nobody can undo it, including us. That is the same property that stops us reading your messages in the first place.";
+pub const SAVE_WORDS_FIRST: &str = "Save your 24 words first";
+pub const IF_YOU_WANT: &str = " if you want to keep them.";
+pub const START_AGAIN: &str = "Start again";
+pub const RESET_DONE: &str = "New message key set. Older conversations stay unreadable. Gryt has to restart before it can send or read encrypted messages again.";
+pub const RESET_FAILED: &str = "Could not reset the message key.";
+pub const RESTART_NOW: &str = "Restart now";
+
+pub fn reset_guests(count: usize) -> (String, &'static str) {
+    if count == 0 {
+        return (
+            "It also replaces your identity on any server you joined without an account.".into(),
+            " This device has no record of those, which does not mean there are none \u{2014} a device set up from a 24-word phrase never has one. You would arrive at any such server as a stranger, and any roles or ownership there are gone with no way back. ",
+        );
+    }
+    let s = if count == 1 { "" } else { "s" };
+    (
+        format!("It also replaces your identity on {count} server{s} you joined without an account."),
+        " You would arrive there as a stranger, and any roles or ownership you had are gone with no way back. ",
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordsStep {
+    Hidden,
+    Confirming,
+    Shown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordsAction {
+    Show,
+    Confirm,
+    Hide,
+}
+
+// The words are read only on Confirm from Confirming, and only where this device holds the key.
+pub fn next_words(step: WordsStep, action: WordsAction, key_here: bool) -> WordsStep {
+    match (action, step) {
+        _ if !key_here => WordsStep::Hidden,
+        (WordsAction::Hide, _) => WordsStep::Hidden,
+        (WordsAction::Show, WordsStep::Shown) => WordsStep::Shown,
+        (WordsAction::Show, _) => WordsStep::Confirming,
+        (WordsAction::Confirm, WordsStep::Confirming) => WordsStep::Shown,
+        (WordsAction::Confirm, s) => s,
+    }
+}
 
 pub const IDENTITIES_TITLE: &str = "Server identities";
 pub const IDENTITIES_TEXT: &str = "Gryt remembers each server's identity key the first time you join, so it can tell that a server which moved to a new address is still the same one \u{2014} and notice when something else answers in its place.";
@@ -335,6 +409,31 @@ mod tests {
         assert_eq!(resolve("account/nope"), ("account", Some("account")));
         assert_eq!(resolve("support"), ("support", None));
         assert_eq!(resolve("developer"), ("developer", None));
+    }
+
+    #[test]
+    fn the_developer_page_is_only_listed_in_dev_builds() {
+        assert_eq!(resolve_listed("developer", false), ("profile", None));
+        assert!(listed(false).all(|d| d.value != "developer"));
+        assert!(listed(true).any(|d| d.value == "developer"));
+    }
+
+    #[test]
+    fn the_words_need_a_confirm_step_and_the_key() {
+        use WordsAction::*;
+        use WordsStep::*;
+        assert_eq!(next_words(Hidden, Show, true), Confirming);
+        assert_eq!(next_words(Hidden, Confirm, true), Hidden);
+        assert_eq!(next_words(Confirming, Confirm, true), Shown);
+        assert_eq!(next_words(Confirming, Confirm, false), Hidden);
+        assert_eq!(next_words(Shown, Hide, true), Hidden);
+    }
+
+    #[test]
+    fn the_reset_warning_counts_guest_servers() {
+        assert!(reset_guests(0).0.contains("any server"));
+        assert!(reset_guests(1).0.contains("on 1 server you"));
+        assert!(reset_guests(3).0.contains("on 3 servers you"));
     }
 
     #[test]

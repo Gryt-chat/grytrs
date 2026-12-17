@@ -45,6 +45,7 @@ pub enum Action {
     NotNow,
     NotMe { host: String, ask_id: String },
     ApproveDevice,
+    Restart,
 }
 
 pub const DEFAULT_MS: i64 = 4_000;
