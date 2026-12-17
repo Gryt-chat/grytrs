@@ -593,19 +593,19 @@ pub struct DialogGlass {
     pub lens: gpui::BackdropLens,
 }
 
-pub fn dialog_glass() -> Option<DialogGlass> {
-    let blur = glass_set("dialog-blur")?;
-    let get = |k| glass_set(k).unwrap_or(0.0);
-    Some(DialogGlass {
-        blur,
-        opacity: glass_set("dialog-opacity").unwrap_or(1.0),
+pub fn dialog_glass() -> DialogGlass {
+    let d = gryt_core::theme::document::DEFAULT_DIALOG;
+    let get = |k, shipped: f64| glass_set(k).unwrap_or(shipped as f32);
+    DialogGlass {
+        blur: get("dialog-blur", d.blur),
+        opacity: get("dialog-opacity", d.opacity),
         lens: gpui::BackdropLens {
-            refraction: gpui::px(get("dialog-refraction")),
-            width: gpui::px(get("dialog-edge")),
-            rim: get("dialog-rim"),
-            dispersion: get("dialog-dispersion"),
+            refraction: gpui::px(get("dialog-refraction", d.refraction)),
+            width: gpui::px(get("dialog-edge", d.edge)),
+            rim: get("dialog-rim", d.rim),
+            dispersion: get("dialog-dispersion", d.dispersion),
         },
-    })
+    }
 }
 
 fn glass_set(key: &str) -> Option<f32> {

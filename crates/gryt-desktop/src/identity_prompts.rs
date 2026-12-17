@@ -12,14 +12,10 @@ pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement 
 
 pub(crate) fn popup(width: f32) -> gpui::Div {
     let panel = div().flex().flex_col().gap_4().w(px(width)).max_w_full().p(px(20.0)).rounded(px(t::radius_surface()));
-    let panel = match t::dialog_glass() {
-        Some(g) => {
-            let alpha = (g.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
-            let panel = panel.bg(gpui::rgba((t::SURFACE << 8) | alpha)).backdrop_blur(px(g.blur));
-            if g.lens == gpui::BackdropLens::default() { panel } else { panel.backdrop_lens(g.lens) }
-        }
-        None => panel.bg(rgb(t::SURFACE)),
-    };
+    let g = t::dialog_glass();
+    let alpha = (g.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let panel = panel.bg(t::rgba((t::SURFACE << 8) | alpha)).backdrop_blur(px(g.blur));
+    let panel = if g.lens == gpui::BackdropLens::default() { panel } else { panel.backdrop_lens(g.lens) };
     panel.border_1().border_color(rgb(t::BORDER)).text_color(rgb(t::TEXT))
 }
 
