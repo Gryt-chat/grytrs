@@ -51,11 +51,19 @@ pub fn close_if_open() -> bool {
     open
 }
 
-pub fn why(changed: Option<&str>, unusable: bool, who: Option<&str>, server: &str) -> String {
+pub fn why(changed: Option<&str>, first: Option<Blocked>, who: Option<&str>, server: &str) -> String {
     if let Some(name) = changed {
         return format!("{name}\u{2019}s app is using a different key than last time. That\u{2019}s normal after a reinstall or a new phone. It\u{2019}s also what somebody pretending to be them would look like, so nothing is encrypted to it until you say so.");
     }
     let readable = format!("Whoever runs {server} can read what you send here.");
+    let name = who.unwrap_or("Somebody here");
+    match first {
+        Some(Blocked::OwnKey) => return format!("{readable} This device has no DM key yet."),
+        Some(Blocked::Claimed) => return format!("{readable} Another member here had {name}\u{2019}s key first, so messages stay with them."),
+        Some(Blocked::Conflict) => return format!("{readable} {name} and another member here have the same key, so neither can be used."),
+        _ => {}
+    }
+    let unusable = first == Some(Blocked::Unusable);
     match who {
         Some(name) if unusable => format!("{readable} {name}\u{2019}s key didn\u{2019}t check out, which usually means their app is too old for this."),
         Some(name) => format!("{readable} {name}\u{2019}s app hasn\u{2019}t set up a key for this server yet."),
@@ -93,7 +101,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
     let name = |id: &str| view.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody here".into());
     let who = blocked.first().map(|(id, _)| name(id));
     let changed = blocked.iter().find(|(_, r)| *r == Blocked::Changed).map(|(id, _)| (id.clone(), name(id)));
-    let unusable = blocked.first().is_some_and(|(_, r)| *r == Blocked::Unusable);
+    let first = blocked.first().map(|(_, r)| *r);
     let id = c.conversation_id.clone();
     let host = view.host.clone();
     let hidden = marks_hidden(&host, &id);
@@ -105,7 +113,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         None => "Not encrypted".to_string(),
     };
 
-    let help = (!blocked.is_empty()).then(|| {
+    let help = (!blocked.is_empty() && !matches!(first, Some(Blocked::OwnKey | Blocked::Conflict | Blocked::Claimed))).then(|| {
         let mut col = div().flex().flex_col().gap(px(10.0)).child(div().mt_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child("What can I do?"));
         match changed.clone() {
             Some((peer, n)) => {
@@ -168,7 +176,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
             cx.notify();
         }))
         .child(div().text_size(px(15.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::DANGER_11)).child(title))
-        .child(para(why(changed.as_ref().map(|(_, n)| n.as_str()), unusable, who.as_deref(), server)))
+        .child(para(why(changed.as_ref().map(|(_, n)| n.as_str()), first, who.as_deref(), server)))
         .children(help)
         .child(div().my_1().h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
         .child(
@@ -190,13 +198,16 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
 
 #[cfg(test)]
 mod tests {
-    use super::why;
+    use super::{why, Blocked};
 
     #[test]
     fn says_why_as_gryt_does() {
-        assert_eq!(why(None, false, None, "Parity"), "Whoever runs Parity can read what you send here.");
-        assert!(why(None, false, Some("Ivy"), "Parity").ends_with("Ivy\u{2019}s app hasn\u{2019}t set up a key for this server yet."));
-        assert!(why(None, true, Some("Ivy"), "Parity").contains("Ivy\u{2019}s key didn\u{2019}t check out"));
-        assert!(why(Some("Ivy"), false, Some("Ivy"), "Parity").starts_with("Ivy\u{2019}s app is using a different key than last time."));
+        assert_eq!(why(None, None, None, "Parity"), "Whoever runs Parity can read what you send here.");
+        assert!(why(None, Some(Blocked::NoKey), Some("Ivy"), "Parity").ends_with("Ivy\u{2019}s app hasn\u{2019}t set up a key for this server yet."));
+        assert!(why(None, Some(Blocked::Unusable), Some("Ivy"), "Parity").contains("Ivy\u{2019}s key didn\u{2019}t check out"));
+        assert!(why(Some("Ivy"), Some(Blocked::Changed), Some("Ivy"), "Parity").starts_with("Ivy\u{2019}s app is using a different key than last time."));
+        assert!(why(None, Some(Blocked::OwnKey), Some("Ivy"), "Parity").ends_with("This device has no DM key yet."));
+        assert!(why(None, Some(Blocked::Claimed), Some("Ivy"), "Parity").ends_with("Another member here had Ivy\u{2019}s key first, so messages stay with them."));
+        assert!(why(None, Some(Blocked::Conflict), Some("Ivy"), "Parity").ends_with("Ivy and another member here have the same key, so neither can be used."));
     }
 }
