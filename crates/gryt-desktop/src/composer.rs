@@ -617,11 +617,17 @@ impl Composer {
     pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
         match self.emoji_query() {
             Some(q) => {
-                let room = 8usize.saturating_sub(self.custom_suggestions().len());
-                crate::emoji::autocomplete(&q.name, room)
+                match 8usize.saturating_sub(self.custom_suggestions().len()) {
+                    0 => Vec::new(),
+                    room => crate::emoji::autocomplete(&q.name, room),
+                }
             }
             None => Vec::new(),
         }
+    }
+
+    fn emoji_open(&self) -> bool {
+        !self.custom_suggestions().is_empty() || !self.suggestions().is_empty()
     }
 
     pub fn highlighted(&self) -> usize {
@@ -666,11 +672,10 @@ impl Composer {
         let Some(q) = self.emoji_query() else { return };
         let customs = self.custom_suggestions();
         let insert: String = if at < customs.len() {
-            format!(":{}:", customs[at].name)
+            format!(":{}: ", customs[at].name)
         } else {
-            let hits = crate::emoji::autocomplete(&q.name, 8 - customs.len());
-            match hits.get(at - customs.len()) {
-                Some(hit) => hit.emoji.to_string(),
+            match self.suggestions().get(at - customs.len()) {
+                Some(hit) => format!("{} ", hit.emoji),
                 None => return,
             }
         };
@@ -685,6 +690,19 @@ impl Composer {
         self.dismissed = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
+    }
+
+    fn close_shortcode(&mut self) {
+        if self.role != Role::Composer {
+            return;
+        }
+        let Some(q) = gryt_core::emoji_query::closed_at(&self.content, self.cursor()) else { return };
+        let Some(glyph) = gryt_core::emoji::by_name(&q.name) else { return };
+        let end = self.cursor();
+        self.checkpoint();
+        self.splice(q.start..end, glyph);
+        let to = q.start + glyph.len();
+        self.selected_range = to..to;
     }
 
     fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
@@ -918,7 +936,7 @@ impl Composer {
             self.pick_mention(at, window, cx);
             return;
         }
-        if !self.suggestions().is_empty() {
+        if self.emoji_open() {
             let at = self.highlighted();
             self.pick_suggestion(at, window, cx);
             return;
@@ -1093,7 +1111,7 @@ impl Composer {
             }
         }
         if let Some(q) = self.emoji_query() {
-            if !self.suggestions().is_empty() {
+            if self.emoji_open() {
                 self.dismissed = Some(q.name);
                 cx.notify();
                 return;
@@ -1769,6 +1787,9 @@ impl EntityInputHandler for Composer {
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
+        if new_text == ":" {
+            self.close_shortcode();
+        }
         if self.content.is_empty() {
             self.stop_typing();
         } else if !new_text.is_empty() {
