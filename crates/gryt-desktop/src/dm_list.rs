@@ -84,6 +84,8 @@ fn row(
         .dm_pins
         .is_pinned(&dm_rows::pin_for(entry, &view.me));
 
+    let quiet = crate::notify_prefs::prefs().conversation_setting(&entry.host, &id, None) == gryt_core::notification_prefs::Level::None;
+    let unread = if quiet { 0 } else { unread };
     let muted = if selected {
         rgba(0x0c0a20b3)
     } else if unread > 0 {
@@ -165,6 +167,7 @@ fn row(
                             .children(pinned.then(|| {
                                 icons::icon(icons::PUSH_PIN_FILL, 12.0, t::MUTED)
                             }))
+                            .children(quiet.then(|| icons::icon(icons::BELL_SLASH_FILL, 12.0, t::MUTED)))
                             .child(stamp(c.last_message_at.as_deref(), now)),
                     ),
             )
