@@ -10,6 +10,7 @@ pub struct Invite {
     pub host: String,
     pub code: String,
     pub lookup: Lookup,
+    pub sent: id::Sent,
     pub already_member: bool,
     pub invite_required: bool,
     pub account_required: bool,
@@ -18,11 +19,18 @@ pub struct Invite {
     pub join_error: String,
 }
 
-pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
+pub fn look_up(host: String, code: String, into: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
         let lookup = fetch_info(&host);
-        if let Some(invite) = into.lock().expect("ui state").invite.as_mut().filter(|i| i.host == host) {
+        let sent = match &lookup {
+            _ if code.is_empty() => id::Sent::Unknown,
+            Lookup::Error(_) => id::Sent::Unknown,
+            Lookup::Info(i) => fetch_sent(&host, &code, Some(i.secure)),
+            _ => fetch_sent(&host, &code, None),
+        };
+        if let Some(invite) = into.lock().expect("ui state").invite.as_mut().filter(|i| i.host == host && i.code == code) {
             invite.lookup = lookup;
+            invite.sent = sent;
         }
         crate::wake();
     });
@@ -37,6 +45,13 @@ pub fn fetch_info(host: &str) -> Lookup {
         crate::local_store::set_item(ss::KEY, ss::remember(crate::local_store::get_item(ss::KEY).as_deref(), host, secure));
     }
     lookup
+}
+
+fn fetch_sent(host: &str, code: &str, secure: Option<bool>) -> id::Sent {
+    use gryt_core::server_scheme as ss;
+    let secure = secure.or_else(|| ss::remembered(crate::local_store::get_item(ss::KEY).as_deref(), host)).unwrap_or(true);
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    rt.block_on(id::fetch_sent(host, code, secure))
 }
 
 pub fn icon_url(host: &str, info: &id::Info) -> String {
@@ -88,8 +103,19 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         Lookup::Info(i) => Some(i.clone()),
         _ => None,
     };
-    let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| invite.host.clone());
+    let sent_name = match &invite.sent {
+        id::Sent::Valid { server_name, .. } => server_name.clone(),
+        _ => None,
+    };
+    let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).or(sent_name).unwrap_or_else(|| invite.host.clone());
     let muted = |s: String| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).text_center().child(s);
+    let fact = |icon: &'static str, s: String| {
+        div().flex().items_center().gap_1().child(icons::icon(icon, 14.0, t::NEUTRAL_9)).child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(s))
+    };
+    let expires = match &invite.sent {
+        id::Sent::Valid { expires_at_ms, .. } if v.message == id::Message::Invited => Some(*expires_at_ms),
+        _ => None,
+    };
 
     let header = div()
         .flex()
@@ -129,14 +155,15 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
                         .children(info.as_ref().and_then(|i| i.description.clone()).map(muted)),
                 )
                 .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(invite.host.clone()))
-                .children(info.as_ref().and_then(|i| i.members.clone()).map(|m| {
+                .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(icons::icon(icons::USERS_THREE_FILL, 14.0, t::NEUTRAL_9))
-                        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(id::members_line(&m)))
-                })),
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_4()
+                        .children(info.as_ref().and_then(|i| i.members.clone()).map(|m| fact(icons::USERS_THREE_FILL, id::members_line(&m))))
+                        .children(expires.map(|e| fact(icons::CLOCK_FILL, id::expires_line(e, crate::now_ms())))),
+                ),
         );
     }
     if let Lookup::Error(message) = &invite.lookup {
@@ -144,9 +171,13 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
             p = p.child(muted(message.clone()));
         }
     }
-    let message = id::message_text(v.message);
+    let message = match (&invite.sent, v.message) {
+        (id::Sent::Valid { inviter, .. }, id::Message::Invited) => id::invited_by(&name, inviter.as_deref()),
+        (id::Sent::Gone(gone), id::Message::Invited) => id::gone_text(*gone).to_string(),
+        _ => id::message_text(v.message).to_string(),
+    };
     if !message.is_empty() && invite.lookup != Lookup::Loading {
-        p = p.child(muted(message.to_string()));
+        p = p.child(muted(message));
     }
     if v.needs_account && !invite.already_member {
         p = p.child(div().text_size(px(t::TEXT_SM)).text_center().child(id::NEEDS_ACCOUNT));
