@@ -459,6 +459,31 @@ pub fn mute_lifts_at(ms: i64, now: i64) -> String {
     }
 }
 
+fn server_hint(shared: &Arc<Mutex<Shared>>, st: &mut Shared, hint: gryt_core::server_error::Hint) {
+    use gryt_core::server_error::Look;
+    let tone = if hint.look == Look::Error { toasts::Tone::Bad } else { toasts::Tone::Plain };
+    let id = hint.id.clone().unwrap_or_else(|| format!("refused:{}", hint.text));
+    let toast = move |now: i64| {
+        let mut toast = toasts::line(&id, hint.text.clone(), tone, now);
+        toast.until = now + hint.for_ms;
+        toast.icon = match hint.look {
+            Look::Info => Some(icons::INFO_FILL),
+            Look::Clock => Some(icons::CLOCK_FILL),
+            _ => None,
+        };
+        toast
+    };
+    if hint.after_ms == 0 {
+        return toasts::push(st, toast(now_ms()));
+    }
+    let (shared, wait) = (shared.clone(), hint.after_ms as u64);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        toasts::push(&mut shared.lock().expect("ui state"), toast(now_ms()));
+        wake();
+    });
+}
+
 fn redraw_at(at: Option<f64>) {
     let Some(at) = at else { return };
     let wait = (at - now_ms() as f64).max(0.0) as u64;
@@ -677,6 +702,7 @@ pub struct Shared {
     pub new_message_problem: Option<String>,
     pub friend_pending: Option<(String, String, gryt_core::friend_button::Step)>,
     pub friend_request_open: Option<(String, String)>,
+    pub invite_spent: bool,
     pub group_open: Option<String>,
     pub server_settings_open: bool,
     pub server_settings_tab: String,
@@ -3531,6 +3557,7 @@ impl Client {
         let opened = {
             let mut st = self.shared.lock().expect("ui state");
             if !st.toasts.is_empty() {
+                friend_button::settle_toasts(&mut st, now_ms());
                 toasts::expire(&mut st, now_ms());
             }
             tour::tick(&mut st);
@@ -13362,7 +13389,14 @@ fn spawn_session(
                                 st.link = gryt_core::server_ring::Link::Up;
                                 return true;
                             }
-                            if let Some(text) = shown.toast {
+                            if refusal.server_error {
+                                let host = st.host.clone();
+                                let shown = gryt_core::server_error::hints(&refusal, &host, &mut st.state.recent_toasts, now_ms() as f64);
+                                st.invite_spent |= shown.drop_invite;
+                                for hint in shown.hints {
+                                    server_hint(&shared, &mut st, hint);
+                                }
+                            } else if let Some(text) = shown.toast {
                                 toasts::push(&mut st, toasts::line("refused", text, toasts::Tone::Bad, now_ms()));
                             }
                         }
@@ -13701,36 +13735,7 @@ fn spawn_session(
                                     .clone()
                                     .filter(|n| !n.is_empty())
                                     .unwrap_or_else(|| gryt_core::friend_button::SOMEBODY.to_string());
-                                let until = now_ms() + gryt_core::friend_button::TOAST_MS;
-                                let where_ = st.host.clone();
-                                let server =
-                                    dm_feeds::store().name(&where_);
-                                toasts::push(
-                                    &mut st,
-                                    toasts::Toast {
-                                        id: format!("friend:{}:{}", where_, p.server_user_id),
-                                        text: gryt_core::friend_button::toast_line(
-                                            &who, &server,
-                                        ),
-                                        action: Some((
-                                            gryt_core::friend_button::SEE_WHO
-                                                .to_string(),
-                                            toasts::Action::OpenFriendRequest {
-                                                host: where_,
-                                                server_user_id: p
-                                                    .server_user_id
-                                                    .clone(),
-                                            },
-                                        )),
-                                        until,
-                                        tone: toasts::Tone::Plain,
-                                        stacked: false,
-                                        close: false,
-                                        second: None,
-                                        place: None,
-                                        icon: None,
-                                    },
-                                );
+                                friend_button::toast_request(&mut st, &p.server_user_id, &who, now_ms());
                             }
                         }
                         Event::DirectLeft(id) => {
@@ -13852,6 +13857,9 @@ impl gryt_session::connection::Host for Connection {
         }
         if let Some((key, certificate, sub)) = account::for_session() {
             session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host));
+        }
+        if std::mem::take(&mut shared.lock().expect("ui state").invite_spent) {
+            self.invite = None;
         }
         if let Some(code) = self.invite.clone() {
             session = session.with_invite(code);
