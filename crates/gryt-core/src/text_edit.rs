@@ -75,6 +75,34 @@ pub fn next_word_end(text: &str, at: usize) -> usize {
 }
 
 // Chrome's on Windows: past the word, then past the spaces after it.
+pub fn word_around(text: &str, at: usize) -> Range<usize> {
+    let cs = classes(text);
+    let mut i = cs.partition_point(|c| c.0 < at);
+    if i == cs.len() || (cs[i].1 == Class::Break && i > 0) {
+        let Some(j) = i.checked_sub(1) else { return at..at };
+        i = j;
+    }
+    let class = cs[i].1;
+    if class == Class::Break {
+        return at..at;
+    }
+    let (mut a, mut b) = (i, i + 1);
+    while a > 0 && cs[a - 1].1 == class {
+        a -= 1;
+    }
+    while b < cs.len() && cs[b].1 == class {
+        b += 1;
+    }
+    offset(text, &cs, a)..offset(text, &cs, b)
+}
+
+pub fn line_around(text: &str, at: usize) -> Range<usize> {
+    let at = at.min(text.len());
+    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    start..end
+}
+
 pub fn next_word_start(text: &str, at: usize) -> usize {
     let cs = classes(text);
     let mut i = cs.partition_point(|c| c.0 < at);
@@ -150,6 +178,22 @@ impl<S> History<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_double_click_takes_the_run_under_it_and_a_triple_click_the_line() {
+        let t = "hi there, you\nnext line";
+        assert_eq!(word_around(t, 4), 3..8);
+        assert_eq!(word_around(t, 8), 8..9);
+        assert_eq!(word_around(t, 13), 10..13);
+        assert_eq!(word_around(t, t.len()), 19..23);
+        assert_eq!(word_around("", 0), 0..0);
+        assert_eq!(word_around("\n", 0), 0..0);
+        assert_eq!(line_around(t, 4), 0..13);
+        assert_eq!(line_around(t, 13), 0..13);
+        assert_eq!(line_around(t, 14), 14..23);
+        assert_eq!(line_around(t, t.len()), 14..23);
+        assert_eq!(line_around("a\n\nb", 2), 2..2);
+    }
 
     #[test]
     fn prev_word_skips_spaces_then_one_run() {

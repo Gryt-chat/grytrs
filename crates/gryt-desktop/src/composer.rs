@@ -1612,14 +1612,24 @@ impl Composer {
         if !self.last_bounds.is_some_and(|b| b.contains(&e.position)) {
             return;
         }
-        if e.click_count >= 2 && self.role == Role::Field {
-            self.selected_range = 0..self.content.len();
+        let Some(ix) = self.index_for_mouse(e.position) else { return };
+        if e.click_count >= 2 {
+            let mut range = match (self.masked, e.click_count) {
+                (true, _) => 0..self.content.len(),
+                (false, 2) => gryt_core::text_edit::word_around(&self.content, ix),
+                _ => gryt_core::text_edit::line_around(&self.content, ix),
+            };
+            for (pill, _) in &self.pills {
+                if pill.start < range.end && range.start < pill.end {
+                    range = range.start.min(pill.start)..range.end.max(pill.end);
+                }
+            }
+            self.selected_range = range;
             self.selection_reversed = false;
             self.selecting = false;
             cx.notify();
             return;
         }
-        let Some(ix) = self.index_for_mouse(e.position) else { return };
         if e.modifiers.shift { self.select_to(ix, cx) } else { self.move_to(ix, cx) }
         self.selecting = true;
     }
