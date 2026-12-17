@@ -11,6 +11,7 @@ use gryt_core::deep_link::{self, DeepLink};
 use crate::{toasts, Client};
 
 const SHOW: &str = "gryt-rs:show";
+const QUIT: &str = "gryt-rs:quit";
 static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 
 // One lock per profile, as Electron's single-instance lock is per profile, so a second profile never takes the first one's links.
@@ -92,6 +93,12 @@ fn bind() -> Option<UnixListener> {
     Some(listener)
 }
 
+// The Windows setup asks a running copy to quit before it swaps the app folder.
+#[cfg(windows)]
+pub fn quit_running() -> bool {
+    hand_over(QUIT)
+}
+
 pub fn hand_over(url: &str) -> bool {
     let Some(mut stream) = connect() else { return false };
     #[cfg(target_os = "linux")]
@@ -123,6 +130,10 @@ pub fn listen() {
                 }
             }
             if line.trim().is_empty() {
+                continue;
+            }
+            if line.trim() == QUIT {
+                crate::tray::verb("quit");
                 continue;
             }
             if line.trim() == SHOW {

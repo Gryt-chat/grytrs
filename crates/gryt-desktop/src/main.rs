@@ -13772,6 +13772,10 @@ fn main() {
         let made = os_notify::install_shortcuts(std::env::args().any(|a| a == "--desktop"));
         std::process::exit(made.map_or_else(|e| { eprintln!("shortcuts: {e}"); 1 }, |_| 0));
     }
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--quit-running") {
+        std::process::exit(if links::quit_running() { 0 } else { 1 });
+    }
     bug_report::mark_started();
     sealed_files::clear_temp();
     prefs::load();
