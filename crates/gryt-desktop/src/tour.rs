@@ -120,6 +120,24 @@ pub fn start_owner(st: &mut Shared) {
     begin_tour(st, true);
 }
 
+static TOUR_FOR: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
+
+pub fn after_creating(host: &str) {
+    crate::local_store::set_item(tr::OWNER_TOUR_FOR_KEY, host.to_string());
+    *TOUR_FOR.lock().unwrap() = Some(Some(host.to_string()));
+}
+
+fn just_created(host: &str) -> bool {
+    let mut held = TOUR_FOR.lock().unwrap();
+    let pending = held.get_or_insert_with(|| crate::local_store::get_item(tr::OWNER_TOUR_FOR_KEY));
+    if pending.as_deref() != Some(host) {
+        return false;
+    }
+    *pending = None;
+    crate::local_store::remove_item(tr::OWNER_TOUR_FOR_KEY);
+    true
+}
+
 fn mark_owner_seen() {
     crate::local_store::set_item(tr::OWNER_SEEN_KEY, "true".into());
 }
@@ -211,11 +229,8 @@ fn enter(st: &mut Shared, what: Enter) {
 pub fn tick(st: &mut Shared) {
     FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let now = crate::now_ms();
-    if st.tour.is_none() && !st.owner_tour_checked && st.is_owner && !st.host.is_empty() {
-        st.owner_tour_checked = true;
-        if crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref() != Some("true") {
-            start_owner(st);
-        }
+    if st.tour.is_none() && st.is_owner && !st.host.is_empty() && just_created(&st.host) && crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref() != Some("true") {
+        start_owner(st);
     }
     let Some(mut tour) = st.tour.take() else { return };
     if let Some(at) = tour.bye_at {

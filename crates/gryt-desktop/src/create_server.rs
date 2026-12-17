@@ -64,6 +64,7 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
                 }
                 crate::picture_crop::forget();
                 crate::add_server::close(c);
+                crate::tour::after_creating(&host);
                 c.add_server(&host, None);
             }
             None => {

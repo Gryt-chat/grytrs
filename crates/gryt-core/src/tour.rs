@@ -109,6 +109,7 @@ pub fn steps(owner: bool) -> &'static [Step] {
 pub const OWNER_HELLO: &str = "Your own server! Let me show you around.";
 pub const OWNER_BYE: &str = "That's the tour. Have fun with your server!";
 pub const OWNER_SEEN_KEY: &str = "gryt.hasSeenOwnerTour";
+pub const OWNER_TOUR_FOR_KEY: &str = "gryt.ownerTourFor";
 pub const SHOW_ME_AROUND: &str = "Show me around";
 
 pub const HELLO: &str = "Hi! Let me show you around.";
