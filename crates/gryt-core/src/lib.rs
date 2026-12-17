@@ -227,6 +227,7 @@ pub mod server_confirm;
 pub mod server_roles;
 pub mod server_settings;
 pub mod server_home;
+pub mod server_error;
 pub mod storage;
 pub mod service_status;
 pub mod screen_items;
