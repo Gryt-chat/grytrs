@@ -849,6 +849,7 @@ fn bar(b: Bar) -> gpui::AnyElement {
     let Bar { id, top: track_top, view, max, scrolled, set, live } = b;
     let thumb = (view * view / (view + max)).max(SCROLLBAR * 2.0);
     let pulled = if gryt_core::spring::reduced() { 0.0 } else { pull_now(id) };
+    let pulled = if (pulled > 0.0 && scrolled < max - 0.5) || (pulled < 0.0 && scrolled > 0.5) { 0.0 } else { pulled };
     let shown = thumb - squashed(thumb, pulled);
     let top = if pulled > 0.0 { view - shown } else if pulled < 0.0 { 0.0 } else { scrolled / max * (view - thumb) };
     let ratio = max / (view - thumb).max(1.0);
@@ -865,6 +866,8 @@ fn bar(b: Bar) -> gpui::AnyElement {
         if (by > 0.0 && at >= max - 0.5) || (by < 0.0 && at <= 0.5) {
             pull(id, by);
             window.refresh();
+        } else if by != 0.0 {
+            PULL.with_borrow_mut(|m| m.remove(id));
         }
     });
     let track = div()
