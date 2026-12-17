@@ -2300,7 +2300,7 @@ impl Session {
                 vec![Action::Event(Event::VoiceDropped { reason: "server_initiated", toast: None })]
             }
             events::SERVER_ERROR => {
-                let refusal = Refusal::from_value(&first);
+                let refusal = Refusal { server_error: true, ..Refusal::from_value(&first) };
                 let why = refusal.describe();
                 if self.state == State::Joined {
                     vec![Action::Event(Event::Refused(why, refusal))]
@@ -3010,6 +3010,7 @@ mod tests {
                 protocol::Refusal {
                     error: Some("banned".into()),
                     message: Some("you are not welcome".into()),
+                    server_error: true,
                     ..Default::default()
                 }
             )]
@@ -3023,7 +3024,7 @@ mod tests {
             events(&out),
             vec![Event::Refused(
                 "something".into(),
-                protocol::Refusal { error: Some("something".into()), plain: true, ..Default::default() }
+                protocol::Refusal { error: Some("something".into()), plain: true, server_error: true, ..Default::default() }
             )]
         );
     }
