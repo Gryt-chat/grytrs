@@ -86,6 +86,7 @@ struct Marks {
 
 pub struct Ctx<'a> {
     pub me: &'a str,
+    pub host: &'a str,
     pub channels: &'a [(String, String)],
     pub suppress_everyone: bool,
     pub revealed: &'a [usize],
@@ -98,7 +99,7 @@ pub struct Ctx<'a> {
 
 impl Default for Ctx<'_> {
     fn default() -> Self {
-        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[], held: &[], dm: false }
+        Ctx { me: "", host: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[], held: &[], dm: false }
     }
 }
 
@@ -294,6 +295,17 @@ impl Out {
     }
 }
 
+static ELSEWHERE: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<(String, String)>>>> = std::sync::Mutex::new(None);
+
+pub fn remember_channels(host: &str, channels: Vec<(String, String)>) {
+    ELSEWHERE.lock().expect("channel names").get_or_insert_with(Default::default).insert(host.to_string(), channels);
+}
+
+fn channel_elsewhere(host: &str, id: &str) -> Option<String> {
+    let held = ELSEWHERE.lock().expect("channel names");
+    held.as_ref()?.get(host)?.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone())
+}
+
 fn pill_for<'a>(
     target: &gryt_core::mentions::Target,
     label: &'a str,
@@ -320,12 +332,12 @@ fn pill_for<'a>(
             }
         }
         Target::Channel { id, host } => {
-            let name = host
-                .is_none()
-                .then(|| ctx.channels.iter().find(|(c, _)| c == id))
-                .flatten();
+            let name = match host.as_deref().filter(|h| *h != ctx.host) {
+                None => ctx.channels.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone()),
+                Some(h) => channel_elsewhere(h, id),
+            };
             match name {
-                Some((_, name)) => (Pill::Plain, format!("#{name}").into()),
+                Some(name) => (Pill::Plain, format!("#{name}").into()),
                 None => (Pill::Private, gryt_core::mentions::PRIVATE_CHANNEL.into()),
             }
         }
@@ -426,8 +438,11 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                     match gryt_core::mentions::target(href) {
                         Some(target) => {
                             let (pill, word, tag) = pill_for(&target, label, ctx);
-                            let click = matches!(pill, Pill::Plain)
-                                && matches!(target, gryt_core::mentions::Target::Channel { .. });
+                            let click = match &target {
+                                gryt_core::mentions::Target::Channel { .. } => matches!(pill, Pill::Plain),
+                                gryt_core::mentions::Target::User(id) => ctx.members.iter().any(|m| &m.id == id),
+                                _ => false,
+                            };
                             out.push(PILL_SIDE, marks, None);
                             let role = match &target {
                                 gryt_core::mentions::Target::Role(id) => ctx.roles.iter().find(|(r, _, _)| r == id).and_then(|r| r.2),
@@ -753,6 +768,20 @@ three")), [0.0, 0.0, 1.5]);
         let hidden = parse_with("[#x](channel:secret)", &ctx)[0].line.clone();
         assert_eq!(hidden.text.trim_matches('\u{2009}'), "#private-channel");
         assert!(hidden.links.is_empty());
+    }
+
+    #[test]
+    fn a_channel_on_another_server_this_client_is_in_is_a_link() {
+        let channels = vec![("general".to_string(), "general".to_string())];
+        let ctx = Ctx { host: "here.example", channels: &channels, ..Ctx::default() };
+        let local = parse_with("[#x](channel:here.example/general)", &ctx)[0].line.clone();
+        assert_eq!(local.text.trim_matches('\u{2009}'), "#general");
+        remember_channels("there.example", vec![("general".into(), "lobby".into())]);
+        let there = parse_with("[#x](channel:there.example/general)", &ctx)[0].line.clone();
+        assert_eq!(there.text.trim_matches('\u{2009}'), "#lobby");
+        assert_eq!(there.links.len(), 1);
+        let unknown = parse_with("[#x](channel:there.example/secret)", &ctx)[0].line.clone();
+        assert!(unknown.links.is_empty());
     }
 
     #[test]

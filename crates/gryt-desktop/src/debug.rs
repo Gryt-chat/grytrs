@@ -10,6 +10,8 @@ use crate::Shared;
 #[derive(Debug, Clone)]
 pub enum Request {
     Open(String),
+    OpenOn { host: String, id: String },
+    MentionCard { member: String, anchor: String },
     Send(String),
     Attach { ids: Vec<String>, text: String },
     Reveal { message: String, at: usize },

@@ -433,6 +433,14 @@ pub struct Member {
     pub status_line: Option<String>,
 }
 
+fn value_ms(v: &serde_json::Value) -> Option<i64> {
+    match v {
+        serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        serde_json::Value::String(s) => iso_to_ms(s),
+        _ => None,
+    }
+}
+
 impl Member {
     pub fn joined_ms(&self) -> Option<i64> {
         match self.created_at.as_ref()? {
@@ -793,11 +801,11 @@ impl Message {
     }
 
     pub fn created_at_ms(&self) -> Option<i64> {
-        match self.created_at.as_ref()? {
-            serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
-            serde_json::Value::String(s) => iso_to_ms(s),
-            _ => None,
-        }
+        value_ms(self.created_at.as_ref()?)
+    }
+
+    pub fn edited_at_ms(&self) -> Option<i64> {
+        value_ms(self.edited_at.as_ref()?)
     }
 
     pub fn fetch_cursor(&self) -> Option<String> {

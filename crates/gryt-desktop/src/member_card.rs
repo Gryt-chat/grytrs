@@ -303,12 +303,12 @@ pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
         (st.card.clone(), st.card_host.clone(), local)
     };
     let other = host.and_then(|h| c.servers.iter().find(|s| s.host == h && !std::sync::Arc::ptr_eq(&s.shared, &c.shared)));
-    let (row, me, blocked, commands) = match other {
+    let (row, me, blocked, commands, shared) = match other {
         Some(s) => {
             let o = s.shared.lock().expect("ui state");
-            (card.as_ref().and_then(|id| o.members.iter().find(|m| &m.id == id)).cloned(), o.me.clone(), o.blocked.clone(), s.commands.clone())
+            (card.as_ref().and_then(|id| o.members.iter().find(|m| &m.id == id)).cloned(), o.me.clone(), o.blocked.clone(), s.commands.clone(), s.shared.clone())
         }
-        None => (local.0, local.1, local.2, c.commands.clone()),
+        None => (local.0, local.1, local.2, c.commands.clone(), c.shared.clone()),
     };
     let Some(row) = row else { return };
     let (copy, done) = match key {
@@ -317,6 +317,9 @@ pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
         "block" if row.id != me => {
             let blocked = gryt_core::report_user::is_blocked(&blocked, &row.id);
             let id = row.id.clone();
+            if !blocked {
+                crate::hide_dm_with(&mut shared.lock().expect("ui state"), &id);
+            }
             let _ = commands.send(if blocked { gryt_core::session::Command::Unblock(id) } else { gryt_core::session::Command::Block(id) });
             cx.notify();
             return;
@@ -703,7 +706,8 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(text)
                         .child(crate::ui::lift(row.name.clone()))
-                        .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0))),
+                        .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0)))
+                        .children((row.tier == "bot").then(|| crate::chat::bot_tag("card-bot-tag", text, true))),
                 )
                 .child(div().text_size(px(12.5)).text_color(if whole { text } else { dot.map(rgb).unwrap_or(muted) }).child(crate::ui::lift(label))),
         );
@@ -772,7 +776,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
     let (dm_host, dm_id) = (host.clone(), row.id.clone());
     let mention_name = row.name.clone();
     let report_target = gryt_core::report_user::Target { server_user_id: row.id.clone(), nickname: row.name.clone() };
-    let friend_buttons = if mine || preview { Vec::new() } else { crate::friend_button::card_buttons(view, &host, &row.id, text, muted, raised, border, hover, cx) };
+    let friend_buttons = if mine || preview || row.tier == "bot" { Vec::new() } else { crate::friend_button::card_buttons(view, &host, &row.id, text, muted, raised, border, hover, cx) };
 
     let acts = if preview {
         let still = |id: &'static str, glyph: &'static str, plain: bool, ink: Rgba| icon_button(id, glyph, plain, ink, muted, raised, border, hover).cursor_default();

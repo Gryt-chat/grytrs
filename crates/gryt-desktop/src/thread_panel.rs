@@ -304,7 +304,7 @@ pub fn panel(
     if let Some(root) = open.root.clone() {
         rows.push(root);
     }
-    rows.extend(open.replies.iter().cloned());
+    rows.extend(open.replies.iter().filter(|m| !crate::sent_by(&view.blocked, m)).cloned());
     crate::text_select::sync_order(crate::text_select::Panel::Thread, &rows);
     let root_at = usize::from(open.root.is_some());
     if follow(&open, scroll) {
