@@ -20,7 +20,7 @@
 > [!CAUTION]
 > **This is an early release.** For anything you need to keep private or working, use [Gryt's TypeScript client](https://github.com/Gryt-chat/client). It's the one Gryt ships, and every change to it is read line by line before it merges.
 >
-> GrytRS is an AI port of that client. Claude ported its TypeScript to Rust, following architecture decisions Sivert made. Sivert also picked what to port and tested it by hand. Nobody has read the Rust line by line yet. Most of the porting was done with Claude Opus 5.5 on Extra effort. Some commits used Opus 5 (109 commits) and Sonnet 5.5 (76 commits). Every commit names its model in the `Co-Authored-By` line, so `git log` shows which model did what.
+> **AI disclaimer.** Agentic coding was used liberally on this codebase. AI coding agents ported most of the code, the tests and the docs from that client, supervised and tested by a senior software engineer. Nobody has read the Rust line by line yet. The result is open source, so judge it by reading it. Most of the porting was done with Claude Opus 5.5, and every commit names its model in the `Co-Authored-By` line.
 >
 > The port took 33 days, from 8 November to 11 December 2026. That's about 1,800 commits and 252,000 lines of Rust.
 >
