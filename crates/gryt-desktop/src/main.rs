@@ -11461,8 +11461,8 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                 .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
                                     div()
                                         .absolute()
-                                        .bottom(px(-3.0))
-                                        .right(px(-6.0))
+                                        .bottom(px(-1.4))
+                                        .right(px(-4.0))
                                         .child(ui::server_badge(count, named))
                                 }))
                                 .on_mouse_down(
