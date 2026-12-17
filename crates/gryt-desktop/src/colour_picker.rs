@@ -208,7 +208,7 @@ pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_3()
                     .p_3()
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
+                    .map(|d| t::glass_bg(d, "menu", t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))
                     .shadow_lg()

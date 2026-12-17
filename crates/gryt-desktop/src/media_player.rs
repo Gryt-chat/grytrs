@@ -894,7 +894,7 @@ fn more_menu(id: &str, url: &str, rate: f64, repeat: bool, cx: &mut Context<Clie
                         .min_w(px(176.0))
                         .p_2()
                         .rounded(px(t::radius_popup()))
-                        .bg(rgb(t::SURFACE))
+                        .map(|d| t::glass_bg(d, "menu", t::SURFACE))
                         .border_1()
                         .border_color(rgb(t::BORDER))
                         .text_color(rgb(t::TEXT))

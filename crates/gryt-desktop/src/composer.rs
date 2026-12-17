@@ -2153,7 +2153,7 @@ impl Render for Composer {
                     d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
                         .pr(px(self.pad_right.unwrap_or(if plain && !small { 16.0 } else { 12.0 })))
                         .rounded(px(t::radius_field()))
-                        .bg(rgb(t::SURFACE_RAISED))
+                        .map(|d| t::glass_bg(d, "field", t::SURFACE_RAISED))
                         .border_1()
                         .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
                 })

@@ -340,7 +340,7 @@ fn menu(file: &sg::File, preview: Option<(Vec<String>, usize)>, cx: &mut Context
         .min_w(px(176.0))
         .p_2()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
+        .map(|d| t::glass_bg(d, "menu", t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
         .occlude()

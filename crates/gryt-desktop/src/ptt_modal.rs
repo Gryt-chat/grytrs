@@ -74,7 +74,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .max_w_full()
         .p_4()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
+        .map(|d| t::glass_bg(d, "menu", t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))

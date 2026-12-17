@@ -166,7 +166,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         .flex_col()
         .gap(px(10.0))
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
+        .map(|d| t::glass_bg(d, "menu", t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
