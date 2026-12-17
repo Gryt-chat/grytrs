@@ -11,9 +11,10 @@ pub const RADIUS_KEYS: [&str; 5] = ["sm", "md", "lg", "xl", "full"];
 pub const FONT_KEYS: [&str; 3] = ["body", "display", "mono"];
 pub const MOTION_CURVES: [&str; 3] = ["spring", "smooth", "linear"];
 pub const MOTION_SCALE_MAX: f64 = 3.0;
-pub const GLASS_SURFACES: [&str; 1] = ["backdrop"];
+pub const GLASS_SURFACES: [&str; 2] = ["backdrop", "dialog"];
 pub const GLASS_BLUR_MAX: f64 = 64.0;
-pub const DEFAULT_BACKDROP: Glass = Glass { blur: 3.0, opacity: 0.6 };
+pub const GLASS_MAX: [f64; 6] = [GLASS_BLUR_MAX, 1.0, 64.0, 64.0, 1.0, 1.0];
+pub const DEFAULT_BACKDROP: Glass = Glass { blur: 3.0, opacity: 0.6, refraction: 0.0, edge: 0.0, rim: 0.0, dispersion: 0.0 };
 pub const FONT_STACK_MAX: usize = 200;
 pub const THEME_NAME_MAX: usize = 60;
 pub const DEFAULT_MOTION: Motion = Motion { scale: 1.0, curve: Curve::Spring };
@@ -36,9 +37,33 @@ pub struct GrytTheme {
     pub glass: BTreeMap<String, Glass>,
 }
 
-pub fn glass(blur: f64, opacity: f64) -> Option<Glass> {
-    let fine = blur.is_finite() && opacity.is_finite() && (0.0..=GLASS_BLUR_MAX).contains(&blur) && (0.0..=1.0).contains(&opacity);
-    fine.then(|| Glass { blur: js::round(blur), opacity: js::round(opacity * 100.0) / 100.0 })
+pub fn glass(values: &[f64]) -> Option<Glass> {
+    if values.len() < 2 || values.len() > GLASS_MAX.len() {
+        return None;
+    }
+    let mut out = [0.0; 6];
+    for (i, (v, max)) in values.iter().zip(GLASS_MAX).enumerate() {
+        if !v.is_finite() || !(0.0..=max).contains(v) {
+            return None;
+        }
+        out[i] = if max == 1.0 { js::round(v * 100.0) / 100.0 } else { js::round(*v) };
+    }
+    Some(Glass::from_values(out))
+}
+
+fn glass_text(g: &Glass) -> String {
+    let values = g.values();
+    let used = values.iter().rposition(|v| *v != 0.0).map_or(2, |i| (i + 1).max(2));
+    values[..used].iter().map(|v| js::number_to_string(*v)).collect::<Vec<_>>().join(",")
+}
+
+fn glass_object(raw: &Map<String, Value>) -> Option<Glass> {
+    let read = |k: &str| raw.get(k).map(js::number);
+    let mut values = vec![read("blur")?, read("opacity")?];
+    for field in &Glass::FIELDS[2..] {
+        values.push(read(field).unwrap_or(0.0));
+    }
+    glass(&values)
 }
 
 pub fn default_fonts() -> Palette {
@@ -203,7 +228,7 @@ pub fn encode_gryt_theme(theme: &GrytTheme, appearance: Option<Appearance>) -> V
         }
     }
     for (surface, g) in &theme.glass {
-        out.push((format!("g-{surface}"), format!("{},{}", js::number_to_string(g.blur), js::number_to_string(g.opacity))));
+        out.push((format!("g-{surface}"), glass_text(g)));
     }
     if let Some(fonts) = &theme.fonts {
         let defaults = default_fonts();
@@ -297,8 +322,8 @@ fn decode_params(params: &[(String, String)]) -> Option<(GrytTheme, Appearance)>
         }
     }
     for surface in GLASS_SURFACES {
-        let Some((blur, opacity)) = param(&format!("g-{surface}")).and_then(|raw| raw.split_once(',')) else { continue };
-        if let Some(g) = glass(js::string_to_number(blur), js::string_to_number(opacity)) {
+        let Some(raw) = param(&format!("g-{surface}")) else { continue };
+        if let Some(g) = glass(&raw.split(',').map(js::string_to_number).collect::<Vec<_>>()) {
             theme.glass.insert(surface.into(), g);
             present = true;
         }
@@ -400,8 +425,7 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
     if let Some(panes) = object(source.get("glass")) {
         for (surface, raw) in panes {
             let Some(raw) = raw.as_object() else { continue };
-            let read = |k: &str| raw.get(k).map_or(f64::NAN, js::number);
-            if let Some(g) = GLASS_SURFACES.contains(&surface.as_str()).then(|| glass(read("blur"), read("opacity"))).flatten() {
+            if let Some(g) = GLASS_SURFACES.contains(&surface.as_str()).then(|| glass_object(raw)).flatten() {
                 theme.glass.insert(surface, g);
                 present = true;
             }
@@ -446,7 +470,7 @@ pub fn theme_from_json(v: &Value) -> Option<GrytTheme> {
         glass: v
             .get("glass")
             .and_then(Value::as_object)
-            .map(|o| o.iter().filter_map(|(k, g)| Some((k.clone(), glass(g.get("blur")?.as_f64()?, g.get("opacity")?.as_f64()?)?))).collect())
+            .map(|o| o.iter().filter_map(|(k, g)| Some((k.clone(), glass_object(g.as_object()?)?))).collect())
             .unwrap_or_default(),
     })
 }
