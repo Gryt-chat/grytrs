@@ -14,7 +14,7 @@ const MD_BODY: f32 = 16.0;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
 
-fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
+fn avatar(m: &Message, view: &Shared, size: f32, cx: &mut Context<Client>) -> AnyElement {
     let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
     let file = member.and_then(|r| r.avatar.clone()).or_else(|| m.sender_avatar_file_id.clone()).unwrap_or_default();
     let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
@@ -27,7 +27,21 @@ fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
         }
         .into_any_element();
     }
-    crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size).into_any_element()
+    let face = crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size);
+    let Some(id) = member.map(|r| r.id.clone()) else { return face.into_any_element() };
+    let key = format!("chat-avatar:{}", m.message_id);
+    div()
+        .id(gpui::SharedString::from(key.clone()))
+        .relative()
+        .flex_none()
+        .cursor_pointer()
+        .child(crate::probe::probe(key.clone()))
+        .child(face)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            this.toggle_card_from(&id, &key);
+            cx.notify();
+        }))
+        .into_any_element()
 }
 
 fn block(
@@ -3313,7 +3327,7 @@ fn row_inner(
                 .items_start()
                 .w_full()
                 .when(align_right, |d| d.flex_row_reverse())
-                .when(!(bubbles && align_right), |d| d.child(avatar(&m, view, 51.0)))
+                .when(!(bubbles && align_right), |d| d.child(avatar(&m, view, 51.0, cx)))
                 .child(column)
         } else {
             div()
