@@ -612,7 +612,7 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
                     .w(px(352.0))
                     .p_3()
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
+                    .map(|d| t::glass_bg(d, "menu", t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))
                     .text_color(rgb(t::TEXT))

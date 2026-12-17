@@ -968,7 +968,7 @@ pub fn surface(elevated: bool) -> Div {
         .border_color(rgb(t::BORDER))
         .p_4()
         .text_color(rgb(t::TEXT))
-        .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
+        .map(|d| t::glass_bg(d, "card", if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
 }
 
 // `@gryt/ui`'s Popover popup. The caller places it and closes it on a click outside.
@@ -980,7 +980,7 @@ pub fn popover(id: &'static str) -> Stateful<Div> {
         .flex()
         .flex_col()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
+        .map(|d| t::glass_bg(d, "menu", t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))

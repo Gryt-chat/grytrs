@@ -593,20 +593,37 @@ pub struct DialogGlass {
 }
 
 pub fn dialog_glass() -> Option<DialogGlass> {
+    surface_glass("dialog", SURFACE).map(|glass| DialogGlass { fill: 0.0, glass })
+}
+
+// Test default: every surface is glass unless the theme sets its opacity to 1.
+pub fn surface_glass(kind: &str, fill: u32) -> Option<gpui::BackdropGlass> {
+    let set = |field: &str, or: f32| glass_set(&format!("{kind}-{field}")).unwrap_or(or);
+    let alpha = set("opacity", 0.7);
+    if alpha >= 1.0 {
+        return None;
+    }
     let base = gpui::BackdropGlass::THICK.with_darkness(if is_light() { 0.0 } else { 1.0 });
-    let surface = gpui::Hsla::from(rgb(SURFACE)).opacity(glass_set("dialog-opacity").unwrap_or(0.7));
-    Some(DialogGlass {
-        fill: 0.0,
-        glass: gpui::BackdropGlass {
-            tint: Some(surface),
-            blur: glass_set("dialog-blur").unwrap_or(0.0),
-            refraction: glass_set("dialog-refraction").unwrap_or(base.refraction),
-            depth: glass_set("dialog-edge").unwrap_or(base.depth),
-            rim: glass_set("dialog-rim").unwrap_or(base.rim),
-            dispersion: glass_set("dialog-dispersion").unwrap_or(base.dispersion),
-            ..base
-        },
+    let small = matches!(kind, "bubble" | "field" | "card");
+    Some(gpui::BackdropGlass {
+        tint: Some(gpui::Hsla::from(rgb(fill)).opacity(alpha)),
+        blur: set("blur", 0.0),
+        refraction: set("refraction", base.refraction),
+        depth: set("edge", base.depth),
+        rim: set("rim", base.rim),
+        dispersion: set("dispersion", base.dispersion),
+        shadow: if small { base.shadow * 0.5 } else { base.shadow },
+        shadow_radius: if small { 12.0 } else { base.shadow_radius },
+        shadow_y: if small { 4.0 } else { base.shadow_y },
+        ..base
     })
+}
+
+pub fn glass_bg<E: gpui::Styled>(el: E, kind: &str, fill: u32) -> E {
+    match surface_glass(kind, fill) {
+        Some(g) => el.backdrop_glass(g),
+        None => el.bg(rgb(fill)),
+    }
 }
 
 fn glass_set(key: &str) -> Option<f32> {
