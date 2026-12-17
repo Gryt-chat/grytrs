@@ -4141,7 +4141,7 @@ impl Client {
             camera::go_live();
         } else if let Err(e) = camera::start(&camera_ui::camera_id(), &camera_ui::camera_quality(), camera_ui::camera_fps(), 0, true) {
             let mut st = self.shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
+            toasts::push(&mut st, toasts::camera(e, now_ms()));
             return;
         }
         let _ = commands.send(Command::CameraState(true));
@@ -7606,7 +7606,13 @@ impl Client {
         );
     }
 
-    pub fn toast_action(&self, id: &str, action: &toasts::Action) {
+    pub fn toast_action(&mut self, id: &str, action: &toasts::Action) {
+        if *action == toasts::Action::RetryCamera {
+            toasts::dismiss(&mut self.shared.lock().expect("ui state"), id);
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            self.set_camera(true);
+            return;
+        }
         let mut st = self.shared.lock().expect("ui state");
         match action {
             toasts::Action::UnhideConversation { conversation_id } => {
@@ -7651,6 +7657,7 @@ impl Client {
             toasts::Action::SilenceMicWarning => {
                 crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, true);
             }
+            toasts::Action::RetryCamera => {}
         }
         toasts::dismiss(&mut st, id);
     }
@@ -11806,7 +11813,7 @@ impl Render for Client {
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if let Some(e) = camera::take_failure() {
             self.set_camera(false);
-            toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
+            toasts::push(&mut self.shared.lock().expect("ui state"), toasts::camera(e, now_ms()));
         }
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         let playing = media_player::any_playing();
