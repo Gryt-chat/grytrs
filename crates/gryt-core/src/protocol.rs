@@ -964,6 +964,10 @@ pub struct Refusal {
     pub permission: Option<String>,
     #[serde(default, rename = "retryAfterMs")]
     pub retry_after_ms: Option<f64>,
+    #[serde(default, rename = "canReapply")]
+    pub can_reapply: Option<bool>,
+    #[serde(skip)]
+    pub server_error: bool,
     // Set by the session for `voice:room:error`, so a refused seat can be told from a lost connection.
     #[serde(skip)]
     pub voice_room: bool,

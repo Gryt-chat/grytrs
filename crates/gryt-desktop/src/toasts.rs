@@ -337,6 +337,9 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
 }
 
 fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
+    if let Some(card) = crate::friend_button::toast_card(toast, cx) {
+        return card;
+    }
     let colour = t::TEXT;
     if toast.stacked {
         return stacked(toast, colour, cx);
