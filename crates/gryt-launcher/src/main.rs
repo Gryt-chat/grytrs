@@ -137,6 +137,31 @@ mod win {
         fn AllowSetForegroundWindow(pid: u32) -> i32;
     }
 
+    #[repr(C)]
+    struct ProcessEntry {
+        size: u32,
+        usage: u32,
+        pid: u32,
+        heap: usize,
+        module: u32,
+        threads: u32,
+        parent: u32,
+        priority: i32,
+        flags: u32,
+        exe: [u16; 260],
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Hwnd;
+        fn Process32FirstW(snapshot: Hwnd, entry: *mut ProcessEntry) -> i32;
+        fn Process32NextW(snapshot: Hwnd, entry: *mut ProcessEntry) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Hwnd;
+        fn QueryFullProcessImageNameW(process: Hwnd, flags: u32, name: *mut u16, len: *mut u32) -> i32;
+        fn TerminateProcess(process: Hwnd, code: u32) -> i32;
+        fn CloseHandle(handle: Hwnd) -> i32;
+    }
+
     #[link(name = "gdi32")]
     unsafe extern "system" {
         fn CreateFontW(h: i32, w: i32, esc: i32, orient: i32, weight: i32, italic: u32, underline: u32, strike: u32, charset: u32, out: u32, clip: u32, quality: u32, pitch: u32, face: *const u16) -> Hwnd;
@@ -325,6 +350,15 @@ mod win {
             let _ = std::fs::remove_dir_all(&staging);
             return Err("This setup didn't unpack. Download it again.".into());
         }
+        with_progress(|| quit_running(&root, &staging));
+        if read(&root.join("current")).is_some_and(|c| !newer(version, &c)) {
+            let _ = std::fs::remove_dir_all(&staging);
+            if !quiet {
+                pass_focus_on();
+                Command::new(root.join("GrytRS.exe")).current_dir(&root).spawn().map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
         if dir.exists() && std::fs::remove_dir_all(&dir).is_err() {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(format!("GrytRS {version} is running. Quit it, then run the setup again."));
@@ -357,6 +391,74 @@ mod win {
             Command::new(&launcher).current_dir(&root).spawn().map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    // Handles to every process started from the install folder: the app and its helpers.
+    fn running_from(root: &Path) -> Vec<Hwnd> {
+        let norm = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        let prefix = format!("{}\\", norm(&root.display().to_string()));
+        let me = std::process::id();
+        let mut found = Vec::new();
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(2, 0);
+            if snapshot as isize == -1 {
+                return found;
+            }
+            let mut entry: ProcessEntry = std::mem::zeroed();
+            entry.size = std::mem::size_of::<ProcessEntry>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                let process = if entry.pid == me { std::ptr::null_mut() } else { OpenProcess(0x1001, 0, entry.pid) };
+                if !process.is_null() {
+                    let mut name = [0u16; 1024];
+                    let mut len = name.len() as u32;
+                    let ours = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut len) != 0
+                        && norm(&String::from_utf16_lossy(&name[..len as usize])).starts_with(&prefix);
+                    if ours {
+                        found.push(process);
+                    } else {
+                        CloseHandle(process);
+                    }
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        found
+    }
+
+    fn close_all(processes: Vec<Hwnd>, end: bool) -> usize {
+        let n = processes.len();
+        for p in processes {
+            unsafe {
+                if end {
+                    TerminateProcess(p, 1);
+                }
+                CloseHandle(p);
+            }
+        }
+        n
+    }
+
+    // A copy from 1.0.3 on quits when asked; an older or stuck one is ended after a few seconds.
+    fn quit_running(root: &Path, staging: &Path) {
+        if close_all(running_from(root), false) == 0 {
+            return;
+        }
+        let _ = Command::new(staging.join(APP_EXE)).arg("--quit-running").current_dir(staging).creation_flags(NO_WINDOW).status();
+        for _ in 0..50 {
+            if close_all(running_from(root), false) == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        close_all(running_from(root), true);
+        for _ in 0..30 {
+            if close_all(running_from(root), false) == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 
     fn unzip(zip: &Path, into: &Path) -> bool {
