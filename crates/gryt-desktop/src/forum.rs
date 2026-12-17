@@ -126,7 +126,7 @@ fn row(n: usize, topic: &Topic, waiting: (usize, usize), palette: &[Tag], now_ms
                 .flex_none()
                 .items_center()
                 .gap_2()
-                .children(indicator.map(|(count, named)| ui::badge_with_ring(count, named, false)))
+                .children(indicator.map(|(count, named)| ui::badge(count, named)))
                 .children(state.map(|(word, glyph, border, fill, ink)| {
                     div()
                         .flex()
