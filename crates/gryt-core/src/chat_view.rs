@@ -168,6 +168,21 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_thread_root_counts_the_replies_going_with_it() {
+        assert_eq!(delete_description(0), "This deletes the message for everyone. You can't undo it.");
+        assert_eq!(delete_description(1), "This deletes the message and the 1 reply in its thread. You can't undo it.");
+        assert_eq!(delete_description(3), "This deletes the message and the 3 replies in its thread. You can't undo it.");
+    }
+
+    #[test]
+    fn a_reaction_names_who_left_it() {
+        let users = ["me".to_string(), "b".to_string(), "c".to_string()];
+        let name_of = |id: &str| (id == "b").then(|| "Kari".to_string());
+        assert_eq!(reacted_by(&users, "me", name_of), "You, Kari, c");
+        assert_eq!(reacted_by(&users, "me", |id| Some(id.to_uppercase())), "ME, B, C");
+    }
+
+    #[test]
     fn a_dm_shows_its_newest_rows_until_older_ones_are_asked_for() {
         assert_eq!(archive_page(120, 50), (70, false));
         assert_eq!(archive_page(120, 150), (0, true));
@@ -215,4 +230,18 @@ pub fn has_older(of: &crate::protocol::PageOf, got: usize, page: usize) -> bool 
 
 pub fn archive_page(len: usize, shown: usize) -> (usize, bool) {
     (len.saturating_sub(shown), len <= shown)
+}
+
+pub const DELETE_TITLE: &str = "Delete message?";
+
+pub fn delete_description(replies: u64) -> String {
+    if replies == 0 {
+        return "This deletes the message for everyone. You can't undo it.".into();
+    }
+    format!("This deletes the message and the {replies} {} in its thread. You can't undo it.", if replies == 1 { "reply" } else { "replies" })
+}
+
+pub fn reacted_by(users: &[String], me: &str, name_of: impl Fn(&str) -> Option<String>) -> String {
+    let name = |id: &String| name_of(id).unwrap_or_else(|| if id == me { "You".into() } else { id.clone() });
+    users.iter().map(name).collect::<Vec<_>>().join(", ")
 }
