@@ -308,7 +308,7 @@ impl Images {
                             None
                         }
                     };
-                    into.lock().expect("images").insert(url, image);
+                    into.lock().expect("images").insert(gryt_core::files::cache_key(&url), image);
                     crate::wake();
                 }
             });
@@ -330,14 +330,14 @@ impl Images {
 
     pub fn state(&self, url: &str) -> Option<&'static str> {
         let held = self.held.lock().expect("images");
-        held.get(url).map(|slot| match slot {
+        held.get(&gryt_core::files::cache_key(url)).map(|slot| match slot {
             Some(image) => image.format.mime_type(),
             None => "failed",
         })
     }
 
     pub fn put(&self, url: &str, image: Arc<Image>) {
-        self.held.lock().expect("images").insert(url.to_string(), Some(image));
+        self.held.lock().expect("images").insert(gryt_core::files::cache_key(url), Some(image));
     }
 
     pub fn loaded(&self) -> usize {
@@ -345,10 +345,11 @@ impl Images {
     }
 
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
-        if let Some(slot) = self.held.lock().expect("images").get(url) {
+        let key = gryt_core::files::cache_key(url);
+        if let Some(slot) = self.held.lock().expect("images").get(&key) {
             return slot.clone();
         }
-        if self.asked.lock().expect("images").insert(url.to_string()) {
+        if self.asked.lock().expect("images").insert(key) {
             let _ = self.tx.send(url.to_string());
         }
         None
