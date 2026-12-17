@@ -152,6 +152,7 @@ mod call_capsule;
 mod call_popout;
 mod video_popout;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+mod call_permissions;
 mod camera_ui;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod camera_settings;
@@ -3582,6 +3583,7 @@ impl Client {
         self.tick_removals();
         self.tick_voice_retry();
         self.tick_voice_life();
+        self.tick_lost_permissions();
         {
             let mut st = self.shared.lock().expect("ui state");
             if !st.call_bubbles.bubbles.is_empty() || !st.call_bubbles.typing.is_empty() {
@@ -4741,6 +4743,35 @@ impl Client {
             toast.until = now_ms() + 8_000;
             toast.place = Some(toasts::Place { server, channel });
             toasts::push(&mut st, toast);
+        }
+    }
+
+    fn tick_lost_permissions(&mut self) {
+        static LAST: Mutex<Option<call_permissions::May>> = Mutex::new(None);
+        let (now, muted) = {
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
+            (call_permissions::May::now(&st), st.muted)
+        };
+        let before = std::mem::replace(&mut *LAST.lock().unwrap(), now.clone());
+        let lost = call_permissions::lost(before.as_ref(), now.as_ref());
+        let mut said = Vec::new();
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if lost.video && camera::running() {
+            self.set_camera(false);
+            said.push(("share-video-taken", "You can't share video in this channel any more, so your camera is off."));
+        }
+        if lost.screen && share_ui::screen_state().is_some() {
+            share_ui::stop(self);
+            said.push(("share-screen-taken", "You can't share your screen in this channel any more, so the share stopped."));
+        }
+        if lost.speak && !muted {
+            self.set_muted(true);
+            said.push(("speak-taken", "You can't speak in this channel any more, so you're muted."));
+        }
+        let mut st = self.shared.lock().expect("ui state");
+        for (id, text) in said {
+            toasts::push(&mut st, toasts::line(id, text, toasts::Tone::Bad, now_ms()));
         }
     }
 
