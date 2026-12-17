@@ -143,7 +143,7 @@ pub(crate) fn diagnostics(state: &State, conn: &Conn, p: &Value) {
             None => None,
         };
         conn.emit("server:diagnostics", json!({
-            "serverVersion": std::env::var("SERVER_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or("0.0.0".into()),
+            "serverVersion": std::env::var("SERVER_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or(crate::config::PORTED_FROM.into()),
             "uptimeSeconds": STARTED.get().map_or(0, |s| (s.elapsed().as_secs_f64() + 0.5) as u64),
             "online": online, "sfu": sfu, "sfuMetrics": metrics,
             "voice": rooms.into_iter().map(|(channel_id, members)| json!({ "channelId": channel_id, "members": members })).collect::<Vec<_>>(),
