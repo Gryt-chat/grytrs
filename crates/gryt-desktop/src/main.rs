@@ -433,6 +433,14 @@ pub fn compact_clock(ms: i64) -> String {
     local(ms).map(|d| locale_date(ms, &d, "jjmm", "%I:%M %p")).unwrap_or_default()
 }
 
+pub fn full_date(ms: i64) -> String {
+    locale_skeleton(ms, "yMMMMEEEEdjmmss", "%A, %B %-d, %Y at %-I:%M:%S %p")
+}
+
+pub fn locale_stamp(ms: i64) -> String {
+    locale_skeleton(ms, "yMdjmmss", "%-m/%-d/%Y, %-I:%M:%S %p")
+}
+
 pub fn message_time(ms: i64, now: i64) -> String {
     let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
     let time = locale_date(ms, &d, "jmm", "%-I:%M %p");
@@ -1217,6 +1225,11 @@ impl Client {
             use debug::Request as R;
             match request {
                 R::Open(id) => self.open_channel(&id),
+                R::OpenOn { host, id } => {
+                    self.go_to_host(&host);
+                    self.open_channel(&id);
+                }
+                R::MentionCard { member, anchor } => self.toggle_card_from(&member, &anchor),
                 R::Send(text) => {
                     {
                         let mut st = self.shared.lock().expect("ui state");
@@ -3866,7 +3879,7 @@ impl Client {
             _ => None,
         };
         let in_dm = dm.is_some();
-        let Some(mut ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
+        let Some(mut ix) = dm.unwrap_or(&st.messages).iter().filter(|m| !sent_by(&st.blocked, m)).position(|m| m.message_id == message_id) else {
             if in_dm || (st.exhausted && st.present.is_none()) {
                 st.pending_jump = None;
                 self.jump_search = None;
@@ -3982,16 +3995,16 @@ impl Client {
         if now == self.listed {
             return;
         }
-        let (was_open, was_len, was_first, was_last, _) = self.listed.clone();
+        let (was_open, was_len, ..) = self.listed.clone();
         let ids: Vec<String> = view.messages.iter().map(|m| m.message_id.clone()).collect();
         if was_open != view.open {
             self.keep_scroll(was_open.as_deref());
             self.messages.reset(len);
             let key = view.open.as_deref().map(|open| scroll_key(&view.host, open));
             self.scroll_restore = key.and_then(|k| self.scroll_kept.remove(&k)).filter(|_| view.pending_jump.is_none());
-        } else if len > was_len && first == was_first {
+        } else if len > was_len && ids.starts_with(&self.listed_ids) {
             self.messages.splice(was_len..was_len, len - was_len);
-        } else if len > was_len && last == was_last {
+        } else if len > was_len && ids.ends_with(&self.listed_ids) {
             self.messages.splice(0..0, len - was_len);
         } else if ids == self.listed_ids {
             self.messages.remeasure_items(0..len);
@@ -7546,6 +7559,9 @@ impl Client {
     }
 
     pub fn block(&self, server_user_id: &str, on: bool) {
+        if on {
+            hide_dm_with(&mut self.shared.lock().expect("ui state"), server_user_id);
+        }
         let id = server_user_id.to_string();
         let _ = self.commands.send(if on { Command::Block(id) } else { Command::Unblock(id) });
     }
@@ -10821,7 +10837,16 @@ pub fn shown(mut s: Shared) -> Shared {
         }
         s.open = Some(id);
     }
+    if !s.blocked.is_empty() {
+        let blocked = std::mem::take(&mut s.blocked);
+        s.messages.retain(|m| !sent_by(&blocked, m));
+        s.blocked = blocked;
+    }
     s
+}
+
+pub fn sent_by(blocked: &[gryt_core::report_user::BlockedPerson], m: &Message) -> bool {
+    m.sender_id.as_deref().is_some_and(|id| gryt_core::report_user::is_blocked(blocked, id))
 }
 
 fn dm_shown_of(st: &Shared, conversation_id: &str) -> usize {
@@ -11268,7 +11293,8 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                                 .when(m.presence == "offline", |d| d.opacity(0.7))
                                 .child(ui::lift(m.name.clone())),
                         )
-                        .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0))),
+                        .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0)))
+                        .children((m.tier == "bot").then(|| chat::bot_tag(gpui::SharedString::from(format!("bot-tag:{}", m.id)), rgb(t::TEXT), true))),
                 )
                 .children(gryt_core::member_groups::status_line(&m.presence).map(|label| {
                     div()
@@ -13232,6 +13258,7 @@ fn spawn_session(
                         }
                         Event::Channels(cs) => {
                             st.state.apply_channels(cs);
+                            markdown::remember_channels(&st.host, st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect());
                             let (host, saved) = (st.host.clone(), last_channels::get(&st.host));
                             if let Some(fetches) = st.state.pick_channel(&host, saved.as_deref(), now_ms() as f64, PAGE) {
                                 if let Some(id) = st.open.clone() {
