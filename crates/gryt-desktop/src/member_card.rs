@@ -445,6 +445,29 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
     } else {
         crate::BandInk { verb: blend(m_accent, text, 0.75), muted, line: (!whole).then_some(band_line), pip_on: m_accent, pip_off: border, slot: (hover, raised), slot_ink: Rgba { a: 0.7, ..muted } }
     };
+    let playing = row.presence != "offline" && row.game.is_some();
+    let status_band = row.profile.status_line.clone().filter(|_| !playing).map(|line| {
+        let verb = if vars.attrs.contains_key("data-cc") { Rgba { a: text.a * 0.74, ..text } } else { band.verb };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .pt(px(14.0))
+            .px_4()
+            .pb(px(4.0))
+            .border_b_1()
+            .border_color(gpui::transparent_black())
+            .child(div().text_size(px(12.0)).font_family(t::font_body_bold()).font_weight(FontWeight::BOLD).text_color(verb).child(crate::ui::lift("Status")))
+            .child(
+                div()
+                    .text_size(px(17.0))
+                    .line_height(gpui::relative(1.3))
+                    .letter_spacing(px(-0.17))
+                    .font_family(t::font_body_bold())
+                    .font_weight(FontWeight::BOLD)
+                    .child(crate::ui::lift(line)),
+            )
+    });
     let r = px(t::radius_surface() - 1.0);
     let card_fill = if whole { var("--fc-bg").and_then(|c| fill_layer(c, gpui::Corners::all(r))) } else { None };
     let banner_picture = row.banner.as_ref().filter(|(_, video)| !video).and_then(|(id, _)| {
@@ -749,6 +772,8 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .pt_3()
         .px_4()
         .pb_4()
+        .children(row.profile.pronouns.clone().map(|p| div().text_size(px(13.0)).line_height(px(19.6)).text_color(muted).child(crate::ui::lift(p))))
+        .children(row.profile.bio.clone().map(|b| div().text_size(px(13.5)).child(crate::ui::lift(b))))
         .when(!chips.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(6.0)).children(chips.into_iter().map(|(name, amber)| {
             let (fill, edge) = if amber { (t::mix(t::WARNING, t::SURFACE, 0.18), t::mix(t::WARNING, t::SURFACE, 0.45)) } else { (t::mix(t::ACCENT, t::SURFACE, 0.2), t::mix(t::ACCENT, t::SURFACE, 0.4)) };
             div()
@@ -788,7 +813,8 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             .text_color(text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(banner)
-            .children((row.presence != "offline").then(|| row.game.as_ref().map(|g| crate::game_band(g, &band))).flatten())
+            .children(playing.then(|| row.game.as_ref().map(|g| crate::game_band(g, &band))).flatten())
+            .children(status_band)
             .child(body)
             .into_any_element(),
     )
