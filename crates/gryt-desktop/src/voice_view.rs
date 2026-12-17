@@ -1699,6 +1699,14 @@ pub fn bar_button_pub(
     bar_button(id, glyph, state, false, false, click)
 }
 
+fn server_block_tip(id: &str) -> Option<&'static str> {
+    match id {
+        "call-mute" => Some("Server muted by admin"),
+        "call-deafen" => Some("Server deafened by admin"),
+        _ => None,
+    }
+}
+
 fn bar_button(
     id: &'static str,
     glyph: &'static str,
@@ -1728,6 +1736,7 @@ fn bar_button(
         .bg(rgb(fill))
         .when(blocked, |d| d.opacity(0.6).cursor_not_allowed())
         .when(!blocked, |d| d.cursor_pointer())
+        .when_some(blocked.then(|| server_block_tip(id)).flatten(), |d, tip| d.tooltip(ui::tip(tip)))
         .child(icons::icon(glyph, 20.0, colour))
         .children(blocked.then(|| {
             div()
