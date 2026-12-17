@@ -6998,10 +6998,23 @@ impl Client {
 
     pub fn copy_open_link_at(&self, host: &str, cx: &mut Context<Self>) {
         use gryt_core::invites as inv;
-        if let inv::OpenLink::Ok(url) = inv::open_server_link(host, None) {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-            let mut st = self.shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+        let mut st = self.shared.lock().expect("ui state");
+        match inv::open_server_link(host, invites::hosted(host).as_ref()) {
+            inv::OpenLink::Ok(url) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+            }
+            inv::OpenLink::NoPublicAddress { hosted } => {
+                let mut no = toasts::line("invite-no-address", inv::NO_PUBLIC_ADDRESS, toasts::Tone::Bad, now_ms());
+                no.until = now_ms() + 7_000;
+                toasts::push(&mut st, no);
+                if hosted {
+                    let text = format!("{}, then copy the link again.", inv::ADD_PUBLIC_ADDRESS.trim_end_matches('.'));
+                    let mut add = toasts::line("invite-add-address", text, toasts::Tone::Plain, now_ms());
+                    (add.until, add.icon) = (now_ms() + 10_000, Some(icons::INFO_FILL));
+                    toasts::push(&mut st, add);
+                }
+            }
         }
     }
 

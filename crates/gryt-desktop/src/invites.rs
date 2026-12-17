@@ -29,8 +29,18 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
     page.child(form(view, fields, cx)).child(list(view, cx)).into_any_element()
 }
 
+pub fn hosted(host: &str) -> Option<inv::AdvertisedServer> {
+    let port: u16 = host.rsplit(':').next()?.parse().ok().filter(|_| inv::is_loopback_host(host))?;
+    let state = crate::embedded_server::states().into_iter().find(|s| s.config.server_port == port)?;
+    Some(inv::AdvertisedServer {
+        server_port: port,
+        advertised_addresses: state.config.advertised_addresses,
+        custom_advertised_addresses: state.config.custom_advertised_addresses,
+    })
+}
+
 fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let body = match inv::open_server_link(&view.host, None) {
+    let body = match inv::open_server_link(&view.host, hosted(&view.host).as_ref()) {
         inv::OpenLink::Ok(url) => div()
             .flex()
             .w_full()
