@@ -1536,6 +1536,22 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .as_deref()
         .is_some_and(|id| crate::dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id));
     let fullscreen = view.voice_fullscreen;
+    let full = view.voice_stop == gryt_core::voice_grip::Stop::Full;
+    let toggle = (FOCUSED.lock().unwrap().is_some() && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    let corner = corner && !fullscreen;
+    let right = if corner {
+        let pop = ui::icon_button("voice-popout", ui::Tone::Neutral, ui::Size::XSmall)
+            .aria_label("Pop the call out into its own window")
+            .tooltip(ui::tip("Pop out".to_string()))
+            .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 18.0, t::TEXT))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                crate::call_popout::open(this, cx);
+                cx.notify();
+            }));
+        Some(div().absolute().right(px(24.0)).bottom(px(20.0)).flex().gap_2().children(toggle).child(pop).child(fullscreen_button(false, cx)))
+    } else {
+        toggle.map(|t| div().absolute().right(px(24.0)).bottom(px(20.0)).child(t))
+    };
     div()
         .absolute()
         .bottom(px(0.0))
@@ -1613,16 +1629,29 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 )),
         )
         .children(fullscreen.then(|| fullscreen_button(true, cx)))
-        .children((corner && !fullscreen).then(|| {
-            let pop = ui::icon_button("voice-popout", ui::Tone::Neutral, ui::Size::XSmall)
-                .aria_label("Pop the call out into its own window")
-                .tooltip(ui::tip("Pop out".to_string()))
-                .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 18.0, t::TEXT))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    crate::call_popout::open(this, cx);
-                    cx.notify();
-                }));
-            div().absolute().right(px(24.0)).bottom(px(20.0)).flex().gap_2().child(pop).child(fullscreen_button(false, cx))
+        .children(right)
+        .into_any_element()
+}
+
+static BEFORE_FULL: std::sync::Mutex<Option<gryt_core::voice_grip::Stop>> = std::sync::Mutex::new(None);
+
+// While a stream is focused, hides the chat by giving the call the whole middle, and puts it back.
+fn chat_toggle(hidden: bool, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::voice_grip::{Stop, PRESET_1};
+    let label = if hidden { "Show chat" } else { "Hide chat" };
+    ui::icon_button("voice-chat-toggle", ui::Tone::Neutral, ui::Size::XSmall)
+        .aria_label(label)
+        .tooltip(ui::tip(label.to_string()))
+        .opacity(if hidden { 0.5 } else { 1.0 })
+        .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            let mut st = this.shared.lock().expect("ui state");
+            let mut before = BEFORE_FULL.lock().unwrap();
+            st.voice_stop = if hidden { before.take().unwrap_or(Stop::At(PRESET_1)) } else {
+                *before = Some(st.voice_stop);
+                Stop::Full
+            };
+            cx.notify();
         }))
         .into_any_element()
 }
