@@ -20,7 +20,7 @@
 > [!CAUTION]
 > **This is an early release.** For anything you need to keep private or working, use [Gryt's TypeScript client](https://github.com/Gryt-chat/client). It's the one Gryt ships, and every change to it is read line by line before it merges.
 >
-> **AI disclaimer.** Agentic coding was used liberally on this codebase. AI coding agents ported most of the code, the tests and the docs from that client, directed and tested by Sivert. Nobody has read the Rust line by line yet. The result is open source, so judge it by reading it. Most of the porting was done with Claude Opus 5.5, and every commit names its model in the `Co-Authored-By` line.
+> **AI disclaimer.** Agentic coding was used liberally on this codebase. AI coding agents ported most of the code, the tests and the docs from that client, supervised and tested by a senior software engineer. Nobody has read the Rust line by line yet. The result is open source, so judge it by reading it. Most of the porting was done with Claude Opus 5.5, and every commit names its model in the `Co-Authored-By` line.
 >
 > The port took 33 days, from 8 November to 11 December 2026. That's about 1,800 commits and 252,000 lines of Rust.
 >
