@@ -1,8 +1,8 @@
-name: Retry release
+name: Retry runs
 
 on:
   workflow_run:
-    workflows: [Release]
+    workflows: [Release, CI]
     types: [completed]
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs"
           why=$(for id in $(gh api "$jobs" --jq '.jobs[]|select(.conclusion=="cancelled")|.id'); do gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message'; done)
           if [[ "$why" != *"was not acquired"* ]]; then
-            echo "The release failed for another reason; nothing to retry."
+            echo "The run failed for another reason; nothing to retry."
             exit 0
           fi
           gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
