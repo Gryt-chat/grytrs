@@ -278,6 +278,23 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
     out
 }
 
+pub fn leave_prompt(view: &Shared, cx: &mut gpui::Context<crate::Client>) -> Option<gpui::AnyElement> {
+    use gpui::{div, IntoElement, ParentElement};
+    let (id, title) = view.leaving_group.clone()?;
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        this.shared.lock().expect("ui state").leaving_group = None;
+        this.leave_group(&id);
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").leaving_group = None;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("group-dm-leave", format!("Leave {title}?"), "Leave group", Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child("You stop getting its messages and drop off its member list. Anybody still in it can add you back.").into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
+}
+
 pub fn prompt(view: &Shared, cx: &mut gpui::Context<crate::Client>) -> Option<gpui::AnyElement> {
     use gpui::{div, IntoElement, ParentElement};
     let held = view.group_plaintext.clone()?;

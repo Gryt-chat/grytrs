@@ -131,7 +131,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            this.leave_group(&leaving.clone());
+                            this.ask_leave_group(&leaving.clone());
                             cx.notify();
                         }),
                     )
