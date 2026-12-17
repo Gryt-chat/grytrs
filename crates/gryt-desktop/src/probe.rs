@@ -8,14 +8,16 @@ static DRAWN: Mutex<Option<HashMap<String, (Bounds<Pixels>, i64)>>> = Mutex::new
 pub fn probe(name: impl Into<String>) -> AnyElement {
     let name = name.into();
     gpui::canvas(
-        move |bounds, _, _| {
-            DRAWN.lock().expect("probes").get_or_insert_with(HashMap::new).insert(name.clone(), (bounds, crate::now_ms()));
-        },
+        move |bounds, _, _| record(&name, bounds),
         |_, _, _, _| {},
     )
     .absolute()
     .inset_0()
     .into_any_element()
+}
+
+pub fn record(name: &str, bounds: Bounds<Pixels>) {
+    DRAWN.lock().expect("probes").get_or_insert_with(HashMap::new).insert(name.to_string(), (bounds, crate::now_ms()));
 }
 
 pub fn bounds(name: &str) -> Option<Bounds<Pixels>> {
