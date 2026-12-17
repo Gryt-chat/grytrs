@@ -121,17 +121,83 @@ pub fn can_answer(state: Option<State>) -> bool {
     matches!(state, Some(State::Incoming) | None)
 }
 
-pub fn toast_line(name: &str, server_name: &str) -> String {
-    format!("{name} wants to be friends, on {server_name}.")
+pub const SOMEBODY: &str = "Somebody";
+pub const TOAST_MS: i64 = 30_000;
+pub const SETTLE_MS: i64 = 8_000;
+pub const FRIEND_NOW_MS: i64 = 3_000;
+pub const WANTS: &str = "wants to be friends";
+pub const FRIEND_NOW: &str = "is your friend now";
+pub const ACCEPTING: &str = "Accepting";
+pub const TRY_AGAIN: &str = "Try again";
+pub const NO_ANSWER: &str = "Couldn\u{2019}t reach the server. Try again.";
+pub const STILL_WAITING: &str = "Still waiting for the server to answer.";
+
+pub fn offline(server_name: &str, action: &str) -> String {
+    format!("{server_name} is offline, so you can't {action} this right now.")
 }
 
-pub const SEE_WHO: &str = "See who it is";
-pub const SOMEBODY: &str = "Somebody";
-pub const TOAST_MS: i64 = 10_000;
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ask {
+    pub accepted_at: Option<i64>,
+    pub failed: bool,
+    pub friend_since: Option<i64>,
+}
+
+impl Ask {
+    pub fn busy(&self, waiting: bool) -> bool {
+        self.accepted_at.is_some() && waiting && !self.failed
+    }
+
+    pub fn label(&self, waiting: bool) -> &'static str {
+        if self.busy(waiting) {
+            ACCEPTING
+        } else if self.failed {
+            TRY_AGAIN
+        } else {
+            ACCEPT
+        }
+    }
+
+    pub fn accept(&mut self, now: i64) {
+        self.accepted_at = Some(now);
+        self.failed = false;
+    }
+
+    pub fn step(&mut self, waiting: bool, now: i64) -> bool {
+        let Some(at) = self.accepted_at.filter(|_| !self.failed) else { return true };
+        if waiting {
+            self.failed = now - at >= SETTLE_MS;
+            return true;
+        }
+        now - *self.friend_since.get_or_insert(now) < FRIEND_NOW_MS
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepting_waits_for_the_server_then_closes() {
+        let mut ask = Ask::default();
+        assert_eq!(ask.label(true), ACCEPT);
+        ask.accept(1_000);
+        assert!(ask.step(true, 8_999));
+        assert_eq!(ask.label(true), ACCEPTING);
+        assert!(ask.step(false, 9_000));
+        assert!(ask.friend_since.is_some());
+        assert!(!ask.step(false, 12_000));
+    }
+
+    #[test]
+    fn a_silent_server_offers_another_go() {
+        let mut ask = Ask::default();
+        ask.accept(0);
+        ask.step(true, SETTLE_MS);
+        assert_eq!((ask.failed, ask.label(true), ask.busy(true)), (true, TRY_AGAIN, false));
+        ask.accept(SETTLE_MS + 1);
+        assert_eq!(ask.label(true), ACCEPTING);
+    }
 
     #[test]
     fn being_friends_already_offers_nothing() {
@@ -220,10 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn the_toast_names_the_server_as_well_as_the_person() {
-        assert_eq!(
-            toast_line("Kari", "Bokhylla"),
-            "Kari wants to be friends, on Bokhylla."
-        );
+    fn an_offline_server_is_named_in_the_refusal() {
+        assert_eq!(offline("Bokhylla", "accept"), "Bokhylla is offline, so you can't accept this right now.");
     }
 }

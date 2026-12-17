@@ -23,6 +23,7 @@ struct Args {
     reply_last: Option<String>,
     file: Option<String>,
     kick: Option<String>,
+    friend: Option<String>,
     disconnect: Option<String>,
     mute: Option<(String, bool)>,
     card: Option<serde_json::Value>,
@@ -56,6 +57,7 @@ fn parse() -> Result<Args, String> {
         reply_last: None,
         file: None,
         kick: None,
+        friend: None,
         disconnect: None,
         mute: None,
         card: None,
@@ -85,6 +87,7 @@ fn parse() -> Result<Args, String> {
             "--reply-last" => out.reply_last = Some(args.next().ok_or("--reply-last wants text")?),
             "--file" => out.file = Some(args.next().ok_or("--file wants a file id")?),
             "--kick" => out.kick = Some(args.next().ok_or("--kick wants a server user id")?),
+            "--friend" => out.friend = Some(args.next().ok_or("--friend wants a server user id")?),
             "--disconnect" => out.disconnect = Some(args.next().ok_or("--disconnect wants a server user id")?),
             "--mute" => out.mute = Some((args.next().ok_or("--mute wants a server user id")?, true)),
             "--unmute" => out.mute = Some((args.next().ok_or("--unmute wants a server user id")?, false)),
@@ -145,6 +148,7 @@ async fn main() {
         || on_last
         || args.file.is_some()
         || args.kick.is_some()
+        || args.friend.is_some()
         || args.disconnect.is_some()
         || args.mute.is_some()
         || args.card.is_some();
@@ -153,7 +157,8 @@ async fn main() {
     let kick = args.kick.clone().map(|t| Command::Kick { target_server_user_id: t, reason: args.reason.clone() })
         .or_else(|| args.disconnect.clone().map(|t| Command::DisconnectFromVoice { target_server_user_id: t }))
         .or_else(|| args.mute.clone().map(|(t, muted)| Command::ServerMute { target_server_user_id: t, muted }))
-        .or_else(|| args.card.clone().map(Command::CardStyle));
+        .or_else(|| args.card.clone().map(Command::CardStyle))
+        .or_else(|| args.friend.clone().map(|t| Command::Friend { action: "request".into(), server_user_id: t }));
     let tx_kick = tx.clone();
     let tx_share = tx.clone();
     let say = args.say.clone();

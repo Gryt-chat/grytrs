@@ -119,6 +119,11 @@ impl Books {
         )
     }
 
+    pub fn waiting_on(&self, host: &str, server_user_id: &str) -> Option<bool> {
+        let lists = self.lists.lock().expect("friend lists");
+        Some(lists.get(host)?.incoming.iter().any(|p| p.server_user_id == server_user_id))
+    }
+
     pub fn nickname(&self, host: &str, server_user_id: &str) -> Option<String> {
         let lists = self.lists.lock().expect("friend lists");
         let list = lists.get(host)?;
