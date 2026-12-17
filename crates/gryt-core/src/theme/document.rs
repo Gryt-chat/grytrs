@@ -13,7 +13,7 @@ pub const MOTION_CURVES: [&str; 3] = ["spring", "smooth", "linear"];
 pub const MOTION_SCALE_MAX: f64 = 3.0;
 pub const GLASS_SURFACES: [&str; 2] = ["backdrop", "dialog"];
 pub const GLASS_BLUR_MAX: f64 = 64.0;
-pub const GLASS_MAX: [f64; 6] = [GLASS_BLUR_MAX, 1.0, 64.0, 64.0, 1.0, 1.0];
+pub const GLASS_MAX: [f64; 6] = [GLASS_BLUR_MAX, 1.0, 64.0, 64.0, 1.0, 0.3];
 pub const DEFAULT_BACKDROP: Glass = Glass { blur: 3.0, opacity: 0.6, refraction: 0.0, edge: 0.0, rim: 0.0, dispersion: 0.0 };
 pub const FONT_STACK_MAX: usize = 200;
 pub const THEME_NAME_MAX: usize = 60;
@@ -46,7 +46,7 @@ pub fn glass(values: &[f64]) -> Option<Glass> {
         if !v.is_finite() || !(0.0..=max).contains(v) {
             return None;
         }
-        out[i] = if max == 1.0 { js::round(v * 100.0) / 100.0 } else { js::round(*v) };
+        out[i] = if max <= 1.0 { js::round(v * 100.0) / 100.0 } else { js::round(*v) };
     }
     Some(Glass::from_values(out))
 }
