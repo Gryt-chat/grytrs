@@ -1938,7 +1938,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       count before it deletes.
       For a server this app hosts, Hosting shows too and starts with that
       server's card from My servers (`HostedServerControls`), after the plan
-      and before storage. Not run in the app yet.
+      and before storage. Checked with a server the app hosts.
 - [x] `StorageTab`'s `FilesView` and `StorageFull` (GRYT-2442, part 4), as
       `storage_files.rs` and `storage_full.rs`. The table sorts by its
       headers, searches 250ms after the last key, filters by type, pages by
@@ -2382,7 +2382,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the changelog fetched at launch. Gryt fetches it again when the
       newest release isn't in it, so here "loading" and "didn't load" never
       show. On a server this app hosts, How to update says there's nothing
-      to do instead of listing the three routes. Not run in the app yet.
+      to do instead of listing the three routes. Checked with a server the
+      app hosts.
       The commands can't be selected with a
       click, since GPUI has no `user-select: all`.
 - [x] `ServerPluginsModal`, `PluginPanels` as `server_plugins.rs` in Core
@@ -4652,7 +4653,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Report on somebody else's row sends this device's copy, sender and
       text, as `mlsReportCopy` does, and shows only once `server:info` says
       the server takes it. A sealed group row is reported by the DM's own id.
-      Not run against a server yet.
+      Checked on a local server: Report on the other person's row stored
+      their text and sender, and your own row has no Report.
 - [x] Group DMs sealed as Gryt seals them (GRYT-2582), in `group_dm.rs`. MLS is
       one-to-one on the server, so a group goes over `chat:send` with a sealed v1
       envelope for every member when each has a pinned key, file keys inside it,
@@ -5225,7 +5227,8 @@ Still open from that pass:
   wide with the 6px thumb on its right, and it takes pointer events only
   while the content overflows. The message list's bar does the same through
   `ListState::set_offset_from_scrollbar`, without freezing the content height
-  during the drag. Each bar has its own element id from its caller. Not run yet.
+  during the drag. Each bar has its own element id from its caller. Checked on the
+  message list: a thumb drag and a track press.
 - [x] Every settings page shares `group` and `toggle`, and they let the
   line height default to 1.5. Titles are 20px lines now and descriptions
   16px, with the text lift. The Enable row is Gryt's 24px. Smiley groups
@@ -5283,7 +5286,7 @@ Still open from that pass:
   right-click menu has it under Server settings for any server this app
   hosts, as Gryt gates them. It opens Settings on My servers, scrolls that
   server's card into view the way `scrollIntoView` nearest does with 16px
-  to spare, and flashes it. Not run in the app yet. Server settings carries Gryt's two chips: a warning
+  to spare, and flashes it. Checked from the rail menu. Server settings carries Gryt's two chips: a warning
   "!" when the server, SFU or media worker has an update, and a danger count
   of waiting reports plus bots waiting or asking for more. Opening the menu
   asks for the version, reports and bots the viewer may read.
