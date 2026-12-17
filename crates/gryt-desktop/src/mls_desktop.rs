@@ -1249,6 +1249,7 @@ mod tests {
         super::new_seed(&new, ["linked".to_string()]).unwrap();
         std::fs::write(mls.join("linked.archive"), b"saved by this run, still on the old seed").unwrap();
         assert_eq!(gryt_session::storage::Storage::seed(&crate::seed_store::Store).unwrap(), Some(new));
+        assert_eq!(crate::seed_store::seed().unwrap(), new, "signing in after a link uses the linked seed");
         assert_eq!(left(), 6, "nothing goes while this run still holds the old seed");
         super::finish_reset();
         assert_eq!(left(), 0);

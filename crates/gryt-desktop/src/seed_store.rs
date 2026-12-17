@@ -2,7 +2,7 @@ use gryt_core::identity::Identity;
 use gryt_core::identity_backup::{self, Key};
 use gryt_core::seed::{assert_usable_seed, SEED_BYTES};
 
-static SEED: std::sync::OnceLock<[u8; SEED_BYTES]> = std::sync::OnceLock::new();
+static SEED: std::sync::Mutex<Option<[u8; SEED_BYTES]>> = std::sync::Mutex::new(None);
 
 const LOCKED: &str = "Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.";
 
@@ -26,8 +26,8 @@ fn seed_file_override(value: Option<std::ffi::OsString>, debug_build: bool) -> O
 const IMPORTED: &str = "imported-identities";
 
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
-    if let Some(seed) = SEED.get() {
-        return Ok(*seed);
+    if let Some(seed) = *SEED.lock().unwrap() {
+        return Ok(seed);
     }
     let _first_launch = one_at_a_time();
     crate::mls_desktop::finish_reset();
@@ -35,7 +35,7 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     if seed.created {
         crate::account_key::set_words_unsaved(true);
     }
-    Ok(*SEED.get_or_init(|| seed.bytes))
+    Ok(*SEED.lock().unwrap().get_or_insert(seed.bytes))
 }
 
 fn one_at_a_time() -> Option<std::fs::File> {
@@ -193,7 +193,9 @@ pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
         None => crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| format!("Couldn't save your identity: {e}")),
         #[cfg(windows)]
         None => crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| format!("Couldn't save your identity: {e}")),
-    }
+    }?;
+    *SEED.lock().unwrap() = Some(*seed);
+    Ok(())
 }
 
 fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {

@@ -50,6 +50,7 @@ pub struct State {
     pub history: Option<HistoryProgress>,
     pub approve: Option<Approver>,
     pub inline: bool,
+    pub copied: Option<String>,
 }
 
 pub fn dialog_open(s: &State) -> bool {
@@ -214,15 +215,27 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(row().child(small("link-anyway", ui::Tone::Primary, p::LINK_ANYWAY, start, cx)).child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)))
             .into_any_element(),
         NewDevice::Opening => waiting("link-opening", p::LINK_GETTING),
-        NewDevice::Showing { qr, code, renewed } => col(16.0)
+        NewDevice::Showing { qr, code, renewed } => {
+            let copied = view.linking.copied.as_deref() == Some(code.as_str());
+            let copy = code.clone();
+            col(16.0)
             .items_center()
             .child(description(p::LINK_SHOWING).self_stretch())
             .child(qr_code(&p::link_url(&qr)))
             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(p::LINK_OR_TYPE))
             .child(div().font_family(t::font_mono()).text_size(px(24.0)).line_height(px(32.0)).text_color(rgb(t::TEXT)).child(code))
+            .child(ui::button("link-copy-code", ui::Tone::Neutral, ui::Size::Small).child(if copied { p::LINK_CODE_COPIED } else { p::LINK_COPY_CODE }).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                    edit(this, |s| s.copied = Some(copy.clone()));
+                    cx.notify();
+                }),
+            ))
             .children(renewed.then(|| muted_xs(p::LINK_RENEWED)))
             .child(waiting("link-waiting", p::LINK_WAITING))
-            .into_any_element(),
+            .into_any_element()
+        }
         NewDevice::Comparing { emoji, deadline, matched } => col(16.0)
             .child(description(p::LINK_COMPARE))
             .child(emoji_row(&emoji))
