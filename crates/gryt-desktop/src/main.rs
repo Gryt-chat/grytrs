@@ -1097,6 +1097,7 @@ struct Client {
     jump_search: Option<(String, Option<String>, u32, i64)>,
     window_tried: Option<String>,
     scrolled_at: u64,
+    landed: usize,
     fullscreen_focus: gpui::FocusHandle,
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
@@ -11858,6 +11859,12 @@ impl Render for Client {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
         self.sync_list(&view);
+        // Rows just off screen keep the height they were measured at, so a card landing there goes stale.
+        let landed = previews::cache().landed() + images::cache().loaded();
+        if landed != self.landed {
+            self.landed = landed;
+            self.messages.remeasure_items(0..self.messages.item_count());
+        }
         if view.to_present {
             self.shared.lock().expect("ui state").to_present = false;
             self.messages.scroll_to_end();
@@ -14497,6 +14504,7 @@ fn main() {
                     jump_search: None,
                     window_tried: None,
                     scrolled_at: 0,
+                    landed: 0,
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),
                     composer,
