@@ -190,6 +190,7 @@ struct Pills {
     emoji_em: f32,
     pad: f32,
     radius: f32,
+    anchors: Vec<(std::ops::Range<usize>, String)>,
 }
 
 // Plain UI text otherwise falls back to the system emoji font, which has no flags on Windows.
@@ -199,13 +200,13 @@ pub(crate) fn with_emoji(text: &str) -> AnyElement {
     };
     let styled = gpui::StyledText::new(line.text.clone()).with_highlights(line.highlights.clone());
     let layout = styled.layout().clone();
-    Pills { child: styled.into_any_element(), layout, pills: Vec::new(), emoji: line.emoji, emoji_em: 1.4, pad: 2.0, radius: t::radius_sm() }.into_any_element()
+    Pills { child: styled.into_any_element(), layout, pills: Vec::new(), emoji: line.emoji, emoji_em: 1.4, pad: 2.0, radius: t::radius_sm(), anchors: Vec::new() }.into_any_element()
 }
 
 pub(crate) fn marked(text: String, marks: Vec<(std::ops::Range<usize>, gpui::Hsla)>, ink: gpui::Hsla, pad: f32, radius: f32) -> AnyElement {
     let styled = gpui::StyledText::new(text).with_highlights(marks.iter().map(|(r, _)| (r.clone(), gpui::HighlightStyle { color: Some(ink), ..Default::default() })));
     let layout = styled.layout().clone();
-    Pills { child: styled.into_any_element(), layout, pills: marks, emoji: Vec::new(), emoji_em: 1.4, pad, radius }.into_any_element()
+    Pills { child: styled.into_any_element(), layout, pills: marks, emoji: Vec::new(), emoji_em: 1.4, pad, radius, anchors: Vec::new() }.into_any_element()
 }
 
 impl IntoElement for Pills {
@@ -251,6 +252,11 @@ impl gpui::Element for Pills {
                 let bounds = gpui::Bounds::new(gpui::point(px(x0 - self.pad), px(top)), gpui::size(px(x1 - x0 + 2.0 * self.pad), px(height)));
                 window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(self.radius)));
             }
+        }
+        for (range, key) in &self.anchors {
+            let (Some(a), Some(b)) = (layout.position_for_index(range.start), layout.position_for_index(range.end)) else { continue };
+            let right = if a.y == b.y { b.x } else { a.x + px(1.0) };
+            crate::probe::record(key, gpui::Bounds::from_corners(a, gpui::point(right, a.y + layout.line_height())));
         }
         self.child.paint(window, cx);
         for (range, url) in &self.emoji {
@@ -375,9 +381,14 @@ fn line_element_at(
     let element = if line.pills.is_empty() && line.emoji.is_empty() {
         element
     } else {
-        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm() }.into_any_element()
+        let anchors = line.links.iter().filter(|(_, href)| href.starts_with("mention:")).map(|(r, _)| (r.clone(), pill_key(message, id, r.start))).collect();
+        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm(), anchors }.into_any_element()
     };
     crate::text_select::selectable(element, layout, message, id)
+}
+
+fn pill_key(message: &str, line: u64, at: usize) -> String {
+    format!("pill:{message}:{line}:{at}")
 }
 
 fn line_text(
@@ -390,7 +401,7 @@ fn line_text(
     if line.links.is_empty() {
         crate::ui::lift(text).into_any_element()
     } else {
-        let targets: Vec<(String, String)> = line.links.iter().map(|(r, href)| (line.text.get(r.clone()).unwrap_or_default().to_string(), href.clone())).collect();
+        let targets: Vec<(String, String, usize)> = line.links.iter().map(|(r, href)| (line.text.get(r.clone()).unwrap_or_default().to_string(), href.clone(), r.start)).collect();
         let actions = actions.clone();
         let message = message.to_string();
         crate::ui::lift(InteractiveText::new(("link", id), text)
@@ -398,7 +409,7 @@ fn line_text(
                 line.links.iter().map(|(r, _)| r.clone()).collect(),
                 move |hit, window, cx| {
                     cx.stop_propagation();
-                    let Some((label, url)) = targets.get(hit) else { return };
+                    let Some((label, url, at)) = targets.get(hit) else { return };
                     if let Some(n) = url.strip_prefix("blur:") {
                         let _ = actions.send(crate::debug::Request::Reveal {
                             message: message.clone(),
@@ -407,14 +418,22 @@ fn line_text(
                         window.refresh();
                         return;
                     }
-                    if let Some(gryt_core::mentions::Target::Channel { id, host }) =
-                        gryt_core::mentions::target(url)
-                    {
-                        if host.is_none() {
-                            let _ = actions.send(crate::debug::Request::Open(id));
+                    match gryt_core::mentions::target(url) {
+                        Some(gryt_core::mentions::Target::Channel { id, host }) => {
+                            let _ = actions.send(match host {
+                                Some(host) => crate::debug::Request::OpenOn { host, id },
+                                None => crate::debug::Request::Open(id),
+                            });
                             window.refresh();
+                            return;
                         }
-                        return;
+                        Some(gryt_core::mentions::Target::User(member)) => {
+                            let _ = actions.send(crate::debug::Request::MentionCard { member, anchor: pill_key(&message, id, *at) });
+                            window.refresh();
+                            return;
+                        }
+                        Some(_) => return,
+                        None => {}
                     }
                     if gryt_core::links::hides_target(label, url) {
                         crate::confirm_dialog::open_link(url);
@@ -1336,6 +1355,8 @@ const COMPACT_TIME_W: f32 = 60.578125;
 fn compact_time(m: &Message, align_right: bool) -> AnyElement {
     let text = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
     div()
+        .id(gpui::SharedString::from(format!("compact-time:{}", m.message_id)))
+        .when_some(m.created_at_ms(), |d, ms| d.tooltip(crate::ui::tip(crate::locale_stamp(ms))))
         .flex_none()
         .w(px(COMPACT_TIME_W))
         .when(!align_right, |d| d.text_right())
@@ -2637,22 +2658,56 @@ pub fn name_tag(tag: &str, em: f32) -> AnyElement {
         .into_any_element()
 }
 
-fn bot_tag() -> AnyElement {
+pub fn bot_tag(id: impl Into<gpui::ElementId>, ink: gpui::Rgba, small: bool) -> AnyElement {
+    let em = if small { 9.28 } else { 9.92 };
+    let (y, x) = if small { (0.13, 0.3) } else { (0.16, 0.36) };
+    div()
+        .id(id)
+        .aria_label("This account is a bot")
+        .tooltip(crate::ui::tip("A bot. Its permissions were granted by a server admin."))
+        .flex()
+        .flex_none()
+        .items_center()
+        .px(px(em * x))
+        .py(px(em * y))
+        .rounded(px(t::radius_sm()))
+        .bg(gpui::Rgba { a: ink.a * 0.16, ..ink })
+        .border_1()
+        .border_color(gpui::Rgba { a: ink.a * 0.32, ..ink })
+        .text_size(px(em))
+        .line_height(px(em))
+        .font_family(t::font_body_bold())
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(ink)
+        .child("BOT")
+        .into_any_element()
+}
+
+fn webhook_tag() -> AnyElement {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .px(px(3.6))
-        .py(px(1.6))
+        .px(px(5.0))
+        .h(px(16.0))
         .rounded(px(t::radius_sm()))
-        .bg(rgb(t::NEUTRAL_6))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .text_size(px(9.92))
-        .font_family(t::font_body_bold())
-        .font_weight(gpui::FontWeight::BOLD)
-        .text_color(rgb(t::TEXT))
+        .bg(rgb(t::ACCENT_9))
+        .text_size(px(10.0))
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(t::NEUTRAL_1))
         .child("BOT")
+        .into_any_element()
+}
+
+fn edited_note(ix: usize, m: &Message) -> AnyElement {
+    div()
+        .id(("edited", ix))
+        .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
+        .text_size(px(10.0))
+        .line_height(gpui::relative(1.5))
+        .text_color(rgb(t::NEUTRAL_8))
+        .child(crate::ui::lift("(edited)"))
         .into_any_element()
 }
 
@@ -2889,6 +2944,7 @@ fn row_inner(
     let server_base = view.http_base();
     let ctx = markdown::Ctx {
         me: &view.me,
+        host: &view.host,
         channels: &seen,
         suppress_everyone: crate::notify_prefs::suppress_everyone(&view.host),
         revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
@@ -2970,6 +3026,7 @@ fn row_inner(
     let id_picker = m.message_id.clone();
     let attachments = m.attachment_count();
     let edited = m.was_edited();
+    let webhook = m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:"));
     let can_react = may_react(view, &m);
 
     let mut toolbar = div()
@@ -3084,9 +3141,12 @@ fn row_inner(
                         })),
                 )
                 .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
-                .children(m.sender_is_bot.then(bot_tag))
+                .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
+                .children(webhook.then(webhook_tag))
                 .child(
                     div()
+                        .id(("sent-at", ix))
+                        .when_some(m.created_at_ms(), |d, ms| d.tooltip(crate::ui::tip(crate::full_date(ms))))
                         .text_size(px(12.0))
                         .line_height(px(18.0))
                         .text_color(rgb(t::NEUTRAL_11))
@@ -3114,13 +3174,7 @@ fn row_inner(
                         .text_color(rgb(t::NEUTRAL_8))
                         .child(format!("shared by {by}"))
                 }))
-                .children(edited.then(|| {
-                    div()
-                        .text_size(px(10.0))
-                        .line_height(gpui::relative(1.5))
-                        .text_color(rgb(t::NEUTRAL_8))
-                        .child(crate::ui::lift("(edited)"))
-                }))
+                .children(edited.then(|| edited_note(ix, &m)))
         });
     let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
     let roles = gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref());
@@ -3211,6 +3265,7 @@ fn row_inner(
                     .child(crate::ui::lift("pinned")),
             )
         })
+        .when(edited && !first_in_group, |d| d.child(div().flex().child(edited_note(ix, &m))))
         .when(marked, |d| {
             d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(box_radius + 4.0)).border_2().border_color(rgb(t::ACCENT_9)))
         })
@@ -3288,7 +3343,7 @@ fn row_inner(
             .when(align_right, |d| d.flex_row_reverse())
             .child(div().text_size(px(11.0)).text_color(rgb(t::NEUTRAL_9)).child(lead_time.clone()))
             .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(name_colour)).child(m.who().to_string()))
-            .children(m.sender_is_bot.then(bot_tag))
+            .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
     };
     let mini_row = (compact && mini).then(|| {
         div()
@@ -3320,7 +3375,7 @@ fn row_inner(
                     .text_color(rgb(name_colour))
                     .child(m.who().to_string()),
             )
-            .children(m.sender_is_bot.then(bot_tag))
+            .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
             .child(div().flex().flex_col().flex_1().min_w(px(0.0)).children(content.take()))
     });
 
