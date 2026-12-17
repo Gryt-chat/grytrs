@@ -2084,9 +2084,9 @@ fn link_card(
         let r = t::inner(t::radius_md());
         let frame = div().overflow_hidden().flex().items_center().justify_center().bg(rgb(t::NEUTRAL_3)).rounded_br(r);
         inner = inner.child(match sized.filter(|_| reserve) {
-            // The card's inner width at its widest, so it is as wide before the picture lands as after.
+            // Sized from the picture's own shape, so the card is as wide before it lands as after.
             Some((w, h)) => {
-                let wide = crate::embeds::max_width(large(view)) - 6.0;
+                let wide = (crate::embeds::max_width(large(view)) - 6.0).min(tallest * w as f32 / h as f32).round();
                 frame
                     .w(px(wide))
                     .max_w_full()
@@ -2771,7 +2771,9 @@ fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
 
 fn starts_group(messages: &[Message], ix: usize) -> bool {
     let Some(m) = messages.get(ix) else { return false };
-    !ix.checked_sub(1).and_then(|p| messages.get(p)).is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none())
+    let Some(prev) = ix.checked_sub(1).and_then(|p| messages.get(p)) else { return true };
+    let day = |m: &Message| m.created_at_ms().and_then(crate::local_day);
+    day(m) != day(prev) || !m.groups_with(prev)
 }
 
 static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
