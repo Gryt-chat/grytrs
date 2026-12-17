@@ -107,7 +107,7 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
                         .min_w(px(176.0))
                         .p_2()
                         .rounded(px(t::radius_popup()))
-                        .bg(rgb(t::SURFACE))
+                        .map(|d| t::glass_bg(d, "menu", t::SURFACE))
                         .border_1()
                         .border_color(rgb(t::BORDER))
                         .text_color(rgb(t::TEXT))
