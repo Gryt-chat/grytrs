@@ -841,7 +841,13 @@ impl Composer {
             cx.notify();
             return;
         }
-        if self.asks_before_mass(&text) {
+        let waiting = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            st.editing.is_none() && st.rate_limited_until.is_some_and(|until| until > crate::now_ms())
+        };
+        // As Gryt: the placeholder counts down, and the text stays put until it ends.
+        if waiting || self.asks_before_mass(&text) {
             return;
         }
         let command = {
