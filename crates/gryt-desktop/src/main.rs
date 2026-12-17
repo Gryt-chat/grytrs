@@ -11223,8 +11223,21 @@ pub fn server_icon_image(host: &str, secure: bool, icon_url: Option<&str>) -> Op
     images::cache().get(&format!("{}://{host}/icon?v={v}", if secure { "https" } else { "http" }))
 }
 
+pub fn server_icon_video(host: &str, secure: bool, icon_url: Option<&str>) -> Option<String> {
+    let v = gryt_core::invites::encode_uri_component(icon_url.filter(|k| gryt_core::server_overview::icon_is_video(k))?);
+    Some(format!("{}://{host}/icon/video?v={v}", if secure { "https" } else { "http" }))
+}
+
+pub fn server_face(still: Arc<gpui::Image>, video: Option<&str>, shape: impl Fn(gpui::Img) -> gpui::Img) -> gpui::AnyElement {
+    match video {
+        Some(url) => member_card::card_video(url, Some(still), shape),
+        None => shape(gpui::img(still)).size_full().into_any_element(),
+    }
+}
+
 pub struct RailItem {
     pub icon: Option<Arc<gpui::Image>>,
+    pub video: Option<String>,
     pub host: String,
     pub name: String,
     pub unread: usize,
@@ -11330,12 +11343,9 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         ]))
                                         .cursor_pointer()
                                         .opacity(opacity)
-                                        .child(
-                                            gpui::img(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)))
-                                                .size_full()
-                                                .rounded(px(t::radius_md()))
-                                                .grayscale(grey),
-                                        ),
+                                        .child(server_face(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)), item.video.as_deref(), |i| {
+                                            i.rounded(px(t::radius_md())).grayscale(grey)
+                                        })),
                                 )
                                 .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
                                 .children(item.call.map(|(live, transmitting)| {
@@ -11871,6 +11881,7 @@ impl Render for Client {
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
                 RailItem {
                     icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
+                    video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()),
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread,
@@ -11914,7 +11925,7 @@ impl Render for Client {
             zoom: window.zoom(),
             dragging: cx.has_active_drag(),
         });
-        let top_live = view.tour.is_some() || items.iter().any(|i| gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
+        let top_live = view.tour.is_some() || items.iter().any(|i| i.video.is_some() || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
         let rail = server_rail(
             &items,
             if dms_open { usize::MAX } else { self.active },

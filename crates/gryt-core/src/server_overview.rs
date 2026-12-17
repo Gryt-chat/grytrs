@@ -22,8 +22,17 @@ pub const ICON_CLEARED: &str = "Icon cleared";
 pub const CLEAR_FAILED: &str = "Failed to clear icon";
 pub const ICON_UPDATED: &str = "Icon updated";
 pub const ICON_TOO_LARGE: &str = "Icon too large (max 25MB).";
-pub const ICON_FORMAT: &str = "Unsupported icon format. Use PNG, JPEG, WebP, GIF, or AVIF.";
+pub const ICON_FORMAT: &str = "Unsupported icon format. Use PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM.";
 pub const UPLOAD_FAILED: &str = "Icon upload failed";
+
+pub fn icon_mime(name: &str) -> Option<&'static str> {
+    let mime = crate::attach_files::mime_for(name);
+    matches!(mime, "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/avif" | "video/mp4" | "video/webm" | "video/quicktime").then_some(mime)
+}
+
+pub fn icon_is_video(icon_url: &str) -> bool {
+    icon_url.ends_with(".mp4")
+}
 
 pub fn response_error(status: u16, raw: &str) -> String {
     let data: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
@@ -467,6 +476,17 @@ mod tests {
         assert_eq!(response_error(409, r#"{"error":"no_owner","message":" "}"#), "no_owner");
         assert_eq!(response_error(502, "Bad gateway"), "Bad gateway");
         assert_eq!(response_error(500, ""), "HTTP 500");
+    }
+
+    #[test]
+    fn an_icon_can_be_a_picture_or_a_video() {
+        assert_eq!(icon_mime("spin.GIF"), Some("image/gif"));
+        assert_eq!(icon_mime("clip.mp4"), Some("video/mp4"));
+        assert_eq!(icon_mime("clip.webm"), Some("video/webm"));
+        assert_eq!(icon_mime("logo.svg"), None);
+        assert_eq!(icon_mime("notes.pdf"), None);
+        assert!(icon_is_video("server-icons/host/a.mp4"));
+        assert!(!icon_is_video("server-icons/host/a.webp"));
     }
 
     #[test]

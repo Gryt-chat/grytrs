@@ -364,7 +364,7 @@ fn take_identity(state: &State, rt: &Handle, guild: &Guild, tmp: &std::path::Pat
     if let (Some(k), Some(prev)) = (&key, previous.filter(|p| !p.is_empty()))
         && prev != *k
     {
-        drop(crate::storage::remove(&state.cfg.data_dir, &prev));
+        drop(crate::server_icon::remove(&state.cfg.data_dir, &prev));
     }
     Ok(())
 }
