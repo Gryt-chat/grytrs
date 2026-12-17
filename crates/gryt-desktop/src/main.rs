@@ -13414,6 +13414,7 @@ fn spawn_session(
                             }
                             if fatal {
                                 // A failed session never recovers on this socket; end it so Retry starts a new one.
+                                st.link = gryt_core::server_ring::Link::Down;
                                 at.refused = true;
                                 return false;
                             }
