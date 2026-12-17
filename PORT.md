@@ -2915,8 +2915,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       them, as `cardSettings` does. The preview column scrolls, where Gryt
       scrolls the whole body, so the list stays reachable under Used
       before. Checked by renaming to `bot-x`, which the server refuses. The
-      media refusal is built and tested, not run yet, since the local
-      servers have no image worker to refuse a file.
+      media refusal was checked with a local image worker: a PNG with a
+      corrupt body was refused and the toast above showed.
       This device keeps your avatar now, as `avatarStore.ts` does, in
       `avatar_store.rs`: an upload any server took, or the owl's PNG, or a
       picture picked with no server to send it to. All Servers shows it,
@@ -4668,8 +4668,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       prompt, and after a restart the history opened again. Older pages load
       with Load older messages, by `chat:fetch` before the oldest row as
       `useChat` does, and a row sent in the clear gets the red dot and its
-      tooltip as `MessageRow` draws them (GRYT-2584; unit tests only, not run
-      against a server yet). A `chat:error` with no nonce, which is how the
+      tooltip as `MessageRow` draws them (GRYT-2584). Checked on a local
+      server with a member who has no key: the prompt named them, and the row
+      sent in the clear got the dot while the sealed one didn't. A `chat:error` with no nonce, which is how the
       server refuses a page, clears Loading older messages (GRYT-2666).
       A reaction on one of its rows goes out as plain `chat:react`, as
       `useChatActions` sends one for any row that isn't MLS.
