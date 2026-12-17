@@ -132,7 +132,7 @@ fn subnav(d: &Destination, page: &us::Page, active: bool, cx: &mut Context<Clien
 }
 
 fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
-    let main: Vec<&Destination> = us::DESTINATIONS.iter().filter(|d| !d.pin_bottom).collect();
+    let main: Vec<&Destination> = us::destinations().filter(|d| !d.pin_bottom).collect();
     let mut list = div().flex().flex_col().gap_1().min_h_full();
     for (i, d) in main.iter().enumerate() {
         if let Some(section) = d.section {
@@ -663,7 +663,187 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         } else {
             div().flex().flex_col().gap_4().children(servers).into_any_element()
         }))
+        .children(crate::account::stored().is_some().then(|| message_key(c, !needs_key, cx)))
         .into_any_element()
+}
+
+struct KeyView {
+    words: us::WordsStep,
+    shown: Option<String>,
+    reset: bool,
+    reset_words: bool,
+}
+
+const FRESH: KeyView = KeyView { words: us::WordsStep::Hidden, shown: None, reset: false, reset_words: false };
+static KEY: std::sync::Mutex<KeyView> = std::sync::Mutex::new(FRESH);
+
+thread_local! {
+    static RESET_FIELD: std::cell::RefCell<Option<Entity<crate::composer::Composer>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn forget_key_view() {
+    *KEY.lock().expect("message key") = FRESH;
+}
+
+fn reset_field(c: &Client, cx: &mut Context<Client>) -> Entity<crate::composer::Composer> {
+    if let Some(f) = RESET_FIELD.with(|f| f.borrow().clone()) {
+        return f;
+    }
+    let target = c.target.clone();
+    let made = cx.new(move |cx| crate::composer::Composer::field(cx, target, ""));
+    RESET_FIELD.with(|f| *f.borrow_mut() = Some(made.clone()));
+    made
+}
+
+fn key_toast(c: &Client, text: impl Into<String>, tone: crate::toasts::Tone) {
+    crate::toasts::push(&mut c.shared.lock().expect("ui state"), crate::toasts::line("message-key", text, tone, crate::now_ms()));
+}
+
+fn words_act(c: &mut Client, action: us::WordsAction, key_here: bool) {
+    let mut k = KEY.lock().expect("message key");
+    let next = us::next_words(k.words, action, key_here);
+    if next == us::WordsStep::Shown && k.words != us::WordsStep::Shown {
+        match crate::seed_store::seed().and_then(|s| gryt_core::seed::seed_to_words(&s)) {
+            Ok(w) => k.shown = Some(w),
+            Err(e) => return key_toast(c, e, crate::toasts::Tone::Bad),
+        }
+    }
+    if next != us::WordsStep::Shown {
+        k.shown = None;
+    }
+    k.words = next;
+}
+
+fn words_reveal(key_here: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use crate::identity_prompts::button;
+    use us::WordsAction as A;
+    if !key_here {
+        let mut k = KEY.lock().expect("message key");
+        (k.words, k.shown) = (us::WordsStep::Hidden, None);
+        return None;
+    }
+    let (step, shown) = {
+        let k = KEY.lock().expect("message key");
+        (k.words, k.shown.clone())
+    };
+    Some(match (step, shown) {
+        (us::WordsStep::Shown, Some(w)) => crate::identity_prompts::words_panel(&w, w.clone(), us::WORDS_NOTE, us::COPY_WORDS, move |c| words_act(c, A::Hide, key_here), cx).into_any_element(),
+        (us::WordsStep::Confirming, _) => div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(crate::pairing::alert(
+                crate::pairing::Severity::Warning,
+                div().flex().items_start().gap_2().child(div().flex_none().mt(px(2.0)).child(icons::icon(icons::WARNING_FILL, 15.0, t::WARNING_11))).child(div().flex_1().min_w(px(0.0)).child(us::WORDS_WARNING)),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(button("message-key-show-them", ui::Tone::Primary, ui::Size::Small, us::SHOW_THEM, move |c| words_act(c, A::Confirm, key_here), cx))
+                    .child(button("message-key-words-cancel", ui::Tone::Neutral, ui::Size::Small, "Cancel", move |c| words_act(c, A::Hide, key_here), cx)),
+            )
+            .into_any_element(),
+        _ => div()
+            .child(ui::button("message-key-show", ui::Tone::Neutral, ui::Size::Small).gap(px(6.0)).child(icons::icon(icons::EYE_FILL, 16.0, t::TEXT)).child(us::SHOW_WORDS).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    words_act(this, A::Show, key_here);
+                    cx.notify();
+                }),
+            ))
+            .into_any_element(),
+    })
+}
+
+fn close_reset(field: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) {
+    forget_key_view();
+    field.update(cx, |f, cx| f.set_text_quietly("", cx));
+}
+
+fn start_again(c: &mut Client, field: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) {
+    if !gryt_core::confirm_phrase::phrase_matches(field.read(cx).text(), Some(us::RESET_PHRASE)) {
+        return key_toast(c, us::RESET_MISMATCH, crate::toasts::Tone::Bad);
+    }
+    match crate::recovery_key::become_seed(&gryt_core::seed::generate_seed()) {
+        Ok(()) => {
+            close_reset(field, cx);
+            let mut toast = crate::toasts::line("message-key", us::RESET_DONE, crate::toasts::Tone::Good, crate::now_ms());
+            toast.action = Some((us::RESTART_NOW.into(), crate::toasts::Action::Restart));
+            toast.until = crate::now_ms() + 30_000;
+            crate::toasts::push(&mut c.shared.lock().expect("ui state"), toast);
+        }
+        Err(e) => key_toast(c, if e.is_empty() { us::RESET_FAILED.to_string() } else { e }, crate::toasts::Tone::Bad),
+    }
+}
+
+fn reset_panel(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyElement {
+    let field = reset_field(c, cx);
+    let (bold, rest) = us::reset_guests(gryt_core::guest_claims::count(crate::local_store::get_item(gryt_core::guest_claims::HISTORY_KEY).as_deref()));
+    let text = format!("{bold}{rest}{}{}", us::SAVE_WORDS_FIRST, us::IF_YOU_WANT);
+    let strong = 0..bold.len();
+    let link = bold.len() + rest.len()..bold.len() + rest.len() + us::SAVE_WORDS_FIRST.len();
+    let mut marks = vec![(strong.clone(), gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })];
+    if key_here {
+        marks.push((link.clone(), gpui::HighlightStyle { underline: Some(gpui::UnderlineStyle { thickness: px(1.0), color: None, wavy: false }), ..Default::default() }));
+    }
+    let styled = gpui::StyledText::new(text).with_highlights(marks).with_font_family_overrides(vec![(strong, t::font_body_bold().into())]);
+    let me = cx.entity();
+    let guests = gpui::InteractiveText::new("message-key-guests", styled).on_click(if key_here { vec![link] } else { Vec::new() }, move |_, _, cx| {
+        let mut k = KEY.lock().expect("message key");
+        if !k.reset_words {
+            k.reset_words = true;
+            k.words = us::WordsStep::Confirming;
+        }
+        drop(k);
+        me.update(cx, |_, cx| cx.notify());
+    });
+    let reset_words = KEY.lock().expect("message key").reset_words;
+    let (yes, no) = (field.clone(), field.clone());
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(crate::pairing::alert(crate::pairing::Severity::Error, div().flex().flex_col().gap_2().child(us::RESET_WARNING).child(guests)))
+        .children(reset_words.then(|| words_reveal(key_here, cx)).flatten())
+        .child(div().flex().flex_col().gap_1().text_size(px(t::TEXT_XS)).child(us::RESET_LABEL).child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field)))
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .child(ui::button("message-key-start-again", ui::Tone::Danger, ui::Size::Small).child(us::START_AGAIN).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    start_again(this, &yes, cx);
+                    cx.notify();
+                })))
+                .child(ui::button("message-key-reset-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    close_reset(&no, cx);
+                    cx.notify();
+                }))),
+        )
+        .into_any_element()
+}
+
+fn message_key(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyElement {
+    use crate::identity_prompts::button;
+    let reset = KEY.lock().expect("message key").reset;
+    let mut g = group(us::MESSAGE_KEY_TITLE, us::MESSAGE_KEY_TEXT);
+    if key_here && !reset {
+        let title = div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(us::WORDS_TITLE);
+        g = g
+            .child(div().flex().flex_col().gap_2().child(div().flex().flex_col().gap_1().child(title).child(muted_xs(us::WORDS_TEXT))).children(words_reveal(key_here, cx)))
+            .child(div().flex().flex_col().items_start().gap_1().child(muted_xs(us::BRING_TEXT)).child(button("message-key-bring", ui::Tone::Neutral, ui::Size::Small, us::BRING, |c| crate::pairing::open_link(c), cx)));
+    }
+    if reset {
+        g.child(reset_panel(c, key_here, cx)).into_any_element()
+    } else {
+        let field = reset_field(c, cx);
+        g.child(div().child(ui::button("message-key-reset", ui::Tone::Ghost, ui::Size::Small).child(us::NEW_KEY).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            close_reset(&field, cx);
+            KEY.lock().expect("message key").reset = true;
+            cx.notify();
+        }))))
+        .into_any_element()
+    }
 }
 
 fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice, shared: std::sync::Arc<std::sync::Mutex<Shared>>, cx: &mut Context<Client>) -> AnyElement {
@@ -1296,7 +1476,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("appearance", Some("display")) => return crate::display::page(cx),
         ("appearance", Some("messages")) => return crate::message_style::page(cx),
         ("developer", _) => return crate::developer::page(cx),
-        ("profile", Some("profile")) => return crate::profile::page(c, cx),
+        ("profile", Some("profile") | None) => return crate::profile::page(c, cx),
         ("profile", Some("card")) => return crate::card_page::page(c, cx),
         ("sound-video", Some("audio")) => return crate::audio_settings::page(c, cx),
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, c, group, cx),
@@ -1361,6 +1541,9 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
 }
 
 pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.user_settings.as_deref().map(|t| us::resolve(t).0) != Some("devices") {
+        forget_key_view();
+    }
     let tab = view.user_settings.as_ref()?;
     let (active, active_page) = us::resolve(tab);
     crate::confirm_dialog::escape_closes(cx, |this, window, cx| {

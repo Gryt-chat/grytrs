@@ -7,6 +7,10 @@ pub fn visit(history: Option<&str>, scope: &str) -> Option<Option<i64>> {
     read_history(history).remove(scope)
 }
 
+pub fn count(history: Option<&str>) -> usize {
+    read_history(history).len()
+}
+
 fn read_history(raw: Option<&str>) -> std::collections::BTreeMap<String, Option<i64>> {
     match raw.and_then(|r| serde_json::from_str::<Value>(r).ok()) {
         Some(Value::Array(a)) => a.into_iter().filter_map(|s| s.as_str().map(|s| (s.to_string(), None))).collect(),
@@ -84,6 +88,7 @@ mod tests {
         assert_eq!(visit(Some(r#"["srv:a"]"#), "srv:a"), Some(None));
         assert_eq!(visit(Some(r#"{"srv:a":{"lastUsed":5}}"#), "srv:a"), Some(Some(5)));
         assert_eq!(visit(Some("junk"), "srv:a"), None);
+        assert_eq!((count(Some(r#"["srv:a","srv:b"]"#)), count(Some("junk")), count(None)), (2, 0, 0));
         let h = remember(Some(r#"["srv:a"]"#), "srv:b", 9);
         assert_eq!(h, r#"{"srv:a":{"lastUsed":null},"srv:b":{"lastUsed":9}}"#);
         assert_eq!(forget(Some(&h), "srv:a").as_deref(), Some(r#"{"srv:b":{"lastUsed":9}}"#));
