@@ -1204,7 +1204,7 @@ pub fn scrim_layer(id: &'static str) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .when(!nested, |d| d.child(Unsettle(div().absolute().inset_0().bg(rgba(0x00000099)).backdrop_blur(px(t::BACKDROP_BLUR)).into_any_element())))
+        .when(!nested, |d| d.child(Unsettle(div().absolute().inset_0().bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: t::backdrop_opacity() }).backdrop_blur(px(t::backdrop_blur())).into_any_element())))
 }
 
 thread_local!(static DIALOG_FOCUS: std::cell::RefCell<Vec<gpui::FocusHandle>> = const { std::cell::RefCell::new(Vec::new()) });
@@ -1254,7 +1254,7 @@ pub fn over_nested(key: &'static str, below: usize, closing: Option<std::time::D
                 .h(popup.size.height)
                 .rounded(px(t::radius_surface()))
                 .bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.4 * k })
-                .backdrop_blur(px(t::BACKDROP_BLUR * k)),
+                .backdrop_blur(px(t::backdrop_blur() * k)),
         )
         .child(overlay)
         .into_any_element()
