@@ -9846,27 +9846,9 @@ fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
 }
 
 fn mark_read_in(shared: &Mutex<Shared>, commands: &UnboundedSender<Command>, scope: &gryt_core::mark_read::Scope) {
-    use gryt_core::mark_read::Clear;
-    let mut st = shared.lock().expect("ui state");
-    let unread: Vec<String> = st.unread.keys().cloned().collect();
-    let work = gryt_core::mark_read::work_for(scope, &unread);
-    for clear in &work.clears {
-        match clear {
-            Clear::Server => {
-                st.mentions.clear();
-                st.unread.clear();
-                st.first_unread.clear();
-            }
-            Clear::Conversation { id } => {
-                st.mentions.remove(id);
-                st.unread.remove(id);
-                st.first_unread.remove(id);
-            }
-        }
-    }
-    drop(st);
-    for emit in work.emits {
-        let _ = commands.send(Command::MarkRead(emit));
+    let reads = shared.lock().expect("ui state").state.mark_read(scope);
+    for read in reads {
+        let _ = commands.send(read);
     }
 }
 
