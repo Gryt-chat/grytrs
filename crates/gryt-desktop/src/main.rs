@@ -601,6 +601,7 @@ pub struct Shared {
     pub compare: Option<compare_codes::Compare>,
     pub dm_archive_failed: bool,
     pub clear_history_confirm: bool,
+    pub delete_confirm: Option<String>,
     pub own_devices: Option<Result<Vec<gryt_core::mls_driver::OwnDevice>, String>>,
     pub awaiting_link: bool,
     pub own_device_remove: Option<(String, Option<String>)>,
@@ -9300,6 +9301,14 @@ impl Client {
         let _ = mls.send(mls_desktop::Job::Discard { conversation_id, id: message_id.to_string() });
     }
 
+    fn request_delete(&self, message_id: &str) {
+        let failed = self.dm_shown().is_some() && shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
+        if failed {
+            return self.discard_failed(message_id);
+        }
+        self.shared.lock().expect("ui state").delete_confirm = Some(message_id.to_string());
+    }
+
     fn delete(&self, message_id: &str) {
         let failed = self.dm_shown().is_some() && shown_message(&self.shared.lock().expect("ui state"), message_id).is_some_and(|m| m.failed);
         if failed {
@@ -12459,6 +12468,7 @@ impl Render for Client {
             .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
+            .children(pop("delete_confirm", &view, |view| chat::delete_confirm(&view, cx)))
             .children(confirm_dialog::notice_layer(cx))
             .children(confirm_dialog::link_layer(cx))
             .children(compare_codes::dialog(&view, cx))
