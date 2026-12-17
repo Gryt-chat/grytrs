@@ -48,7 +48,11 @@ pub enum Action {
 
 pub const DEFAULT_MS: i64 = 4_000;
 
+// Errors only: plain toasts can carry names and message text, and this log goes into bug reports.
 pub fn push(st: &mut Shared, toast: Toast) {
+    if toast.tone == Tone::Bad && !st.toasts.iter().any(|t| t.id == toast.id && t.text == toast.text) {
+        eprintln!("toast    {}: {}", toast.id, toast.text);
+    }
     match st.toasts.iter().position(|t| t.id == toast.id) {
         Some(at) => st.toasts[at] = toast,
         None => st.toasts.push(toast),
