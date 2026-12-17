@@ -3979,6 +3979,7 @@ impl Client {
             return;
         }
         let (was_open, was_len, was_first, was_last, _) = self.listed.clone();
+        let ids: Vec<String> = view.messages.iter().map(|m| m.message_id.clone()).collect();
         if was_open != view.open {
             self.keep_scroll(was_open.as_deref());
             self.messages.reset(len);
@@ -3988,11 +3989,13 @@ impl Client {
             self.messages.splice(was_len..was_len, len - was_len);
         } else if len > was_len && last == was_last {
             self.messages.splice(0..0, len - was_len);
+        } else if ids == self.listed_ids {
+            self.messages.remeasure_items(0..len);
         } else {
             self.messages.splice(0..was_len, len);
         }
         self.listed = now;
-        self.listed_ids = view.messages.iter().map(|m| m.message_id.clone()).collect();
+        self.listed_ids = ids;
         self.listed_host = view.host.clone();
         self.restore_scroll();
     }
@@ -11967,7 +11970,7 @@ impl Render for Client {
         if view.appended > self.scrolled_at {
             let landed = view.appended - self.scrolled_at;
             self.scrolled_at = view.appended;
-            let at_end = self.messages.is_scrolled_to_end().unwrap_or(true);
+            let at_end = at_bottom(&self.messages);
             if at_end {
                 self.messages.scroll_to_end();
             } else {
@@ -11979,7 +11982,7 @@ impl Render for Client {
             }
         }
         *last_seen = view.messages.last().map(|m| m.message_id.clone());
-        if marker.is_some() && window.is_window_active() && self.messages.is_scrolled_to_end().unwrap_or(true) {
+        if marker.is_some() && window.is_window_active() && at_bottom(&self.messages) {
             let now = now_ms();
             match *read_at {
                 None => {
@@ -12001,11 +12004,11 @@ impl Render for Client {
             self.shared.lock().expect("ui state").new_marker = marker;
             wake();
         }
-        if self.messages.is_scrolled_to_end().unwrap_or(false) {
+        if at_bottom(&self.messages) {
             self.new_below = 0;
-            if view.present.is_some() {
-                self.load_newer();
-            }
+        }
+        if view.present.is_some() && self.messages.is_scrolled_to_end().unwrap_or(false) {
+            self.load_newer();
         }
 
         if call_request::waiting() && view.panel == Panel::Messages {
@@ -12785,6 +12788,11 @@ fn spawn_voice_joiner(
     });
 }
 
+fn at_bottom(list: &ListState) -> bool {
+    let below = f32::from(list.max_offset_for_scrollbar().y) + f32::from(list.scroll_px_offset_for_scrollbar().y);
+    below < gryt_core::chat_view::AT_BOTTOM_PX
+}
+
 fn take_draft(st: &mut Shared, id: &str, thread: Option<&str>, dm: bool, occupied: bool) -> Option<attach_upload::Draft> {
     if occupied {
         return None;
@@ -12816,6 +12824,7 @@ fn send_with_files(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Comma
         st.revision += 1;
         if st.state.apply_message(row).0 {
             st.appended += 1;
+            st.to_present = true;
         }
     }
     if !files.is_empty() {
