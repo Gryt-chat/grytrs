@@ -384,7 +384,7 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
         row(ed::BACKDROP_BLUR, format!("{}px", gryt_core::js::number_to_string(g.blur)), blur).into_any_element(),
         row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim).child(note(ed::BACKDROP_NOTE)).into_any_element(),
     ];
-    let d = draft.glass.get("dialog").copied().unwrap_or(Glass { blur: 11.0, opacity: 0.0, refraction: 34.0, edge: 26.0, rim: 0.75, dispersion: 0.1 });
+    let d = draft.glass.get("dialog").copied().unwrap_or(Glass { blur: 0.0, opacity: 0.7, refraction: 34.0, edge: 26.0, rim: 0.75, dispersion: 0.1 });
     let set_dialog = move |g: Glass| {
         commit(|draft| {
             draft.glass.insert("dialog".into(), g);
