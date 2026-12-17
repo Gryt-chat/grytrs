@@ -821,11 +821,12 @@ fn reply_preview(
     }
 }
 
-fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> Option<AnyElement> {
-    let id = m.reply_to.as_deref()?;
+fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)], cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = m.reply_to.clone()?;
     let quoted = page.iter().find(|q| q.message_id == id);
     Some(
         div()
+            .id(gpui::SharedString::from(format!("reply-quote-{}", m.message_id)))
             .border_l_2()
             .border_color(rgb(t::ACCENT_8))
             .pl_2()
@@ -841,6 +842,11 @@ fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> 
             .text_ellipsis()
             .whitespace_nowrap()
             .cursor_pointer()
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.jump_to_message(&id);
+                cx.notify();
+            }))
             .child(reply_preview(quoted, channels, 100))
             .into_any_element(),
     )
@@ -3141,7 +3147,7 @@ fn row_inner(
                 .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
         })
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m) && !view.dm_open.as_deref().is_some_and(|id| crate::not_encrypted::marks_hidden(&view.host, id))).then(|| unencrypted_dot(ix, align_right)))
-        .children(reply_quote(&m, messages, &seen))
+        .children(reply_quote(&m, messages, &seen, cx))
         .map(|d| {
             if hidden == 0 {
                 return d.children(body);
