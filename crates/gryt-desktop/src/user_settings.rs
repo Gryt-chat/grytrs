@@ -457,7 +457,8 @@ fn support(cx: &mut Context<Client>) -> AnyElement {
                 .flex_wrap()
                 .gap_2()
                 .child(link_button("support-sponsor", ui::Tone::Primary, Some(icons::GIFT_FILL), us::SPONSOR_BUTTON, us::SPONSORS_URL, cx))
-                .child(link_button("support-pays", ui::Tone::Neutral, None, us::PAYS_FOR, us::SPONSORS_PAGE_URL, cx)),
+                .child(link_button("support-pays", ui::Tone::Neutral, None, us::PAYS_FOR, us::SPONSOR_PAGE_URL, cx))
+                .child(link_button("support-sponsors", ui::Tone::Neutral, None, us::SHOW_SPONSORS, us::SPONSORS_PAGE_URL, cx)),
         ))
         .child(support_card(icons::BRAND_KOFI, us::KOFI, us::KOFI_TEXT, link_button("support-kofi", ui::Tone::Neutral, Some(icons::BRAND_KOFI), us::KOFI, us::KOFI_URL, cx)))
         .into_any_element()
