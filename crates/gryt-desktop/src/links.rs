@@ -168,6 +168,7 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
             DeepLink::Invite { host, code, welcome } => {
                 if welcome {
                     crate::local_store::set_item(&gryt_core::cloud::welcome_key(&host), "1".into());
+                    crate::tour::after_creating(&host);
                 }
                 c.offer_invite(&host, &code, false, false, false, window, cx)
             }
