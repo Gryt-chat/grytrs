@@ -10,6 +10,7 @@ use gpui::{
 };
 use crate::theme::{rgb};
 use gryt_core::session::Command;
+use gryt_core::text_edit::Step;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme as t;
@@ -37,6 +38,21 @@ actions!(
         Up,
         Down,
         Newline,
+        WordLeft,
+        WordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        DeleteWordLeft,
+        DeleteWordRight,
+        DeleteToRowStart,
+        SelectHome,
+        SelectEnd,
+        TextStart,
+        TextEnd,
+        SelectTextStart,
+        SelectTextEnd,
+        Undo,
+        Redo,
     ]
 );
 
@@ -83,6 +99,40 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-v", Paste, None),
         KeyBinding::new("ctrl-c", Copy, None),
         KeyBinding::new("ctrl-x", Cut, None),
+        KeyBinding::new("cmd-z", Undo, None),
+        KeyBinding::new("cmd-shift-z", Redo, None),
+        KeyBinding::new("ctrl-z", Undo, None),
+        KeyBinding::new("ctrl-y", Redo, None),
+        KeyBinding::new("ctrl-shift-z", Redo, None),
+        KeyBinding::new("ctrl-backspace", DeleteWordLeft, None),
+        KeyBinding::new("ctrl-delete", DeleteWordRight, None),
+        KeyBinding::new("ctrl-left", WordLeft, None),
+        KeyBinding::new("ctrl-right", WordRight, None),
+        KeyBinding::new("ctrl-shift-left", SelectWordLeft, None),
+        KeyBinding::new("ctrl-shift-right", SelectWordRight, None),
+        KeyBinding::new("shift-home", SelectHome, None),
+        KeyBinding::new("shift-end", SelectEnd, None),
+        KeyBinding::new("ctrl-home", TextStart, None),
+        KeyBinding::new("ctrl-end", TextEnd, None),
+        KeyBinding::new("ctrl-shift-home", SelectTextStart, None),
+        KeyBinding::new("ctrl-shift-end", SelectTextEnd, None),
+    ]);
+    // alt-left and alt-right stay off: they resize the voice grip from anywhere, text fields included.
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("alt-backspace", DeleteWordLeft, None),
+        KeyBinding::new("alt-delete", DeleteWordRight, None),
+        KeyBinding::new("cmd-backspace", DeleteToRowStart, None),
+        KeyBinding::new("alt-shift-left", SelectWordLeft, None),
+        KeyBinding::new("alt-shift-right", SelectWordRight, None),
+        KeyBinding::new("cmd-left", Home, None),
+        KeyBinding::new("cmd-right", End, None),
+        KeyBinding::new("cmd-shift-left", SelectHome, None),
+        KeyBinding::new("cmd-shift-right", SelectEnd, None),
+        KeyBinding::new("cmd-up", TextStart, None),
+        KeyBinding::new("cmd-down", TextEnd, None),
+        KeyBinding::new("cmd-shift-up", SelectTextStart, None),
+        KeyBinding::new("cmd-shift-down", SelectTextEnd, None),
     ]);
 }
 
@@ -148,6 +198,16 @@ pub struct Composer {
     new_link: Option<usize>,
     selecting: bool,
     pub link_editing: bool,
+    history: gryt_core::text_edit::History<Snap>,
+    step: Option<Step>,
+}
+
+#[derive(Clone)]
+struct Snap {
+    content: SharedString,
+    pills: Vec<(Range<usize>, gryt_core::edit_mentions::EditorPill)>,
+    selected_range: Range<usize>,
+    selection_reversed: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -244,6 +304,7 @@ impl Composer {
             return;
         }
         self.content = "".into();
+        self.history.clear();
         self.new_link = None;
         self.pills.clear();
         crate::wake();
@@ -303,6 +364,7 @@ impl Composer {
         if self.selected_range.is_empty() {
             return;
         }
+        self.checkpoint();
         let old = self.selected_range.clone();
         let (text, selection) = gryt_core::format_bar::apply(&self.content, old.clone(), format);
         let adding = format == gryt_core::format_bar::Format::Link && !gryt_core::format_bar::active(&self.content, old.clone(), format);
@@ -383,6 +445,8 @@ impl Composer {
             new_link: None,
             selecting: false,
             link_editing: false,
+            history: Default::default(),
+            step: None,
         }
     }
 
@@ -490,6 +554,7 @@ impl Composer {
         let insert = hit.insert();
         let end = self.cursor();
         let name = hit.name.clone();
+        self.checkpoint();
         let segments = gryt_core::edit_mentions::parse_edit_segments(insert.trim_end(), &|_| Some(name.clone()));
         let to = match segments.as_slice() {
             [gryt_core::edit_mentions::Segment::Pill(pill)] => {
@@ -594,6 +659,7 @@ impl Composer {
             }
         };
         let end = self.cursor();
+        self.checkpoint();
         self.splice(q.start..end, &insert);
         let to = q.start + insert.len();
         crate::wake();
@@ -833,6 +899,7 @@ impl Composer {
         };
         if dm.is_some() {
             self.content = "".into();
+            self.history.clear();
             self.pills.clear();
             crate::wake();
             self.selected_range = 0..0;
@@ -909,6 +976,7 @@ impl Composer {
         }
         drop(target);
         self.content = "".into();
+        self.history.clear();
         self.pills.clear();
         crate::wake();
         self.selected_range = 0..0;
@@ -934,6 +1002,7 @@ impl Composer {
                 return;
             }
             self.content = "".into();
+            self.history.clear();
             self.pills.clear();
             crate::wake();
             self.selected_range = 0..0;
@@ -967,6 +1036,7 @@ impl Composer {
         };
         if was_composing || !self.content.is_empty() {
             self.content = "".into();
+            self.history.clear();
             self.pills.clear();
             crate::wake();
             self.selected_range = 0..0;
@@ -986,6 +1056,7 @@ impl Composer {
         } else {
             text.to_string()
         };
+        self.checkpoint();
         self.splice(at..at, &insert);
         crate::wake();
         let to = at + insert.len();
@@ -997,6 +1068,7 @@ impl Composer {
 
     pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
+        self.history.clear();
         self.new_link = None;
         self.pills.clear();
         crate::wake();
@@ -1035,6 +1107,12 @@ impl Composer {
             "right" => self.right(&Right, window, cx),
             "up" => self.up(&Up, window, cx),
             "down" => self.down(&Down, window, cx),
+            "ctrl-backspace" => self.delete_word_left(&DeleteWordLeft, window, cx),
+            "ctrl-delete" => self.delete_word_right(&DeleteWordRight, window, cx),
+            "ctrl-left" => self.word_left(&WordLeft, window, cx),
+            "ctrl-right" => self.word_right(&WordRight, window, cx),
+            "undo" => self.undo(&Undo, window, cx),
+            "redo" => self.redo(&Redo, window, cx),
             "enter" => self.submit(&Submit, window, cx),
             "pick" => {
                 let at = self.highlighted();
@@ -1088,6 +1166,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         self.content = text.into();
+        self.history.clear();
         self.new_link = None;
         self.pills.clear();
         crate::wake();
@@ -1108,6 +1187,7 @@ impl Composer {
         }
         if self.selected_range.is_empty() {
             self.selected_range = self.previous_boundary(self.cursor())..self.cursor();
+            self.step = Some(Step::Erase);
         }
         self.replace_text_in_range(None, "", window, cx);
     }
@@ -1118,8 +1198,101 @@ impl Composer {
         }
         if self.selected_range.is_empty() {
             self.selected_range = self.cursor()..self.next_boundary(self.cursor());
+            self.step = Some(Step::Erase);
         }
         self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn delete_word_left(&mut self, _: &DeleteWordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if self.keys_pass && self.content.is_empty() {
+            cx.propagate();
+            return;
+        }
+        if self.selected_range.is_empty() {
+            self.selected_range = self.word_before(self.cursor())..self.cursor();
+        }
+        self.step = Some(Step::Own);
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn delete_word_right(&mut self, _: &DeleteWordRight, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if self.selected_range.is_empty() {
+            self.selected_range = self.cursor()..self.word_after(self.cursor());
+        }
+        self.step = Some(Step::Own);
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn delete_to_row_start(&mut self, _: &DeleteToRowStart, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if self.keys_pass && self.content.is_empty() {
+            cx.propagate();
+            return;
+        }
+        if self.selected_range.is_empty() {
+            let at = self.cursor();
+            let start = self.row_edge(false).unwrap_or(0);
+            self.selected_range = if start < at { start..at } else { self.previous_boundary(at)..at };
+        }
+        self.step = Some(Step::Own);
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        match self.history.undo(self.snap()) {
+            Some(back) => self.restore(back, window, cx),
+            None => cx.propagate(),
+        }
+    }
+
+    fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        match self.history.redo(self.snap()) {
+            Some(forward) => self.restore(forward, window, cx),
+            None => cx.propagate(),
+        }
+    }
+
+    fn snap(&self) -> Snap {
+        Snap {
+            content: self.content.clone(),
+            pills: self.pills.clone(),
+            selected_range: self.selected_range.clone(),
+            selection_reversed: self.selection_reversed,
+        }
+    }
+
+    fn checkpoint(&mut self) {
+        let before = self.snap();
+        self.history.record(Step::Own, 0..0, 0, before);
+    }
+
+    fn restore(&mut self, snap: Snap, window: &mut Window, cx: &mut Context<Self>) {
+        self.content = snap.content;
+        self.pills = snap.pills;
+        self.selected_range = snap.selected_range;
+        self.selection_reversed = snap.selection_reversed;
+        self.marked_range = None;
+        self.new_link = None;
+        crate::wake();
+        if self.content.is_empty() {
+            self.stop_typing();
+        }
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
     }
 
     fn left(&mut self, _: &Left, _window: &mut Window, cx: &mut Context<Self>) {
@@ -1148,6 +1321,22 @@ impl Composer {
         self.select_to(self.next_boundary(self.cursor()), cx);
     }
 
+    fn word_left(&mut self, _: &WordLeft, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.word_before(self.cursor()), cx);
+    }
+
+    fn word_right(&mut self, _: &WordRight, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.word_after(self.cursor()), cx);
+    }
+
+    fn select_word_left(&mut self, _: &SelectWordLeft, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.word_before(self.cursor()), cx);
+    }
+
+    fn select_word_right(&mut self, _: &SelectWordRight, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.word_after(self.cursor()), cx);
+    }
+
     fn select_all(&mut self, _: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
@@ -1160,6 +1349,30 @@ impl Composer {
 
     fn end(&mut self, _: &End, _window: &mut Window, cx: &mut Context<Self>) {
         self.move_to(self.row_edge(true).unwrap_or(self.content.len()), cx);
+    }
+
+    fn select_home(&mut self, _: &SelectHome, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.row_edge(false).unwrap_or(0), cx);
+    }
+
+    fn select_end(&mut self, _: &SelectEnd, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.row_edge(true).unwrap_or(self.content.len()), cx);
+    }
+
+    fn text_start(&mut self, _: &TextStart, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(0, cx);
+    }
+
+    fn text_end(&mut self, _: &TextEnd, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.content.len(), cx);
+    }
+
+    fn select_text_start(&mut self, _: &SelectTextStart, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(0, cx);
+    }
+
+    fn select_text_end(&mut self, _: &SelectTextEnd, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.content.len(), cx);
     }
 
     fn copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
@@ -1176,6 +1389,7 @@ impl Composer {
         if !self.selected_range.is_empty() {
             let text = self.content[self.selected_range.clone()].to_string();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.step = Some(Step::Own);
             self.replace_text_in_range(None, "", window, cx);
         }
     }
@@ -1203,6 +1417,7 @@ impl Composer {
                 return;
             }
             let text = if self.multiline() { text } else { text.replace('\n', " ") };
+            self.step = Some(Step::Own);
             self.replace_text_in_range(None, &text, window, cx);
         }
     }
@@ -1345,6 +1560,27 @@ impl Composer {
             .find_map(|(ix, _)| (ix > offset).then_some(ix))
             .unwrap_or(self.content.len())
     }
+
+    // Chrome treats a password as one word, so a word move can't reveal where its spaces are.
+    fn word_before(&self, offset: usize) -> usize {
+        if self.masked {
+            return 0;
+        }
+        let to = gryt_core::text_edit::prev_word(&self.content, offset);
+        self.pills.iter().find(|(r, _)| r.start < to && to < r.end).map_or(to, |(r, _)| r.start)
+    }
+
+    fn word_after(&self, offset: usize) -> usize {
+        if self.masked {
+            return self.content.len();
+        }
+        let to = if cfg!(target_os = "windows") {
+            gryt_core::text_edit::next_word_start(&self.content, offset)
+        } else {
+            gryt_core::text_edit::next_word_end(&self.content, offset)
+        };
+        self.pills.iter().find(|(r, _)| r.start < to && to < r.end).map_or(to, |(r, _)| r.end)
+    }
 }
 
 impl EntityInputHandler for Composer {
@@ -1409,6 +1645,7 @@ impl EntityInputHandler for Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let step = self.step.take().unwrap_or(Step::Typing);
         if self.disabled {
             return;
         }
@@ -1448,6 +1685,11 @@ impl EntityInputHandler for Composer {
             None => new_text,
         };
 
+        if self.marked_range.is_none() && !(range.is_empty() && new_text.is_empty()) {
+            let step = if step == Step::Typing && !range.is_empty() { Step::Own } else { step };
+            let before = self.snap();
+            self.history.record(step, range.clone(), range.start + new_text.len(), before);
+        }
         self.splice(range.clone(), new_text);
         crate::wake();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
@@ -1478,7 +1720,9 @@ impl EntityInputHandler for Composer {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
-
+        if self.marked_range.is_none() {
+            self.checkpoint();
+        }
         self.splice(range.clone(), new_text);
         crate::wake();
         self.marked_range = (!new_text.is_empty())
@@ -1859,6 +2103,21 @@ impl Render for Composer {
                 .on_action(cx.listener(Self::select_all))
                 .on_action(cx.listener(Self::home))
                 .on_action(cx.listener(Self::end))
+                .on_action(cx.listener(Self::select_home))
+                .on_action(cx.listener(Self::select_end))
+                .on_action(cx.listener(Self::text_start))
+                .on_action(cx.listener(Self::text_end))
+                .on_action(cx.listener(Self::select_text_start))
+                .on_action(cx.listener(Self::select_text_end))
+                .on_action(cx.listener(Self::word_left))
+                .on_action(cx.listener(Self::word_right))
+                .on_action(cx.listener(Self::select_word_left))
+                .on_action(cx.listener(Self::select_word_right))
+                .on_action(cx.listener(Self::delete_word_left))
+                .on_action(cx.listener(Self::delete_word_right))
+                .on_action(cx.listener(Self::delete_to_row_start))
+                .on_action(cx.listener(Self::undo))
+                .on_action(cx.listener(Self::redo))
                 .on_action(cx.listener(Self::copy))
                 .on_action(cx.listener(Self::cut))
                 .on_action(cx.listener(Self::paste))
@@ -1946,6 +2205,21 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::select_all))
                     .on_action(cx.listener(Self::home))
                     .on_action(cx.listener(Self::end))
+                    .on_action(cx.listener(Self::select_home))
+                    .on_action(cx.listener(Self::select_end))
+                    .on_action(cx.listener(Self::text_start))
+                    .on_action(cx.listener(Self::text_end))
+                    .on_action(cx.listener(Self::select_text_start))
+                    .on_action(cx.listener(Self::select_text_end))
+                    .on_action(cx.listener(Self::word_left))
+                    .on_action(cx.listener(Self::word_right))
+                    .on_action(cx.listener(Self::select_word_left))
+                    .on_action(cx.listener(Self::select_word_right))
+                    .on_action(cx.listener(Self::delete_word_left))
+                    .on_action(cx.listener(Self::delete_word_right))
+                    .on_action(cx.listener(Self::delete_to_row_start))
+                    .on_action(cx.listener(Self::undo))
+                    .on_action(cx.listener(Self::redo))
                     .on_action(cx.listener(Self::copy))
                     .on_action(cx.listener(Self::cut))
                     .on_action(cx.listener(Self::paste))
