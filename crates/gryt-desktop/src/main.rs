@@ -1142,6 +1142,7 @@ struct Client {
     fullscreen_focus: gpui::FocusHandle,
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
+    composer_at: Option<(Arc<Mutex<Shared>>, bool, String)>,
     thread_composer: gpui::Entity<composer::Composer>,
     pub(crate) card_edit: card_page::Edit,
     card_pronouns: gpui::Entity<composer::Composer>,
@@ -9254,6 +9255,40 @@ impl Client {
         }
     }
 
+    // One box serves every conversation, so leaving one puts its unsent text aside for it, as TS ChatView does.
+    fn park_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = {
+            let st = self.shared.lock().expect("ui state");
+            let dm = st.panel == Panel::Messages && st.dm_open.is_some();
+            (if dm { &st.dm_open } else { &st.open }).clone().map(|id| (dm, id))
+        };
+        let same = match (&self.composer_at, &now) {
+            (Some((shared, dm, id)), Some((now_dm, now_id))) => Arc::ptr_eq(shared, &self.shared) && dm == now_dm && id == now_id,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let before = std::mem::replace(&mut self.composer_at, now.map(|(dm, id)| (self.shared.clone(), dm, id)));
+        let Some((shared, dm, conversation_id)) = before else { return };
+        if shared.lock().expect("ui state").editing.is_some() {
+            return;
+        }
+        let parked = self.composer.update(cx, |c, cx| {
+            let text = c.wire_text();
+            if text.trim().is_empty() && c.staged.is_empty() {
+                return None;
+            }
+            let files = std::mem::take(&mut c.staged);
+            c.clear(window, cx);
+            Some((text, files))
+        });
+        if let Some((text, files)) = parked {
+            shared.lock().expect("ui state").returned_uploads.push(attach_upload::Draft { dm, conversation_id, thread_id: None, text, files, reply_to: None });
+        }
+    }
+
     fn reconnect(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if let Some(nudge) = st.retry_now.clone() {
@@ -11889,6 +11924,7 @@ impl Render for Client {
         }
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
+        self.park_draft(window, cx);
         for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
             let editor = field.read(cx);
             let (draft, names) = {
@@ -14703,6 +14739,7 @@ fn main() {
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),
                     composer,
+                    composer_at: None,
                     thread_composer,
                     card_edit: card_page::Edit::default(),
                     card_pronouns,
