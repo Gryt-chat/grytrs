@@ -939,7 +939,8 @@ fn failed_line(m: &Message) -> gpui::Div {
         .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
 }
 
-fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (me, can_react) = (view.me.as_str(), may_react(view, m));
     let id = m.message_id.clone();
     let chips = crate::chat_motion::chips(&id, m.reactions());
     let room = crate::chat_motion::follow(&format!("room:{id}"), !m.reactions().is_empty(), crate::chat_motion::ROOM);
@@ -962,8 +963,11 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
             let on = id.clone();
             let (fill, hover_fill) = if mine { (t::ACCENT_3, t::ACCENT_4) } else { (t::NEUTRAL_3, t::NEUTRAL_4) };
             let (edge, hover_edge) = if mine { (t::ACCENT_7, t::ACCENT_8) } else { (t::NEUTRAL_5, t::NEUTRAL_6) };
+            let (hover_fill, hover_edge) = if can_react { (hover_fill, hover_edge) } else { (fill, edge) };
+            let who = gryt_core::chat_view::reacted_by(&r.users, me, |u| view.members.iter().find(|p| p.id == u).map(|p| p.name.clone()).filter(|n| !n.is_empty()));
             let chip = crate::fade::fill(div().id(("react", (i + 1) as u64)), rgb(fill), rgb(hover_fill))
                 .border(rgb(edge), rgb(hover_edge))
+                .tooltip(crate::ui::tip(who))
                 .flex()
                 .items_center()
                 .gap(px(5.0 * k))
@@ -974,16 +978,16 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> Option<Any
                 .border_1()
                 .text_size(px(14.0 * k))
                 .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
-                .cursor_pointer()
+                .when(can_react, |d| d.cursor_pointer())
                 .child(crate::emoji_pack::picture(&src, 16.0 * k, cx).unwrap_or_else(|| div().child(src.clone()).into_any_element()))
                 .child(div().child(r.amount.to_string()))
-                .on_mouse_down(
+                .when(can_react, |d| d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         this.react(&on, &src);
                         cx.notify();
                     }),
-                );
+                ));
             let chip = crate::ui::scaled(if live { 0.6 + 0.4 * a } else { 1.0 }, chip);
             div().h(px(28.0)).flex().items_center().opacity(a.clamp(0.0, 1.0)).child(chip)
         }));
@@ -2281,7 +2285,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         .cloned()?;
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let may_moderate = view.may_here("manage_messages");
-    let can_react = view.may_here("add_reactions");
+    let can_react = may_react(view, &m);
     let pinned = m.is_pinned();
     let url = menu.file.as_ref().and_then(|f| view.file_url(f, false));
 
@@ -2426,7 +2430,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
             icons::TRASH_SIMPLE_FILL,
             "Delete Message".into(),
             t::DANGER_11,
-            move |this, _, _| this.delete(&delete_id),
+            move |this, _, _| this.request_delete(&delete_id),
             cx,
         ));
     }
@@ -2966,6 +2970,7 @@ fn row_inner(
     let id_picker = m.message_id.clone();
     let attachments = m.attachment_count();
     let edited = m.was_edited();
+    let can_react = may_react(view, &m);
 
     let mut toolbar = div()
         .relative()
@@ -2979,7 +2984,7 @@ fn row_inner(
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
         .shadow_lg()
-        .children(crate::reactions::frequent(&view.host, 4).into_iter().enumerate().map(|(i, src)| {
+        .children(crate::reactions::frequent(&view.host, 4).into_iter().filter(|_| can_react).enumerate().map(|(i, src)| {
             let src = src.to_string();
             let on = id_react.clone();
             bar_button(("quick", i as u64), cx).aria_label(format!("React with {src}"))
@@ -2992,7 +2997,7 @@ fn row_inner(
                     }),
                 )
         }))
-        .child({
+        .when(can_react, |d| d.child({
             let on = id_picker.clone();
             bar_button("open-picker", cx).aria_label("React with another emoji")
                 .child(icons::icon(icons::SMILEY_WINK_BOLD, 20.0, t::NEUTRAL_11))
@@ -3003,14 +3008,14 @@ fn row_inner(
                         cx.notify();
                     }),
                 )
-        })
-        .child(
+        }))
+        .when(can_react, |d| d.child(
             div()
                 .w(px(1.0))
                 .h(px(22.0))
                 .mx(px(4.0))
                 .bg(rgb(t::NEUTRAL_6)),
-        )
+        ))
         .child({
             let on = id_reply.clone();
             bar_button("reply", cx).aria_label("Reply")
@@ -3244,7 +3249,7 @@ fn row_inner(
                 div().flex().flex_col().gap_1().py(px(2.0)).children(cards)
             })
         })
-        .children(reaction_pills(&m, &view.me, cx))
+        .children(reaction_pills(&m, view, cx))
         .children(thread_button(&m, view, cx));
     let content = div()
         .flex()
@@ -4561,6 +4566,29 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
             .into_any_element(),
     )
+}
+
+pub fn delete_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::chat_view as cv;
+    let id = view.delete_confirm.clone()?;
+    let replies = view.thread_summaries.reply_count(&id).unwrap_or(0);
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        this.shared.lock().expect("ui state").delete_confirm = None;
+        this.delete(&id);
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").delete_confirm = None;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("delete-message-confirm", cv::DELETE_TITLE, "Delete", Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(cv::delete_description(replies)).into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
+}
+
+fn may_react(view: &Shared, m: &Message) -> bool {
+    let mls_row = view.panel == Panel::Messages && view.dm_open.is_some() && view.mls.is_some() && !view.dm_group;
+    view.may_here("add_reactions") && !(mls_row && (m.waiting || m.failed))
 }
 
 pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
