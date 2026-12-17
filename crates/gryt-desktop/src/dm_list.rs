@@ -56,11 +56,11 @@ pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> Any
         })
         .collect();
     let order: Vec<dm_rows::Pin> = entries.iter().map(|e| dm_rows::pin_for(e, &view.me)).collect();
-    crate::drag_list::list("dm-pins", div().flex().flex_col().gap(px(2.0)), move |this: &mut Client, from, to, cx| {
+    crate::drag_list::list("dm-pins", div().flex().flex_col().gap(px(2.0)), move |_: &mut Client, from, to, cx| {
         let mut order = order.clone();
         let moved = order.remove(from);
         order.insert(to, moved);
-        this.shared.lock().expect("ui state").dm_pins.reorder(order);
+        crate::dm_menu::change_pins(|p| p.reorder(order));
         cx.notify();
     }, cx)
     .children(rows)
@@ -80,9 +80,8 @@ fn row(
     let id = c.conversation_id.clone();
     let selected = view.dm_open.as_deref() == Some(id.as_str());
     let unread = view.unread.get(&id).copied().unwrap_or(0);
-    let pinned = view
-        .dm_pins
-        .is_pinned(&dm_rows::pin_for(entry, &view.me));
+    let pin = dm_rows::pin_for(entry, &view.me);
+    let pinned = crate::dm_menu::pins().is_pinned(&pin);
 
     let muted = if selected {
         rgba(0x0c0a20b3)
@@ -98,6 +97,7 @@ fn row(
         .unwrap_or_else(|| dm_rows::no_preview_line(entry));
 
     let open_id = id.clone();
+    let menu = crate::dm_menu::Open { at: Default::default(), host: entry.host.clone(), conversation_id: id.clone(), title: title.clone(), pin };
     ui::button(
         gpui::SharedString::from(format!("dm-{}-{id}", entry.host)),
         if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
@@ -191,6 +191,13 @@ fn row(
         MouseButton::Left,
         cx.listener(move |this, _, _, cx| {
             this.open_dm(&open_id);
+            cx.notify();
+        }),
+    )
+    .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+            this.open_dm_menu(crate::dm_menu::Open { at: e.position, ..menu.clone() });
             cx.notify();
         }),
     )

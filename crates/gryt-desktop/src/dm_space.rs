@@ -51,7 +51,7 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
         .cloned()
         .collect();
 
-    let (pinned, unpinned) = dm_rows::split_pinned(&shown, &view.dm_pins, &view.me);
+    let (pinned, unpinned) = dm_rows::split_pinned(&shown, &crate::dm_menu::pins(), &view.me);
     let panel = dm_rows::sidebar_panel(
         friends_tab,
         listed.len(),

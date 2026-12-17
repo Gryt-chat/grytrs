@@ -25,7 +25,8 @@ pub fn stamp_kind(last_message_at: Option<&str>, now_ms: i64) -> Stamp {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Pin {
     pub host: String,
     pub server_user_id: String,
@@ -62,7 +63,23 @@ impl Pins {
     pub fn all(&self) -> &[Pin] {
         &self.order
     }
+
+    pub fn from_json(raw: Option<&str>) -> Self {
+        let order = raw
+            .and_then(|r| serde_json::from_str::<Vec<serde_json::Value>>(r).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect();
+        Self { order }
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(&self.order).unwrap_or_else(|_| "[]".into())
+    }
 }
+
+pub const PINS_KEY: &str = "gryt:pinnedConversations";
 
 pub fn pin_for(entry: &Entry, own_server_user_id: &str) -> Pin {
     Pin {
@@ -198,6 +215,16 @@ pub const HIDE_NOTE: &str = "Only on this device. Comes back if they write.";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_round_trip_in_the_ts_shape_and_skip_junk() {
+        let raw = r#"[{"host":"a.test","serverUserId":"u1","conversationId":"c1"},{"host":1},"x"]"#;
+        let pins = Pins::from_json(Some(raw));
+        assert_eq!(pins.all().len(), 1);
+        assert_eq!(pins.to_json(), r#"[{"host":"a.test","serverUserId":"u1","conversationId":"c1"}]"#);
+        assert!(Pins::from_json(Some("not json")).all().is_empty());
+        assert!(Pins::from_json(None).all().is_empty());
+    }
     use crate::dm::{Conversation, Participant};
 
     const NOW: &str = "2026-11-09T12:00:00.000Z";
