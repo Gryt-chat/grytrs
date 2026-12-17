@@ -86,6 +86,10 @@ pub fn unwatch_all() {
     }
 }
 
+pub fn own_sound(track: u8) -> bool {
+    shares().iter().any(|s| s.track == track && s.sound)
+}
+
 fn shares() -> Vec<Share> {
     SHARING.lock().unwrap().clone()
 }

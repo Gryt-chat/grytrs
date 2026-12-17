@@ -10,6 +10,10 @@ pub fn watched() -> Vec<(String, u8)> {
     WATCHED.lock().unwrap().as_ref().map(|w| w.iter().cloned().collect()).unwrap_or_default()
 }
 
+pub fn own_sound(_: u8) -> bool {
+    false
+}
+
 pub fn is_watched(user: &str, track: u8) -> bool {
     WATCHED.lock().unwrap().as_ref().is_some_and(|w| w.contains(&(user.to_string(), track)))
 }
