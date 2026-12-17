@@ -12007,7 +12007,7 @@ impl Render for Client {
         if at_bottom(&self.messages) {
             self.new_below = 0;
         }
-        if view.present.is_some() && self.messages.is_scrolled_to_end().unwrap_or(false) {
+        if view.present.is_some() && view.pending_jump.is_none() && self.centre_on.is_none() && near_newer(&self.messages) {
             self.load_newer();
         }
 
@@ -12788,9 +12788,18 @@ fn spawn_voice_joiner(
     });
 }
 
+fn below_end(list: &ListState) -> f32 {
+    f32::from(list.max_offset_for_scrollbar().y) + f32::from(list.scroll_px_offset_for_scrollbar().y)
+}
+
 fn at_bottom(list: &ListState) -> bool {
-    let below = f32::from(list.max_offset_for_scrollbar().y) + f32::from(list.scroll_px_offset_for_scrollbar().y);
-    below < gryt_core::chat_view::AT_BOTTOM_PX
+    below_end(list) < gryt_core::chat_view::AT_BOTTOM_PX
+}
+
+fn near_newer(list: &ListState) -> bool {
+    // Unmeasured rows count as no height, so the distance only holds once the last row is laid out.
+    let laid_out = list.item_count().checked_sub(1).is_some_and(|last| list.bounds_for_item(last).is_some());
+    laid_out && below_end(list) < gryt_core::chat_view::NEWER_PX
 }
 
 fn take_draft(st: &mut Shared, id: &str, thread: Option<&str>, dm: bool, occupied: bool) -> Option<attach_upload::Draft> {
