@@ -22,7 +22,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &About, _| about_panel());
     cx.on_action(|_: &Minimize, cx| on_window(cx, |w| w.minimize_window()));
     cx.on_action(|_: &Zoom, cx| on_window(cx, |w| w.zoom_window()));
-    use crate::composer::{Copy, Cut, Paste, SelectAll};
+    use crate::composer::{Copy, Cut, Paste, Redo, SelectAll, Undo};
     cx.set_menus([
         Menu::new("Gryt").items([
             MenuItem::action("About Gryt", About),
@@ -36,6 +36,9 @@ pub fn install(cx: &mut App) {
             MenuItem::action("Quit Gryt", Quit),
         ]),
         Menu::new("Edit").items([
+            MenuItem::os_action("Undo", Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", Redo, OsAction::Redo),
+            MenuItem::separator(),
             MenuItem::os_action("Cut", Cut, OsAction::Cut),
             MenuItem::os_action("Copy", Copy, OsAction::Copy),
             MenuItem::os_action("Paste", Paste, OsAction::Paste),
