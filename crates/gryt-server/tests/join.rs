@@ -194,6 +194,30 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
 }
 
 #[tokio::test]
+async fn an_invite_link_says_who_sent_it_even_on_a_hidden_server() {
+    let dir = scratch();
+    let (_ws, addr, _) = serve(&[], Some(&dir)).await;
+    gryt_server::db::open(&dir).unwrap().execute_batch(
+        "UPDATE server_config SET discoverable = 0, display_name = 'Hytta';
+         INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('g1', 'u1', 'Kari', '', '');
+         INSERT INTO invites (code, created_by_server_user_id, max_uses, uses_remaining, created_at) VALUES ('abc', 'u1', 2, 2, '');",
+    ).unwrap();
+    let get = |path: &'static str| {
+        let addr = addr.clone();
+        async move {
+            let mut s = tokio::net::TcpStream::connect(&addr).await.unwrap();
+            tokio::io::AsyncWriteExt::write_all(&mut s, format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+            let mut out = String::new();
+            tokio::io::AsyncReadExt::read_to_string(&mut s, &mut out).await.unwrap();
+            let status: u16 = out[9..12].parse().unwrap();
+            (status, serde_json::from_str::<Value>(out.split("\r\n\r\n").nth(1).unwrap()).unwrap())
+        }
+    };
+    assert_eq!(get("/api/invites/ABC").await, (200, json!({ "code": "abc", "serverName": "Hytta", "inviter": "Kari", "expiresAt": null, "usesRemaining": 2 })));
+    assert_eq!(get("/api/invites/nope").await, (404, json!({ "error": "not_found" })));
+}
+
+#[tokio::test]
 async fn identify_proves_one_key_across_restarts() {
     use gryt_core::server_pins::{Decision, Pins};
     let dir = scratch();

@@ -11,6 +11,7 @@ const ESCALATION: [&str; 4] = ["manage_roles", "manage_server", "replace_identit
 
 pub(crate) struct Invite {
     pub code: String,
+    pub created_by: Option<String>,
     pub created_at: String,
     pub expires_at: Option<String>,
     pub max_uses: i64,
@@ -28,6 +29,7 @@ fn row_to_invite(r: &Row) -> rusqlite::Result<Invite> {
     let infinite = max < 0 || remaining < 0;
     Ok(Invite {
         code: r.get("code")?,
+        created_by: r.get("created_by_server_user_id")?,
         created_at: r.get("created_at")?,
         expires_at: r.get::<_, Option<String>>("expires_at")?.filter(|e| !e.is_empty()),
         max_uses: if infinite { -1 } else { max },
@@ -54,16 +56,10 @@ pub(crate) fn consume(db: &Connection, code: &str, now: i64) -> rusqlite::Result
         return Ok(Err("not_found"));
     }
     let Some(i) = invite(db, &norm)? else { return Ok(Err("not_found")) };
-    if i.revoked {
-        return Ok(Err("revoked"));
-    }
-    if i.expires_at.as_deref().and_then(crate::time::parse_iso).is_some_and(|e| e <= now) {
-        return Ok(Err("expired"));
+    if let Err(reason) = usable(&i, now) {
+        return Ok(Err(reason));
     }
     let infinite = i.max_uses < 0 || i.uses_remaining < 0;
-    if !infinite && i.uses_remaining <= 0 {
-        return Ok(Err("used_up"));
-    }
     if infinite {
         db.execute("UPDATE invites SET uses_consumed = uses_consumed + 1 WHERE code = ? AND revoked = 0", [&norm])?;
         return Ok(Ok(()));
@@ -74,6 +70,51 @@ pub(crate) fn consume(db: &Connection, code: &str, now: i64) -> rusqlite::Result
         params![next, i64::from(next <= 0), norm, i.uses_remaining],
     )?;
     Ok(if changed > 0 { Ok(()) } else { Err("used_up") })
+}
+
+fn usable(i: &Invite, now: i64) -> Result<(), &'static str> {
+    if i.revoked {
+        return Err("revoked");
+    }
+    if i.expires_at.as_deref().and_then(crate::time::parse_iso).is_some_and(|e| e <= now) {
+        return Err("expired");
+    }
+    if i.max_uses >= 0 && i.uses_remaining == 0 {
+        return Err("used_up");
+    }
+    Ok(())
+}
+
+pub(crate) fn preview_body(db: &Connection, server_name: &str, code: &str, now: i64) -> rusqlite::Result<(hyper::StatusCode, Value)> {
+    use hyper::StatusCode;
+    let norm = crate::js::trim(code).to_lowercase();
+    let found = if norm.is_empty() { None } else { invite(db, &norm)? };
+    let Some(i) = found else { return Ok((StatusCode::NOT_FOUND, json!({ "error": "not_found" }))) };
+    if let Err(reason) = usable(&i, now) {
+        return Ok((StatusCode::GONE, json!({ "error": reason })));
+    }
+    let inviter = match i.created_by.as_deref() {
+        Some(by) => crate::db::members::user_by_server_id(db, by)?.filter(|u| u.is_active).map(|u| u.nickname),
+        None => None,
+    };
+    Ok((StatusCode::OK, json!({
+        "code": i.code, "serverName": server_name, "inviter": inviter,
+        "expiresAt": i.expires_at.as_deref().map(crate::time::reiso),
+        "usesRemaining": (i.uses_remaining >= 0 && i.max_uses >= 0).then_some(i.uses_remaining),
+    })))
+}
+
+pub(crate) fn preview(state: &State, code: &str) -> crate::http::Res {
+    let Some(db) = &state.db else { return crate::http::json(hyper::StatusCode::NOT_FOUND, &json!({ "error": "not_found" })) };
+    let db = db.lock().unwrap();
+    let name = crate::http::server_name(&state.cfg, crate::db::members::server_config(&db).ok().flatten().as_ref());
+    match preview_body(&db, &name, code, crate::time::now_ms()) {
+        Ok((status, body)) => crate::http::json(status, &body),
+        Err(e) => {
+            eprintln!("invite preview failed {e}");
+            crate::http::json(hyper::StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "invite_preview_failed" }))
+        }
+    }
 }
 
 pub(crate) fn refusal_text(reason: &str) -> &'static str {
@@ -194,7 +235,7 @@ fn insert(db: &Connection, by: &str, infinite: bool, max_uses: Option<f64>, expi
         )
     };
     let made = |code: String| Invite {
-        code, created_at: now.into(), expires_at: expires_at.map(String::from), max_uses: max, uses_remaining: max, uses_consumed: 0, revoked: false,
+        code, created_by: Some(by.into()), created_at: now.into(), expires_at: expires_at.map(String::from), max_uses: max, uses_remaining: max, uses_consumed: 0, revoked: false,
         note: note.clone(), granted_role_id: role.map(|r| r.0.to_string()), granted_role_rank: role.map(|r| r.1),
     };
     if let Some(raw) = custom.map(|c| crate::js::trim(c).to_lowercase()).filter(|c| !c.is_empty()) {
@@ -293,5 +334,32 @@ mod tests {
         assert_eq!(always_true(Some(&role("x", 50, true, vec!["manage_bots"]))).err(), Some("escalation_permission"));
         assert_eq!(always_true(Some(&role("x", 50, false, vec![]))).err(), Some("not_grantable"));
         assert!(always_true(Some(&role("x", 50, true, vec!["kick_members"]))).is_ok());
+    }
+
+    #[test]
+    fn a_preview_names_the_inviter_and_refuses_dead_codes() {
+        let dir = std::env::temp_dir().join(format!("gryt-server-invite-preview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        db.execute_batch(
+            "INSERT INTO users (gryt_user_id, server_user_id, nickname, is_active, created_at, last_seen) VALUES ('g1', 'u1', 'Kari', 1, '', ''), ('g2', 'u2', 'Gone', 0, '', '');
+             INSERT INTO invites (code, created_by_server_user_id, expires_at, max_uses, uses_remaining, created_at) VALUES
+               ('live', 'u1', '2026-12-20T00:00:00.000Z', 5, 3, ''), ('forever', 'u2', NULL, -1, -1, ''),
+               ('old', 'u1', '2026-01-01T00:00:00.000Z', 1, 1, ''), ('spent', 'u1', NULL, 1, 0, '');
+             INSERT INTO invites (code, created_by_server_user_id, max_uses, uses_remaining, revoked, created_at) VALUES ('pulled', 'u1', 1, 1, 1, '');",
+        )
+        .unwrap();
+        let now = crate::time::parse_iso("2026-12-17T00:00:00.000Z").unwrap();
+        let (status, body) = preview_body(&db, "Den", " LIVE ", now).unwrap();
+        assert_eq!(status, hyper::StatusCode::OK);
+        assert_eq!(body, json!({ "code": "live", "serverName": "Den", "inviter": "Kari", "expiresAt": "2026-12-20T00:00:00.000Z", "usesRemaining": 3 }));
+        let (_, body) = preview_body(&db, "Den", "forever", now).unwrap();
+        assert_eq!((&body["inviter"], &body["expiresAt"], &body["usesRemaining"]), (&Value::Null, &Value::Null, &Value::Null), "a member who left is not named");
+        for (code, status, error) in [("nope", 404, "not_found"), ("", 404, "not_found"), ("old", 410, "expired"), ("spent", 410, "used_up"), ("pulled", 410, "revoked")] {
+            let (s, body) = preview_body(&db, "Den", code, now).unwrap();
+            assert_eq!((s.as_u16(), body), (status, json!({ "error": error })), "{code}");
+        }
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
