@@ -331,6 +331,8 @@ use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
+// Frames before the last view is restored show server 0 to nobody, so they read nothing.
+static VIEW_RESTORED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
@@ -3838,7 +3840,9 @@ impl Client {
             return ix;
         }
         let contact_prefs = local_store::contact_prefs();
-        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, ..Default::default() }));
+        let mut shared = Shared { status: "starting".into(), contact_prefs, ..Default::default() };
+        shared.state.hidden = true;
+        let shared = Arc::new(Mutex::new(shared));
         server_notice::restore(&shared);
         let (tx, rx) = unbounded_channel();
         spawn_session(
@@ -3888,6 +3892,11 @@ impl Client {
         self.active = ix;
         self.shared = server.shared.clone();
         self.commands = server.commands.clone();
+        for (i, s) in self.servers.iter().enumerate() {
+            if i != ix {
+                s.shared.lock().expect("ui state").state.hidden = true;
+            }
+        }
         let mut target = self.target.lock().expect("active target");
         target.shared = server.shared.clone();
         target.commands = server.commands.clone();
@@ -10539,6 +10548,8 @@ fn start_last_view(cx: &mut Context<Client>) {
         let _ = this.update(cx, |client, cx| {
             client.apply_server_order();
             client.restore_last_view();
+            VIEW_RESTORED.store(true, std::sync::atomic::Ordering::Relaxed);
+            SHOWN_HOST.lock().expect("shown host").clear();
             cx.notify();
         });
         loop {
@@ -12009,6 +12020,11 @@ impl Render for Client {
         crash::ask(self, window, cx);
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
+            for s in self.servers.iter().filter(|_| VIEW_RESTORED.load(std::sync::atomic::Ordering::Relaxed)) {
+                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host) {
+                    let _ = s.commands.send(read);
+                }
+            }
         }
         self.sync_list(&view);
         // Rows just off screen keep the height they were measured at, so a card landing there goes stale.
@@ -14042,13 +14058,15 @@ fn main() {
     let mut servers: Vec<Server> = Vec::new();
     let contact_prefs = local_store::contact_prefs();
     for (ix, host) in args.hosts.iter().enumerate() {
-        let shared = Arc::new(Mutex::new(Shared {
+        let mut shared = Shared {
             contact_prefs: contact_prefs.clone(),
             status: "starting".into(),
             left_fold: side_fold::Fold::load(side_fold::LEFT_KEY),
             right_fold: side_fold::Fold::load(side_fold::RIGHT_KEY),
             ..Default::default()
-        }));
+        };
+        shared.state.hidden = true;
+        let shared = Arc::new(Mutex::new(shared));
         server_notice::restore(&shared);
         let (tx, rx) = unbounded_channel();
         spawn_session(
