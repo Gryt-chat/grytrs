@@ -159,6 +159,7 @@ mod glass_tests {
         assert!(import_theme(r#"{"glass": {"backdrop": {"blur": 500, "opacity": 0.5}}}"#).is_err());
         assert!(import_theme(r#"{"glass": {"window": {"blur": 10, "opacity": 0.5}}}"#).is_err());
         assert!(import_theme(r#"{"glass": {"dialog": {"blur": 10, "opacity": 0.5, "rim": 2}}}"#).is_err());
+        assert!(import_theme(r#"{"glass": {"dialog": {"blur": 10, "opacity": 0.5, "dispersion": 0.5}}}"#).is_err());
         assert!(gryt_theme().glass.is_empty());
     }
 }
