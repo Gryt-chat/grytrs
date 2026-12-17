@@ -2319,7 +2319,7 @@ impl Render for Composer {
                     .border_1()
                     .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 }))
                     .children(self.staged_bar(has_focus, cx))
-                    .child(div().flex().items_end().w_full().child(
+                    .child(div().relative().flex().items_end().w_full().child(
                         div()
                             .id("composer-field")
                             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, window, cx| {
@@ -2346,8 +2346,12 @@ impl Render for Composer {
                     )
                     .children(gryt_core::chat_view::counter(&self.wire_text()).map(|(left, over)| {
                         div()
-                            .self_center()
-                            .px(px(6.0))
+                            .absolute()
+                            .right(px(4.0))
+                            .bottom(px(44.0))
+                            .w(px(72.0))
+                            .flex()
+                            .justify_center()
                             .text_size(px(11.0))
                             .font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
                             .text_color(rgb(if over { t::DANGER_11 } else { t::NEUTRAL_11 }))
