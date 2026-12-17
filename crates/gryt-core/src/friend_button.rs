@@ -286,10 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn the_toast_names_the_server_as_well_as_the_person() {
-        assert_eq!(
-            toast_line("Kari", "Bokhylla"),
-            "Kari wants to be friends, on Bokhylla."
-        );
+    fn an_offline_server_is_named_in_the_refusal() {
+        assert_eq!(offline("Bokhylla", "accept"), "Bokhylla is offline, so you can't accept this right now.");
     }
 }
