@@ -135,6 +135,8 @@ fn header(pinned: bool, toggle: bool, cx: &mut Context<Client>) -> AnyElement {
 
 fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let on_friends = view.dm_friends_tab;
+    let (incoming, unconfirmed, _) = crate::friends::store().groups();
+    let waiting = incoming.len() + unconfirmed.len();
     let tab = |id: &'static str, label: &'static str, active: bool, friends: bool| {
         crate::ui::tab(id, label, active).flex_1().on_mouse_down(
             MouseButton::Left,
@@ -151,7 +153,7 @@ fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .child(
             crate::ui::tab_list()
                 .child(tab("dm-tab-chats", "Chats", !on_friends, false))
-                .child(tab("dm-tab-friends", "Friends", on_friends, true)),
+                .child(tab("dm-tab-friends", "Friends", on_friends, true).gap(px(6.0)).aria_label(if waiting > 0 { format!("Friends, {waiting} waiting") } else { "Friends".into() }).children((waiting > 0).then(|| crate::ui::badge(waiting, false)))),
         )
         .into_any_element()
 }
