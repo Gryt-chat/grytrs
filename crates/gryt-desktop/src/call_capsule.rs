@@ -46,14 +46,36 @@ pub fn capsule_row(live: bool, children: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
+fn dm_call(view: &Shared, channel_id: &str) -> Option<gryt_core::dm::Entry> {
+    crate::dm_feeds::store().all().iter().find(|e| e.host == view.host && e.conversation.conversation_id == channel_id).cloned()
+}
+
+fn disc(image: Option<std::sync::Arc<gpui::Image>>, name: &str, seed: &str) -> AnyElement {
+    match image {
+        Some(image) => img(image).size_full().rounded_full().into_any_element(),
+        None => div().size_full().flex().items_center().justify_center().bg(rgb(t::tile_colour(seed))).text_color(rgb(t::ON_ACCENT)).child(crate::ui::owl_fill(name)).into_any_element(),
+    }
+}
+
+// A DM's person, a group's faces, or the server's icon filling the circle.
+fn face_inner(view: &Shared, channel_id: &str) -> AnyElement {
+    match dm_call(view, channel_id) {
+        Some(e) if e.conversation.is_group() => crate::group_face::face_on(view, &e.host, &e.conversation, FACE),
+        Some(e) => {
+            let who = e.conversation.other.clone().unwrap_or_default();
+            let image = crate::owls::designed_for(&who.nickname, who.avatar_worn.as_deref())
+                .or_else(|| who.avatar_file_id.as_deref().and_then(|f| crate::file_url_on(view, &e.host, f, true)).and_then(|url| images::cache().get(&url)));
+            disc(image, &who.nickname, &who.server_user_id)
+        }
+        None => {
+            let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+            disc(crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref()), &name, &view.host)
+        }
+    }
+}
+
 pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let channel_id = view.in_voice.clone()?;
-    let name = view
-        .channels
-        .iter()
-        .find(|c| c.id == channel_id)
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| "Voice".to_string());
     Some(
         div()
             .id("call-capsule")
@@ -85,10 +107,8 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .justify_center()
             .bg(rgb(t::SURFACE_RAISED))
             .text_size(px(t::TEXT_XS))
-            .font_family(t::font_body_medium())
-            .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(rgb(t::TEXT))
-            .child(t::initial(if view.server.is_empty() { &name } else { &view.server }))
+            .child(face_inner(view, &channel_id))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -105,15 +125,19 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return None;
     }
     let channel_id = view.in_voice.clone()?;
-    let channel = view.channels.iter().find(|c| c.id == channel_id);
-    let title = channel.map(|c| c.name.clone()).unwrap_or_else(|| "Voice".into());
     let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-    let people: Vec<&crate::Row> = view
-        .members
-        .iter()
-        .filter(|m| m.presence == "in_voice")
-        .take(PILE_MAX)
-        .collect();
+    let dm = dm_call(view, &channel_id);
+    let title = match &dm {
+        Some(e) => gryt_core::dm::conversation_title(&e.conversation),
+        None => view.channels.iter().find(|c| c.id == channel_id).map(|c| c.name.clone()).unwrap_or_else(|| "Voice".into()),
+    };
+    let kind = match &dm {
+        Some(e) if e.conversation.is_group() => "Group call",
+        Some(_) => "Call",
+        None => "Voice",
+    };
+    let present = crate::voice_view::in_channel(&view.roster, &channel_id, view.in_voice.as_deref(), &view.me);
+    let people: Vec<&crate::Row> = present.iter().filter_map(|id| view.members.iter().find(|m| &m.id == id)).take(PILE_MAX).collect();
     let seconds = gryt_core::call_clock::elapsed(view.call_since, crate::now_ms());
 
     Some(
@@ -154,7 +178,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .whitespace_nowrap()
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::MUTED))
-                            .child(format!("Voice \u{b7} {server}")),
+                            .child(format!("{kind} \u{b7} {server}")),
                     ),
             )
             .child(
