@@ -13412,6 +13412,11 @@ fn spawn_session(
                             } else if let Some(text) = shown.toast {
                                 toasts::push(&mut st, toasts::line("refused", text, toasts::Tone::Bad, now_ms()));
                             }
+                            if fatal {
+                                // A failed session never recovers on this socket; end it so Retry starts a new one.
+                                at.refused = true;
+                                return false;
+                            }
                         }
                         Event::Edited(mut m) => {
                             st.revision += 1;
