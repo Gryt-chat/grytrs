@@ -100,7 +100,7 @@ pub fn bar(window: &Window) -> AnyElement {
                 .font_family(t::font_mono_semibold())
                 .text_size(px(12.0))
                 .text_color(rgba(NEUTRAL_A9))
-                .child("gryt.chat"),
+                .child(test_label().unwrap_or("gryt.chat")),
         );
     // macOS keeps its traffic lights on the left, and Electron adds no buttons there.
     if cfg!(target_os = "macos") {
@@ -212,4 +212,11 @@ mod tests {
         assert_eq!(at(2.0, 2.0, tiled), None);
         assert_eq!(at(797.0, 2.0, tiled), Some(ResizeEdge::Right));
     }
+}
+
+pub fn test_label() -> Option<&'static str> {
+    static LABEL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    LABEL
+        .get_or_init(|| cfg!(debug_assertions).then(|| std::env::var("GRYT_WINDOW_TITLE").ok()).flatten().filter(|s| !s.trim().is_empty()))
+        .as_deref()
 }
