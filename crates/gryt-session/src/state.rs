@@ -27,6 +27,8 @@ pub struct ServerState {
     pub channels: Vec<ChannelRow>,
     pub sidebar: Vec<gryt_core::sidebar::Item>,
     pub open: Option<String>,
+    // Another server is on screen, so `open` is not being read.
+    pub hidden: bool,
     pub messages: Vec<Message>,
     pub cache: HashMap<String, Vec<Message>>,
     pub cache_meta: HashMap<String, gryt_core::message_cache::Meta>,
@@ -546,7 +548,12 @@ impl ServerState {
     pub fn apply_message(&mut self, m: Message) -> (bool, Option<Command>) {
         let open = self.open.as_deref() == Some(m.conversation_id.as_str());
         let mine = !self.me.is_empty() && m.sender_id.as_deref() == Some(self.me.as_str());
-        let read = (open && !mine).then(|| {
+        let viewing = open && !self.hidden;
+        if !viewing && !mine && m.mls_placeholder.is_none() {
+            self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
+            *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
+        }
+        let read = (viewing && !mine).then(|| {
             Command::MarkRead(gryt_core::mark_read::Emit::ReadSet { conversation_id: m.conversation_id.clone(), message_id: Some(m.message_id.clone()) })
         });
         let appended = if let Some((run, _)) = self.present.as_mut().filter(|_| open) {
@@ -557,10 +564,6 @@ impl ServerState {
             self.messages = merge_messages(&self.messages, &[m], &self.deleted_ids, &|_| false);
             self.messages.len() > before
         } else {
-            if !mine && m.mls_placeholder.is_none() {
-                self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
-                *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
-            }
             self.cache_pages(vec![m]);
             false
         };
@@ -806,7 +809,7 @@ impl ServerState {
 
     pub fn apply_read_list(&mut self, counts: &gryt_core::unread::Counts, marked: &[String]) {
         gryt_core::unread::set_server_unread(&mut self.unread, counts, marked);
-        if let Some(open) = self.open.clone() {
+        if let Some(open) = self.open.clone().filter(|_| !self.hidden) {
             self.unread.remove(&open);
         }
     }
@@ -823,6 +826,15 @@ impl ServerState {
             return self.seen_open();
         }
         None
+    }
+
+    // Coming back on screen reads the open channel, as TS does when the viewed server changes.
+    pub fn set_hidden(&mut self, hidden: bool) -> Vec<Command> {
+        let shown = std::mem::replace(&mut self.hidden, hidden) && !hidden;
+        match self.open.clone().filter(|_| shown) {
+            Some(id) => self.mark_opened_read(&id),
+            None => Vec::new(),
+        }
     }
 
     pub fn mark_opened_read(&mut self, id: &str) -> Vec<Command> {
@@ -888,7 +900,7 @@ impl ServerState {
     }
 
     pub fn seen_open(&mut self) -> Option<Command> {
-        let open = self.open.clone()?;
+        let open = self.open.clone().filter(|_| !self.hidden)?;
         // Opening a channel reads its timeline, not its threads; clearing those too made the server put them back.
         let keep = gryt_core::unread::thread_mentions_in(&self.thread_mentions, &open);
         if self.mentions.get(&open).is_some_and(|n| *n > keep) {
@@ -1996,6 +2008,31 @@ mod tests {
         m.conversation_id = "b".into();
         m.sender_id = Some("kari".into());
         assert!(st.apply_message(m).1.is_none());
+    }
+
+    #[test]
+    fn a_hidden_server_keeps_its_open_channel_unread_until_it_is_shown() {
+        use gryt_core::mark_read::Emit;
+        let mut st = ServerState { me: "me".into(), open: Some("a".into()), ..Default::default() };
+        assert!(st.set_hidden(true).is_empty());
+        let mut m = msg("a", "1");
+        m.sender_id = Some("kari".into());
+        let (appended, read) = st.apply_message(m);
+        assert!(appended && read.is_none());
+        assert_eq!((st.unread["a"], st.first_unread["a"].as_str(), st.messages.len()), (1, "1", 1));
+        assert!(st.apply_mention_new("a", None, false).is_none());
+        assert_eq!(st.mentions.get("a"), Some(&1));
+        let reads = st.set_hidden(false);
+        assert!(matches!(&reads[..], [Command::MarkRead(Emit::MentionsSeen { .. }), Command::MarkRead(Emit::ReadSet { conversation_id, message_id: None })] if conversation_id == "a"));
+        assert!(!st.unread.contains_key("a") && !st.first_unread.contains_key("a") && !st.mentions.contains_key("a"));
+        assert!(st.set_hidden(false).is_empty());
+    }
+
+    #[test]
+    fn the_read_list_keeps_a_hidden_servers_open_channel_count() {
+        let mut st = ServerState { open: Some("c".into()), hidden: true, ..Default::default() };
+        st.apply_read_list(&[("c".to_string(), 2)].into(), &[]);
+        assert_eq!(st.unread.get("c"), Some(&2));
     }
 
     #[test]
