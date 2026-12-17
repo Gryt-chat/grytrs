@@ -398,7 +398,7 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
         ("theme-dialog-bend", ed::DIALOG_BEND, d.refraction, 64, 1, |g, v| Glass { refraction: v, ..g }, false),
         ("theme-dialog-edge", ed::DIALOG_EDGE, d.edge, 64, 1, |g, v| Glass { edge: v, ..g }, false),
         ("theme-dialog-rim", ed::DIALOG_RIM, d.rim, 100, 5, |g, v| Glass { rim: v, ..g }, true),
-        ("theme-dialog-split", ed::DIALOG_SPLIT, d.dispersion, 100, 5, |g, v| Glass { dispersion: v, ..g }, true),
+        ("theme-dialog-split", ed::DIALOG_SPLIT, d.dispersion, 30, 1, |g, v| Glass { dispersion: v, ..g }, true),
     ];
     for (id, label, value, max, step, apply, fraction) in fields {
         let at = if fraction { (value * 100.0).round() as u32 } else { value as u32 };
