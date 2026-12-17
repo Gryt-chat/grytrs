@@ -607,12 +607,7 @@ impl Composer {
         let Some(q) = self.emoji_query() else {
             return Vec::new();
         };
-        let base = {
-            let target = self.target.lock().expect("active target");
-            let st = target.shared.lock().expect("ui state");
-            st.http_base()
-        };
-        let all = crate::custom_emoji::cache().get(&base);
+        let all = self.customs();
         crate::custom_emoji::filter(&all, &q.name)
             .into_iter()
             .take(8)
@@ -677,18 +672,22 @@ impl Composer {
     pub fn pick_suggestion(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(q) = self.emoji_query() else { return };
         let customs = self.custom_suggestions();
-        let insert: String = if at < customs.len() {
-            format!(":{}: ", customs[at].name)
-        } else {
-            match self.suggestions().get(at - customs.len()) {
-                Some(hit) => format!("{} ", hit.emoji),
+        let glyph = match at.checked_sub(customs.len()) {
+            Some(ix) => match self.suggestions().get(ix) {
+                Some(hit) => Some(hit.emoji),
                 None => return,
-            }
+            },
+            None => None,
         };
         let end = self.cursor();
         self.checkpoint();
-        self.splice(q.start..end, &insert);
-        let to = q.start + insert.len();
+        let to = match glyph {
+            Some(glyph) => {
+                self.splice(q.start..end, &format!("{glyph} "));
+                q.start + glyph.len() + 1
+            }
+            None => self.put_emoji(q.start..end, &customs[at], " "),
+        };
         crate::wake();
         self.selected_range = to..to;
         self.marked_range = None;
@@ -703,12 +702,40 @@ impl Composer {
             return;
         }
         let Some(q) = gryt_core::emoji_query::closed_at(&self.content, self.cursor()) else { return };
-        let Some(glyph) = gryt_core::emoji::by_name(&q.name) else { return };
         let end = self.cursor();
-        self.checkpoint();
-        self.splice(q.start..end, glyph);
-        let to = q.start + glyph.len();
+        let to = if let Some(glyph) = gryt_core::emoji::by_name(&q.name) {
+            self.checkpoint();
+            self.splice(q.start..end, glyph);
+            q.start + glyph.len()
+        } else if let Some(custom) = self.customs().into_iter().find(|c| c.name == q.name) {
+            self.checkpoint();
+            self.put_emoji(q.start..end, &custom, "")
+        } else {
+            return;
+        };
         self.selected_range = to..to;
+    }
+
+    // The gap a message leaves for a custom emoji, so the box and the sent line space it alike.
+    const EMOJI_GAP: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
+
+    fn put_emoji(&mut self, range: Range<usize>, custom: &crate::custom_emoji::Custom, tail: &str) -> usize {
+        let start = range.start;
+        self.splice(range, &format!("{}{tail}", Self::EMOJI_GAP));
+        let dataset = std::collections::BTreeMap::from([("emoji".to_string(), custom.name.clone()), ("emojiUrl".to_string(), custom.url.clone())]);
+        let pill = gryt_core::edit_mentions::EditorPill { dataset, text: Self::EMOJI_GAP.to_string() };
+        self.pills.push((start..start + Self::EMOJI_GAP.len(), pill));
+        self.pills.sort_by_key(|(r, _)| r.start);
+        start + Self::EMOJI_GAP.len() + tail.len()
+    }
+
+    fn customs(&self) -> Vec<crate::custom_emoji::Custom> {
+        let base = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            st.http_base()
+        };
+        crate::custom_emoji::cache().get(&base)
     }
 
     fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
@@ -1973,6 +2000,7 @@ struct Prepaint {
     pills: Vec<Range<usize>>,
     scroll: Pixels,
     fade: bool,
+    emoji: Vec<(Range<usize>, String)>,
 }
 
 impl IntoElement for Line {
@@ -2075,7 +2103,9 @@ impl Element for Line {
             color: colour,
             ..Default::default()
         };
-        let pills = if composer.content.is_empty() { Vec::new() } else { composer.pills.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>() };
+        let shown = if composer.content.is_empty() { &[][..] } else { &composer.pills[..] };
+        let pills: Vec<Range<usize>> = shown.iter().filter(|(_, p)| !p.dataset.contains_key("emoji")).map(|(r, _)| r.clone()).collect();
+        let emoji: Vec<(Range<usize>, String)> = shown.iter().filter_map(|(r, p)| Some((r.clone(), p.dataset.get("emojiUrl")?.clone()))).collect();
         let mut cuts: Vec<usize> = vec![0, display.len()];
         for r in pills.iter().chain(marked.iter()) {
             cuts.push(r.start);
@@ -2141,7 +2171,7 @@ impl Element for Line {
             (quads, None)
         };
 
-        Prepaint { laid, cursor, selection, pills, scroll, fade }
+        Prepaint { laid, cursor, selection, pills, scroll, fade, emoji }
     }
 
     fn paint(
@@ -2171,6 +2201,8 @@ impl Element for Line {
         let selection = std::mem::take(&mut prepaint.selection);
         let cursor = prepaint.cursor.take();
         let pills = std::mem::take(&mut prepaint.pills);
+        let emoji = std::mem::take(&mut prepaint.emoji);
+        let font = f32::from(window.text_style().font_size.to_pixels(window.rem_size()));
         let draw = |window: &mut Window, cx: &mut App| {
             for p in &pills {
                 let (a, b) = (laid.point_for(p.start), laid.point_for(p.end));
@@ -2186,6 +2218,17 @@ impl Element for Line {
             for (_, line, y) in &laid.rows {
                 line.paint(point(bounds.origin.x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
                     .expect("painting a shaped line");
+            }
+            for (range, url) in &emoji {
+                let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
+                let Some(picture) = crate::chat::emoji_picture(url, cx).filter(|_| a.y == b.y) else { continue };
+                let side = font * 1.4;
+                let dims = picture.size(0);
+                let wide = side * dims.width.0 as f32 / (dims.height.0 as f32).max(1.0);
+                let x = f32::from(bounds.origin.x + (a.x + b.x) / 2.0) - wide / 2.0;
+                let top = bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0;
+                let at = Bounds::new(point(px(x), top), size(px(wide), px(side)));
+                let _ = window.paint_image(at, at, gpui::Corners::default(), picture, 0, false);
             }
             if focus.is_focused(window) && !self.composer.read(cx).disabled {
                 if let Some(cursor) = cursor {
