@@ -6942,9 +6942,13 @@ impl Client {
     }
 
     pub fn copy_open_link(&self, cx: &mut Context<Self>) {
-        use gryt_core::invites as inv;
         let host = self.shared.lock().expect("ui state").host.clone();
-        if let inv::OpenLink::Ok(url) = inv::open_server_link(&host, None) {
+        self.copy_open_link_at(&host, cx);
+    }
+
+    pub fn copy_open_link_at(&self, host: &str, cx: &mut Context<Self>) {
+        use gryt_core::invites as inv;
+        if let inv::OpenLink::Ok(url) = inv::open_server_link(host, None) {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
             let mut st = self.shared.lock().expect("ui state");
             toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
@@ -7547,31 +7551,12 @@ impl Client {
     }
 
     pub fn mark_read(&self, scope: &gryt_core::mark_read::Scope) {
-        use gryt_core::mark_read::Clear;
-        let work = {
-            let st = self.shared.lock().expect("ui state");
-            let unread: Vec<String> = st.unread.keys().cloned().collect();
-            gryt_core::mark_read::work_for(scope, &unread)
-        };
-        {
-            let mut st = self.shared.lock().expect("ui state");
-            for clear in &work.clears {
-                match clear {
-                    Clear::Server => {
-                        st.mentions.clear();
-                        st.unread.clear();
-                        st.first_unread.clear();
-                    }
-                    Clear::Conversation { id } => {
-                        st.mentions.remove(id);
-                        st.unread.remove(id);
-                        st.first_unread.remove(id);
-                    }
-                }
-            }
-        }
-        for emit in work.emits {
-            let _ = self.commands.send(Command::MarkRead(emit));
+        mark_read_in(&self.shared, &self.commands, scope);
+    }
+
+    pub fn mark_host_read(&self, host: &str) {
+        if let Some(s) = self.servers.iter().find(|s| s.host == host) {
+            mark_read_in(&s.shared, &s.commands, &gryt_core::mark_read::Scope::Server);
         }
     }
 
@@ -9858,6 +9843,31 @@ fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
     )
 }
 
+fn mark_read_in(shared: &Mutex<Shared>, commands: &UnboundedSender<Command>, scope: &gryt_core::mark_read::Scope) {
+    use gryt_core::mark_read::Clear;
+    let mut st = shared.lock().expect("ui state");
+    let unread: Vec<String> = st.unread.keys().cloned().collect();
+    let work = gryt_core::mark_read::work_for(scope, &unread);
+    for clear in &work.clears {
+        match clear {
+            Clear::Server => {
+                st.mentions.clear();
+                st.unread.clear();
+                st.first_unread.clear();
+            }
+            Clear::Conversation { id } => {
+                st.mentions.remove(id);
+                st.unread.remove(id);
+                st.first_unread.remove(id);
+            }
+        }
+    }
+    drop(st);
+    for emit in work.emits {
+        let _ = commands.send(Command::MarkRead(emit));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sidebar_row(
     n: usize,
@@ -10000,6 +10010,7 @@ fn sidebar_row(
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
+            let locked = c.answers.locked(&c.kind);
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
             let drawn = ui::button(
@@ -10009,13 +10020,17 @@ fn sidebar_row(
             )
             .when(!icons, |d| d.w_full().justify_start())
             .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
+            .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
+            .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
             .when(connected && !selected, |d| {
                 d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
             })
             .child(
                 div().flex().flex_none().items_center().child(icons::icon(
-                    if voice {
+                    if locked {
+                        icons::LOCK_SIMPLE_FILL
+                    } else if voice {
                         icons::SPEAKER_HIGH_FILL
                     } else {
                         icons::CHAT_TEARDROP_TEXT_FILL
@@ -10119,7 +10134,7 @@ fn sidebar(
     let rows: Vec<gryt_core::sidebar::Row> = if from_channels {
         items.into_iter().map(|item| gryt_core::sidebar::Row { item, depth: 0 }).collect()
     } else {
-        gryt_core::sidebar::flatten(&items, &view.collapsed, false)
+        gryt_core::sidebar::flatten(&items, &view.collapsed, !view.permissions.iter().any(|p| p == "manage_channels"))
     };
     let hidden_line = hiding.map(|(_, n)| n).filter(|n| *n > 0).map(|n| hidden_muted_line(n, view.host.clone(), cx));
     let drawn: Vec<(usize, String)> = rows
@@ -12408,14 +12423,14 @@ impl Render for Client {
             .children(pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)))
             .children(pop("account_menu_menu", &view, |view| account_menu::menu(&view, cx)))
             .children({
-                let contact = view
+                let target = view
                     .rail_menu
                     .as_ref()
                     .and_then(|o| self.servers.iter().find(|s| s.host == o.host))
-                    .map(|s| s.shared.lock().expect("ui state").contact_prefs.clone())
+                    .map(|s| rail_menu::Target::of(&s.shared.lock().expect("ui state")))
                     .unwrap_or_default();
                 let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
-                pop("rail_menu_menu", &view, |view| rail_menu::menu(&view, &contact, &hosts, cx))
+                pop("rail_menu_menu", &view, |view| rail_menu::menu(&view, &target, &hosts, cx))
             })
             .children(pop("list_menu_menu", &view, |view| list_menu::menu(&view, cx)))
             .children(pop("dm_menu", &view, |view| dm_menu::menu(&view, cx)))

@@ -12,10 +12,26 @@ pub struct Open {
     pub at: Point<Pixels>,
 }
 
-pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[String], cx: &mut Context<Client>) -> Option<AnyElement> {
+#[derive(Default)]
+pub struct Target {
+    pub contact: gryt_core::contact_prefs::Stored,
+    pub open_join: bool,
+    pub waiting: usize,
+}
+
+impl Target {
+    pub fn of(st: &Shared) -> Target {
+        Target {
+            contact: st.contact_prefs.clone(),
+            open_join: st.overview.join == gryt_core::server_overview::JoinPolicy::Open,
+            waiting: gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(st)),
+        }
+    }
+}
+
+pub fn menu(view: &Shared, target: &Target, hosts: &[String], cx: &mut Context<Client>) -> Option<AnyElement> {
     let open = view.rail_menu.clone()?;
     let close: fn(&Client) = Client::close_rail_menu;
-    let here = open.host == view.host;
     let host = open.host.clone();
     let go = move |this: &mut Client, host: &str| this.go_to_host(host);
 
@@ -25,8 +41,9 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
         go(this, &h);
         this.open_server_settings("invites", cx);
     }, cx));
-    if here && view.overview.join == gryt_core::server_overview::JoinPolicy::Open {
-        items.push(item_in("rail-menu-open-link", None, "Copy invite link".into(), t::TEXT, true, close, |this, _, cx| this.copy_open_link(cx), cx));
+    if target.open_join {
+        let h = host.clone();
+        items.push(item_in("rail-menu-open-link", None, "Copy invite link".into(), t::TEXT, true, close, move |this, _, cx| this.copy_open_link_at(&h, cx), cx));
     }
     items.push(rule());
 
@@ -35,14 +52,10 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
     items.push(check_item("rail-menu-hide-muted", "Hide muted channels", crate::notify_prefs::hide_muted(&host), move |_, on| crate::notify_prefs::set_hide_muted(&h, on), cx));
     let h = host.clone();
     items.push(check_item("rail-menu-suppress", "Suppress @everyone and @here", crate::notify_prefs::suppress_everyone(&host), move |this, on| this.set_suppress_everyone(&h, on), cx));
-    let waiting = if here {
-        gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(view))
-    } else {
-        0
-    };
-    items.push(item_in("rail-menu-read", None, "Mark as read".into(), t::TEXT, waiting > 0, close, |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Server), cx));
+    let h = host.clone();
+    items.push(item_in("rail-menu-read", None, "Mark as read".into(), t::TEXT, target.waiting > 0, close, move |this, _, _| this.mark_host_read(&h), cx));
     items.push(rule());
-    items.extend(crate::sidebar_menu::contact_menus(contact, &host, cx));
+    items.extend(crate::sidebar_menu::contact_menus(&target.contact, &host, cx));
     items.push(rule());
 
     let h = host.clone();
