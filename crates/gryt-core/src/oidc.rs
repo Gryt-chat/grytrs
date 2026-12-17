@@ -61,8 +61,11 @@ pub fn authorize_url(issuer: &str, redirect_uri: &str, pkce: &Pkce, register: bo
         ("code_challenge", pkce.challenge.as_str()),
         ("code_challenge_method", "S256"),
     ];
+    // Gryt auth answers select_account with "Continue as ...?" when the browser is already signed in.
     if another_account {
         pairs.push(("prompt", "login"));
+    } else if !register && action.is_none() {
+        pairs.push(("prompt", "select_account"));
     }
     if let Some(action) = action {
         pairs.push(("kc_action", action));
@@ -215,6 +218,9 @@ mod tests {
         );
         assert!(authorize_url("https://a/realms/gryt", "r", &p, true, false, None).contains("/openid-connect/registrations?"));
         assert!(authorize_url("https://a/realms/gryt", "r", &p, false, false, Some("UPDATE_PASSWORD")).ends_with("&kc_action=UPDATE_PASSWORD"));
+        assert!(authorize_url("https://a/realms/gryt", "r", &p, false, false, None).ends_with("&prompt=select_account"));
+        assert!(!authorize_url("https://a/realms/gryt", "r", &p, true, false, None).contains("prompt="));
+        assert!(!authorize_url("https://a/realms/gryt", "r", &p, false, false, Some("UPDATE_PASSWORD")).contains("prompt="));
         assert_eq!(action_status("code=x&kc_action_status=cancelled&state=s").as_deref(), Some("cancelled"));
         assert_eq!(action_status("code=x&state=s"), None);
         assert_eq!(registered(1_754_265_600), "Aug 4, 2025");
