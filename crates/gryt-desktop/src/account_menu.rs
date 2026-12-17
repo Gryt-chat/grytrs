@@ -49,7 +49,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .on_mouse_down(MouseButton::Right, cx.listener(dismiss))
             .child(
                 crate::ui::edge_padded(
-                    gpui::point(centre - px(88.0), anchor.origin.y - px(8.0)),
+                    gpui::point(centre - px(88.0), anchor.origin.y - px(4.0)),
                     gpui::Anchor::BottomLeft,
                     div()
                         .id("account-menu")
