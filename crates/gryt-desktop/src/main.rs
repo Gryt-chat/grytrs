@@ -14082,7 +14082,7 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(resumed.unwrap_or(WindowBounds::Windowed(bounds))),
                 window_min_size: Some(size(px(300.0), px(300.0))),
-                titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some(titlebar::test_label().unwrap_or("Gryt").to_string().into()), appears_transparent: true, ..Default::default() }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
                 app_id: Some(APP_ID.into()),
