@@ -188,6 +188,9 @@ pub struct Composer {
     scroll_y: Pixels,
     wheeled: Option<(usize, usize)>,
     grow: Option<crate::transition::Transition>,
+    left_at: Option<std::time::Instant>,
+    pressing: bool,
+    fold: bool,
     last_bounds: Option<Bounds<Pixels>>,
     target: Arc<Mutex<crate::ActiveTarget>>,
     typing_sent: Option<std::time::Instant>,
@@ -436,6 +439,9 @@ impl Composer {
             scroll_y: px(0.0),
             wheeled: None,
             grow: None,
+            left_at: None,
+            pressing: false,
+            fold: false,
             last_bounds: None,
             target,
             role: Role::Composer,
@@ -788,6 +794,28 @@ impl Composer {
 
     fn multiline(&self) -> bool {
         self.role == Role::Composer || self.min_rows > 0
+    }
+
+    // Folds to one line once focus has been elsewhere for 150 ms after the press, as Gryt's shrinkAfterPress does.
+    fn folded(&mut self, window: &Window, cx: &App) -> bool {
+        if self.role != Role::Composer {
+            return false;
+        }
+        let writing = self.focus_handle.is_focused(window) || self.link_field.as_ref().is_some_and(|f| f.read(cx).focus_handle.is_focused(window));
+        if writing {
+            self.left_at = None;
+            self.fold = false;
+            return false;
+        }
+        let now = std::time::Instant::now();
+        if self.pressing || self.left_at.is_none() {
+            self.left_at = Some(now);
+        }
+        self.fold = self.left_at.is_some_and(|t| now - t >= std::time::Duration::from_millis(150));
+        if !self.fold {
+            window.request_animation_frame();
+        }
+        self.fold
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
@@ -1944,6 +1972,7 @@ struct Prepaint {
     selection: Vec<PaintQuad>,
     pills: Vec<Range<usize>>,
     scroll: Pixels,
+    fade: bool,
 }
 
 impl IntoElement for Line {
@@ -1982,8 +2011,11 @@ impl Element for Line {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
         let rows = self.composer.read(cx).min_rows;
+        let folded = self.composer.update(cx, |c, cx| c.folded(window, cx));
         let (least, most) = if rows > 0 {
             (line_height * rows as f32, line_height * rows as f32)
+        } else if folded {
+            (line_height, line_height)
         } else {
             (line_height, window.viewport_size().height * 0.66 - px(20.0))
         };
@@ -2089,7 +2121,8 @@ impl Element for Line {
         } else if follow && caret.y + line_height > scroll + room {
             scroll = caret.y + line_height - room;
         }
-        let scroll = scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0));
+        let fade = composer.fold && laid.height() > line_height + px(0.5);
+        let scroll = if composer.fold { px(0.0) } else { scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0)) };
         let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x, bounds.top() + p.y - scroll);
 
         let highlight = rgb(0x05379b);
@@ -2108,7 +2141,7 @@ impl Element for Line {
             (quads, None)
         };
 
-        Prepaint { laid, cursor, selection, pills, scroll }
+        Prepaint { laid, cursor, selection, pills, scroll, fade }
     }
 
     fn paint(
@@ -2164,6 +2197,31 @@ impl Element for Line {
             window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| draw(window, cx));
         } else {
             draw(window, cx);
+        }
+        if prepaint.fade {
+            // Gryt's mask: opaque to 60% of the padded box, clear at its bottom edge.
+            let h = f32::from(bounds.size.height);
+            let (from, to) = (0.6 * (h + 20.0) - 10.0, h + 10.0);
+            let bg = gpui::Hsla::from(rgb(t::NEUTRAL_2));
+            let end = bg.opacity((h - from) / (to - from));
+            let band = Bounds::from_corners(point(bounds.left(), bounds.top() + px(from)), bounds.bottom_right());
+            window.paint_quad(fill(band, gpui::linear_gradient(180.0, gpui::linear_color_stop(bg.opacity(0.0), 0.0), gpui::linear_color_stop(end, 1.0))));
+        }
+        if self.composer.read(cx).role == Role::Composer {
+            let (down, up) = (self.composer.clone(), self.composer.clone());
+            window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    down.update(cx, |c, _| c.pressing = true);
+                }
+            });
+            window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture && up.read(cx).pressing {
+                    up.update(cx, |c, cx| {
+                        c.pressing = false;
+                        cx.notify();
+                    });
+                }
+            });
         }
 
         self.composer.update(cx, |composer, _| {
