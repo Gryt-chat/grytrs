@@ -9,6 +9,7 @@ use gpui::{
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
 use crate::theme::{rgb};
+use gryt_core::chat_view::MESSAGE_MAX_LENGTH;
 use gryt_core::session::Command;
 use gryt_core::text_edit::Step;
 use unicode_segmentation::UnicodeSegmentation;
@@ -55,6 +56,9 @@ actions!(
         Redo,
         SelectUp,
         SelectDown,
+        Bold,
+        Italic,
+        Strike,
     ]
 );
 
@@ -125,6 +129,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-right", WordRight, Some("GrytComposer")),
         KeyBinding::new("alt-shift-left", SelectWordLeft, Some("GrytComposer")),
         KeyBinding::new("alt-shift-right", SelectWordRight, Some("GrytComposer")),
+        KeyBinding::new("cmd-b", Bold, Some("GrytComposer")),
+        KeyBinding::new("ctrl-b", Bold, Some("GrytComposer")),
+        KeyBinding::new("cmd-i", Italic, Some("GrytComposer")),
+        KeyBinding::new("ctrl-i", Italic, Some("GrytComposer")),
+        KeyBinding::new("cmd-shift-x", Strike, Some("GrytComposer")),
+        KeyBinding::new("ctrl-shift-x", Strike, Some("GrytComposer")),
     ]);
     #[cfg(target_os = "macos")]
     cx.bind_keys([
@@ -139,6 +149,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-down", TextEnd, None),
         KeyBinding::new("cmd-shift-up", SelectTextStart, None),
         KeyBinding::new("cmd-shift-down", SelectTextEnd, None),
+        KeyBinding::new("ctrl-shift-x", Strike, Some("GrytComposer")),
     ]);
 }
 
@@ -148,7 +159,6 @@ pub enum Role {
     Field,
 }
 
-const MESSAGE_MAX_LENGTH: usize = 4000;
 const LARGE_PASTE_FILE_NAME: &str = "pasted-text.txt";
 
 fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
@@ -688,15 +698,61 @@ impl Composer {
         }
     }
 
-    fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_suggestion(-1, cx) {
-            self.step_row(-1.0, false, cx);
+    fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_suggestion(-1, cx) && !self.edit_latest(window, cx) && !self.step_row(-1.0, false, cx) {
+            self.move_to(0, cx);
         }
     }
 
+    fn edit_latest(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.thread || self.disabled || !self.wire_text().trim().is_empty() || !self.staged.is_empty() {
+            return false;
+        }
+        let (text, names) = {
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            if st.editing.is_some() {
+                return false;
+            }
+            let rows = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
+                (crate::Panel::Messages, Some(c), true) if crate::group_dm::group(&st.host, c).is_some() => st.state.cache.get(c),
+                (crate::Panel::Messages, Some(c), true) => st.dm_messages.get(c),
+                _ => None,
+            };
+            let Some(m) = gryt_core::chat_view::last_editable(rows.unwrap_or(&st.messages), &st.me) else { return false };
+            let (id, text) = (m.message_id.clone(), m.body().to_string());
+            st.editing = Some(id);
+            st.replying_to = None;
+            st.picking_for = None;
+            let names: Vec<(String, String)> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+            (text, names)
+        };
+        let name = move |id: &str| names.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone());
+        self.set_text_with_mentions(&text, &name, window, cx);
+        true
+    }
+
+    fn format_key(&mut self, format: gryt_core::format_bar::Format, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.disabled {
+            self.format(format, window, cx);
+        }
+    }
+
+    fn bold(&mut self, _: &Bold, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_key(gryt_core::format_bar::Format::Bold, window, cx);
+    }
+
+    fn italic(&mut self, _: &Italic, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_key(gryt_core::format_bar::Format::Italic, window, cx);
+    }
+
+    fn strike(&mut self, _: &Strike, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_key(gryt_core::format_bar::Format::Strike, window, cx);
+    }
+
     fn down(&mut self, _: &Down, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_suggestion(1, cx) {
-            self.step_row(1.0, false, cx);
+        if !self.step_suggestion(1, cx) && !self.step_row(1.0, false, cx) {
+            self.move_to(self.content.len(), cx);
         }
     }
 
@@ -869,7 +925,7 @@ impl Composer {
         }
         let text = self.wire_text().trim().to_string();
         let text_empty = text.is_empty();
-        if text_empty && self.staged.is_empty() {
+        if (text_empty && self.staged.is_empty()) || gryt_core::chat_view::too_long(&text) {
             return;
         }
         let dm = {
@@ -2214,6 +2270,9 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::complete))
                     .on_action(cx.listener(Self::up))
                     .on_action(cx.listener(Self::down))
+                    .on_action(cx.listener(Self::bold))
+                    .on_action(cx.listener(Self::italic))
+                    .on_action(cx.listener(Self::strike))
                     .on_action(cx.listener(Self::cancel))
                     .on_action(cx.listener(Self::newline))
                     .on_action(cx.listener(Self::backspace))
@@ -2285,6 +2344,16 @@ impl Render for Composer {
                             .py(px(10.0))
                             .child(Line { composer: cx.entity() }),
                     )
+                    .children(gryt_core::chat_view::counter(&self.wire_text()).map(|(left, over)| {
+                        div()
+                            .self_center()
+                            .px(px(6.0))
+                            .text_size(px(11.0))
+                            .font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                            .text_color(rgb(if over { t::DANGER_11 } else { t::NEUTRAL_11 }))
+                            .when(over, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                            .child(left)
+                    }))
                     .child(
                         div()
                             .id("composer-emoji")
