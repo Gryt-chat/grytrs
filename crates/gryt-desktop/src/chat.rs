@@ -2000,13 +2000,16 @@ fn link_card(
             d.clone()
         }
     });
-    let picture = data
+    let src = data
         .image_id
         .as_deref()
         .and_then(|id| view.preview_image_url(id))
-        .or_else(|| crate::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)))
-        .and_then(|src| images::cache().get(&src));
-    let show_image = picture.is_some() && !matches!(layout, Layout::Text | Layout::Bare);
+        .or_else(|| crate::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)));
+    let picture = src.as_deref().and_then(|src| images::cache().get(src));
+    let sized = data.image_width.zip(data.image_height).filter(|&(w, h)| w > 0 && h > 0);
+    let failed = src.as_deref().is_some_and(|src| images::cache().state(src) == Some("failed"));
+    let reserve = sized.is_some() && src.is_some() && !failed;
+    let show_image = (picture.is_some() || reserve) && !matches!(layout, Layout::Text | Layout::Bare);
 
     let mut body = div()
         .flex()
@@ -2066,29 +2069,32 @@ fn link_card(
                 .rounded(px(t::radius_sm()))
                 .overflow_hidden()
                 .bg(rgb(t::NEUTRAL_3))
-                .child(
-                    gpui::img(picture.clone().expect("shown"))
+                .children(picture.clone().map(|picture| {
+                    gpui::img(picture)
                         .size_full()
                         .rounded(px(t::radius_sm()))
-                        .object_fit(gpui::ObjectFit::Cover),
-                ),
+                        .object_fit(gpui::ObjectFit::Cover)
+                })),
         );
     }
 
     let mut inner = div().flex().flex_col().flex_1().min_w(px(0.0)).child(main);
     if layout == Layout::Large && show_image {
-        inner = inner.child(
-            div()
-                .w_full()
-                .max_h(px(if large(view) { 300.0 } else { 200.0 }))
-                .overflow_hidden()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgb(t::NEUTRAL_3))
-                .rounded_br(t::inner(t::radius_md()))
-                .child(gpui::img(picture.expect("shown")).w_full().rounded_br(t::inner(t::radius_md()))),
-        );
+        let tallest = if large(view) { 300.0 } else { 200.0 };
+        let r = t::inner(t::radius_md());
+        let frame = div().overflow_hidden().flex().items_center().justify_center().bg(rgb(t::NEUTRAL_3)).rounded_br(r);
+        inner = inner.child(match sized.filter(|_| reserve) {
+            // The card's inner width at its widest, so it is as wide before the picture lands as after.
+            Some((w, h)) => {
+                let wide = crate::embeds::max_width(large(view)) - 6.0;
+                frame
+                    .w(px(wide))
+                    .max_w_full()
+                    .h(px((wide * h as f32 / w as f32).min(tallest).round()))
+                    .children(picture.map(|picture| gpui::img(picture).size_full().rounded_br(r).object_fit(gpui::ObjectFit::Cover)))
+            }
+            None => frame.w_full().max_h(px(tallest)).children(picture.map(|picture| gpui::img(picture).w_full().rounded_br(r))),
+        });
     }
 
     let open = url.to_string();
@@ -2161,12 +2167,15 @@ fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
 fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
     let _ = view;
     let accent = gryt_core::links::accent(url, None).unwrap_or(t::ACCENT_9);
-    let bar = |w: f32, h: f32| {
-        div()
-            .w(gpui::relative(w))
-            .h(px(h))
-            .rounded(px(t::radius_sm()))
-            .bg(rgba(0xffffff17))
+    // Each bar sits in a box the height of the line it stands for, so the card does not grow when it lands.
+    let bar = |w: f32, h: f32, line: f32| {
+        div().h(px(line)).flex().items_center().child(
+            div()
+                .w(gpui::relative(w))
+                .h(px(h))
+                .rounded(px(t::radius_sm()))
+                .bg(rgba(0xffffff17)),
+        )
     };
     div()
         .max_w(px(crate::embeds::max_width(large(view))))
@@ -2187,9 +2196,9 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
                 .px(px(14.0))
                 .py(px(10.0))
                 .child(card_site(url, None, accent))
-                .child(bar(0.7, 15.0))
-                .child(bar(0.9, 12.0))
-                .child(bar(0.6, 12.0)),
+                .child(bar(0.7, 15.0, 14.0 * 1.35))
+                .child(bar(0.9, 12.0, 13.0 * 1.4))
+                .child(bar(0.6, 12.0, 13.0 * 1.4)),
         )
         .into_any_element()
 }

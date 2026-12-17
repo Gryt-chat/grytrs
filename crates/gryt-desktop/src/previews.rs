@@ -66,6 +66,7 @@ impl Previews {
                             .map_err(|e| eprintln!("preview  unreadable answer for {}: {e}", crate::log_capture::host(&url)))
                             .ok();
                         into.lock().expect("previews").insert(key(&base, &url), preview);
+                        crate::wake();
                         continue;
                     }
                     Ok(Ok(r)) => {
@@ -90,6 +91,7 @@ impl Previews {
                     }
                     Step::Refuse | Step::GiveUp => {
                         into.lock().expect("previews").insert(key(&base, &url), None);
+                        crate::wake();
                     }
                 }
             }
@@ -108,6 +110,10 @@ impl Previews {
             let _ = self.tx.send((base.to_string(), token.to_string(), url.to_string(), 0));
         }
         None
+    }
+
+    pub fn landed(&self) -> usize {
+        self.held.lock().expect("previews").len()
     }
 
     pub fn refused(&self, base: &str, url: &str) -> bool {
