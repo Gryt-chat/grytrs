@@ -393,9 +393,6 @@ impl Player {
         Some(Self { state, tx })
     }
 
-    pub fn open_bgra(source: &str) -> Option<Self> {
-        Self::open(source, true)
-    }
     pub fn status(&self) -> Status {
         self.state.lock().expect("player").status
     }
