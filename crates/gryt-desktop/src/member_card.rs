@@ -216,6 +216,11 @@ const CARD_FADE_MS: f32 = 150.0;
 thread_local! {
     static CARD_SHOWN: std::cell::RefCell<std::collections::HashMap<String, (bool, f32, i64)>> = std::cell::RefCell::new(std::collections::HashMap::new());
     static HOVERED: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::new(std::collections::HashSet::new());
+    static ROLES_OPEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn roles_open(id: &str) -> bool {
+    ROLES_OPEN.with_borrow(|o| o.as_deref() == Some(id))
 }
 
 fn card_at((on, from, since): (bool, f32, i64), now: i64) -> f32 {
@@ -403,6 +408,143 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHan
         .child(div().my(px(4.0)).border_t_1().border_color(border))
         .child(style)
         .into_any_element()
+}
+
+fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: Rgba, border: Rgba, hover: Rgba, danger: Rgba, menu_bg: Rgba, edge: Rgba, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::server_confirm::Item;
+    let m = crate::user_menu::moderation_of(view, &row.id, &row.role, false);
+    if m.disconnect.is_none() && m.voice.is_empty() && m.removal.is_empty() && m.giveable.is_empty() {
+        return None;
+    }
+    let mut button = |item: Item| {
+        let (key, glyph, plain, ink) = match item {
+            Item::Mute { muted } => ("card-mod-mute", icons::MICROPHONE_SLASH_FILL, true, if muted { danger } else { text }),
+            Item::Deafen { deafened } => ("card-mod-deafen", icons::SPEAKER_SLASH_FILL, true, if deafened { danger } else { text }),
+            Item::Disconnect => ("card-mod-disconnect", icons::PHONE_DISCONNECT_FILL, true, text),
+            Item::Kick => ("card-mod-kick", icons::SIGN_OUT_FILL, false, danger),
+            Item::Ban => ("card-mod-ban", icons::PROHIBIT_FILL, false, danger),
+        };
+        let (id, name) = (row.id.clone(), row.name.clone());
+        icon_button(key, glyph, plain, ink, danger, raised, border, if plain { hover } else { Rgba { a: 0.12, ..danger } })
+            .size(px(30.0))
+            .aria_label(item.label())
+            .tooltip(crate::ui::tip(item.label()))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                crate::user_menu::run(this, item, id.clone(), name.clone(), window, cx);
+                cx.notify();
+            }))
+    };
+    let voice: Vec<_> = if m.in_voice { m.voice.iter().map(|&i| button(i)).collect() } else { Vec::new() };
+    let disconnect = m.disconnect.map(&mut button);
+    let removal: Vec<_> = m.removal.iter().map(|&i| button(i)).collect();
+    let open = roles_open(&row.id);
+    let roles = (!m.giveable.is_empty()).then(|| {
+        let who = row.id.clone();
+        let items = m.giveable.iter().enumerate().map(|(ix, r)| {
+            let (holds, id, role) = (m.theirs.contains(&r.id), row.id.clone(), r.id.clone());
+            div()
+                .id(("card-mod-role", ix))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(8.0))
+                .py(px(7.0))
+                .rounded(px((t::radius_md() - 6.0).max(0.0)))
+                .cursor_pointer()
+                .hover(move |d| d.bg(hover))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    ROLES_OPEN.set(None);
+                    this.member_role(!holds, &id, &role);
+                    cx.notify();
+                }))
+                .child(div().w(px(14.0)).flex_none().children(holds.then(|| icons::icon_rgba(icons::CHECK_BOLD, 14.0, text))))
+                .child(crate::ui::lift(r.name.clone()))
+        });
+        let menu = div()
+            .absolute()
+            .left_0()
+            .top(px(34.0))
+            .w(px(190.0))
+            .p(px(6.0))
+            .bg(menu_bg)
+            .border_1()
+            .border_color(border)
+            .rounded(px(t::radius_md()))
+            .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.6), offset: gpui::point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(-8.0), inset: false }])
+            .text_size(px(13.5))
+            .on_mouse_down_out(cx.listener(|_, _, _, cx| {
+                ROLES_OPEN.set(None);
+                cx.notify();
+            }))
+            .children(items);
+        div()
+            .relative()
+            .child(
+                div()
+                    .id("card-mod-roles")
+                    .role(gpui::Role::Button)
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .h(px(30.0))
+                    .px(px(8.0))
+                    .rounded(px(t::radius_sm()))
+                    .border_1()
+                    .border_color(border)
+                    .bg(raised)
+                    .cursor_pointer()
+                    .hover(move |d| d.bg(hover))
+                    .text_size(px(12.5))
+                    .font_family(t::font_body_bold())
+                    .font_weight(FontWeight::BOLD)
+                    .aria_label("Give or take roles")
+                    .when(!open, |d| d.tooltip(crate::ui::tip("Give or take roles")))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        ROLES_OPEN.set((!open).then(|| who.clone()));
+                        cx.notify();
+                    }))
+                    .child(icons::icon_rgba(icons::SHIELD_CHECK_FILL, 17.0, text))
+                    .child(crate::ui::lift("Roles"))
+                    .child(icons::icon_rgba(icons::CARET_DOWN_BOLD, 10.0, text)),
+            )
+            .when(open, |d| d.child(gpui::deferred(menu).with_priority(1)))
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .p(px(10.0))
+            .rounded(px(t::radius_md()))
+            .border_1()
+            .border_dashed()
+            .border_color(edge)
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .text_size(px(12.0))
+                    .font_family(t::font_body_bold())
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(muted)
+                    .child(crate::ui::lift("Moderation"))
+                    .children(m.over.then(|| crate::ui::lift("You outrank them"))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(2.0))
+                    .children(roles)
+                    .children(voice)
+                    .children(disconnect)
+                    .child(div().flex_1())
+                    .children(removal),
+            )
+            .into_any_element(),
+    )
 }
 
 pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -713,6 +855,13 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         )
     };
 
+    let mod_block = (!mine && !preview && !inline && view.card_host.is_none()).then(|| {
+        let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
+        let menu_bg = if whole { colour_of("--fc-mid", t::SURFACE_RAISED) } else { rgb(t::SURFACE_RAISED) };
+        let edge = if whole { Rgba { a: 0.35 * text.a, ..text } } else { blend(danger, border, 0.35) };
+        moderation(view, &row, text, muted, raised, border, hover, danger, menu_bg, edge, cx)
+    }).flatten();
+
     let who_open = view.card_who && !preview;
     let summary = div()
         .id("card-who")
@@ -792,6 +941,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         }))))
         .children(fingerprint)
         .children((!inline).then_some(acts))
+        .children(mod_block)
         .child(who);
 
     Some(
@@ -800,7 +950,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             .flex()
             .flex_col()
             .w(px(320.0))
-            .when(!view.card_menu, |d| d.overflow_hidden())
+            .when(!view.card_menu && !roles_open(&row.id), |d| d.overflow_hidden())
             .relative()
             .rounded(px(t::radius_surface()))
             .when(!whole, |d| d.bg(rgb(t::SURFACE)))

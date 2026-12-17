@@ -93,52 +93,68 @@ fn mod_row(ix: usize, item: sc::Item, open: &Open, cx: &mut Context<Client>) -> 
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
-                use crate::server_confirm::Pending;
                 this.close_row_menu();
-                let (id, name) = (id.clone(), name.clone());
-                match item {
-                    sc::Item::Disconnect => this.open_server_confirm(Pending::Disconnect { id, name }, window, cx),
-                    sc::Item::Kick => this.open_server_confirm(Pending::Kick { id, name, roles: false }, window, cx),
-                    sc::Item::Ban => this.open_server_confirm(
-                        Pending::Ban { id, name, duration: sc::DEFAULT_DURATION, delete_content: true, choosing: false, roles: false },
-                        window,
-                        cx,
-                    ),
-                    sc::Item::Mute { muted } => {
-                        let _ = this.commands.send(Command::ServerMute { target_server_user_id: id, muted: !muted });
-                    }
-                    sc::Item::Deafen { deafened } => {
-                        let _ = this.commands.send(Command::ServerDeafen { target_server_user_id: id, deafened: !deafened });
-                    }
-                }
+                run(this, item, id.clone(), name.clone(), window, cx);
                 cx.notify();
             }),
         )
         .into_any_element()
 }
 
-fn moderation(view: &Shared, open: &Open, is_self: bool, mut popup: gpui::Div, cx: &mut Context<Client>) -> gpui::Div {
+pub fn run(this: &Client, item: sc::Item, id: String, name: String, window: &mut gpui::Window, cx: &mut Context<Client>) {
+    use crate::server_confirm::Pending;
+    match item {
+        sc::Item::Disconnect => this.open_server_confirm(Pending::Disconnect { id, name }, window, cx),
+        sc::Item::Kick => this.open_server_confirm(Pending::Kick { id, name, roles: false }, window, cx),
+        sc::Item::Ban => this.open_server_confirm(
+            Pending::Ban { id, name, duration: sc::DEFAULT_DURATION, delete_content: true, choosing: false, roles: false },
+            window,
+            cx,
+        ),
+        sc::Item::Mute { muted } => {
+            let _ = this.commands.send(Command::ServerMute { target_server_user_id: id, muted: !muted });
+        }
+        sc::Item::Deafen { deafened } => {
+            let _ = this.commands.send(Command::ServerDeafen { target_server_user_id: id, deafened: !deafened });
+        }
+    }
+}
+
+pub struct Moderation {
+    pub disconnect: Option<sc::Item>,
+    pub voice: Vec<sc::Item>,
+    pub removal: Vec<sc::Item>,
+    pub giveable: Vec<gryt_core::member_facts::RoleSummary>,
+    pub theirs: Vec<String>,
+    pub over: bool,
+    pub in_voice: bool,
+}
+
+pub fn moderation_of(view: &Shared, id: &str, role: &str, is_self: bool) -> Moderation {
     let roles: Vec<gryt_core::member_facts::RoleSummary> =
         view.roles.iter().map(|r| gryt_core::member_facts::RoleSummary { id: r.id.clone(), name: r.name.clone(), rank: r.rank }).collect();
-    let theirs = view
-        .member_roles
-        .get(&open.server_user_id)
-        .cloned()
-        .unwrap_or_else(|| if open.role.is_empty() { Vec::new() } else { vec![open.role.clone()] });
-    let client = view.clients.iter().find(|c| c.server_user_id == open.server_user_id);
+    let theirs = view.member_roles.get(id).cloned().unwrap_or_else(|| if role.is_empty() { Vec::new() } else { vec![role.to_string()] });
+    let client = view.clients.iter().find(|c| c.server_user_id == id);
+    let in_voice = client.is_some_and(|c| c.has_joined_channel);
+    let my_role = (!view.role.is_empty()).then_some(view.role.as_str());
     let (disconnect, voice, removal) = sc::items(&sc::Input {
         is_self,
-        in_voice: client.is_some_and(|c| c.has_joined_channel),
+        in_voice,
         server_muted: client.is_some_and(|c| c.is_server_muted),
         server_deafened: client.is_some_and(|c| c.is_server_deafened),
         permissions: &view.permissions,
         roles: &roles,
-        my_role: (!view.role.is_empty()).then_some(view.role.as_str()),
+        my_role,
         their_roles: &theirs,
     });
-    let my_role = (!view.role.is_empty()).then_some(view.role.as_str());
-    let can_assign = !is_self && view.permissions.iter().any(|p| p == "manage_roles") && gryt_core::server_roles::outranked(&roles, my_role, &theirs);
+    let over = !is_self && gryt_core::server_roles::outranked(&roles, my_role, &theirs);
+    let can_assign = over && view.permissions.iter().any(|p| p == "manage_roles");
     let giveable = if can_assign { gryt_core::server_roles::assignable(&roles, my_role) } else { Vec::new() };
+    Moderation { disconnect, voice, removal, giveable, theirs, over, in_voice }
+}
+
+fn moderation(view: &Shared, open: &Open, is_self: bool, mut popup: gpui::Div, cx: &mut Context<Client>) -> gpui::Div {
+    let Moderation { disconnect, voice, removal, giveable, theirs, .. } = moderation_of(view, &open.server_user_id, &open.role, is_self);
     let rule = || div().my_1().h(px(1.0)).bg(rgb(t::BORDER));
     if let Some(item) = disconnect {
         popup = popup.child(rule()).child(mod_row(0, item, open, cx));
