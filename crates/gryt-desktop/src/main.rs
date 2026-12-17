@@ -12942,7 +12942,6 @@ fn spawn_session(
             }
         },
     };
-    println!("subject  {}  on {host}", identity.subject());
     let seed = if key.is_none() { seed_store::seed().ok() } else { None };
 
     let nudge = std::sync::Arc::new(tokio::sync::Notify::new());
