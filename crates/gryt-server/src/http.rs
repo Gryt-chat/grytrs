@@ -392,6 +392,10 @@ fn request_ip(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr
     crate::address::client_ip(&peer.ip().to_string(), &forwarded, state.cfg.trusted_proxy_hops)
 }
 
+fn invite_code(path: &str) -> Option<&str> {
+    mounted(path, "/api/invites")?.strip_prefix('/').map(|c| c.trim_end_matches('/')).filter(|c| !c.is_empty() && !c.contains('/'))
+}
+
 pub(crate) fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
     path.get(..at.len()).filter(|p| p.eq_ignore_ascii_case(at)).map(|_| &path[at.len()..]).filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
@@ -423,7 +427,7 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
         return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
     }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
-    if mounted(path, "/api/discord/avatar").is_some() {
+    if mounted(path, "/api/discord/avatar").is_some() || mounted(path, "/api/invites").is_some() {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
     }
     if mounted(path, "/api/media/metadata").is_some() || mounted(path, "/api/oembed").is_some() {
@@ -488,6 +492,8 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
         crate::rest::members(state, auth, at, req.method(), &rest)
     } else if let Some(rest) = mounted_rest("/api/messages") {
         crate::rest::messages(state, auth, at, req.method(), &rest, req.uri().query())
+    } else if let Some(code) = (req.method() == Method::GET).then(|| invite_code(raw)).flatten() {
+        crate::invites::preview(state, &percent_decode(code))
     } else {
         route_table(&req, state, &path, host.as_deref())
     };
@@ -586,6 +592,10 @@ pub(crate) fn bearer(header: Option<&str>) -> Option<&str> {
         .then_some(token)
 }
 
+pub(crate) fn server_name(cfg: &Config, row: Option<&db::members::ServerConfig>) -> String {
+    row.and_then(|r| r.display_name.clone()).filter(|v| !v.is_empty()).or_else(|| cfg.server_name.clone()).unwrap_or_else(|| "Unknown Server".into())
+}
+
 fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     let cfg = &state.cfg;
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
@@ -605,7 +615,7 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     let count = db.as_ref().and_then(|db| db::members::registered_user_count(db).ok()).unwrap_or(0);
     let mut body = json!({
         "serverId": cfg.instance_id,
-        "name": pick(row.as_ref().and_then(|r| r.display_name.as_ref()), &cfg.server_name, "Unknown Server"),
+        "name": server_name(cfg, row.as_ref()),
         "description": pick(row.as_ref().and_then(|r| r.description.as_ref()), &cfg.description, "A Gryt server"),
         "members": count.to_string(),
     });

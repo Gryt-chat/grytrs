@@ -4253,8 +4253,9 @@ impl Client {
         self.invite_note.update(cx, |f, cx| f.clear(window, cx));
         self.shared.lock().expect("ui state").invite = Some(invite_accept::Invite {
             host: host.clone(),
-            code,
+            code: code.clone(),
             lookup: gryt_core::invite_dialog::Lookup::Loading,
+            sent: Default::default(),
             already_member,
             invite_required: refused,
             account_required: false,
@@ -4262,7 +4263,7 @@ impl Client {
             joining: false,
             join_error: String::new(),
         });
-        invite_accept::look_up(host, self.shared.clone());
+        invite_accept::look_up(host, code, self.shared.clone());
     }
 
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
