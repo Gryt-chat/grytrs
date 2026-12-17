@@ -2554,6 +2554,7 @@ impl Composer {
                 div()
                     .id(("staged-open", ix))
                     .w_full()
+                    .overflow_hidden()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, _cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
