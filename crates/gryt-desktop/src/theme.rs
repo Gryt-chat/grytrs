@@ -145,7 +145,7 @@ pub const fn space(steps: f32) -> f32 {
 
 pub const DUR_SPRING_MS: u64 = 500;
 pub fn backdrop_blur() -> f32 {
-    glass("backdrop-blur", gryt_core::theme::document::DEFAULT_BACKDROP.blur as f32)
+    glass("backdrop-blur", 0.0)
 }
 pub fn backdrop_opacity() -> f32 {
     glass("backdrop-opacity", 0.2)
@@ -594,10 +594,12 @@ pub struct DialogGlass {
 
 pub fn dialog_glass() -> Option<DialogGlass> {
     let base = gpui::BackdropGlass::THICK.with_darkness(if is_light() { 0.0 } else { 1.0 });
+    let surface = gpui::Hsla::from(rgb(SURFACE)).opacity(glass_set("dialog-opacity").unwrap_or(0.7));
     Some(DialogGlass {
-        fill: glass_set("dialog-opacity").unwrap_or(0.0),
+        fill: 0.0,
         glass: gpui::BackdropGlass {
-            blur: glass_set("dialog-blur").unwrap_or(base.blur),
+            tint: Some(surface),
+            blur: glass_set("dialog-blur").unwrap_or(0.0),
             refraction: glass_set("dialog-refraction").unwrap_or(base.refraction),
             depth: glass_set("dialog-edge").unwrap_or(base.depth),
             rim: glass_set("dialog-rim").unwrap_or(base.rim),
