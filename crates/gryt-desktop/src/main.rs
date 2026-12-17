@@ -223,6 +223,7 @@ mod encrypted_since;
 mod not_encrypted;
 mod dm_info;
 mod dm_list;
+mod dm_menu;
 mod drag_list;
 mod dm_space;
 mod contact_store;
@@ -654,7 +655,7 @@ pub struct Shared {
     pub dm_open: Option<String>,
     // Mini mode's list was opened over this conversation; picking any conversation clears it.
     pub tiny_list_over: Option<String>,
-    pub dm_pins: gryt_core::dm_rows::Pins,
+    pub dm_menu: Option<dm_menu::Open>,
     pub dm_message_pins: Vec<Message>,
     pub dm_reencrypt: Option<(usize, usize)>,
     pub contact: gryt_core::contact_filter::Guard,
@@ -2797,15 +2798,13 @@ impl Client {
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
                     Some(("pin", id)) => {
-                        let mut st = self.shared.lock().expect("ui state");
-                        let (host, me) = (st.host.clone(), st.me.clone());
+                        let st = self.shared.lock().expect("ui state");
                         let pin = gryt_core::dm_rows::Pin {
-                            host,
-                            server_user_id: me,
+                            host: st.host.clone(),
+                            server_user_id: st.me.clone(),
                             conversation_id: id.trim().to_string(),
                         };
-                        let on = st.dm_pins.is_pinned(&pin);
-                        st.dm_pins.set(&pin, !on);
+                        dm_menu::change_pins(|p| p.set(&pin, !p.is_pinned(&pin)));
                     }
                     Some(("open", who)) => {
                         self.note_opening(who.trim());
@@ -7404,6 +7403,17 @@ impl Client {
             gryt_core::contact_prefs::set_server_rule(&mut server.shared.lock().expect("ui state").contact_prefs, host, kind, rule);
             push_contact_prefs(server);
         }
+    }
+
+    pub fn close_dm_menu(&self) {
+        sidebar_menu::close_sub();
+        self.shared.lock().expect("ui state").dm_menu = None;
+    }
+
+    pub fn open_dm_menu(&self, open: dm_menu::Open) {
+        self.close_row_menu();
+        self.close_list_menu();
+        self.shared.lock().expect("ui state").dm_menu = Some(open);
     }
 
     pub fn close_list_menu(&self) {
@@ -12332,6 +12342,7 @@ impl Render for Client {
                 pop("rail_menu_menu", &view, |view| rail_menu::menu(&view, &contact, &hosts, cx))
             })
             .children(pop("list_menu_menu", &view, |view| list_menu::menu(&view, cx)))
+            .children(pop("dm_menu", &view, |view| dm_menu::menu(&view, cx)))
             .children(pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)))
             .children(pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)))
             .children(pop("chat_context_menu", &view, |view| chat::context_menu(&view, &self.emoji_search, &self.emoji_scroll, cx)))
