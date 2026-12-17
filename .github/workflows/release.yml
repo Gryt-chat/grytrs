@@ -389,6 +389,10 @@ jobs:
       needs.build-linux.result != 'success' ||
       needs.publish.result != 'success')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      checks: read
     steps:
       - name: Delete the tag and any draft
         env:
@@ -396,6 +400,12 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          why=$(for id in $(gh api "$jobs" --jq '.jobs[]|select(.conclusion=="cancelled")|.id'); do gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message'; done)
+          if (( GITHUB_RUN_ATTEMPT < 3 )) && [[ "$why" == *"was not acquired"* ]]; then
+            echo "::notice::A build never got a runner, so $TAG and the finished builds are kept. Retry release reruns it."
+            exit 0
+          fi
           draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)
           if [[ "$draft" == "false" ]]; then
             echo "$TAG is published; leaving it."
