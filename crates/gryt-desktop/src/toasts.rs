@@ -38,6 +38,7 @@ pub enum Action {
     OpenFriendRequest { host: String, server_user_id: String },
     YourDevices,
     SoundSettings,
+    RetryCamera,
     WhatsNew { version: String },
     SilenceMicWarning,
     SendHistory { host: String, conversation_id: String, to: String, name: String },
@@ -57,6 +58,15 @@ pub fn push(st: &mut Shared, toast: Toast) {
         Some(at) => st.toasts[at] = toast,
         None => st.toasts.push(toast),
     }
+}
+
+pub fn camera(e: impl Into<String>, now_ms: i64) -> Toast {
+    let mut toast = line("camera", e, Tone::Bad, now_ms);
+    toast.until = now_ms + 12_000;
+    toast.icon = Some(crate::icons::CAMERA_SLASH_FILL);
+    toast.action = Some(("Try again".into(), Action::RetryCamera));
+    toast.second = Some((gryt_core::mic_silence::OPEN_SETTINGS.into(), Action::SoundSettings));
+    toast
 }
 
 pub fn dismiss(st: &mut Shared, id: &str) {
