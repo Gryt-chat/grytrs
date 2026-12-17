@@ -380,6 +380,7 @@ pub struct ShareTile {
     nickname: String,
     name: Option<String>,
     track: u8,
+    sound: bool,
 }
 
 fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile> {
@@ -391,13 +392,16 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
         };
         let nickname = view.members.iter().find(|m| &m.id == user).map(|m| m.name.clone()).unwrap_or_default();
         for i in 0..si::share_count(client) {
+            let share = si::share_of(client, i);
+            let (own, track) = (*user == view.me, si::track_of(&share, i));
             out.push(ShareTile {
-                own: *user == view.me,
+                own,
                 id: si::screen_item_id(user, i),
                 user: user.clone(),
                 nickname: nickname.clone(),
-                name: si::share_of(client, i).name,
-                track: si::track_of(&si::share_of(client, i), i),
+                sound: if own { crate::share_ui::own_sound(track) } else { !share.audio_stream_id.is_empty() },
+                name: share.name,
+                track,
             });
         }
     }
@@ -489,6 +493,19 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
                 .child(if s.own { "Starting your screen share\u{2026}".to_string() } else { format!("{} is starting their screen share\u{2026}", s.nickname) })
         }))
         .child(video_card_name(&title))
+        .children(s.sound.then(|| {
+            div()
+                .absolute()
+                .bottom(px(10.0))
+                .right(px(10.0))
+                .px_2()
+                .py(px(2.0))
+                .rounded_full()
+                .text_size(px(t::TEXT_XS))
+                .bg(crate::theme::rgba(ON_VIDEO_GLASS))
+                .text_color(rgb(ON_VIDEO_SOUND))
+                .child(if own { "\u{266a} sound on" } else { "\u{266a} sound" })
+        }))
         .children(stats.as_ref().map(|st| div().absolute().top(px(10.0)).left(px(10.0)).child(quality_pill(&s.id, st, cx))))
         .children(stats.filter(|_| pill_open(&s.id)).map(|st| quality_details(&st)))
         .children((!own).then(|| share_tile_bar(&group, move |cx| {
@@ -526,6 +543,7 @@ const ON_VIDEO_GLASS: u32 = 0x111318cc;
 const ON_VIDEO_TEXT: u32 = 0xe0e0e6;
 const ON_VIDEO_FPS_BG: u32 = 0x2b2a47;
 const ON_VIDEO_FPS: u32 = 0xc3c1ff;
+const ON_VIDEO_SOUND: u32 = 0x93e0a7;
 
 static PILLS_OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
