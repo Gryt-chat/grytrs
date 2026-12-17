@@ -11419,6 +11419,7 @@ fn server_rail(
     media: (bool, bool),
     me_name: &str,
     me_worn: Option<&str>,
+    me_picture: Option<std::sync::Arc<gpui::Image>>,
     discovery_button: gpui::AnyElement,
     rail_key: u64,
     top_live: bool,
@@ -11466,7 +11467,7 @@ fn server_rail(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .child(ui::avatar_for(me_name, me_worn, None, 40.0).flex_none())
+                        .child(ui::avatar_for(me_name, me_worn, me_picture, 40.0).flex_none())
                         .child(tour::anchor("profile"))
                         .child(probe::probe(account_menu::TRIGGER))
                         .on_mouse_down(
@@ -11932,6 +11933,7 @@ impl Render for Client {
                 .map(|m| m.name.clone())
                 .unwrap_or_default(),
             view.worn_of(&view.me),
+            view.avatar_url(&view.me).and_then(|url| images::cache().get(&url)),
             discovery_button,
             rail_key,
             top_live,
