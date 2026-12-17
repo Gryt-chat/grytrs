@@ -53,6 +53,7 @@ mod tests {
             starting: false,
             call: None,
             icon: None,
+            video: None,
         }
     }
 

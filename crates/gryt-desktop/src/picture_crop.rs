@@ -19,6 +19,7 @@ struct Cropping {
     small_scale: f64,
     preview: Option<Arc<gpui::Image>>,
     banner: bool,
+    settings: bool,
     preview_key: Option<String>,
     focus: Option<gpui::FocusHandle>,
     bx: pc::Box,
@@ -69,24 +70,37 @@ pub fn choose(cx: &mut Context<Client>) {
 }
 
 pub fn open(c: &Client, path: &std::path::Path) {
-    open_as(c, path, &pc::SERVER_ICON, None, false);
+    open_as(c, path, &pc::SERVER_ICON, None, false, false);
+}
+
+pub fn open_icon(c: &Client, path: &std::path::Path) {
+    if !std::fs::metadata(path).is_ok_and(|m| m.len() <= gryt_core::server_overview::MAX_ICON_BYTES) {
+        return toast(c, gryt_core::server_overview::ICON_TOO_LARGE);
+    }
+    let Ok(bytes) = std::fs::read(path) else { return toast(c, pc::CANT_OPEN) };
+    let still = crate::avatar_change::mime_of(&bytes).is_some_and(|m| gryt_core::banner_crop::is_still_picture(m, &bytes[..bytes.len().min(21)]));
+    if still {
+        open_as(c, path, &pc::SERVER_ICON, None, false, true);
+    } else {
+        c.upload_icon(path.file_name().unwrap_or_default().to_string_lossy().into_owned(), bytes);
+    }
 }
 
 pub fn open_banner(c: &Client, path: &std::path::Path, shape: &'static pc::Shape) {
-    open_as(c, path, shape, None, true);
+    open_as(c, path, shape, None, true, false);
 }
 
 pub fn open_avatar(c: &Client, tab: String, path: std::path::PathBuf) {
     let Ok(bytes) = std::fs::read(&path) else { return toast(c, pc::CANT_OPEN) };
     let still = crate::avatar_change::mime_of(&bytes).is_some_and(|m| gryt_core::banner_crop::is_still_picture(m, &bytes[..bytes.len().min(21)]));
     if still {
-        open_as(c, &path, &pc::AVATAR, Some(tab), false);
+        open_as(c, &path, &pc::AVATAR, Some(tab), false, false);
     } else {
         crate::avatar_change::upload_bytes(c, &tab, bytes);
     }
 }
 
-fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: Option<String>, banner: bool) {
+fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: Option<String>, banner: bool, settings: bool) {
     let read = || -> Result<image::RgbaImage, &'static str> {
         if std::fs::metadata(path).map_err(|_| pc::CANT_OPEN)?.len() > pc::MAX_PICTURE_BYTES {
             return Err(pc::TOO_LARGE);
@@ -109,7 +123,7 @@ fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: O
             let bx = pc::initial_box(picture.width() as f64, picture.height() as f64, shape.aspect);
             let k = (1200.0 / picture.width().max(picture.height()) as f64).min(1.0);
             let small = image::imageops::thumbnail(&picture, ((picture.width() as f64 * k) as u32).max(1), ((picture.height() as f64 * k) as u32).max(1));
-            let mut crop = Cropping { shape, tab, banner, preview_key: None, focus: None, shown: bgra(small.clone()), small, small_scale: k, preview: None, picture: Arc::new(picture), bx, drag: None };
+            let mut crop = Cropping { shape, tab, banner, settings, preview_key: None, focus: None, shown: bgra(small.clone()), small, small_scale: k, preview: None, picture: Arc::new(picture), bx, drag: None };
             refresh_preview(&mut crop);
             *CROP.lock().expect("crop") = Some(crop);
         }
@@ -165,6 +179,7 @@ fn use_crop(c: &mut Client) {
     match k.tab {
         Some(tab) => crate::avatar_change::upload_bytes(c, &tab, png),
         None if k.banner => crate::card_page::hold(c, png, "image/png", out),
+        None if k.settings => c.upload_icon("server-icon.png".into(), png),
         None => *PICKED.lock().expect("picked") = Some(Picked { png: Arc::new(png), shown: bgra(out) }),
     }
 }
