@@ -353,6 +353,40 @@ fn graph(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]>, h
     .into_any_element()
 }
 
+fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use gryt_core::theme::create::Glass;
+    use gryt_core::theme::document::{DEFAULT_BACKDROP, GLASS_BLUR_MAX};
+    let g = draft.glass.get("backdrop").copied().unwrap_or(DEFAULT_BACKDROP);
+    let set = |g: Glass| {
+        commit(|d| {
+            d.glass.insert("backdrop".into(), g);
+        })
+    };
+    let row = |label: &'static str, value: String, slider: AnyElement| {
+        div()
+            .min_w(px(0.0))
+            .child(
+                div()
+                    .mb_1()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .gap_2()
+                    .child(small_label(label))
+                    .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(value)),
+            )
+            .child(slider)
+    };
+    let blur = crate::display::slider("theme-glass-blur", g.blur as u32, 0, GLASS_BLUR_MAX as u32, 1, move |_: &mut Client, v| set(Glass { blur: v as f64, ..g }), cx);
+    let dim = crate::display::slider("theme-glass-dim", (g.opacity * 100.0).round() as u32, 0, 100, 5, move |_: &mut Client, v| set(Glass { opacity: v as f64 / 100.0, ..g }), cx);
+    vec![
+        row(ed::BACKDROP_BLUR, format!("{}px", gryt_core::js::number_to_string(g.blur)), blur).into_any_element(),
+        row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim)
+            .child(div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ed::BACKDROP_NOTE))
+            .into_any_element(),
+    ]
+}
+
 fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::theme::create::{Curve, Motion};
     use gryt_core::theme::motion::{SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
@@ -707,6 +741,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
         group("Type", gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
     );
     groups.push(group("Motion", motion_field(draft, window, cx)));
+    groups.push(group(ed::GLASS, glass_field(draft, cx)));
     groups.push(group("Radius", radius));
     let checks = ed::contrast_checks(draft, &theme, a);
     groups.push(contrast_report(&checks, cx));
