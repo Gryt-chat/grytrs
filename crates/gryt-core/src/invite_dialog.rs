@@ -74,6 +74,76 @@ async fn fetch_info_as(host: &str, remembered_secure: Option<bool>, plain: crate
     (lookup, Some(secure))
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Sent {
+    #[default]
+    Unknown,
+    Valid { server_name: Option<String>, inviter: Option<String>, expires_at_ms: Option<i64> },
+    Gone(Gone),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gone {
+    NotFound,
+    Expired,
+    UsedUp,
+    Revoked,
+}
+
+pub fn sent_from(status: u16, body: &[u8]) -> Sent {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return Sent::Unknown };
+    let text = |k: &str| v.get(k).and_then(|i| i.as_str()).map(str::trim).filter(|i| !i.is_empty()).map(str::to_string);
+    match (status, v.get("error").and_then(|e| e.as_str())) {
+        (200, _) => Sent::Valid {
+            server_name: text("serverName"),
+            inviter: text("inviter"),
+            expires_at_ms: crate::protocol::stamp_ms(v.get("expiresAt")),
+        },
+        (404, Some("not_found")) => Sent::Gone(Gone::NotFound),
+        (410, Some("expired")) => Sent::Gone(Gone::Expired),
+        (410, Some("used_up")) => Sent::Gone(Gone::UsedUp),
+        (410, Some("revoked")) => Sent::Gone(Gone::Revoked),
+        _ => Sent::Unknown,
+    }
+}
+
+pub async fn fetch_sent(host: &str, code: &str, secure: bool) -> Sent {
+    let url = format!("{}://{host}/api/invites/{}", if secure { "https" } else { "http" }, crate::invites::encode_uri_component(code));
+    match tokio::time::timeout(std::time::Duration::from_secs(8), crate::http::get(&url, 16 * 1024)).await {
+        Ok(Ok(r)) => sent_from(r.status, &r.body),
+        _ => Sent::Unknown,
+    }
+}
+
+pub fn invited_by(server: &str, inviter: Option<&str>) -> String {
+    match inviter {
+        Some(who) => format!("You\u{2019}ve been invited to {server} by {who}."),
+        None => format!("You\u{2019}ve been invited to {server}."),
+    }
+}
+
+pub fn expires_line(expires_at_ms: Option<i64>, now_ms: i64) -> String {
+    let Some(at) = expires_at_ms else { return "Never expires".into() };
+    let left = at - now_ms;
+    let unit = |n: i64, one: &str| format!("Expires in {n} {one}{}", if n == 1 { "" } else { "s" });
+    match left {
+        ..=0 => "Expired".into(),
+        1..60_000 => "Expires in under a minute".into(),
+        60_000..3_600_000 => unit(left / 60_000, "minute"),
+        3_600_000..172_800_000 => unit(left / 3_600_000, "hour"),
+        _ => unit(left / 86_400_000, "day"),
+    }
+}
+
+pub fn gone_text(gone: Gone) -> &'static str {
+    match gone {
+        Gone::NotFound => "This invite doesn\u{2019}t exist.",
+        Gone::Expired => "This invite has expired.",
+        Gone::UsedUp => "This invite has been used up.",
+        Gone::Revoked => "This invite was revoked.",
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Message {
     Member,
@@ -327,6 +397,30 @@ mod tests {
         i.already_member = true;
         let v = view(&i);
         assert_eq!((v.message, v.action), (Message::Member, Action::GoToServer));
+    }
+
+    #[test]
+    fn an_invite_reads_its_sender_and_expiry() {
+        let ok = br#"{"code":"abc","serverName":"Den","inviter":"Kari","expiresAt":"2026-12-20T00:00:00.000Z","usesRemaining":3}"#;
+        assert_eq!(sent_from(200, ok), Sent::Valid { server_name: Some("Den".into()), inviter: Some("Kari".into()), expires_at_ms: crate::protocol::stamp_ms(Some(&serde_json::json!("2026-12-20T00:00:00.000Z"))) });
+        assert_eq!(sent_from(200, br#"{"inviter":null,"expiresAt":null}"#), Sent::Valid { server_name: None, inviter: None, expires_at_ms: None });
+        assert_eq!(sent_from(410, br#"{"error":"used_up"}"#), Sent::Gone(Gone::UsedUp));
+        assert_eq!(sent_from(404, br#"{"error":"not_found"}"#), Sent::Gone(Gone::NotFound));
+        assert_eq!(sent_from(404, b"<pre>Cannot GET /api/invites/abc</pre>"), Sent::Unknown, "an older server has no such route");
+        assert_eq!(invited_by("Den", Some("Kari")), "You\u{2019}ve been invited to Den by Kari.");
+        assert_eq!(invited_by("Den", None), "You\u{2019}ve been invited to Den.");
+    }
+
+    #[test]
+    fn expiry_reads_in_the_largest_whole_unit() {
+        let (m, h, d) = (60_000, 3_600_000, 86_400_000);
+        assert_eq!(expires_line(None, 0), "Never expires");
+        assert_eq!(expires_line(Some(0), 0), "Expired");
+        assert_eq!(expires_line(Some(30_000), 0), "Expires in under a minute");
+        assert_eq!(expires_line(Some(m), 0), "Expires in 1 minute");
+        assert_eq!(expires_line(Some(59 * m), 0), "Expires in 59 minutes");
+        assert_eq!(expires_line(Some(47 * h), 0), "Expires in 47 hours");
+        assert_eq!(expires_line(Some(3 * d + 5 * h), 0), "Expires in 3 days");
     }
 
     #[test]
