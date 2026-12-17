@@ -12,6 +12,21 @@ static TRAY: AtomicIsize = AtomicIsize::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<Option<VoiceState>> = Mutex::new(None);
 static COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+static SESSION_ENDING: AtomicBool = AtomicBool::new(false);
+
+pub fn session_ending() -> bool {
+    SESSION_ENDING.load(Ordering::Relaxed)
+}
+
+// From here a crash or a failed helper start would put a dialog up, and Windows waits on it before it restarts.
+#[cfg(windows)]
+fn session_ends() {
+    if !SESSION_ENDING.swap(true, Ordering::Relaxed) {
+        println!("tray     the Windows session is ending");
+        // SAFETY: only changes this process's error mode, which its children inherit.
+        unsafe { win::SetErrorMode(win::GetErrorMode() | win::SEM_FAILCRITICALERRORS | win::SEM_NOGPFAULTERRORBOX) };
+    }
+}
 
 pub fn take() -> Vec<Command> {
     #[cfg(target_os = "macos")]
@@ -199,6 +214,13 @@ pub(crate) mod win {
         pub fn GetWindow(hwnd: isize, cmd: u32) -> isize;
         pub fn EnumThreadWindows(thread: u32, f: unsafe extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
     }
+    pub const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+    pub const SEM_NOGPFAULTERRORBOX: u32 = 0x0002;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn GetErrorMode() -> u32;
+        pub fn SetErrorMode(mode: u32) -> u32;
+    }
     #[link(name = "shell32")]
     unsafe extern "system" {
         pub fn Shell_NotifyIconW(message: u32, data: *mut NotifyIconData) -> i32;
@@ -220,6 +242,10 @@ pub(crate) mod win {
     }
 }
 
+#[cfg(windows)]
+const WM_QUERYENDSESSION: u32 = 0x0011;
+#[cfg(windows)]
+const WM_ENDSESSION: u32 = 0x0016;
 #[cfg(windows)]
 const WM_TRAY: u32 = win::WM_APP + 1;
 #[cfg(windows)]
@@ -601,6 +627,11 @@ unsafe extern "system" fn window_proc(hwnd: isize, msg: u32, wparam: usize, lpar
             }
             _ => {}
         },
+        WM_QUERYENDSESSION => {
+            session_ends();
+            return 1;
+        }
+        WM_ENDSESSION if wparam != 0 => session_ends(),
         WM_REFRESH => refresh(hwnd, false),
         WM_BALLOON => show_balloon(hwnd),
         m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) => refresh(hwnd, true),
