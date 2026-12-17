@@ -53,6 +53,8 @@ actions!(
         SelectTextEnd,
         Undo,
         Redo,
+        SelectUp,
+        SelectDown,
     ]
 );
 
@@ -116,15 +118,19 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-end", TextEnd, None),
         KeyBinding::new("ctrl-shift-home", SelectTextStart, None),
         KeyBinding::new("ctrl-shift-end", SelectTextEnd, None),
+        KeyBinding::new("shift-up", SelectUp, None),
+        KeyBinding::new("shift-down", SelectDown, None),
+        // A focused field takes Alt+arrows before the voice grip does.
+        KeyBinding::new("alt-left", WordLeft, Some("GrytComposer")),
+        KeyBinding::new("alt-right", WordRight, Some("GrytComposer")),
+        KeyBinding::new("alt-shift-left", SelectWordLeft, Some("GrytComposer")),
+        KeyBinding::new("alt-shift-right", SelectWordRight, Some("GrytComposer")),
     ]);
-    // alt-left and alt-right stay off: they resize the voice grip from anywhere, text fields included.
     #[cfg(target_os = "macos")]
     cx.bind_keys([
         KeyBinding::new("alt-backspace", DeleteWordLeft, None),
         KeyBinding::new("alt-delete", DeleteWordRight, None),
         KeyBinding::new("cmd-backspace", DeleteToRowStart, None),
-        KeyBinding::new("alt-shift-left", SelectWordLeft, None),
-        KeyBinding::new("alt-shift-right", SelectWordRight, None),
         KeyBinding::new("cmd-left", Home, None),
         KeyBinding::new("cmd-right", End, None),
         KeyBinding::new("cmd-shift-left", SelectHome, None),
@@ -684,13 +690,25 @@ impl Composer {
 
     fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.step_suggestion(-1, cx) {
-            self.step_row(-1.0, cx);
+            self.step_row(-1.0, false, cx);
         }
     }
 
     fn down(&mut self, _: &Down, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.step_suggestion(1, cx) {
-            self.step_row(1.0, cx);
+            self.step_row(1.0, false, cx);
+        }
+    }
+
+    fn select_up(&mut self, _: &SelectUp, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_row(-1.0, true, cx) {
+            self.select_to(0, cx);
+        }
+    }
+
+    fn select_down(&mut self, _: &SelectDown, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_row(1.0, true, cx) {
+            self.select_to(self.content.len(), cx);
         }
     }
 
@@ -706,7 +724,7 @@ impl Composer {
         self.replace_text_in_range(None, "\n", window, cx);
     }
 
-    fn step_row(&mut self, rows: f32, cx: &mut Context<Self>) -> bool {
+    fn step_row(&mut self, rows: f32, select: bool, cx: &mut Context<Self>) -> bool {
         let Some(laid) = self.last_layout.as_ref().filter(|l| l.text == self.content) else { return false };
         let at = laid.point_for(self.cursor());
         let y = at.y + laid.line_height * (rows + 0.5);
@@ -714,7 +732,7 @@ impl Composer {
             return false;
         }
         let to = laid.index_at(point(at.x, y));
-        self.move_to(to, cx);
+        if select { self.select_to(to, cx) } else { self.move_to(to, cx) }
         true
     }
 
@@ -2116,6 +2134,8 @@ impl Render for Composer {
                 .on_action(cx.listener(Self::delete_word_left))
                 .on_action(cx.listener(Self::delete_word_right))
                 .on_action(cx.listener(Self::delete_to_row_start))
+                .on_action(cx.listener(Self::select_up))
+                .on_action(cx.listener(Self::select_down))
                 .on_action(cx.listener(Self::undo))
                 .on_action(cx.listener(Self::redo))
                 .on_action(cx.listener(Self::copy))
@@ -2218,6 +2238,8 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::delete_word_left))
                     .on_action(cx.listener(Self::delete_word_right))
                     .on_action(cx.listener(Self::delete_to_row_start))
+                    .on_action(cx.listener(Self::select_up))
+                    .on_action(cx.listener(Self::select_down))
                     .on_action(cx.listener(Self::undo))
                     .on_action(cx.listener(Self::redo))
                     .on_action(cx.listener(Self::copy))
