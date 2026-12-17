@@ -189,6 +189,34 @@ mod tests {
         assert_eq!(archive_page(50, 50), (0, true));
         assert_eq!(archive_page(0, 50), (0, true));
     }
+
+    #[test]
+    fn the_counter_shows_from_3500_and_counts_utf16() {
+        assert_eq!(counter(&"a".repeat(3499)), None);
+        assert_eq!(counter(&"a".repeat(3500)), Some(("500".into(), false)));
+        assert_eq!(counter(&format!("  {}  ", "a".repeat(4000))), Some(("0".into(), false)));
+        assert_eq!(counter(&"a".repeat(4001)), Some(("-1".into(), true)));
+        assert_eq!(counter(&"a".repeat(5200)), Some(("-1,200".into(), true)));
+        assert_eq!(counter(&"\u{1F600}".repeat(1800)), Some(("400".into(), false)));
+        assert!(too_long(&"\u{1F600}".repeat(2001)));
+        assert!(!too_long(&format!("{} ", "a".repeat(4000))));
+    }
+
+    #[test]
+    fn up_edits_your_newest_plain_message() {
+        let rows = [
+            row(serde_json::json!({ "messageId": "a", "text": "first", "senderServerUserId": "me" })),
+            row(serde_json::json!({ "messageId": "b", "text": "second", "senderServerUserId": "me" })),
+            row(serde_json::json!({ "messageId": "c", "text": "theirs", "senderServerUserId": "u2" })),
+            row(serde_json::json!({ "messageId": "d", "text": "", "senderServerUserId": "me" })),
+            row(serde_json::json!({ "messageId": "e", "text": "sealed", "sealed": "{}", "senderServerUserId": "me" })),
+            row(serde_json::json!({ "messageId": "f", "text": "sending", "waiting": true, "senderServerUserId": "me" })),
+            row(serde_json::json!({ "messageId": "g", "text": "lost", "failed": true, "senderServerUserId": "me" })),
+        ];
+        assert_eq!(last_editable(&rows, "me").map(|m| m.message_id.as_str()), Some("b"));
+        assert_eq!(last_editable(&rows, "u3").map(|m| m.message_id.as_str()), None);
+        assert_eq!(last_editable(&rows, "").map(|m| m.message_id.as_str()), None);
+    }
 }
 
 pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
@@ -244,4 +272,35 @@ pub fn delete_description(replies: u64) -> String {
 pub fn reacted_by(users: &[String], me: &str, name_of: impl Fn(&str) -> Option<String>) -> String {
     let name = |id: &String| name_of(id).unwrap_or_else(|| if id == me { "You".into() } else { id.clone() });
     users.iter().map(name).collect::<Vec<_>>().join(", ")
+}
+
+pub const MESSAGE_MAX_LENGTH: usize = 4000;
+pub const COUNTER_VISIBLE_FROM: usize = MESSAGE_MAX_LENGTH - 500;
+
+// UTF-16 units, as JavaScript's length counts.
+fn length(text: &str) -> usize {
+    text.trim().encode_utf16().count()
+}
+
+pub fn too_long(text: &str) -> bool {
+    length(text) > MESSAGE_MAX_LENGTH
+}
+
+pub fn counter(text: &str) -> Option<(String, bool)> {
+    let len = length(text);
+    if len < COUNTER_VISIBLE_FROM {
+        return None;
+    }
+    let left = MESSAGE_MAX_LENGTH as i64 - len as i64;
+    let shown = crate::discord_import::fmt_count(left.unsigned_abs());
+    Some((if left < 0 { format!("-{shown}") } else { shown }, left < 0))
+}
+
+pub fn last_editable<'a>(rows: &'a [crate::protocol::Message], me: &str) -> Option<&'a crate::protocol::Message> {
+    if me.is_empty() {
+        return None;
+    }
+    rows.iter().rev().find(|m| {
+        m.sender_id.as_deref() == Some(me) && !m.body().is_empty() && m.sealed.is_none() && !m.waiting && !m.failed
+    })
 }

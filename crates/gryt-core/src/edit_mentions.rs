@@ -125,7 +125,21 @@ pub fn reserialize_edit_segments(segments: &[Segment]) -> String {
             out.push_str(&format!("[#channel]({})", channel_href(id, get("channelHost"))));
         } else if let Some(id) = get("mentionId") {
             out.push_str(&format!("[{name}](mention:{id})"));
+        } else if let Some(emoji) = get("emoji") {
+            out.push_str(&format!(":{emoji}:"));
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_custom_emoji_pill_goes_out_as_its_shortcode() {
+        let pill = EditorPill { dataset: BTreeMap::from([("emoji".to_string(), "grytowl".to_string())]), text: "\u{a0}".repeat(5) };
+        let segments = [Segment::Text("hi ".into()), Segment::Pill(pill), Segment::Text(" there".into())];
+        assert_eq!(reserialize_edit_segments(&segments), "hi :grytowl: there");
+    }
 }

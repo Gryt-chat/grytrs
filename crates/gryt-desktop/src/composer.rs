@@ -9,6 +9,7 @@ use gpui::{
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
 use crate::theme::{rgb};
+use gryt_core::chat_view::MESSAGE_MAX_LENGTH;
 use gryt_core::session::Command;
 use gryt_core::text_edit::Step;
 use unicode_segmentation::UnicodeSegmentation;
@@ -55,6 +56,9 @@ actions!(
         Redo,
         SelectUp,
         SelectDown,
+        Bold,
+        Italic,
+        Strike,
     ]
 );
 
@@ -125,6 +129,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-right", WordRight, Some("GrytComposer")),
         KeyBinding::new("alt-shift-left", SelectWordLeft, Some("GrytComposer")),
         KeyBinding::new("alt-shift-right", SelectWordRight, Some("GrytComposer")),
+        KeyBinding::new("cmd-b", Bold, Some("GrytComposer")),
+        KeyBinding::new("ctrl-b", Bold, Some("GrytComposer")),
+        KeyBinding::new("cmd-i", Italic, Some("GrytComposer")),
+        KeyBinding::new("ctrl-i", Italic, Some("GrytComposer")),
+        KeyBinding::new("cmd-shift-x", Strike, Some("GrytComposer")),
+        KeyBinding::new("ctrl-shift-x", Strike, Some("GrytComposer")),
     ]);
     #[cfg(target_os = "macos")]
     cx.bind_keys([
@@ -139,6 +149,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-down", TextEnd, None),
         KeyBinding::new("cmd-shift-up", SelectTextStart, None),
         KeyBinding::new("cmd-shift-down", SelectTextEnd, None),
+        KeyBinding::new("ctrl-shift-x", Strike, Some("GrytComposer")),
     ]);
 }
 
@@ -148,7 +159,6 @@ pub enum Role {
     Field,
 }
 
-const MESSAGE_MAX_LENGTH: usize = 4000;
 const LARGE_PASTE_FILE_NAME: &str = "pasted-text.txt";
 
 fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
@@ -178,6 +188,9 @@ pub struct Composer {
     scroll_y: Pixels,
     wheeled: Option<(usize, usize)>,
     grow: Option<crate::transition::Transition>,
+    left_at: Option<std::time::Instant>,
+    pressing: bool,
+    fold: bool,
     last_bounds: Option<Bounds<Pixels>>,
     target: Arc<Mutex<crate::ActiveTarget>>,
     typing_sent: Option<std::time::Instant>,
@@ -426,6 +439,9 @@ impl Composer {
             scroll_y: px(0.0),
             wheeled: None,
             grow: None,
+            left_at: None,
+            pressing: false,
+            fold: false,
             last_bounds: None,
             target,
             role: Role::Composer,
@@ -591,12 +607,7 @@ impl Composer {
         let Some(q) = self.emoji_query() else {
             return Vec::new();
         };
-        let base = {
-            let target = self.target.lock().expect("active target");
-            let st = target.shared.lock().expect("ui state");
-            st.http_base()
-        };
-        let all = crate::custom_emoji::cache().get(&base);
+        let all = self.customs();
         crate::custom_emoji::filter(&all, &q.name)
             .into_iter()
             .take(8)
@@ -607,11 +618,17 @@ impl Composer {
     pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
         match self.emoji_query() {
             Some(q) => {
-                let room = 8usize.saturating_sub(self.custom_suggestions().len());
-                crate::emoji::autocomplete(&q.name, room)
+                match 8usize.saturating_sub(self.custom_suggestions().len()) {
+                    0 => Vec::new(),
+                    room => crate::emoji::autocomplete(&q.name, room),
+                }
             }
             None => Vec::new(),
         }
+    }
+
+    fn emoji_open(&self) -> bool {
+        !self.custom_suggestions().is_empty() || !self.suggestions().is_empty()
     }
 
     pub fn highlighted(&self) -> usize {
@@ -655,19 +672,22 @@ impl Composer {
     pub fn pick_suggestion(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(q) = self.emoji_query() else { return };
         let customs = self.custom_suggestions();
-        let insert: String = if at < customs.len() {
-            format!(":{}:", customs[at].name)
-        } else {
-            let hits = crate::emoji::autocomplete(&q.name, 8 - customs.len());
-            match hits.get(at - customs.len()) {
-                Some(hit) => hit.emoji.to_string(),
+        let glyph = match at.checked_sub(customs.len()) {
+            Some(ix) => match self.suggestions().get(ix) {
+                Some(hit) => Some(hit.emoji),
                 None => return,
-            }
+            },
+            None => None,
         };
         let end = self.cursor();
         self.checkpoint();
-        self.splice(q.start..end, &insert);
-        let to = q.start + insert.len();
+        let to = match glyph {
+            Some(glyph) => {
+                self.splice(q.start..end, &format!("{glyph} "));
+                q.start + glyph.len() + 1
+            }
+            None => self.put_emoji(q.start..end, &customs[at], " "),
+        };
         crate::wake();
         self.selected_range = to..to;
         self.marked_range = None;
@@ -675,6 +695,47 @@ impl Composer {
         self.dismissed = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
+    }
+
+    fn close_shortcode(&mut self) {
+        if self.role != Role::Composer {
+            return;
+        }
+        let Some(q) = gryt_core::emoji_query::closed_at(&self.content, self.cursor()) else { return };
+        let end = self.cursor();
+        let to = if let Some(glyph) = gryt_core::emoji::by_name(&q.name) {
+            self.checkpoint();
+            self.splice(q.start..end, glyph);
+            q.start + glyph.len()
+        } else if let Some(custom) = self.customs().into_iter().find(|c| c.name == q.name) {
+            self.checkpoint();
+            self.put_emoji(q.start..end, &custom, "")
+        } else {
+            return;
+        };
+        self.selected_range = to..to;
+    }
+
+    // The gap a message leaves for a custom emoji, so the box and the sent line space it alike.
+    const EMOJI_GAP: &str = "\u{a0}\u{a0}\u{a0}\u{a0}\u{a0}";
+
+    fn put_emoji(&mut self, range: Range<usize>, custom: &crate::custom_emoji::Custom, tail: &str) -> usize {
+        let start = range.start;
+        self.splice(range, &format!("{}{tail}", Self::EMOJI_GAP));
+        let dataset = std::collections::BTreeMap::from([("emoji".to_string(), custom.name.clone()), ("emojiUrl".to_string(), custom.url.clone())]);
+        let pill = gryt_core::edit_mentions::EditorPill { dataset, text: Self::EMOJI_GAP.to_string() };
+        self.pills.push((start..start + Self::EMOJI_GAP.len(), pill));
+        self.pills.sort_by_key(|(r, _)| r.start);
+        start + Self::EMOJI_GAP.len() + tail.len()
+    }
+
+    fn customs(&self) -> Vec<crate::custom_emoji::Custom> {
+        let base = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            st.http_base()
+        };
+        crate::custom_emoji::cache().get(&base)
     }
 
     fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
@@ -688,15 +749,61 @@ impl Composer {
         }
     }
 
-    fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_suggestion(-1, cx) {
-            self.step_row(-1.0, false, cx);
+    fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_suggestion(-1, cx) && !self.edit_latest(window, cx) && !self.step_row(-1.0, false, cx) {
+            self.move_to(0, cx);
         }
     }
 
+    fn edit_latest(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.thread || self.disabled || !self.wire_text().trim().is_empty() || !self.staged.is_empty() {
+            return false;
+        }
+        let (text, names) = {
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            if st.editing.is_some() {
+                return false;
+            }
+            let rows = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
+                (crate::Panel::Messages, Some(c), true) if crate::group_dm::group(&st.host, c).is_some() => st.state.cache.get(c),
+                (crate::Panel::Messages, Some(c), true) => st.dm_messages.get(c),
+                _ => None,
+            };
+            let Some(m) = gryt_core::chat_view::last_editable(rows.unwrap_or(&st.messages), &st.me) else { return false };
+            let (id, text) = (m.message_id.clone(), m.body().to_string());
+            st.editing = Some(id);
+            st.replying_to = None;
+            st.picking_for = None;
+            let names: Vec<(String, String)> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+            (text, names)
+        };
+        let name = move |id: &str| names.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone());
+        self.set_text_with_mentions(&text, &name, window, cx);
+        true
+    }
+
+    fn format_key(&mut self, format: gryt_core::format_bar::Format, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.disabled {
+            self.format(format, window, cx);
+        }
+    }
+
+    fn bold(&mut self, _: &Bold, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_key(gryt_core::format_bar::Format::Bold, window, cx);
+    }
+
+    fn italic(&mut self, _: &Italic, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_key(gryt_core::format_bar::Format::Italic, window, cx);
+    }
+
+    fn strike(&mut self, _: &Strike, window: &mut Window, cx: &mut Context<Self>) {
+        self.format_key(gryt_core::format_bar::Format::Strike, window, cx);
+    }
+
     fn down(&mut self, _: &Down, _window: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_suggestion(1, cx) {
-            self.step_row(1.0, false, cx);
+        if !self.step_suggestion(1, cx) && !self.step_row(1.0, false, cx) {
+            self.move_to(self.content.len(), cx);
         }
     }
 
@@ -714,6 +821,28 @@ impl Composer {
 
     fn multiline(&self) -> bool {
         self.role == Role::Composer || self.min_rows > 0
+    }
+
+    // Folds to one line once focus has been elsewhere for 150 ms after the press, as Gryt's shrinkAfterPress does.
+    fn folded(&mut self, window: &Window, cx: &App) -> bool {
+        if self.role != Role::Composer {
+            return false;
+        }
+        let writing = self.focus_handle.is_focused(window) || self.link_field.as_ref().is_some_and(|f| f.read(cx).focus_handle.is_focused(window));
+        if writing {
+            self.left_at = None;
+            self.fold = false;
+            return false;
+        }
+        let now = std::time::Instant::now();
+        if self.pressing || self.left_at.is_none() {
+            self.left_at = Some(now);
+        }
+        self.fold = self.left_at.is_some_and(|t| now - t >= std::time::Duration::from_millis(150));
+        if !self.fold {
+            window.request_animation_frame();
+        }
+        self.fold
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
@@ -862,14 +991,14 @@ impl Composer {
             self.pick_mention(at, window, cx);
             return;
         }
-        if !self.suggestions().is_empty() {
+        if self.emoji_open() {
             let at = self.highlighted();
             self.pick_suggestion(at, window, cx);
             return;
         }
         let text = self.wire_text().trim().to_string();
         let text_empty = text.is_empty();
-        if text_empty && self.staged.is_empty() {
+        if (text_empty && self.staged.is_empty()) || gryt_core::chat_view::too_long(&text) {
             return;
         }
         let dm = {
@@ -1037,7 +1166,7 @@ impl Composer {
             }
         }
         if let Some(q) = self.emoji_query() {
-            if !self.suggestions().is_empty() {
+            if self.emoji_open() {
                 self.dismissed = Some(q.name);
                 cx.notify();
                 return;
@@ -1713,6 +1842,9 @@ impl EntityInputHandler for Composer {
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
+        if new_text == ":" {
+            self.close_shortcode();
+        }
         if self.content.is_empty() {
             self.stop_typing();
         } else if !new_text.is_empty() {
@@ -1867,6 +1999,8 @@ struct Prepaint {
     selection: Vec<PaintQuad>,
     pills: Vec<Range<usize>>,
     scroll: Pixels,
+    fade: bool,
+    emoji: Vec<(Range<usize>, String)>,
 }
 
 impl IntoElement for Line {
@@ -1905,8 +2039,11 @@ impl Element for Line {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
         let rows = self.composer.read(cx).min_rows;
+        let folded = self.composer.update(cx, |c, cx| c.folded(window, cx));
         let (least, most) = if rows > 0 {
             (line_height * rows as f32, line_height * rows as f32)
+        } else if folded {
+            (line_height, line_height)
         } else {
             (line_height, window.viewport_size().height * 0.66 - px(20.0))
         };
@@ -1966,7 +2103,9 @@ impl Element for Line {
             color: colour,
             ..Default::default()
         };
-        let pills = if composer.content.is_empty() { Vec::new() } else { composer.pills.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>() };
+        let shown = if composer.content.is_empty() { &[][..] } else { &composer.pills[..] };
+        let pills: Vec<Range<usize>> = shown.iter().filter(|(_, p)| !p.dataset.contains_key("emoji")).map(|(r, _)| r.clone()).collect();
+        let emoji: Vec<(Range<usize>, String)> = shown.iter().filter_map(|(r, p)| Some((r.clone(), p.dataset.get("emojiUrl")?.clone()))).collect();
         let mut cuts: Vec<usize> = vec![0, display.len()];
         for r in pills.iter().chain(marked.iter()) {
             cuts.push(r.start);
@@ -2012,7 +2151,8 @@ impl Element for Line {
         } else if follow && caret.y + line_height > scroll + room {
             scroll = caret.y + line_height - room;
         }
-        let scroll = scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0));
+        let fade = composer.fold && laid.height() > line_height + px(0.5);
+        let scroll = if composer.fold { px(0.0) } else { scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0)) };
         let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x, bounds.top() + p.y - scroll);
 
         let highlight = rgb(0x05379b);
@@ -2031,7 +2171,7 @@ impl Element for Line {
             (quads, None)
         };
 
-        Prepaint { laid, cursor, selection, pills, scroll }
+        Prepaint { laid, cursor, selection, pills, scroll, fade, emoji }
     }
 
     fn paint(
@@ -2061,6 +2201,8 @@ impl Element for Line {
         let selection = std::mem::take(&mut prepaint.selection);
         let cursor = prepaint.cursor.take();
         let pills = std::mem::take(&mut prepaint.pills);
+        let emoji = std::mem::take(&mut prepaint.emoji);
+        let font = f32::from(window.text_style().font_size.to_pixels(window.rem_size()));
         let draw = |window: &mut Window, cx: &mut App| {
             for p in &pills {
                 let (a, b) = (laid.point_for(p.start), laid.point_for(p.end));
@@ -2077,6 +2219,17 @@ impl Element for Line {
                 line.paint(point(bounds.origin.x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
                     .expect("painting a shaped line");
             }
+            for (range, url) in &emoji {
+                let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
+                let Some(picture) = crate::chat::emoji_picture(url, cx).filter(|_| a.y == b.y) else { continue };
+                let side = font * 1.4;
+                let dims = picture.size(0);
+                let wide = side * dims.width.0 as f32 / (dims.height.0 as f32).max(1.0);
+                let x = f32::from(bounds.origin.x + (a.x + b.x) / 2.0) - wide / 2.0;
+                let top = bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0;
+                let at = Bounds::new(point(px(x), top), size(px(wide), px(side)));
+                let _ = window.paint_image(at, at, gpui::Corners::default(), picture, 0, false);
+            }
             if focus.is_focused(window) && !self.composer.read(cx).disabled {
                 if let Some(cursor) = cursor {
                     window.paint_quad(cursor);
@@ -2087,6 +2240,31 @@ impl Element for Line {
             window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| draw(window, cx));
         } else {
             draw(window, cx);
+        }
+        if prepaint.fade {
+            // Gryt's mask: opaque to 60% of the padded box, clear at its bottom edge.
+            let h = f32::from(bounds.size.height);
+            let (from, to) = (0.6 * (h + 20.0) - 10.0, h + 10.0);
+            let bg = gpui::Hsla::from(rgb(t::NEUTRAL_2));
+            let end = bg.opacity((h - from) / (to - from));
+            let band = Bounds::from_corners(point(bounds.left(), bounds.top() + px(from)), bounds.bottom_right());
+            window.paint_quad(fill(band, gpui::linear_gradient(180.0, gpui::linear_color_stop(bg.opacity(0.0), 0.0), gpui::linear_color_stop(end, 1.0))));
+        }
+        if self.composer.read(cx).role == Role::Composer {
+            let (down, up) = (self.composer.clone(), self.composer.clone());
+            window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    down.update(cx, |c, _| c.pressing = true);
+                }
+            });
+            window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture && up.read(cx).pressing {
+                    up.update(cx, |c, cx| {
+                        c.pressing = false;
+                        cx.notify();
+                    });
+                }
+            });
         }
 
         self.composer.update(cx, |composer, _| {
@@ -2214,6 +2392,9 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::complete))
                     .on_action(cx.listener(Self::up))
                     .on_action(cx.listener(Self::down))
+                    .on_action(cx.listener(Self::bold))
+                    .on_action(cx.listener(Self::italic))
+                    .on_action(cx.listener(Self::strike))
                     .on_action(cx.listener(Self::cancel))
                     .on_action(cx.listener(Self::newline))
                     .on_action(cx.listener(Self::backspace))
@@ -2260,7 +2441,7 @@ impl Render for Composer {
                     .border_1()
                     .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 }))
                     .children(self.staged_bar(has_focus, cx))
-                    .child(div().flex().items_end().w_full().child(
+                    .child(div().relative().flex().items_end().w_full().child(
                         div()
                             .id("composer-field")
                             .on_scroll(cx.listener(|this, e: &gpui::ScrollEvent, window, cx| {
@@ -2285,6 +2466,20 @@ impl Render for Composer {
                             .py(px(10.0))
                             .child(Line { composer: cx.entity() }),
                     )
+                    .children(gryt_core::chat_view::counter(&self.wire_text()).map(|(left, over)| {
+                        div()
+                            .absolute()
+                            .right(px(4.0))
+                            .bottom(px(44.0))
+                            .w(px(72.0))
+                            .flex()
+                            .justify_center()
+                            .text_size(px(11.0))
+                            .font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                            .text_color(rgb(if over { t::DANGER_11 } else { t::NEUTRAL_11 }))
+                            .when(over, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                            .child(left)
+                    }))
                     .child(
                         div()
                             .id("composer-emoji")
@@ -2296,8 +2491,9 @@ impl Render for Composer {
                             .items_center()
                             .justify_center()
                             .size(px(34.0))
-                            .my(px(4.0))
-                            .when(empty, |d| d.mr(px(4.0)))
+                            .mt(px(4.0))
+                            .mb(px(5.0))
+                            .mr(px(4.0))
                             .rounded(px(t::radius_full()))
                             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
                             .child(crate::probe::probe(crate::chat::COMPOSER_EMOJI))
@@ -2321,7 +2517,8 @@ impl Render for Composer {
                             .items_center()
                             .justify_center()
                             .size(px(34.0))
-                            .my(px(4.0))
+                            .mt(px(4.0))
+                            .mb(px(5.0))
                             .mr(px(4.0))
                             .ml(px(2.0))
                             .rounded(px(t::radius_full()))
@@ -2357,6 +2554,7 @@ impl Composer {
                 div()
                     .id(("staged-open", ix))
                     .w_full()
+                    .overflow_hidden()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, _cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
