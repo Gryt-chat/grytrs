@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
-const PORTED_FROM: &str = "1.13.2";
+pub(crate) const PORTED_FROM: &str = "1.13.2";
 const JWT_SECRET_FILE: &str = "jwt_secret";
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
