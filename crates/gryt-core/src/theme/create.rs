@@ -78,10 +78,26 @@ pub struct Motion {
     pub curve: Curve,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Glass {
     pub blur: f64,
     pub opacity: f64,
+    pub refraction: f64,
+    pub edge: f64,
+    pub rim: f64,
+    pub dispersion: f64,
+}
+
+impl Glass {
+    pub const FIELDS: [&str; 6] = ["blur", "opacity", "refraction", "edge", "rim", "dispersion"];
+
+    pub fn values(&self) -> [f64; 6] {
+        [self.blur, self.opacity, self.refraction, self.edge, self.rim, self.dispersion]
+    }
+
+    pub fn from_values([blur, opacity, refraction, edge, rim, dispersion]: [f64; 6]) -> Self {
+        Glass { blur, opacity, refraction, edge, rim, dispersion }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -209,8 +225,12 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     vars.insert("--gryt-radius-surface".into(), px(radius["lg"]));
     vars.insert("--gryt-radius-popup".into(), px(radius["lg"]));
     for (surface, g) in &o.glass {
-        vars.insert(format!("--gryt-{surface}-blur"), px(g.blur));
-        vars.insert(format!("--gryt-{surface}-opacity"), number_to_string(g.opacity));
+        for (i, (field, value)) in Glass::FIELDS.iter().zip(g.values()).enumerate() {
+            if i < 2 || value != 0.0 {
+                let text = if matches!(*field, "opacity" | "rim" | "dispersion") { number_to_string(value) } else { px(value) };
+                vars.insert(format!("--gryt-{surface}-{field}"), text);
+            }
+        }
     }
     vars
 }

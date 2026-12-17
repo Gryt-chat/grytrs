@@ -576,13 +576,47 @@ fn radius(key: &str, shipped: f32) -> f32 {
     TABLE.read().expect("theme table").as_ref().and_then(|t| t.radius.get(key).copied()).unwrap_or(shipped)
 }
 
-const GLASS_VARS: [&str; 2] = ["backdrop-blur", "backdrop-opacity"];
+const GLASS_VARS: [&str; 8] = [
+    "backdrop-blur",
+    "backdrop-opacity",
+    "dialog-blur",
+    "dialog-opacity",
+    "dialog-refraction",
+    "dialog-edge",
+    "dialog-rim",
+    "dialog-dispersion",
+];
+
+pub struct DialogGlass {
+    pub blur: f32,
+    pub opacity: f32,
+    pub lens: gpui::BackdropLens,
+}
+
+pub fn dialog_glass() -> Option<DialogGlass> {
+    let blur = glass_set("dialog-blur")?;
+    let get = |k| glass_set(k).unwrap_or(0.0);
+    Some(DialogGlass {
+        blur,
+        opacity: glass_set("dialog-opacity").unwrap_or(1.0),
+        lens: gpui::BackdropLens {
+            refraction: gpui::px(get("dialog-refraction")),
+            width: gpui::px(get("dialog-edge")),
+            rim: get("dialog-rim"),
+            dispersion: get("dialog-dispersion"),
+        },
+    })
+}
+
+fn glass_set(key: &str) -> Option<f32> {
+    if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.glass.get(key).copied())) {
+        return v;
+    }
+    TABLE.read().expect("theme table").as_ref().and_then(|t| t.glass.get(key).copied())
+}
 
 fn glass(key: &str, shipped: f32) -> f32 {
-    if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.glass.get(key).copied())) {
-        return v.unwrap_or(shipped);
-    }
-    TABLE.read().expect("theme table").as_ref().and_then(|t| t.glass.get(key).copied()).unwrap_or(shipped)
+    glass_set(key).unwrap_or(shipped)
 }
 
 static TABLE: std::sync::RwLock<Option<Table>> = std::sync::RwLock::new(None);

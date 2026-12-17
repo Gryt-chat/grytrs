@@ -379,12 +379,37 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
     };
     let blur = crate::display::slider("theme-glass-blur", g.blur as u32, 0, GLASS_BLUR_MAX as u32, 1, move |_: &mut Client, v| set(Glass { blur: v as f64, ..g }), cx);
     let dim = crate::display::slider("theme-glass-dim", (g.opacity * 100.0).round() as u32, 0, 100, 5, move |_: &mut Client, v| set(Glass { opacity: v as f64 / 100.0, ..g }), cx);
-    vec![
+    let note = |text: &'static str| div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(text);
+    let mut out = vec![
         row(ed::BACKDROP_BLUR, format!("{}px", gryt_core::js::number_to_string(g.blur)), blur).into_any_element(),
-        row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim)
-            .child(div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ed::BACKDROP_NOTE))
-            .into_any_element(),
-    ]
+        row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim).child(note(ed::BACKDROP_NOTE)).into_any_element(),
+    ];
+    let d = draft.glass.get("dialog").copied().unwrap_or(Glass { opacity: 1.0, ..Default::default() });
+    let set_dialog = move |g: Glass| {
+        commit(|draft| {
+            draft.glass.insert("dialog".into(), g);
+        })
+    };
+    let px_text = |v: f64| format!("{}px", gryt_core::js::number_to_string(v));
+    let pct = |v: f64| format!("{}%", (v * 100.0).round());
+    let fields: [(&'static str, &'static str, f64, u32, u32, fn(Glass, f64) -> Glass, bool); 6] = [
+        ("theme-dialog-blur", ed::DIALOG_BLUR, d.blur, GLASS_BLUR_MAX as u32, 1, |g, v| Glass { blur: v, ..g }, false),
+        ("theme-dialog-opacity", ed::DIALOG_OPACITY, d.opacity, 100, 5, |g, v| Glass { opacity: v, ..g }, true),
+        ("theme-dialog-bend", ed::DIALOG_BEND, d.refraction, 64, 1, |g, v| Glass { refraction: v, ..g }, false),
+        ("theme-dialog-edge", ed::DIALOG_EDGE, d.edge, 64, 1, |g, v| Glass { edge: v, ..g }, false),
+        ("theme-dialog-rim", ed::DIALOG_RIM, d.rim, 100, 5, |g, v| Glass { rim: v, ..g }, true),
+        ("theme-dialog-split", ed::DIALOG_SPLIT, d.dispersion, 100, 5, |g, v| Glass { dispersion: v, ..g }, true),
+    ];
+    for (id, label, value, max, step, apply, fraction) in fields {
+        let at = if fraction { (value * 100.0).round() as u32 } else { value as u32 };
+        let slider = crate::display::slider(id, at, 0, max, step, move |_: &mut Client, v| set_dialog(apply(d, if fraction { v as f64 / 100.0 } else { v as f64 })), cx);
+        let text = if fraction { pct(value) } else { px_text(value) };
+        out.push(row(label, text, slider).into_any_element());
+    }
+    if let Some(last) = out.pop() {
+        out.push(div().child(last).child(note(ed::DIALOG_NOTE)).into_any_element());
+    }
+    out
 }
 
 fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>) -> Vec<AnyElement> {
