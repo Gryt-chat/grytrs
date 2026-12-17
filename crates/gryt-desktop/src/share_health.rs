@@ -64,6 +64,7 @@ pub fn strain(track: u8) -> Option<Strain> {
     })
 }
 
+#[cfg(windows)]
 pub fn sending(track: u8) -> u32 {
     SENDING.get(track as usize).map_or(0, |s| s.load(Ordering::Relaxed))
 }

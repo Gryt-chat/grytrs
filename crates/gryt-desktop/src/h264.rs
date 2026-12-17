@@ -334,6 +334,7 @@ impl Encoder {
 
 pub struct Decoder {
     mft: IMFTransform,
+    #[cfg_attr(not(test), allow(dead_code))] // holds the device and its manager alive
     gpu: Option<(ID3D11Device, IMFDXGIDeviceManager)>,
     activate: Option<IMFActivate>,
     zero_copy: bool,
@@ -392,6 +393,7 @@ fn from_hevc_extension(a: &IMFActivate) -> bool {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn own_device() -> Result<ID3D11Device> {
     unsafe {
         let mut device = None;
@@ -462,14 +464,17 @@ impl Decoder {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new() -> Result<Decoder> {
         Self::software()
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn software() -> Result<Decoder> {
         Self::made(gryt_core::video_wire::Codec::H264 as u8, None)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn hardware() -> Result<Decoder> {
         start()?;
         Self::made(gryt_core::video_wire::Codec::H264 as u8, Some(&own_device()?))
@@ -491,6 +496,7 @@ impl Decoder {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn hardware_backed(&self) -> bool {
         self.gpu.is_some()
     }
