@@ -119,7 +119,7 @@ async fn answered(url: &str) -> Option<String> {
 
 pub(crate) async fn status() -> Value {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    let server_version = env("SERVER_VERSION").unwrap_or("0.0.0".into());
+    let server_version = env("SERVER_VERSION").unwrap_or(crate::config::PORTED_FROM.into());
     let sfu_host = env("SFU_WS_HOST");
     let sfu_health = env("SFU_HEALTH_URL").or_else(|| {
         sfu_host.as_ref().map(|h| format!("{}/health", h.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1)))
