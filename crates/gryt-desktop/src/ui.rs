@@ -1053,20 +1053,22 @@ pub fn owl_fill_for(name: &str, worn: Option<&str>) -> gpui::AnyElement {
 }
 
 pub fn badge(count: usize, mentions: bool) -> Div {
-    badge_with_ring(count, mentions, true)
+    pill(count, if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::UNREAD, t::ON_UNREAD) })
 }
 
 pub fn server_badge(count: usize, mentions: bool) -> Div {
     let tone = if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::SURFACE_HOVER, t::TEXT) };
-    toned_badge(count, tone, true).min_w(px(24.0))
+    pill(count, tone).shadow(vec![gpui::BoxShadow {
+        color: rgb(t::BG).into(),
+        offset: gpui::point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(2.0),
+        inset: false,
+    }])
 }
 
-pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
-    toned_badge(count, if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::UNREAD, t::ON_UNREAD) }, ring)
-}
-
-fn toned_badge(count: usize, (fill, ink): (u32, u32), ring: bool) -> Div {
-    let mut d = div()
+fn pill(count: usize, (fill, ink): (u32, u32)) -> Div {
+    div()
         .flex()
         .flex_none()
         .items_center()
@@ -1079,15 +1081,9 @@ fn toned_badge(count: usize, (fill, ink): (u32, u32), ring: bool) -> Div {
         .text_size(px(10.4))
         .line_height(px(10.4))
         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(ink));
-    if ring {
-        d = d.border_2().border_color(rgb(t::BG));
-    }
-    d.child(if count > 99 {
-        "99+".to_string()
-    } else {
-        count.to_string()
-    })
+        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+        .text_color(rgb(ink))
+        .child(if count > 99 { "99+".to_string() } else { count.to_string() })
 }
 
 pub struct Tip(gpui::SharedString);
