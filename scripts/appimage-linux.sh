@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds GrytRS-<version>-<arch>.AppImage from the tarball scripts/bundle-linux.sh makes. Local only.
+# Builds GrytRS-<version>-linux-<arch>.AppImage from the tarball scripts/bundle-linux.sh makes. Local only.
 # Usage: scripts/appimage-linux.sh <GrytRS-*.tar.gz> [out dir]. Fetches appimagetool 1.9.1 once into the out dir, pinned by sha256.
 set -eu
 tarball=${1:?path to the tarball from bundle-linux.sh}
@@ -19,7 +19,7 @@ if [ ! -x "$tool" ]; then
   chmod +x "$tool"
 fi
 
-name=$(basename "$tarball" .tar.gz)
+name=$(basename "$tarball" -portable.tar.gz)
 dir="$out/$name.AppDir"
 rm -rf "$dir"
 mkdir -p "$dir/usr/bin"

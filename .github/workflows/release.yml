@@ -342,10 +342,10 @@ jobs:
           key="$RUNNER_TEMP/update.key"
           printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
           trap 'rm -f "$key"' EXIT
-          name="GrytRS-$VERSION-x86_64"
+          name="GrytRS-$VERSION-linux-x86_64"
           scripts/bundle-linux.sh helper/gryt-voice dist
           rm -rf "dist/$name"
-          scripts/appimage-linux.sh "dist/$name.tar.gz" appimage
+          scripts/appimage-linux.sh "dist/$name-portable.tar.gz" appimage
           mv "appimage/$name.AppImage" dist/
           cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/$name.AppImage" "$VERSION" linux "$key" dist
 
@@ -373,7 +373,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -la dist
-          flags=(--draft --title "GrytRS $VERSION" --notes "GrytRS $VERSION. Windows: GrytRS-Setup-$VERSION.exe. macOS: GrytRS-$VERSION-mac-arm64.zip. Linux: GrytRS-$VERSION-x86_64.AppImage.")
+          flags=(--draft --title "GrytRS $VERSION" --notes "GrytRS $VERSION. Windows: GrytRS-$VERSION-win-x64-setup.exe. macOS: GrytRS-$VERSION-mac-arm64.zip. Linux: GrytRS-$VERSION-linux-x86_64.AppImage.")
           if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" dist/*
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
