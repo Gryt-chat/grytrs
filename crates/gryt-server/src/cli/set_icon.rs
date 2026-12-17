@@ -49,7 +49,7 @@ fn run(file: &str) -> Result<String, String> {
     crate::upload_post::put_bytes(&data_dir, &key, &out, stored).map_err(|e| format!("Icon upload failed: {e}"))?;
     db.execute("UPDATE server_config SET updated_at = ?, icon_url = ?, is_configured = ? WHERE id = ?", rusqlite::params![crate::time::iso_now(), key, 1, crate::db::members::SERVER_CONFIG_ID]).map_err(|e| e.to_string())?;
     if let Some(prev) = cfg.icon_url.filter(|k| !k.is_empty()) {
-        let _ = crate::storage::remove(&data_dir, &prev);
+        let _ = crate::server_icon::remove(&data_dir, &prev);
     }
     crate::moderation::audit(&db, None, "icon_update", Some(&key), None);
     Ok(key)

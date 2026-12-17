@@ -12,7 +12,7 @@ use crate::upload_post::{Verdict, error, megabytes, over_quota, read_form, refus
 
 const DEFAULT_AVATAR_MAX: i64 = 8 * 1024 * 1024;
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
-const VIDEO_TYPES: [&str; 3] = ["video/mp4", "video/webm", "video/quicktime"];
+pub(crate) const VIDEO_TYPES: [&str; 3] = ["video/mp4", "video/webm", "video/quicktime"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Purpose {

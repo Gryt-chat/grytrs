@@ -201,15 +201,17 @@ impl Client {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            let _ = this.update(cx, |this, _| this.upload_icon(path));
+            let _ = this.update(cx, |this, cx| {
+                crate::picture_crop::open_icon(this, &path);
+                cx.notify();
+            });
         })
         .detach();
     }
 
-    fn upload_icon(&self, path: std::path::PathBuf) {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let mime = gryt_core::emoji_files::mime_of(&name);
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    pub fn upload_icon(&self, name: String, bytes: Vec<u8>) {
+        let mime = so::icon_mime(&name).unwrap_or("application/octet-stream");
+        let size = bytes.len() as u64;
         let (base, token) = {
             let mut st = self.shared.lock().expect("ui state");
             let can_edit = st.permissions.iter().any(|p| p == so::NEEDS);
@@ -235,16 +237,11 @@ impl Client {
         let shared = self.shared.clone();
         let commands = self.commands.clone();
         std::thread::spawn(move || {
-            let sent = match std::fs::read(&path) {
-                Ok(bytes) => {
-                    let boundary = gryt_core::http::boundary();
-                    let form = gryt_core::http::multipart(&[], "file", &name, mime, &bytes, &boundary);
-                    let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
-                    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-                    rt.block_on(gryt_core::http::send("POST", &format!("{base}/api/server/icon"), 64 * 1024, Some(&token), Some(&body))).ok()
-                }
-                Err(_) => None,
-            };
+            let boundary = gryt_core::http::boundary();
+            let form = gryt_core::http::multipart(&[], "file", &name, mime, &bytes, &boundary);
+            let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+            let sent = rt.block_on(gryt_core::http::send("POST", &format!("{base}/api/server/icon"), 64 * 1024, Some(&token), Some(&body))).ok();
             let (text, tone) = match sent {
                 Some(r) if (200..300).contains(&r.status) => {
                     let _ = commands.send(gryt_core::session::Command::GetServerSettings);
@@ -643,6 +640,7 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
         .get(&format!("{}/icon", view.http_base()))
         .filter(|_| s.has_icon)
         .unwrap_or_else(|| crate::owls::for_server(&name));
+    let video = crate::server_icon_video(&view.host, view.secure, view.server_icon.as_deref()).filter(|_| s.has_icon);
     let badge = div()
         .absolute()
         .bottom_0()
@@ -678,7 +676,7 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
                     spread_radius: px(1.0),
                     inset: false,
                 }])
-                .child(gpui::img(picture).size_full().rounded_full()),
+                .child(crate::server_face(picture, video.as_deref(), |i| i.rounded_full())),
         )
         .children(can_edit.then_some(badge))
         .when(can_edit && !busy, |d| {

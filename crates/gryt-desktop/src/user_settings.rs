@@ -602,6 +602,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         }
         let name = if st.server.is_empty() { server.host.clone() } else { st.server.clone() };
         let icon = crate::server_icon_image(&server.host, st.secure, st.server_icon.as_deref()).unwrap_or_else(|| crate::owls::for_server(&name));
+        let video = crate::server_icon_video(&server.host, st.secure, st.server_icon.as_deref());
         let body: AnyElement = match (&st.own_devices, st.mls.is_some(), up) {
             (_, false, _) => muted_xs(od::NO_MLS).into_any_element(),
             (_, _, false) => muted_xs(od::NOT_CONNECTED).into_any_element(),
@@ -616,7 +617,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             _ => muted_xs("Loading\u{2026}").into_any_element(),
         };
         let head = div().flex().items_center().gap_3()
-            .child(gpui::img(icon).flex_none().size(px(32.0)).rounded(px(t::radius_md())))
+            .child(div().flex_none().size(px(32.0)).child(crate::server_face(icon, video.as_deref(), |i| i.rounded(px(t::radius_md())))))
             .child(div().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(name));
         div().flex().flex_col().gap_2().child(head).child(body)
     }).collect();

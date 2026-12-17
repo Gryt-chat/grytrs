@@ -83,6 +83,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let picture = crate::images::cache()
         .get(&format!("{}/icon", view.http_base()))
         .unwrap_or_else(|| crate::owls::for_server(&name));
+    let video = crate::server_icon_video(&view.host, view.secure, view.server_icon.as_deref());
     let open_link = view.overview.join == gryt_core::server_overview::JoinPolicy::Open;
     let online = view.members.iter().filter(|m| m.presence != "offline").count();
 
@@ -91,7 +92,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_wrap()
         .items_center()
         .gap_4()
-        .child(div().size(px(64.0)).flex_none().rounded_full().overflow_hidden().bg(rgb(t::NEUTRAL_3)).child(gpui::img(picture).size(px(64.0)).rounded_full()))
+        .child(div().size(px(64.0)).flex_none().rounded_full().overflow_hidden().bg(rgb(t::NEUTRAL_3)).child(crate::server_face(picture, video.as_deref(), |i| i.rounded_full())))
         .child(
             div()
                 .flex()

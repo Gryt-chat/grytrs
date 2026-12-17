@@ -443,7 +443,7 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
         return crate::api::limited(state, &ip(), "http:server", &crate::api::UPLOAD);
     }
     let trimmed = path.trim_end_matches('/');
-    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon")) {
+    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon") || trimmed.eq_ignore_ascii_case("/icon/video")) {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
     }
     None
@@ -507,7 +507,8 @@ fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Op
         }
         (&Method::GET | &Method::HEAD, "/health") => health(state),
         (&Method::GET | &Method::HEAD, "/info") => info(state, header(req, "authorization"), host),
-        (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match")),
+        (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match"), false),
+        (&Method::GET | &Method::HEAD, "/icon/video") => crate::server_icon::get(state, header(req, "if-none-match"), true),
         (&Method::DELETE, "/api/server/icon") => crate::server_icon::delete(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(req, "authorization"), host.unwrap_or("unknown")),
