@@ -222,6 +222,7 @@ pub mod semver;
 pub mod send_queue;
 pub mod server_pins;
 pub mod server_ring;
+pub mod rail_card;
 pub mod server_confirm;
 pub mod server_roles;
 pub mod server_settings;

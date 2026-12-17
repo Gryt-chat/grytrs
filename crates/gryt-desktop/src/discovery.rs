@@ -120,11 +120,13 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
                 .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { "Servers on your network".into() })
                 .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
+                .on_hover(|over, _, _| crate::rail_hover::point(crate::rail_hover::Target::Tip("Servers on your network"), *over))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     this.toggle_discovery();
                     cx.notify();
                 })),
         )
+        .child(crate::rail_hover::anchor(&crate::rail_hover::Target::Tip("Servers on your network")))
         .children((count > 0).then(|| {
             div()
                 .absolute()
