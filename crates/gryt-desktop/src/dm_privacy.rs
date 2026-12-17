@@ -39,8 +39,11 @@ pub fn notice(view: &Shared) -> AnyElement {
                 .child(div().w_full().child(text))
                 .child(
                     div()
+                        .id("dm-privacy-read-more")
                         .underline()
+                        .cursor_pointer()
                         .text_color(rgb(t::NEUTRAL_12))
+                        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| cx.open_url(dp::doc_link(shape)))
                         .child(dp::READ_MORE),
                 ),
         )
