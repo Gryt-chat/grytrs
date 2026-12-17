@@ -3645,7 +3645,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       against the manifest's SHA-512 and size before it's unpacked.
       Not yet: a translocated app (it waits until moved).
       On Windows the same updater runs when the app was installed by
-      `GrytRS-Setup-<version>.exe` (`gryt-launcher`, `scripts/bundle-win.sh`).
+      `GrytRS-<version>-win-x64-setup.exe` (`gryt-launcher`, `scripts/bundle-win.sh`).
       The install is per user under `%LOCALAPPDATA%\Programs\GrytRS`, with
       `GrytRS.exe` beside one `app-<version>` folder per version and a
       `current` file naming the one to start. An update unpacks next to the
