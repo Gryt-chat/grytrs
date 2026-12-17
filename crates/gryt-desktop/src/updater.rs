@@ -256,7 +256,14 @@ pub fn install_root() -> Option<PathBuf> {
 // What a shortcut, a protocol handler or a login item should start: the launcher when installed.
 #[cfg(windows)]
 pub fn launch_exe() -> std::io::Result<PathBuf> {
-    install_root().map(|r| r.join("GrytRS.exe")).map_or_else(std::env::current_exe, Ok)
+    install_root().or_else(default_install).map(|r| r.join("GrytRS.exe")).map_or_else(std::env::current_exe, Ok)
+}
+
+// A build run from elsewhere still points shortcuts and handlers at the installed app, if there is one.
+#[cfg(windows)]
+fn default_install() -> Option<PathBuf> {
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join("GrytRS");
+    (root.join("GrytRS.exe").is_file() && root.join("current").is_file()).then_some(root)
 }
 
 #[cfg(windows)]
