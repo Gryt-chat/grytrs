@@ -3525,15 +3525,13 @@ impl Client {
                 }
             }
         }
-        {
+        let opened = {
             let mut st = self.shared.lock().expect("ui state");
             if !st.toasts.is_empty() {
                 toasts::expire(&mut st, now_ms());
             }
             tour::tick(&mut st);
-            if st.new_message_deadline.is_some() {
-                settle_new_message(&mut st);
-            }
+            let opened = if st.new_message_deadline.is_some() { settle_new_message(&mut st) } else { None };
             if !st.report_waiting.is_empty() {
                 for _ in st.report_waiting.expired(now_ms()) {
                     let line = toasts::line(
@@ -3545,6 +3543,10 @@ impl Client {
                     toasts::push(&mut st, line);
                 }
             }
+            opened
+        };
+        if let Some(id) = opened {
+            self.open_dm(&id);
         }
         {
             let live = self.real_voice && self.routed;
@@ -4581,7 +4583,7 @@ impl Client {
         st.capsule_card = !st.capsule_card;
     }
 
-    pub fn back_to_call(&self) {
+    pub fn back_to_call(&mut self) {
         let channel = {
             let mut st = self.shared.lock().expect("ui state");
             st.capsule_card = false;
@@ -5196,7 +5198,7 @@ impl Client {
         st.new_message_group_host = group_host;
     }
 
-    pub fn start_direct_message(&self, host: &str, server_user_id: &str) {
+    pub fn start_direct_message(&mut self, host: &str, server_user_id: &str) {
         let existing = gryt_core::new_message::direct_with(
             &dm_feeds::store().all(),
             host,
@@ -7158,7 +7160,7 @@ impl Client {
         contact_store::save_contact(&mut st);
     }
 
-    pub fn admit_filtered(&self, host: &str, conversation_id: &str) {
+    pub fn admit_filtered(&mut self, host: &str, conversation_id: &str) {
         let known = {
             let mut st = self.shared.lock().expect("ui state");
             if st.host == host {
@@ -7190,7 +7192,15 @@ impl Client {
         st.tiny_list_over = st.dm_open.clone();
     }
 
-    pub fn open_dm(&self, conversation_id: &str) {
+    pub fn open_dm(&mut self, conversation_id: &str) {
+        let here = self.shared.lock().expect("ui state").host.clone();
+        let entries = dm_feeds::store().all();
+        let on = |h: &str| entries.iter().any(|e| e.host == h && e.conversation.conversation_id == conversation_id);
+        // As DmSpaceSidebar: a DM on another server moves that server underneath and stays in Messages.
+        if !on(&here) && let Some(ix) = self.servers.iter().position(|s| on(&s.host)) {
+            self.switch_to(ix);
+            self.shared.lock().expect("ui state").panel = Panel::Messages;
+        }
         {
             let mut st = self.shared.lock().expect("ui state");
             st.dm_open = Some(conversation_id.to_string());
@@ -10830,14 +10840,14 @@ fn remember_view(st: &mut Shared, c: &gryt_core::dm::Conversation) {
     );
 }
 
-fn settle_new_message(st: &mut Shared) {
+fn settle_new_message(st: &mut Shared) -> Option<String> {
     let Some((host, server_user_id)) = st.new_message_waiting.clone() else {
-        return;
+        return None;
     };
     let entries = dm_feeds::store().all();
     let found = if server_user_id.is_empty() {
         let Some((picked, before)) = st.new_message_before.clone() else {
-            return;
+            return None;
         };
         gryt_core::new_message::created_group(&entries, &host, &before, &picked)
             .map(|c| c.conversation_id.clone())
@@ -10853,7 +10863,7 @@ fn settle_new_message(st: &mut Shared) {
             st.new_message_deadline = None;
             st.new_message_problem = Some(gryt_core::new_message::no_answer(&name));
         }
-        return;
+        return None;
     };
     st.new_message_waiting = None;
     st.new_message_before = None;
@@ -10865,8 +10875,7 @@ fn settle_new_message(st: &mut Shared) {
         st.group_name.clear();
         st.group_picked.clear();
     }
-    st.dm_open = Some(id.clone());
-    st.unread.remove(&id);
+    Some(id)
 }
 
 fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Client>) -> Vec<gpui::AnyElement> {
