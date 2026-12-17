@@ -67,6 +67,10 @@ pub const SPEED: &str = "Speed";
 pub const SPEED_OFF: &str = "Nothing animates. A real choice, not a broken one \u{2014} some people find movement unpleasant.";
 pub const SPEED_ON: &str = "One multiplier over every tier, so a drawer stays slower than a button.";
 pub const CURVE: &str = "Curve";
+pub const GLASS: &str = "Glass";
+pub const BACKDROP_BLUR: &str = "Backdrop blur";
+pub const BACKDROP_DIM: &str = "Backdrop dim";
+pub const BACKDROP_NOTE: &str = "What's behind a dialog. Linux doesn't draw the blur yet.";
 pub const CURVES: [(&str, &str); 4] = [
     ("spring", "Spring \u{2014} overshoots and settles"),
     ("smooth", "Smooth \u{2014} settles without passing"),
@@ -399,6 +403,7 @@ pub fn generate_draft(random: &mut dyn FnMut() -> f64) -> GrytTheme {
         radius: ["sm", "md", "lg", "xl", "full"].iter().zip(radius).map(|(k, v)| (k.to_string(), v)).collect(),
         fonts: None,
         motion: None,
+        glass: BTreeMap::new(),
     }
 }
 

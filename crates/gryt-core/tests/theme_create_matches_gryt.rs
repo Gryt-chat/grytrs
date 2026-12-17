@@ -25,6 +25,7 @@ fn options(v: &Value) -> ThemeOptions {
         radius: pairs(&v["radius"], |n| n.as_f64().unwrap()),
         fonts: pairs(&v["fonts"], |s| s.as_str().unwrap().to_string()),
         motion,
+        glass: Vec::new(),
     }
 }
 

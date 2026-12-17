@@ -78,6 +78,12 @@ pub struct Motion {
     pub curve: Curve,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glass {
+    pub blur: f64,
+    pub opacity: f64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThemeOptions {
     pub appearance: Appearance,
@@ -85,6 +91,7 @@ pub struct ThemeOptions {
     pub radius: Vec<(String, f64)>,
     pub fonts: Vec<(String, String)>,
     pub motion: Option<Motion>,
+    pub glass: Vec<(String, Glass)>,
 }
 
 fn linear_fn(samples: &[f64]) -> String {
@@ -201,5 +208,9 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     vars.insert("--gryt-radius-control".into(), px(radius["full"]));
     vars.insert("--gryt-radius-surface".into(), px(radius["lg"]));
     vars.insert("--gryt-radius-popup".into(), px(radius["lg"]));
+    for (surface, g) in &o.glass {
+        vars.insert(format!("--gryt-{surface}-blur"), px(g.blur));
+        vars.insert(format!("--gryt-{surface}-opacity"), number_to_string(g.opacity));
+    }
     vars
 }

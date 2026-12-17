@@ -144,7 +144,12 @@ pub const fn space(steps: f32) -> f32 {
 }
 
 pub const DUR_SPRING_MS: u64 = 500;
-pub const BACKDROP_BLUR: f32 = 3.0;
+pub fn backdrop_blur() -> f32 {
+    glass("backdrop-blur", gryt_core::theme::document::DEFAULT_BACKDROP.blur as f32)
+}
+pub fn backdrop_opacity() -> f32 {
+    glass("backdrop-opacity", gryt_core::theme::document::DEFAULT_BACKDROP.opacity as f32)
+}
 
 const EASE_SPRING: [f32; 27] = [
     0.0, 0.1217, 0.3812, 0.6579, 0.883, 1.0304, 1.1034, 1.12, 1.1025, 1.0705, 1.0376, 1.0115, 0.9949, 0.987, 0.9857, 0.9881, 0.992,
@@ -559,6 +564,7 @@ struct Table {
     rgb: std::collections::HashMap<u32, u32>,
     alpha: std::collections::HashMap<u32, u32>,
     radius: std::collections::HashMap<&'static str, f32>,
+    glass: std::collections::HashMap<&'static str, f32>,
 }
 
 const RADIUS_KEYS: [&str; 9] = ["sm", "md", "lg", "xl", "control", "field", "surface", "popup", "full"];
@@ -568,6 +574,15 @@ fn radius(key: &str, shipped: f32) -> f32 {
         return v.unwrap_or(shipped);
     }
     TABLE.read().expect("theme table").as_ref().and_then(|t| t.radius.get(key).copied()).unwrap_or(shipped)
+}
+
+const GLASS_VARS: [&str; 2] = ["backdrop-blur", "backdrop-opacity"];
+
+fn glass(key: &str, shipped: f32) -> f32 {
+    if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.glass.get(key).copied())) {
+        return v.unwrap_or(shipped);
+    }
+    TABLE.read().expect("theme table").as_ref().and_then(|t| t.glass.get(key).copied()).unwrap_or(shipped)
 }
 
 static TABLE: std::sync::RwLock<Option<Table>> = std::sync::RwLock::new(None);
@@ -663,6 +678,11 @@ fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
     for key in RADIUS_KEYS {
         if let Some(px) = vars.get(&format!("--gryt-radius-{key}")).and_then(|v| v.trim().strip_suffix("px")?.parse::<f32>().ok()) {
             t.radius.insert(key, px);
+        }
+    }
+    for key in GLASS_VARS {
+        if let Some(v) = vars.get(&format!("--gryt-{key}")).and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok()) {
+            t.glass.insert(key, v);
         }
     }
     for (key, name) in TOKENS {
