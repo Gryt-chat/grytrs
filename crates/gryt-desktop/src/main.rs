@@ -818,6 +818,7 @@ pub struct Shared {
     pub card: Option<String>,
     pub card_who: bool,
     pub card_host: Option<String>,
+    pub card_from: Option<String>,
     pub card_menu: bool,
     pub card_menu_at: usize,
     pub card_menu_keyed: bool,
@@ -4406,6 +4407,17 @@ impl Client {
         st.card_who = false;
         st.card_menu = false;
         st.card_host = None;
+        st.card_from = None;
+    }
+
+    pub fn toggle_card_from(&self, member_id: &str, anchor: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let open = st.card.as_deref() == Some(member_id) && st.card_from.as_deref() == Some(anchor);
+        st.card = (!open).then(|| member_id.to_string());
+        st.card_from = (!open).then(|| anchor.to_string());
+        st.card_who = false;
+        st.card_menu = false;
+        st.card_host = None;
     }
 
     pub fn open_friend_card(&mut self, host: &str, id: &str) {
@@ -4425,6 +4437,7 @@ impl Client {
         st.card_who = false;
         st.card_menu = false;
         st.card_host = Some(found);
+        st.card_from = None;
     }
 
     fn foreign_card(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -12287,13 +12300,23 @@ impl Render for Client {
             .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
                 let card = div().on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
-                    let on_row = st.card.as_deref().is_some_and(|id| [format!("member-row:{id}"), format!("friend-row:{id}")].iter().any(|k| probe::bounds(k).is_some_and(|b| b.contains(&e.position))));
+                    let on_row = st.card.as_deref().is_some_and(|id| [format!("member-row:{id}"), format!("friend-row:{id}")].iter().chain(st.card_from.as_ref()).any(|k| probe::bounds(k).is_some_and(|b| b.contains(&e.position))));
                     if st.picking_for.is_none() && !on_row && st.card.take().is_some() {
                         cx.notify();
                     }
                 })).child(card);
                 let beside_friend = view.card.as_deref().and_then(|id| probe::drawn_since(&format!("friend-row:{id}"), now_ms() - 250));
+                let beside_avatar = view.card_from.as_deref().and_then(|key| probe::drawn_since(key, now_ms() - 250));
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
+                    _ if beside_avatar.is_some() => {
+                        let face = beside_avatar.expect("checked");
+                        gpui::anchored()
+                            .position(gpui::point(face.origin.x + face.size.width + px(8.0), face.origin.y))
+                            .anchor(gpui::Anchor::TopLeft)
+                            .snap_to_window_with_margin(px(8.0))
+                            .child(card)
+                            .into_any_element()
+                    }
                     _ if beside_friend.is_some() => {
                         let row = beside_friend.expect("checked");
                         gpui::anchored()
