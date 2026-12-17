@@ -10875,6 +10875,8 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
         st.group_name.clear();
         st.group_picked.clear();
     }
+    st.dm_open = Some(id.clone());
+    st.unread.remove(&id);
     Some(id)
 }
 
