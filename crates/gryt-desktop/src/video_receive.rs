@@ -92,6 +92,7 @@ pub fn stats_of(id: u64) -> Option<StreamStats> {
     STATS.lock().unwrap().as_ref()?.get(&id).cloned()
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn inbound() -> serde_json::Value {
     let stats = STATS.lock().unwrap();
     let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps, "kbps": st.kbps, "arrivalMs": st.arrival_ms, "shownMs": st.shown_ms, "freezes": st.freezes, "maxGapMs": st.max_gap_ms, "maxShownGapMs": st.max_shown_gap_ms, "hitches": st.hitches, "keys": st.keys, "decodeMs": st.decode_ms, "presentMs": st.present_ms })));
@@ -474,6 +475,7 @@ fn shown_changed<T>(streams: &HashMap<u64, T>) {
     crate::ANIMATE_UNTIL.store(crate::now_ms() + 300, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn shown() -> Vec<u64> {
     SHOWN.lock().unwrap().clone()
 }

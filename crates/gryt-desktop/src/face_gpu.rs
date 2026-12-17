@@ -13,6 +13,7 @@ const H: usize = 240;
 const MIN_SCORE: f32 = 0.5;
 const MAX_GAIN: f32 = 6.0;
 const OVERLAP: f64 = 0.3;
+#[cfg(any(windows, test))]
 const NEAR: f64 = 2.0;
 
 #[cfg(windows)]
@@ -37,6 +38,7 @@ fn letterbox(picture: (u32, u32)) -> Letterbox {
     Letterbox { scale, width, height, left: ((W as f64 - width) / 2.0).floor(), top: ((H as f64 - height) / 2.0).floor() }
 }
 
+#[cfg(windows)]
 pub(crate) fn rgb_at(picture: &Nv12, x: usize, y: usize) -> [u8; 3] {
     levelled(picture, x, y, (16.0, 1.164))
 }
@@ -61,6 +63,7 @@ fn whole(picture: &Nv12) -> Region {
     Region { left: 0, top: 0, width: picture.width as usize, height: picture.height as usize }
 }
 
+#[cfg(any(windows, test))]
 fn around(face: (f64, f64, f64, f64), picture: (u32, u32)) -> Region {
     let (pw, ph) = (f64::from(picture.0.max(1)), f64::from(picture.1.max(1)));
     let side = (face.2 * pw).max(face.3 * ph).max(1.0) * NEAR;
@@ -70,6 +73,7 @@ fn around(face: (f64, f64, f64, f64), picture: (u32, u32)) -> Region {
     Region { left: left as usize, top: top as usize, width: (w as usize).max(1), height: (h as usize).max(1) }
 }
 
+#[cfg(any(windows, test))]
 fn in_frame(b: (f64, f64, f64, f64), r: Region, picture: (u32, u32)) -> (f64, f64, f64, f64) {
     let (pw, ph) = (f64::from(picture.0.max(1)), f64::from(picture.1.max(1)));
     let (rw, rh) = (r.width as f64, r.height as f64);

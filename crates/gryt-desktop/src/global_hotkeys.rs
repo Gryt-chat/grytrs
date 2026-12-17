@@ -1,7 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use gryt_core::hotkey_match::{Input, Matcher, Mods};
+#[cfg(any(windows, target_os = "macos"))]
+use gryt_core::hotkey_match::{Input, Mods};
+use gryt_core::hotkey_match::Matcher;
 
 static MATCHER: Mutex<Option<Matcher>> = Mutex::new(None);
 static FIRED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
@@ -53,6 +55,7 @@ pub fn take_caught() -> Option<String> {
     CAUGHT.lock().expect("hotkeys").take()
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn seen(input: Input, down: bool, mods: Mods) {
     let listening = crate::hotkeys::listening().is_some() || crate::ptt_modal::open();
     if listening {

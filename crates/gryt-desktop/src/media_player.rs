@@ -120,14 +120,17 @@ pub fn shown_in(conversation: &str) {
     });
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, poster, None, shape)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn looping_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, None, Some((aspect, fade)), shape)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
     let (cw, ch) = if w as f32 / h.max(1) as f32 > aspect { (((h as f32 * aspect) as u32).max(1), h) } else { (w, ((w as f32 / aspect) as u32).max(1)) };
     let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
@@ -142,6 +145,7 @@ fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, 
     (cw, ch, out)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     let key = format!("loop:{url}:{mask:?}");
     let frame = MEDIA.with_borrow_mut(|all| {
