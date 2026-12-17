@@ -91,6 +91,15 @@ impl Access {
     }
 }
 
+pub fn cache_key(url: &str) -> String {
+    let Some((path, query)) = url.split_once('?') else { return url.to_string() };
+    if !path.contains("/api/uploads/files/") && !path.contains("/api/link-preview/image/") {
+        return url.to_string();
+    }
+    let kept: Vec<&str> = query.split('&').filter(|p| !matches!(p.split('=').next(), Some("u" | "k" | "e" | "s" | "t"))).collect();
+    if kept.is_empty() { path.to_string() } else { format!("{path}?{}", kept.join("&")) }
+}
+
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -181,5 +190,26 @@ mod tests {
         });
         let a = Access::from_grant(Some(&key), None, 0);
         assert_eq!(a.params("f1", false, 1_000), a.params("f1", false, 11_000));
+    }
+
+    #[test]
+    fn a_picture_keeps_its_cache_key_when_the_signature_rotates() {
+        let key = json!({
+            "key": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([3u8; 32]),
+            "user": "u1",
+            "until": 9_999_999_999i64,
+            "now": 0,
+        });
+        let a = Access::from_grant(Some(&key), None, 0);
+        let (now, later) = (a.url("h", true, "f1", true, 0), a.url("h", true, "f1", true, 600_000));
+        assert_ne!(now, later);
+        assert_eq!(cache_key(&now), "https://h/api/uploads/files/f1?thumb=1");
+        assert_eq!(cache_key(&now), cache_key(&later));
+        assert_ne!(cache_key(&now), cache_key(&a.url("h", true, "f1", false, 0)));
+        let card = a.preview_image_url("h", true, "p1", 0);
+        assert_eq!(cache_key(&card), "https://h/api/link-preview/image/p1");
+        assert_eq!(cache_key("https://h/api/uploads/files/f1?t=tok"), "https://h/api/uploads/files/f1");
+        assert_eq!(cache_key("https://elsewhere/a.png?s=64&e=1"), "https://elsewhere/a.png?s=64&e=1");
+        assert_eq!(cache_key("https://h/icon?v=x"), "https://h/icon?v=x");
     }
 }

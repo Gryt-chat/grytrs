@@ -187,6 +187,7 @@ pub fn dm_history_line(server_name: &str) -> String {
 pub const WAITING_LINE: &str = "Waiting for the server";
 pub const NEW_LINE_READ_MS: i64 = 3_000;
 pub const FAR_SCREENS: f32 = 2.0;
+pub const AT_BOTTOM_PX: f32 = 120.0;
 
 pub const FAILED_LINE: &str = "Failed to send";
 
