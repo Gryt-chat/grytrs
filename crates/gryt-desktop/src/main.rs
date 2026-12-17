@@ -762,6 +762,7 @@ pub struct Shared {
     pub mls_reports: bool,
     pub dm_shown: std::collections::HashMap<String, usize>,
     pub group_plaintext: Option<group_dm::Held>,
+    pub leaving_group: Option<(String, String)>,
     pub dm_peer_in_clear: Option<String>,
     pub pretend_width: Option<i64>,
     pub real_width: Option<i64>,
@@ -5403,6 +5404,11 @@ impl Client {
             conversation_id: conversation_id.to_string(),
             target_server_user_id: server_user_id.to_string(),
         });
+    }
+
+    pub fn ask_leave_group(&self, conversation_id: &str) {
+        let title = dm_feeds::store().all().iter().find(|e| e.conversation.conversation_id == conversation_id).map(|e| gryt_core::dm::conversation_title(&e.conversation)).unwrap_or_else(|| "this group".into());
+        self.shared.lock().expect("ui state").leaving_group = Some((conversation_id.to_string(), title));
     }
 
     pub fn leave_group(&self, conversation_id: &str) {
@@ -12373,6 +12379,7 @@ impl Render for Client {
             .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, &self.group_name_field, cx)))
             .children(pop("group_dm_plaintext", &view, |view| group_dm::prompt(&view, cx)))
+            .children(pop("group_dm_leave", &view, |view| group_dm::leave_prompt(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
             .children(pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, &self.overview_fields, cx)))

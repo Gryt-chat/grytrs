@@ -588,7 +588,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                     cx.listener({
                         let id = c.conversation_id.clone();
                         move |this, _, _, cx| {
-                            this.leave_group(&id);
+                            this.ask_leave_group(&id);
                             cx.notify();
                         }
                     }),
