@@ -711,7 +711,6 @@ pub struct Shared {
     pub first_run: first_run::State,
     pub tour: Option<tour::State>,
     pub tour_settings: Option<(String, String)>,
-    pub owner_tour_checked: bool,
     pub terms_files: Vec<composer::Staged>,
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
