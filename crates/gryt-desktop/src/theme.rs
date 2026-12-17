@@ -588,22 +588,21 @@ const GLASS_VARS: [&str; 8] = [
 ];
 
 pub struct DialogGlass {
-    pub blur: f32,
-    pub opacity: f32,
-    pub lens: gpui::BackdropLens,
+    pub fill: f32,
+    pub glass: gpui::BackdropGlass,
 }
 
 pub fn dialog_glass() -> Option<DialogGlass> {
-    let blur = glass_set("dialog-blur").unwrap_or(16.0);
-    let get = |k, test: f32| glass_set(k).unwrap_or(test);
+    let base = gpui::BackdropGlass::THICK.with_darkness(if is_light() { 0.0 } else { 1.0 });
     Some(DialogGlass {
-        blur,
-        opacity: glass_set("dialog-opacity").unwrap_or(0.45),
-        lens: gpui::BackdropLens {
-            refraction: gpui::px(get("dialog-refraction", 14.0)),
-            width: gpui::px(get("dialog-edge", 22.0)),
-            rim: get("dialog-rim", 0.7),
-            dispersion: get("dialog-dispersion", 0.2),
+        fill: glass_set("dialog-opacity").unwrap_or(0.0),
+        glass: gpui::BackdropGlass {
+            blur: glass_set("dialog-blur").unwrap_or(base.blur),
+            refraction: glass_set("dialog-refraction").unwrap_or(base.refraction),
+            depth: glass_set("dialog-edge").unwrap_or(base.depth),
+            rim: glass_set("dialog-rim").unwrap_or(base.rim),
+            dispersion: glass_set("dialog-dispersion").unwrap_or(base.dispersion),
+            ..base
         },
     })
 }
