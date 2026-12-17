@@ -95,6 +95,7 @@ mod rich_presence_page;
 mod watched_programs;
 mod wakeups;
 mod rail_cache;
+mod rail_hover;
 mod voice_moved;
 mod view_cache;
 mod member_cache;
@@ -11390,6 +11391,9 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
                         .aria_label("Direct messages")
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
+                        .relative()
+                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Direct messages"), *over))
+                        .child(rail_hover::anchor(&rail_hover::Target::Tip("Direct messages")))
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -11444,6 +11448,11 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         })),
                                 )
                                 .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
+                                .child(rail_hover::anchor(&rail_hover::Target::Card(item.host.clone())))
+                                .on_hover({
+                                    let host = item.host.clone();
+                                    move |over, _, _| rail_hover::point(rail_hover::Target::Card(host.clone()), *over)
+                                })
                                 .children(item.call.map(|(live, transmitting)| {
                                     div()
                                         .absolute()
@@ -11500,6 +11509,8 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
                         .aria_label("Add new server")
                         .relative()
+                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Add new server"), *over))
+                        .child(rail_hover::anchor(&rail_hover::Target::Tip("Add new server")))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
                             add_server::open(this, window, cx);
                             cx.notify();
@@ -12302,6 +12313,7 @@ impl Render for Client {
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx).or(keyring_banner))
             .when(!view.tiny(), |d| d.child(rail))
+            .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
             .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![welcome::page(&view, self, cx)] } else { match states::pane(&view, cx) {
                 Some(state) => vec![state],
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
