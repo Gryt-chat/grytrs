@@ -12094,6 +12094,7 @@ impl Render for Client {
         let keyring_banner = secret_service::strip(cx);
         #[cfg(not(target_os = "linux"))]
         let keyring_banner: Option<gpui::AnyElement> = None;
+        let no_servers = self.servers.is_empty();
         let app = div()
             .key_context("Gryt")
             .track_focus(&text_select::focus_handle(cx))
@@ -12412,7 +12413,7 @@ impl Render for Client {
             .children(pop("add_server_dialog", &view, |view| add_server::dialog(&view, self, cx)))
             .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(self, window, cx)))
             .children(pop("terms_prompt", &view, |view| terms::prompt(&view, cx)))
-            .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
+            .children(pop("first_run_welcome", &view, |view| (no_servers && view.discovery_opened.is_none()).then(|| first_run::welcome(&view, cx)).flatten()))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
             .children(pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)))
             .children(lightbox::render(&view, window, cx))
