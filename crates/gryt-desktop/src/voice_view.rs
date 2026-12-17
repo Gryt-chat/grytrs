@@ -381,6 +381,7 @@ pub struct ShareTile {
     name: Option<String>,
     track: u8,
     sound: bool,
+    worn: Option<String>,
 }
 
 fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile> {
@@ -390,7 +391,9 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
         let Some(client) = view.clients.iter().find(|c| &c.server_user_id == user && c.has_joined_channel && c.voice_channel_id == channel) else {
             continue;
         };
-        let nickname = view.members.iter().find(|m| &m.id == user).map(|m| m.name.clone()).unwrap_or_default();
+        let member = view.members.iter().find(|m| &m.id == user);
+        let nickname = member.map(|m| m.name.clone()).unwrap_or_default();
+        let worn = member.and_then(|m| m.worn.clone());
         for i in 0..si::share_count(client) {
             let share = si::share_of(client, i);
             let (own, track) = (*user == view.me, si::track_of(&share, i));
@@ -401,6 +404,7 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
                 nickname: nickname.clone(),
                 sound: if own { crate::share_ui::own_sound(track) } else { !share.audio_stream_id.is_empty() },
                 name: share.name,
+                worn: worn.clone(),
                 track,
             });
         }
@@ -436,15 +440,21 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
     let base = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(voice_layout::tile_radius(h))).overflow_hidden();
     if !watched {
         let (user, track) = (s.user.clone(), s.track);
+        let tint = gryt_core::tile_tint::tile_tint(&s.nickname, None, Some((Some(&s.nickname), s.worn.as_deref())));
+        let (edge, glow) = tint_fill(&tint, w, h);
+        let rim = gpui::hsla((tint.hue / 360.0) as f32, (tint.sat / 100.0) as f32, ((tint.light + 18.0).min(70.0) / 100.0) as f32, 1.0);
         return base
+            .bg(edge)
+            .border_2()
+            .border_color(rim)
+            .children(glow)
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .gap_2()
-            .bg(rgb(t::NEUTRAL_4))
-            .child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 28.0, t::TEXT))
-            .child(div().text_size(px(13.0)).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(title))
+            .child(div().relative().child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 28.0, 0xffffff)))
+            .child(div().relative().text_size(px(13.0)).font_weight(gpui::FontWeight::BOLD).text_color(rgb(0xffffff)).child(title))
             .child(ui::button(gpui::ElementId::Name(format!("watch-{}", s.id).into()), ui::Tone::Primary, ui::Size::Small).child("Watch").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |_, _, _, cx| {
@@ -1308,6 +1318,26 @@ fn glow_steps(reach: f32) -> usize {
     ((reach / 8.0).round() as usize).clamp(24, 96)
 }
 
+fn tint_fill(tint: &gryt_core::tile_tint::TileTint, w: f32, h: f32) -> (gpui::Hsla, impl Iterator<Item = gpui::Div>) {
+    let hsl = |s: f64, l: f64| gpui::hsla((tint.hue / 360.0) as f32, (s / 100.0) as f32, (l / 100.0) as f32, 1.0);
+    let edge = hsl((tint.sat + 7.0).min(100.0), (tint.light * 0.48).round());
+    let reach = 0.75 * ((w * 0.5).powi(2) + (h * 0.58).powi(2)).sqrt();
+    let centre = hsl(tint.sat.round(), tint.light.round());
+    let (gx, gy) = (w * 0.5, h * 0.42);
+    let steps = glow_steps(reach);
+    let glow = (1..=steps).map(move |k| {
+        let r = reach * (steps - k + 1) as f32 / steps as f32;
+        div()
+            .absolute()
+            .left(px(gx - r))
+            .top(px(gy - r))
+            .size(px(2.0 * r))
+            .rounded_full()
+            .bg(gpui::Hsla { a: 1.0 / (steps - k + 1) as f32, ..centre })
+    });
+    (edge, glow)
+}
+
 fn muted_badge(tint: &gryt_core::tile_tint::TileTint, deafened: bool, h: f32) -> AnyElement {
     let size = if h >= 170.0 { 28.0 } else { 20.0 };
     let bg = gpui::hsla(
@@ -1355,21 +1385,7 @@ fn tile(
     let held = view.drag_handle.clone();
     let tint = gryt_core::tile_tint::tile_tint(&m.name, None, Some((Some(&m.name), m.worn.as_deref())));
     let hsl = |s: f64, l: f64| gpui::hsla((tint.hue / 360.0) as f32, (s / 100.0) as f32, (l / 100.0) as f32, 1.0);
-    let edge = hsl((tint.sat + 7.0).min(100.0), (tint.light * 0.48).round());
-    let reach = 0.75 * ((w * 0.5).powi(2) + (h * 0.58).powi(2)).sqrt();
-    let centre = hsl(tint.sat.round(), tint.light.round());
-    let (gx, gy) = (w * 0.5, h * 0.42);
-    let steps = glow_steps(reach);
-    let glow = (1..=steps).map(move |k| {
-        let r = reach * (steps - k + 1) as f32 / steps as f32;
-        div()
-            .absolute()
-            .left(px(gx - r))
-            .top(px(gy - r))
-            .size(px(2.0 * r))
-            .rounded_full()
-            .bg(gpui::Hsla { a: 1.0 / (steps - k + 1) as f32, ..centre })
-    });
+    let (edge, glow) = tint_fill(&tint, w, h);
     let ring = div()
         .absolute()
         .top(px(-2.0 - voice_layout::SPEAKING_RING))
