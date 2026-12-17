@@ -447,6 +447,7 @@ pub fn scope_for(view: &Shared, open: &Open) -> gryt_core::mark_read::Scope {
 pub fn tallies(view: &Shared) -> gryt_core::mark_read::Tallies {
     gryt_core::mark_read::Tallies {
         unread: view.unread.clone(),
+        mentions: view.mentions.clone(),
         ..Default::default()
     }
 }

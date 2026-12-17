@@ -38,6 +38,12 @@ pub struct ChannelAnswers {
     pub can_join: Option<bool>,
 }
 
+impl ChannelAnswers {
+    pub fn locked(&self, kind: &str) -> bool {
+        kind == "voice" && self.can_join == Some(false)
+    }
+}
+
 pub fn can_in(channel: Option<&ChannelAnswers>, server_wide: impl Fn(&str) -> bool, permission: &str) -> bool {
     if let Some(mine) = channel.and_then(|c| c.my_permissions.as_ref()) {
         if CHANNEL.contains(&permission) {
@@ -112,5 +118,14 @@ mod tests {
         assert_eq!(held_role_ids("admin", None), v(&["admin"]));
         assert_eq!(held_role_ids("admin", Some(&v(&["admin", "dj"]))), v(&["admin", "dj"]));
         assert!(held_role_ids("", None).is_empty());
+    }
+
+    #[test]
+    fn only_a_voice_channel_the_server_refuses_is_locked() {
+        let refused = ChannelAnswers { can_join: Some(false), ..Default::default() };
+        assert!(refused.locked("voice"));
+        assert!(!refused.locked("text"));
+        assert!(!ChannelAnswers::default().locked("voice"));
+        assert!(!ChannelAnswers { can_join: Some(true), ..Default::default() }.locked("voice"));
     }
 }
