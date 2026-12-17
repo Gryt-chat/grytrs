@@ -185,11 +185,14 @@ jobs:
           trap 'rm -f "$key"' EXIT
           scripts/bundle-win.sh helper/gryt-voice.exe "$key" dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: dist/*
-          if-no-files-found: error
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: scripts/publish-release.sh dist
 
   build-mac:
     name: Build macOS
@@ -281,11 +284,14 @@ jobs:
           rm -rf dist/GrytRS.app
           cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac
-          path: dist/*
-          if-no-files-found: error
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: scripts/publish-release.sh dist
 
   build-linux:
     name: Build Linux
@@ -349,45 +355,24 @@ jobs:
           mv "appimage/$name.AppImage" dist/
           cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/$name.AppImage" "$VERSION" linux "$key" dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          path: dist/*
-          if-no-files-found: error
-
-  publish:
-    name: Publish release
-    needs: [prepare, build-windows, build-mac, build-linux]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Draft, upload, then publish
+      - name: Publish
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-        run: |
-          set -euo pipefail
-          ls -la dist
-          flags=(--draft --title "GrytRS $VERSION" --notes "GrytRS $VERSION. Windows: GrytRS-$VERSION-win-x64-setup.exe. macOS: GrytRS-$VERSION-mac-arm64.zip. Linux: GrytRS-$VERSION-linux-x86_64.AppImage.")
-          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" dist/*
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+        run: scripts/publish-release.sh dist
 
   cleanup:
     name: Clean up a failed release
-    needs: [prepare, build-windows, build-mac, build-linux, publish]
+    needs: [prepare, build-windows, build-mac, build-linux]
     if: >-
       always() &&
       needs.prepare.result == 'success' &&
       (needs.build-windows.result != 'success' ||
       needs.build-mac.result != 'success' ||
-      needs.build-linux.result != 'success' ||
-      needs.publish.result != 'success')
+      needs.build-linux.result != 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
