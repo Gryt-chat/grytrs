@@ -295,7 +295,8 @@ here, ahead of everything else, against the TSX.
       header and a `max-h-96` list, closed by a press outside or Escape. A
       row jumps to its message. The list says Loading until `chat:pins`
       answers, and after 6 seconds or a `chat:error` says it couldn't load,
-      with Try again. Not run yet (GRYT-2167).
+      with Try again. Checked on the Mac with the server stopped: Loading,
+      then the error after 6 seconds, and Try again loads it once it's back.
 - [x] `WelcomeMessage` — the empty channel
 - [x] a Markdown parser for the subset Gryt's messages carry. A written
       link opens only for http, https and mailto (`links::safe_href`); any
@@ -1752,7 +1753,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       People come from every joined server: each one's members, permissions
       and `contact:reachable` answer are read, the answer is asked for from
       each when the dialog opens, and `dm:open` or `dm:group:create` goes to
-      the person's own server. Not run against two servers yet.
+      the person's own server. Checked with two servers: a person only on the
+      other one is listed with its name, and picking them opens the DM there.
+      A DM on another server, from here or from the list, switches to that
+      server first and stays in Messages, as `DmSpaceSidebar` does.
 - [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`
       with it. The middle of the messages space while nothing is open.
       `server:clients` had never been ported, and this row needs it: the
