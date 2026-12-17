@@ -3744,7 +3744,9 @@ impl Client {
             rtt = Some(r.rtt.clone());
             levels = Some(r.levels.clone());
         }
-        if helper_exited {
+        if helper_exited && tray::session_ending() {
+            eprintln!("engine   helper exited as the session ends");
+        } else if helper_exited {
             eprintln!("engine   helper exited");
             self.restart_engine();
         }
@@ -13926,6 +13928,13 @@ fn main() {
         cx.on_app_quit(|_| async { camera::stop() }).detach();
         #[cfg(any(windows, target_os = "linux"))]
         cx.on_app_quit(|_| async { updater::apply_on_quit() }).detach();
+        #[cfg(windows)]
+        cx.on_app_quit(|_| async {
+            if tray::session_ending() {
+                crash::leave(0);
+            }
+        })
+        .detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         #[cfg(target_os = "macos")]
