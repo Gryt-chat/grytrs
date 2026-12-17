@@ -165,6 +165,11 @@ pub(crate) fn block_on<F: std::future::Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime").block_on(f)
 }
 
+fn reason(answer: &Value) -> String {
+    let said = ["error_description", "message", "error"].iter().find_map(|k| answer[*k].as_str().filter(|s| !s.trim().is_empty()));
+    said.map(|s| format!(" {}", s.chars().take(200).collect::<String>())).unwrap_or_default()
+}
+
 fn post_form(url: &str, body: &str) -> Result<(u16, Value), String> {
     let body = gryt_core::http::Body { content_type: "application/x-www-form-urlencoded", bytes: body.as_bytes() };
     let r = block_on(gryt_core::http::send("POST", url, 256 * 1024, None, Some(&body))).map_err(|e| e.0)?;
@@ -233,7 +238,7 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
         return Err(APPROVAL.into());
     }
     if !(200..300).contains(&r.status) {
-        return Err(format!("The identity service said no ({}).", r.status));
+        return Err(format!("The identity service said no ({}).{}", r.status, reason(&answer)));
     }
     let certificate = Certificate::from_response(&answer)?;
     if certificate.sub != sub {
@@ -299,7 +304,7 @@ fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refres
     let code = oidc::callback_code(query, state)?;
     let (status, body) = post_form(&oidc::token_url(&issuer()), &oidc::code_body(&code, redirect, verifier))?;
     if !(200..300).contains(&status) {
-        return Err(format!("Signing in failed ({status})."));
+        return Err(format!("Signing in failed ({status}).{}", reason(&body)));
     }
     oidc::tokens_from(&body, crate::now_ms(), old_refresh)
 }
