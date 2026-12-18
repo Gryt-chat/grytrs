@@ -600,7 +600,7 @@ pub fn dialog_glass() -> gpui::BackdropGlass {
     let d = gryt_core::theme::document::DEFAULT_DIALOG;
     let get = |k, shipped: f64| glass_set(k).unwrap_or(shipped as f32);
     let tint = if is_light() { gpui::BackdropGlass::LIGHT_TINT } else { gpui::BackdropGlass::DARK_TINT };
-    gpui::BackdropGlass {
+    let g = gpui::BackdropGlass {
         // The shader blurs by mip level blur/10, so a theme's 0..32 px maps to twice that.
         blur: get("dialog-blur", d.blur) * 2.0,
         thickness: get("dialog-refraction", d.refraction),
@@ -609,7 +609,17 @@ pub fn dialog_glass() -> gpui::BackdropGlass {
         chromatic_strength: get("dialog-dispersion", d.dispersion),
         ..Default::default()
     }
-    .tinted(tint, get("dialog-opacity", d.opacity))
+    .tinted(tint, get("dialog-opacity", d.opacity));
+    if cupertino() { apple_glass(g) } else { g }
+}
+
+// Measured from NSGlassEffectView on macOS 26: a faint 1pt rim lit from above, and a lighter, thinner dark tint.
+fn apple_glass(mut g: gpui::BackdropGlass) -> gpui::BackdropGlass {
+    g.specular_angle = std::f32::consts::FRAC_PI_2;
+    g.specular_width = 1.0;
+    g.specular_blur = 1.0;
+    g.specular_opacity *= 0.35;
+    if is_light() { g } else { g.tinted(gpui::hsla(0., 0., 0.3, 1.), g.tint.a * 0.6) }
 }
 
 // Liquid glass is opt-in: only a theme with its own dialog glass gets it.

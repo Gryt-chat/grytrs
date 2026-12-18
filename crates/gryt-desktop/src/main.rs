@@ -10140,15 +10140,18 @@ fn sidebar_row(
             let locked = c.answers.locked(&c.kind);
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
-            // Cupertino: Finder and System Settings mark the picked row with a grey fill and keep the accent icon.
+            // Cupertino: an AppKit source list on macOS 26 has 24pt flush rows, no hover, and an accent fill only on the picked row.
             let apple = t::cupertino();
             let drawn = ui::button(
                 gpui::SharedString::from(c.id.clone()),
                 if selected && !apple { ui::Tone::Primary } else { ui::Tone::Ghost },
                 ui::Size::Small,
             )
-            .when(selected && apple, |d| d.bg(ui::system_fill(true)).text_color(rgb(t::TEXT)))
-            .when(apple && !icons, |d| d.rounded(px(10.0)))
+            .when(selected && apple && icons, |d| d.bg(ui::system_fill(true)))
+            .when(apple && !icons, |d| {
+                let (fill, ink) = if selected { (rgb(t::ACCENT).into(), t::ON_ACCENT) } else { (gpui::transparent_black(), if connected { t::ACCENT_11 } else { t::TEXT }) };
+                d.still(fill, rgb(ink)).rounded(px(6.0)).min_h(px(24.0))
+            })
             .when(!icons, |d| d.w_full().justify_start())
             .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
@@ -10167,7 +10170,7 @@ fn sidebar_row(
                         icons::CHAT_TEARDROP_TEXT_FILL
                     },
                     16.0,
-                    if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
+                    if selected && !(apple && icons) { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
                 )),
             )
             .children((!icons).then(|| {
@@ -10407,7 +10410,7 @@ fn sidebar(
         .flex()
         .flex_col()
         .w_full()
-        .gap_3()
+        .when(!t::cupertino() || icons, |d| d.gap_3())
         .items_center()
         .children(drawn_rows)
         .children(ghosts)
@@ -11122,7 +11125,7 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
 // Cupertino: the server rail and the channel list share one floating sidebar, never two slabs.
 fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui::AnyElement {
     if !titlebar::flush() {
-        return crate::ui::sheet(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element();
+        return crate::ui::glass(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element();
     }
     // The negative margins take back the window's padding so the sidebar meets three edges.
     div()
