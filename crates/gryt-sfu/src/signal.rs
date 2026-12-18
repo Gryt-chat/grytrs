@@ -132,6 +132,9 @@ async fn control(sfu: &Arc<Sfu>, c: &Conn, reader: &mut Reader) -> Ended {
             "user_capabilities" if sfu.rooms.server_owns_room(server_id, password, room_id) => {
                 let caps = d["capabilities"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
                 sfu.rooms.set_capabilities(room_id, user_id, caps);
+                if let Some(video) = &sfu.video {
+                    video.refresh_ceilings(room_id);
+                }
             }
             "sync_request" if sfu.rooms.credentials_ok(server_id, password) => c.send_json("sync_response", &sfu.rooms.sync_rooms(server_id)),
             "virtual_voice_join" if parsed.is_some() && d.get("listen").is_none_or(|v| v.is_boolean() || v.is_null()) => crate::virtual_voice::join(sfu, c, &mut virtuals, &d),
