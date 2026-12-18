@@ -40,7 +40,7 @@ pub fn secondary() -> gpui::Hsla {
 }
 
 pub fn transcript() -> gpui::Rgba {
-    gpui::rgb(if t::is_light() { 0xffffff } else { 0x1e1e1e })
+    gpui::rgb(if t::is_light() { 0xffffff } else { 0x191919 })
 }
 
 pub fn code_fill() -> gpui::Hsla {
