@@ -103,7 +103,7 @@ fn close(this: &Client) {
     if in_dm {
         this.shared.lock().expect("ui state").dm_search = false;
     } else {
-        close(this);
+        this.open_panel(Panel::None);
     }
 }
 
