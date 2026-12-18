@@ -253,6 +253,7 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     let done = (|| -> rusqlite::Result<Option<bool>> {
         let db = db.lock().unwrap();
         channels::delete_channel(&db, &channel_id)?;
+        crate::message_cache::forget(state, &channel_id);
         forget_dedupe(state);
         let now = crate::time::iso_now();
         if let Ok(items) = channels::list_sidebar_items(&db) {

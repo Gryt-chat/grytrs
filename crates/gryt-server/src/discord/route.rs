@@ -82,6 +82,7 @@ pub(crate) async fn link(state: &Arc<State>, req: Request<Incoming>, rest: &str)
         if let Err(e) = super::commands::link(&db, &discord_user_id, &sid, &sid, "code") {
             eprintln!("[DiscordBridge] {e}");
         }
+        crate::message_cache::reset(state);
     }
     let (s2, d2, sid2) = (state.clone(), discord_user_id.clone(), sid.clone());
     tokio::spawn(async move { super::commands::give_roles(&s2, &d2, &sid2).await });
@@ -251,6 +252,7 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
                 if let Err(e) = super::commands::link(&db.lock().unwrap(), &discord_user_id, sid, &actor, "admin") {
                     return failed(e);
                 }
+                crate::message_cache::reset(state);
                 let (s2, d2, sid2) = (state.clone(), discord_user_id.clone(), sid.to_string());
                 tokio::spawn(async move { super::commands::give_roles(&s2, &d2, &sid2).await });
                 crate::moderation::audit(&db.lock().unwrap(), Some(&actor), "discord_link", Some(sid), Some(json!({ "discordUserId": discord_user_id, "proof": "admin" })));
@@ -259,6 +261,7 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
             Method::DELETE => match { let gone = super::db::unlink(&db.lock().unwrap(), &discord_user_id); gone } {
                 Ok(false) => json(StatusCode::NOT_FOUND, &json!({ "error": "not_linked" })),
                 Ok(true) => {
+                    crate::message_cache::reset(state);
                     crate::moderation::audit(&db.lock().unwrap(), Some(&actor), "discord_unlink", Some(&discord_user_id), None);
                     json(StatusCode::OK, &json!({ "ok": true }))
                 }
