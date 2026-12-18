@@ -74,11 +74,15 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_col()
                 .flex_none()
                 .gap(px(14.0))
-                .children((!shown_incoming.is_empty()).then(|| inset_group(&shown_incoming, true, None, cx)))
-                .children(
-                    (!shown_unconfirmed.is_empty())
-                        .then(|| inset_group(&shown_unconfirmed, false, Some(fl::UNCONFIRMED_LINE), cx)),
-                ),
+                .children((!shown_incoming.is_empty()).then(|| {
+                    inset_group(shown_incoming.iter().map(|r| inset_row(r, true, cx)).collect(), None)
+                }))
+                .children((!shown_unconfirmed.is_empty()).then(|| {
+                    inset_group(
+                        shown_unconfirmed.iter().map(|r| inset_row(r, false, cx)).collect(),
+                        Some(fl::UNCONFIRMED_LINE),
+                    )
+                })),
         );
     } else if requests > 0 {
         body = body
@@ -96,7 +100,15 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .collect::<Vec<_>>(),
             );
     }
-    if !shown_friends.is_empty() {
+    if !shown_friends.is_empty() && t::cupertino() {
+        let rows = shown_friends
+            .iter()
+            .map(|r| inset_friend(view, r, &server_name(&r.host), clashing.contains(&r.name), cx))
+            .collect();
+        body = body
+            .child(heading("Friends", shown_friends.len()))
+            .child(inset_group(rows, None));
+    } else if !shown_friends.is_empty() {
         body = body.child(heading("Friends", shown_friends.len())).children(
             shown_friends
                 .iter()
@@ -118,6 +130,28 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 }
 
 fn heading(title: &str, count: usize) -> AnyElement {
+    if t::cupertino() {
+        return div()
+            .flex()
+            .flex_none()
+            .items_end()
+            .px(px(10.0))
+            .pt(px(16.0))
+            .pb(px(8.0))
+            .child(
+                div()
+                    .text_size(px(17.0))
+                    .line_height(px(22.0))
+                    .font_family(t::font_body_bold())
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(t::TEXT))
+                    .child(title.to_string()),
+            )
+            .child(
+                div().ml_auto().text_size(px(13.0)).line_height(px(18.0)).text_color(rgb(t::MUTED)).child(count.to_string()),
+            )
+            .into_any_element();
+    }
     div()
         .flex()
         .flex_none()
@@ -128,13 +162,16 @@ fn heading(title: &str, count: usize) -> AnyElement {
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::MUTED))
-        .when(t::cupertino(), |d| d.text_size(px(11.0)).line_height(px(14.0)))
         .child(title.to_string())
         .child(div().ml_auto().child(count.to_string()))
         .into_any_element()
 }
 
 fn face(view: &Shared, r: &Row) -> AnyElement {
+    face_at(view, r, FACE)
+}
+
+fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
     let presence = (view.host == r.host)
         .then(|| {
             view.members
@@ -149,18 +186,18 @@ fn face(view: &Shared, r: &Row) -> AnyElement {
     {
         Some(image) => img(image)
             .flex_none()
-            .size(px(FACE))
-            .rounded(px(FACE / 2.0))
+            .size(px(side))
+            .rounded(px(side / 2.0))
             .into_any_element(),
         None => div()
             .flex()
             .items_center()
             .justify_center()
             .flex_none()
-            .size(px(FACE))
-            .rounded(px(FACE / 2.0))
+            .size(px(side))
+            .rounded(px(side / 2.0))
             .bg(rgb(t::tile_colour(&r.server_user_id)))
-            .text_size(px(FACE * 0.4))
+            .text_size(px(side * 0.4))
             .text_color(rgb(t::ON_ACCENT))
             .child(crate::ui::owl_fill(&r.name))
             .into_any_element(),
@@ -261,6 +298,7 @@ fn answers(r: &Row, asking: bool, cx: &mut Context<Client>) -> gpui::Div {
     div()
         .flex()
         .gap(px(6.0))
+        .when(t::cupertino(), |d| d.flex_row_reverse())
         .child(
             ui::button(
                 gpui::SharedString::from(format!("friend-yes-{}", r.server_user_id)),
@@ -284,7 +322,7 @@ fn answers(r: &Row, asking: bool, cx: &mut Context<Client>) -> gpui::Div {
         .child(
             ui::button(
                 gpui::SharedString::from(format!("friend-no-{}", r.server_user_id)),
-                ui::Tone::Neutral,
+                if t::cupertino() { ui::Tone::Ghost } else { ui::Tone::Neutral },
                 ui::Size::XSmall,
             )
             .flex_none()
@@ -303,25 +341,25 @@ fn answers(r: &Row, asking: bool, cx: &mut Context<Client>) -> gpui::Div {
         )
 }
 
-const INSET_FACE: f32 = 32.0;
+const INSET_FACE: f32 = 40.0;
 
 // Cupertino: an inset grouped list, one compact row each, the explanation once under the group.
-fn inset_group(rows: &[Row], asking: bool, footer: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+fn inset_group(rows: Vec<AnyElement>, footer: Option<&str>) -> AnyElement {
     let ink = if t::is_light() { gpui::black() } else { gpui::white() };
     let mut group = div()
         .flex()
         .flex_col()
         .flex_none()
-        .rounded(px(10.0))
+        .rounded(px(12.0))
         .border_1()
         .border_color(ink.opacity(0.06))
         .bg(ink.opacity(if t::is_light() { 0.03 } else { 0.05 }))
         .overflow_hidden();
-    for (i, r) in rows.iter().enumerate() {
+    for (i, row) in rows.into_iter().enumerate() {
         if i > 0 {
             group = group.child(div().h(px(1.0)).ml(px(20.0 + INSET_FACE)).mr(px(10.0)).bg(ink.opacity(0.1)));
         }
-        group = group.child(inset_row(r, asking, cx));
+        group = group.child(row);
     }
     div()
         .flex()
@@ -350,7 +388,7 @@ fn inset_row(r: &Row, asking: bool, cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .items_center()
         .gap(px(10.0))
-        .min_h(px(48.0))
+        .min_h(px(56.0))
         .px(px(10.0))
         .py(px(8.0))
         .child(
@@ -385,6 +423,93 @@ fn inset_row(r: &Row, asking: bool, cx: &mut Context<Client>) -> AnyElement {
                 })),
         )
         .child(answers(r, asking, cx).flex_none())
+        .into_any_element()
+}
+
+fn inset_friend(
+    view: &Shared,
+    r: &Row,
+    server_name: &str,
+    clashing: bool,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let member = (view.host == r.host)
+        .then(|| view.members.iter().find(|m| m.id == r.server_user_id))
+        .flatten();
+    let label = member.map(|m| t::presence_label(&m.presence).to_string());
+    let status = fl::status_line(
+        member.map(|m| m.presence.as_str()),
+        label.as_deref(),
+        member.and_then(|m| m.activity.as_deref()),
+        server_name,
+        clashing,
+    );
+    let open = (r.host.clone(), r.server_user_id.clone());
+    let menu = (r.host.clone(), r.server_user_id.clone(), r.name.clone());
+    let more = menu.clone();
+    let line = |size: f32, height: f32| {
+        div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(size)).line_height(px(height))
+    };
+    div()
+        .id(gpui::SharedString::from(format!("friend-{}", r.server_user_id)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                let (host, server_user_id, name) = menu.clone();
+                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Row });
+                cx.notify();
+            }),
+        )
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .min_h(px(56.0))
+        .px(px(10.0))
+        .py(px(8.0))
+        .child(face_at(view, r, INSET_FACE))
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .flex_col()
+                .min_w(px(0.0))
+                .child(
+                    line(13.0, 16.0)
+                        .font_family(t::font_body_semibold())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(t::TEXT))
+                        .child(emoji::shortcodes(&r.name).to_string()),
+                )
+                .child(line(11.0, 14.0).text_color(rgb(t::MUTED)).child(status)),
+        )
+        .child(
+            ui::button(
+                gpui::SharedString::from(format!("friend-msg-{}", r.server_user_id)),
+                ui::Tone::Neutral,
+                ui::Size::XSmall,
+            )
+            .flex_none()
+            .child(crate::ui::lift("Message"))
+            .on_release(cx.listener(move |this, _, _, cx| {
+                let (host, id) = open.clone();
+                this.message_person(&host, &id);
+                cx.notify();
+            })),
+        )
+        .child(
+            ui::icon_button(
+                gpui::SharedString::from(format!("friend-more-{}", r.server_user_id)),
+                ui::Tone::Ghost,
+                ui::Size::Small,
+            )
+            .aria_label("More")
+            .child(icons::icon(icons::DOTS_THREE_BOLD, 16.0, t::MUTED))
+            .on_release(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                let (host, server_user_id, name) = more.clone();
+                this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at: e.position, kind: crate::friend_menu::Kind::Row });
+                cx.notify();
+            })),
+        )
         .into_any_element()
 }
 
