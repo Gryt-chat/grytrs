@@ -7,9 +7,9 @@ on:
     branches: [main]
     paths-ignore: ['**.md', 'LICENSE']
 
-# A PR's newer push replaces its older run; every commit on main gets a result of its own.
+# A newer push replaces the older run, on main too, so stale runs don't hold the runners a release needs.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -64,7 +64,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-latest, ubuntu-24.04]
+        # macOS already ran on the PR, and the macOS runners are the ones a release waits for.
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-2022","ubuntu-24.04"]' || '["windows-2022","macos-latest","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
