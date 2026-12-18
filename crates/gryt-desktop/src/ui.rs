@@ -97,6 +97,57 @@ fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
     }
 }
 
+pub trait Release: StatefulInteractiveElement {
+    // GPUI's click: fires on release over the pressed element, and a release elsewhere or a drag cancels it.
+    fn on_release(self, f: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> Self {
+        self.on_click(move |e, window, cx| {
+            if let Some(down) = released_press(e) {
+                f(&down, window, cx);
+            }
+        })
+    }
+
+    fn stop_press(self) -> Self {
+        self.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    }
+
+    // A menu item: a click picks it, and so does a press on the menu's trigger dragged here and let go.
+    fn on_pick(self, f: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> Self {
+        let f = std::rc::Rc::new(f);
+        let dragged = f.clone();
+        self.on_mouse_down(gpui::MouseButton::Left, |_, _, _| MENU_PRESS.set(None))
+            .on_mouse_up(gpui::MouseButton::Left, move |e, window, cx| {
+                if dragged_from_menu_press(e.position) {
+                    dragged(&gpui::MouseDownEvent { button: e.button, position: e.position, modifiers: e.modifiers, click_count: 1, ..Default::default() }, window, cx);
+                }
+            })
+            .on_release(move |e, window, cx| f(e, window, cx))
+    }
+}
+
+impl<E: StatefulInteractiveElement> Release for E {}
+
+thread_local!(static MENU_PRESS: std::cell::Cell<Option<gpui::Point<gpui::Pixels>>> = const { std::cell::Cell::new(None) });
+
+pub fn menu_pressed(at: gpui::Point<gpui::Pixels>) {
+    MENU_PRESS.set(Some(at));
+}
+
+// A menu that opens under the pointer would otherwise pick on the release of the press that opened it.
+const DRAG_TO_PICK: f64 = 4.0;
+
+fn dragged_from_menu_press(up: gpui::Point<gpui::Pixels>) -> bool {
+    MENU_PRESS.take().is_some_and(|at| (up - at).magnitude() > DRAG_TO_PICK)
+}
+
+fn released_press(e: &gpui::ClickEvent) -> Option<gpui::MouseDownEvent> {
+    match e {
+        gpui::ClickEvent::Mouse(m) => Some(m.down.clone()),
+        gpui::ClickEvent::Touch(t) if !t.long_press => Some(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: t.position, click_count: t.tap_count, ..Default::default() }),
+        _ => None,
+    }
+}
+
 // AppKit's systemFill: the grey behind push buttons, pop-ups and segmented controls.
 pub fn system_fill(hover: bool) -> gpui::Hsla {
     let a = if hover { 0.16 } else { 0.1 };
@@ -1385,5 +1436,41 @@ mod overscroll_tests {
         pull("t", 80.0);
         pull("t", -10.0);
         assert!(PULL.with_borrow(|m| m["t"].0) < 0.0);
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::released_press;
+    use gpui::{point, px, ClickEvent, KeyboardClickEvent, MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, TouchClickEvent};
+
+    #[test]
+    fn a_mouse_click_hands_over_the_press_it_started_with() {
+        let down = MouseDownEvent { button: MouseButton::Left, position: point(px(10.0), px(20.0)), click_count: 2, ..Default::default() };
+        let up = MouseUpEvent { button: MouseButton::Left, position: point(px(12.0), px(21.0)), click_count: 2, ..Default::default() };
+        let got = released_press(&ClickEvent::Mouse(MouseClickEvent { down, up })).expect("a mouse click acts");
+        assert_eq!(got.position, point(px(10.0), px(20.0)));
+        assert_eq!(got.click_count, 2);
+    }
+
+    #[test]
+    fn enter_and_space_are_left_to_the_key_handlers() {
+        assert!(released_press(&ClickEvent::Keyboard(KeyboardClickEvent::default())).is_none());
+    }
+
+    #[test]
+    fn a_press_on_a_menu_trigger_picks_only_where_it_was_dragged_to() {
+        super::menu_pressed(point(px(100.0), px(100.0)));
+        assert!(!super::dragged_from_menu_press(point(px(101.0), px(102.0))), "let go where it was pressed");
+        super::menu_pressed(point(px(100.0), px(100.0)));
+        assert!(super::dragged_from_menu_press(point(px(100.0), px(140.0))));
+        assert!(!super::dragged_from_menu_press(point(px(100.0), px(140.0))), "one press picks once");
+    }
+
+    #[test]
+    fn a_tap_acts_and_a_long_press_does_not() {
+        let tap = TouchClickEvent { position: point(px(5.0), px(6.0)), tap_count: 1, long_press: false };
+        assert_eq!(released_press(&ClickEvent::Touch(tap.clone())).map(|d| d.position), Some(point(px(5.0), px(6.0))));
+        assert!(released_press(&ClickEvent::Touch(TouchClickEvent { long_press: true, ..tap })).is_none());
     }
 }

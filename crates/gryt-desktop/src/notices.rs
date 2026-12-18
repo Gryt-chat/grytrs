@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, Client, Shared};
@@ -195,8 +196,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .underline()
                             .cursor_pointer()
                             .child("Details")
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |_, _, _, cx| cx.open_url(&url)),
                             ),
                     ),
@@ -213,8 +213,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                     .child(icons::icon(icons::X_BOLD, 12.0, t::MUTED))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             let host = this.shared.lock().expect("ui state").host.clone();
                             dismiss(&host, &ids);

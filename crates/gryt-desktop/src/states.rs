@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -81,8 +82,7 @@ fn retry(cx: &mut Context<Client>) -> crate::fade::Fade {
         .mt_1()
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
         .child(crate::ui::lift("Retry"))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(|this, _, _, cx| {
                 this.reconnect();
                 cx.notify();
@@ -109,8 +109,7 @@ fn timed_out(cx: &mut Context<Client>) -> gpui::Div {
                 .mt_1()
                 .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
                 .child(crate::ui::lift("Retry"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         let _ = this.commands.send(gryt_core::session::Command::Rejoin);
                         cx.notify();
@@ -167,8 +166,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 ui::button("state-resume", ui::Tone::Primary, ui::Size::Small)
                     .mt_1()
                     .child(crate::ui::lift("Use this server here again"))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.resume_here();
                             cx.notify();
@@ -325,8 +323,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             t::ON_ACCENT,
                                         ))
                                         .child(crate::ui::lift("Try now"))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
+                                        .on_release(
                                             cx.listener(|this, _, _, cx| {
                                                 this.reconnect();
                                                 cx.notify();
@@ -341,8 +338,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             t::NEUTRAL_11,
                                         ))
                                         .child(crate::ui::lift("Check the connection"))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
+                                        .on_release(
                                             cx.listener(|this, _, _, cx| {
                                                 this.run_doctor();
                                                 cx.notify();

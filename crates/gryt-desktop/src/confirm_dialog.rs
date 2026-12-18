@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, App, MouseButton, MouseDownEvent, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, MouseDownEvent, SharedString, Window};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use crate::{theme as t, ui};
@@ -106,12 +107,12 @@ pub fn confirm(c: Confirm) -> AnyElement {
         .flex_wrap()
         .justify_end()
         .gap_3()
-        .child(ui::button((id, 0usize), ui::Tone::Neutral, ui::Size::Small).child(cancel_label).on_mouse_down(MouseButton::Left, move |e, w, cx| on_cancel(e, w, cx)));
+        .child(ui::button((id, 0usize), ui::Tone::Neutral, ui::Size::Small).child(cancel_label).on_release(move |e, w, cx| on_cancel(e, w, cx)));
     if let Some((label, on_secondary)) = secondary {
-        buttons = buttons.child(ui::button((id, 1usize), ui::Tone::Secondary, ui::Size::Small).child(label).on_mouse_down(MouseButton::Left, on_secondary));
+        buttons = buttons.child(ui::button((id, 1usize), ui::Tone::Secondary, ui::Size::Small).child(label).on_release(on_secondary));
     }
     let yes = ui::button((id, 2usize), tone, ui::Size::Small).child(confirm_label);
-    buttons = buttons.child(if off { ui::off(yes) } else { yes.on_mouse_down(MouseButton::Left, on_confirm) });
+    buttons = buttons.child(if off { ui::off(yes) } else { yes.on_release(on_confirm) });
     let body = popup(width, title)
         .children(desc.map(description))
         .when(!children.is_empty(), |d| d.child(div().mt_4().flex().flex_col().gap_3().children(children)))
@@ -134,7 +135,7 @@ pub fn notice_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement>
         *NOTICE.lock().expect("notice") = None;
         cx.notify();
     });
-    let ok = ui::button(("notice", 0usize), ui::Tone::Neutral, ui::Size::Small).child("OK").on_mouse_down(MouseButton::Left, close);
+    let ok = ui::button(("notice", 0usize), ui::Tone::Neutral, ui::Size::Small).child("OK").on_release(close);
     let body = popup(512.0, title)
         .when(!message.is_empty(), |d| d.child(description(div().child(message).into_any_element())))
         .child(div().mt_4().flex().justify_end().gap_3().child(ok));
@@ -162,8 +163,8 @@ pub fn link_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement> {
         }
         cx.notify();
     });
-    let cancel = ui::button(("open-link", 0usize), ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, close);
-    let go = ui::button(("open-link", 1usize), ui::Tone::Primary, ui::Size::Small).child("Open link").on_mouse_down(MouseButton::Left, open);
+    let cancel = ui::button(("open-link", 0usize), ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(close);
+    let go = ui::button(("open-link", 1usize), ui::Tone::Primary, ui::Size::Small).child("Open link").on_release(open);
     let body = popup(512.0, "This link goes somewhere else".into())
         .child(description(div().child("The text shows one address, but the link opens this one:").into_any_element()))
         .child(div().p_3().rounded(px(t::radius_surface())).bg(rgb(t::SURFACE_RAISED)).text_size(px(t::TEXT_SM)).child(url))

@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::service_status::{self as ss, Banner, Glyph, Tone};
 use gryt_core::update_toast::{self as ut, Phase};
@@ -87,8 +88,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .ml_auto()
                     .flex_none()
                     .child(icons::icon(icons::X_REGULAR, 12.0, t::MUTED))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |_, _, _, cx| {
                             *dismissed().lock().expect("dismissed") = Some(message.clone());
                             crate::user_store_file::set(DISMISSED_KEY, message.clone().into());
@@ -121,8 +121,7 @@ pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
         .rounded_full()
         .cursor_pointer()
         .child(icons::icon(icons::X_BOLD, 12.0, t::MUTED))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(|this, _, _, cx| {
                 if let Some(s) = this.shared.lock().expect("ui state").update_toast.as_mut() {
                     s.dismissed = true;
@@ -159,7 +158,7 @@ pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::ACCENT_11))
                 .underline()
                 .child(label)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_this, _, _, cx| {
+                .on_release(cx.listener(move |_this, _, _, cx| {
                     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                     match phase {
                         Phase::Ready => crate::updater::restart_now(),
