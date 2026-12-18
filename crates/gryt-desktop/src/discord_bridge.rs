@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use serde_json::{json, Value};
 
 use gryt_core::discord_bridge::{self as db, Bridge};
@@ -143,7 +144,7 @@ fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Clie
                 ui::button("discord-connect", ui::Tone::Primary, ui::Size::Small)
                     .when(busy, ui::off)
                     .child(if b.configured { db::RECONNECT } else { db::CONNECT })
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.discord_connect(cx);
                         cx.notify();
                     })),
@@ -185,7 +186,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .text_color(rgb(t::ACCENT_11))
             .underline()
             .child(portal[1])
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.open_url(db::PORTAL_URL)));
+            .on_release(cx.listener(|_, _, _, cx| cx.open_url(db::PORTAL_URL)));
         let steps = div()
             .flex()
             .flex_col()
@@ -232,14 +233,13 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 ui::button("discord-open-invite", ui::Tone::Primary, ui::Size::Small)
                                     .child(icons::icon(icons::DISCORD_LOGO, 16.0, t::ON_ACCENT))
                                     .child(db::OPEN_INVITE)
-                                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                                    .on_release(cx.listener(move |_, _, _, cx| {
                                         if gryt_core::links::safe_href(&open) {
                                             cx.open_url(&open);
                                         }
                                     })),
                             )
-                            .child(ui::button("discord-copy-invite", ui::Tone::Ghost, ui::Size::Small).child(db::COPY_LINK).on_mouse_down(
-                                MouseButton::Left,
+                            .child(ui::button("discord-copy-invite", ui::Tone::Ghost, ui::Size::Small).child(db::COPY_LINK).on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                                     let mut st = this.shared.lock().expect("ui state");
@@ -279,7 +279,7 @@ fn copying(b: &Bridge, guild: &str, busy: bool, cx: &mut Context<Client>) -> Any
                     ui::button("discord-pause", ui::Tone::Ghost, ui::Size::Small)
                         .map(|b| if busy { crate::ui::off(b) } else { b })
                         .child(if pause { "Pause" } else { "Resume" })
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        .on_release(cx.listener(move |this, _, _, cx| {
                             this.discord_call("POST", "/copy/pause", Some(json!({ "paused": pause })), cx);
                             cx.notify();
                         })),
@@ -307,8 +307,7 @@ fn copying(b: &Bridge, guild: &str, busy: bool, cx: &mut Context<Client>) -> Any
         let direction = b.direction().to_string();
         card = card.child(
             div().flex().flex_wrap().items_center().gap_2().child(muted(db::COPY_FAILED)).child(
-                ui::button("discord-retry", ui::Tone::Primary, ui::Size::Small).child(db::TRY_AGAIN).on_mouse_down(
-                    MouseButton::Left,
+                ui::button("discord-retry", ui::Tone::Primary, ui::Size::Small).child(db::TRY_AGAIN).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.discord_call("POST", "/copy", Some(json!({ "direction": direction })), cx);
                         cx.notify();
@@ -336,7 +335,7 @@ fn switch_row(id: String, on: bool, label: &'static str, hint: Option<&'static s
                 .child(if hint.is_some() { medium(label) } else { div().child(label) })
                 .children(hint.map(|h| div().text_color(rgb(t::MUTED)).child(h))),
         )
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             flip(this, !on, cx);
             cx.notify();
         }))
@@ -357,7 +356,7 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
             .text_size(px(t::TEXT_SM))
             .child(crate::ui::radio(gpui::SharedString::from(format!("discord-direction-{value}-dot")), direction == value))
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .on_release(cx.listener(move |this, _, _, cx| {
                 this.discord_settings(json!({ "direction": value }), cx);
                 cx.notify();
             }))
@@ -386,24 +385,21 @@ fn unlink(s: &State, cx: &mut Context<Client>) -> AnyElement {
         div()
             .flex()
             .gap_2()
-            .child(ui::button("discord-unlink-yes", ui::Tone::Danger, ui::Size::Small).child("Unlink").on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("discord-unlink-yes", ui::Tone::Danger, ui::Size::Small).child("Unlink").on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").discord.confirm_unlink = false;
                     this.discord_call("DELETE", "", None, cx);
                     cx.notify();
                 }),
             ))
-            .child(ui::button("discord-unlink-no", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("discord-unlink-no", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").discord.confirm_unlink = false;
                     cx.notify();
                 }),
             ))
     } else {
-        div().flex().child(ui::button("discord-unlink", ui::Tone::Ghost, ui::Size::Small).child("Unlink\u{2026}").on_mouse_down(
-            MouseButton::Left,
+        div().flex().child(ui::button("discord-unlink", ui::Tone::Ghost, ui::Size::Small).child("Unlink\u{2026}").on_release(
             cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").discord.confirm_unlink = true;
                 cx.notify();

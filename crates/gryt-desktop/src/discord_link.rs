@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use serde_json::{json, Value};
 
 use gryt_core::discord_bridge as db;
@@ -18,8 +19,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").discord_link_open = false);
     let field = CODE.with(|c| c.borrow().clone());
     let close = |id: &'static str, cx: &mut Context<Client>| {
-        ui::icon_button(id, ui::Tone::Neutral, ui::Size::XSmall).child(icons::icon(icons::X_BOLD, 16.0, t::TEXT)).on_mouse_down(
-            MouseButton::Left,
+        ui::icon_button(id, ui::Tone::Neutral, ui::Size::XSmall).child(icons::icon(icons::X_BOLD, 16.0, t::TEXT)).on_release(
             cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").discord_link_open = false;
                 cx.notify();
@@ -58,8 +58,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_end()
                 .gap_2()
-                .child(ui::button("discord-link-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("discord-link-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").discord_link_open = false;
                         cx.notify();
@@ -69,7 +68,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     ui::button("discord-link-go", ui::Tone::Primary, ui::Size::Small)
                         .when(view.discord_link_busy, ui::off)
                         .child(db::LINK)
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .on_release(cx.listener(|this, _, _, cx| {
                             this.submit_discord_link(cx);
                             cx.notify();
                         })),
@@ -116,14 +115,13 @@ pub fn offer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         ui::button("discord-offer-go", ui::Tone::Primary, ui::Size::Small)
                             .child(icons::icon(icons::DISCORD_LOGO, 16.0, t::ON_ACCENT))
                             .child(db::OFFER_GO)
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            .on_release(cx.listener(|this, _, _, cx| {
                                 this.open_server_settings("discord", cx);
                                 cx.notify();
                             })),
                     )
                     .child(div().flex_1())
-                    .child(ui::button("discord-offer-later", ui::Tone::Ghost, ui::Size::Small).child(db::NOT_NOW).on_mouse_down(
-                        MouseButton::Left,
+                    .child(ui::button("discord-offer-later", ui::Tone::Ghost, ui::Size::Small).child(db::NOT_NOW).on_release(
                         cx.listener(move |_, _, _, cx| {
                             crate::local_store::set_item(&db::offer_key(&host), "1".into());
                             cx.notify();

@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::forum::{self, Filter, Topic};
@@ -30,8 +31,7 @@ fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Conte
         .text_color(rgb(if on { t::ACCENT_11 } else { t::TEXT }))
         .child(which.label())
         .child(div().opacity(0.7).child(count.to_string()))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.set_forum_filter(which);
                 cx.notify();
@@ -148,8 +148,7 @@ fn row(n: usize, topic: &Topic, waiting: (usize, usize), palette: &[Tag], now_ms
                         .child(word)
                 })),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.open_topic(&id);
                 cx.notify();
@@ -191,8 +190,7 @@ pub fn view(
             ui::button("forum-new", Tone::Primary, Size::Small)
                 .child(icons::icon(icons::PLUS_REGULAR, 14.0, t::ON_ACCENT))
                 .child(crate::ui::lift("New topic"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, window, cx| {
                         this.open_new_topic(window, cx);
                         cx.notify();
@@ -222,8 +220,7 @@ pub fn view(
                     .id(("forum-tag", n as u64))
                     .cursor_pointer()
                     .child(crate::forum_tags::chip(tag, on))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.toggle_forum_tag(&id);
                             cx.notify();
@@ -334,8 +331,7 @@ pub fn composer(
                     ui::icon_button("forum-close", Tone::Ghost, Size::XSmall)
                         .aria_label("Close")
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_new_topic(window, cx);
                                 cx.notify();
@@ -365,8 +361,7 @@ pub fn composer(
                                 .id(("topic-tag", n as u64))
                                 .cursor_pointer()
                                 .child(crate::forum_tags::chip(tag, on))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.toggle_new_topic_tag(&id);
                                         cx.notify();
@@ -401,8 +396,7 @@ pub fn composer(
             .child(
                 ui::button("forum-cancel", Tone::Neutral, Size::Small)
                     .child(crate::ui::lift("Cancel"))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, window, cx| {
                             this.close_new_topic(window, cx);
                             cx.notify();
@@ -417,8 +411,7 @@ pub fn composer(
                     } else {
                         "Create topic"
                     })
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             if ready {
                                 this.post_topic(cx);
