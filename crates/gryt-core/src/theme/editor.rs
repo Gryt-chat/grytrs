@@ -413,6 +413,7 @@ pub fn generate_draft(random: &mut dyn FnMut() -> f64) -> GrytTheme {
         motion: None,
         glass: BTreeMap::new(),
         look: None,
+        sizes: BTreeMap::new(),
     }
 }
 

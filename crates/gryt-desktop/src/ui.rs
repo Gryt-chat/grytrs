@@ -356,15 +356,18 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .child(div().size(px(18.0)).rounded_full().bg(rgb(if on { t::BG } else { t::TEXT })).ml(px(16.0 * k)));
     if t::cupertino() {
         let knob = if t::is_light() { 0xffffff } else { t::mix(0xdaeaff, 0xe1e1e1, shade) };
-        // System Settings' list switch on macOS 26: a 36x15pt track and a 21x13pt knob.
+        let (w, h) = (t::size("switchWidth", 36.0), t::size("switchHeight", 15.0));
+        let (kw, kh) = (t::size("knobWidth", 21.0), t::size("knobHeight", 13.0));
         let track_fill = t::mix(t::ACCENT, t::SURFACE_HOVER, shade);
         let track = div()
             .size_full()
-            .p(px(1.0))
+            .flex()
+            .items_center()
+            .px(px((h - kh) / 2.0))
             .rounded_full()
             .bg(gpui::rgb(track_fill))
-            .child(div().w(px(21.0)).h(px(13.0)).rounded_full().bg(rgb(knob)).shadow(knob_shadow()).ml(px(13.0 * k)));
-        return div().id(id).flex_none().w(px(36.0)).h(px(15.0)).cursor_pointer().child(track);
+            .child(div().w(px(kw)).h(px(kh)).rounded_full().bg(rgb(knob)).shadow(knob_shadow()).ml(px((w - kw - (h - kh)).max(0.0) * k)));
+        return div().id(id).flex_none().w(px(w)).h(px(h)).cursor_pointer().child(track);
     }
     let face = div().id(id).flex_none().w(px(40.0)).h(px(24.0)).cursor_pointer().group("switch");
     crate::press_scale::listen(key, face)
