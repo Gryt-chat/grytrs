@@ -109,6 +109,7 @@ pub struct ThemeOptions {
     pub motion: Option<Motion>,
     pub glass: Vec<(String, Glass)>,
     pub look: Option<String>,
+    pub sizes: Vec<(String, f64)>,
 }
 
 fn linear_fn(samples: &[f64]) -> String {
@@ -116,7 +117,7 @@ fn linear_fn(samples: &[f64]) -> String {
     format!("linear({})", parts.join(", "))
 }
 
-fn kebab(name: &str) -> String {
+pub fn kebab(name: &str) -> String {
     name.chars().flat_map(|c| if c.is_ascii_uppercase() { vec!['-', c.to_ascii_lowercase()] } else { vec![c] }).collect()
 }
 
@@ -227,6 +228,9 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     vars.insert("--gryt-radius-popup".into(), px(radius["lg"]));
     if let Some(l) = &o.look {
         vars.insert("--gryt-look".into(), l.clone());
+    }
+    for (key, v) in &o.sizes {
+        vars.insert(format!("--gryt-size-{}", kebab(key)), number_to_string(*v));
     }
     for (surface, g) in &o.glass {
         for (i, (field, value)) in Glass::FIELDS.iter().zip(g.values()).enumerate() {

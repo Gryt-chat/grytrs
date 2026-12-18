@@ -124,6 +124,9 @@ pub fn theme_json(d: &GrytTheme) -> String {
     if let Some(l) = &d.look {
         fields.push(("look".into(), string(l)));
     }
+    if !d.sizes.is_empty() {
+        fields.push(("sizes".into(), object(d.sizes.iter().map(|(k, v)| (k.clone(), number_to_string(*v))).collect(), "  ")));
+    }
     object(fields, "")
 }
 
@@ -175,5 +178,17 @@ mod glass_tests {
         assert_eq!(import_theme(&theme_json(&t)).unwrap().0.look, t.look);
         assert!(import_theme(r#"{"look": "aqua"}"#).is_err());
         assert_eq!(gryt_theme().look, None);
+    }
+
+    #[test]
+    fn sizes_survive_a_link_and_both_jsons_and_bad_ones_drop() {
+        let t = crate::theme::presets::preset("cupertino").unwrap().theme.clone();
+        assert_eq!(t.sizes.get("row"), Some(&32.0));
+        let link: String = encode_gryt_theme(&t, None).iter().map(|(k, v)| format!("{k}={v}&")).collect();
+        assert_eq!(import_theme(&format!("?{link}")).unwrap().0.sizes, t.sizes);
+        assert_eq!(import_theme(&theme_json(&t)).unwrap().0.sizes, t.sizes);
+        let stored = serde_json::json!({"hue": {}, "dark": {}, "light": {}, "radius": {}, "sizes": {"row": 30, "selection": 2, "width": 4}});
+        assert_eq!(theme_from_json(&stored).unwrap().sizes, [("row".to_string(), 30.0)].into());
+        assert!(import_theme(r#"{"sizes": {"row": 500}}"#).is_err());
     }
 }

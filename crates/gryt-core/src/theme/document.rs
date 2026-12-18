@@ -17,6 +17,17 @@ pub const GLASS_MAX: [f64; 6] = [GLASS_BLUR_MAX, 1.0, 64.0, 64.0, 1.0, 0.3];
 pub const DEFAULT_BACKDROP: Glass = Glass { blur: 3.0, opacity: 0.6, refraction: 0.0, edge: 0.0, rim: 0.0, dispersion: 0.0 };
 pub const DEFAULT_DIALOG: Glass = Glass { blur: 25.0, opacity: 0.5, refraction: 10.0, edge: 45.0, rim: 0.8, dispersion: 0.2 };
 pub const FONT_STACK_MAX: usize = 200;
+// Sizes in points and fill strengths; each key with its maximum. A look reads only the ones it draws.
+pub const SIZE_KEYS: [(&str, f64); 8] = [
+    ("row", 64.0),
+    ("rowRadius", 32.0),
+    ("selection", 1.0),
+    ("selectionLight", 1.0),
+    ("switchWidth", 96.0),
+    ("switchHeight", 48.0),
+    ("knobWidth", 96.0),
+    ("knobHeight", 48.0),
+];
 pub const THEME_NAME_MAX: usize = 60;
 pub const DEFAULT_MOTION: Motion = Motion { scale: 1.0, curve: Curve::Spring };
 
@@ -37,6 +48,7 @@ pub struct GrytTheme {
     pub motion: Option<Motion>,
     pub glass: BTreeMap<String, Glass>,
     pub look: Option<String>,
+    pub sizes: BTreeMap<String, f64>,
 }
 
 pub const LOOKS: [&str; 1] = ["cupertino"];
@@ -57,6 +69,16 @@ pub fn glass(values: &[f64]) -> Option<Glass> {
         out[i] = if max <= 1.0 { js::round(v * 100.0) / 100.0 } else { js::round(*v) };
     }
     Some(Glass::from_values(out))
+}
+
+pub fn size(key: &str, v: f64) -> Option<f64> {
+    let (_, max) = SIZE_KEYS.iter().find(|(k, _)| *k == key)?;
+    (v.is_finite() && (0.0..=*max).contains(&v)).then(|| if *max <= 1.0 { js::round(v * 100.0) / 100.0 } else { js::round(v * 2.0) / 2.0 })
+}
+
+fn sizes_json(raw: Option<&Value>) -> BTreeMap<String, f64> {
+    let Some(Value::Object(raw)) = raw else { return BTreeMap::new() };
+    raw.iter().filter_map(|(k, v)| Some((k.clone(), size(k, v.as_f64()?)?))).collect()
 }
 
 fn glass_text(g: &Glass) -> String {
@@ -97,6 +119,7 @@ pub fn gryt_theme() -> &'static GrytTheme {
             motion: None,
             glass: BTreeMap::new(),
             look: None,
+            sizes: BTreeMap::new(),
         }
     })
 }
@@ -168,6 +191,7 @@ pub fn theme_to_options(theme: &GrytTheme, appearance: Appearance) -> ThemeOptio
         motion: theme.motion,
         glass: theme.glass.iter().map(|(k, g)| (k.clone(), *g)).collect(),
         look: theme.look.clone(),
+        sizes: theme.sizes.iter().map(|(k, v)| (k.clone(), *v)).collect(),
     }
 }
 
@@ -242,6 +266,9 @@ pub fn encode_gryt_theme(theme: &GrytTheme, appearance: Option<Appearance>) -> V
     }
     if let Some(l) = &theme.look {
         out.push(("look".into(), l.clone()));
+    }
+    for (key, v) in &theme.sizes {
+        out.push((format!("s-{}", hue_param(key)), js::number_to_string(*v)));
     }
     if let Some(fonts) = &theme.fonts {
         let defaults = default_fonts();
@@ -342,6 +369,12 @@ fn decode_params(params: &[(String, String)]) -> Option<(GrytTheme, Appearance)>
         let Some(raw) = param(&format!("g-{surface}")) else { continue };
         if let Some(g) = glass(&raw.split(',').map(js::string_to_number).collect::<Vec<_>>()) {
             theme.glass.insert(surface.into(), g);
+            present = true;
+        }
+    }
+    for (key, _) in SIZE_KEYS {
+        if let Some(v) = param(&format!("s-{}", hue_param(key))).and_then(|raw| size(key, js::string_to_number(raw))) {
+            theme.sizes.insert(key.into(), v);
             present = true;
         }
     }
@@ -453,6 +486,12 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
         }
     }
 
+    let sizes = sizes_json(source.get("sizes"));
+    if !sizes.is_empty() {
+        theme.sizes.extend(sizes);
+        present = true;
+    }
+
     if let Some(radius) = object(source.get("radius")) {
         for (key, raw) in radius {
             let v = js::number(&raw);
@@ -494,5 +533,6 @@ pub fn theme_from_json(v: &Value) -> Option<GrytTheme> {
             .map(|o| o.iter().filter_map(|(k, g)| Some((k.clone(), glass_object(g.as_object()?)?))).collect())
             .unwrap_or_default(),
         look: v.get("look").and_then(Value::as_str).and_then(look),
+        sizes: sizes_json(v.get("sizes")),
     })
 }
