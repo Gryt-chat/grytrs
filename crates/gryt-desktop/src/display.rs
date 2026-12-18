@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, relative, AnyElement, Bounds, Context, MouseButton, Pixels};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -259,7 +260,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                         .text_color(rgb(t::ACCENT_11))
                         .cursor_pointer()
                         .child("Reset to 100%")
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        .on_release(cx.listener(|_, _, _, cx| {
                             save_scale(|t| t.reset_zoom());
                             cx.notify();
                         }))
