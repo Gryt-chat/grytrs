@@ -93,6 +93,28 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
+      # What's New reads this line after an update, and gryt.chat won't build without it.
+      - name: Require a changelog line
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          src=$(curl -fsS --retry 3 https://raw.githubusercontent.com/Gryt-chat/site/main/content/changelog/releases.ts)
+          today=$(date -u +%F)
+          block=$(sed -n '/^export const grytrs: ReleaseLine\[\] = \[/,/^\];/p' <<< "$src")
+          [[ -n "$block" ]] || { echo "::error::The site's changelog source has no grytrs releases, so the line could not be checked."; exit 1; }
+          date=$( (grep -A1 -F "version: \"$VERSION\"," <<< "$block" || true) | sed -n 's/^ *date: "\(.*\)",\r\{0,1\}$/\1/p' | head -n 1)
+          if [[ -z "$date" ]]; then
+            echo "::error::No changelog line for GrytRS $VERSION. Add one dated $today to the top of the grytrs array in Gryt-chat/site content/changelog/releases.ts, merge it, then run this release again."
+            exit 1
+          fi
+          if [[ "$date" != "$today" ]]; then
+            echo "::error::The GrytRS $VERSION line is dated $date and today is $today (UTC). The site fails its build when they differ."
+            exit 1
+          fi
+          echo "GrytRS $VERSION has a changelog line dated $date"
+
       - name: Commit the version and tag it
         shell: bash
         env:
