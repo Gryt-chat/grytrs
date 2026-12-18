@@ -121,6 +121,9 @@ pub fn theme_json(d: &GrytTheme) -> String {
         let panes = d.glass.iter().map(|(k, g)| (k.clone(), pane(g))).collect();
         fields.push(("glass".into(), object(panes, "  ")));
     }
+    if let Some(l) = &d.look {
+        fields.push(("look".into(), string(l)));
+    }
     object(fields, "")
 }
 
@@ -161,5 +164,16 @@ mod glass_tests {
         assert!(import_theme(r#"{"glass": {"dialog": {"blur": 10, "opacity": 0.5, "rim": 2}}}"#).is_err());
         assert!(import_theme(r#"{"glass": {"dialog": {"blur": 10, "opacity": 0.5, "dispersion": 0.5}}}"#).is_err());
         assert!(gryt_theme().glass.is_empty());
+    }
+
+    #[test]
+    fn the_look_survives_a_link_and_both_jsons_and_only_known_ones_load() {
+        let t = crate::theme::presets::preset("cupertino").unwrap().theme.clone();
+        assert_eq!(t.look.as_deref(), Some("cupertino"));
+        let link: String = encode_gryt_theme(&t, None).iter().map(|(k, v)| format!("{k}={v}&")).collect();
+        assert_eq!(import_theme(&format!("?{link}")).unwrap().0.look, t.look);
+        assert_eq!(import_theme(&theme_json(&t)).unwrap().0.look, t.look);
+        assert!(import_theme(r#"{"look": "aqua"}"#).is_err());
+        assert_eq!(gryt_theme().look, None);
     }
 }

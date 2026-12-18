@@ -565,6 +565,15 @@ struct Table {
     alpha: std::collections::HashMap<u32, u32>,
     radius: std::collections::HashMap<&'static str, f32>,
     glass: std::collections::HashMap<&'static str, f32>,
+    cupertino: bool,
+}
+
+// The theme's `look`: Cupertino swaps type, controls and chat for Apple's, not only colours.
+pub fn cupertino() -> bool {
+    if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.cupertino)) {
+        return v;
+    }
+    TABLE.read().expect("theme table").as_ref().is_some_and(|t| t.cupertino)
 }
 
 const RADIUS_KEYS: [&str; 9] = ["sm", "md", "lg", "xl", "control", "field", "surface", "popup", "full"];
@@ -703,6 +712,7 @@ pub fn apply(vars: &std::collections::BTreeMap<String, String>) {
 
 fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
     let mut t = Table::default();
+    t.cupertino = vars.get("--gryt-look").is_some_and(|v| v == "cupertino");
     let var = |name: &str| vars.get(&format!("--gryt-{name}")).and_then(|v| parse(v));
     for key in RADIUS_KEYS {
         if let Some(px) = vars.get(&format!("--gryt-radius-{key}")).and_then(|v| v.trim().strip_suffix("px")?.parse::<f32>().ok()) {

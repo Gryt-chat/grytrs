@@ -108,6 +108,7 @@ pub struct ThemeOptions {
     pub fonts: Vec<(String, String)>,
     pub motion: Option<Motion>,
     pub glass: Vec<(String, Glass)>,
+    pub look: Option<String>,
 }
 
 fn linear_fn(samples: &[f64]) -> String {
@@ -224,6 +225,9 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     vars.insert("--gryt-radius-control".into(), px(radius["full"]));
     vars.insert("--gryt-radius-surface".into(), px(radius["lg"]));
     vars.insert("--gryt-radius-popup".into(), px(radius["lg"]));
+    if let Some(l) = &o.look {
+        vars.insert("--gryt-look".into(), l.clone());
+    }
     for (surface, g) in &o.glass {
         for (i, (field, value)) in Glass::FIELDS.iter().zip(g.values()).enumerate() {
             if i < 2 || value != 0.0 {
