@@ -24,6 +24,13 @@ pub enum Size {
 
 impl Size {
     pub fn min_h(self) -> f32 {
+        if t::cupertino() {
+            return match self {
+                Size::XSmall => 20.0,
+                Size::Small | Size::Medium => 24.0,
+                Size::Large => 28.0,
+            };
+        }
         match self {
             Size::XSmall => 32.0,
             Size::Small => 36.0,
@@ -33,6 +40,13 @@ impl Size {
     }
 
     pub fn px(self) -> f32 {
+        if t::cupertino() {
+            return match self {
+                Size::XSmall => 8.0,
+                Size::Small | Size::Medium => 11.0,
+                Size::Large => 14.0,
+            };
+        }
         match self {
             Size::XSmall => 12.0,
             Size::Small => 16.0,
@@ -42,6 +56,9 @@ impl Size {
     }
 
     pub fn text(self) -> f32 {
+        if t::cupertino() {
+            return if self == Size::XSmall { 11.0 } else { 13.0 };
+        }
         match self {
             Size::XSmall => t::TEXT_XS,
             Size::Small | Size::Medium => t::TEXT_SM,
@@ -80,7 +97,43 @@ fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
     }
 }
 
+// AppKit's systemFill: the grey behind push buttons, pop-ups and segmented controls.
+pub fn system_fill(hover: bool) -> gpui::Hsla {
+    let a = if hover { 0.16 } else { 0.1 };
+    if t::is_light() { gpui::black().opacity(a) } else { gpui::white().opacity(a) }
+}
+
+// Measured from AppKit on macOS 26: 24pt push buttons with a 6pt radius, a capsule at large, regular-weight labels.
+fn cupertino_button(id: gpui::ElementId, tone: Tone, size: Size) -> crate::fade::Fade {
+    let (bg, hover, text): (gpui::Hsla, gpui::Hsla, u32) = match tone {
+        Tone::Primary => (rgb(t::ACCENT).into(), rgb(t::ACCENT_LIGHT).into(), t::ON_ACCENT),
+        Tone::Danger => (gpui::Hsla::from(rgb(t::DANGER)).opacity(0.15), gpui::Hsla::from(rgb(t::DANGER)).opacity(0.22), t::DANGER_11),
+        Tone::Secondary | Tone::Neutral | Tone::Ghost => (system_fill(false), system_fill(true), t::TEXT),
+    };
+    let radius = if size == Size::Large { size.min_h() / 2.0 } else { 6.0 };
+    let face = div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .min_h(px(size.min_h()))
+        .px(px(size.px()))
+        .rounded(px(radius))
+        .text_size(px(size.text()))
+        .line_height(px(16.0))
+        .font_family(t::font_body())
+        .text_color(rgb(text))
+        .bg(bg)
+        .cursor_pointer();
+    crate::fade::over(face, hover, None)
+}
+
 pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::fade::Fade {
+    if t::cupertino() {
+        return cupertino_button(id.into(), tone, size);
+    }
     let (fill, text) = tone_colours(tone);
     let (hover_fill, hover_text) = tone_hover(tone);
     let mut d = div()
@@ -106,6 +159,16 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::
         None => rgba(WHITE_8).into(),
     };
     crate::fade::over(d, hover, hover_text.map(|c| rgb(c).into())).press(BUTTON_SCALES)
+}
+
+pub fn knob_shadow() -> Vec<gpui::BoxShadow> {
+    vec![gpui::BoxShadow {
+        color: gpui::black().opacity(0.25),
+        offset: gpui::point(px(0.0), px(0.5)),
+        blur_radius: px(2.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
 }
 
 const BUTTON_SCALES: crate::press_scale::Scales = crate::press_scale::Scales { rest: 1.0, hover: 1.03, press: 0.96 };
@@ -214,6 +277,16 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .border_color(gpui::Hsla::from(rgb(t::BORDER)).opacity(1.0 - shade))
         .bg(gpui::rgb(fill))
         .child(div().size(px(18.0)).rounded_full().bg(rgb(if on { t::BG } else { t::TEXT })).ml(px(16.0 * k)));
+    if t::cupertino() {
+        let knob = if t::is_light() { 0xffffff } else { t::mix(0xdbe4ff, 0xe3e3e3, shade) };
+        let track = div()
+            .size_full()
+            .p(px(2.0))
+            .rounded_full()
+            .bg(gpui::Hsla::from(rgb(t::ACCENT)).opacity(k.clamp(0.0, 1.0)).blend(system_fill(false).opacity(1.0 - shade)))
+            .child(div().w(px(32.0)).h(px(20.0)).rounded_full().bg(rgb(knob)).shadow(knob_shadow()).ml(px(18.0 * k)));
+        return div().id(id).flex_none().w(px(54.0)).h(px(24.0)).cursor_pointer().child(track);
+    }
     let face = div().id(id).flex_none().w(px(40.0)).h(px(24.0)).cursor_pointer().group("switch");
     crate::press_scale::listen(key, face)
         .child(scaled(scale, track.when(!on, |d| d.group_hover("switch", |h| h.border_color(rgb(t::ACCENT_LIGHT))))))
@@ -262,6 +335,9 @@ fn pick_box(id: gpui::ElementId, on: bool, square: bool) -> Stateful<Div> {
 }
 
 pub fn toggle_group() -> Div {
+    if t::cupertino() {
+        return div().flex().flex_wrap().items_center().self_start().rounded(px(6.0)).bg(system_fill(false));
+    }
     div()
         .flex()
         .flex_wrap()
@@ -275,6 +351,26 @@ pub fn toggle_group() -> Div {
 }
 
 pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, pressed: bool, disabled: bool) -> crate::fade::Fade {
+    if t::cupertino() {
+        let face = div()
+            .id(id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(24.0))
+            .px(px(12.0))
+            .rounded(px(6.0))
+            .text_size(px(13.0))
+            .font_family(t::font_body())
+            .text_color(rgb(if pressed { t::ON_ACCENT } else { t::TEXT }))
+            .when(pressed, |d| d.bg(rgb(t::ACCENT)))
+            .when(disabled, |d| d.opacity(0.5))
+            .when(!disabled, |d| d.cursor_pointer())
+            .child(label.into());
+        let fill: gpui::Hsla = if pressed { rgb(t::ACCENT).into() } else { gpui::transparent_black() };
+        return crate::fade::over(face, fill, None);
+    }
     let face = div()
         .id(id)
         .flex()
@@ -307,7 +403,8 @@ const TOGGLE_SCALES: crate::press_scale::Scales = crate::press_scale::Scales { r
 pub fn tab_list() -> TabList {
     let at = std::panic::Location::caller();
     let id = gpui::ElementId::Name(format!("tab-list:{}:{}", at.file(), at.line()).into());
-    TabList { id, div: div().flex().items_center().gap_1().p_1().rounded(px(t::radius_full())).bg(rgb(t::SURFACE_RAISED)), active: None }
+    let div = if t::cupertino() { div().flex().items_center().bg(system_fill(false)) } else { div().flex().items_center().gap_1().p_1().rounded(px(t::radius_full())).bg(rgb(t::SURFACE_RAISED)) };
+    TabList { id, div, active: None }
 }
 
 thread_local! {
@@ -373,7 +470,7 @@ impl gpui::Element for TabList {
     }
 
     fn paint(&mut self, id: Option<&gpui::GlobalElementId>, inspector: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, layout: &mut Self::RequestLayoutState, prepaint: &mut Self::PrepaintState, window: &mut gpui::Window, cx: &mut gpui::App) {
-        let round = px(t::radius_full());
+        let round = px(if t::cupertino() { 6.0 } else { t::radius_full() });
         if let Some(bg) = self.div.style().background.take().and_then(|f| f.color()) {
             window.paint_quad(gpui::fill(bounds, bg).corner_radii(gpui::Corners::all(round).clamp_radii_for_quad_size(bounds.size)));
         }
@@ -416,7 +513,7 @@ pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>,
 // The label fades with the pill, on the same spring, as Gryt's `transition-[color]` does.
 fn tab_ink(id: &gpui::ElementId, on: bool) -> u32 {
     let k = crate::transition::css(&format!("tab:{id}"), if on { 1.0 } else { 0.0 }, t::DUR_SPRING_MS as f32, crate::transition::SPRING);
-    t::mix(t::ON_ACCENT, t::MUTED, k.clamp(0.0, 1.0))
+    t::mix(t::ON_ACCENT, if t::cupertino() { t::TEXT } else { t::MUTED }, k.clamp(0.0, 1.0))
 }
 
 fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> crate::fade::Fade {
@@ -436,7 +533,8 @@ fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> crate::fade::Fade {
         .line_height(px(20.0))
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
-        .when(on, |d| d.child(active_mark()));
+        .when(on, |d| d.child(active_mark()))
+        .when(t::cupertino(), |d| d.min_h(px(24.0)).px(px(12.0)).py(px(4.0)).rounded(px(6.0)).text_size(px(13.0)).line_height(px(16.0)).font_family(t::font_body()).font_weight(gpui::FontWeight::NORMAL));
     let hover = if on { ink } else { t::TEXT };
     crate::fade::over(face, gpui::transparent_black(), None).text(gpui::rgb(ink), rgb(hover)).press(BUTTON_SCALES)
 }
