@@ -108,7 +108,7 @@ fn res() -> &'static Res2 {
             pack_entry: re(r#"(?s)href="https://emoji\.gg/emoji/[^"]+".*?<img[^>]*?src="(https://cdn[0-9]*\.emoji\.gg/emojis/[^"]+)""#),
             og_image: re(&format!(r#"<meta[{ws}]+property="og:image"[{ws}]+content="(https://cdn[0-9]*\.emoji\.gg/emojis/[^"]+)""#)),
             og_title: re(&format!(r#"<meta[{ws}]+property="og:title"[{ws}]+content="([^"]*)""#)),
-            user_count: re(&format!(r"Emojis[{ws}]*<span[^>]*>[{ws}]*([0-9,]+)[{ws}]*</span>")),
+            user_count: re(&format!(r#"Emojis[{ws}]*<span[^>]*\beg-creator-tab-count\b[^>]*>[{ws}]*([0-9,]+)[{ws}]*</span>"#)),
             alt_suffix: re(&format!(r"(?i)[{ws}]+Emoji$")),
             lead_digits: re(r"^[0-9]+[-_]+"),
             pack_suffix: re(&format!(r"(?i)[{ws}]*-[{ws}]*Emoji Pack$")),
@@ -142,6 +142,42 @@ async fn page(url: &str) -> Result<Option<String>, Res> {
         Ok(_) => Ok(None),
         Err(_) => Err(json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": "fetch failed" }))),
     }
+}
+
+async fn user_pages<F, Fut>(name: &str, mut get: F) -> Result<Option<Value>, Res>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<String>, Res>>,
+{
+    let r = res();
+    let (mut collected, mut seen): (Vec<Value>, Vec<String>) = (Vec::new(), Vec::new());
+    let (mut expected, mut truncated): (Option<f64>, bool) = (None, false);
+    for n in 0..USER_PAGES {
+        let html = match get(format!("{GG}/user/{}?page={n}&sort=recent", encode_component(name))).await? {
+            None if n == 0 => return Ok(None),
+            None => break,
+            Some(h) => h,
+        };
+        if expected.is_none()
+            && let Some(c) = r.user_count.captures(&html)
+        {
+            expected = Some(crate::polls::js_number(&Value::String(c[1].replace(',', ""))));
+        }
+        let fresh: Vec<Value> = r.user_card.captures_iter(&html).filter_map(|c| to_emote(&decode_entities(&c[1]), Some(&c[2]))).filter(|e| !seen.iter().any(|s| e["id"] == *s.as_str())).collect();
+        let added = fresh.len();
+        for e in fresh {
+            seen.push(e["id"].as_str().unwrap_or("").to_string());
+            collected.push(e);
+        }
+        if added == 0 || expected.is_some_and(|x| collected.len() as f64 >= x) {
+            break;
+        }
+        if n + 1 >= USER_PAGES {
+            truncated = true;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(Some(json!({ "title": name, "total": expected.map(crate::moderation::js_number), "truncated": truncated, "emotes": collected })))
 }
 
 pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>) -> Option<Res> {
@@ -218,36 +254,11 @@ pub(crate) async fn get(state: &State, segments: &[String], query: Option<&str>)
             if crate::js::len(name) == 0 || crate::js::len(name) > 64 || name.contains(['/', '?', '#']) {
                 return Some(json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_username" })));
             }
-            let r = res();
-            let (mut collected, mut seen): (Vec<Value>, Vec<String>) = (Vec::new(), Vec::new());
-            let (mut expected, mut truncated): (Option<f64>, bool) = (None, false);
-            for n in 0..USER_PAGES {
-                let html = match page(&format!("{GG}/user/{}?page={n}&sort=recent", encode_component(name))).await {
-                    Err(res) => return Some(res),
-                    Ok(None) if n == 0 => return Some(json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": "emoji.gg did not return that profile." }))),
-                    Ok(None) => break,
-                    Ok(Some(h)) => h,
-                };
-                if expected.is_none()
-                    && let Some(c) = r.user_count.captures(&html)
-                {
-                    expected = Some(crate::polls::js_number(&Value::String(c[1].replace(',', ""))));
-                }
-                let fresh: Vec<Value> = r.user_card.captures_iter(&html).filter_map(|c| to_emote(&decode_entities(&c[1]), Some(&c[2]))).filter(|e| !seen.iter().any(|s| e["id"] == *s.as_str())).collect();
-                let added = fresh.len();
-                for e in fresh {
-                    seen.push(e["id"].as_str().unwrap_or("").to_string());
-                    collected.push(e);
-                }
-                if added == 0 || expected.is_some_and(|x| collected.len() as f64 >= x) {
-                    break;
-                }
-                if n + 1 >= USER_PAGES {
-                    truncated = true;
-                }
-                tokio::time::sleep(Duration::from_millis(250)).await;
+            match user_pages(name, |url| async move { page(&url).await }).await {
+                Err(res) => res,
+                Ok(None) => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": "emoji.gg did not return that profile." })),
+                Ok(Some(v)) => json(StatusCode::OK, &v),
             }
-            json(StatusCode::OK, &json!({ "title": name, "total": expected.map(crate::moderation::js_number), "truncated": truncated, "emotes": collected }))
         }
         ["emojigg", "pack", slug] => {
             if !slug_ok(slug) {
@@ -386,4 +397,47 @@ pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incomi
         }
     }
     json(if done > 0 { StatusCode::CREATED } else { StatusCode::BAD_REQUEST }, &json!({ "results": results }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cards(from: usize, to: usize) -> String {
+        (from..to).map(|i| format!(r#"<img data-src="https://cdn3.emoji.gg/emojis/{i}-cat{i}.png" class="e" alt="Cat{i} Emoji">"#)).collect()
+    }
+
+    async fn run(pages: Vec<String>) -> (Value, Vec<String>) {
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = asked.clone();
+        let got = user_pages("someone", move |url| {
+            log.lock().unwrap().push(url.clone());
+            let n: usize = url.split("page=").nth(1).and_then(|s| s.split('&').next()).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let html = pages.get(n).cloned();
+            async move { Ok(html) }
+        })
+        .await;
+        let Ok(Some(v)) = got else { panic!("expected a listing") };
+        let asked = asked.lock().unwrap().clone();
+        (v, asked)
+    }
+
+    #[tokio::test]
+    async fn a_user_listing_reads_every_page_up_to_the_profile_count() {
+        let first = format!(r#"<button>Emojis <span>0</span></button><a>Emojis <span class="eg-creator-tab-count">30</span></a>{}"#, cards(0, 24));
+        let (v, asked) = run(vec![first, cards(24, 30), cards(0, 24)]).await;
+        assert_eq!(v["emotes"].as_array().unwrap().len(), 30);
+        assert_eq!(v["total"], 30);
+        assert_eq!(v["truncated"], false);
+        assert_eq!(asked.len(), 2);
+        assert!(asked[1].ends_with("/user/someone?page=1&sort=recent"));
+    }
+
+    #[tokio::test]
+    async fn without_a_count_paging_stops_at_a_page_with_nothing_new() {
+        let (v, asked) = run(vec![cards(0, 24), cards(24, 48), cards(24, 48)]).await;
+        assert_eq!(v["emotes"].as_array().unwrap().len(), 48);
+        assert_eq!(v["total"], Value::Null);
+        assert_eq!(asked.len(), 3);
+    }
 }
