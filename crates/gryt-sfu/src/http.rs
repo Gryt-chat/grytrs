@@ -370,6 +370,8 @@ fn gate(sfu: &Arc<Sfu>) {
         let w = Arc::downgrade(sfu);
         let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
         let _ = video.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_share(room, peer, cap(b)))));
+        let w = Arc::downgrade(sfu);
+        let _ = video.ceiling_bps.set(Box::new(move |room, peer| w.upgrade().map_or(0, |s| s.rooms.video_max_bps(room, peer))));
     }
     for hub in [Some(&sfu.audio), sfu.video.as_ref()].into_iter().flatten() {
         let w = Arc::downgrade(sfu);
@@ -551,6 +553,11 @@ mod tests {
         video.forward(&va, &[2, 0, 0x81, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa], now);
         video.forward(&va, &[2, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xaa], now);
         assert_eq!((got_a.lock().unwrap().len(), got_v.lock().unwrap().iter().map(|p| p[6]).collect::<Vec<_>>()), (0, vec![1]), "deafen didn't reach both hubs");
+        let ceiling = || va.ceiling_bps.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(ceiling(), 0);
+        sfu.rooms.set_capabilities("s_r", "ua", vec!["share_screen".into(), "video_max_kbps:9223372036854775807".into()]);
+        video.refresh_ceilings("s_r");
+        assert_eq!(ceiling(), i64::MAX, "a new ceiling never reached the member, or a huge one overflowed");
     }
 
     #[test]
