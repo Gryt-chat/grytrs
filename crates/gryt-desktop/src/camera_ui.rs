@@ -2,7 +2,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::call_controls::State;
 use gryt_core::stream_quality as sq;
 use serde_json::json;
@@ -144,7 +145,7 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
     }
     let button = crate::call_capsule::media_button("rail-camera", if on { icons::CAMERA_FILL } else { icons::CAMERA_SLASH_FILL }, on)
         .aria_label(if on { "Turn camera off" } else { "Turn camera on" })
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             if !on {
                 this.back_to_call();
             }
@@ -180,7 +181,7 @@ fn switch_row(id: &'static str, label: &'static str, key: &'static str, fallback
         .text_size(px(t::TEXT_SM))
         .child(div().font_family(t::font_body_semibold()).child(label))
         .child(ui::switch((id, 1usize), on))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             crate::user_store_file::set(key, json!(!on));
             cx.notify();
         }))
@@ -237,7 +238,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
             .text_color(rgb(t::DANGER))
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
             .child("Turn camera off")
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .on_pick(cx.listener(|this, _, _, cx| {
                 this.set_camera(false);
                 cx.notify();
             }));
@@ -257,7 +258,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 .text_color(rgb(t::ACCENT_10))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
                 .child("Center it now")
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_pick(cx.listener(|this, _, _, cx| {
                     if crate::face::detecting() {
                         crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("camera", "Still looking for your face.", crate::toasts::Tone::Plain, crate::now_ms()));
                     } else {
@@ -300,19 +301,19 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 .children(error.map(|_| {
                     ui::button("camera-retry", ui::Tone::Neutral, ui::Size::XSmall)
                         .child(div().flex().items_center().gap_1().child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 14.0, t::TEXT)).child("Retry"))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        .on_release(cx.listener(|_, _, _, cx| {
                             restart_preview();
                             cx.notify();
                         }))
                 }))
         }));
-    let cancel = ui::button("camera-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+    let cancel = ui::button("camera-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(cx.listener(|this, _, _, cx| {
         this.shared.lock().expect("ui state").device_menu = None;
         crate::camera::stop();
         *DRAFT.lock().unwrap() = None;
         cx.notify();
     }));
-    let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child("Turn camera on").on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+    let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child("Turn camera on").on_release(cx.listener(move |this, _, _, cx| {
         if has_picture {
             if let Some((device, quality, fps)) = DRAFT.lock().unwrap().take() {
                 crate::user_store_file::set("cameraID", json!(device));

@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use gpui::{AnyElement, Context, MouseButton, RenderImage, div, img, prelude::*, px};
+use crate::ui::Release;
 
 use gryt_core::stream_quality::ShareChoice;
 
@@ -541,7 +542,7 @@ fn strain_row(i: usize, track: u8, current: ShareChoice, cx: &mut Context<Client
             .text_color(rgb(t::ACCENT_11))
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
             .child(format!("Use {}p at {} fps", less.height, less.fps))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_release(cx.listener(move |_, _, _, cx| {
                 set_quality(track, less);
                 cx.notify();
             }))
@@ -577,7 +578,7 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
     let button = crate::call_capsule::media_button("rail-share", icons::MONITOR_ARROW_UP_FILL, live)
         .aria_label(if live { "Stop sharing" } else { "Share your screen" })
         .children(count)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             if live {
                 stop(this);
             } else {
@@ -611,7 +612,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
                 ui::switch(("share-sound", i), on)
                     .when(own, |d| d.opacity(0.5).tooltip(ui::tip(OWN_SOUND_TIP)))
                     .when(!own, |d| {
-                        d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        d.cursor_pointer().on_release(cx.listener(move |_, _, _, cx| {
                             set_sound(track, !on);
                             cx.notify();
                         }))
@@ -621,7 +622,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
                 ui::icon_button(("share-stop-one", i), ui::Tone::Ghost, ui::Size::XSmall)
                     .aria_label(format!("Stop sharing {}", share.name))
                     .child(icons::icon(icons::X, 14.0, t::DANGER))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_release(cx.listener(move |this, _, _, cx| {
                         stop_one(this, track);
                         cx.notify();
                     })),
@@ -642,7 +643,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .hover(|s| s.bg(rgb(t::NEUTRAL_3)))
         .child(icons::icon(icons::PLUS, 14.0, t::ACCENT_11))
         .child("Add a window")
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        .on_pick(cx.listener(|_, _, _, cx| {
             *MENU.lock().unwrap() = false;
             open_picker(true);
             cx.notify();
@@ -671,8 +672,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .children(rows)
         .child(add)
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(item("share-stop", "Stop sharing", t::DANGER).child("Stop sharing").on_mouse_down(
-            MouseButton::Left,
+        .child(item("share-stop", "Stop sharing", t::DANGER).child("Stop sharing").on_pick(
             cx.listener(|this, _, _, cx| {
                 stop(this);
                 cx.notify();
@@ -739,7 +739,7 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
     let runs = vec![run(LEAD, t::font_body()), run(PLACE, t::font_body_bold()), run(TAIL, t::font_body())];
     let open = ui::button("share-access-settings", ui::Tone::Neutral, ui::Size::XSmall)
         .child("Open Settings")
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        .on_release(cx.listener(|_, _, _, cx| {
             cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
         }));
     div()
@@ -838,7 +838,7 @@ fn quality_bar(index: usize, sound: bool, own: bool, cx: &mut Context<Client>) -
                 .items_center()
                 .gap_2()
                 .child(icons::icon(if sound { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 16.0, if sound { t::ACCENT_11 } else { t::MUTED }))
-                .child(ui::switch(("share-pick-sound", index), sound).cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .child(ui::switch(("share-pick-sound", index), sound).cursor_pointer().on_release(cx.listener(move |_, _, _, cx| {
                     if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {
                         pick.sound = !sound;
                     }
@@ -902,7 +902,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .rounded_full()
                 .cursor_pointer()
                 .when(on, |d| d.bg(rgb(t::ACCENT)).text_color(rgb(t::ON_ACCENT)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     if let Some(p) = PICKER.lock().unwrap().as_mut() {
                         p.tab = which;
                     }
@@ -931,7 +931,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .bg(rgb(if on { t::ACCENT_3 } else { t::NEUTRAL_2 }))
                 .overflow_hidden()
                 .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     if let Some(p) = PICKER.lock().unwrap().as_mut() {
                         toggle(p, &toggle_source);
                     }
@@ -979,7 +979,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                     .unwrap_or_default()
             })
             .collect();
-        go_button = go_button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        go_button = go_button.on_release(cx.listener(move |this, _, _, cx| {
             close_picker();
             go(this, picks.iter().cloned().zip(names.iter().cloned()).map(|(pick, name)| Start::of(pick, name)).collect());
             cx.notify();
@@ -1035,8 +1035,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .gap_4()
                 .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(sound_hint(picks_screen)))
                 .child(div().flex().flex_none().gap_2()
-                .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
                     cx.listener(|_, _, _, cx| {
                         close_picker();
                         cx.notify();
@@ -1169,7 +1168,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
             row(("share-audio-app", i).into(), heard(&audio, &out, w))
                 .child(icons::icon(icons::SQUARES_FOUR_FILL, 16.0, t::MUTED))
                 .child(div().flex_1().min_w(px(0.0)).truncate().child(w.label(i)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     tick(Some(&window));
                     cx.notify();
                 }))
@@ -1194,7 +1193,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_col()
                 .gap_2()
                 .children(whole.map(|on| {
-                    row("share-audio-whole".into(), on).child("Everything except Gryt").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    row("share-audio-whole".into(), on).child("Everything except Gryt").on_release(cx.listener(|_, _, _, cx| {
                         tick(None);
                         cx.notify();
                     }))
@@ -1211,8 +1210,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                         .children(none.then(|| div().p_3().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("No open windows found"))),
                 ),
         )
-        .child(div().flex().justify_end().child(ui::button("share-audio-done", ui::Tone::Primary, ui::Size::Small).child("Done").on_mouse_down(
-            MouseButton::Left,
+        .child(div().flex().justify_end().child(ui::button("share-audio-done", ui::Tone::Primary, ui::Size::Small).child("Done").on_release(
             cx.listener(|_, _, _, cx| {
                 close_audio();
                 cx.notify();
