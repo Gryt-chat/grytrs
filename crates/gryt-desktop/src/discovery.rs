@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::lan_discovery::{self as ld, LanServer};
 use gryt_session::lan_scan::LanScan;
@@ -121,7 +122,7 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
                 .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { "Servers on your network".into() })
                 .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
                 .on_hover(|over, _, _| crate::rail_hover::point(crate::rail_hover::Target::Tip("Servers on your network"), *over))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     this.toggle_discovery();
                     cx.notify();
                 })),
@@ -181,7 +182,7 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                         .aria_label("Look again")
                         .ml_auto()
                         .child(icons::icon(icons::ARROWS_CLOCKWISE_BOLD, 14.0, t::TEXT))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .on_release(cx.listener(|this, _, _, cx| {
                             rescan();
                             this.shared.lock().expect("ui state").discovery_opened = Some(crate::now_ms());
                             cx.notify();
@@ -202,8 +203,7 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 .gap_2()
                 .child(muted(ld::nothing_new(hidden)))
                 .child(muted(ld::STILL_LOOKING.into()))
-                .child(ui::button("discovery-add", ui::Tone::Neutral, ui::Size::Small).mt_2().child(ld::ADD_SERVER).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("discovery-add", ui::Tone::Neutral, ui::Size::Small).mt_2().child(ld::ADD_SERVER).on_release(
                     cx.listener(|this, _, window, cx| {
                         this.shared.lock().expect("ui state").discovery_opened = None;
                         crate::add_server::open(this, window, cx);
@@ -281,8 +281,7 @@ fn card(i: usize, s: &LanServer, new: bool, width: f32, cx: &mut Context<Client>
                             .when(this_one, |b| b.child(ui::spinner("discovery-joining", 12.0)))
                             .child(if this_one { ld::JOINING } else { ld::JOIN })
                             .when(busy, ui::off)
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     press_join(this, &key, &join);
                                     cx.notify();
@@ -302,8 +301,7 @@ fn card(i: usize, s: &LanServer, new: bool, width: f32, cx: &mut Context<Client>
                     .child(div().flex_none().pt(px(3.0)).child(icons::icon(icons::WARNING_FILL, 14.0, t::DANGER_11)))
                     .child(div().min_w_0().child(e))
                     .when(wants_invite, |d| {
-                        d.child(ui::button(("discovery-use-invite", i), ui::Tone::Ghost, ui::Size::XSmall).child(ld::USE_INVITE).on_mouse_down(
-                            MouseButton::Left,
+                        d.child(ui::button(("discovery-use-invite", i), ui::Tone::Ghost, ui::Size::XSmall).child(ld::USE_INVITE).on_release(
                             cx.listener(|this, _, window, cx| {
                                 crate::add_server::open(this, window, cx);
                                 cx.notify();

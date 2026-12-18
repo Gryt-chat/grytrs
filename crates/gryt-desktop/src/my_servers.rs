@@ -2,7 +2,8 @@ use crate::embedded_server::{self as es, Source, State, Status};
 use crate::theme::rgb;
 use crate::composer::Composer;
 use crate::{icons, theme as t, ui, Client};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::embedded_config::LogLevel;
 use gryt_core::hosted_servers as h;
 use gpui::Entity;
@@ -167,7 +168,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         ui::button(id, ui::Tone::Primary, ui::Size::Small)
             .child(icons::icon(icon, size, t::ON_ACCENT))
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+            .on_release(cx.listener(|this, _, window, cx| {
                 open_add_dialog(this, window, cx);
                 cx.notify();
             }))
@@ -205,7 +206,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
         ui::button(gpui::SharedString::from(format!("hosted-run-{id}")), ui::Tone::Primary, ui::Size::Small)
             .child(icons::icon(if up { icons::STOP_FILL } else { icons::PLAY_FILL }, 16.0, t::ON_ACCENT))
             .child(if up { h::STOP } else { h::START })
-            .on_mouse_down(MouseButton::Left, move |_, _, _| {
+            .on_release(move |_, _, _| {
                 let id = id.clone();
                 if up {
                     es::stop(&id);
@@ -218,7 +219,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
     let open = ui::button(gpui::SharedString::from(format!("hosted-open-{id}")), ui::Tone::Primary, ui::Size::Small)
         .child(h::OPEN)
         .when(s.status != Status::Running, ui::off)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             if es::states().iter().any(|x| x.server_url() == url && x.status == Status::Running) {
                 this.shared.lock().expect("ui state").user_settings = None;
                 this.add_server(&gryt_core::invites::normalize_host(&url), None);
@@ -262,7 +263,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                         .cursor_pointer()
                         .child(crate::ui::checkbox(gpui::SharedString::from(format!("hosted-auto-{id}-box")), auto))
                         .child(div().text_size(px(t::TEXT_XS)).child(h::AUTO_START))
-                        .on_mouse_down(MouseButton::Left, move |_, _, _| es::set_auto_start(&auto_id, !auto)),
+                        .on_release(move |_, _, _| es::set_auto_start(&auto_id, !auto)),
                 )
                 .child(delete_button(&id, cx)),
         )
@@ -282,7 +283,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                         ui::button(gpui::SharedString::from(format!("hosted-dismiss-{id}")), ui::Tone::Ghost, ui::Size::XSmall)
                             .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
                             .child(h::DISMISS)
-                            .on_mouse_down(MouseButton::Left, move |_, _, _| es::dismiss_error(&id)),
+                            .on_release(move |_, _, _| es::dismiss_error(&id)),
                     ),
                 ),
         );
@@ -315,7 +316,7 @@ fn accordion(dom_id: String, title: &'static str, open: bool, toggle: impl Fn(&m
                 .text_color(rgb(t::TEXT))
                 .with_transformation(gpui::Transformation::rotate(gpui::percentage(if open { 0.5 } else { 0.0 }))),
         )
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+        .on_release(cx.listener(move |this, _, window, cx| {
             toggle(this, window, cx);
             cx.notify();
         }));
@@ -356,7 +357,7 @@ fn save_button(id: String, cx: &mut Context<Client>, locked: bool, press: impl F
     if locked {
         return ui::off(b);
     }
-    b.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+    b.on_release(cx.listener(move |this, _, _, cx| {
         press(this, cx);
         cx.notify();
     }))
@@ -372,7 +373,7 @@ fn delete_button(id: &str, cx: &mut Context<Client>) -> crate::fade::Fade {
         .ml_auto()
         .child(icons::icon(icons::TRASH_SIMPLE_FILL, 12.0, t::MUTED))
         .child(h::DELETE)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+        .on_release(cx.listener(move |this, _, window, cx| {
             phrase_field(this, cx);
             ask_delete(&id, Some(window), cx);
             cx.notify();
@@ -563,7 +564,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut sources = ui::tab_list();
     for (key, label) in h::LOG_SOURCES {
         let id2 = id.to_string();
-        sources = sources.child(ui::tab(gpui::SharedString::from(format!("log-source-{key}-{id}")), label, source_of(key) == source).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        sources = sources.child(ui::tab(gpui::SharedString::from(format!("log-source-{key}-{id}")), label, source_of(key) == source).on_release(cx.listener(move |_, _, _, cx| {
             pane(&id2, |p| p.source = source_of(key));
             cx.notify();
         })));
@@ -571,7 +572,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut levels = ui::tab_list();
     for (key, label) in h::LOG_LEVELS {
         let id2 = id.to_string();
-        levels = levels.child(ui::tab(gpui::SharedString::from(format!("log-level-{key}-{id}")), label, level_of(key) == level).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        levels = levels.child(ui::tab(gpui::SharedString::from(format!("log-level-{key}-{id}")), label, level_of(key) == level).on_release(cx.listener(move |_, _, _, cx| {
             pane(&id2, |p| p.level = level_of(key));
             cx.notify();
         })));
@@ -580,7 +581,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let clear = ui::button(gpui::SharedString::from(format!("log-clear-{id}")), ui::Tone::Neutral, ui::Size::XSmall)
         .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::TEXT))
         .child(h::CLEAR)
-        .on_mouse_down(MouseButton::Left, move |_, _, _| es::clear_logs(&clear_id));
+        .on_release(move |_, _, _| es::clear_logs(&clear_id));
     let mut lines = div()
         .id(gpui::SharedString::from(format!("log-lines-{id}")))
         .h(px(320.0))

@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::member_facts::BAN_DURATIONS;
 use gryt_core::server_confirm as sc;
@@ -62,8 +63,13 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         .text_size(px(t::TEXT_SM))
         .child(BAN_DURATIONS[current].1)
         .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.edit_ban(|_, choosing, _| *choosing = !*choosing);
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+            this.edit_ban(|_, choosing, _| {
+                *choosing = !*choosing;
+                if *choosing {
+                    crate::ui::menu_pressed(e.position);
+                }
+            });
             cx.notify();
         }));
     let list = open.then(|| {
@@ -84,7 +90,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
                     .text_size(px(t::TEXT_SM))
                     .child(*label)
                     .children((ix == current).then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         this.edit_ban(|d, choosing, _| {
                             *d = ix;
                             *choosing = false;
@@ -163,7 +169,7 @@ pub fn dialog(view: &Shared, fields: Fields, cx: &mut Context<Client>) -> Option
                     .cursor_pointer()
                     .child(checkbox(on))
                     .child(sc::DELETE_CONTENT)
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.edit_ban(|_, _, delete| *delete = !*delete);
                         cx.notify();
                     }))
