@@ -10786,7 +10786,7 @@ pub(crate) struct BandInk {
     pub slot_ink: gpui::Rgba,
 }
 
-pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk) -> gpui::AnyElement {
+pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk, server: (&str, bool)) -> gpui::AnyElement {
     use gryt_core::activity;
     let verb = activity::card_heading(&game.kind);
     let time = activity::elapsed(game.started_at, now_ms());
@@ -10859,7 +10859,7 @@ pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk)
                                 .map(|s| div().text_color(ink.muted).child(s)),
                         ),
                 )
-                .child(game_icon_slot(game.app_id.as_deref(), ink)),
+                .child(game_icon_slot(game.app_id.as_deref(), ink, server)),
         );
 
     if let Some(party) = &game.party {
@@ -10924,10 +10924,10 @@ pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk)
     band.into_any_element()
 }
 
-fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
+fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> gpui::AnyElement {
     const SIDE: f32 = 56.0;
     let slot = div().relative().flex_none().size(px(SIDE)).rounded(px((SIDE * 0.24).min(t::radius_md())));
-    match gryt_core::activity::game_icon_url(app_id).and_then(|url| images::cache().get(&url)) {
+    match gryt_core::activity::game_icon_url(app_id, Some(server)).and_then(|url| images::cache().get(&url)) {
         Some(icon) => slot.overflow_hidden().child(gpui::img(icon).size_full().rounded(px((SIDE * 0.24).min(t::radius_md())))).into_any_element(),
         None => slot
             .flex()
@@ -11336,7 +11336,7 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
         .into_any_element()
 }
 
-fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
+fn activity_line(m: &Row, view: &Shared) -> Option<gpui::AnyElement> {
     if m.presence == "offline" {
         return None;
     }
@@ -11347,7 +11347,7 @@ fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
     let icon = m
         .game
         .as_ref()
-        .and_then(|g| gryt_core::activity::game_icon_url(g.app_id.as_deref()))
+        .and_then(|g| gryt_core::activity::game_icon_url(g.app_id.as_deref(), Some((&view.host, view.secure))))
         .and_then(|url| images::cache().get(&url));
     Some(
         div()
@@ -11447,7 +11447,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                         .text_color(rgb(t::presence_colour(&m.presence)))
                         .child(label)
                 }))
-                .children(activity_line(m)),
+                .children(activity_line(m, view)),
         )
         .on_release(
             cx.listener(move |this, _, _, cx| {
