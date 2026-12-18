@@ -172,6 +172,15 @@ fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
 
 pub const PLUS_SIZE: f32 = 44.0;
 pub const PLUS_GAP: f32 = 10.0;
+const ROUND_BUTTON: f32 = 31.0;
+
+pub fn plus_size() -> f32 {
+    if t::cupertino() { ROUND_BUTTON } else { PLUS_SIZE }
+}
+
+pub fn plus_gap() -> f32 {
+    if t::cupertino() { 8.0 } else { PLUS_GAP }
+}
 const SMALL_FIELD: f32 = 36.0;
 
 pub struct Composer {
@@ -2370,10 +2379,38 @@ impl Render for Composer {
         }
         let live = !self.disabled;
         let plus_open = !self.thread && self.target.lock().expect("active target").shared.lock().expect("ui state").plus_menu;
+        let apple = t::cupertino();
+        let s = crate::chat::imessage::scale();
+        let mut emoji = Some(
+            div()
+                .id("composer-emoji")
+                .role(gpui::Role::Button)
+                .aria_label("Insert emoji")
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(px(t::radius_full()))
+                .when(!apple, |d| d.size(px(34.0)).mt(px(4.0)).mb(px(5.0)).mr(px(4.0)).when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4)))))
+                .when(apple, |d| d.size(px(ROUND_BUTTON)).mb(px(0.5)).bg(crate::ui::system_fill(false)).when(live, |d| d.cursor_pointer().hover(|d| d.bg(crate::ui::system_fill(true)))))
+                .child(crate::probe::probe(crate::chat::COMPOSER_EMOJI))
+                .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    if let Some(press) = this.on_button.clone() {
+                        press("emoji");
+                        cx.notify();
+                    }
+                })))
+                .child(crate::icons::icon(
+                    crate::icons::SMILEY_WINK_FILL,
+                    if apple { 17.0 } else { 18.0 },
+                    if apple { t::MUTED } else { t::NEUTRAL_9 },
+                )),
+        );
         div()
             .flex()
             .items_end()
-            .gap(px(PLUS_GAP))
+            .gap(px(plus_gap()))
             .w_full()
             .when(!live, |d| d.opacity(0.5))
             .child(
@@ -2393,15 +2430,22 @@ impl Render for Composer {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(px(PLUS_SIZE))
+                    .size(px(plus_size()))
                     .rounded(px(t::radius_full()))
-                    .border_1()
-                    .border_color(rgb(if plus_open { t::ACCENT_6 } else { t::NEUTRAL_6 }))
-                    .bg(rgb(if plus_open { t::ACCENT_4 } else { t::NEUTRAL_3 }))
-                    .when(live && !plus_open, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
+                    .when(!apple, |d| {
+                        d.border_1()
+                            .border_color(rgb(if plus_open { t::ACCENT_6 } else { t::NEUTRAL_6 }))
+                            .bg(rgb(if plus_open { t::ACCENT_4 } else { t::NEUTRAL_3 }))
+                            .when(live && !plus_open, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
+                    })
+                    .when(apple, |d| {
+                        d.mb(px(0.5))
+                            .bg(crate::ui::system_fill(plus_open))
+                            .when(live && !plus_open, |d| d.cursor_pointer().hover(|d| d.bg(crate::ui::system_fill(true))))
+                    })
                     .child(crate::icons::icon(
                         crate::icons::PLUS_REGULAR,
-                        18.0,
+                        if apple { 16.0 } else { 18.0 },
                         if plus_open { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     )),
             )
@@ -2458,10 +2502,16 @@ impl Render for Composer {
                     .flex_col()
                     .flex_1()
                     .min_w(px(0.0))
-                    .rounded(px(22.0))
-                    .bg(rgb(t::NEUTRAL_2))
-                    .border_1()
-                    .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+                    .when(!apple, |d| d.rounded(px(22.0)).bg(rgb(t::NEUTRAL_2)).border_1().border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 })))
+                    .when(apple, |d| {
+                        let light = t::is_light();
+                        d.rounded(px(16.0 * s))
+                            .bg(if light { gpui::white() } else { gpui::white().opacity(0.06) })
+                            .border_1()
+                            .border_color(if light { gpui::black().opacity(0.1) } else { gpui::white().opacity(0.12) })
+                            .text_size(px(crate::chat::imessage::body()))
+                            .line_height(px(16.0 * s))
+                    })
                     .children(self.staged_bar(has_focus, cx))
                     .child(div().relative().flex().items_end().w_full().child(
                         div()
@@ -2483,9 +2533,8 @@ impl Render for Composer {
                             .aria_value(self.text().to_string())
                             .flex_1()
                             .min_w(px(0.0))
-                            .pl(px(18.0))
-                            .pr(px(6.0))
-                            .py(px(10.0))
+                            .when(!apple, |d| d.pl(px(18.0)).pr(px(6.0)).py(px(10.0)))
+                            .when(apple, |d| d.px(px(12.0 * s)).py(px(7.0 * s)))
                             .child(Line { composer: cx.entity() }),
                     )
                     .children(gryt_core::chat_view::counter(&self.wire_text()).map(|(left, over)| {
@@ -2502,36 +2551,8 @@ impl Render for Composer {
                             .when(over, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                             .child(left)
                     }))
-                    .child(
-                        div()
-                            .id("composer-emoji")
-                            .role(gpui::Role::Button)
-                            .aria_label("Insert emoji")
-                            .relative()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(px(34.0))
-                            .mt(px(4.0))
-                            .mb(px(5.0))
-                            .mr(px(4.0))
-                            .rounded(px(t::radius_full()))
-                            .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
-                            .child(crate::probe::probe(crate::chat::COMPOSER_EMOJI))
-                            .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                if let Some(press) = this.on_button.clone() {
-                                    press("emoji");
-                                    cx.notify();
-                                }
-                            })))
-                            .child(crate::icons::icon(
-                                crate::icons::SMILEY_WINK_FILL,
-                                18.0,
-                                t::NEUTRAL_9,
-                            )),
-                    )
-                    .children((!empty).then(|| {
+                    .children(if apple { None } else { emoji.take() })
+                    .children((!empty && !apple).then(|| {
                         div()
                             .id("composer-send")
                             .flex()
@@ -2559,6 +2580,7 @@ impl Render for Composer {
                             )
                     }))),
             )
+            .children(emoji.take())
             .into_any_element()
     }
 }
