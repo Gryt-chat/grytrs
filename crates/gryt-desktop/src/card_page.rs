@@ -612,9 +612,7 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
                     .w(px(352.0))
                     .p_3()
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .occlude()
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -1385,9 +1383,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                     .h(px(736.0_f32.min(window_h - 32.0)))
                     .overflow_hidden()
                     .rounded(px(t::radius_surface()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .child(header)
                     .child(div().flex().flex_1().min_h(px(0.0)).child(editor).child(figure)),
