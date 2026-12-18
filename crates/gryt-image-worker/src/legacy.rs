@@ -18,7 +18,10 @@ pub struct Processed {
 
 fn format(b: &[u8]) -> Result<ImageFormat, String> {
     match decode::format(b) {
-        Err(_) if image::guess_format(b).ok() == Some(ImageFormat::Tiff) => Ok(ImageFormat::Tiff),
+        Err(_) if image::guess_format(b).ok() == Some(ImageFormat::Tiff) => match crate::tiff_ycbcr::compression_allowed(b) {
+            true => Ok(ImageFormat::Tiff),
+            false => Err("Unsupported TIFF compression".into()),
+        },
         f => f,
     }
 }
@@ -100,8 +103,9 @@ mod tests {
         let mut rgb = Vec::new();
         let px: Vec<u8> = (0..40 * 30).flat_map(|_| [200, 30, 30]).collect();
         tiff::encoder::TiffEncoder::new(Cursor::new(&mut rgb)).unwrap().write_image::<tiff::encoder::colortype::RGB8>(40, 30, &px).unwrap();
-        let ycbcr: serde_json::Value = serde_json::from_str(include_str!("testdata/ycbcr_corpus.json")).unwrap();
-        let ycbcr = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, ycbcr[0]["input"].as_str().unwrap()).unwrap();
+        let ycbcr_cases: serde_json::Value = serde_json::from_str(include_str!("testdata/ycbcr_corpus.json")).unwrap();
+        let ycbcr_cases = ycbcr_cases.as_array().unwrap();
+        let ycbcr = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, ycbcr_cases[0]["input"].as_str().unwrap()).unwrap();
         let dir = std::env::temp_dir().join(format!("gryt-legacy-tiff-{}", std::process::id()));
         let store = Store::new(dir.clone());
         for (name, b) in [("rgb", &rgb), ("ycbcr", &ycbcr)] {
@@ -111,6 +115,10 @@ mod tests {
             assert_eq!((out.new_mime, out.thumb_key.is_some(), out.colour.is_some()), (Some("image/avif"), true, true), "{name}");
         }
         assert_eq!(colour_of(&rgb).as_deref(), Some("#c81818"));
+        let jpeg = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, ycbcr_cases.iter().find(|c| c["name"] == "tc-jpeg.tiff").unwrap()["input"].as_str().unwrap()).unwrap();
+        store.put("uploads/jpeg.tiff", &jpeg, "image/tiff").unwrap();
+        assert_eq!(process(&store, "jpeg", "uploads/jpeg.tiff", "image/tiff", 1, 0).unwrap_err(), "Unsupported TIFF compression");
+        assert_eq!(colour_of(&jpeg), None);
         assert!(crate::reencode::reencode(&rgb, crate::reencode::Use::Upload).unwrap_err().contains("tiff"));
         let _ = std::fs::remove_dir_all(dir);
     }

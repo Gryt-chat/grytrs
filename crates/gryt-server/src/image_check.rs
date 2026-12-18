@@ -194,6 +194,9 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
         Ok(f @ (ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Avif | ImageFormat::Tiff)) => f,
         _ => return Err(UNREADABLE),
     };
+    if fmt == ImageFormat::Tiff && !gryt_image_worker::tiff_ycbcr::compression_allowed(b) {
+        return Err(UNREADABLE);
+    }
     let ycbcr = (fmt == ImageFormat::Tiff).then(|| gryt_image_worker::tiff_ycbcr::read(b)).flatten();
     let (w, h) = match (&ycbcr, fmt) {
         (Some(read), _) => read.as_ref().map_err(|_| UNREADABLE)?.dimensions(),
@@ -258,7 +261,12 @@ mod tests {
     fn reads_a_subsampled_ycbcr_tiff() {
         let d: Value = serde_json::from_str(include_str!("../../gryt-image-worker/src/testdata/ycbcr_corpus.json")).unwrap();
         for case in d.as_array().unwrap() {
-            let c = validate(&base64::engine::general_purpose::STANDARD.decode(case["input"].as_str().unwrap()).unwrap(), false).unwrap();
+            let c = validate(&base64::engine::general_purpose::STANDARD.decode(case["input"].as_str().unwrap()).unwrap(), false);
+            if case["name"].as_str().unwrap().starts_with("tc-jpeg") {
+                assert_eq!(c.err(), Some(UNREADABLE), "{}", case["name"]);
+                continue;
+            }
+            let c = c.unwrap();
             assert_eq!((json!(c.width), json!(c.height), c.pages), (case["width"].clone(), case["height"].clone(), Some(1)), "{}", case["name"]);
         }
     }
