@@ -123,10 +123,11 @@ impl Manager {
 
     pub fn register_server(&self, server_id: &str, secret: &str, room_id: &str) -> Result<(), String> {
         if secret.is_empty() {
+            log!("❌ Refusing to register server {server_id} with an empty secret. Upgrade the server; it generates one now");
             return Err(format!("server {server_id} registered with an empty secret"));
         }
         if let Some(path) = &self.allowlist {
-            allowed(path, server_id, secret)?;
+            allowed(path, server_id, secret).inspect_err(|e| log!("❌ Refusing to register server {server_id}: {e}"))?;
         }
         if !named_for(room_id, server_id) {
             return Err(format!("room {room_id} is not named for server {server_id}"));
@@ -160,6 +161,7 @@ impl Manager {
         } else if self.require_client_token {
             return Err("a client token is required".into());
         } else if same(&secret, password) {
+            log!("⚠️  Client joined room {room_id} on server {server_id} with a server password and no token; upgrade the server so it mints one, then set SFU_REQUIRE_CLIENT_TOKEN=true");
             Claims { capabilities: vec![token::CAP_SPEAK.into()] }
         } else {
             return Err("client presented neither a valid token nor a matching server password".into());

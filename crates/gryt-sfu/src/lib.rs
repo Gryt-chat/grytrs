@@ -1,3 +1,5 @@
+#[macro_use]
+pub mod log;
 pub mod cert;
 pub mod config;
 pub mod conn;
