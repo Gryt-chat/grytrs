@@ -55,7 +55,7 @@ index	sqlite_autoindex_conversations_1	conversations
 table	conversation_members	conversation_members	CREATE TABLE conversation_members (\n      conversation_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      hidden_at TEXT,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (conversation_id, server_user_id)\n    )
 index	sqlite_autoindex_conversation_members_1	conversation_members	
 index	idx_conversation_members_user	conversation_members	CREATE INDEX idx_conversation_members_user ON conversation_members(server_user_id)
-table	files	files	CREATE TABLE files (\n      file_id TEXT PRIMARY KEY,\n      s3_key TEXT NOT NULL,\n      mime TEXT,\n      size INTEGER,\n      width INTEGER,\n      height INTEGER,\n      thumbnail_key TEXT,\n      thumbnail_px INTEGER,\n      original_name TEXT,\n      dominant_color TEXT,\n      created_at TEXT NOT NULL\n    , deleted_at TEXT, uploaded_by_server_user_id TEXT)
+table	files	files	CREATE TABLE files (\n      file_id TEXT PRIMARY KEY,\n      s3_key TEXT NOT NULL,\n      mime TEXT,\n      size INTEGER,\n      width INTEGER,\n      height INTEGER,\n      thumbnail_key TEXT,\n      thumbnail_px INTEGER,\n      original_name TEXT,\n      dominant_color TEXT,\n      created_at TEXT NOT NULL\n    , deleted_at TEXT, uploaded_by_server_user_id TEXT, palette TEXT)
 index	sqlite_autoindex_files_1	files	
 table	invites	invites	CREATE TABLE invites (\n      code TEXT PRIMARY KEY,\n      created_by_server_user_id TEXT,\n      expires_at TEXT,\n      max_uses INTEGER NOT NULL DEFAULT 1,\n      uses_remaining INTEGER NOT NULL DEFAULT 1,\n      uses_consumed INTEGER NOT NULL DEFAULT 0,\n      revoked INTEGER NOT NULL DEFAULT 0,\n      note TEXT,\n      created_at TEXT NOT NULL\n    , granted_role_id TEXT, granted_role_rank INTEGER)
 index	sqlite_autoindex_invites_1	invites	
@@ -144,3 +144,6 @@ index	idx_webhooks_avatar_file	webhooks	CREATE INDEX idx_webhooks_avatar_file ON
 table	message_attachments	message_attachments	CREATE TABLE message_attachments (\n        file_id TEXT NOT NULL,\n        conversation_id TEXT NOT NULL,\n        message_id TEXT NOT NULL,\n        PRIMARY KEY (file_id, conversation_id, message_id),\n        FOREIGN KEY (conversation_id, message_id)\n          REFERENCES messages(conversation_id, message_id) ON DELETE CASCADE\n      )
 index	sqlite_autoindex_message_attachments_1	message_attachments	
 index	idx_message_attachments_message	message_attachments	CREATE INDEX idx_message_attachments_message\n        ON message_attachments(conversation_id, message_id)
+table	link_previews	link_previews	CREATE TABLE link_previews (\n      url TEXT PRIMARY KEY,\n      card TEXT NOT NULL,\n      image_id TEXT,\n      image_key TEXT,\n      image_mime TEXT,\n      fetched_at INTEGER NOT NULL\n    )
+index	sqlite_autoindex_link_previews_1	link_previews	
+index	idx_link_previews_image	link_previews	CREATE INDEX idx_link_previews_image ON link_previews(image_id)
