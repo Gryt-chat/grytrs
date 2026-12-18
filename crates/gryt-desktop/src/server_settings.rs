@@ -54,7 +54,7 @@ pub fn dialog(
         .h(px(h))
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::sheet)
         .text_color(rgb(t::TEXT))
         .child(if drawer && ss::can_manage(known, has, hosted) {
             let here = open.map(|(t, p)| if p.label != t.label { format!("{} \u{203a} {}", t.label, p.label) } else { t.label.to_string() }).unwrap_or_default();
