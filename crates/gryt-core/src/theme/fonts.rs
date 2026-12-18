@@ -50,7 +50,7 @@ pub fn primary_family(stack: &str) -> String {
 
 pub const BUNDLED: [&str; 2] = ["Atkinson Hyperlegible Next", "Atkinson Hyperlegible Mono"];
 
-const SANS: &str = if cfg!(target_os = "macos") { "Helvetica Neue" } else { "Segoe UI" };
+const SANS: &str = if cfg!(target_os = "macos") { ".SystemUIFont" } else { "Segoe UI" };
 const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" };
 
 fn generic(name: &str) -> Option<&'static str> {
