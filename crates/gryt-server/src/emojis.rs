@@ -370,6 +370,7 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     match (get, &parts.method, segments.as_slice()) {
         (true, _, []) => return list(state),
         (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name),
+        (true, _, [ext]) if ext.eq_ignore_ascii_case("external") => return crate::external_emoji::get(state, parts.uri.query(), &host).await,
         (_, &Method::PATCH, [_]) | (_, &Method::DELETE, [_]) => {}
         _ => return cannot(),
     }
