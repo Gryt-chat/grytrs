@@ -98,9 +98,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .max_w_full()
         .p_6()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .child(
             div()
                 .flex()
