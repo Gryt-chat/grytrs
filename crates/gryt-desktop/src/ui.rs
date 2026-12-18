@@ -27,8 +27,8 @@ impl Size {
         if t::cupertino() {
             return match self {
                 Size::XSmall => 20.0,
-                Size::Small | Size::Medium => 24.0,
-                Size::Large => 28.0,
+                Size::Small | Size::Medium => 28.0,
+                Size::Large => 36.0,
             };
         }
         match self {
@@ -42,9 +42,9 @@ impl Size {
     pub fn px(self) -> f32 {
         if t::cupertino() {
             return match self {
-                Size::XSmall => 8.0,
-                Size::Small | Size::Medium => 11.0,
-                Size::Large => 14.0,
+                Size::XSmall => 10.0,
+                Size::Small | Size::Medium => 14.0,
+                Size::Large => 18.0,
             };
         }
         match self {
@@ -57,7 +57,7 @@ impl Size {
 
     pub fn text(self) -> f32 {
         if t::cupertino() {
-            return if self == Size::XSmall { 11.0 } else { 13.0 };
+            return match self { Size::XSmall => 11.0, Size::Large => 15.0, _ => 13.0 };
         }
         match self {
             Size::XSmall => t::TEXT_XS,
@@ -152,7 +152,7 @@ pub fn system_fill(hover: bool) -> gpui::Hsla {
     if t::is_light() { gpui::black().opacity(a) } else { gpui::white().opacity(a) }
 }
 
-// Measured from AppKit on macOS 26: 24pt push buttons with a 6pt radius, a capsule at large, regular-weight labels.
+// Measured from App Store on macOS 26: capsules, 28pt in content and 36pt for the big action; Primary is semibold.
 fn cupertino_button(id: gpui::ElementId, tone: Tone, size: Size) -> crate::fade::Fade {
     let (bg, hover, text): (gpui::Hsla, gpui::Hsla, u32) = match tone {
         Tone::Primary => (rgb(t::ACCENT).into(), rgb(t::ACCENT_LIGHT).into(), t::ON_ACCENT),
@@ -160,7 +160,6 @@ fn cupertino_button(id: gpui::ElementId, tone: Tone, size: Size) -> crate::fade:
         Tone::Ghost => (gpui::transparent_black(), system_fill(false), t::TEXT),
         Tone::Secondary | Tone::Neutral => (system_fill(false), system_fill(true), t::TEXT),
     };
-    let radius = if size == Size::Large { size.min_h() / 2.0 } else { 6.0 };
     let face = div()
         .id(id)
         .role(gpui::Role::Button)
@@ -170,13 +169,41 @@ fn cupertino_button(id: gpui::ElementId, tone: Tone, size: Size) -> crate::fade:
         .gap_1p5()
         .min_h(px(size.min_h()))
         .px(px(size.px()))
-        .rounded(px(radius))
+        .rounded_full()
         .text_size(px(size.text()))
         .line_height(px(16.0))
-        .font_family(t::font_body())
+        .map(|d| if tone == Tone::Primary { d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD) } else { d.font_family(t::font_body()) })
         .text_color(rgb(text))
         .bg(bg)
         .cursor_pointer();
+    crate::fade::over(face, hover, None)
+}
+
+// App Store's Get capsule: accent fill when prominent, otherwise a grey fill with accent text.
+pub fn get_button(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, prominent: bool) -> crate::fade::Fade {
+    let (bg, hover, ink): (gpui::Hsla, gpui::Hsla, u32) = if prominent {
+        (rgb(t::ACCENT).into(), rgb(t::ACCENT_LIGHT).into(), t::ON_ACCENT)
+    } else {
+        (system_fill(false), system_fill(true), t::ACCENT)
+    };
+    let face = div()
+        .id(id.into())
+        .role(gpui::Role::Button)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(28.0))
+        .px(px(14.0))
+        .rounded_full()
+        .text_size(px(13.0))
+        .line_height(px(16.0))
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(ink))
+        .bg(bg)
+        .cursor_pointer()
+        .child(label.into());
     crate::fade::over(face, hover, None)
 }
 
