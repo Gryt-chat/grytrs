@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels, Window};
+use crate::ui::Release;
 use gryt_core::lightbox_track::{self as lt, Track, WheelSwipe};
 
 use crate::theme::{self as t, rgba};
@@ -400,7 +401,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     .border_color(if on { rgba(0xffffffff) } else { rgba(0x00000000) })
                     .opacity(if on { 1.0 } else { 0.55 })
                     .children(images::cache().get(u).map(|image| img(image).size_full().rounded(px(6.0)).object_fit(gpui::ObjectFit::Cover)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    .stop_press().on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         M.with_borrow_mut(|m| {
                             if let Some(m) = m.as_mut().map(|m| {
@@ -418,7 +419,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let (o_move, o_up, o_key, o_wheel) = (offsets.clone(), offsets.clone(), offsets.clone(), offsets.clone());
     let caret = |id: &'static str, glyph: &'static str, step: i8, cx: &mut Context<Client>| {
         let o = offsets.clone();
-        crate::chat::rml_button(id, glyph, cx).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        crate::chat::rml_button(id, glyph, cx).stop_press().on_release(cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
             go(step, &o);
             cx.notify();
@@ -619,12 +620,12 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     .gap_2()
                     .child(div().flex_1().text_size(px(t::TEXT_SM)).text_color(rgba(0xffffff8c)).child(if many { format!("{} / {}", index + 1, n) } else { String::new() }))
                     .children(urls.get(index).cloned().filter(|u| !u.is_empty()).map(|u| {
-                        crate::chat::rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        crate::chat::rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).stop_press().on_release(cx.listener(move |_, _, _, cx| {
                             cx.stop_propagation();
                             crate::sealed_files::open_url(cx, &u);
                         }))
                     }))
-                    .child(crate::chat::rml_button("lightbox-close", icons::X_BOLD, cx).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    .child(crate::chat::rml_button("lightbox-close", icons::X_BOLD, cx).stop_press().on_release(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
                         close();
                         cx.notify();
