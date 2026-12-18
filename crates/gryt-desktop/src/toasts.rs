@@ -265,7 +265,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
 fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::game_detect as gd;
     let game = gd::name(name).to_string();
-    let icon = gryt_core::activity::game_icon_url(Some(id)).and_then(|url| crate::images::cache().get(&url));
+    let icon = gryt_core::activity::game_icon_url(Some(id), None).and_then(|url| crate::images::cache().get(&url));
     let button = |key: &str, tone: ui::Tone, label: &'static str| {
         ui::button(gpui::SharedString::from(format!("game-{key}-{id}")), tone, ui::Size::XSmall).flex_none().child(label)
     };

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -194,8 +194,37 @@ struct Previews {
 }
 
 #[derive(Default)]
+struct Known {
+    urls: HashMap<String, (String, u64)>,
+    order: VecDeque<(String, u64)>,
+    next: u64,
+}
+
+impl Known {
+    fn insert(&mut self, id: String, url: String) {
+        self.next += 1;
+        self.urls.insert(id.clone(), (url, self.next));
+        self.order.push_back((id, self.next));
+        while self.urls.len() > KNOWN_MAX {
+            let Some((id, seq)) = self.order.pop_front() else { break };
+            if self.urls.get(&id).is_some_and(|(_, s)| *s == seq) {
+                self.urls.remove(&id);
+            }
+        }
+        if self.order.len() > 2 * KNOWN_MAX {
+            let urls = &self.urls;
+            self.order.retain(|(id, seq)| urls.get(id).is_some_and(|(_, s)| s == seq));
+        }
+    }
+
+    fn get(&self, id: &str) -> Option<String> {
+        self.urls.get(id).map(|(url, _)| url.clone())
+    }
+}
+
+#[derive(Default)]
 struct Images {
-    known: Vec<(String, String)>,
+    known: Known,
     cached: Vec<(String, Bytes, String, Instant)>,
     in_flight: HashMap<String, watch::Receiver<Option<Option<(Bytes, String)>>>>,
 }
@@ -215,11 +244,7 @@ pub(crate) fn remember_url(url: &str) -> String {
     let id = image_id(url);
     let mut images = IMAGES.lock().unwrap();
     let images = images.get_or_insert_default();
-    images.known.retain(|(k, _)| *k != id);
-    if images.known.len() >= KNOWN_MAX {
-        images.known.remove(0);
-    }
-    images.known.push((id.clone(), url.into()));
+    images.known.insert(id.clone(), url.into());
     id
 }
 
@@ -353,7 +378,7 @@ async fn load(id: &str, url: Option<&str>) -> Option<(Bytes, String)> {
         }
         let url = match url {
             Some(u) => u.to_string(),
-            None => images.known.iter().find(|(k, _)| k == id).map(|(_, u)| u.clone())?,
+            None => images.known.get(id)?,
         };
         match images.in_flight.get(id) {
             Some(rx) => rx.clone(),
@@ -418,7 +443,7 @@ pub(crate) fn game_icon_source(app_id: &str) -> String {
 
 pub(crate) async fn game_icon(app_id: &str) -> Res {
     let valid = (1..=32).contains(&app_id.len()) && app_id.bytes().all(|b| b.is_ascii_digit());
-    let image = if valid { load(&remember_url(&game_icon_source(app_id))).await } else { None };
+    let image = if valid { fetch_url(&game_icon_source(app_id)).await } else { None };
     match image {
         Some((body, ty)) => public_for_a_day(serve(body, &ty)),
         None => not_found(),
@@ -501,6 +526,22 @@ pub(crate) fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_drops_the_least_recently_remembered_url() {
+        let mut known = Known::default();
+        for i in 0..KNOWN_MAX {
+            known.insert(format!("id-{i}"), format!("u{i}"));
+        }
+        known.insert("id-0".into(), "u0".into());
+        known.insert("id-new".into(), "new".into());
+        assert_eq!(known.urls.len(), KNOWN_MAX);
+        assert_eq!((known.get("id-0").as_deref(), known.get("id-1"), known.get("id-new").as_deref()), (Some("u0"), None, Some("new")));
+        for _ in 0..3 * KNOWN_MAX {
+            known.insert("id-new".into(), "new".into());
+        }
+        assert!(known.order.len() <= 2 * KNOWN_MAX && known.urls.len() == KNOWN_MAX);
+    }
 
     #[test]
     fn a_card_icon_is_the_svgs_inside_and_nothing_that_runs() {
