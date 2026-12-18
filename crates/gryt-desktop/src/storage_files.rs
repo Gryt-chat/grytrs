@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 
 use gryt_core::discord_import::format_file_size as size;
 use gryt_core::session::Command;
@@ -90,7 +91,7 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             ui::icon_button("storage-files-back", ui::Tone::Neutral, ui::Size::XSmall)
                 .aria_label("Back to Storage")
                 .child(icons::icon(icons::CARET_LEFT_BOLD, 12.0, t::TEXT))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     this.files_back(cx);
                     cx.notify();
                 })),
@@ -122,7 +123,7 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .cursor_pointer()
             .text_color(rgb(if on { t::TEXT } else { t::MUTED }))
             .child(label(&format!("{name}{arrow}")))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .on_release(cx.listener(move |this, _, _, cx| {
                 this.files_sort(sort);
                 cx.notify();
             }))
@@ -158,8 +159,7 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         let at = items.len() as u64;
         table = table.child(
             div().flex().justify_center().pt_3().child(
-                ui::button("storage-files-more", ui::Tone::Neutral, ui::Size::Small).child(sg::SHOW_MORE).on_mouse_down(
-                    MouseButton::Left,
+                ui::button("storage-files-more", ui::Tone::Neutral, ui::Size::Small).child(sg::SHOW_MORE).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.files_fetch(at);
                         cx.notify();
@@ -189,15 +189,13 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pr_2()
             .pl_5()
             .child(div().flex_1().text_size(px(13.0)).child(sg::selected_line(n, bytes)))
-            .child(ui::button("storage-deselect", ui::Tone::Ghost, ui::Size::Small).child(sg::DESELECT_ALL).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("storage-deselect", ui::Tone::Ghost, ui::Size::Small).child(sg::DESELECT_ALL).on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").storage_ui.view.picked.clear();
                     cx.notify();
                 }),
             ))
-            .child(ui::button("storage-select-shown", ui::Tone::Ghost, ui::Size::Small).child(sg::SELECT_SHOWN).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("storage-select-shown", ui::Tone::Ghost, ui::Size::Small).child(sg::SELECT_SHOWN).on_release(
                 cx.listener(move |this, _, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
                     for f in &shown {
@@ -206,8 +204,7 @@ pub fn view(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     cx.notify();
                 }),
             ))
-            .child(ui::button("storage-delete-picked", ui::Tone::Danger, ui::Size::Small).child(sg::delete_many(n)).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("storage-delete-picked", ui::Tone::Danger, ui::Size::Small).child(sg::delete_many(n)).on_release(
                 cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").storage_ui.view.confirm = Some(Vec::new());
                     cx.notify();
@@ -250,7 +247,7 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
         .child(name)
         .when_some(at, |d, at| {
             let gallery = gallery.clone();
-            d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            d.cursor_pointer().on_release(cx.listener(move |this, _, _, cx| {
                 this.open_lightbox(gallery.clone(), at);
                 cx.notify();
             }))
@@ -259,10 +256,13 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
     let menu_id = id.clone();
     let trigger = ui::icon_button(gpui::SharedString::from(format!("storage-more-{i}")), ui::Tone::Ghost, ui::Size::XSmall)
         .child(icons::icon(icons::DOTS_THREE_BOLD, 14.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             let m = &mut st.storage_ui.view.menu;
             *m = if m.as_deref() == Some(menu_id.as_str()) { None } else { Some(menu_id.clone()) };
+            if m.is_some() {
+                crate::ui::menu_pressed(e.position);
+            }
             cx.notify();
         }));
     let menu = menu_open.then(|| menu(file, at.map(|a| (gallery.clone(), a)), cx));
@@ -282,7 +282,7 @@ fn row(view: &Shared, f: &Files, file: &sg::File, i: usize, media: &[String], cx
                 .flex_none()
                 .cursor_pointer()
                 .child(crate::ui::checkbox(gpui::SharedString::from(format!("storage-tick-{i}-box")), on))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_release(cx.listener(move |this, _, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
                     let picked = &mut st.storage_ui.view.picked;
                     if picked.remove(&tick_id).is_none() {
@@ -343,18 +343,18 @@ fn menu(file: &sg::File, preview: Option<(Vec<String>, usize)>, cx: &mut Context
         .map(crate::ui::glass)
         .occlude()
         .children(preview.map(|(gallery, at)| {
-            item("storage-menu-preview", sg::PREVIEW, t::TEXT).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            item("storage-menu-preview", sg::PREVIEW, t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").storage_ui.view.menu = None;
                 this.open_lightbox(gallery.clone(), at);
                 cx.notify();
             }))
         }))
-        .child(item("storage-menu-go", sg::GO_TO, t::TEXT).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .child(item("storage-menu-go", sg::GO_TO, t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
             this.files_go_to(&conversation, &message, cx);
             cx.notify();
         })))
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(item("storage-menu-delete", sg::DELETE, t::TEXT).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .child(item("storage-menu-delete", sg::DELETE, t::TEXT).on_pick(cx.listener(move |this, _, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             st.storage_ui.view.menu = None;
             st.storage_ui.view.confirm = Some(vec![one.clone()]);

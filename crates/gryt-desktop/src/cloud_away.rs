@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use gryt_core::cloud as cl;
 
@@ -43,8 +44,7 @@ pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<Any
     }?;
     let host = view.host.clone();
     let leave = |id: &'static str, host: String, cx: &mut Context<Client>| {
-        ui::button(id, ui::Tone::Neutral, ui::Size::Medium).child(cl::LEAVE).on_mouse_down(
-            MouseButton::Left,
+        ui::button(id, ui::Tone::Neutral, ui::Size::Medium).child(cl::LEAVE).on_release(
             cx.listener(move |this, _, _, cx| {
                 this.remove_servers(std::slice::from_ref(&host));
                 cx.notify();
@@ -59,8 +59,7 @@ pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<Any
             title,
             line,
             div().flex().flex_wrap().justify_center().gap(px(10.0)).child(leave("gone-leave", host, cx)).child(
-                ui::button("gone-new", ui::Tone::Primary, ui::Size::Medium).child(cl::START_NEW).on_mouse_down(
-                    MouseButton::Left,
+                ui::button("gone-new", ui::Tone::Primary, ui::Size::Medium).child(cl::START_NEW).on_release(
                     cx.listener(|this, _, window, cx| {
                         crate::add_server::open(this, window, cx);
                         cx.notify();
@@ -80,12 +79,10 @@ pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<Any
                 .flex_wrap()
                 .justify_center()
                 .gap(px(10.0))
-                .child(ui::button("away-status", ui::Tone::Neutral, ui::Size::Medium).child("Status page").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("away-status", ui::Tone::Neutral, ui::Size::Medium).child("Status page").on_release(
                     cx.listener(|_, _, _, cx| cx.open_url(cl::STATUS_PAGE)),
                 ))
-                .child(ui::button("away-try", ui::Tone::Primary, ui::Size::Medium).child("Try again").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("away-try", ui::Tone::Primary, ui::Size::Medium).child("Try again").on_release(
                     cx.listener(|this, _, _, cx| {
                         this.reconnect();
                         cx.notify();
@@ -177,8 +174,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         row()
                             .child(tile(icons::USERS_THREE_FILL))
                             .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(cl::WELCOME_INVITE))
-                            .child(ui::button("welcome-copy", ui::Tone::Primary, ui::Size::Medium).child(if copied { cl::WELCOME_COPIED } else { cl::WELCOME_COPY }).on_mouse_down(
-                                MouseButton::Left,
+                            .child(ui::button("welcome-copy", ui::Tone::Primary, ui::Size::Medium).child(if copied { cl::WELCOME_COPIED } else { cl::WELCOME_COPY }).on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     if open_link {
                                         this.copy_open_link(cx);
@@ -206,7 +202,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(cl::WELCOME_SETTINGS_LINE)),
                             )
                             .child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED))
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            .on_release(cx.listener(|this, _, _, cx| {
                                 this.open_server_settings("", cx);
                                 cx.notify();
                             })),
@@ -220,7 +216,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .child(tile(icons::CLOUD_FILL))
                             .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(gryt_core::cloud::MANAGE))
                             .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::MUTED))
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+                            .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
                     ),
             )
             .into_any_element(),

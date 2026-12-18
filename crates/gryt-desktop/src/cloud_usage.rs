@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use gryt_core::cloud as cl;
 use gryt_core::discord_import::format_file_size as size;
@@ -51,8 +52,7 @@ pub fn tab(u: &cl::Usage, cx: &mut Context<Client>) -> AnyElement {
                             .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(u.plan.name.clone()))
                             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(cl::cycle_label(&u.cycle))),
                     )
-                    .child(ui::button("cloud-manage", ui::Tone::Primary, ui::Size::Small).child(cl::MANAGE).on_mouse_down(
-                        MouseButton::Left,
+                    .child(ui::button("cloud-manage", ui::Tone::Primary, ui::Size::Small).child(cl::MANAGE).on_release(
                         cx.listener(move |_, _, _, cx| cx.open_url(&url)),
                     )),
             ),
