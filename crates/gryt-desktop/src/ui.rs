@@ -111,33 +111,31 @@ pub trait Release: StatefulInteractiveElement {
         self.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
 
-    // A menu item: a click picks it, and so does a press on the menu's trigger dragged here and let go.
+    // A menu item picks on release, as native menus do: the press may start on another item or on the trigger.
     fn on_pick(self, f: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> Self {
-        let f = std::rc::Rc::new(f);
-        let dragged = f.clone();
-        self.on_mouse_down(gpui::MouseButton::Left, |_, _, _| MENU_PRESS.set(None))
+        self.on_mouse_down_out(|_, _, _| MENU_PRESS.set(None))
+            .on_mouse_down(gpui::MouseButton::Left, |e, _, _| MENU_PRESS.set(Some((e.position, true))))
             .on_mouse_up(gpui::MouseButton::Left, move |e, window, cx| {
-                if dragged_from_menu_press(e.position) {
-                    dragged(&gpui::MouseDownEvent { button: e.button, position: e.position, modifiers: e.modifiers, click_count: 1, ..Default::default() }, window, cx);
+                if released_on_item(e.position) {
+                    f(&gpui::MouseDownEvent { button: e.button, position: e.position, modifiers: e.modifiers, click_count: 1, ..Default::default() }, window, cx);
                 }
             })
-            .on_release(move |e, window, cx| f(e, window, cx))
     }
 }
 
 impl<E: StatefulInteractiveElement> Release for E {}
 
-thread_local!(static MENU_PRESS: std::cell::Cell<Option<gpui::Point<gpui::Pixels>>> = const { std::cell::Cell::new(None) });
+thread_local!(static MENU_PRESS: std::cell::Cell<Option<(gpui::Point<gpui::Pixels>, bool)>> = const { std::cell::Cell::new(None) });
 
 pub fn menu_pressed(at: gpui::Point<gpui::Pixels>) {
-    MENU_PRESS.set(Some(at));
+    MENU_PRESS.set(Some((at, false)));
 }
 
 // A menu that opens under the pointer would otherwise pick on the release of the press that opened it.
 const DRAG_TO_PICK: f64 = 4.0;
 
-fn dragged_from_menu_press(up: gpui::Point<gpui::Pixels>) -> bool {
-    MENU_PRESS.take().is_some_and(|at| (up - at).magnitude() > DRAG_TO_PICK)
+fn released_on_item(up: gpui::Point<gpui::Pixels>) -> bool {
+    MENU_PRESS.take().is_some_and(|(at, on_item)| on_item || (up - at).magnitude() > DRAG_TO_PICK)
 }
 
 fn released_press(e: &gpui::ClickEvent) -> Option<gpui::MouseDownEvent> {
@@ -1461,10 +1459,19 @@ mod release_tests {
     #[test]
     fn a_press_on_a_menu_trigger_picks_only_where_it_was_dragged_to() {
         super::menu_pressed(point(px(100.0), px(100.0)));
-        assert!(!super::dragged_from_menu_press(point(px(101.0), px(102.0))), "let go where it was pressed");
+        assert!(!super::released_on_item(point(px(101.0), px(102.0))), "let go where it was pressed");
         super::menu_pressed(point(px(100.0), px(100.0)));
-        assert!(super::dragged_from_menu_press(point(px(100.0), px(140.0))));
-        assert!(!super::dragged_from_menu_press(point(px(100.0), px(140.0))), "one press picks once");
+        assert!(super::released_on_item(point(px(100.0), px(140.0))));
+        assert!(!super::released_on_item(point(px(100.0), px(140.0))), "one press picks once");
+    }
+
+    #[test]
+    fn a_press_on_one_item_picks_the_item_it_is_let_go_on() {
+        super::MENU_PRESS.set(Some((point(px(100.0), px(100.0)), true)));
+        assert!(super::released_on_item(point(px(100.0), px(101.0))));
+        super::MENU_PRESS.set(Some((point(px(100.0), px(100.0)), true)));
+        assert!(super::released_on_item(point(px(100.0), px(136.0))));
+        assert!(!super::released_on_item(point(px(100.0), px(136.0))));
     }
 
     #[test]
