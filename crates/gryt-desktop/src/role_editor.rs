@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::role_order as ro;
@@ -260,8 +261,7 @@ fn list(
                 .gap_1()
                 .child(icons::icon(icons::PLUS_BOLD, 12.0, t::TEXT))
                 .child(crate::ui::lift("New role"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, window, cx| {
                         this.new_role(cx);
                         window.focus(&focus, cx);
@@ -322,8 +322,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
                 .text_color(rgb(t::MUTED))
                 .child(role.member_count.to_string()),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.edit_role(&which.clone(), cx);
                 cx.notify();
@@ -450,8 +449,7 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                     .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 14.0, t::DANGER))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.discard_new_role(cx);
                             cx.notify();
@@ -567,7 +565,7 @@ fn check_row(
                 .children(on.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT))),
         )
         .child(text.to_string())
-        .on_mouse_down(MouseButton::Left, on_click)
+        .on_release(on_click)
         .into_any_element()
 }
 
@@ -691,8 +689,7 @@ fn swatches(current: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
                             d.border_2().border_color(rgb(t::NEUTRAL_12))
                         })
                         .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener({
                                 let value = value.to_string();
                                 move |this, _, _, cx| {

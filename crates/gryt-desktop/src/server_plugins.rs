@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 use gryt_core::server_plugins as sp;
 
@@ -63,8 +64,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 ui::icon_button("server-plugins-close", ui::Tone::Ghost, ui::Size::XSmall)
                                     .aria_label("Close")
                                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(|this, _, _, cx| {
                                             this.shared.lock().expect("ui state").plugins_open = false;
                                             cx.notify();
@@ -150,7 +150,7 @@ fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -
                         .text_size(px(t::TEXT_XS))
                         .underline()
                         .child(sp::link_label(missing))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&href)))
+                        .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&href)))
                 })),
         )
         .into_any_element()
