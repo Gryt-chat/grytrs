@@ -718,7 +718,6 @@ pub struct Shared {
     pub server_settings_open: bool,
     pub server_settings_tab: String,
     setup_seen: Option<String>,
-    setup_pending: bool,
     pub server_settings_page: String,
     pub card_refusal: Option<String>,
     pub discord_link_open: bool,
@@ -2074,6 +2073,8 @@ impl Client {
                     match rest.trim() {
                         "off" => st.tour = None,
                         "escape" => tour::escape(&mut st),
+                        "owner" => tour::start_owner(&mut st),
+                        "welcome" => tour::welcome_owner(&mut st),
                         arg => {
                             tour::start(&mut st);
                             if let (Ok(n), Some(t)) = (arg.parse::<usize>(), st.tour.as_mut()) {
@@ -11945,13 +11946,6 @@ impl Render for Client {
             window.set_zoom(display::ui_scale(), cx);
         }
         self.drain_debug(window, cx);
-        let setup = {
-            let mut st = self.shared.lock().expect("ui state");
-            st.is_owner && !st.failed && !st.server_settings_open && std::mem::take(&mut st.setup_pending)
-        };
-        if setup {
-            self.open_server_settings("settings/profile", cx);
-        }
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
         self.park_draft(window, cx);
@@ -13254,13 +13248,10 @@ fn spawn_session(
                         if let Some((id, name, description)) = s.setup_defaults() {
                             if st.setup_seen.as_deref() != Some(id) {
                                 st.setup_seen = Some(id.into());
-                                st.setup_pending = true;
                                 st.overview.display_name = name.into();
                                 st.overview.description = description.into();
                                 st.overview.filled += 1;
                             }
-                        } else {
-                            st.setup_pending = false;
                         }
                     }
                     match event {
