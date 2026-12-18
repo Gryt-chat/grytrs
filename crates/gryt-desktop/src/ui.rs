@@ -980,6 +980,16 @@ pub fn glass<E: gpui::Styled>(e: E) -> E {
     }
 }
 
+// A full-height sheet: Apple turns these more opaque so the task holds focus.
+pub fn sheet<E: gpui::Styled>(e: E) -> E {
+    if crate::reduced_motion::solid() {
+        return glass(e);
+    }
+    let mut g = t::dialog_glass();
+    g.tint.a = g.tint.a.max(0.85);
+    e.backdrop_glass(g)
+}
+
 // `@gryt/ui`'s Popover popup. The caller places it and closes it on a click outside.
 pub fn popover(id: &'static str) -> Stateful<Div> {
     glass(div().id(id).max_w(px(320.0)).p_4().flex().flex_col().rounded(px(t::radius_popup())))
