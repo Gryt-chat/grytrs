@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
+use crate::ui::Release;
 use gryt_core::picture_crop::{self as pc, Corner};
 
 use crate::theme::{rgb, rgba};
@@ -381,15 +382,13 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
                 .flex_wrap()
                 .justify_end()
                 .gap_2()
-                .child(ui::button("picture-crop-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("picture-crop-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(
                     cx.listener(|_, _, _, cx| {
                         *CROP.lock().expect("crop") = None;
                         cx.notify();
                     }),
                 ))
-                .child(ui::button("picture-crop-use", ui::Tone::Primary, ui::Size::Small).child("Use this").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("picture-crop-use", ui::Tone::Primary, ui::Size::Small).child("Use this").on_release(
                     cx.listener(|this, _, _, cx| {
                         use_crop(this);
                         cx.notify();

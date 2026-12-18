@@ -1,7 +1,6 @@
 use crate::{theme as t, ui, Client, Shared};
-use gpui::{
-    div, prelude::*, px, AnyElement, Context, MouseButton,
-};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 use gryt_core::report_user as ru;
 
@@ -42,8 +41,7 @@ pub fn dialog(
             .cursor_pointer()
             .child(ui::checkbox("report-user-block-box", also_block))
             .child(ru::BLOCK_LABEL)
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.toggle_report_user_block();
                     cx.notify();
@@ -97,8 +95,7 @@ pub fn dialog(
                             .child(
                                 ui::button("report-user-no", ui::Tone::Neutral, ui::Size::Small)
                                     .child(crate::ui::lift("Cancel"))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(|this, _, window, cx| {
                                             this.close_report_user(window, cx);
                                             cx.notify();
@@ -109,8 +106,7 @@ pub fn dialog(
                                 ui::button("report-user-yes", ui::Tone::Primary, ui::Size::Small)
                                     .map(|b| if !can_submit { crate::ui::off(b) } else { b })
                                     .child(crate::ui::lift(ru::CONFIRM))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(move |this, _, window, cx| {
                                             if can_submit {
                                                 this.submit_report_user(window, cx);

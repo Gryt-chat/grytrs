@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 use gryt_core::bug_report as br;
 use std::sync::OnceLock;
@@ -159,8 +160,7 @@ fn body(
                 .text_color(rgb(t::MUTED))
                 .child(crate::ui::checkbox("bug-report-logs-box", form.logs.is_some()))
                 .child(div().flex_1().min_w_0().line_height(px(16.0)).child(br::LOGS_LABEL))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.toggle_bug_logs();
                         cx.notify();
@@ -191,7 +191,7 @@ fn body(
                         .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
                         .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
                         .child(link)
-                        .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&url)),
+                        .on_release(move |_, _, cx| cx.open_url(&url)),
                 )
                 .child(after)
         });
@@ -239,8 +239,7 @@ fn body(
                         .child(
                             ui::button("bug-report-cancel", ui::Tone::Neutral, ui::Size::Small)
                                 .child(crate::ui::lift("Cancel"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, window, cx| {
                                         this.close_bug_report(window, cx);
                                         cx.notify();
@@ -253,8 +252,7 @@ fn body(
                                 .gap(px(6.0))
                                 .child(icons::icon(icons::ARROW_CIRCLE_UP_FILL, 14.0, t::ON_ACCENT))
                                 .child(if form.sending { br::SENDING } else { copy.send })
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         if ready {
                                             this.send_bug_report(cx);
@@ -275,8 +273,7 @@ fn sent(popup: gpui::Div, kind: br::Kind, cx: &mut Context<Client>) -> gpui::Div
             div().mt_6().flex().justify_end().child(
                 ui::button("bug-report-done", ui::Tone::Primary, ui::Size::Small)
                     .child(crate::ui::lift("Done"))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, window, cx| {
                             this.close_bug_report(window, cx);
                             cx.notify();
@@ -317,8 +314,7 @@ fn details(
                     t::MUTED,
                 ))
                 .child(summary)
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         toggle(this);
                         cx.notify();
