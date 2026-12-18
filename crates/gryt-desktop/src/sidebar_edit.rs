@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::channel_kind as kinds;
@@ -63,8 +64,7 @@ fn shell(
                     ui::icon_button((close, 0u64), Tone::Ghost, Size::XSmall)
                         .aria_label("Close")
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_sidebar_dialogs(window, cx);
                                 cx.notify();
@@ -93,8 +93,7 @@ fn switch(id: &'static str, on: bool, enabled: bool, cx: &mut Context<Client>) -
     let which: &'static str = id;
     crate::ui::switch((which, 1u64), on)
         .when(!enabled, |d| d.opacity(0.5).cursor_default())
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 if enabled {
                     this.toggle_edit_switch(which);
@@ -170,8 +169,7 @@ pub fn new_folder(
                 .child(
                     ui::button("folder-cancel", Tone::Neutral, Size::Small)
                         .child(crate::ui::lift("Cancel"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_sidebar_dialogs(window, cx);
                                 cx.notify();
@@ -182,8 +180,7 @@ pub fn new_folder(
                     ui::button("folder-go", Tone::Primary, Size::Small)
                         .map(|b| if !ready { crate::ui::off(b) } else { b })
                         .child(crate::ui::lift("Create folder"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 if ready {
                                     this.create_folder(window, cx);
@@ -457,8 +454,7 @@ fn levels(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::NEUTRAL_12))
                         .child(*label)
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.shared.lock().expect("ui state").edit_level = pick;
                                 cx.notify();
@@ -510,8 +506,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
                 }
             })
             .child(*label)
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.shared.lock().expect("ui state").edit_page = p;
                     cx.notify();
@@ -573,8 +568,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
                     ui::icon_button(("sidebar-edit", 0u64), Tone::Ghost, Size::XSmall)
                         .aria_label("Close")
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_sidebar_dialogs(window, cx);
                                 cx.notify();

@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 
 use crate::composer::Composer;
 use crate::theme::{rgb};
@@ -105,8 +106,7 @@ fn row(template: &tp::Template, picked: bool, cx: &mut Context<Client>) -> AnyEl
                         .text_size(px(t::TEXT_XS))
                         .child(tp::usage_line(template.channel_count)),
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.select_template(&select_id.clone());
                         cx.notify();
@@ -149,8 +149,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entit
     save = if saving {
         ui::off(save)
     } else {
-        save.on_mouse_down(
-            MouseButton::Left,
+        save.on_release(
             cx.listener(|this, _, _, cx| {
                 this.save_template();
                 cx.notify();
@@ -216,8 +215,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entit
                 .child(
                     ui::button("tpl-cancel", ui::Tone::Primary, ui::Size::Small)
                         .child(crate::ui::lift(tp::CANCEL))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.cancel_template();
                                 cx.notify();
@@ -247,6 +245,6 @@ fn icon_button(
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
         .child(icons::icon(glyph, glyph_size, colour))
-        .on_mouse_down(MouseButton::Left, on_click)
+        .on_release(on_click)
         .into_any_element()
 }
