@@ -1,8 +1,10 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
-use gpui::{Image, ImageFormat};
+use gpui::{prelude::*, AnyElement, Image, ImageFormat, RenderImage};
+use gryt_core::links::PalettePoint;
 
 const CAP: usize = 4 * 1024 * 1024;
 
@@ -356,9 +358,148 @@ impl Images {
     }
 }
 
+const REVEAL_MS: i64 = 200;
+const MESH_SIDE: u32 = 32;
+
+enum Decoded {}
+
+impl gpui::Asset for Decoded {
+    type Source = Arc<Image>;
+    type Output = Result<Arc<RenderImage>, gpui::ImageCacheError>;
+
+    fn load(source: Arc<Image>, cx: &mut gpui::App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        let renderer = cx.svg_renderer();
+        async move { source.to_image_data(renderer).map_err(|e| gpui::ImageCacheError::Other(Arc::new(e))) }
+    }
+}
+
+thread_local! {
+    static SHOWN: RefCell<HashSet<String>> = Default::default();
+    static REVEALING: RefCell<HashMap<String, i64>> = Default::default();
+    static MESHES: RefCell<HashMap<String, Arc<RenderImage>>> = Default::default();
+}
+
+fn revealed(key: &str) -> f32 {
+    if SHOWN.with_borrow(|s| s.contains(key)) {
+        return 1.0;
+    }
+    let Some(since) = REVEALING.with_borrow(|r| r.get(key).copied()) else { return 0.0 };
+    let now = crate::now_ms();
+    if now - since >= REVEAL_MS {
+        REVEALING.with_borrow_mut(|r| r.remove(key));
+        SHOWN.with_borrow_mut(|s| s.insert(key.to_string()));
+        return 1.0;
+    }
+    crate::call_motion::tween(since, REVEAL_MS as f32, now, |p| crate::theme::cubic_bezier(0.0, 0.0, 0.58, 1.0, p))
+}
+
+fn decoded(key: &str) {
+    if SHOWN.with_borrow(|s| s.contains(key)) || REVEALING.with_borrow(|r| r.contains_key(key)) {
+        return;
+    }
+    let now = crate::now_ms();
+    if gryt_core::spring::reduced() {
+        SHOWN.with_borrow_mut(|s| s.insert(key.to_string()));
+    } else {
+        REVEALING.with_borrow_mut(|r| r.insert(key.to_string(), now));
+    }
+    crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+}
+
+// The gradient from the card's palette sits under the picture until the picture has faded in over it, once a session.
+pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[PalettePoint], sized: Option<(u32, u32)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> Vec<AnyElement> {
+    let Some(key) = src.map(gryt_core::files::cache_key) else { return Vec::new() };
+    let shown = revealed(&key);
+    let under = sized
+        .filter(|_| shown < 1.0)
+        .and_then(|(w, h)| mesh_image(&key, palette, w, h))
+        .map(|mesh| shape(gpui::img(mesh)).absolute().top_0().left_0().into_any_element());
+    let over = picture.map(|image| {
+        let source = gpui::ImageSource::Custom(Arc::new(move |window: &mut gpui::Window, cx: &mut gpui::App| {
+            let got = window.use_asset::<Decoded>(&image, cx);
+            if matches!(got, Some(Ok(_))) {
+                decoded(&key);
+            }
+            got
+        }));
+        shape(gpui::img(source)).opacity(shown).into_any_element()
+    });
+    under.into_iter().chain(over).collect()
+}
+
+fn mesh_size(w: u32, h: u32) -> (u32, u32) {
+    let short = |a: u32, b: u32| ((MESH_SIDE as f32 * a as f32 / b.max(1) as f32).round() as u32).clamp(1, MESH_SIDE);
+    if w >= h { (MESH_SIDE, short(h, w)) } else { (short(w, h), MESH_SIDE) }
+}
+
+fn mesh_image(key: &str, points: &[PalettePoint], w: u32, h: u32) -> Option<Arc<RenderImage>> {
+    if points.is_empty() {
+        return None;
+    }
+    if let Some(done) = MESHES.with_borrow(|m| m.get(key).cloned()) {
+        return Some(done);
+    }
+    let (mw, mh) = mesh_size(w, h);
+    let pixels = image::RgbaImage::from_raw(mw, mh, mesh(points, mw, mh))?;
+    let done = Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]));
+    MESHES.with_borrow_mut(|m| m.insert(key.to_string(), done.clone()));
+    Some(done)
+}
+
+// BGRA, as RenderImage takes it. Inverse distance weighting at power 2, measured at the picture's own shape.
+fn mesh(points: &[PalettePoint], w: u32, h: u32) -> Vec<u8> {
+    let (fw, fh) = (w as f32, h as f32);
+    let long = fw.max(fh);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / fw, (y as f32 + 0.5) / fh);
+            let (mut sum, mut total) = ([0.0f32; 3], 0.0f32);
+            for p in points {
+                let (dx, dy) = ((u - p.x) * fw / long, (v - p.y) * fh / long);
+                let weight = 1.0 / (dx * dx + dy * dy + 0.02);
+                for (c, shift) in sum.iter_mut().zip([16, 8, 0]) {
+                    *c += weight * ((p.colour >> shift) & 0xff) as f32;
+                }
+                total += weight;
+            }
+            out.extend([sum[2], sum[1], sum[0]].map(|c| (c / total).round().clamp(0.0, 255.0) as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pixel(m: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
+        let at = ((y * w + x) * 4) as usize;
+        [m[at + 2], m[at + 1], m[at], m[at + 3]]
+    }
+
+    #[test]
+    fn one_palette_point_paints_one_flat_colour() {
+        let m = mesh(&[PalettePoint { x: 0.3, y: 0.7, colour: 0x4080c0 }], 32, 18);
+        assert_eq!(m.len(), 32 * 18 * 4);
+        assert!(m.chunks_exact(4).all(|p| p == [0xc0, 0x80, 0x40, 255]));
+    }
+
+    #[test]
+    fn two_palette_points_hold_their_colours_at_each_end() {
+        let points = [PalettePoint { x: 0.0, y: 0.5, colour: 0xff0000 }, PalettePoint { x: 1.0, y: 0.5, colour: 0x0000ff }];
+        let (w, h) = mesh_size(1600, 900);
+        assert_eq!((w, h), (32, 18));
+        let m = mesh(&points, w, h);
+        let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| (*x as i32 - y as i32).abs() <= 8);
+        assert!(near(pixel(&m, w, 0, h / 2), [255, 0, 0, 255]), "{:?}", pixel(&m, w, 0, h / 2));
+        assert!(near(pixel(&m, w, w - 1, h / 2), [0, 0, 255, 255]), "{:?}", pixel(&m, w, w - 1, h / 2));
+        let mid = pixel(&m, w, w / 2, h / 2);
+        assert!(mid[0] > 90 && mid[2] > 90, "the middle blends both: {mid:?}");
+        assert_eq!(mesh_size(900, 1600), (18, 32));
+        assert_eq!(mesh_size(10_000, 1), (32, 1));
+    }
 
     #[test]
     fn an_avif_thumbnail_decodes_to_the_pixels_another_decoder_reads() {
