@@ -195,7 +195,7 @@ impl Worker {
             self.store.put(&thumb_key, t, "image/avif")?;
         }
         let thumbed = out.thumb.is_some();
-        let updates = [
+        let mut updates = vec![
             ("s3_key", s(&key)),
             ("mime", s(out.mime)),
             ("size", n(out.body.len() as i64)),
@@ -205,6 +205,9 @@ impl Worker {
             ("thumbnail_px", if thumbed { opt(out.thumb_px.map(n)) } else { Value::Null }),
             ("dominant_color", opt(out.colour.as_deref().map(s))),
         ];
+        if let Some(p) = &out.palette {
+            updates.push(("palette", s(&crate::colour::to_json(p).to_string())));
+        }
         self.db(|d| db::update_file(d, file_id, &updates))?;
         self.db(|d| db::set_job_status(d, job_id, "done", None))?;
         if let Err(e) = self.store.delete(raw_key) {
@@ -432,8 +435,8 @@ impl Worker {
             "inFlight": self.in_flight.load(Ordering::Relaxed),
             "capabilities": match (clears, self.ffmpeg_jail_works.load(Ordering::Relaxed)) {
                 (false, _) => vec![],
-                (true, false) => vec!["quarantine-v1"],
-                (true, true) => vec!["quarantine-v1", "video-v1", "chatvideo-v1"],
+                (true, false) => vec!["quarantine-v1", "preview-v1"],
+                (true, true) => vec!["quarantine-v1", "preview-v1", "video-v1", "chatvideo-v1"],
             },
         })
         .to_string()

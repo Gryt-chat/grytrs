@@ -13,6 +13,7 @@ pub enum Use {
     Banner,
     Avatar,
     Emoji,
+    Preview,
 }
 
 struct Profile {
@@ -25,7 +26,7 @@ struct Profile {
 }
 
 impl Use {
-    pub const ALL: [Use; 4] = [Use::Upload, Use::Banner, Use::Avatar, Use::Emoji];
+    pub const ALL: [Use; 5] = [Use::Upload, Use::Banner, Use::Avatar, Use::Emoji, Use::Preview];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -33,6 +34,7 @@ impl Use {
             Use::Banner => "banner",
             Use::Avatar => "avatar",
             Use::Emoji => "emoji",
+            Use::Preview => "preview",
         }
     }
 
@@ -46,12 +48,13 @@ impl Use {
             Use::Banner => Profile { prefix: "banners", cover: false, width: 960, height: 1260, animated_max: 960, thumb: Some((480, None)) },
             Use::Avatar => Profile { prefix: "avatars", cover: true, width: 256, height: 256, animated_max: 256, thumb: Some((128, Some(128))) },
             Use::Emoji => Profile { prefix: "emojis", cover: false, width: 512, height: 128, animated_max: 512, thumb: None },
+            Use::Preview => Profile { prefix: "link-previews", cover: false, width: 1280, height: 720, animated_max: 0, thumb: None },
         }
     }
 }
 
 pub fn use_of_key(key: &str) -> Option<Use> {
-    [("quarantine/banners/", Use::Banner), ("quarantine/avatars/", Use::Avatar), ("quarantine/emojis/", Use::Emoji), ("quarantine/uploads/", Use::Upload)]
+    [("quarantine/banners/", Use::Banner), ("quarantine/avatars/", Use::Avatar), ("quarantine/emojis/", Use::Emoji), ("quarantine/uploads/", Use::Upload), ("quarantine/link-previews/", Use::Preview)]
         .into_iter()
         .find(|(p, _)| key.starts_with(p))
         .map(|(_, u)| u)
@@ -72,6 +75,7 @@ pub struct Reencoded {
     pub thumb: Option<Vec<u8>>,
     pub thumb_px: Option<u32>,
     pub colour: Option<String>,
+    pub palette: Option<Vec<colour::Point>>,
 }
 
 // ravif's quality scale runs below sharp's: 75/85/90 here match the TS worker's sharp 50/60/75 in PSNR.
@@ -90,7 +94,7 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     let fmt = decode::format(bytes)?;
     let mut still = None;
     let mut frames = Vec::new();
-    if let Some(mut it) = decode::frames(bytes, fmt)? {
+    if let Some(mut it) = decode::frames(bytes, fmt)?.filter(|_| p.animated_max > 0) {
         let first = it.next().transpose()?;
         match it.next().transpose()? {
             None => still = first.map(|f| f.img),
@@ -122,6 +126,7 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     };
     let (width, height) = picture.dimensions();
     let colour = colour::dominant(&picture);
+    let palette = (u == Use::Preview).then(|| colour::palette(&picture));
     let thumb = match p.thumb {
         Some((tw, th)) => Some(avif(&pixels::fit(picture, tw, th, true, th.is_none()), 75, 2)?),
         None => None,
@@ -136,6 +141,7 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
         thumb,
         thumb_px: p.thumb.map(|(w, _)| w),
         colour,
+        palette,
     })
 }
 
@@ -153,7 +159,18 @@ mod tests {
     fn keys() {
         assert_eq!(use_of_key("quarantine/avatars/x"), Some(Use::Avatar));
         assert_eq!(use_of_key("uploads/x"), None);
+        assert_eq!(use_of_key("quarantine/link-previews/x"), Some(Use::Preview));
         assert_eq!(output_keys(Use::Emoji, "f", "webp", "avif"), ("emojis/f.webp".into(), "thumbnails/f.avif".into()));
+    }
+
+    #[test]
+    fn a_preview_fits_720p_without_growing() {
+        let out = reencode(&png(1920, 1200), Use::Preview).unwrap();
+        assert_eq!((out.mime, out.width, out.height, out.thumb.is_none()), ("image/avif", 1152, 720, true));
+        assert_eq!(out.palette.unwrap()[0].colour, "#c81e1e");
+        let small = reencode(&png(300, 200), Use::Preview).unwrap();
+        assert_eq!((small.width, small.height), (300, 200));
+        assert!(reencode(&png(300, 200), Use::Upload).unwrap().palette.is_none());
     }
 
     #[test]
