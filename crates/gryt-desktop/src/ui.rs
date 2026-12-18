@@ -355,14 +355,16 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .bg(gpui::rgb(fill))
         .child(div().size(px(18.0)).rounded_full().bg(rgb(if on { t::BG } else { t::TEXT })).ml(px(16.0 * k)));
     if t::cupertino() {
-        let knob = if t::is_light() { 0xffffff } else { t::mix(0xdbe4ff, 0xe3e3e3, shade) };
+        let knob = if t::is_light() { 0xffffff } else { t::mix(0xdaeaff, 0xe1e1e1, shade) };
+        // System Settings' list switch on macOS 26: a 36x15pt track and a 21x13pt knob.
+        let track_fill = t::mix(t::ACCENT, t::SURFACE_HOVER, shade);
         let track = div()
             .size_full()
-            .p(px(2.0))
+            .p(px(1.0))
             .rounded_full()
-            .bg(gpui::Hsla::from(rgb(t::ACCENT)).opacity(k.clamp(0.0, 1.0)).blend(system_fill(false).opacity(1.0 - shade)))
-            .child(div().w(px(32.0)).h(px(20.0)).rounded_full().bg(rgb(knob)).shadow(knob_shadow()).ml(px(18.0 * k)));
-        return div().id(id).flex_none().w(px(54.0)).h(px(24.0)).cursor_pointer().child(track);
+            .bg(gpui::rgb(track_fill))
+            .child(div().w(px(21.0)).h(px(13.0)).rounded_full().bg(rgb(knob)).shadow(knob_shadow()).ml(px(13.0 * k)));
+        return div().id(id).flex_none().w(px(36.0)).h(px(15.0)).cursor_pointer().child(track);
     }
     let face = div().id(id).flex_none().w(px(40.0)).h(px(24.0)).cursor_pointer().group("switch");
     crate::press_scale::listen(key, face)
@@ -1177,6 +1179,10 @@ pub fn sheet<E: gpui::Styled>(e: E) -> E {
     }
     let mut g = t::dialog_glass();
     g.tint.a = g.tint.a.max(0.85);
+    // macOS 26 sheets (Music, System Settings) are the sidebar's colour and nearly opaque.
+    if t::cupertino() {
+        g = g.tinted(rgb(t::SURFACE_RAISED).into(), 0.97);
+    }
     e.backdrop_glass(g)
 }
 
