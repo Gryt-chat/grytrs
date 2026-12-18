@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::smileys as sm;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,8 +45,7 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
             .line_height(px(13.0 * 1.4))
             .child(div().text_size(px(16.0)).line_height(gpui::relative(1.4)).child(glyph))
             .child(div().font_family(t::font_mono()).text_color(rgb(t::NEUTRAL_11)).child(sm::primary(code)))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |_, _, _, cx| {
                     let mut off = DISABLED.lock().expect("smileys");
                     match off.iter().position(|c| c == code) {
@@ -71,8 +71,7 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
             .justify_between()
             .h(px(24.0))
             .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(gryt_core::user_settings::enable_label(sm::TITLE))))
-            .child(ui::switch("smiley-conversion", on).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::switch("smiley-conversion", on).on_release(
                 cx.listener(move |_, _, _, cx| {
                     set_on(!on);
                     cx.notify();
@@ -84,15 +83,13 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
         let buttons = div()
             .flex()
             .gap_2()
-            .child(ui::button("smileys-all-on", ui::Tone::Neutral, ui::Size::XSmall).child(sm::ENABLE_ALL).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("smileys-all-on", ui::Tone::Neutral, ui::Size::XSmall).child(sm::ENABLE_ALL).on_release(
                 cx.listener(|_, _, _, cx| {
                     DISABLED.lock().expect("smileys").clear();
                     cx.notify();
                 }),
             ))
-            .child(ui::button("smileys-all-off", ui::Tone::Neutral, ui::Size::XSmall).child(sm::DISABLE_ALL).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("smileys-all-off", ui::Tone::Neutral, ui::Size::XSmall).child(sm::DISABLE_ALL).on_release(
                 cx.listener(|_, _, _, cx| {
                     *DISABLED.lock().expect("smileys") = sm::CATEGORIES.iter().flat_map(|(_, c)| c.iter().map(|s| s.to_string())).collect();
                     cx.notify();

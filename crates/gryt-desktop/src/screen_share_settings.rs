@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::stream_quality as sq;
 use serde_json::json;
 
@@ -81,8 +82,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .iter()
         .map(|m| (bitrate_label(*m), f64::from(*m) * 1_000_000.0 == max_bitrate, store("screenShareMaxBitrate", json!(m * 1_000_000))))
         .collect();
-    let gaming_switch = crate::ui::switch("share-gaming-mode", gaming).on_mouse_down(
-        gpui::MouseButton::Left,
+    let gaming_switch = crate::ui::switch("share-gaming-mode", gaming).on_release(
         cx.listener(move |_, _, _, cx| {
             crate::user_store_file::set("screenShareGamingMode", json!(!gaming));
             cx.notify();

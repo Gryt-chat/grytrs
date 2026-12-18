@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 
 use crate::{icons, panel_motion, theme as t, ui, Client};
 
@@ -10,7 +11,7 @@ pub fn header(title: gpui::Div, here: &str, cx: &mut Context<Client>) -> AnyElem
     let button = ui::icon_button("settings-menu", ui::Tone::Ghost, ui::Size::Medium)
         .aria_label("Settings pages")
         .child(icons::icon(icons::LIST_BOLD, 18.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").settings_drawer_open = true;
             cx.notify();
         }));
@@ -35,7 +36,7 @@ pub fn layer(open: bool, page: AnyElement, rail: AnyElement, body_w: f32, cx: &m
         let close = ui::icon_button("settings-menu-close", ui::Tone::Primary, ui::Size::Medium)
             .aria_label("Close menu")
             .child(icons::icon(icons::LIST_BOLD, 18.0, t::ACCENT_11))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .on_release(cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").settings_drawer_open = false;
                 cx.notify();
             }));

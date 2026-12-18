@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
 
@@ -70,8 +71,11 @@ fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> 
         .line_height(px(20.0))
         .child(ui::lift(labels(current).0))
         .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
             this.audio_select_open = !this.audio_select_open;
+            if this.audio_select_open {
+                ui::menu_pressed(e.position);
+            }
             cx.notify();
         }));
     let options = [VoicePreset::Quality, VoicePreset::LowLatency, VoicePreset::Esports, VoicePreset::Custom]
@@ -98,7 +102,7 @@ fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> 
                     .line_height(px(20.0))
                     .child(ui::lift(labels(p).0))
                     .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         this.choose_preset(p);
                         this.audio_select_open = false;
                         cx.notify();
@@ -114,7 +118,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let a = c.audio;
     let vp_max = gryt_core::voice_effects::MAX_VOLUME_PERCENT as u32;
     let mode = |id: &'static str, label: &'static str, on: bool, to_ptt: bool, cx: &mut Context<Client>| {
-        ui::tab(id, label, on).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        ui::tab(id, label, on).on_release(cx.listener(move |this, _, _, cx| {
             if !to_ptt && this.esports_mode {
                 this.esports_mode = false;
                 this.apply_audio();
@@ -298,8 +302,11 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             None => div().text_color(rgb(t::MUTED)).child(placeholder),
         })
         .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             this.audio_device_open = if this.audio_device_open == Some(menu) { None } else { Some(menu) };
+            if this.audio_device_open.is_some() {
+                ui::menu_pressed(e.position);
+            }
             cx.notify();
         }));
     let rows = options.len();
@@ -324,7 +331,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
                     .line_height(px(20.0))
                     .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
                     .child(div().flex().items_center().gap_2().children(system.then(crate::call_devices::default_pill)).children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT))))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         match menu {
                             Menu::Mic => this.choose_mic(value.clone().unwrap_or_default()),
                             Menu::Speaker => this.choose_speaker(value.clone()),
@@ -338,7 +345,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
     let refresh = ui::icon_button(("audio-refresh", menu as usize), ui::Tone::Neutral, ui::Size::XSmall)
         .aria_label("Refresh devices")
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 12.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             this.ask_devices();
             cx.notify();
         }));

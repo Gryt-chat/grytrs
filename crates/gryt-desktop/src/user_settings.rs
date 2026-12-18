@@ -1,6 +1,7 @@
 use crate::identity_prompts::{backdrop, title};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::user_settings::{self as us, Destination};
 
@@ -99,7 +100,7 @@ fn nav(id: String, label: &'static str, icon: Option<&'static str>, active: bool
         .children(icon.map(|i| icons::icon(i, 16.0, ink)))
         .child(label)
         .when(tab == "account", |d| d.child(crate::tour::anchor("settings-account")))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             go(this, tab.clone());
             cx.notify();
         }))
@@ -124,7 +125,7 @@ fn subnav(d: &Destination, page: &us::Page, active: bool, cx: &mut Context<Clien
         .when(active, |x| x.bg(rgba(ACCENT_A3)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
         .when(!active, |x| x.hover(|h| h.bg(rgba(NEUTRAL_A3))))
         .child(page.label)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             go(this, tab.clone());
             cx.notify();
         }))
@@ -187,7 +188,7 @@ fn pinned(active: &str, cx: &mut Context<Client>) -> AnyElement {
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(icons::icon(glyph(d.value), 16.0, t::ON_ACCENT))
                 .child(d.label)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_release(cx.listener(move |this, _, _, cx| {
                     go(this, tab.clone());
                     cx.notify();
                 })),
@@ -222,7 +223,7 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
                 .when(!on, |d| d.hover(|h| h.bg(rgba(NEUTRAL_A3))))
                 .child(if e.id == "hardware-acceleration" { "Graphics troubleshooting" } else { e.title })
                 .child(div().text_color(rgb(t::MUTED)).child(e.section))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_release(cx.listener(move |this, _, _, cx| {
                     pick(&mut this.shared.lock().expect("ui state"), id, tab.clone(), &query_now);
                     cx.notify();
                 }))
@@ -306,8 +307,7 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
                     .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(title))))
                     .children(status.map(|s| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(s)))),
             )
-            .child(ui::switch(id, on).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::switch(id, on).on_release(
                 cx.listener(move |this, _, _, cx| {
                     flip(this, !on);
                     cx.notify();
@@ -373,8 +373,7 @@ fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .text_size(px(t::TEXT_XS))
                         .line_height(px(16.0))
                         .child(host.clone())
-                        .child(ui::button(gpui::SharedString::from(format!("forget-{host}")), ui::Tone::Ghost, ui::Size::XSmall).child(us::FORGET).on_mouse_down(
-                            MouseButton::Left,
+                        .child(ui::button(gpui::SharedString::from(format!("forget-{host}")), ui::Tone::Ghost, ui::Size::XSmall).child(us::FORGET).on_release(
                             cx.listener(move |_, _, _, cx| {
                                 crate::embeds::forget(&forget);
                                 cx.notify();
@@ -396,8 +395,7 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             let rule = Rule::parse(value).unwrap_or(Rule::Everyone);
             let disabled = locked && rule != Rule::Nobody;
             ui::toggle(gpui::SharedString::from(format!("{kind}-{value}")), label, current == rule, disabled).when(!disabled, |d| {
-                d.on_mouse_down(
-                    MouseButton::Left,
+                d.on_release(
                     cx.listener(move |this, _, _, cx| {
                         let kind = if kind == "messages" { gryt_core::contact_prefs::Kind::Messages } else { gryt_core::contact_prefs::Kind::Calls };
                         this.set_contact_global(kind, rule);
@@ -423,7 +421,7 @@ fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, lab
         .children(icon.map(|i| icons::icon(i, 16.0, ink)))
         .child(crate::ui::lift(label))
         .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 14.0, ink))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
+        .on_release(cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }
 
 fn support_card(icon: &'static str, title: &'static str, text: &'static str, buttons: impl IntoElement) -> gpui::Div {
@@ -500,14 +498,13 @@ fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
         let mut buttons = div().flex().gap_2().child(
             ui::button(("hotkey-edit", i), ui::Tone::Primary, ui::Size::XSmall)
                 .child(if on { hk::CANCEL } else { hk::EDIT })
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     crate::hotkeys::listen(if on { None } else { Some(i) });
                     cx.notify();
                 })),
         );
         if !combo.is_empty() {
-            buttons = buttons.child(ui::button(("hotkey-clear", i), ui::Tone::Danger, ui::Size::XSmall).child(hk::CLEAR).on_mouse_down(
-                MouseButton::Left,
+            buttons = buttons.child(ui::button(("hotkey-clear", i), ui::Tone::Danger, ui::Size::XSmall).child(hk::CLEAR).on_release(
                 cx.listener(move |_, _, _, cx| {
                     crate::hotkeys::set(i, String::new(), cx);
                     cx.notify();
@@ -526,7 +523,7 @@ fn text_link(id: &'static str, label: &'static str, url: &'static str, cx: &mut 
         .text_color(rgb(t::ACCENT_11))
         .underline()
         .child(label)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
+        .on_release(cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }
 
 fn about(cx: &mut Context<Client>) -> AnyElement {
@@ -563,25 +560,22 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_wrap()
                 .gap_3()
-                .child(neutral("about-github", icons::BRAND_GITHUB, us::GITHUB).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.open_url(us::GITHUB_URL))))
-                .child(neutral("about-feedback", icons::CHAT_TEARDROP_DOTS_FILL, us::GIVE_FEEDBACK).on_mouse_down(
-                    MouseButton::Left,
+                .child(neutral("about-github", icons::BRAND_GITHUB, us::GITHUB).on_release(cx.listener(|_, _, _, cx| cx.open_url(us::GITHUB_URL))))
+                .child(neutral("about-feedback", icons::CHAT_TEARDROP_DOTS_FILL, us::GIVE_FEEDBACK).on_release(
                     cx.listener(|this, _, window, cx| {
                         this.shared.lock().expect("ui state").user_settings = None;
                         this.open_bug_report(gryt_core::bug_report::Kind::Feedback, "", window, cx);
                         cx.notify();
                     }),
                 ))
-                .child(neutral("about-bug", icons::BUG_FILL, us::REPORT_BUG).on_mouse_down(
-                    MouseButton::Left,
+                .child(neutral("about-bug", icons::BUG_FILL, us::REPORT_BUG).on_release(
                     cx.listener(|this, _, window, cx| {
                         this.shared.lock().expect("ui state").user_settings = None;
                         this.open_bug_report(gryt_core::bug_report::Kind::Bug, "", window, cx);
                         cx.notify();
                     }),
                 ))
-                .child(ui::button("about-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(us::GET_A_TOUR).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("about-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(us::GET_A_TOUR).on_release(
                     cx.listener(|this, _, _, cx| {
                         crate::tour::start(&mut this.shared.lock().expect("ui state"));
                         cx.notify();
@@ -608,7 +602,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             (_, _, false) => muted_xs(od::NOT_CONNECTED).into_any_element(),
             (Some(Err(_)), _, _) => {
                 let shared = server.shared.clone();
-                div().flex().items_center().gap_2().child(muted_xs(od::FAILED)).child(ui::button(("own-devices-retry", ix), ui::Tone::Neutral, ui::Size::XSmall).child("Retry").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                div().flex().items_center().gap_2().child(muted_xs(od::FAILED)).child(ui::button(("own-devices-retry", ix), ui::Tone::Neutral, ui::Size::XSmall).child("Retry").on_release(cx.listener(move |_, _, _, cx| {
                     shared.lock().expect("ui state").own_devices = None;
                     cx.notify();
                 }))).into_any_element()
@@ -624,13 +618,13 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let needs_key = c.servers.iter().any(|s| s.shared.lock().expect("ui state").awaiting_link);
     let approve = ui::button("settings-link-device", if needs_key { ui::Tone::Ghost } else { ui::Tone::Primary }, ui::Size::Small)
         .child(if needs_key { us::ANOTHER_DEVICE } else { us::LINK_DEVICE })
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").linking.approve = Some(crate::linking::Approver::Code { wrong: false });
             cx.notify();
         }));
     let new_device = ui::button("settings-new-device", if needs_key { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Small)
         .child(if needs_key { us::LINK_THIS } else { us::NEW_DEVICE })
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             crate::pairing::open_link(this);
             cx.notify();
         }));
@@ -643,7 +637,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(heading(us::DEVICES_TITLE))
         .child(group(title, text).child(link))
         .child(group(od::TITLE, od::DESCRIPTION).children(linked_notice_rows(c, cx)).children((!servers.is_empty()).then(|| {
-            ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).self_start().child(od::REMOVE_UNUSED).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).self_start().child(od::REMOVE_UNUSED).on_release(cx.listener(|this, _, _, cx| {
                 let now = crate::now_ms();
                 let found: Vec<(usize, String)> = this.servers.iter().enumerate().flat_map(|(ix, s)| {
                     let st = s.shared.lock().expect("ui state");
@@ -745,8 +739,7 @@ fn words_reveal(key_here: bool, cx: &mut Context<Client>) -> Option<AnyElement> 
             )
             .into_any_element(),
         _ => div()
-            .child(ui::button("message-key-show", ui::Tone::Neutral, ui::Size::Small).gap(px(6.0)).child(icons::icon(icons::EYE_FILL, 16.0, t::TEXT)).child(us::SHOW_WORDS).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("message-key-show", ui::Tone::Neutral, ui::Size::Small).gap(px(6.0)).child(icons::icon(icons::EYE_FILL, 16.0, t::TEXT)).child(us::SHOW_WORDS).on_release(
                 cx.listener(move |this, _, _, cx| {
                     words_act(this, A::Show, key_here);
                     cx.notify();
@@ -811,11 +804,11 @@ fn reset_panel(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyEleme
             div()
                 .flex()
                 .gap_2()
-                .child(ui::button("message-key-start-again", ui::Tone::Danger, ui::Size::Small).child(us::START_AGAIN).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .child(ui::button("message-key-start-again", ui::Tone::Danger, ui::Size::Small).child(us::START_AGAIN).on_release(cx.listener(move |this, _, _, cx| {
                     start_again(this, &yes, cx);
                     cx.notify();
                 })))
-                .child(ui::button("message-key-reset-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .child(ui::button("message-key-reset-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(move |_, _, _, cx| {
                     close_reset(&no, cx);
                     cx.notify();
                 }))),
@@ -837,7 +830,7 @@ fn message_key(c: &Client, key_here: bool, cx: &mut Context<Client>) -> AnyEleme
         g.child(reset_panel(c, key_here, cx)).into_any_element()
     } else {
         let field = reset_field(c, cx);
-        g.child(div().child(ui::button("message-key-reset", ui::Tone::Ghost, ui::Size::Small).child(us::NEW_KEY).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        g.child(div().child(ui::button("message-key-reset", ui::Tone::Ghost, ui::Size::Small).child(us::NEW_KEY).on_release(cx.listener(move |_, _, _, cx| {
             close_reset(&field, cx);
             KEY.lock().expect("message key").reset = true;
             cx.notify();
@@ -856,7 +849,7 @@ fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice,
             .aria_label("Remove device")
             .tooltip(ui::tip("Remove device"))
             .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::MUTED))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_release(cx.listener(move |_, _, _, cx| {
                 shared.lock().expect("ui state").own_device_remove = Some(target.clone());
                 cx.notify();
             }))
@@ -900,11 +893,11 @@ fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
         let text = format!("{} It\u{2019}s on {}.", p::linked_device_line(g.name.as_deref(), when.as_deref()), where_on(c, &g.notices));
         let ids: Vec<String> = g.notices.iter().map(|n| n.device_id.clone()).collect();
         let key = g.key.clone();
-        let remove = ui::button(("linked-remove", i), ui::Tone::Danger, ui::Size::XSmall).child("Remove").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        let remove = ui::button(("linked-remove", i), ui::Tone::Danger, ui::Size::XSmall).child("Remove").on_release(cx.listener(move |_, _, _, cx| {
             *LINKED_CONFIRM.lock().expect("linked") = Some(key.clone());
             cx.notify();
         }));
-        let mine = ui::button(("linked-mine", i), ui::Tone::Neutral, ui::Size::XSmall).child("It was me").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        let mine = ui::button(("linked-mine", i), ui::Tone::Neutral, ui::Size::XSmall).child("It was me").on_release(cx.listener(move |_, _, _, cx| {
             crate::linked_devices::dismiss(&ids);
             cx.notify();
         }));
@@ -1037,8 +1030,7 @@ fn fingerprint(id: String, key_id: &str, cx: &mut Context<Client>) -> gpui::Stat
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::MUTED))
         .child(us::fingerprint(key_id))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(value.clone()));
                 let mut st = this.shared.lock().expect("ui state");
@@ -1079,8 +1071,7 @@ fn blocked_row(i: usize, entry: &gryt_core::server_pins::BlockedServer, first_se
         .child(muted_xs(if entry.reason == BlockReason::KeyMismatch { us::KEY_MISMATCH_TEXT } else { us::PROOF_WITHDRAWN_TEXT }))
         .child(fingerprints)
         .child(crate::pairing::alert(crate::pairing::Severity::Info, if entry.key_id.is_some() { us::REBUILT_ALERT } else { us::DOWNGRADED_ALERT }))
-        .child(div().flex().child(ui::button(gpui::SharedString::from(format!("unblock-{i}")), ui::Tone::Danger, ui::Size::XSmall).child(us::UNBLOCK).on_mouse_down(
-            MouseButton::Left,
+        .child(div().flex().child(ui::button(gpui::SharedString::from(format!("unblock-{i}")), ui::Tone::Danger, ui::Size::XSmall).child(us::UNBLOCK).on_release(
             cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").identity_confirm = Some(IdentityConfirm::Unblock(e.clone()));
                 cx.notify();
@@ -1115,8 +1106,7 @@ fn known_row(i: usize, pin: &gryt_core::server_pins::ServerPin, cx: &mut Context
                 .aria_label(us::FORGET_SERVER)
                 .tooltip(ui::tip(us::FORGET_SERVER))
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::DANGER_11))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.shared.lock().expect("ui state").identity_confirm = Some(IdentityConfirm::Forget { key_id: key_id.clone(), host: host.clone() });
                         cx.notify();
@@ -1212,7 +1202,7 @@ fn revealable(id: &'static str, value: String, cx: &mut Context<Client>) -> gpui
         .cursor_pointer()
         .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text))
         .children((!shown).then(|| div().opacity(0.5).child(icons::icon(icons::EYE_FILL, 13.0, t::MUTED))))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             let mut r = REVEALED.lock().unwrap();
             if let Some(at) = r.iter().position(|x| *x == id) {
                 r.remove(at);
@@ -1252,7 +1242,7 @@ fn auth_server(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let custom = crate::local_store::get_item(crate::account::CUSTOM_AUTH_KEY).is_some() || crate::local_store::get_item(crate::account::CUSTOM_IDENTITY_KEY).is_some();
     let field = |f: &gpui::Entity<crate::composer::Composer>| div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(f.clone());
     let back = custom.then(|| {
-        ui::button("auth-back", ui::Tone::Primary, ui::Size::Small).child("Back to Gryt").on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+        ui::button("auth-back", ui::Tone::Primary, ui::Size::Small).child("Back to Gryt").on_release(cx.listener(|this, _, window, cx| {
             for f in [this.auth_issuer_input.clone(), this.auth_identity_input.clone()] {
                 f.update(cx, |f, cx| f.set_text(String::new(), window, cx));
             }
@@ -1276,7 +1266,7 @@ fn auth_server(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(ui::button("auth-use", ui::Tone::Primary, ui::Size::Small).child("Use these").on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .child(ui::button("auth-use", ui::Tone::Primary, ui::Size::Small).child("Use these").on_release(cx.listener(|this, _, _, cx| {
                         save_auth(this, cx);
                         cx.notify();
                     })))
@@ -1304,7 +1294,7 @@ fn signed_in(profile: crate::account::Profile, advanced: Option<AnyElement>, cx:
         .child("Gryt account");
     let row = |label: &'static str, value: AnyElement| div().flex().flex_col().gap(px(2.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(label)).child(value);
     let action = |id: &'static str, label: &'static str, kc: &'static str, tone: ui::Tone, cx: &mut Context<Client>| {
-        ui::button(id, tone, ui::Size::Small).child(label).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        ui::button(id, tone, ui::Size::Small).child(label).on_release(cx.listener(move |this, _, _, cx| {
             crate::account::start(this.shared.clone(), crate::account::Flow::Action(kc), cx);
             cx.notify();
         }))
@@ -1336,7 +1326,7 @@ fn signed_in(profile: crate::account::Profile, advanced: Option<AnyElement>, cx:
         .gap(px(6.0))
         .child(icons::icon(icons::SIGN_OUT_FILL, 16.0, t::ON_ACCENT))
         .child("Sign out")
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             crate::account::sign_out(this.shared.clone());
             cx.notify();
         }));
@@ -1412,7 +1402,7 @@ fn account(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .relative()
         .child(crate::tour::anchor("account-signin"))
         .child(ui::lift(if crate::account::busy() { "Waiting for sign in\u{2026}" } else if custom { "Sign in with your own auth" } else { us::SIGN_IN }))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             crate::account::sign_in(this.shared.clone(), false, cx);
             cx.notify();
         }));
@@ -1428,16 +1418,14 @@ fn message_history(view: &Shared, cx: &mut Context<Client>) -> gpui::Div {
     use gryt_core::mls_notice as mn;
     let line = |text: &'static str| div().text_size(px(t::TEXT_SM)).child(text);
     let body = if view.dm_archive_failed {
-        let retry = ui::button("history-retry", ui::Tone::Neutral, ui::Size::XSmall).child("Try again").on_mouse_down(
-            MouseButton::Left,
+        let retry = ui::button("history-retry", ui::Tone::Neutral, ui::Size::XSmall).child("Try again").on_release(
             cx.listener(|this, _, _, _| {
                 if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
                     let _ = mls.send(crate::mls_desktop::Job::RetryArchive);
                 }
             }),
         );
-        let clear = ui::button("history-clear", ui::Tone::Danger, ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_mouse_down(
-            MouseButton::Left,
+        let clear = ui::button("history-clear", ui::Tone::Danger, ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_release(
             cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").clear_history_confirm = true;
                 cx.notify();
@@ -1463,7 +1451,7 @@ fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .children(crate::account::stored().is_some().then(|| {
             group("Legacy message backup", "Check whether your account still reports an older password-protected message key. This check leaves the backup untouched.")
                 .child(ui::button("legacy-check", ui::Tone::Neutral, ui::Size::Small).child("Check backup status")
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| crate::account::check_legacy_copy(this.shared.clone()))))
+                    .on_release(cx.listener(|this, _, _, _| crate::account::check_legacy_copy(this.shared.clone()))))
         }))
         .child(message_history(view, cx))
         .into_any_element()
@@ -1505,8 +1493,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
                         .items_center()
                         .gap_3()
                         .text_size(px(t::TEXT_SM))
-                        .child(ui::switch("offer-official", on).on_mouse_down(
-                            MouseButton::Left,
+                        .child(ui::switch("offer-official", on).on_release(
                             cx.listener(move |_, _, _, cx| {
                                 crate::prefs::set(&crate::add_server::OFFICIAL_HIDDEN, on);
                                 cx.notify();
@@ -1563,7 +1550,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .right_2()
         .child(icons::icon(icons::X_REGULAR, 16.0, t::TEXT))
         .child(crate::tour::anchor("settings-close"))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+        .on_release(cx.listener(|this, _, window, cx| {
             {
                 let mut st = this.shared.lock().expect("ui state");
                 st.user_settings = None;
@@ -1582,7 +1569,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
                 .top(px(4.0))
                 .right_2()
                 .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                .on_release(cx.listener(|this, _, window, cx| {
                     this.shared.lock().expect("ui state").user_settings_picked = None;
                     this.clear_settings_search(window, cx);
                     cx.notify();

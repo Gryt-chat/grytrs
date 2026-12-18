@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::sound::{preset_id_of, preset_value};
 
 use crate::sounds::Spec;
@@ -21,7 +22,7 @@ fn reset_button(id: (&'static str, usize), tip: String, live: bool, on: impl Fn(
         return button.opacity(0.5).into_any_element();
     }
     button
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             on(this);
             cx.notify();
         }))
@@ -44,7 +45,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
         .justify_between()
         .gap_4()
         .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(description)))
-        .child(ui::switch((id, 0usize), enabled).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .child(ui::switch((id, 0usize), enabled).on_release(cx.listener(move |_, _, _, cx| {
             store(spec.enabled, serde_json::json!(!enabled));
             cx.notify();
         })));
@@ -117,7 +118,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
                 ui::button((id, 1usize), ui::Tone::Neutral, ui::Size::Small)
                     .w_full()
                     .child(ui::lift(if uploaded { "Change File" } else { "Choose File" }))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| choose(spec, label, volume, cx))),
+                    .on_release(cx.listener(move |_, _, _, cx| choose(spec, label, volume, cx))),
             )
             .when(uploaded, |d| {
                 d.child(

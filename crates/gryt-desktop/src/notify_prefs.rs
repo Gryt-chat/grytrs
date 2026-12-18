@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::notification_prefs::{self as np, Level, Placement, Prefs, Scope};
 use std::sync::{Mutex, MutexGuard};
@@ -159,8 +160,7 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
     let p = prefs().clone();
     let levels = ui::toggle_group().children(np::GLOBAL_LEVELS.iter().map(|(label, level)| {
         let level = *level;
-        ui::toggle(gpui::SharedString::from(format!("global-{}", level.as_str())), *label, p.global == level, false).on_mouse_down(
-            gpui::MouseButton::Left,
+        ui::toggle(gpui::SharedString::from(format!("global-{}", level.as_str())), *label, p.global == level, false).on_release(
             cx.listener(move |_, _, _, cx| {
                 prefs().global = level;
                 save();
