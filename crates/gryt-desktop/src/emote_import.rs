@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::emoji_files::NameCheck;
@@ -94,8 +95,7 @@ fn checkbox(at: usize, on: bool, blocked: bool, cx: &mut Context<Client>) -> Any
         .when(on, |d| d.bg(rgb(t::ACCENT_9)))
         .when(!blocked, |d| d.cursor_pointer())
         .children(on.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, window, cx| {
                 if !blocked {
                     this.toggle_emote(at, window, cx);
@@ -303,8 +303,7 @@ pub fn pane(
                     ui::button("emote-fetch", Tone::Neutral, Size::XSmall)
                         .map(|b| if fetching || busy || empty { crate::ui::off(b) } else { b })
                         .child(if fetching { "Fetching..." } else { "Fetch" })
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 if !fetching && !busy && !empty {
                                     this.fetch_emotes(window, cx);
@@ -366,8 +365,7 @@ pub fn pane(
                             ui::button("emote-all", Tone::Ghost, Size::XSmall)
                                 .map(|b| if busy { crate::ui::off(b) } else { b })
                                 .child(crate::ui::lift("Select all"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, window, cx| {
                                         if !busy {
                                             this.toggle_all_emotes(true, window, cx);
@@ -380,8 +378,7 @@ pub fn pane(
                             ui::button("emote-none", Tone::Ghost, Size::XSmall)
                                 .map(|b| if busy { crate::ui::off(b) } else { b })
                                 .child(crate::ui::lift("Deselect all"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, window, cx| {
                                         if !busy {
                                             this.toggle_all_emotes(false, window, cx);
@@ -434,8 +431,7 @@ pub fn pane(
                             .map(|b| if busy { crate::ui::off(b) } else { b })
                             .child(icons::icon(icons::X_BOLD, 14.0, t::TEXT))
                             .child(crate::ui::lift("Clear"))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, window, cx| {
                                     if !busy {
                                         this.clear_import(window, cx);
@@ -457,8 +453,7 @@ pub fn pane(
                             } else {
                                 format!("Import {valid} emoji{}", if valid == 1 { "" } else { "s" })
                             })
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     if !busy && valid > 0 {
                                         this.import_emotes(cx);

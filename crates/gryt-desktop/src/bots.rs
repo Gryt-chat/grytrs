@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 
 use crate::composer::Composer;
 use crate::theme::{rgb};
@@ -106,8 +107,7 @@ fn switch(on: bool, busy: bool, cx: &mut Context<Client>) -> AnyElement {
     if busy {
         return track.opacity(0.5).into_any_element();
     }
-    track = track.cursor_pointer().on_mouse_down(
-        MouseButton::Left,
+    track = track.cursor_pointer().on_release(
         cx.listener(move |this, _, _, cx| {
             this.set_bot_policy(!on);
             cx.notify();
@@ -152,8 +152,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                                 .cursor_pointer()
                                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                                 .child(icons::icon(icons::COPY_BOLD, 14.0, t::TEXT))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.copy_bot_token(cx);
                                         cx.notify();
@@ -164,8 +163,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                             ui::button("bot-token-ok", ui::Tone::Ghost, ui::Size::XSmall)
                                 .flex_none()
                                 .child(crate::ui::lift(b::TOKEN_DISMISS))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.dismiss_bot_token();
                                         cx.notify();
@@ -330,8 +328,7 @@ fn decide(
     if busy {
         return ui::off(button).into_any_element();
     }
-    button = button.on_mouse_down(
-        MouseButton::Left,
+    button = button.on_release(
         cx.listener(move |this, _, _, cx| {
             this.decide_bot(&registration_id.clone(), approved);
             cx.notify();
@@ -380,8 +377,7 @@ fn permission_row(
 
     if let Some(registration_id) = registration_id.filter(|_| !disabled) {
         let which = permission.to_string();
-        row = row.cursor_pointer().on_mouse_down(
-            MouseButton::Left,
+        row = row.cursor_pointer().on_release(
             cx.listener(move |this, _, _, cx| {
                 this.toggle_bot_permission(&registration_id.clone(), &which.clone());
                 cx.notify();
@@ -401,8 +397,7 @@ fn register(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) -
         .flex_none()
         .child(crate::ui::lift(b::CREATE));
     if ready {
-        button = button.on_mouse_down(
-            MouseButton::Left,
+        button = button.on_release(
             cx.listener(|this, _, _, cx| {
                 this.register_bot();
                 cx.notify();
@@ -522,8 +517,7 @@ fn revoke(busy: bool, registration_id: String, cx: &mut Context<Client>) -> AnyE
     button = button
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.revoke_bot(&registration_id.clone());
                 cx.notify();
