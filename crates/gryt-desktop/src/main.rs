@@ -11106,7 +11106,26 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
 
 // Cupertino: the server rail and the channel list share one floating sidebar, never two slabs.
 fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui::AnyElement {
-    crate::ui::sheet(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element()
+    if !titlebar::flush() {
+        return crate::ui::sheet(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element();
+    }
+    // The negative margins take back the window's padding so the sidebar meets three edges.
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .ml(px(-16.0))
+        .my(px(-16.0))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_r_1()
+        .border_color(rgb(t::BORDER))
+        .child(
+            div().id("sidebar-drag").flex_none().h(px(36.0)).on_mouse_down(MouseButton::Left, |e, window, _| {
+                if e.click_count == 2 { window.zoom_window() } else { window.start_window_move() }
+            }),
+        )
+        .child(div().flex().flex_1().min_h(px(0.0)).gap_2().px(px(8.0)).pb(px(8.0)).child(rail).children(list))
+        .into_any_element()
 }
 
 fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Client>) -> Vec<gpui::AnyElement> {
