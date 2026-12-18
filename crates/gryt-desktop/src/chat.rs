@@ -2,6 +2,7 @@ use gpui::{
     div, img, prelude::*, px, AnyElement, Context, InteractiveText, MouseButton,
     StyledText, Window,
 };
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::protocol::Message;
 
@@ -38,7 +39,7 @@ fn avatar(m: &Message, view: &Shared, size: f32, cx: &mut Context<Client>) -> An
         .cursor_pointer()
         .child(crate::probe::probe(key.clone()))
         .child(face)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             this.toggle_card_from(&id, &key);
             cx.notify();
         }))
@@ -86,10 +87,11 @@ fn block(
             let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
             let (w, h) = if large { (620.0, 480.0) } else { (420.0, 300.0) };
             return div()
+                .id(gpui::SharedString::from(format!("md-image-{message}-{ix}-{b}")))
                 .max_w(px(w))
                 .cursor_pointer()
                 .child(img(image).max_w(px(w)).max_h(px(h)).rounded(px(t::radius_md())))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                .stop_press().on_release(move |_, _, cx| {
                     cx.stop_propagation();
                     cx.open_url(&src);
                 })
@@ -534,8 +536,7 @@ fn grid_tile(
                 .text_color(rgb(0xffffff))
                 .child(format!("+{more}"))
         }))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.open_lightbox(gallery.clone(), at);
                 cx.notify();
@@ -618,8 +619,7 @@ pub(crate) fn file_card(
                 .cursor_pointer()
                 .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::NEUTRAL_11)),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |_, _, _, cx| {
                 if let Some(url) = &url {
                     crate::sealed_files::open_url(cx, url);
@@ -675,8 +675,7 @@ fn single_image(
                 Some((w, h)) => img(image).w(px(w)).h(px(h)).rounded(px(t::radius_md())),
                 None => img(image).max_w(px(cap)).max_h(px(cap)).rounded(px(t::radius_md())),
             })
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.open_lightbox(gallery.clone(), at);
                     cx.notify();
@@ -888,7 +887,7 @@ fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)], cx:
             .text_ellipsis()
             .whitespace_nowrap()
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .stop_press().on_release(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.jump_to_message(&id);
                 cx.notify();
@@ -919,8 +918,7 @@ fn action(
         .text_color(rgb(colour))
         .when(label != "Search", |d| d.hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12))))
         .child(icons::icon(glyph, 16.0, colour))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, window, cx| {
                 on_click(this, window, cx);
                 cx.notify();
@@ -952,8 +950,7 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
             .text_color(rgb(t::NEUTRAL_11))
             .child(icons::icon(icons::CHATS_TEARDROP_FILL, 14.0, t::NEUTRAL_11))
             .child(gryt_core::thread_summaries::replies_label(count))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.open_thread(&id, None);
                     cx.notify();
@@ -1013,8 +1010,7 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
                 .when(can_react, |d| d.cursor_pointer())
                 .child(crate::emoji_pack::picture(&src, 16.0 * k, cx).unwrap_or_else(|| div().child(src.clone()).into_any_element()))
                 .child(div().child(r.amount.to_string()))
-                .when(can_react, |d| d.on_mouse_down(
-                    MouseButton::Left,
+                .when(can_react, |d| d.on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.react(&on, &src);
                         cx.notify();
@@ -1075,7 +1071,7 @@ fn emoji_cell(
                 .size(px(28.0))
                 .object_fit(gpui::ObjectFit::Contain)
         }))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        .on_release(move |_, window, cx| {
             let _ = client.update(cx, |this, cx| {
                 if on == CARD_EMOJI {
                     this.card_edit.draft = crate::card_page::draft_now(this, cx);
@@ -1248,8 +1244,7 @@ fn picker(
                                     20.0,
                                     if on { t::ACCENT_11 } else { t::MUTED },
                                 ))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |_, _, _, cx| {
                                         if let Some(b) = jump.bounds_for_item(start) {
                                             jump.set_offset(gpui::point(px(0.0), jump.bounds().top() - b.top()));
@@ -1535,8 +1530,7 @@ fn poll_card(
                     row = row
                         .cursor_pointer()
                         .hover(|d| d.border_color(rgb(t::NEUTRAL_8)))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.vote(&conversation, &message, next.clone());
                                 cx.notify();
@@ -1653,8 +1647,7 @@ fn poll_card(
                 .cursor_pointer()
                 .hover(|d| d.underline())
                 .child("Take back vote")
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.vote(&conversation, &message, Vec::new());
                         cx.notify();
@@ -1961,9 +1954,8 @@ fn card_text(content: String, line: u64, message: &str) -> AnyElement {
     crate::text_select::selectable(text.into_any_element(), layout, message, line)
 }
 
-fn card_picture(file: String, cx: &mut Context<Client>) -> gpui::Div {
-    div().on_mouse_down(
-        MouseButton::Left,
+fn card_picture(file: String, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    div().id(gpui::SharedString::from(format!("card-picture-{file}"))).stop_press().on_release(
         cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.open_lightbox(vec![file.clone()], 0);
@@ -2153,8 +2145,7 @@ fn link_card(
             .cursor_pointer()
             .child(crate::ui::edge_stripe(rgb(accent), 4.0, t::inner(t::radius_md())).w(px(4.0)).flex_none())
             .child(inner)
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |_, _, _, cx| cx.open_url(&open)),
             );
     Some(card.into_any_element())
@@ -2273,8 +2264,7 @@ fn menu_item(
         .text_color(rgb(colour))
         .child(icons::icon(glyph, MENU_ITEM_ICON, colour))
         .child(crate::ui::lift(label))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, window, cx| {
                 on(this, window, cx);
                 this.close_menu();
@@ -2486,6 +2476,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                     .flex()
                     .flex_col()
                     .min_w(px(180.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(crate::probe::probe(MENU_PANEL))
                     .p_2()
                     .rounded(px(t::radius_popup()))
@@ -2513,8 +2504,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                                     .text_size(px(t::TEXT_SM))
                                     .child(src.clone())
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_pick(
                                         cx.listener(move |this, _, _, cx| {
                                             this.react(&on, &src);
                                             this.close_menu();
@@ -2537,8 +2527,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                                     .gap_2()
                                     .child(icons::icon(icons::SMILEY_WINK_FILL, 16.0, t::NEUTRAL_10))
                                     .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_pick(
                                         cx.listener(move |this, _, window, cx| {
                                             this.toggle_menu_picker(window, cx);
                                             cx.notify();
@@ -2638,8 +2627,7 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
             10.0,
             t::NEUTRAL_11,
         ))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.toggle_fold(ix);
                 cx.notify();
@@ -3076,8 +3064,7 @@ fn row_inner(
             let on = id_react.clone();
             bar_button(("quick", i as u64), cx).aria_label(format!("React with {src}"))
                 .child(div().text_size(px(21.0)).child(src.clone()))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.react(&on, &src);
                         cx.notify();
@@ -3111,8 +3098,7 @@ fn row_inner(
                     20.0,
                     t::NEUTRAL_11,
                 ))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, window, cx| {
                         this.reply_to(&on, window, cx);
                         cx.notify();
@@ -3125,8 +3111,7 @@ fn row_inner(
         toolbar = toolbar.child(
             bar_button("thread", cx).aria_label(if replies.is_some() { "Open thread" } else { "Start thread" })
                 .child(icons::icon(icons::CHAT_CIRCLE_BOLD, 20.0, t::NEUTRAL_11))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.open_thread(&on, None);
                         cx.notify();
@@ -3141,6 +3126,7 @@ fn row_inner(
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    crate::ui::menu_pressed(e.position);
                     this.open_menu(e.position, &on, None);
                     cx.notify();
                 }),
@@ -3506,8 +3492,7 @@ fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Op
                             .child(div().child("Jump to present"))
                             .child(icons::icon(icons::ARROW_DOWN_BOLD, 12.0, t::NEUTRAL_12)),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.jump_to_present();
                             cx.notify();
@@ -3676,7 +3661,7 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
         .child(icons::icon(if clear { icons::SHIELD_SLASH_FILL } else { icons::SHIELD_CHECK_FILL }, 11.0, ink))
         .child(if clear { "Not encrypted" } else if compared { "Encrypted, codes compared" } else { "Encrypted" });
     let encrypted = match peer {
-        Some(p) => encrypted.role(gpui::Role::Button).cursor_pointer().underline().on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        Some(p) => encrypted.role(gpui::Role::Button).cursor_pointer().underline().on_release(cx.listener(move |this, _, _, cx| {
             crate::compare_codes::open(this, &p.server_user_id, &p.nickname);
             cx.notify();
         })).into_any_element(),
@@ -3741,7 +3726,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_color(rgb(t::SUCCESS_11))
                 .child(icons::icon(icons::PHONE_FILL, 14.0, t::SUCCESS_11))
                 .child(format!("In the call \u{b7} {}", gryt_core::call_clock::call_clock(seconds)))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     this.show_call();
                     cx.notify();
                 }))
@@ -3755,7 +3740,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return Some(
             crate::ui::button("dm-call-cancel", crate::ui::Tone::Primary, crate::ui::Size::Small)
                 .child(crate::ui::lift("Cancel"))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_release(cx.listener(move |this, _, _, cx| {
                     this.stop_call(&id);
                     cx.notify();
                 }))
@@ -3796,7 +3781,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .aria_label("Back to messages")
                 .tooltip(crate::ui::tip("Back to messages"))
                 .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     this.back_to_tiny_list();
                     cx.notify();
                 }))
@@ -4101,8 +4086,7 @@ fn mention_suggestions(
                             .text_color(rgb(t::NEUTRAL_9))
                             .child(hint)
                     }))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_pick(
                         cx.listener(move |_, _, window, cx| {
                             composer.update(cx, |c, cx| c.pick_mention(ix, window, cx));
                             cx.notify();
@@ -4190,8 +4174,7 @@ fn emoji_suggestions(
                             .text_color(rgb(t::NEUTRAL_9))
                             .child("custom"),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_pick(
                         cx.listener(move |_, _, window, cx| {
                             composer.update(cx, |c, cx| c.pick_suggestion(ix, window, cx));
                             cx.notify();
@@ -4232,8 +4215,7 @@ fn emoji_suggestions(
                             .text_color(rgb(t::NEUTRAL_12))
                             .child(format!(":{}:", hit.name)),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_pick(
                         cx.listener(move |_, _, window, cx| {
                             composer.update(cx, |c, cx| c.pick_suggestion(ix, window, cx));
                             cx.notify();
@@ -4328,8 +4310,7 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                     .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.cancel_composing();
                             cx.notify();
@@ -4470,8 +4451,7 @@ fn format_bar(
                         if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     ))
                     .when(open, |d| {
-                        d.on_mouse_down(
-                            MouseButton::Left,
+                        d.on_release(
                             cx.listener(move |_, _, window, cx| {
                                 composer.update(cx, |c, cx| c.format(format, window, cx));
                                 cx.notify();
@@ -4623,9 +4603,8 @@ fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             }
         })
     };
-    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child("Try again").on_mouse_down(MouseButton::Left, job(|| crate::mls_desktop::Job::RetryArchive));
-    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_mouse_down(
-        MouseButton::Left,
+    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child("Try again").on_release(job(|| crate::mls_desktop::Job::RetryArchive));
+    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_release(
         cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").clear_history_confirm = true;
             cx.notify();
@@ -4715,7 +4694,7 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
         let (conversation_id, name, other) = (id.clone(), peer.clone(), other.clone());
         crate::ui::button(("mls-notice-action", i), if i == 0 { crate::ui::Tone::Primary } else { crate::ui::Tone::Neutral }, crate::ui::Size::XSmall)
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .on_release(cx.listener(move |this, _, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 match action {
                     Action::Ask => {

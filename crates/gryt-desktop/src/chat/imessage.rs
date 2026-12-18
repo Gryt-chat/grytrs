@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use gryt_core::protocol::Message;
 
 use crate::markdown;
@@ -161,7 +162,7 @@ fn tapbacks(m: &Message, sent: bool, view: &Shared, cx: &mut Context<Client>) ->
                 .when(can_react, |d| d.cursor_pointer())
                 .child(crate::emoji_pack::picture(&src, 14.0, cx).unwrap_or_else(|| div().text_size(px(13.0)).child(src.clone()).into_any_element()))
                 .children((r.amount > 1).then(|| div().child(r.amount.to_string())))
-                .when(can_react, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .when(can_react, |d| d.stop_press().on_release(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.react(&on, &src);
                     cx.notify();
@@ -206,7 +207,7 @@ fn quote(m: &Message, page: &[Message], channels: &[(String, String)], cx: &mut 
             .whitespace_nowrap()
             .text_ellipsis()
             .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .stop_press().on_release(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.jump_to_message(&id);
                 cx.notify();
@@ -231,7 +232,7 @@ fn replies(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
             .text_color(rgb(t::ACCENT))
             .cursor_pointer()
             .child(gryt_core::thread_summaries::replies_label(count))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .on_release(cx.listener(move |this, _, _, cx| {
                 this.open_thread(&id, None);
                 cx.notify();
             }))
