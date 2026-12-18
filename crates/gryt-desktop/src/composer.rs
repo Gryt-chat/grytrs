@@ -2293,6 +2293,9 @@ impl Render for Composer {
         if self.role == Role::Field {
             let plain = self.icon.is_none() && !self.bare;
             let small = self.height == Some(SMALL_FIELD);
+            let apple = t::cupertino();
+            let tall = self.height.unwrap_or(if plain || self.roomy { 44.0 } else { 40.0 });
+            let tall = if apple { tall.min(if self.icon.is_some() { 28.0 } else { 24.0 }) } else { tall };
             return div()
                 .key_context("GrytComposer")
                 .track_focus(&self.focus_handle)
@@ -2333,11 +2336,20 @@ impl Render for Composer {
                 .on_mouse_move(cx.listener(Self::mouse_move))
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.selecting = false))
                 .flex()
-                .gap(px(if self.roomy { 11.0 } else { 8.0 }))
-                .when(self.min_rows == 0, |d| d.items_center().h(px(self.height.unwrap_or(if plain || self.roomy { 44.0 } else { 40.0 }))))
-                .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)).when_some(self.height, |d, h| d.min_h(px(h))))
+                .gap(px(if apple { 6.0 } else if self.roomy { 11.0 } else { 8.0 }))
+                .when(self.min_rows == 0, |d| d.items_center().h(px(tall)))
+                .when(self.min_rows > 0, |d| d.items_start().py(px(if apple { 4.0 } else { 10.0 })).when_some(self.height, |d, h| d.min_h(px(h))))
                 .w_full()
-                .when(!self.bare, |d| {
+                .when(apple && !self.bare, |d| {
+                    let ring = if has_focus { vec![gpui::BoxShadow { color: gpui::Hsla::from(rgb(t::ACCENT)).opacity(0.5), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(3.0), inset: false }] } else { vec![] };
+                    d.px(px(if self.icon.is_some() { 9.0 } else { 7.0 }))
+                        .rounded(px(if self.icon.is_some() { tall / 2.0 } else { 6.0 }))
+                        .bg(rgb(t::SURFACE))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .shadow(ring)
+                })
+                .when(!apple && !self.bare, |d| {
                     d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
                         .pr(px(self.pad_right.unwrap_or(if plain && !small { 16.0 } else { 12.0 })))
                         .rounded(px(t::radius_field()))
@@ -2345,13 +2357,13 @@ impl Render for Composer {
                         .border_1()
                         .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
                 })
-                .children(self.icon.map(|glyph| crate::icons::icon(glyph, if self.roomy { 15.0 } else { 17.0 }, t::MUTED)))
+                .children(self.icon.map(|glyph| crate::icons::icon(glyph, if apple { 13.0 } else if self.roomy { 15.0 } else { 17.0 }, t::MUTED)))
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(if plain || self.roomy { t::TEXT_SM } else { 15.0 }))
-                        .when(self.min_rows > 0, |d| d.line_height(px(20.0)))
+                        .text_size(px(if apple { 13.0 } else if plain || self.roomy { t::TEXT_SM } else { 15.0 }))
+                        .when(self.min_rows > 0, |d| d.line_height(px(if apple { 16.0 } else { 20.0 })))
                         .child(Line { composer: cx.entity() }),
                 )
                 .into_any_element();
