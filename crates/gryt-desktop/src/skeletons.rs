@@ -27,7 +27,7 @@ pub fn bar(variant: Variant, width: f32, height: Option<f32>) -> AnyElement {
         .into_any_element()
 }
 
-fn pulse(now: i64) -> f32 {
+pub(crate) fn pulse(now: i64) -> f32 {
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
     let half = (now.rem_euclid(2000) as f32 / 1000.0 - 1.0).abs();
     0.5 + 0.5 * t::cubic_bezier(0.4, 0.0, 0.6, 1.0, half)
