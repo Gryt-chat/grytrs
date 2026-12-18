@@ -4483,7 +4483,7 @@ fn format_bar(
         div()
             .absolute()
             .top(px(1.0))
-            .left(px(crate::composer::PLUS_SIZE + crate::composer::PLUS_GAP + 1.0))
+            .left(px(crate::composer::plus_size() + crate::composer::plus_gap() + 1.0))
             .w(px(0.0))
             .h(px(0.0))
             .child(crate::ui::scaled_from(0.94 + 0.06 * v, (0.0, 1.0), bar))
