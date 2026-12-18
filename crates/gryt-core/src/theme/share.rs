@@ -1,4 +1,4 @@
-use super::create::{token, Appearance, Curve, LIGHT_TOKENS, RADIUS};
+use super::create::{token, Appearance, Curve, Glass, LIGHT_TOKENS, RADIUS};
 use super::document::{decode_gryt_theme, normalize_hex_color, theme_hues, GrytTheme, Palette, FONT_KEYS, HUE_KEYS, NEUTRAL_KEYS, RADIUS_KEYS};
 use crate::js::number_to_string;
 
@@ -113,6 +113,14 @@ pub fn theme_json(d: &GrytTheme) -> String {
         };
         fields.push(("motion".into(), object(vec![("scale".into(), number_to_string(m.scale)), ("curve".into(), curve)], "  ")));
     }
+    if !d.glass.is_empty() {
+        let pane = |g: &Glass| {
+            let fields = Glass::FIELDS.iter().zip(g.values()).enumerate().filter(|(i, (_, v))| *i < 2 || *v != 0.0);
+            object(fields.map(|(_, (k, v))| (k.to_string(), number_to_string(v))).collect(), "    ")
+        };
+        let panes = d.glass.iter().map(|(k, g)| (k.clone(), pane(g))).collect();
+        fields.push(("glass".into(), object(panes, "  ")));
+    }
     object(fields, "")
 }
 
@@ -122,4 +130,36 @@ pub fn import_theme(input: &str) -> Result<(GrytTheme, Appearance), &'static str
         return Err("Nothing to import.");
     }
     decode_gryt_theme(text).ok_or(if text.starts_with('{') { "No theme in that JSON." } else { "No theme in that link." })
+}
+
+#[cfg(test)]
+mod glass_tests {
+    use super::*;
+    use crate::theme::create::Glass;
+    use crate::theme::document::{encode_gryt_theme, gryt_theme, theme_from_json};
+
+    fn frosted() -> GrytTheme {
+        let mut t = gryt_theme().clone();
+        t.glass.insert("backdrop".into(), Glass { blur: 18.0, opacity: 0.35, ..Default::default() });
+        t.glass.insert("dialog".into(), Glass { blur: 24.0, opacity: 0.5, refraction: 10.0, edge: 18.0, rim: 0.6, dispersion: 0.25 });
+        t
+    }
+
+    #[test]
+    fn the_backdrop_survives_a_link_and_both_jsons() {
+        let link: String = encode_gryt_theme(&frosted(), None).iter().map(|(k, v)| format!("{k}={v}&")).collect();
+        assert_eq!(import_theme(&format!("?{link}")).unwrap().0.glass, frosted().glass);
+        assert_eq!(import_theme(&theme_json(&frosted())).unwrap().0.glass, frosted().glass);
+        let stored = serde_json::json!({"hue": {}, "dark": {}, "light": {}, "radius": {}, "glass": {"backdrop": {"blur": 18, "opacity": 0.35}, "dialog": {"blur": 24, "opacity": 0.5, "refraction": 10, "edge": 18, "rim": 0.6, "dispersion": 0.25}}});
+        assert_eq!(theme_from_json(&stored).unwrap().glass, frosted().glass);
+    }
+
+    #[test]
+    fn a_backdrop_out_of_range_or_unknown_is_dropped() {
+        assert!(import_theme(r#"{"glass": {"backdrop": {"blur": 500, "opacity": 0.5}}}"#).is_err());
+        assert!(import_theme(r#"{"glass": {"window": {"blur": 10, "opacity": 0.5}}}"#).is_err());
+        assert!(import_theme(r#"{"glass": {"dialog": {"blur": 10, "opacity": 0.5, "rim": 2}}}"#).is_err());
+        assert!(import_theme(r#"{"glass": {"dialog": {"blur": 10, "opacity": 0.5, "dispersion": 0.5}}}"#).is_err());
+        assert!(gryt_theme().glass.is_empty());
+    }
 }

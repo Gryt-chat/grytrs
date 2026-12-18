@@ -1,4 +1,4 @@
-use super::create::{light_surface_hover, light_token, token, Appearance, Curve, Motion, ThemeOptions, LIGHT_ACCENT_LIGHT, RADIUS};
+use super::create::{light_surface_hover, light_token, token, Appearance, Curve, Glass, Motion, ThemeOptions, LIGHT_ACCENT_LIGHT, RADIUS};
 use crate::js;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -11,6 +11,11 @@ pub const RADIUS_KEYS: [&str; 5] = ["sm", "md", "lg", "xl", "full"];
 pub const FONT_KEYS: [&str; 3] = ["body", "display", "mono"];
 pub const MOTION_CURVES: [&str; 3] = ["spring", "smooth", "linear"];
 pub const MOTION_SCALE_MAX: f64 = 3.0;
+pub const GLASS_SURFACES: [&str; 2] = ["backdrop", "dialog"];
+pub const GLASS_BLUR_MAX: f64 = 32.0;
+pub const GLASS_MAX: [f64; 6] = [GLASS_BLUR_MAX, 1.0, 64.0, 64.0, 1.0, 0.3];
+pub const DEFAULT_BACKDROP: Glass = Glass { blur: 0.0, opacity: 0.1, refraction: 0.0, edge: 0.0, rim: 0.0, dispersion: 0.0 };
+pub const DEFAULT_DIALOG: Glass = Glass { blur: 25.0, opacity: 0.5, refraction: 10.0, edge: 45.0, rim: 0.8, dispersion: 0.2 };
 pub const FONT_STACK_MAX: usize = 200;
 pub const THEME_NAME_MAX: usize = 60;
 pub const DEFAULT_MOTION: Motion = Motion { scale: 1.0, curve: Curve::Spring };
@@ -30,6 +35,36 @@ pub struct GrytTheme {
     pub radius: BTreeMap<String, f64>,
     pub fonts: Option<Palette>,
     pub motion: Option<Motion>,
+    pub glass: BTreeMap<String, Glass>,
+}
+
+pub fn glass(values: &[f64]) -> Option<Glass> {
+    if values.len() < 2 || values.len() > GLASS_MAX.len() {
+        return None;
+    }
+    let mut out = [0.0; 6];
+    for (i, (v, max)) in values.iter().zip(GLASS_MAX).enumerate() {
+        if !v.is_finite() || !(0.0..=max).contains(v) {
+            return None;
+        }
+        out[i] = if max <= 1.0 { js::round(v * 100.0) / 100.0 } else { js::round(*v) };
+    }
+    Some(Glass::from_values(out))
+}
+
+fn glass_text(g: &Glass) -> String {
+    let values = g.values();
+    let used = values.iter().rposition(|v| *v != 0.0).map_or(2, |i| (i + 1).max(2));
+    values[..used].iter().map(|v| js::number_to_string(*v)).collect::<Vec<_>>().join(",")
+}
+
+fn glass_object(raw: &Map<String, Value>) -> Option<Glass> {
+    let read = |k: &str| raw.get(k).map(js::number);
+    let mut values = vec![read("blur")?, read("opacity")?];
+    for field in &Glass::FIELDS[2..] {
+        values.push(read(field).unwrap_or(0.0));
+    }
+    glass(&values)
 }
 
 pub fn default_fonts() -> Palette {
@@ -53,6 +88,7 @@ pub fn gryt_theme() -> &'static GrytTheme {
             radius: RADIUS.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
             fonts: None,
             motion: None,
+            glass: BTreeMap::new(),
         }
     })
 }
@@ -122,6 +158,7 @@ pub fn theme_to_options(theme: &GrytTheme, appearance: Appearance) -> ThemeOptio
         radius: theme.radius.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         fonts: theme.fonts.as_ref().map(|f| f.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
         motion: theme.motion,
+        glass: theme.glass.iter().map(|(k, g)| (k.clone(), *g)).collect(),
     }
 }
 
@@ -190,6 +227,9 @@ pub fn encode_gryt_theme(theme: &GrytTheme, appearance: Option<Appearance>) -> V
         if m.curve != DEFAULT_MOTION.curve {
             out.push(("m-curve".into(), curve_text(&m.curve)));
         }
+    }
+    for (surface, g) in &theme.glass {
+        out.push((format!("g-{surface}"), glass_text(g)));
     }
     if let Some(fonts) = &theme.fonts {
         let defaults = default_fonts();
@@ -279,6 +319,13 @@ fn decode_params(params: &[(String, String)]) -> Option<(GrytTheme, Appearance)>
         });
         if let Some(curve) = curve {
             theme.motion = Some(Motion { curve, ..theme.motion.unwrap_or(DEFAULT_MOTION) });
+            present = true;
+        }
+    }
+    for surface in GLASS_SURFACES {
+        let Some(raw) = param(&format!("g-{surface}")) else { continue };
+        if let Some(g) = glass(&raw.split(',').map(js::string_to_number).collect::<Vec<_>>()) {
+            theme.glass.insert(surface.into(), g);
             present = true;
         }
     }
@@ -376,6 +423,16 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
         }
     }
 
+    if let Some(panes) = object(source.get("glass")) {
+        for (surface, raw) in panes {
+            let Some(raw) = raw.as_object() else { continue };
+            if let Some(g) = GLASS_SURFACES.contains(&surface.as_str()).then(|| glass_object(raw)).flatten() {
+                theme.glass.insert(surface, g);
+                present = true;
+            }
+        }
+    }
+
     if let Some(radius) = object(source.get("radius")) {
         for (key, raw) in radius {
             let v = js::number(&raw);
@@ -411,5 +468,10 @@ pub fn theme_from_json(v: &Value) -> Option<GrytTheme> {
         radius: v.get("radius")?.as_object()?.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).collect(),
         fonts: v.get("fonts").and_then(palette_json),
         motion,
+        glass: v
+            .get("glass")
+            .and_then(Value::as_object)
+            .map(|o| o.iter().filter_map(|(k, g)| Some((k.clone(), glass_object(g.as_object()?)?))).collect())
+            .unwrap_or_default(),
     })
 }

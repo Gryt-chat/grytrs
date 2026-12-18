@@ -788,6 +788,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
                     crate::appearance::set_draft(None);
                     true
                 }
+                id if id.starts_with('{') || id.contains('?') => gryt_core::theme::share::import_theme(id).map(|(t, _)| crate::appearance::set_draft(Some(t))).is_ok(),
                 id => gryt_core::theme::presets::preset(id).map(|p| crate::appearance::set_draft(Some(p.theme.clone()))).is_some(),
             };
             crate::appearance::refresh();
