@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 use gryt_core::guest_claims::Decision;
 use gryt_core::identity_prompts as ip;
@@ -31,8 +32,7 @@ pub(crate) fn button(
     on: impl Fn(&mut Client) + 'static,
     cx: &mut Context<Client>,
 ) -> crate::fade::Fade {
-    ui::button(id, tone, size).child(label).on_mouse_down(
-        MouseButton::Left,
+    ui::button(id, tone, size).child(label).on_release(
         cx.listener(move |this, _, _, cx| {
             on(this);
             cx.notify();
@@ -209,8 +209,7 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                 .gap_2()
                 .child({
                     let words = words.to_string();
-                    ui::button("words-file", ui::Tone::Neutral, ui::Size::Small).child("Save as file").on_mouse_down(
-                        MouseButton::Left,
+                    ui::button("words-file", ui::Tone::Neutral, ui::Size::Small).child("Save as file").on_release(
                         cx.listener(move |_, _, _, cx| save_file(words.clone(), cx)),
                     )
                 })
@@ -229,8 +228,7 @@ pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_la
                         .gap(px(6.0))
                         .child(icons::icon(icons::COPY_SIMPLE_REGULAR, 16.0, t::TEXT))
                         .child(crate::ui::lift(copy_label))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                                 let copied = copy.clone();
