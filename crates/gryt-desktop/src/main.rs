@@ -323,6 +323,7 @@ use gpui::{
     ListState, MouseButton, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use crate::theme::{rgb, rgba};
+use crate::ui::Release;
 use gpui_platform::application;
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::Message;
@@ -9924,8 +9925,7 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         .shadow_lg()
         .cursor_pointer();
     let pill = if above { pill.child(arrow).child(body) } else { pill.child(body).child(arrow) };
-    let pill = pill.on_mouse_down(
-        MouseButton::Left,
+    let pill = pill.stop_press().on_release(
         cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
             if let Some(row) = list_row(target) {
@@ -10083,8 +10083,7 @@ fn sidebar_row(
                     10.0,
                     if holds_selected { t::ACCENT } else { t::MUTED },
                 ))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.toggle_folder(&id);
                         cx.notify();
@@ -10165,8 +10164,7 @@ fn sidebar_row(
             }))
             .children(channel_badges(&c).filter(|_| !icons))
             .child(div().flex_none().when(icons, |d| d.absolute().top(px(2.0)).right(px(2.0))).children(indicator.map(|(count, named)| ui::badge(count, named))))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     if voice {
                         if text_in_voice && !selected {
@@ -10283,10 +10281,11 @@ fn sidebar(
         view.server.clone()
     };
     let initials = t::initials(&name);
-    let toggle_server_menu = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+    let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         let open = !this.shared.lock().expect("ui state").server_menu;
         this.close_row_menu();
         if open {
+            ui::menu_pressed(e.position);
             this.shared.lock().expect("ui state").server_menu = true;
             this.ask_menu_chips();
         } else {
@@ -10345,7 +10344,7 @@ fn sidebar(
                         .pl(px(28.0))
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 14.0, if *expanded { t::ON_ACCENT } else { t::TEXT }))
                         .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(ui::lift(title.clone().map_or_else(|| "Thread".to_string(), |t| emoji::shortcodes(&t).into_owned()))))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .on_release(cx.listener(|this, _, _, cx| {
                             let mut st = this.shared.lock().expect("ui state");
                             if let Some(open) = st.thread.as_mut() {
                                 open.expanded = true;
@@ -10740,8 +10739,7 @@ fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gp
         .child(div().flex_none().child(ui::lift("Hidden")))
         .child(div().h(px(1.0)).min_w(px(8.0)).flex_1().bg(rgb(t::BORDER)))
         .child(div().flex_none().opacity(0.7).child(ui::lift(count.to_string())))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |_, _, _, cx| {
                 notify_prefs::set_hide_muted(&host, false);
                 cx.notify();
@@ -11269,7 +11267,7 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
             .rounded_full()
             .cursor_pointer()
             .child(ui::avatar_for(&m.name, m.worn.as_deref(), picture, 24.0).text_size(px(10.0)).when(m.presence == "offline", |d| d.opacity(0.4)))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .on_release(cx.listener(move |this, _, _, cx| {
                 this.toggle_card(&id);
                 cx.notify();
             }))
@@ -11412,8 +11410,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                 }))
                 .children(activity_line(m)),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.toggle_card(&id);
                 cx.notify();
@@ -11527,8 +11524,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Direct messages"), *over))
                         .child(rail_hover::anchor(&rail_hover::Target::Tip("Direct messages")))
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.open_panel(Panel::Messages);
                                 cx.notify();
@@ -11608,8 +11604,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .right(px(-4.0))
                                         .child(ui::server_badge(count, named))
                                 }))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.leave_dms();
                                         this.switch_to(ix);
@@ -11644,7 +11639,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                         .relative()
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Add new server"), *over))
                         .child(rail_hover::anchor(&rail_hover::Target::Tip("Add new server")))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                        .on_release(cx.listener(|this, _, window, cx| {
                             add_server::open(this, window, cx);
                             cx.notify();
                         }))
@@ -11722,8 +11717,11 @@ fn server_rail(
                         .child(probe::probe(account_menu::TRIGGER))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
+                            cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                                 let open = !this.shared.lock().expect("ui state").account_menu;
+                                if open {
+                                    ui::menu_pressed(e.position);
+                                }
                                 this.close_row_menu();
                                 this.close_server_menu();
                                 this.shared.lock().expect("ui state").account_menu = open;
@@ -11761,8 +11759,7 @@ fn voice_rail_controls(
             16.0,
             if muted { t::DANGER_11 } else { t::MUTED },
         ))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.press_mic();
                 cx.notify();
@@ -11784,8 +11781,7 @@ fn voice_rail_controls(
             16.0,
             if deafened { t::DANGER_11 } else { t::MUTED },
         ))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.press_headset();
                 cx.notify();
@@ -11809,8 +11805,7 @@ fn voice_rail_controls(
     .chain([ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
             .aria_label("Leave voice channel")
             .child(icons::icon(icons::PHONE_DISCONNECT_FILL, 16.0, t::DANGER_11))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.hang_up();
                     cx.notify();
