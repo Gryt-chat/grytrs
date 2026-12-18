@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::server_notice as sn;
 
@@ -83,8 +84,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .child(
                                 ui::button("notice-action", ui::Tone::Primary, ui::Size::XSmall)
                                     .child(action_label)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(move |_, _, _, cx| cx.open_url(action_href)),
                                     ),
                             )
@@ -96,8 +96,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .text_color(rgb(t::NEUTRAL_11))
                                     .underline()
                                     .child(more_label)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(move |_, _, _, cx| cx.open_url(more_href)),
                                     ),
                             ),
@@ -108,8 +107,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .aria_label("Dismiss")
                     .flex_none()
                     .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.dismiss_server_notice(kind);
                             cx.notify();

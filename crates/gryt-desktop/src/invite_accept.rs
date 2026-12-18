@@ -1,6 +1,7 @@
 use crate::identity_prompts::{backdrop, popup, title};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::invite_dialog::{self as id, Action, Lookup};
 use std::sync::{Arc, Mutex};
@@ -126,7 +127,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
             ui::icon_button("invite-x", ui::Tone::Ghost, ui::Size::XSmall)
                 .aria_label("Close")
                 .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     close(this);
                     cx.notify();
                 })),
@@ -201,15 +202,14 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     let mut buttons = div().flex().flex_wrap().justify_end().gap_2().child(
         ui::button("invite-cancel", ui::Tone::Neutral, ui::Size::Small)
             .child(if invite.already_member || invite.awaiting { "Close" } else { "Cancel" })
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .on_release(cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();
             })),
     );
     let host = invite.host.clone();
     buttons = match v.action {
-        Action::GoToServer => buttons.child(ui::button("invite-go", ui::Tone::Primary, ui::Size::Small).child(id::GO_TO).on_mouse_down(
-            MouseButton::Left,
+        Action::GoToServer => buttons.child(ui::button("invite-go", ui::Tone::Primary, ui::Size::Small).child(id::GO_TO).on_release(
             cx.listener(move |this, _, _, cx| {
                 close(this);
                 this.go_to_host(&host);
@@ -220,7 +220,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
             ui::button("invite-sign-in", ui::Tone::Primary, ui::Size::Small)
                 .child(icons::icon(icons::SIGN_IN_FILL, 16.0, t::ON_ACCENT))
                 .child(crate::ui::lift(id::SIGN_IN))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     crate::account::sign_in(this.shared.clone(), false, cx);
                     cx.notify();
                 })),
@@ -229,7 +229,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
             ui::button("invite-join", ui::Tone::Primary, ui::Size::Small)
                 .child(crate::ui::lift(label))
                 .when(disabled || invite.joining, ui::off)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     press_join(this, cx);
                     cx.notify();
                 })),
@@ -257,8 +257,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_end()
                 .gap_3()
-                .child(ui::button("leave-cancel", ui::Tone::Ghost, ui::Size::Medium).child("Cancel").on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("leave-cancel", ui::Tone::Ghost, ui::Size::Medium).child("Cancel").on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").leave_server = None;
                         cx.notify();
@@ -267,8 +266,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     ui::button("leave-confirm", if leaving { ui::Tone::Danger } else { ui::Tone::Primary }, ui::Size::Medium)
                         .child(crate::ui::lift(id::leave_confirm(leaving)))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.shared.lock().expect("ui state").leave_server = None;
                                 if leaving {

@@ -2,7 +2,8 @@ use crate::add_server::Step;
 use crate::embedded_server as es;
 use crate::theme::{rgb, rgba};
 use crate::{icons, theme as t, toasts, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::hosted_servers as h;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -193,7 +194,7 @@ fn door(id: &'static str, icon: &'static str, (name, hint): (&'static str, &'sta
         .child(div().flex().ml_auto().child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::NEUTRAL_11)))
         .relative()
         .when(to == Step::Join, |d| d.child(crate::tour::anchor("choose-join")))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             go(this, to, cx);
             cx.notify();
         }))
@@ -279,7 +280,7 @@ pub fn community_chip(cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_SM))
                 .child(div().flex().items_center().justify_center().size(px(26.0)).rounded_full().bg(rgba(t::ACCENT_A3)).child(icons::icon(icons::HAND_WAVING_FILL, 14.0, t::ACCENT_11)))
                 .child(h::COMMUNITY_CHIP)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                .on_release(cx.listener(|this, _, window, cx| {
                     go(this, Step::Join, cx);
                     this.add_address.update(cx, |f, cx| f.set_text(gryt_core::add_server::OFFICIAL_SERVER_HOST, window, cx));
                     cx.notify();
@@ -307,7 +308,7 @@ pub fn choose(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
                 .gap_1()
                 .text_size(px(t::TEXT_XS))
                 .child(h::already_running(running))
-                .child(div().id("manage-hosted").cursor_pointer().underline().child(h::MANAGE_IN_SETTINGS).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .child(div().id("manage-hosted").cursor_pointer().underline().child(h::MANAGE_IN_SETTINGS).on_release(cx.listener(|this, _, _, cx| {
                     crate::add_server::close(this);
                     this.open_user_settings("servers/my-servers");
                     cx.notify();
@@ -323,11 +324,11 @@ pub fn create_step(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_3()
         .mt_2()
-        .child(entry("entry-host", icons::MONITOR_FILL, h::ON_THIS_COMPUTER, false).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .child(entry("entry-host", icons::MONITOR_FILL, h::ON_THIS_COMPUTER, false).on_release(cx.listener(|this, _, _, cx| {
             go(this, Step::Host, cx);
             cx.notify();
         })))
-        .child(entry("entry-cloud", icons::CLOUD_FILL, h::GRYT_CLOUD, true).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(h::CLOUD_URL)))
+        .child(entry("entry-cloud", icons::CLOUD_FILL, h::GRYT_CLOUD, true).on_release(|_, _, cx| cx.open_url(h::CLOUD_URL)))
         .into_any_element()
 }
 
@@ -360,7 +361,7 @@ fn picture_button(seed: &str, creating: bool, side: f32, cx: &mut Context<Client
                 .shadow(vec![gpui::BoxShadow { color: gpui::Hsla::from(rgba(t::NEUTRAL_A5)), offset: gpui::point(px(0.0), px(1.0)), blur_radius: px(4.0), spread_radius: px(0.0), inset: false }])
                 .child(icons::icon(icons::CAMERA_FILL, 11.0, t::ON_ACCENT)),
         )
-        .when(!creating, |b| b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| crate::picture_crop::choose(cx))))
+        .when(!creating, |b| b.on_release(cx.listener(|_, _, _, cx| crate::picture_crop::choose(cx))))
         .into_any_element()
 }
 
@@ -409,7 +410,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                 .cursor_pointer()
                 .child(crate::ui::checkbox("create-lan-box", d.lan))
                 .child(div().text_size(px(t::TEXT_SM)).child(h::LAN_CHECKBOX))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut().filter(|s| !s.draft.creating) {
                         s.draft.lan = !s.draft.lan;
                     }
@@ -434,7 +435,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                     ui::button("create-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
                         .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
                         .child(h::DISMISS)
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .on_release(cx.listener(|this, _, _, cx| {
                             if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut() {
                                 s.draft.error.clear();
                             }
@@ -454,7 +455,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                 .when(d.creating, |b| b.child(ui::spinner("create-spinner", 16.0)))
                 .child(label)
                 .when(disabled, crate::ui::off)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     press_create(this, cx);
                     cx.notify();
                 })),

@@ -1,6 +1,7 @@
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, App, Context, Entity, MouseButton, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, Entity, Window};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::add_server::{self as a, Join};
 use gryt_core::hosted_servers as h;
@@ -348,7 +349,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                     .text_color(rgb(t::MUTED))
                     .underline()
                     .child(a::HIDE_FOREVER)
-                    .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    .on_release(cx.listener(|_, _, _, cx| {
                         crate::prefs::set(&OFFICIAL_HIDDEN, true);
                         cx.notify();
                     })),
@@ -387,7 +388,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                         .child(div().text_size(px(t::TEXT_SM)).truncate().child(line)),
                 )
                 .child(div().flex().ml_auto().child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED)))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                .on_release(cx.listener(|this, _, window, cx| {
                     this.add_address.update(cx, |f, cx| f.set_text(a::OFFICIAL_SERVER_HOST, window, cx));
                     cx.notify();
                 })),
@@ -545,7 +546,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
                     .aria_label("Back")
                     .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
                     .when(busy, |b| b.opacity(0.5))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_release(cx.listener(move |this, _, _, cx| {
                         if !busy {
                             crate::create_server::go(this, to, cx);
                         }
@@ -560,7 +561,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
                 ui::icon_button("add-server-x", ui::Tone::Ghost, ui::Size::Medium)
                     .aria_label("Close")
                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         let busy = this.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining || s.draft.creating);
                         if !busy {
                             close(this);
@@ -642,7 +643,7 @@ fn cloud_card() -> AnyElement {
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(a::CLOUD_HINT)),
         )
         .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::NEUTRAL_11))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(h::CLOUD_URL))
+        .on_release(|_, _, cx| cx.open_url(h::CLOUD_URL))
         .into_any_element()
 }
 
@@ -680,7 +681,7 @@ pub fn join_button(s: &AddServer, c: &Client, cx: &mut Context<Client>) -> AnyEl
     ui::button("add-server-join", tone, ui::Size::Medium)
         .child(crate::ui::lift(label))
         .when(disabled, ui::off)
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             press_join(this, cx);
             cx.notify();
         }))

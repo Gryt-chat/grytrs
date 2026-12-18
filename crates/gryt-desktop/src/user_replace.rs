@@ -1,4 +1,5 @@
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::user_replace as ur;
@@ -23,8 +24,7 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
     let mut button = ui::button("replace-go", ui::Tone::Primary, ui::Size::Small)
         .child(crate::ui::lift(ur::button_label(submitting)));
     button = if ready {
-        button.on_mouse_down(
-            MouseButton::Left,
+        button.on_release(
             cx.listener(|this, _, _, cx| {
                 this.set_replace_confirm(true);
                 cx.notify();
@@ -186,8 +186,7 @@ fn combobox(
                                     .child(format!("Joined {joined}")),
                             ),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.pick_replace_member(which, &id.clone());
                             cx.notify();
@@ -245,8 +244,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     yes = if submitting {
         ui::off(yes)
     } else {
-        yes.on_mouse_down(
-            MouseButton::Left,
+        yes.on_release(
             cx.listener(|this, _, _, cx| {
                 this.replace_user();
                 cx.notify();
@@ -288,8 +286,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     ui::button("replace-confirm-no", ui::Tone::Neutral, ui::Size::Small)
                         .child(crate::ui::lift("Cancel"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.set_replace_confirm(false);
                                 cx.notify();

@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use gryt_core::plan_mode as pm;
 
@@ -17,7 +18,7 @@ fn billing(id: &'static str, label: String, cx: &mut Context<Client>) -> crate::
     ui::button(id, ui::Tone::Primary, ui::Size::Medium)
         .child(label)
         .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 12.0, t::ON_ACCENT))
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.open_url(pm::BILLING_URL)))
+        .on_release(cx.listener(|_, _, _, cx| cx.open_url(pm::BILLING_URL)))
 }
 
 pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -59,7 +60,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .cursor_pointer()
                     .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(title))
                     .child(div().text_size(px(13.0)).underline().child(text))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").plan_why = true;
                         cx.notify();
                     })),
@@ -106,7 +107,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_3()
                 .child(tile(icons::WARNING_FILL, 36.0, 18.0, t::DANGER_3, t::DANGER_11))
                 .child(div().flex_1().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(pm::WHY_TITLE))
-                .child(ui::icon_button("plan-why-x", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::X_BOLD, 16.0, t::TEXT)).on_mouse_down(MouseButton::Left, close_why(cx))),
+                .child(ui::icon_button("plan-why-x", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::X_BOLD, 16.0, t::TEXT)).on_release(close_why(cx))),
         )
         .child(
             div()
@@ -157,7 +158,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             div()
                 .flex()
                 .gap(px(10.0))
-                .child(ui::button("plan-why-close", ui::Tone::Ghost, ui::Size::Large).flex_1().child("Close").on_mouse_down(MouseButton::Left, close_why(cx)))
+                .child(ui::button("plan-why-close", ui::Tone::Ghost, ui::Size::Large).flex_1().child("Close").on_release(close_why(cx)))
                 .child(billing("plan-why-retry", pm::TRY_AGAIN.into(), cx).flex_1()),
         );
     Some(crate::confirm_dialog::backdrop("plan-why-dialog", div().occlude().child(popup)))
@@ -177,14 +178,12 @@ pub fn paused(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .justify_center()
             .gap(px(10.0))
             .pt(px(6.0))
-            .child(ui::button("paused-download", ui::Tone::Neutral, ui::Size::Medium).child(pm::DOWNLOAD).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("paused-download", ui::Tone::Neutral, ui::Size::Medium).child(pm::DOWNLOAD).on_release(
                 cx.listener(|_, _, _, cx| cx.open_url(&format!("{}/servers", gryt_core::cloud::CONSOLE))),
             ))
             .child(billing("paused-renew", pm::renew_label(view.plan_usage.as_ref().and_then(|u| u.amount)), cx))
     } else {
-        div().flex().justify_center().pt(px(6.0)).child(ui::button("paused-leave", ui::Tone::Neutral, ui::Size::Medium).child(pm::LEAVE).on_mouse_down(
-            MouseButton::Left,
+        div().flex().justify_center().pt(px(6.0)).child(ui::button("paused-leave", ui::Tone::Neutral, ui::Size::Medium).child(pm::LEAVE).on_release(
             cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").leave_server = Some((host.clone(), true));
                 cx.notify();
