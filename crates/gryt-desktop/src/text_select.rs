@@ -284,7 +284,7 @@ impl gpui::Element for Selectable {
                 .collect();
             for (x0, x1, y) in crate::chat::pill_rows(&stops, left) {
                 let bounds = Bounds::new(gpui::point(px(x0), px(y)), gpui::size(px(x1 - x0), height));
-                window.paint_quad(gpui::fill(bounds, gpui::rgb(0x05379b)));
+                window.paint_quad(gpui::fill(bounds, crate::theme::selection()));
             }
         }
         self.child.paint(window, cx);
