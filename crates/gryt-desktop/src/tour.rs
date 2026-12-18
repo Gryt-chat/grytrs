@@ -10,6 +10,7 @@ use std::sync::Mutex;
 #[derive(Debug, Clone)]
 enum Phase {
     Hello(i64),
+    Ask,
     Fade(i64),
     Hops(Vec<&'static str>, i64),
     Settle(i64),
@@ -36,6 +37,7 @@ pub struct State {
     entered_at: i64,
     acted: bool,
     walking: bool,
+    welcomed: Option<i64>,
     pub owner: bool,
     pub press: Option<(f32, f32)>,
 }
@@ -113,11 +115,15 @@ impl State {
 }
 
 pub fn start(st: &mut Shared) {
-    begin_tour(st, false);
+    begin_tour(st, false, None);
 }
 
 pub fn start_owner(st: &mut Shared) {
-    begin_tour(st, true);
+    begin_tour(st, true, None);
+}
+
+pub fn welcome_owner(st: &mut Shared) {
+    begin_tour(st, true, Some(Phase::Ask));
 }
 
 static TOUR_FOR: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
@@ -142,14 +148,15 @@ fn mark_owner_seen() {
     crate::local_store::set_item(tr::OWNER_SEEN_KEY, "true".into());
 }
 
-fn begin_tour(st: &mut Shared, owner: bool) {
+fn begin_tour(st: &mut Shared, owner: bool, phase: Option<Phase>) {
     owl::reset();
     st.user_settings = None;
     st.add_server = None;
     let now = crate::now_ms();
+    let welcomed = matches!(phase, Some(Phase::Ask)).then_some(now);
     st.tour = Some(State {
         index: 0,
-        phase: Phase::Hello(now + pause(tr::HELLO_MS)),
+        phase: phase.unwrap_or(Phase::Hello(now + pause(tr::HELLO_MS))),
         greeted: false,
         waving: true,
         focusing: false,
@@ -163,6 +170,7 @@ fn begin_tour(st: &mut Shared, owner: bool) {
         entered_at: now,
         acted: false,
         walking: true,
+        welcomed,
         owner,
         press: None,
     });
@@ -183,6 +191,12 @@ fn begin(tour: &mut State, now: i64) -> Phase {
     tour.waving = false;
     tour.focus_shown = false;
     Phase::Fade(now + pause(tr::FADE_MS))
+}
+
+fn show_around(tour: &mut State) {
+    tour.greeted = true;
+    tour.entered_at = crate::now_ms();
+    tour.phase = begin(tour, tour.entered_at);
 }
 
 fn goodbye(tour: &mut State) {
@@ -229,8 +243,8 @@ fn enter(st: &mut Shared, what: Enter) {
 pub fn tick(st: &mut Shared) {
     FRAME.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let now = crate::now_ms();
-    if st.tour.is_none() && st.is_owner && !st.host.is_empty() && just_created(&st.host) && crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref() != Some("true") {
-        start_owner(st);
+    if st.tour.is_none() && !st.host.is_empty() && st.is_owner && tr::welcomes_owner(just_created(&st.host), crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref()) {
+        welcome_owner(st);
     }
     let Some(mut tour) = st.tour.take() else { return };
     if let Some(at) = tour.bye_at {
@@ -244,6 +258,9 @@ pub fn tick(st: &mut Shared) {
         }
     }
     let step = tour.steps()[tour.index];
+    if matches!(tour.phase, Phase::Ask) && now >= tour.entered_at + tr::HELLO_MS {
+        tour.waving = false;
+    }
     if matches!(tour.phase, Phase::Fly(_)) {
         tour.hop = rect(step.target).or(tour.hop);
     }
@@ -322,6 +339,7 @@ pub fn tick(st: &mut Shared) {
                 tour.hop = None;
                 *WANT_VISIBLE.lock().expect("tour scroll") = None;
                 tour.focus_shown = true;
+                tour.welcomed = None;
                 Some(Phase::Shown)
             }
             _ => None,
@@ -394,8 +412,7 @@ fn act(cx: &mut Context<Client>, f: fn(&mut State)) -> impl Fn(&gpui::MouseDownE
     })
 }
 
-fn pill(index: usize, of: usize, cx: &mut Context<Client>) -> AnyElement {
-    let last = index + 1 == of;
+fn controls() -> gpui::Stateful<gpui::Div> {
     div()
         .id("tour-controls")
         .occlude()
@@ -408,6 +425,19 @@ fn pill(index: usize, of: usize, cx: &mut Context<Client>) -> AnyElement {
         .pr_1()
         .pl_3()
         .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.35), offset: gpui::point(px(0.0), px(10.0)), blur_radius: px(30.0), spread_radius: px(0.0), inset: false }])
+}
+
+fn ask(cx: &mut Context<Client>) -> AnyElement {
+    controls()
+        .pl_1()
+        .child(ui::button("tour-not-now", ui::Tone::Ghost, ui::Size::Small).child(tr::NOT_NOW).on_mouse_down(MouseButton::Left, act(cx, goodbye)))
+        .child(ui::button("tour-show-around", ui::Tone::Primary, ui::Size::Small).child(tr::SHOW_ME_AROUND).on_mouse_down(MouseButton::Left, act(cx, show_around)))
+        .into_any_element()
+}
+
+fn pill(index: usize, of: usize, cx: &mut Context<Client>) -> AnyElement {
+    let last = index + 1 == of;
+    controls()
         .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr::step_label(index, of)))
         .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_mouse_down(MouseButton::Left, act(cx, goodbye)))
         .when(index > 0, |d| {
@@ -456,13 +486,16 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let bye = tour.bye_at.is_some();
     let reduced = gryt_core::spring::reduced();
     let shown = tour.steps()[tour.shown];
-    let (hello, goodbye_line) = if tour.owner { (tr::OWNER_HELLO, tr::OWNER_BYE) } else { (tr::HELLO, tr::BYE) };
+    let asking = matches!(tour.phase, Phase::Ask);
+    let goodbye_line = if asking { tr::OWNER_LATER } else if tour.owner { tr::OWNER_BYE } else { tr::BYE };
     let lit = if tour.focus_shown && !bye { tour.rect } else { None };
     let line = |id: &str, title: &str, body: Option<&str>| Line { id: id.into(), title: title.into(), body: body.map(str::to_string) };
     let said = if bye {
         Some(line("bye", goodbye_line, None))
+    } else if asking {
+        Some(line("ask", tr::OWNER_HELLO, Some(tr::OWNER_ASK)))
     } else if tour.waving {
-        Some(line("hello", hello, None))
+        Some(line("hello", tr::HELLO, None))
     } else if let Some((_, id, said)) = tour.pointing {
         Some(line(id, said, None))
     } else {
@@ -472,7 +505,7 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let props = Props {
         target: tour.hop.or(lit),
         line: said,
-        mood: if tour.waving || bye { Mood::Happy } else { shown.mood },
+        mood: if tour.waving || bye || asking { Mood::Happy } else { shown.mood },
         waving: (tour.waving || bye) && !reduced,
         point: shown.point,
         focusing: tour.focusing && !bye,
@@ -485,6 +518,19 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let f = owl::frame(&props, size, cursor, now);
 
     let mut layer = div().absolute().inset_0();
+    let dim = match (tour.welcomed.filter(|_| spot.is_none()), tour.bye_at) {
+        (None, _) => 0.0,
+        (Some(_), Some(at)) => {
+            let leaves = at + if reduced { 1500 } else { tr::BYE_MS };
+            1.0 - ((now - leaves) as f32 / pause(450).max(1) as f32).clamp(0.0, 1.0)
+        }
+        (Some(since), None) => ((now - since) as f32 / pause(tr::FADE_MS).max(1) as f32).clamp(0.0, 1.0),
+    };
+    if dim > 0.0 {
+        // Same darkness as the spotlight scrim, so the first step's cut takes over without a jump.
+        let d = div().id("owner-welcome-dim").absolute().inset_0().bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.5 * dim });
+        layer = layer.child(if asking && !bye { d.occlude() } else { d });
+    }
     if let Some(target) = spot {
         let c = if reduced { tr::cut(target) } else { gliding(tr::cut(target), now) };
         layer = layer
@@ -497,7 +543,8 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
     let half = tr::OWL_SIZE / 2.0;
     let home = f.home;
     let controls_below = home.y + half + tr::OWL_GAP + 40.0 < h;
-    let row = if lit.is_some() { 48.0 } else { 0.0 };
+    let asks = asking && !bye;
+    let row = if lit.is_some() || asks { 48.0 } else { 0.0 };
     let k = 0.6 + 0.4 * f.pop;
     let measured = ["tour-bubble-above", "tour-bubble-below"].iter().filter_map(|n| crate::probe::drawn_since(n, now - 100)).map(|b| f32::from(b.size.height) / k).next();
     let bubble_h = measured.unwrap_or(120.0);
@@ -511,8 +558,8 @@ pub fn overlay(view: &Shared, size: (f32, f32), window: &Window, cx: &mut Contex
             b.top(px(f.pos.1 + half + tr::OWL_GAP + if controls_below { row } else { 0.0 }))
         });
     }
-    if lit.is_some() && !props_hiding {
-        let p = div().absolute().left(px(left)).child(pill(tour.index, tour.steps().len(), cx));
+    if (lit.is_some() || asks) && !props_hiding {
+        let p = div().absolute().left(px(left)).child(if asks { ask(cx) } else { pill(tour.index, tour.steps().len(), cx) });
         layer = layer.child(if controls_below { p.top(px(f.pos.1 + half + tr::OWL_GAP)) } else { p.bottom(px(h - (f.pos.1 - half - tr::OWL_GAP))) });
     }
     Some(layer.into_any_element())
@@ -533,6 +580,22 @@ mod tests {
         let mid = gliding(r(0.0), ms + ms / 4).left;
         assert!(mid > 100.0, "a retarget carries on from {mid}, not from the start");
         assert_eq!(gliding(r(0.0), 3 * ms).left, 0.0);
+    }
+
+    #[test]
+    fn the_owner_welcome_waits_for_an_answer_before_opening_anything() {
+        let mut st = Shared::default();
+        welcome_owner(&mut st);
+        tick(&mut st);
+        assert!(st.tour_settings.is_none());
+        let tour = st.tour.as_mut().expect("asking");
+        assert!(matches!(tour.phase, Phase::Ask) && tour.owner);
+        show_around(tour);
+        assert!(matches!(tour.phase, Phase::Fade(_)) && tour.greeted);
+        welcome_owner(&mut st);
+        goodbye(st.tour.as_mut().expect("asking"));
+        assert!(matches!(st.tour.as_ref().map(|t| &t.phase), Some(Phase::Ask)));
+        assert_eq!(crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref(), Some("true"));
     }
 
     #[test]
