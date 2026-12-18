@@ -1226,12 +1226,19 @@ pub fn owl_fill_for(name: &str, worn: Option<&str>) -> gpui::AnyElement {
 }
 
 pub fn badge(count: usize, mentions: bool) -> Div {
-    pill(count, if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::UNREAD, t::ON_UNREAD) })
+    let mention = if t::cupertino() { (t::DANGER, t::ON_DANGER) } else { (t::ACCENT, t::ON_ACCENT) };
+    pill(count, if mentions { mention } else { (t::UNREAD, t::ON_UNREAD) })
 }
 
 pub fn server_badge(count: usize, mentions: bool) -> Div {
     let tone = if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::SURFACE_HOVER, t::TEXT) };
-    pill(count, tone).shadow(vec![gpui::BoxShadow {
+    // Cupertino: a mention is a red count, anything else only a dot, as on Apple's sidebars.
+    let face = match (t::cupertino(), mentions) {
+        (true, true) => pill(count, (t::DANGER, t::ON_DANGER)),
+        (true, false) => div().size(px(10.0)).rounded_full().bg(rgb(t::ACCENT)),
+        _ => pill(count, tone),
+    };
+    face.shadow(vec![gpui::BoxShadow {
         color: rgb(t::BG).into(),
         offset: gpui::point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
@@ -1246,13 +1253,17 @@ fn pill(count: usize, (fill, ink): (u32, u32)) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .when(count < 10, |d| d.size(px(14.4)))
-        .when(count >= 10, |d| d.min_w(px(20.0)).px(px(6.0)).py(px(2.0)))
+        .map(|d| if t::cupertino() {
+            d.h(px(16.0)).min_w(px(16.0)).px(px(4.5)).text_size(px(10.0)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
+        } else {
+            d.when(count < 10, |d| d.size(px(14.4)))
+                .when(count >= 10, |d| d.min_w(px(20.0)).px(px(6.0)).py(px(2.0)))
+                .text_size(px(10.4))
+                .line_height(px(10.4))
+                .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
+        })
         .rounded(px(t::radius_full()))
         .bg(rgb(fill))
-        .text_size(px(10.4))
-        .line_height(px(10.4))
-        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
         .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
         .text_color(rgb(ink))
         .child(if count > 99 { "99+".to_string() } else { count.to_string() })

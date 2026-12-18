@@ -11194,9 +11194,9 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .w(px(SIDEBAR_WIDTH))
         .h_full()
         .overflow_hidden()
-        .rounded(px(t::radius_lg()))
-        .bg(rgb(t::NEUTRAL_3))
         .p_3()
+        // Cupertino: an inspector sits on the window behind a hairline, not on a card.
+        .map(|d| if t::cupertino() { d.bg(rgb(t::BG)).border_l_1().border_color(rgb(t::BORDER)) } else { d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)) })
         .child(
             div().relative().flex().flex_col().flex_1().min_h(px(0.0)).overflow_hidden().child(
             div()
@@ -11220,7 +11220,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                         .map(|(ix, (title, rows))| {
                             let count = rows.len();
                             let copy = title.clone();
-                            let pin = move || div().bg(rgb(t::NEUTRAL_3)).child(member_heading(&copy, count)).into_any_element();
+                            let pin = move || div().bg(rgb(if t::cupertino() { t::BG } else { t::NEUTRAL_3 })).child(member_heading(&copy, count)).into_any_element();
                             div()
                                 .relative()
                                 .flex()
