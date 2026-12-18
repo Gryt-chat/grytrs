@@ -10149,8 +10149,8 @@ fn sidebar_row(
             )
             .when(selected && apple && icons, |d| d.bg(ui::system_fill(true)))
             .when(apple && !icons, |d| {
-                let fill = match (selected, t::is_light()) { (false, _) => gpui::transparent_black(), (true, true) => gpui::black().opacity(0.1), (true, false) => gpui::white().opacity(0.14) };
-                d.still(fill, rgb(if connected && !selected { t::ACCENT_11 } else { t::TEXT })).rounded(px(8.0)).min_h(px(32.0))
+                let fill = match (selected, t::is_light()) { (false, _) => gpui::transparent_black(), (true, true) => gpui::black().opacity(t::size("selectionLight", 0.1)), (true, false) => gpui::white().opacity(t::size("selection", 0.14)) };
+                d.still(fill, rgb(if connected && !selected { t::ACCENT_11 } else { t::TEXT })).rounded(px(t::size("rowRadius", 8.0))).min_h(px(t::size("row", 32.0)))
                     .when(selected, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
             })
             .when(!icons, |d| d.w_full().justify_start())

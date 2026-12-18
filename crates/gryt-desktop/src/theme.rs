@@ -565,6 +565,7 @@ struct Table {
     alpha: std::collections::HashMap<u32, u32>,
     radius: std::collections::HashMap<&'static str, f32>,
     glass: std::collections::HashMap<&'static str, f32>,
+    size: std::collections::HashMap<&'static str, f32>,
     cupertino: bool,
 }
 
@@ -625,6 +626,14 @@ fn apple_glass(mut g: gpui::BackdropGlass) -> gpui::BackdropGlass {
 // Liquid glass is opt-in: only a theme with its own dialog glass gets it.
 pub fn glass_on() -> bool {
     glass_set("dialog-blur").is_some()
+}
+
+// The theme's `sizes`: a look's row, selection and switch metrics, falling back to what it ships.
+pub fn size(key: &str, shipped: f32) -> f32 {
+    if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.size.get(key).copied())) {
+        return v.unwrap_or(shipped);
+    }
+    TABLE.read().expect("theme table").as_ref().and_then(|t| t.size.get(key).copied()).unwrap_or(shipped)
 }
 
 fn glass_set(key: &str) -> Option<f32> {
@@ -732,6 +741,12 @@ fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
     for key in RADIUS_KEYS {
         if let Some(px) = vars.get(&format!("--gryt-radius-{key}")).and_then(|v| v.trim().strip_suffix("px")?.parse::<f32>().ok()) {
             t.radius.insert(key, px);
+        }
+    }
+    for (key, _) in gryt_core::theme::document::SIZE_KEYS {
+        let name = format!("--gryt-size-{}", gryt_core::theme::create::kebab(key));
+        if let Some(v) = vars.get(&name).and_then(|v| v.trim().parse::<f32>().ok()) {
+            t.size.insert(key, v);
         }
     }
     for key in GLASS_VARS {
