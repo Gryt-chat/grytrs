@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::channel_kind::{self as kinds, Kind};
@@ -75,8 +76,7 @@ pub fn kind_picker(
                             .child(desc),
                     ),
             )
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     picked(this, kind);
                     cx.notify();
@@ -184,7 +184,10 @@ fn sized_menu(
             .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    if !open {
+                        crate::ui::menu_pressed(e.position);
+                    }
                     on_toggle(this, !open);
                     cx.notify();
                 }),
@@ -225,8 +228,7 @@ fn sized_menu(
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::TEXT))
                         .child(text)
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_pick(
                             cx.listener(move |this, _, _, cx| {
                                 on_pick(this, value.clone());
                                 cx.notify();
@@ -297,8 +299,7 @@ pub fn dialog(
                     ui::icon_button("create-close", Tone::Ghost, Size::XSmall)
                         .aria_label("Close")
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_create_channel(window, cx);
                                 cx.notify();
@@ -441,8 +442,7 @@ pub fn dialog(
                 .child(
                     ui::button("create-cancel", Tone::Neutral, Size::Small)
                         .child(crate::ui::lift("Cancel"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_create_channel(window, cx);
                                 cx.notify();
@@ -453,8 +453,7 @@ pub fn dialog(
                     ui::button("create-go", Tone::Primary, Size::Small)
                         .map(|b| if can_create { b } else { ui::off(b) })
                         .child(crate::ui::lift("Create channel"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 if can_create {
                                     this.create_channel(window, cx);
