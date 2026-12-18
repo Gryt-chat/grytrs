@@ -51,6 +51,10 @@ impl Conn {
         let _ = self.tx.send(Out::Drop);
     }
 
+    pub fn close_with(&self, code: u16, reason: &str) {
+        let _ = self.tx.send(Out::Close(code, reason.into()));
+    }
+
     #[cfg(test)]
     pub(crate) fn detached(id: &str) -> Conn {
         Conn { id: id.into(), tx: mpsc::unbounded_channel().0, binary_queued: Arc::default() }
@@ -154,6 +158,7 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
                     Some(Out::Close(code, reason)) => {
                         let reason: String = reason.chars().take(123).collect();
                         let _ = tokio::time::timeout(Duration::from_secs(2), sink.send(Message::Close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() })))).await;
+                        told.notify_one();
                         return;
                     }
                     Some(Out::Drop) => {

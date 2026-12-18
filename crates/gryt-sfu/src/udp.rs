@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -18,6 +18,8 @@ const CHALLENGE_PATIENCE: Duration = Duration::from_secs(2);
 const NONCES_KEPT: usize = 4;
 const ADDR_TTL: Duration = Duration::from_secs(30);
 const PONG_RATE: f64 = 64.0;
+
+pub type Spent = Arc<OnceLock<Box<dyn Fn(&str) + Send + Sync>>>;
 
 #[derive(Default)]
 struct Live {
@@ -57,6 +59,7 @@ struct Session {
     created: Instant,
     hub: Arc<Hub>,
     sock: Arc<UdpSocket>,
+    spent: Spent,
     live: Mutex<Live>,
 }
 
@@ -84,7 +87,12 @@ impl Session {
         };
         match counter {
             Some(counter) => drop(self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr)),
-            None => member.into_iter().for_each(|m| self.hub.end(&m)),
+            None => {
+                member.into_iter().for_each(|m| self.hub.end(&m));
+                if let Some(f) = self.spent.get() {
+                    f(&self.peer_id);
+                }
+            }
         }
     }
 }
@@ -94,6 +102,7 @@ pub struct Udp {
     hosts: Vec<String>,
     port: u16,
     sessions: Mutex<HashMap<u32, Arc<Session>>>,
+    pub spent: Spent,
 }
 
 pub(crate) fn bind(host: &str, port: u16) -> std::io::Result<std::net::UdpSocket> {
@@ -131,7 +140,7 @@ pub(crate) fn join_host_port(host: &str, port: u16) -> String {
 impl Udp {
     pub fn listen(bind_host: &str, port: u16, hosts: Vec<String>) -> std::io::Result<Arc<Udp>> {
         let sock = Arc::new(UdpSocket::from_std(bind(bind_host, port)?)?);
-        Ok(Arc::new(Udp { sock, hosts, port, sessions: Mutex::default() }))
+        Ok(Arc::new(Udp { sock, hosts, port, sessions: Mutex::default(), spent: Spent::default() }))
     }
 
     pub fn offer(&self, hub: &Arc<Hub>, peer_id: &str, room_id: &str) -> Value {
@@ -144,7 +153,7 @@ impl Udp {
         while id == 0 || sessions.contains_key(&id) {
             id = rand_core::RngCore::next_u32(&mut rand_core::OsRng);
         }
-        let s = Session { id, key: seal::key(&raw), peer_id: peer_id.into(), room_id: room_id.into(), created: now, hub: hub.clone(), sock: self.sock.clone(), live: Mutex::default() };
+        let s = Session { id, key: seal::key(&raw), peer_id: peer_id.into(), room_id: room_id.into(), created: now, hub: hub.clone(), sock: self.sock.clone(), spent: self.spent.clone(), live: Mutex::default() };
         sessions.insert(id, Arc::new(s));
         let addrs: Vec<String> = self.hosts.iter().map(|h| join_host_port(h, self.port)).collect();
         json!({ "addrs": addrs, "session": id, "key": base64::engine::general_purpose::STANDARD.encode(raw) })
@@ -491,13 +500,17 @@ mod tests {
         let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
         let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
         let at: SocketAddr = "127.0.0.1:40003".parse().unwrap();
+        let spent = Arc::new(Mutex::new(vec![]));
+        let s2 = spent.clone();
+        let _ = udp.spent.set(Box::new(move |peer| s2.lock().unwrap().push(peer.to_string())));
         udp.receive(&seal::seal(&key, TO_SFU, id, 1, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), at, Instant::now());
         let s = udp.sessions.lock().unwrap()[&id].clone();
         s.live.lock().unwrap().out = u32::MAX - 1;
         s.send_to(at, &[0; 13]);
-        assert_eq!((s.live.lock().unwrap().out, hub.senders("room").len()), (u32::MAX, 1));
+        assert_eq!((s.live.lock().unwrap().out, hub.senders("room").len(), spent.lock().unwrap().len()), (u32::MAX, 1, 0));
         s.send_to(at, &[0; 13]);
         assert_eq!(s.live.lock().unwrap().out, u32::MAX);
         assert!(hub.senders("room").is_empty() && !udp.sessions.lock().unwrap().contains_key(&id), "the spent session is still joined");
+        assert_eq!(*spent.lock().unwrap(), ["a"], "the peer wasn't told to join again");
     }
 }

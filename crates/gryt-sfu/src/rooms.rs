@@ -283,6 +283,10 @@ impl Manager {
         n
     }
 
+    pub fn conn_of(&self, client_id: &str) -> Option<Conn> {
+        self.state.lock().unwrap().rooms.values().flat_map(|r| &r.peers).find(|(c, _)| c == client_id).map(|(_, p)| p.conn.clone())
+    }
+
     pub fn has_peer(&self, room_id: &str, client_id: &str) -> bool {
         self.state.lock().unwrap().rooms.get(room_id).is_some_and(|r| r.peers.iter().any(|(c, _)| c == client_id))
     }
