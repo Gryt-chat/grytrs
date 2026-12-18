@@ -136,8 +136,107 @@ fn tail(sent: bool, fill: gpui::Rgba) -> AnyElement {
     .into_any_element()
 }
 
+fn tapbacks(m: &Message, sent: bool, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let all = m.reactions();
+    if all.is_empty() {
+        return None;
+    }
+    let (me, can_react) = (view.me.as_str(), super::may_react(view, m));
+    let shown = if all.len() > 3 { 3 } else { all.len() };
+    let pill = || div().flex().flex_none().items_center().justify_center().gap(px(3.0)).h(px(24.0)).min_w(px(24.0)).px(px(6.0)).rounded_full().border_2().border_color(transcript());
+    let mut stack = div().flex().gap(px(2.0)).when(sent, |d| d.mr(px(-14.0)).flex_row_reverse()).when(!sent, |d| d.ml(px(-14.0)));
+    for (i, r) in all.iter().take(shown).enumerate() {
+        let ours = r.users.iter().any(|u| u == me);
+        let who = gryt_core::chat_view::reacted_by(&r.users, me, |u| view.members.iter().find(|p| p.id == u).map(|p| p.name.clone()).filter(|n| !n.is_empty()));
+        let (src, on) = (r.src.clone(), m.message_id.clone());
+        stack = stack.child(
+            pill()
+                .id(("tapback", i as u64))
+                .bg(if ours { sent_fill() } else { received_fill() })
+                .text_size(px(CAPTION + 1.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(ink(ours))
+                .tooltip(crate::ui::tip(who))
+                .when(can_react, |d| d.cursor_pointer())
+                .child(crate::emoji_pack::picture(&src, 14.0, cx).unwrap_or_else(|| div().text_size(px(13.0)).child(src.clone()).into_any_element()))
+                .children((r.amount > 1).then(|| div().child(r.amount.to_string())))
+                .when(can_react, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.react(&on, &src);
+                    cx.notify();
+                }))),
+        );
+    }
+    if all.len() > shown {
+        let rest: Vec<String> = all[shown..].iter().map(|r| format!("{} {}", r.src, r.amount)).collect();
+        stack = stack.child(
+            pill()
+                .id("tapback-more")
+                .bg(received_fill())
+                .text_size(px(CAPTION + 1.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(ink(false))
+                .tooltip(crate::ui::tip(rest.join("  ")))
+                .child(format!("+{}", all.len() - shown)),
+        );
+    }
+    let corner = div().absolute().top(px(-15.0)).flex();
+    Some(if sent { corner.right(gpui::relative(1.0)).flex_row_reverse() } else { corner.left(gpui::relative(1.0)) }.child(stack).into_any_element())
+}
+
+fn quote(m: &Message, page: &[Message], channels: &[(String, String)], cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = m.reply_to.clone()?;
+    let quoted = page.iter().find(|q| q.message_id == id);
+    Some(
+        div()
+            .id(gpui::SharedString::from(format!("reply-quote-{}", m.message_id)))
+            .max_w_full()
+            .mb(px(3.0))
+            .px(px(10.0))
+            .py(px(3.0))
+            .rounded(px(13.0))
+            .border_1()
+            .border_color(rgb(t::ACCENT))
+            .text_size(px(11.0))
+            .line_height(px(14.0))
+            .text_color(rgb(t::ACCENT))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.jump_to_message(&id);
+                cx.notify();
+            }))
+            .child(super::reply_preview(quoted, channels, 100))
+            .into_any_element(),
+    )
+}
+
 fn caption(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
     div().id(id).mt(px(2.0)).px(px(4.0)).flex().items_center().gap(px(3.0)).text_size(px(CAPTION)).line_height(px(13.0)).text_color(secondary())
+}
+
+fn replies(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let count = view.thread_summaries.reply_count(&m.message_id).filter(|&n| n > 0)?;
+    let id = m.message_id.clone();
+    Some(
+        caption(gpui::SharedString::from(format!("thread-{}", m.message_id)))
+            .text_size(px(CAPTION + 1.0))
+            .font_family(t::font_body_semibold())
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(t::ACCENT))
+            .cursor_pointer()
+            .child(gryt_core::thread_summaries::replies_label(count))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                this.open_thread(&id, None);
+                cx.notify();
+            }))
+            .into_any_element(),
+    )
 }
 
 pub struct Parts {
@@ -171,7 +270,10 @@ pub fn row(
     let group = gpui::SharedString::from(format!("m{ix}"));
     let has_bubble = !p.body.is_empty() && !p.emoji_only;
     let poll_first = p.body.is_empty() && m.files().is_empty();
-    let (bubble, loose) = if has_bubble {
+    let reactions = tapbacks(m, sent, view, cx);
+    let has_reactions = reactions.is_some();
+    let quoted = m.reply_to.is_some();
+    let (bubble, loose, reactions) = if has_bubble {
         let bubble = div()
             .id(("bubble", ix))
             .relative()
@@ -183,12 +285,14 @@ pub fn row(
             .rounded(px(15.0 * s))
             .bg(fill)
             .text_color(ink(sent))
+            .when(has_reactions && quoted, |d| d.mt(px(12.0)))
             .children((last && m.files().is_empty() && m.poll.is_none()).then(|| tail(sent, fill)))
             .children(p.body)
-            .when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))));
-        (Some(bubble), None)
+            .when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))))
+            .children(reactions);
+        (Some(bubble), None, None)
     } else {
-        (None, Some(div().flex().flex_col().when(sent, |d| d.items_end()).children(p.body)))
+        (None, Some(div().flex().flex_col().when(sent, |d| d.items_end()).children(p.body)), reactions)
     };
 
     let marked = view.jump_mark.as_ref().is_some_and(|(at, until)| *at == id && crate::now_ms() < *until);
@@ -222,9 +326,11 @@ pub fn row(
         .max_w(gpui::relative(0.7))
         .when(sent, |d| d.items_end())
         .when(!sent, |d| d.items_start())
+        .when(has_reactions && !(quoted && has_bubble), |d| d.pt(px(14.0)))
         .child(bar)
+        .children(reactions.map(|r| div().relative().h(px(0.0)).w_full().child(r)))
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(m) && !view.dm_open.as_deref().is_some_and(|d| crate::not_encrypted::marks_hidden(&view.host, d))).then(|| super::unencrypted_dot(ix, sent)))
-        .children(super::reply_quote(m, messages, &p.channels, cx))
+        .children(quote(m, messages, &p.channels, cx))
         .children(bubble)
         .children(loose)
         .children((attachments > 0 && m.files().is_empty()).then(|| caption("files-count").child(format!("{attachments} {}", if attachments == 1 { "file" } else { "files" }))))
@@ -238,8 +344,7 @@ pub fn row(
                 .child("Edited")
         }))
         .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child("Pinned")))
-        .children(super::reaction_pills(m, view, cx))
-        .children(super::thread_button(m, view, cx))
+        .children(replies(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))
         .children(m.waiting.then(|| caption(("waiting", ix)).child(gryt_core::chat_view::WAITING_LINE)))
         .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(19.0)).border_2().border_color(rgb(t::ACCENT_9))));
