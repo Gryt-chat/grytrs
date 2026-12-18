@@ -313,7 +313,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                     .flex_wrap()
                     .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }))
                     .children(can_edit.then(|| {
-                        ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gryt_core::tour::SHOW_ME_AROUND).on_mouse_down(
+                        ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(gryt_core::tour::SHOW_ME_AROUND).on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
                                 crate::tour::start_owner(&mut this.shared.lock().expect("ui state"));

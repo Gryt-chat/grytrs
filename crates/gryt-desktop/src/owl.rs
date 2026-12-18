@@ -559,7 +559,7 @@ pub fn paint(p: &Props, bounds: Bounds<Pixels>, now: i64, window: &mut Window) {
             let pulse = (0.85 + 0.08 * (now as f32 / 420.0).sin()) * scale;
             paint_aura(centre, tr::OWL_SIZE * std::f32::consts::SQRT_2 * 0.62 * pulse, aura * 0.9 * 0.45 * o, window);
         }
-        let aim = if p.waving { -80.0 + 15.0 * (now as f32 / 140.0).sin() } else { owl.last_aim };
+        let aim = if p.waving { -70.0 + 28.0 * (now as f32 / 120.0).sin() } else { owl.last_aim };
         let pose = Pose {
             look_x: owl.look.0 as f64,
             look_y: owl.look.1 as f64,

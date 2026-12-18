@@ -106,11 +106,19 @@ pub fn steps(owner: bool) -> &'static [Step] {
     if owner { &OWNER_STEPS } else { &STEPS }
 }
 
-pub const OWNER_HELLO: &str = "Your own server! Let me show you around.";
+pub const OWNER_HELLO: &str = "Hey, you made it!";
+pub const OWNER_ASK: &str = "Want me to show you around your server?";
+pub const OWNER_LATER: &str = "Okay! The tour is in server settings if you want it later.";
+pub const NOT_NOW: &str = "Not now";
 pub const OWNER_BYE: &str = "That's the tour. Have fun with your server!";
 pub const OWNER_SEEN_KEY: &str = "gryt.hasSeenOwnerTour";
 pub const OWNER_TOUR_FOR_KEY: &str = "gryt.ownerTourFor";
 pub const SHOW_ME_AROUND: &str = "Show me around";
+
+// Once per client: the flag is set on "Not now", Escape and the end of the tour, whatever server it was for.
+pub fn welcomes_owner(created_here: bool, seen: Option<&str>) -> bool {
+    created_here && seen != Some("true")
+}
 
 pub const HELLO: &str = "Hi! Let me show you around.";
 pub const BYE: &str = "Goodbye! Enjoy Gryt!";
@@ -213,6 +221,13 @@ mod tests {
         assert_eq!((steps(true).len(), steps(false).len()), (4, 6));
         assert_eq!(step_label(1, steps(true).len()), "2/4");
         assert!(OWNER_STEPS.iter().all(|s| !s.target.is_empty()));
+    }
+
+    #[test]
+    fn only_the_first_server_you_create_gets_the_welcome() {
+        assert!(welcomes_owner(true, None));
+        assert!(!welcomes_owner(true, Some("true")), "a second server, after the first was answered");
+        assert!(!welcomes_owner(false, None), "joined, not created here");
     }
 
     #[test]
