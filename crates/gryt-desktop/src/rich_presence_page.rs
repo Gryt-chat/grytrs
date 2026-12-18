@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
-use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px};
+use gpui::{AnyElement, Context, div, prelude::*, px};
+use crate::ui::Release;
 use gryt_core::rich_presence::SeenApp;
 use gryt_core::rich_presence_page as copy;
 
@@ -38,7 +39,7 @@ fn disclosure(id: &'static str, label: &'static str, open: &'static AtomicBool, 
                 .text_color(rgb(t::MUTED))
                 .child(icons::icon(if on { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL }, 10.0, t::MUTED))
                 .child(label)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     open.fetch_xor(true, Ordering::Relaxed);
                     cx.notify();
                 })),
@@ -57,7 +58,7 @@ fn heading(text: &'static str, medium: bool) -> gpui::Div {
 }
 
 fn small_button(id: impl Into<gpui::ElementId>, label: &'static str, tone: ui::Tone, cx: &mut Context<Client>, on: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> crate::fade::Fade {
-    ui::button(id, tone, ui::Size::XSmall).child(label).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+    ui::button(id, tone, ui::Size::XSmall).child(label).on_release(cx.listener(move |this, _, _, cx| {
         on(this, cx);
         cx.notify();
     }))
@@ -152,7 +153,7 @@ fn log_view(cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::MUTED))
                 .child(icons::icon(if open { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL }, 10.0, t::MUTED))
                 .child(copy::RECEIVES)
-                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .on_release(cx.listener(|_, _, _, cx| {
                     LOG_OPEN.fetch_xor(true, Ordering::Relaxed);
                     cx.notify();
                 })),
