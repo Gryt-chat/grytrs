@@ -36,7 +36,7 @@ pub fn thumbnail_cover(b: &[u8], px: u32) -> Result<Vec<u8>, String> {
     let fmt = decode::format(b)?;
     let mut s = decode::still(b, fmt, true)?;
     decode::to_srgb(&mut s.img, s.icc.as_deref());
-    avif(&pixels::fit(s.img, px, Some(px), true, false), 50, 4)
+    avif(&pixels::fit(s.img, px, Some(px), true, false), 75, 4)
 }
 
 pub fn process(store: &Store, file_id: &str, raw_key: &str, content_type: &str, raw_bytes: i64, max_bytes: i64) -> Result<Processed, String> {
@@ -56,7 +56,7 @@ pub fn process(store: &Store, file_id: &str, raw_key: &str, content_type: &str, 
         decode::to_srgb(&mut img, s.icc.as_deref());
         let mut img = image::DynamicImage::ImageRgba8(img);
         img.apply_orientation(s.orientation);
-        let body = avif(&img.into_rgba8(), 40, 4)?;
+        let body = avif(&img.into_rgba8(), 75, 4)?;
         if body.len() as i64 <= max_bytes {
             let key = format!("uploads/{file_id}.avif");
             store.put(&key, &body, "image/avif")?;
@@ -71,7 +71,7 @@ pub fn process(store: &Store, file_id: &str, raw_key: &str, content_type: &str, 
         decode::to_srgb(&mut thumb, s.icc.as_deref());
         let mut thumb = image::DynamicImage::ImageRgba8(thumb);
         thumb.apply_orientation(s.orientation);
-        if let Ok(thumb) = avif(&thumb.into_rgba8(), 50, 4) {
+        if let Ok(thumb) = avif(&thumb.into_rgba8(), 75, 4) {
             let key = format!("thumbnails/{file_id}.avif");
             store.put(&key, &thumb, "image/avif")?;
             out.thumb_key = Some(key);

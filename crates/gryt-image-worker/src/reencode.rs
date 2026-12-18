@@ -74,6 +74,7 @@ pub struct Reencoded {
     pub colour: Option<String>,
 }
 
+// ravif's quality scale runs below sharp's: 75/85/90 here match the TS worker's sharp 50/60/75 in PSNR.
 pub fn avif(img: &RgbaImage, quality: u8, effort: u8) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let enc = AvifEncoder::new_with_speed_quality(&mut out, 10u8.saturating_sub(effort).clamp(1, 10), quality).with_colorspace(ColorSpace::Bt709);
@@ -114,7 +115,7 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
             }
         };
         let img = pixels::fit(img, p.width, Some(p.height), p.cover, !p.cover);
-        (avif(&img, 60, 2)?, img)
+        (avif(&img, 85, 2)?, img)
     } else {
         let body = webp_anim::encode(&frames)?;
         (body, frames.swap_remove(0).0)
@@ -122,7 +123,7 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     let (width, height) = picture.dimensions();
     let colour = colour::dominant(&picture);
     let thumb = match p.thumb {
-        Some((tw, th)) => Some(avif(&pixels::fit(picture, tw, th, true, th.is_none()), 50, 2)?),
+        Some((tw, th)) => Some(avif(&pixels::fit(picture, tw, th, true, th.is_none()), 75, 2)?),
         None => None,
     };
     Ok(Reencoded {
