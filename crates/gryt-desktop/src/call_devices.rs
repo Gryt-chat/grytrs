@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use gpui::{canvas, div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::call_controls::State;
 use gryt_core::call_devices as cd;
@@ -51,8 +52,11 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
             11.0,
             if open && !live { t::ACCENT_12 } else { caret },
         ))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             this.toggle_device_menu(menu);
+            if this.shared.lock().expect("ui state").device_menu == Some(menu) {
+                crate::ui::menu_pressed(e.position);
+            }
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             if menu == Menu::Camera && this.shared.lock().expect("ui state").device_menu == Some(Menu::Camera) && !crate::camera::running() {
                 crate::camera_ui::open_preview();
@@ -103,7 +107,7 @@ fn settings_link(cx: &mut Context<Client>) -> AnyElement {
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)).text_color(rgb(t::TEXT)))
         .child(cd::OPEN_AUDIO_SETTINGS)
         .child(icons::icon(icons::ARROW_RIGHT_BOLD, 12.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_pick(cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").device_menu = None;
             this.open_user_settings("sound-video/audio");
             cx.notify();
@@ -132,9 +136,12 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
         .text_size(px(t::TEXT_SM))
         .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(current.to_string()))
         .child(icons::icon(icons::CARET_UP_DOWN, 14.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             st.device_select_open = !st.device_select_open;
+            if st.device_select_open {
+                crate::ui::menu_pressed(e.position);
+            }
             drop(st);
             cx.notify();
         }));
@@ -163,7 +170,7 @@ pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Opti
                     }))
                     .children((system && !fresh).then(default_pill))
                     .children(on.then(|| div().ml_auto().child(icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT))))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         match menu {
                             Menu::Mic => this.choose_mic(value.clone().unwrap_or_default()),
                             Menu::Speaker => this.choose_speaker(value.clone()),
@@ -217,7 +224,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                     .text_size(px(t::TEXT_SM))
                     .child(div().flex_1().child(cd::NOISE_SUPPRESSION))
                     .child(ui::switch("mic-noise-switch", rnnoise))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.rnnoise = !this.rnnoise;
                         this.apply_audio();
                         cx.notify();

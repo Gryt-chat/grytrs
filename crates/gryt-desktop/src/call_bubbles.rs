@@ -1,4 +1,5 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use crate::{emoji, icons, images, previews, theme as t, Client, Shared};
@@ -193,8 +194,7 @@ fn actions(b: &gryt_core::call_bubbles::Bubble, cx: &mut Context<Client>) -> Any
                                 .then(|| icons::icon(icons::HEART_FILL, 11.0, 0xf87171)),
                         )
                         .child(*label)
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 this.bubble_action(&kind, &id, window, cx);
                                 cx.notify();
@@ -312,8 +312,7 @@ fn link_card(
                             )),
                     ),
             )
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |_, _, _, cx| cx.open_url(&open)),
             )
             .into_any_element(),

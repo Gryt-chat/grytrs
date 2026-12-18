@@ -1,4 +1,5 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::{icons, images, theme as t, ui, Client, Shared};
@@ -112,8 +113,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .gap_2()
                             .child(icons::icon(icons::PHONE_FILL, 14.0, t::ON_ACCENT))
                             .child(crate::ui::lift("Answer"))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.answer_call();
                                     cx.notify();
@@ -127,8 +127,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .gap_2()
                             .child(icons::icon(icons::PHONE_X_FILL, 14.0, t::MUTED))
                             .child(crate::ui::lift("Decline"))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.decline_call();
                                     cx.notify();

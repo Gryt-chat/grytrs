@@ -1,4 +1,5 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::{images, theme as t, ui, Client, Shared};
@@ -109,8 +110,7 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::TEXT))
             .child(face_inner(view, &channel_id))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.toggle_capsule_card();
                     cx.notify();
@@ -231,8 +231,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 ui::button("capsule-back", ui::Tone::Primary, ui::Size::Small)
                     .flex_none()
                     .child(crate::ui::lift("Back to the call"))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.back_to_call();
                             cx.notify();

@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use gryt_core::hotkeys as hk;
 use gryt_core::push_to_talk as ptt;
 
@@ -59,7 +60,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(if has { hk::format_combo(&captured) } else { ptt::MODAL_WAITING.to_string() });
     let confirm_button = ui::button("ptt-confirm", ui::Tone::Primary, ui::Size::Small).child(ptt::CONFIRM);
     let confirm_button = if has {
-        confirm_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        confirm_button.on_release(cx.listener(|_, _, _, cx| {
             confirm(cx);
             cx.notify();
         }))
@@ -94,8 +95,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .gap_3()
                 .justify_end()
-                .child(ui::button("ptt-cancel", ui::Tone::Neutral, ui::Size::Small).child(ptt::CANCEL).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("ptt-cancel", ui::Tone::Neutral, ui::Size::Small).child(ptt::CANCEL).on_release(
                     cx.listener(|this, _, _, cx| {
                         cancel(this);
                         cx.notify();

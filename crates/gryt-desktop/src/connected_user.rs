@@ -1,4 +1,5 @@
 use gpui::{div, img, prelude::*, px, AnyElement, AnimationExt, Context, MouseButton};
+use crate::ui::Release;
 use crate::{icons, images, skeletons, theme as t, theme::{rgb, rgba}, Client, Shared};
 
 const AVATAR: f32 = 24.0;
@@ -303,7 +304,7 @@ fn live_dot(client: &str, channel: &str, picture: AnyElement, cx: &mut Context<C
         .child(picture)
         .child(div().absolute().top(px(-2.0)).left(px(-2.0)).size(px(LIVE + 4.0)).rounded_full().border(px(2.0)).border_color(rgb(t::SUCCESS_11)))
         .on_hover(move |over, _, _| point(&who, *over))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             this.open_channel(&channel);
             cx.notify();
         }))
@@ -372,7 +373,7 @@ fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
                                 .child(crate::ui::lift("Open the call"))
-                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                .on_release(cx.listener(move |this, _, _, cx| {
                                     this.open_channel(&channel);
                                     cx.notify();
                                 })),
