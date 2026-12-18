@@ -13,6 +13,7 @@ fn random() -> f64 {
 }
 
 const CAP: usize = 256 * 1024;
+const WORKERS: usize = 4;
 
 type Held = Arc<Mutex<HashMap<String, Option<Preview>>>>;
 
@@ -48,54 +49,57 @@ fn escape(value: &str) -> String {
 impl Previews {
     fn new() -> Self {
         let held: Held = Arc::new(Mutex::new(HashMap::new()));
-        let into = held.clone();
         let (tx, rx) = channel::<Ask>();
-        let again = tx.clone();
-        std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("runtime");
-            let timeout = std::time::Duration::from_millis(PREVIEW_REQUEST_TIMEOUT_MS as u64);
-            while let Ok((base, token, url, attempt)) = rx.recv() {
-                let endpoint = format!("{base}/api/link-preview?url={}", escape(&url));
-                let got = rt.block_on(async { tokio::time::timeout(timeout, gryt_core::http::get_with(&endpoint, CAP, Some(&token))).await });
-                let failure = match got {
-                    Ok(Ok(r)) if r.status == 200 => {
-                        let preview = serde_json::from_slice::<Preview>(&r.body)
-                            .map_err(|e| eprintln!("preview  unreadable answer for {}: {e}", crate::log_capture::host(&url)))
-                            .ok();
-                        into.lock().expect("previews").insert(key(&base, &url), preview);
-                        crate::wake();
-                        continue;
-                    }
-                    Ok(Ok(r)) => {
-                        let body: Option<serde_json::Value> = serde_json::from_slice(&r.body).ok();
-                        let retry_after_ms = body.as_ref().and_then(|b| b.get("retryAfterMs")).and_then(serde_json::Value::as_f64);
-                        Failure::Status { status: r.status, retry_after: r.retry_after, retry_after_ms }
-                    }
-                    Ok(Err(e)) => {
-                        eprintln!("preview  {e} for {}", crate::log_capture::host(&url));
-                        Failure::Network
-                    }
-                    Err(_) => Failure::Network,
-                };
-                match next_preview_step(&failure, attempt, random(), crate::now_ms() as f64) {
-                    Step::Retry { delay_ms } => {
-                        eprintln!("preview  try {} for {} failed, again in {delay_ms} ms", attempt + 1, crate::log_capture::host(&url));
-                        let again = again.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_millis(delay_ms as u64));
-                            let _ = again.send((base, token, url, attempt + 1));
-                        });
-                    }
-                    Step::Refuse | Step::GiveUp => {
-                        into.lock().expect("previews").insert(key(&base, &url), None);
-                        crate::wake();
+        let rx = Arc::new(Mutex::new(rx));
+        for _ in 0..WORKERS {
+            let (rx, into, again) = (rx.clone(), held.clone(), tx.clone());
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime");
+                let timeout = std::time::Duration::from_millis(PREVIEW_REQUEST_TIMEOUT_MS as u64);
+                loop {
+                    let Ok((base, token, url, attempt)) = rx.lock().expect("previews").recv() else { break };
+                    let endpoint = format!("{base}/api/link-preview?url={}", escape(&url));
+                    let got = rt.block_on(async { tokio::time::timeout(timeout, gryt_core::http::get_with(&endpoint, CAP, Some(&token))).await });
+                    let failure = match got {
+                        Ok(Ok(r)) if r.status == 200 => {
+                            let preview = serde_json::from_slice::<Preview>(&r.body)
+                                .map_err(|e| eprintln!("preview  unreadable answer for {}: {e}", crate::log_capture::host(&url)))
+                                .ok();
+                            into.lock().expect("previews").insert(key(&base, &url), preview);
+                            crate::wake();
+                            continue;
+                        }
+                        Ok(Ok(r)) => {
+                            let body: Option<serde_json::Value> = serde_json::from_slice(&r.body).ok();
+                            let retry_after_ms = body.as_ref().and_then(|b| b.get("retryAfterMs")).and_then(serde_json::Value::as_f64);
+                            Failure::Status { status: r.status, retry_after: r.retry_after, retry_after_ms }
+                        }
+                        Ok(Err(e)) => {
+                            eprintln!("preview  {e} for {}", crate::log_capture::host(&url));
+                            Failure::Network
+                        }
+                        Err(_) => Failure::Network,
+                    };
+                    match next_preview_step(&failure, attempt, random(), crate::now_ms() as f64) {
+                        Step::Retry { delay_ms } => {
+                            eprintln!("preview  try {} for {} failed, again in {delay_ms} ms", attempt + 1, crate::log_capture::host(&url));
+                            let again = again.clone();
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_millis(delay_ms as u64));
+                                let _ = again.send((base, token, url, attempt + 1));
+                            });
+                        }
+                        Step::Refuse | Step::GiveUp => {
+                            into.lock().expect("previews").insert(key(&base, &url), None);
+                            crate::wake();
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
         Self { held, asked: Mutex::new(HashSet::new()), tx }
     }
 
