@@ -56,11 +56,11 @@ Ports of Gryt's services:
 | `gryt-cli`, `gryt-bot` | The `gryt` command and the bot |
 | `gryt-quicbench` | A benchmark of QUIC against Gryt's sealed UDP |
 
-Voice and video go over Gryt's own sealed UDP, not WebRTC. [TRANSPORT.md](TRANSPORT.md) has why, and [QUIC-BENCH.md](QUIC-BENCH.md) has the numbers that ruled out QUIC.
+Voice and video go over Gryt's own sealed UDP, not WebRTC. [TRANSPORT.md](docs/TRANSPORT.md) has why, and [QUIC-BENCH.md](docs/QUIC-BENCH.md) has the numbers that ruled out QUIC.
 
 ## Dependencies
 
-Gryt keeps dependencies few and writes what it reasonably can itself. This repo adds one test: if Gryt doesn't use a feature, we don't take a library that carries it. The Socket.IO client is the worked example. It's about 200 lines of our own on top of `tokio-tungstenite`, because Gryt only speaks a small part of the protocol. [DEPENDENCIES.md](DEPENDENCIES.md) has the full reasoning.
+Gryt keeps dependencies few and writes what it reasonably can itself. This repo adds one test: if Gryt doesn't use a feature, we don't take a library that carries it. The Socket.IO client is the worked example. It's about 200 lines of our own on top of `tokio-tungstenite`, because Gryt only speaks a small part of the protocol. [DEPENDENCIES.md](docs/DEPENDENCIES.md) has the full reasoning.
 
 The big ones we do use:
 
@@ -85,7 +85,7 @@ The desktop app pulls GPUI from **[Gryt-chat/zed-gpui](https://github.com/Gryt-c
 - **Accessibility.** Nodes are named by their text.
 - **Linux.** Hiding a window, and raising it with an activation token.
 
-GPUI is Apache-2.0, and every file we changed is marked. [GPUI.md](GPUI.md) lists the GPUI behaviours that cost us time to find.
+GPUI is Apache-2.0, and every file we changed is marked. [GPUI.md](docs/GPUI.md) lists the GPUI behaviours that cost us time to find.
 
 ## Building
 
@@ -95,7 +95,7 @@ You need stable Rust and dav1d for AVIF images:
 |---|---|
 | macOS | `brew install dav1d` |
 | Linux | `libdav1d-dev` from your package manager |
-| Windows | vcpkg, see the Windows section in [PORT.md](PORT.md) |
+| Windows | vcpkg, see the Windows section in [PORT.md](docs/PORT.md) |
 
 Then:
 
@@ -115,14 +115,14 @@ cargo test --workspace
 
 | File | About |
 |---|---|
-| [PORT.md](PORT.md) | Everything that's ported, and what isn't yet |
-| [PLAN.md](PLAN.md) | Why there's a Rust client at all |
-| [CORE.md](CORE.md) | What goes in `gryt-core`, `gryt-session` and the apps |
-| [MOBILE.md](MOBILE.md) | The phone apps |
-| [MOTION.md](MOTION.md) | Animations, transitions and drags |
-| [RENDER.md](RENDER.md) | How the desktop redraws |
-| [SERVER.md](SERVER.md), [SFU.md](SFU.md), [PUSH.md](PUSH.md), [REPORTS.md](REPORTS.md), [IMAGE_WORKER.md](IMAGE_WORKER.md), [CLI.md](CLI.md) | The service ports |
-| [ADDONS.md](ADDONS.md), [PLUGINS.md](PLUGINS.md), [BRIDGE-VOICE.md](BRIDGE-VOICE.md) | Add-ons, plugins and the Discord voice bridge |
+| [PORT.md](docs/PORT.md) | Everything that's ported, and what isn't yet |
+| [PLAN.md](docs/PLAN.md) | Why there's a Rust client at all |
+| [CORE.md](docs/CORE.md) | What goes in `gryt-core`, `gryt-session` and the apps |
+| [MOBILE.md](docs/MOBILE.md) | The phone apps |
+| [MOTION.md](docs/MOTION.md) | Animations, transitions and drags |
+| [RENDER.md](docs/RENDER.md) | How the desktop redraws |
+| [SERVER.md](docs/SERVER.md), [SFU.md](docs/SFU.md), [PUSH.md](docs/PUSH.md), [REPORTS.md](docs/REPORTS.md), [IMAGE_WORKER.md](docs/IMAGE_WORKER.md), [CLI.md](docs/CLI.md) | The service ports |
+| [ADDONS.md](docs/ADDONS.md), [PLUGINS.md](docs/PLUGINS.md), [BRIDGE-VOICE.md](docs/BRIDGE-VOICE.md) | Add-ons, plugins and the Discord voice bridge |
 
 ## Contributing
 
