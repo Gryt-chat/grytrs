@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, size, AnyWindowHandle, Bounds, Context, Entity, MouseButton, Window, WindowBounds, WindowControlArea, WindowOptions};
+use gpui::{div, prelude::*, px, size, AnyWindowHandle, Bounds, Context, Entity, Window, WindowBounds, WindowControlArea, WindowOptions};
+use crate::ui::Release;
 use std::sync::Mutex;
 
 use crate::theme::rgb;
@@ -140,7 +141,7 @@ impl Render for Popout {
             .occlude()
             .when(pinned, |d| d.bg(rgb(t::ACCENT_9)))
             .child(icons::icon(icons::PUSH_PIN_FILL, 13.0, if pinned { t::NEUTRAL_1 } else { t::NEUTRAL_11 }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .on_release(cx.listener(|this, _, _, cx| {
                 this.pinned = !this.pinned;
                 #[cfg(target_os = "macos")]
                 keep_on_top(&this.title, this.pinned);
@@ -158,7 +159,7 @@ impl Render for Popout {
             .occlude()
             .hover(|s| s.bg(rgb(t::NEUTRAL_5)))
             .child(icons::icon(icons::X_BOLD, 13.0, t::MUTED))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+            .on_release(cx.listener(|this, _, window, cx| {
                 this.client.update(cx, |c, cx| close(c, cx));
                 window.remove_window();
             }));
