@@ -592,7 +592,8 @@ pub fn dialog_glass() -> gpui::BackdropGlass {
     let get = |k, shipped: f64| glass_set(k).unwrap_or(shipped as f32);
     let tint = if is_light() { gpui::BackdropGlass::LIGHT_TINT } else { gpui::BackdropGlass::DARK_TINT };
     gpui::BackdropGlass {
-        blur: get("dialog-blur", d.blur),
+        // The shader blurs by mip level blur/10, so a theme's 0..32 px maps to twice that.
+        blur: get("dialog-blur", d.blur) * 2.0,
         thickness: get("dialog-refraction", d.refraction),
         bezel_width: get("dialog-edge", d.edge),
         specular_opacity: get("dialog-rim", d.rim),

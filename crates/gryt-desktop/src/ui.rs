@@ -971,18 +971,18 @@ pub fn surface(elevated: bool) -> Div {
         .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
 }
 
+// Liquid glass for anything floating over content; solid when the OS asks for less transparency or more contrast.
+pub fn glass<E: gpui::Styled>(e: E) -> E {
+    if crate::reduced_motion::solid() {
+        e.bg(rgb(t::SURFACE)).border_1().border_color(rgb(t::BORDER))
+    } else {
+        e.backdrop_glass(t::dialog_glass())
+    }
+}
+
 // `@gryt/ui`'s Popover popup. The caller places it and closes it on a click outside.
 pub fn popover(id: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .max_w(px(320.0))
-        .p_4()
-        .flex()
-        .flex_col()
-        .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+    glass(div().id(id).max_w(px(320.0)).p_4().flex().flex_col().rounded(px(t::radius_popup())))
         .text_color(rgb(t::TEXT))
         .cursor_default()
 }
