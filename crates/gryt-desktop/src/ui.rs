@@ -1132,6 +1132,17 @@ pub fn glass<E: gpui::Styled>(e: E) -> E {
     }
 }
 
+// Toolbar-sized glass: a dialog's wide bezel would turn a 30pt capsule into all rim.
+pub fn bar_glass<E: gpui::Styled>(e: E) -> E {
+    if !glassy() {
+        return glass(e);
+    }
+    let mut g = t::dialog_glass();
+    g.bezel_width = g.bezel_width.min(8.0);
+    g.specular_opacity *= 0.5;
+    e.backdrop_glass(g)
+}
+
 // A full-height sheet: Apple turns these more opaque so the task holds focus.
 pub fn sheet<E: gpui::Styled>(e: E) -> E {
     if !glassy() {
