@@ -2,6 +2,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::composer::Composer;
@@ -166,9 +167,12 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
         .when(t::cupertino(), |d| d.h(px(24.0)).px(px(9.0)).rounded(px(6.0)).border_0().bg(crate::ui::system_fill(false)).text_size(px(13.0)).line_height(px(16.0)))
         .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(current.into()))
         .child(icons::icon(icons::CARET_UP_DOWN, if t::cupertino() { 12.0 } else { 16.0 }, if t::cupertino() { t::TEXT } else { t::MUTED }))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
             let mut held = OPEN.lock().expect("select");
             *held = if *held == Some(id) { None } else { Some(id) };
+            if held.is_some() {
+                crate::ui::menu_pressed(e.position);
+            }
             drop(held);
             cx.notify();
         }));
@@ -192,7 +196,7 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
                     .line_height(px(20.0))
                     .child(label)
                     .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         close();
                         pick(this);
                         cx.notify();
@@ -229,8 +233,9 @@ pub fn combobox_small(
             .line_height(px(20.0))
             .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(current.into()))
             .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, window, cx| {
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, window, cx| {
                 *OPEN.lock().expect("select") = Some(id);
+                crate::ui::menu_pressed(e.position);
                 focus.update(cx, |f, cx| f.clear(window, cx));
                 window.focus(&focus.read(cx).focus_handle.clone(), cx);
                 cx.notify();
@@ -259,7 +264,7 @@ pub fn combobox_small(
                 .line_height(px(20.0))
                 .child(label)
                 .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_pick(cx.listener(move |this, _, _, cx| {
                     close();
                     pick(this);
                     cx.notify();
