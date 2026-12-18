@@ -394,6 +394,12 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     };
     let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp, wt, virtual_users: Default::default() });
     if let Some(u) = &sfu.udp {
+        let w = Arc::downgrade(&sfu);
+        let _ = u.spent.set(Box::new(move |peer| {
+            if let Some(c) = w.upgrade().and_then(|s| s.rooms.conn_of(peer)) {
+                c.close_with(1012, "voice session spent");
+            }
+        }));
         tokio::spawn(u.clone().serve());
     }
     if sfu.wt.is_some() {
