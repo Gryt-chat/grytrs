@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::{theme as t, ui, Client, Shared};
@@ -219,8 +220,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
             ui::button(gpui::SharedString::from(format!("toast-{}-{n}", toast.id)), ui::Tone::Neutral, ui::Size::XSmall)
                 .flex_none()
                 .child(crate::ui::lift(label))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.toast_action(&id, &action);
                         cx.notify();
@@ -238,8 +238,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
                 ui::button(gpui::SharedString::from(format!("toast-close-{}", toast.id)), ui::Tone::Neutral, ui::Size::XSmall)
                     .flex_none()
                     .child(gryt_core::pairing::LINKED_CLOSE)
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             dismiss(&mut this.shared.lock().expect("ui state"), &close_id);
                             cx.notify();
@@ -253,8 +252,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
                 )
                 .flex_none()
                 .child(crate::ui::lift(label))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.toast_action(&id, &action);
                         cx.notify();
@@ -310,8 +308,7 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                 .flex()
                 .justify_end()
                 .gap_2()
-                .child(button("wrong", ui::Tone::Ghost, gd::WRONG).on_mouse_down(
-                    MouseButton::Left,
+                .child(button("wrong", ui::Tone::Ghost, gd::WRONG).on_release(
                     cx.listener(move |this, _, window, cx| {
                         this.answer_game(&wrong_id, "hide");
                         let draft = gd::wrong_draft(&wrong_name, &wrong_id);
@@ -319,15 +316,13 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                         cx.notify();
                     }),
                 ))
-                .child(button("hide", ui::Tone::Ghost, gd::NOT_THIS).on_mouse_down(
-                    MouseButton::Left,
+                .child(button("hide", ui::Tone::Ghost, gd::NOT_THIS).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.answer_game(&hide_id, "hide");
                         cx.notify();
                     }),
                 ))
-                .child(button("show", ui::Tone::Primary, gd::SHOW).on_mouse_down(
-                    MouseButton::Left,
+                .child(button("show", ui::Tone::Primary, gd::SHOW).on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.answer_game(&show_id, "show");
                         cx.notify();
@@ -383,8 +378,7 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
                 )
                 .flex_none()
                 .child(crate::ui::lift(label))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.toast_action(&id, &action);
                         cx.notify();
