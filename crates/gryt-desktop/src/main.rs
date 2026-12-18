@@ -11102,6 +11102,11 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
     Some(id)
 }
 
+// Cupertino: the server rail and the channel list share one floating sidebar, never two slabs.
+fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui::AnyElement {
+    crate::ui::sheet(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element()
+}
+
 fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Client>) -> Vec<gpui::AnyElement> {
     let banners: Vec<gpui::AnyElement> = notices::banner(view, cx).into_iter().chain(plan_mode::banner(view, cx)).collect();
     if banners.is_empty() {
@@ -12191,6 +12196,7 @@ impl Render for Client {
             cx,
         );
 
+        let (rail, side_rail) = if t::cupertino() && !view.tiny() { (None, Some(rail)) } else { (Some(rail), None) };
         let (in_conversation, last_seen, read_at) = &mut self.marker;
         let mut marker = view.new_marker.clone();
         if *in_conversation != view.open {
@@ -12445,17 +12451,21 @@ impl Render for Client {
             .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx).or(keyring_banner))
-            .when(!view.tiny(), |d| d.child(rail))
+            .when(!view.tiny(), |d| d.children(rail))
             .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
-            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![welcome::page(&view, self, cx)] } else { match states::pane(&view, cx) {
-                Some(state) => vec![state],
+            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([d]).collect() } else if self.servers.is_empty() { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([welcome::page(&view, self, cx)]).collect() } else { match states::pane(&view, cx) {
+                Some(state) => side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([state]).collect(),
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
                         } else {
                             (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.list_width()))
                         };
-                        side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx)
+                        let list = side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx);
+                        match side_rail {
+                            Some(r) => apple_sidebar(r, Some(list)),
+                            None => list,
+                        }
                     })
                 .into_iter()
                 .chain(voice_panel.filter(|_| !view.tiny()))
