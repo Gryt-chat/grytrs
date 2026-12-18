@@ -2,6 +2,7 @@ use gpui::{
     div, linear_color_stop, linear_gradient, prelude::*, px, AnyElement, Background, Context,
     FontWeight, MouseButton, Rgba,
 };
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::card_style::Fill;
 use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
@@ -358,7 +359,7 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHan
             .text_color(colour)
             .when(marked == Some(key), |d| d.bg(hover))
             .hover(move |d| d.bg(hover))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |c, _, _, cx| {
+            .on_pick(cx.listener(move |c, _, _, cx| {
                 cx.stop_propagation();
                 pick(c, key, cx);
             }))
@@ -406,6 +407,7 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHan
             c.shared.lock().expect("ui state").card_menu = false;
             cx.notify();
         }))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(copy_id)
         .children(block)
         .child(div().my(px(4.0)).border_t_1().border_color(border))
@@ -432,7 +434,7 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
             .size(px(30.0))
             .aria_label(item.label())
             .tooltip(crate::ui::tip(item.label()))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+            .on_release(cx.listener(move |this, _, window, cx| {
                 crate::user_menu::run(this, item, id.clone(), name.clone(), window, cx);
                 cx.notify();
             }))
@@ -455,7 +457,7 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
                 .rounded(px((t::radius_md() - 6.0).max(0.0)))
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_pick(cx.listener(move |this, _, _, cx| {
                     ROLES_OPEN.set(None);
                     this.member_role(!holds, &id, &role);
                     cx.notify();
@@ -479,6 +481,7 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
                 ROLES_OPEN.set(None);
                 cx.notify();
             }))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(items);
         div()
             .relative()
@@ -502,7 +505,10 @@ fn moderation(view: &Shared, row: &crate::Row, text: Rgba, muted: Rgba, raised: 
                     .font_weight(FontWeight::BOLD)
                     .aria_label("Give or take roles")
                     .when(!open, |d| d.tooltip(crate::ui::tip("Give or take roles")))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+                        if !open {
+                            crate::ui::menu_pressed(e.position);
+                        }
                         ROLES_OPEN.set((!open).then(|| who.clone()));
                         cx.notify();
                     }))
@@ -643,7 +649,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                 .p(px(3.0))
                 .rounded(px(t::radius_full()))
                 .when(avatar_file.is_some() && !preview, |d| d.cursor_pointer())
-                .when(!preview, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .when(!preview, |d| d.on_release(cx.listener(move |this, _, _, cx| {
                     if let Some(file) = avatar_file.clone() {
                         this.open_lightbox(vec![file], 0);
                         cx.notify();
@@ -798,8 +804,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .items_center()
         .gap_1()
         .when(can_message, |d| {
-            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).aria_label("Message").on_mouse_down(
-                MouseButton::Left,
+            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).aria_label("Message").on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.message_person(&dm_host, &dm_id);
                     this.shared.lock().expect("ui state").card = None;
@@ -809,8 +814,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         })
         .children(friend_buttons)
         .when(!mine && view.card_host.is_none(), |d| {
-            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).aria_label("Mention").on_mouse_down(
-                MouseButton::Left,
+            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).aria_label("Mention").on_release(
                 cx.listener(move |this, _, window, cx| {
                     this.mention(&mention_name, window, cx);
                     this.shared.lock().expect("ui state").card = None;
@@ -819,8 +823,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             ))
         })
         .when(mine, |d| {
-            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).aria_label("Edit my card").on_mouse_down(
-                MouseButton::Left,
+            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).aria_label("Edit my card").on_release(
                 cx.listener(|this, _, window, cx| {
                     this.shared.lock().expect("ui state").card = None;
                     crate::card_page::open(this, window, cx);
@@ -830,8 +833,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         })
         .child(div().flex_1())
         .when(can_report, |d| {
-            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).aria_label("Report").on_mouse_down(
-                MouseButton::Left,
+            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).aria_label("Report").on_release(
                 cx.listener(move |this, _, window, cx| {
                     this.open_report_user_on(report_host.clone(), report_target.clone(), window, cx);
                     cx.notify();
@@ -843,7 +845,8 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                 .relative()
                 .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).aria_label("More").on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
+                    cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
+                        crate::ui::menu_pressed(e.position);
                         cx.stop_propagation();
                         toggle_menu(this, window, cx);
                     }),
@@ -881,7 +884,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .font_weight(FontWeight::BOLD)
         .text_color(muted)
         .when(!preview, |d| {
-            d.cursor_pointer().hover(move |d| d.text_color(text)).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            d.cursor_pointer().hover(move |d| d.text_color(text)).on_release(cx.listener(|this, _, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 st.card_who = !st.card_who;
                 drop(st);

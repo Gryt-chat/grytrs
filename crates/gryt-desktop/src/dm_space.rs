@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::dm_rows::{self, Panel};
@@ -97,8 +98,7 @@ fn header(pinned: bool, toggle: bool, cx: &mut Context<Client>) -> AnyElement {
             ui::icon_button("dm-list-toggle", ui::Tone::Ghost, ui::Size::Small)
                 .aria_label(if pinned { "Hide messages" } else { "Keep messages open" })
                 .child(icons::icon(icons::SIDEBAR_SIMPLE_FILL, 17.0, t::NEUTRAL_11))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         let mut st = this.shared.lock().expect("ui state");
                         st.left_fold.toggle_pin(crate::now_ms());
@@ -122,8 +122,7 @@ fn header(pinned: bool, toggle: bool, cx: &mut Context<Client>) -> AnyElement {
                 .gap_1()
                 .child(icons::icon(icons::PLUS_REGULAR, 15.0, t::ON_ACCENT))
                 .child(crate::ui::lift("New"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, window, cx| {
                         this.open_new_message(window, cx);
                         cx.notify();
@@ -138,8 +137,7 @@ fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let (incoming, unconfirmed, _) = crate::friends::store().groups();
     let waiting = incoming.len() + unconfirmed.len();
     let tab = |id: &'static str, label: &'static str, active: bool, friends: bool| {
-        crate::ui::tab(id, label, active).flex_1().on_mouse_down(
-            MouseButton::Left,
+        crate::ui::tab(id, label, active).flex_1().on_release(
             cx.listener(move |this, _, _, cx| {
                 this.set_dm_tab(friends);
                 cx.notify();
@@ -294,8 +292,7 @@ fn groups(
                         10.0,
                         t::MUTED,
                     ))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.toggle_dm_hidden();
                             cx.notify();

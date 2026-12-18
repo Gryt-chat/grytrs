@@ -1,4 +1,5 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::dm::{conversation_title, Conversation, Participant};
@@ -143,8 +144,7 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 .hover(|d| d.text_color(rgb(t::TEXT)))
                 .child(icons::icon(icons::EYE_SLASH_FILL, 16.0, t::NEUTRAL_11))
                 .child(info::HIDE_LABEL)
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.hide_dm(&conversation_id);
                         cx.notify();
@@ -249,8 +249,7 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                         .text_color(rgb(t::TEXT))
                         .underline()
                         .child(info::FULL_CARD_LABEL)
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.shared.lock().expect("ui state").dm_full_card = true;
                                 cx.notify();
@@ -369,8 +368,7 @@ fn option(
         }))
         .id(id)
         .when(enabled, |d| {
-            d.on_mouse_down(
-                MouseButton::Left,
+            d.on_release(
                 cx.listener(move |this, _, _, cx| {
                     if what == info::IMPORT_LABEL {
                         this.open_discord_dialog();
@@ -416,8 +414,7 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 emoji::shortcodes(info::pinned_text(m.text.as_deref()))
                                     .to_string(),
                             )
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     this.jump_to_message(&id);
                                     cx.notify();
@@ -511,8 +508,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                     ui::button("dm-info-edit-group", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
                         .child(crate::ui::lift(info::EDIT_GROUP_LABEL))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener({
                                 let id = c.conversation_id.clone();
                                 move |this, _, _, cx| {
@@ -554,8 +550,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .hover(|d| d.text_color(rgb(t::TEXT)))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ACCENT_LIGHT))
                         .child(info::ADD_LABEL)
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener({
                                 let id = c.conversation_id.clone();
                                 move |this, _, _, cx| {
@@ -583,8 +578,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .hover(|d| d.opacity(0.8))
                 .child(icons::icon(icons::DOOR_OPEN_BOLD, 16.0, t::DANGER))
                 .child(info::LEAVE_LABEL)
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener({
                         let id = c.conversation_id.clone();
                         move |this, _, _, cx| {

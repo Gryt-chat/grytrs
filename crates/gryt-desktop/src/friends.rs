@@ -1,4 +1,5 @@
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::friend_list::{self as fl, Row};
@@ -251,8 +252,7 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
                     )
                     .flex_none()
                     .child(crate::ui::lift(yes))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             let (host, id, asking) = yes_args.clone();
                             if asking {
@@ -272,8 +272,7 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
                     )
                     .flex_none()
                     .child(crate::ui::lift(no))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             let (host, id, asking) = no_args.clone();
                             this.friend_action(
@@ -347,8 +346,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
                         .child(server_name.to_string()),
                 ),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.open_friend_card(&host, &id);
                 cx.notify();
@@ -430,8 +428,7 @@ fn friend(
             )
             .flex_none()
             .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 14.0, t::TEXT))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     let (host, id) = open.clone();
                     this.message_person(&host, &id);

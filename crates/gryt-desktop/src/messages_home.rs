@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::messages_home::{self as home, Line, Where};
@@ -162,8 +163,7 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                 .gap_2()
                 .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 18.0, t::ON_ACCENT))
                 .child(crate::ui::lift(home::NEW_MESSAGE))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, window, cx| {
                         this.open_new_message(window, cx);
                         cx.notify();
@@ -189,8 +189,7 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                         .text_color(rgb(t::NEUTRAL_11))
                         .child(home::search_shortcut(cfg!(target_os = "macos"))),
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.open_panel(crate::Panel::Search);
                         cx.notify();
@@ -350,6 +349,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                crate::ui::menu_pressed(e.position);
                 let (host, server_user_id, name, member) = menu.clone();
                 let at = crate::probe::bounds(&format!("home-card:{server_user_id}")).map_or(e.position, |b| b.top_right() + gpui::point(px(8.0), px(0.0)));
                 this.open_friend_menu(crate::friend_menu::Open { host, server_user_id, name, at, kind: crate::friend_menu::Kind::Home { member } });
@@ -436,8 +436,7 @@ fn voice_tile(
                     )
                     .flex_none()
                     .child(crate::ui::lift(home::JOIN))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.join_voice(&join.clone());
                             cx.notify();

@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::contact_filter::{self as filter, Item};
@@ -43,8 +44,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 10.0,
                 t::MUTED,
             ))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.toggle_filtered();
                     cx.notify();
@@ -80,8 +80,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .flex_none()
                         .self_start()
                         .child(crate::ui::lift("Clear"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.clear_filtered();
                                 cx.notify();
@@ -135,8 +134,7 @@ fn row(item: &Item, cx: &mut Context<Client>) -> AnyElement {
                     .child(under),
             ),
     )
-    .on_mouse_down(
-        MouseButton::Left,
+    .on_release(
         cx.listener(move |this, _, _, cx| {
             this.admit_filtered(&open.0, &open.1);
             cx.notify();

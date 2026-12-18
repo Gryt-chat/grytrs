@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::friend_button::{self as fb, Icon};
@@ -55,8 +56,7 @@ pub fn card_buttons(
                 .when(!plain, |d| d.border_color(gpui::transparent_black()))
                 .hover(move |d| d.bg(hover))
                 .child(icons::icon_rgba(glyph(step.icon), 17.0, if plain { ink } else { muted }))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         let (host, id, step) = args.clone();
                         this.friend_step(&host, &id, &step);
@@ -113,8 +113,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 ui::button("friend-confirm-no", ui::Tone::Neutral, ui::Size::Small)
                                     .flex_none()
                                     .child(ask.cancel_label.clone())
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(|this, _, _, cx| {
                                             this.clear_friend_pending();
                                             cx.notify();
@@ -125,8 +124,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 ui::button("friend-confirm-yes", ui::Tone::Primary, ui::Size::Small)
                                     .flex_none()
                                     .child(ask.confirm_label.clone())
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(move |this, _, _, cx| {
                                             let (host, id, step) = yes.clone();
                                             this.run_friend_step(&host, &id, &step);
@@ -188,8 +186,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                     ui::button("friend-req-accept", ui::Tone::Primary, ui::Size::Medium)
                         .flex_1()
                         .child(crate::ui::lift(fb::ACCEPT))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 let (host, id) = accept.clone();
                                 this.answer_friend_request(&host, &id, "accept");
@@ -201,8 +198,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                     ui::button("friend-req-decline", ui::Tone::Neutral, ui::Size::Medium)
                         .flex_1()
                         .child(crate::ui::lift(fb::DECLINE))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 let (host, id) = decline.clone();
                                 this.answer_friend_request(&host, &id, "decline");
@@ -364,8 +360,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
                         .child(shown.server.clone()),
                 ),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 if let Some((_, action)) = &open {
                     this.toast_action(&open_id, action);
@@ -378,8 +373,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
         ui::button(gpui::SharedString::from(format!("friend-toast-{key}-{}", toast.id)), tone, ui::Size::Medium)
             .flex_1()
             .child(crate::ui::lift(label))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     answer_toast(this, &id, action);
                     cx.notify();
