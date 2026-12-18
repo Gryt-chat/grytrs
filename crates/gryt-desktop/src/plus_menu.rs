@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 
 use crate::theme::rgb;
 use crate::{icons, theme as t, Client, Shared};
@@ -34,7 +35,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(icons::icon(glyph, 18.0, 0x14161d)),
             )
             .child(crate::ui::lift(label.to_string()))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+            .on_pick(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.shared.lock().expect("ui state").plus_menu = false;
                 on(this, window, cx);
