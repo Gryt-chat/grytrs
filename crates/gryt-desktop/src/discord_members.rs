@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 
 use crate::theme::{self as t, rgb};
 use crate::{icons, images, probe, Client, Shared};
@@ -106,7 +107,7 @@ fn row(p: &Person, view: &Shared, compact: bool, cx: &mut Context<Client>) -> An
         .cursor_pointer()
         .when(open, |d| d.bg(rgb(t::NEUTRAL_4)))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             this.toggle_card(&key);
             cx.notify();
         }));

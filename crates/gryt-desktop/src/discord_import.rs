@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::discord_import as di;
 
@@ -144,8 +145,7 @@ fn close_button(id: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut C
     ui::icon_button(id, ui::Tone::Ghost, ui::Size::XSmall)
         .aria_label("Close")
         .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 on(this);
                 cx.notify();
@@ -165,8 +165,7 @@ fn button(
     ui::button(id, tone, ui::Size::Small)
         .map(|b| if !enabled { crate::ui::off(b) } else { b })
         .child(crate::ui::lift(label.into()))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, window, cx| {
                 if enabled {
                     on(this, window, cx);
@@ -248,8 +247,7 @@ pub fn dialog(
                             },
                         )]),
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| crate::discord_job::choose_package(this.shared.clone(), cx)),
                 )
                 .into_any_element(),
@@ -306,8 +304,7 @@ pub fn dialog(
                                     .child(hint(di::dm_line(dm))),
                             )
                             .children(on.then(|| icons::icon(icons::CHECK_REGULAR, 18.0, t::ACCENT_9)))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     this.pick_discord_dm(&id);
                                     cx.notify();
@@ -505,8 +502,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .underline()
                             .text_color(rgb(t::ACCENT_11))
                             .child("View details")
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.shared.lock().expect("ui state").discord_receipt = true;
                                     cx.notify();
@@ -579,8 +575,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         ui::icon_button("discord-pause", ui::Tone::Neutral, ui::Size::XSmall)
                             .aria_label(if paused { "Resume" } else { "Pause" })
                             .child(icons::icon(if paused { icons::PLAY_FILL } else { icons::PAUSE_FILL }, 14.0, t::TEXT))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.pause_discord();
                                     cx.notify();

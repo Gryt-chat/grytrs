@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::icons;
@@ -46,8 +47,7 @@ fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement 
                         .text_color(rgb(t::NEUTRAL_11))
                         .hover(|d| d.text_color(rgb(t::NEUTRAL_12)))
                         .child(icons::icon(icons::X_BOLD, 14.0, t::NEUTRAL_11))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.open_panel(Panel::None);
                                 cx.notify();
@@ -123,7 +123,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .underline()
                     .text_color(rgb(t::ACCENT_11))
                     .child("Try again")
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.retry_pins();
                         cx.notify();
                     })),
@@ -155,7 +155,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .cursor_pointer()
                 .when(last, |d| d.rounded_b(t::inner(t::radius_popup())))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_release(cx.listener(move |this, _, _, cx| {
                     close_pins(this);
                     this.jump_to_message(&id);
                     cx.notify();
@@ -236,8 +236,7 @@ fn steps(
             .px_2()
             .text_size(px(t::TEXT_2XS))
             .child(*label)
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(move |this, _, _, cx| {
                     set(this, value);
                     cx.notify();
@@ -284,8 +283,7 @@ fn toggle(
                 .text_color(rgb(t::TEXT))
                 .child(label),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 set(this, !on);
                 cx.notify();
@@ -347,8 +345,7 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                                 .text_color(rgb(t::TEXT))
                                 .child(view.subject.clone()),
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 let subject =
                                     this.shared.lock().expect("ui state").subject.clone();

@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::forum_tags::{chip_label, Tag};
@@ -81,8 +82,7 @@ fn editable(owner: Owner, n: usize, tag: &Tag, cx: &mut Context<Client>) -> AnyE
                 .cursor_pointer()
                 .hover(|d| d.opacity(1.0))
                 .child(icons::icon(icons::X_BOLD, 10.0, t::TEXT))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.drop_forum_tag(owner, &id);
                         cx.notify();

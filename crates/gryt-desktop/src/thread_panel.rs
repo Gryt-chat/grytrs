@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::forum_tags::Tag;
@@ -123,8 +124,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
             ui::icon_button("thread-back", Tone::Ghost, Size::XSmall)
                 .aria_label("Back to the conversation")
                 .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.close_thread();
                         cx.notify();
@@ -169,8 +169,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
             .whitespace_nowrap()
             .child(icons::icon(icons::CHECK_BOLD, 14.0, t::ON_ACCENT))
             .child(crate::ui::lift("Mark solved"))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.set_thread_status("solved");
                     cx.notify();
@@ -181,8 +180,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
             .flex_none()
             .whitespace_nowrap()
             .child(crate::ui::lift("Reopen"))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.set_thread_status("open");
                     cx.notify();
@@ -193,8 +191,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
         ui::icon_button("thread-more", Tone::Neutral, Size::XSmall)
             .aria_label("More for this topic")
             .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 14.0, t::MUTED))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.set_thread_status("closed");
                     cx.notify();
@@ -213,8 +210,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
                 14.0,
                 t::MUTED,
             ))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.toggle_thread_expanded();
                     cx.notify();
@@ -225,8 +221,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
         ui::icon_button("thread-close", Tone::Ghost, Size::XSmall)
             .aria_label("Close the thread panel")
             .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.close_thread();
                     cx.notify();
@@ -259,8 +254,7 @@ fn tags(open: &Open, palette: &[Tag], may_set: bool, cx: &mut Context<Client>) -
                     .id(("thread-tag", n as u64))
                     .when(may_set, |d| d.cursor_pointer())
                     .child(chip)
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             if may_set {
                                 this.toggle_thread_tag(&id);
@@ -379,8 +373,7 @@ pub fn panel(
                         .child(
                             ui::button("thread-retry", Tone::Neutral, Size::XSmall)
                                 .child(crate::ui::lift("Try again"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.reload_thread();
                                         cx.notify();
