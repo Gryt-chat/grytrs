@@ -1,11 +1,12 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use bytes::Bytes;
 use hyper::header::HeaderValue;
 use hyper::{Response, StatusCode};
+use regex::Regex;
 use serde_json::{Map, Value, json};
 use sha2::Digest;
 use tokio::sync::watch;
@@ -207,7 +208,10 @@ fn image_id(url: &str) -> String {
 }
 
 fn remember(url: &Value) -> Value {
-    let Some(url) = url.as_str().filter(|u| !u.is_empty()) else { return Value::Null };
+    url.as_str().filter(|u| !u.is_empty()).map_or(Value::Null, |u| remember_url(u).into())
+}
+
+pub(crate) fn remember_url(url: &str) -> String {
     let id = image_id(url);
     let mut images = IMAGES.lock().unwrap();
     let images = images.get_or_insert_default();
@@ -216,7 +220,7 @@ fn remember(url: &Value) -> Value {
         images.known.remove(0);
     }
     images.known.push((id.clone(), url.into()));
-    id.into()
+    id
 }
 
 pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
@@ -399,6 +403,89 @@ pub(crate) fn serve(body: Bytes, ty: &str) -> Res {
     res
 }
 
+fn not_found() -> Res {
+    json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" }))
+}
+
+fn public_for_a_day(mut res: Res) -> Res {
+    res.headers_mut().insert("cache-control", HeaderValue::from_static("public, max-age=86400"));
+    res
+}
+
+pub(crate) fn game_icon_source(app_id: &str) -> String {
+    format!("https://cdn.jsdelivr.net/gh/Gryt-chat/rich-presence@main/icons/{app_id}.avif")
+}
+
+pub(crate) async fn game_icon(app_id: &str) -> Res {
+    let valid = (1..=32).contains(&app_id.len()) && app_id.bytes().all(|b| b.is_ascii_digit());
+    let image = if valid { load(&remember_url(&game_icon_source(app_id))).await } else { None };
+    match image {
+        Some((body, ty)) => public_for_a_day(serve(body, &ty)),
+        None => not_found(),
+    }
+}
+
+type CardIcon = watch::Receiver<Option<Option<String>>>;
+
+static CARD_ICONS: Mutex<Vec<(String, CardIcon)>> = Mutex::new(Vec::new());
+
+fn card_icon_body(svg: &str) -> Option<String> {
+    static SVG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^<svg[^>]*>([\s\S]*)</svg>\s*$").expect("a fixed pattern"));
+    static UNSAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<script|\son[A-Za-z0-9_]+=|href=").expect("a fixed pattern"));
+    let body = SVG.captures(svg)?.get(1)?.as_str();
+    (!body.is_empty() && !UNSAFE.is_match(body)).then(|| body.to_string())
+}
+
+async fn fetch_card_icon(name: &str) -> Result<Option<String>, ()> {
+    let url = format!("https://cdn.jsdelivr.net/npm/@phosphor-icons/core@2/assets/regular/{name}.svg");
+    match tokio::time::timeout(Duration::from_secs(8), crate::safe_fetch::get(&url, "image/svg+xml", Limit::Refuse(16 * 1024))).await {
+        Err(_) | Ok(Err(Failure::Failed(_))) => Err(()),
+        Ok(Err(_)) => Ok(None),
+        Ok(Ok(r)) if !(200..300).contains(&r.status) => Ok(None),
+        Ok(Ok(r)) => Ok(card_icon_body(&String::from_utf8_lossy(&r.body))),
+    }
+}
+
+pub(crate) async fn card_icon(name: &str) -> Res {
+    if !(1..=48).contains(&name.len()) || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        return not_found();
+    }
+    let mut rx = {
+        let mut icons = CARD_ICONS.lock().unwrap();
+        match icons.iter().find(|(k, _)| k == name) {
+            Some((_, rx)) => rx.clone(),
+            None => {
+                if icons.len() >= 2000 {
+                    icons.remove(0);
+                }
+                let (tx, rx) = watch::channel(None);
+                icons.push((name.to_string(), rx.clone()));
+                let key = name.to_string();
+                tokio::spawn(async move {
+                    let got = fetch_card_icon(&key).await;
+                    if got.is_err() {
+                        CARD_ICONS.lock().unwrap().retain(|(k, _)| *k != key);
+                    }
+                    let _ = tx.send(Some(got.unwrap_or(None)));
+                });
+                rx
+            }
+        }
+    };
+    let body = loop {
+        if let Some(b) = rx.borrow().clone() {
+            break b;
+        }
+        if rx.changed().await.is_err() {
+            break None;
+        }
+    };
+    match body {
+        Some(body) => public_for_a_day(json(StatusCode::OK, &json!({ "body": body }))),
+        None => not_found(),
+    }
+}
+
 pub(crate) fn start() {
     tokio::spawn(async {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
@@ -409,4 +496,26 @@ pub(crate) fn start() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_icon_is_the_svgs_inside_and_nothing_that_runs() {
+        assert_eq!(card_icon_body("<svg xmlns=\"x\" viewBox=\"0 0 256 256\"><path d=\"M1 2\"/></svg>\n").as_deref(), Some("<path d=\"M1 2\"/>"));
+        for svg in ["<svg><script>x</script></svg>", "<svg><path onload=\"x\"/></svg>", "<svg><a href=\"x\"/></svg>", "<svg></svg>", "<path/>", "<svg><path/></svg> trailing"] {
+            assert_eq!(card_icon_body(svg), None, "{svg}");
+        }
+    }
+
+    #[tokio::test]
+    async fn icons_only_take_a_game_id_or_an_icon_name() {
+        assert_eq!(game_icon("abc").await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(game_icon(&"1".repeat(33)).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(card_icon("Bad").await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(card_icon(&"a".repeat(49)).await.status(), StatusCode::NOT_FOUND);
+        assert!(CARD_ICONS.lock().unwrap().is_empty());
+    }
 }

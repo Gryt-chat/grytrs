@@ -133,7 +133,7 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
     let rows = people.iter().map(|p| {
         let id = p.discord_user_id.clone();
         let name = p.name.clone().unwrap_or_else(|| "Discord user".into());
-        let picture = p.avatar.as_deref().and_then(|u| crate::images::cache().get(u));
+        let picture = p.avatar_id.as_deref().and_then(|id| view.preview_image_url(id)).and_then(|u| crate::images::cache().get(&u));
         let mut options: Vec<(String, bool, Pick)> = vec![{
             let id = id.clone();
             (db::NOT_LINKED.to_string(), p.linked_to.is_none(), Rc::new(move |c: &mut Client| c.discord_link_person(&id, None)) as Pick)
