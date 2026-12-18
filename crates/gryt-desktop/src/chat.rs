@@ -4852,6 +4852,31 @@ pub fn pane(
     }
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
+    let floating = t::cupertino() && !hidden && !empty;
+    let mut jump = jump_to_present(new_below, view.present.is_some() || far, cx);
+    let mut dock = Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_3()
+            .children(composing_banner(view, cx))
+            .children(mute_line(view))
+            .children(local_history_line(view, cx))
+            .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
+            .children(crate::storage_full::banner(view, cx))
+            .children(typing_line(view))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .child(crate::probe::probe("composer"))
+                    .child(composer.clone())
+                    .children(emoji_suggestions(composer, cx))
+                    .children(mention_suggestions(composer, view, cx))
+                    .children(format_bar(composer, window, cx)),
+            ),
+    );
     card(view.tiny())
         .child(header(view, cx))
         .children(crate::server_notice::panel(view, cx))
@@ -4925,36 +4950,53 @@ pub fn pane(
                         }),
                     )
                     .flex_1()
-                    .pr(px(room)),
+                    .pr(px(room))
+                    .when(floating, |l| l.pb(px(dock_room()))),
                 )
                 .children(bar)
+                .children(floating.then(|| floating_dock(jump.take(), dock.take())).flatten())
                 .into_any_element()
         })
-        .children(jump_to_present(new_below, view.present.is_some() || far, cx))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .pt_3()
-                .children(composing_banner(view, cx))
-                .children(mute_line(view))
-                .children(local_history_line(view, cx))
-                .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
-                .children(crate::storage_full::banner(view, cx))
-                .children(typing_line(view))
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .child(crate::probe::probe("composer"))
-                        .child(composer.clone())
-                        .children(emoji_suggestions(composer, cx))
-                        .children(mention_suggestions(composer, view, cx))
-                        .children(format_bar(composer, window, cx)),
-                ),
-        )
+        .children(jump)
+        .children(dock)
         .into_any_element()
+}
+
+static DOCK_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn dock_room() -> f32 {
+    match DOCK_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => 72.0,
+        h => h as f32 + 16.0,
+    }
+}
+
+// Cupertino: the composer floats on glass over the transcript, like Music's player bar.
+fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<AnyElement> {
+    let dock = dock?;
+    let measure = gpui::canvas(
+        |b, window, _| {
+            let h = f32::from(b.size.height).round() as u32;
+            if DOCK_HEIGHT.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
+                window.refresh();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0();
+    Some(
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(8.0))
+            .flex()
+            .flex_col()
+            .children(jump)
+            .child(crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure))
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
