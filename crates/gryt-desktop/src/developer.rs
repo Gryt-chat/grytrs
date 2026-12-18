@@ -1,6 +1,7 @@
 use crate::user_settings::{container, group};
 use crate::{icons, theme as t, ui, Client};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::developer_settings as ds;
 use gryt_core::fake_participants as fake;
@@ -314,7 +315,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                     ui::button("dev-chat-start", ui::Tone::Primary, ui::Size::Small)
                         .child(icons::icon(if running { icons::STOP_FILL } else { icons::PLAY_FILL }, 16.0, t::ON_ACCENT))
                         .child(if running { "Stop" } else { "Start" })
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        .on_release(cx.listener(move |this, _, _, cx| {
                             set_chat_running(this, !running);
                             cx.notify();
                         })),

@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::debug_overlay as dbg;
 
 use crate::theme::rgb;
@@ -133,7 +134,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .children(sfu.map(|host| {
                 let toggle = ui::button("latency-addresses", ui::Tone::Ghost, ui::Size::XSmall)
                     .child(div().flex().items_center().gap_1().child(icons::icon(icons::EYE_FILL, 14.0, t::MUTED)).child(if shown { "Hide addresses" } else { "Show addresses" }))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    .on_release(cx.listener(move |_, _, _, cx| {
                         ADDRESSES_SHOWN.store(!shown, Ordering::Relaxed);
                         cx.notify();
                     }));

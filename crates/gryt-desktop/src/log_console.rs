@@ -1,7 +1,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context};
+use crate::ui::Release;
 
 use crate::theme::rgb;
 use crate::{theme as t, ui, Client};
@@ -40,8 +41,8 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
         .border_b_1()
         .border_color(rgb(t::BORDER))
         .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).child("Log"))
-        .child(button("log-console-copy", "Copy").on_mouse_down(MouseButton::Left, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))))
-        .child(button("log-console-close", "Close").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| toggle(cx))));
+        .child(button("log-console-copy", "Copy").on_release(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))))
+        .child(button("log-console-close", "Close").on_release(cx.listener(|_, _, _, cx| toggle(cx))));
     let body = div()
         .id("log-console-lines")
         .flex_1()

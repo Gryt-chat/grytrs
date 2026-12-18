@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::doctor::{self, Check, CheckId, Status};
 
@@ -397,8 +398,7 @@ fn row(check: &Check, cx: &mut Context<Client>) -> AnyElement {
                         .cursor_pointer()
                         .child(label)
                         .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 11.0, t::ACCENT_11))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |_, _, _, cx| cx.open_url(&href)),
                         )
                 }))
@@ -454,8 +454,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                                     .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
+                                    .on_release(
                                         cx.listener(|this, _, _, cx| {
                                             this.shared.lock().expect("ui state").doctor_open =
                                                 false;
@@ -482,8 +481,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                         div().flex().justify_end().child(
                             ui::button("doctor-again", ui::Tone::Neutral, ui::Size::Small)
                                 .child(crate::ui::lift("Run again"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.run_doctor();
                                         cx.notify();

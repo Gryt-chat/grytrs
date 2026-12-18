@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use crate::ui::Release;
 use gryt_core::watched_programs::{self as wp, Watched};
 
 use crate::theme::rgb;
@@ -206,7 +207,7 @@ fn how_it_works(cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::MUTED))
                 .child(icons::icon(if open { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL }, 10.0, t::MUTED))
                 .child(wp::HOW_IT_WORKS)
-                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .on_release(cx.listener(|_, _, _, cx| {
                     HOW_OPEN.fetch_xor(true, Ordering::Relaxed);
                     cx.notify();
                 })),
@@ -245,8 +246,10 @@ fn picker(options: Vec<String>, cx: &mut Context<Client>) -> AnyElement {
         .text_size(px(t::TEXT_SM))
         .child(div().min_w_0().truncate().text_color(rgb(if picked.is_empty() { t::MUTED } else { t::TEXT })).child(label))
         .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-            MENU_OPEN.fetch_xor(true, Ordering::Relaxed);
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, e: &gpui::MouseDownEvent, _, cx| {
+            if !MENU_OPEN.fetch_xor(true, Ordering::Relaxed) {
+                crate::ui::menu_pressed(e.position);
+            }
             cx.notify();
         }));
     let rows = options.len();
@@ -269,7 +272,7 @@ fn picker(options: Vec<String>, cx: &mut Context<Client>) -> AnyElement {
                     .text_size(px(t::TEXT_SM))
                     .child(name.clone())
                     .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         pick(this, &name, cx);
                         cx.notify();
                     }))
@@ -292,8 +295,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .child(small_text(wp::ASK))
             .child(how_it_works(cx))
             .child(div().flex().items_center().gap_2().mt_1().child(
-                ui::button("watched-allow", ui::Tone::Primary, ui::Size::Small).child(wp::ALLOW).on_mouse_down(
-                    MouseButton::Left,
+                ui::button("watched-allow", ui::Tone::Primary, ui::Size::Small).child(wp::ALLOW).on_release(
                     cx.listener(|_, _, _, cx| {
                         set_consent(true);
                         cx.notify();
@@ -313,7 +315,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let picked = !PICKED.lock().expect("watched").is_empty();
     let add_button = ui::button("watched-add", ui::Tone::Primary, ui::Size::Small).child(wp::ADD);
     let add_button = if picked {
-        add_button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+        add_button.on_release(cx.listener(|this, _, window, cx| {
             add(this, window, cx);
             cx.notify();
         }))
@@ -324,7 +326,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let refresh_button = if loading {
         ui::off(refresh_button)
     } else {
-        refresh_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        refresh_button.on_release(cx.listener(|_, _, _, cx| {
             refresh();
             cx.notify();
         }))
@@ -350,8 +352,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(entry.name.clone()))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(entry.r#match.clone()))
                     .children(is_running.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_9)).child(wp::RUNNING)))
-                    .child(ui::button(("watched-remove", i), ui::Tone::Neutral, ui::Size::XSmall).child(wp::REMOVE).on_mouse_down(
-                        MouseButton::Left,
+                    .child(ui::button(("watched-remove", i), ui::Tone::Neutral, ui::Size::XSmall).child(wp::REMOVE).on_release(
                         cx.listener(move |_, _, _, cx| {
                             remove(&m);
                             cx.notify();
@@ -376,8 +377,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .mt_2()
-                .child(ui::button("watched-forget", ui::Tone::Neutral, ui::Size::XSmall).child(wp::STOP).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("watched-forget", ui::Tone::Neutral, ui::Size::XSmall).child(wp::STOP).on_release(
                     cx.listener(|_, _, _, cx| {
                         set_consent(false);
                         cx.notify();

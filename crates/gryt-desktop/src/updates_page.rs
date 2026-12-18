@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use crate::theme::{rgb, rgba};
 use crate::updater::{self, State};
@@ -28,8 +29,7 @@ fn switch_row(id: &'static str, title: &'static str, line: &'static str, on: boo
         .justify_between()
         .gap_4()
         .child(div().flex().flex_col().gap_1().child(medium(title)).child(div().text_color(rgb(t::MUTED)).child(line)))
-        .child(ui::switch(id, on).on_mouse_down(
-            MouseButton::Left,
+        .child(ui::switch(id, on).on_release(
             cx.listener(move |_, _, _, cx| {
                 flip(!on);
                 cx.notify();
@@ -81,8 +81,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .gap_3()
         .child(medium("Running"))
         .child(chip(format!("v{version}"), false))
-        .child(ui::button("updates-whats-new", ui::Tone::Ghost, ui::Size::XSmall).child("What\u{2019}s new").on_mouse_down(
-            MouseButton::Left,
+        .child(ui::button("updates-whats-new", ui::Tone::Ghost, ui::Size::XSmall).child("What\u{2019}s new").on_release(
             cx.listener(move |this, _, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 st.user_settings = None;
@@ -114,7 +113,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         Some(v) => success_button("updates-restart")
             .child(icons::icon(icons::CLOCK_CLOCKWISE_FILL, 16.0, t::BG))
             .child(format!("Restart and update to v{v}"))
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            .on_release(cx.listener(|_, _, _, cx| {
                 updater::restart_now();
                 cx.notify();
             }))
@@ -127,7 +126,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             if checking {
                 ui::off(b).into_any_element()
             } else {
-                b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                b.on_release(cx.listener(|_, _, _, cx| {
                     updater::check_now();
                     cx.notify();
                 }))
