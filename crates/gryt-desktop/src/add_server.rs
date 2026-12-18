@@ -460,7 +460,11 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
             }
             Event::Refused(_, r) => {
                 let error = r.error.as_deref().or(r.code.as_deref()).unwrap_or("unknown");
-                outcome = Some(Err(a::describe_join_error(error, r.message.as_deref())));
+                let mut refused = a::describe_join_error(error, r.message.as_deref());
+                if refused.0 == a::Refused::AccountRequired && crate::account::for_session().is_some() {
+                    refused.1 = "This server didn't accept your Gryt account. Sign in again from the menu at the bottom left, then try again.".into();
+                }
+                outcome = Some(Err(refused));
                 false
             }
             Event::WrongHost { claimed } => {
