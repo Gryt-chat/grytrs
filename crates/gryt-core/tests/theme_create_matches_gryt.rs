@@ -27,6 +27,7 @@ fn options(v: &Value) -> ThemeOptions {
         motion,
         glass: Vec::new(),
         look: None,
+        sizes: Vec::new(),
     }
 }
 
