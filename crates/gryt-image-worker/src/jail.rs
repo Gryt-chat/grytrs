@@ -179,6 +179,10 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
     Ok(RunResult { code: status.code(), stdout, stderr, timed_out, too_big })
 }
 
+pub fn unjailed_allowed(flag: Option<&str>, node_env: Option<&str>) -> bool {
+    flag == Some("1") || node_env.is_some_and(|e| !e.eq_ignore_ascii_case("production"))
+}
+
 pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjailed: bool) -> Result<Reencoded, String> {
     let Some(socket) = socket.filter(|s| !s.is_empty()) else {
         if !allow_unjailed {
@@ -250,6 +254,23 @@ mod tests {
         assert!(r.timed_out && t.elapsed() < Duration::from_secs(5));
         let r = run(Path::new("/usr/bin/yes"), &[], Path::new("/dev/null"), Duration::from_secs(10), 1000).unwrap();
         assert!(r.too_big && !r.timed_out);
+    }
+
+    #[test]
+    fn unjailed_in_dev_or_with_the_flag() {
+        for (flag, env, want) in [
+            (None, None, false),
+            (None, Some("production"), false),
+            (None, Some("PRODUCTION"), false),
+            (Some("0"), Some("production"), false),
+            (Some("true"), None, false),
+            (None, Some("development"), true),
+            (None, Some(""), true),
+            (Some("1"), None, true),
+            (Some("1"), Some("production"), true),
+        ] {
+            assert_eq!(unjailed_allowed(flag, env), want, "{flag:?} {env:?}");
+        }
     }
 
     #[test]
