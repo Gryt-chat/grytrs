@@ -45,9 +45,7 @@ fn shell(
         .overflow_y_scroll()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -595,9 +593,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
         .h(px(tall))
         .p_3()
         .rounded(px(t::radius_surface()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(nav)
         .child(section);
