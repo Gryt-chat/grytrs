@@ -1604,6 +1604,8 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 .items_center()
                 .justify_center()
                 .gap(px(6.0))
+                // Cupertino: one floating glass capsule holds the controls, as FaceTime's does.
+                .when(t::cupertino(), |d| d.p(px(6.0)).rounded_full().map(ui::bar_glass))
                 .child({
                     let button = bar_button(
                         "call-mute",
@@ -1733,7 +1735,7 @@ fn bar_button(
         .justify_center()
         .size(px(44.0))
         .rounded(px(22.0))
-        .bg(rgb(fill))
+        .map(|d| if t::cupertino() && !leave && state == State::Idle { d.bg(ui::system_fill(false)) } else { d.bg(rgb(fill)) })
         .when(blocked, |d| d.opacity(0.6).cursor_not_allowed())
         .when(!blocked, |d| d.cursor_pointer())
         .when_some(blocked.then(|| server_block_tip(id)).flatten(), |d, tip| d.tooltip(ui::tip(tip)))
