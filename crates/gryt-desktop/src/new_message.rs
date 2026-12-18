@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::new_message::{self as nm, Candidate, Mode};
@@ -143,8 +144,7 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
             crate::ui::icon_button("new-message-close", crate::ui::Tone::Ghost, crate::ui::Size::Small)
                 .aria_label("Close")
                 .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.close_new_message();
                         cx.notify();
@@ -160,8 +160,7 @@ fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
             .flex_1()
             .when(waiting, |d| d.opacity(0.5))
             .when(!waiting, |d| {
-                d.on_mouse_down(
-                    MouseButton::Left,
+                d.on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.set_new_message_mode(which == Mode::Group);
                         cx.notify();
@@ -259,8 +258,7 @@ fn chip(c: &Candidate, cx: &mut Context<Client>) -> AnyElement {
                 .p(px(2.0))
                 .cursor_pointer()
                 .child(icons::icon(icons::X_BOLD, 10.0, t::NEUTRAL_11))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         let (host, id) = args.clone();
                         this.toggle_new_message_pick(&host, &id);
@@ -419,8 +417,7 @@ fn row(
             .child(face(view, c))
             .child(label)
             .when(!elsewhere && !waiting, |d| {
-                d.on_mouse_down(
-                    MouseButton::Left,
+                d.on_release(
                     cx.listener(move |this, _, _, cx| {
                         let (host, id) = args.clone();
                         this.toggle_new_message_pick(&host, &id);
@@ -458,8 +455,7 @@ fn row(
             .child("…")
     }))
     .when(!waiting, |d| {
-        d.on_mouse_down(
-            MouseButton::Left,
+        d.on_release(
             cx.listener(move |this, _, _, cx| {
                 let (host, id) = args.clone();
                 this.start_direct_message(&host, &id);
@@ -495,8 +491,7 @@ fn footer(view: &Shared, waiting: bool, cx: &mut Context<Client>) -> AnyElement 
                 .when(!ready, ui::off)
                 .child(if waiting { nm::CREATING_LABEL } else { nm::CREATE_LABEL })
                 .when(ready, |d| {
-                    d.on_mouse_down(
-                        MouseButton::Left,
+                    d.on_release(
                         cx.listener(|this, _, _, cx| {
                             this.create_group();
                             cx.notify();
