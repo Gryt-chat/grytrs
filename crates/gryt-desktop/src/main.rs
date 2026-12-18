@@ -3734,6 +3734,7 @@ impl Client {
         let before = voice_moved::Snap::of(&self.shared.lock().expect("ui state"));
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
+        let mut mine: Option<f32> = None;
         let mut helper_exited = false;
         while let Ok(line) = self.engine.rx.try_recv() {
             let r = match line {
@@ -3796,6 +3797,7 @@ impl Client {
             call_stats::note_worst(&r.rtt, &r.buffered);
             rtt = Some(r.rtt.clone());
             levels = Some(r.levels.clone());
+            mine = Some(if r.mic_speaking { unit(r.mic_db) } else { 0.0 });
         }
         if helper_exited && tray::session_ending() {
             eprintln!("engine   helper exited as the session ends");
@@ -3824,9 +3826,11 @@ impl Client {
             let by_member = shared.members.iter().zip(&senders).filter_map(|(m, id)| Some((m.id.clone(), *rtt.get(&(*id)?)?))).collect();
             shared.peer_rtt = by_member;
         }
+        let me = shared.me.clone();
         for (row, id) in shared.members.iter_mut().zip(senders) {
             if let Some(levels) = &levels {
-                row.target = retarget(levels, id);
+                // The engine only reports senders it receives, so our own row follows the mic.
+                row.target = match mine { Some(level) if row.id == me => level, _ => retarget(levels, id) };
             }
             row.level = gryt_core::speaking::smooth(row.level, row.target);
         }
