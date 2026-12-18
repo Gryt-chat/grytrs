@@ -1,6 +1,7 @@
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::identity_prompts::short_date;
 use gryt_core::key_book;
@@ -65,8 +66,7 @@ fn text_link(id: &'static str, label: &'static str, on: impl Fn(&mut Client) + '
         .underline()
         .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
         .child(label)
-        .on_mouse_down(
-            gpui::MouseButton::Left,
+        .on_release(
             cx.listener(move |c, _, _, cx| {
                 on(c);
                 cx.notify();
@@ -83,8 +83,7 @@ fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut C
                 .items_center()
                 .child({
                     let field = field.clone();
-                    ui::button("pair-words-use", ui::Tone::Primary, ui::Size::Small).child(p::WORDS_USE).on_mouse_down(
-                        gpui::MouseButton::Left,
+                    ui::button("pair-words-use", ui::Tone::Primary, ui::Size::Small).child(p::WORDS_USE).on_release(
                         cx.listener(move |c, _, _, cx| {
                             let typed = field.read(cx).text().to_string();
                             crate::account_key::restore(c, &typed);
@@ -221,7 +220,7 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .size(px(side))
             .cursor_pointer()
             .child(crate::linking::qr_code_sized(&p::link_url(qr), side))
-            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            .on_release(cx.listener(|_, _, _, cx| {
                 BIG_QR.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
                 cx.notify();
             }))
@@ -389,8 +388,7 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 pub fn new_key(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let day = view.pairing.new_key.clone()?;
     let date = key_book::day_ms(&day).map_or(day, |ms| crate::locale_skeleton(ms, "MMMd", "%b %-d"));
-    let change = ui::button("new-key-password", ui::Tone::Neutral, ui::Size::Medium).child(key_book::CHANGE_PASSWORD).on_mouse_down(
-        MouseButton::Left,
+    let change = ui::button("new-key-password", ui::Tone::Neutral, ui::Size::Medium).child(key_book::CHANGE_PASSWORD).on_release(
         cx.listener(|c, _, _, cx| {
             edit(c, |s| s.new_key = None);
             cx.open_url(&gryt_core::oidc::account_url(&crate::account::issuer()));
@@ -414,8 +412,7 @@ pub fn not_me(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.pairing.not_me {
         return None;
     }
-    let change = ui::button("not-me-password", ui::Tone::Primary, ui::Size::Medium).child(at::CHANGE_PASSWORD).on_mouse_down(
-        MouseButton::Left,
+    let change = ui::button("not-me-password", ui::Tone::Primary, ui::Size::Medium).child(at::CHANGE_PASSWORD).on_release(
         cx.listener(|c, _, _, cx| {
             edit(c, |s| s.not_me = false);
             cx.open_url(&gryt_core::oidc::account_url(&crate::account::issuer()));

@@ -1,6 +1,7 @@
 use crate::user_settings::container;
 use crate::{icons, theme as t, ui, Client};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::profile_settings as ps;
 use gryt_core::session::Command;
@@ -168,8 +169,10 @@ fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Cli
         .text_size(px(t::TEXT_SM))
         .child(current)
         .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-            SELECT_OPEN.fetch_xor(true, Ordering::Relaxed);
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, e: &gpui::MouseDownEvent, _, cx| {
+            if !SELECT_OPEN.fetch_xor(true, Ordering::Relaxed) {
+                crate::ui::menu_pressed(e.position);
+            }
             cx.notify();
         }));
     let rows = list.len();
@@ -192,7 +195,7 @@ fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Cli
                     .text_size(px(t::TEXT_SM))
                     .child(label)
                     .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         SELECT_OPEN.store(false, Ordering::Relaxed);
                         set_tab(this, &value);
                         cx.notify();
@@ -218,8 +221,7 @@ fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
         .justify_center()
         .py_1()
         .child(crate::ui::tab_list().children(list.into_iter().enumerate().map(|(i, (value, label))| {
-            crate::ui::tab(("profile-tab", i), label, value == active).on_mouse_down(
-                MouseButton::Left,
+            crate::ui::tab(("profile-tab", i), label, value == active).on_release(
                 cx.listener(move |this, _, _, cx| {
                     set_tab(this, &value);
                     cx.notify();
@@ -289,7 +291,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                                 .shadow_sm()
                                 .child(icons::icon(icons::CAMERA_FILL, 14.0, t::ON_ACCENT)),
                         )
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        .on_release(cx.listener(|_, _, _, cx| {
                             if !crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed) {
                                 crate::owl_designer::open(current_tab());
                             }
@@ -307,8 +309,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                 return ui::off(button);
             }
             let label = label.clone();
-            button.on_mouse_down(
-                MouseButton::Left,
+            button.on_release(
                 cx.listener(move |_, _, _, cx| {
                     *REMOVE_CONFIRM.lock().expect("confirm") = Some((current_tab(), label.clone()));
                     cx.notify();
@@ -351,7 +352,7 @@ fn copy_outward(c: &Client, tab: &str, cx: &mut Context<Client>) -> Option<AnyEl
     let button = if busy {
         ui::off(button)
     } else {
-        button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        button.on_release(cx.listener(move |this, _, _, cx| {
             crate::avatar_change::copy_everywhere(this, &host);
             cx.notify();
         }))
@@ -386,7 +387,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             let button = if busy() {
                 ui::off(button)
             } else {
-                button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                button.on_release(cx.listener(|this, _, _, cx| {
                     sync_all(this);
                     cx.notify();
                 }))
@@ -432,7 +433,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .flex_none()
                         .tooltip(ui::tip(if copied { ps::COPIED_TIP } else { ps::COPY_USER_ID }))
                         .child(icons::icon(if copied { icons::CHECK_REGULAR } else { icons::COPY_FILL }, 12.0, t::TEXT))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        .on_release(cx.listener(|_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(ps::EPHEMERAL_DEVICE_ID.into()));
                             *COPIED_UNTIL.lock().expect("copied") = crate::now_ms() + 2000;
                             std::thread::spawn(|| {

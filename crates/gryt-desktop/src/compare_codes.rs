@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use crate::theme::rgb;
 use crate::{theme as t, ui, Client, Shared};
@@ -74,23 +75,23 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let mut row = div().flex().flex_wrap().justify_end().gap_2();
     if c.offer {
         body = body.child(text(format!("A new key usually means {name}\u{2019}s old messages are gone from their side. You can send them your copy of this conversation.")));
-        row = row.child(button("compare-not-now", ui::Tone::Neutral, "Not now".into()).on_mouse_down(MouseButton::Left, close(cx)));
-        row = row.child(button("compare-send", ui::Tone::Primary, "Send them your copy".into()).on_mouse_down(MouseButton::Left, send_copy(&peer, &name, cx)));
+        row = row.child(button("compare-not-now", ui::Tone::Neutral, "Not now".into()).on_release(close(cx)));
+        row = row.child(button("compare-send", ui::Tone::Primary, "Send them your copy".into()).on_release(send_copy(&peer, &name, cx)));
     } else {
         if let (Some(_), Some(conversation)) = (&code, view.dm_open.clone().filter(|_| crate::chat::dm_peer(view).as_deref() == Some(peer.as_str()))) {
-            row = row.child(button("compare-call", ui::Tone::Neutral, format!("Call {name}")).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            row = row.child(button("compare-call", ui::Tone::Neutral, format!("Call {name}")).on_release(cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").compare = None;
                 this.start_call(&conversation);
                 cx.notify();
             })));
         }
         if code.is_some() && !compared {
-            row = row.child(button("compare-different", ui::Tone::Neutral, "Not the same".into()).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            row = row.child(button("compare-different", ui::Tone::Neutral, "Not the same".into()).on_release(cx.listener(|this, _, _, cx| {
                 set(this, |c| c.different = true);
                 cx.notify();
             })));
             let (p, n) = (peer.clone(), name.clone());
-            row = row.child(button("compare-match", ui::Tone::Primary, "They match".into()).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            row = row.child(button("compare-match", ui::Tone::Primary, "They match".into()).on_release(cx.listener(move |this, _, _, cx| {
                 if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
                     let _ = mls.send(crate::mls_desktop::Job::MarkCompared { peer: p.clone(), name: n.clone() });
                 }
@@ -98,13 +99,13 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             })));
         }
         if compared && view.mls.is_some() {
-            row = row.child(button("compare-offer", ui::Tone::Neutral, "Send them your copy".into()).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            row = row.child(button("compare-offer", ui::Tone::Neutral, "Send them your copy".into()).on_release(cx.listener(|this, _, _, cx| {
                 set(this, |c| c.offer = true);
                 cx.notify();
             })));
         }
         if code.is_none() || compared {
-            row = row.child(button("compare-close", ui::Tone::Neutral, "Close".into()).on_mouse_down(MouseButton::Left, close(cx)));
+            row = row.child(button("compare-close", ui::Tone::Neutral, "Close".into()).on_release(close(cx)));
         }
     }
     Some(crate::confirm_dialog::backdrop("compare-codes", body.child(row)))

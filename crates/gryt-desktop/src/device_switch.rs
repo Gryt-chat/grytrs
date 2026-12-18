@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -87,8 +88,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             ui::button("device-switch-ok", ui::Tone::Primary, ui::Size::Small)
                 .mt_2()
                 .child(crate::ui::lift("Got it"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.close_device_switch();
                         cx.notify();
@@ -102,8 +102,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .top(px(12.0))
                 .right(px(12.0))
                 .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.close_device_switch();
                         cx.notify();

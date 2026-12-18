@@ -1,7 +1,8 @@
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::pairing::{alert, Severity};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::pairing::{self as p, HistoryProgress};
 use std::sync::{Arc, Mutex};
@@ -177,8 +178,7 @@ fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Clie
         .top_3()
         .right_3()
         .child(icons::icon(icons::X_REGULAR, 16.0, t::TEXT))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 close(this);
                 cx.notify();
@@ -224,8 +224,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(qr_code(&p::link_url(&qr)))
             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(p::LINK_OR_TYPE))
             .child(div().font_family(t::font_mono()).text_size(px(24.0)).line_height(px(32.0)).text_color(rgb(t::TEXT)).child(code))
-            .child(ui::button("link-copy-code", ui::Tone::Neutral, ui::Size::Small).child(if copied { p::LINK_CODE_COPIED } else { p::LINK_COPY_CODE }).on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("link-copy-code", ui::Tone::Neutral, ui::Size::Small).child(if copied { p::LINK_CODE_COPIED } else { p::LINK_COPY_CODE }).on_release(
                 cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                     edit(this, |s| s.copied = Some(copy.clone()));
@@ -340,8 +339,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                 .child(
                     row()
                         .child(
-                            ui::button("approve-continue", ui::Tone::Primary, ui::Size::Small).child(p::CONTINUE).on_mouse_down(
-                                MouseButton::Left,
+                            ui::button("approve-continue", ui::Tone::Primary, ui::Size::Small).child(p::CONTINUE).on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     let typed = field.read(cx).text().to_string();
                                     if typed.trim().is_empty() {
@@ -380,8 +378,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
             let approve = ui::button("approve-yes", ui::Tone::Primary, ui::Size::Small)
                 .child(crate::ui::lift(p::approve_button(seconds)))
                 .when(seconds == 0, ui::off)
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         if seconds > 0 {
                             crate::pairing_run::approve(this);

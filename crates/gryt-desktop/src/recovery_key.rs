@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use gryt_core::identity_backup;
 
@@ -139,7 +140,7 @@ fn icon_button(id: &'static str, tone: ui::Tone, glyph: &'static str, label: &'s
         .gap(px(6.0))
         .child(icons::icon(glyph, 16.0, if tone == ui::Tone::Primary { t::ON_ACCENT } else { t::TEXT }))
         .child(label)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             on(this, cx);
             cx.notify();
         }))
@@ -190,11 +191,11 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     div()
                         .flex()
                         .gap_2()
-                        .child(ui::button("recovery-use", ui::Tone::Primary, ui::Size::Small).child("Use recovery key").on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .child(ui::button("recovery-use", ui::Tone::Primary, ui::Size::Small).child("Use recovery key").on_release(cx.listener(|this, _, _, cx| {
                             restore(this, cx);
                             cx.notify();
                         })))
-                        .child(ui::button("recovery-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .child(ui::button("recovery-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(|this, _, _, cx| {
                             close(this);
                             cx.notify();
                         }))),
@@ -209,7 +210,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .border_color(rgb(t::BORDER))
                         .pt_3()
                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Have an older Gryt backup file?"))
-                        .child(ui::button("recovery-import-file", ui::Tone::Ghost, ui::Size::Small).child("Import backup file").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| pick_file(cx)))),
+                        .child(ui::button("recovery-import-file", ui::Tone::Ghost, ui::Size::Small).child("Import backup file").on_release(cx.listener(|_, _, _, cx| pick_file(cx)))),
                 )
                 .into_any_element(),
         ),
@@ -242,13 +243,13 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                             if busy {
                                 ui::off(button)
                             } else {
-                                button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                button.on_release(cx.listener(|this, _, _, cx| {
                                     unlock_file(this, cx);
                                     cx.notify();
                                 }))
                             }
                         })
-                        .child(ui::button("recovery-unlock-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        .child(ui::button("recovery-unlock-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(|this, _, _, cx| {
                             close(this);
                             this.backup_password_input.update(cx, |f, cx| f.set_text_quietly("", cx));
                             cx.notify();

@@ -2,7 +2,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use crate::theme::{rgb, rgba};
 use crate::{icons, theme as t, ui, Client};
@@ -245,8 +246,7 @@ pub fn strip(cx: &mut Context<Client>) -> Option<AnyElement> {
             .border_color(tint(0x33))
             .child(icons::icon(icons::WARNING_FILL, 14.0, t::WARNING_11))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::WARNING_11)).child(says))
-            .child(ui::button("keyring-retry", ui::Tone::Ghost, ui::Size::XSmall).child("Try again").on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button("keyring-retry", ui::Tone::Ghost, ui::Size::XSmall).child("Try again").on_release(
                 cx.listener(|_, _, _, cx| {
                     std::thread::spawn(retry);
                     cx.notify();
