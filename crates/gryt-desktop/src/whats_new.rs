@@ -34,10 +34,10 @@ fn scroll() -> gpui::ScrollHandle {
     crate::tour::pane("whats-new")
 }
 
-fn area(group: gpui::Div, bg: u32, inset: f32, icon: &'static str, label: impl Into<gpui::SharedString>, (ink, icon_ink): (u32, u32), rows: gpui::Div) -> gpui::Div {
+fn area(group: gpui::Div, bg: gpui::Hsla, inset: f32, icon: &'static str, label: impl Into<gpui::SharedString>, (ink, icon_ink): (u32, u32), rows: gpui::Div) -> gpui::Div {
     let label = label.into();
     let copy = label.clone();
-    let pin = move || area_heading(icon, copy.clone(), ink, icon_ink).bg(rgb(bg)).into_any_element();
+    let pin = move || area_heading(icon, copy.clone(), ink, icon_ink).bg(bg).into_any_element();
     group.relative().child(crate::sticky::measure("whats-new", &scroll(), inset, AREA_H, pin)).child(area_heading(icon, label, ink, icon_ink)).child(rows)
 }
 
@@ -216,7 +216,7 @@ fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
                     .bg(rgb(t::DANGER_2))
                     .border_1()
                     .border_color(rgb(t::DANGER_6)),
-                t::DANGER_2,
+                rgb(t::DANGER_2).into(),
                 12.0,
                 icons::SHIELD_CHECK_FILL,
                 wn::SECURITY,
@@ -229,7 +229,7 @@ fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
         body = body.child(rows(&groups[0].changes, column, t::BORDER).mt(px(12.0)));
     } else {
         for g in groups {
-            body = body.child(area(div().mt(px(18.0)), t::SURFACE, 0.0, area_icon(&g.area), g.label, (t::MUTED, t::ACCENT_11), rows(&g.changes, column, t::BORDER)));
+            body = body.child(area(div().mt(px(18.0)), crate::ui::sheet_fill(), 0.0, area_icon(&g.area), g.label, (t::MUTED, t::ACCENT_11), rows(&g.changes, column, t::BORDER)));
         }
     }
     body
@@ -456,7 +456,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }),
         ));
-    let popup = crate::ui::glass(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
+    let popup = crate::ui::sheet(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
         .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(crate::sticky::pinned("whats-new", &scroll(), PAD_X, PAD_X)))
         .child(foot);

@@ -1180,13 +1180,22 @@ pub fn sheet<E: gpui::Styled>(e: E) -> E {
     if !glassy() {
         return glass(e);
     }
+    e.backdrop_glass(sheet_glass())
+}
+
+// The colour a sheet reads as, for solid strips pinned on top of it.
+pub fn sheet_fill() -> gpui::Hsla {
+    if !glassy() { rgb(t::SURFACE).into() } else { gpui::Hsla { a: 1.0, ..sheet_glass().tint } }
+}
+
+fn sheet_glass() -> gpui::BackdropGlass {
     let mut g = t::dialog_glass();
     g.tint.a = g.tint.a.max(0.85);
     // macOS 26 sheets (Music, System Settings) are the sidebar's colour and nearly opaque.
     if t::cupertino() {
         g = g.tinted(rgb(t::SURFACE_RAISED).into(), 0.97);
     }
-    e.backdrop_glass(g)
+    g
 }
 
 // `@gryt/ui`'s Popover popup. The caller places it and closes it on a click outside.
