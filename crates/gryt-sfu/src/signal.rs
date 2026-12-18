@@ -247,6 +247,9 @@ pub fn start_sweeps(sfu: &Arc<Sfu>) {
             let (rooms, peers) = s.rooms.stats();
             crate::metrics::ROOMS.store(rooms as i64, Relaxed);
             crate::metrics::PEERS.store(peers as i64, Relaxed);
+            let now = std::time::Instant::now();
+            let tracks: usize = [Some(&s.audio), s.video.as_ref()].into_iter().flatten().map(|h| h.active_tracks(now, std::time::Duration::from_secs(15))).sum();
+            crate::metrics::TRACKS.store(tracks as i64, Relaxed);
         }
     });
     let s = sfu.clone();

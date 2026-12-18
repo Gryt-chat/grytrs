@@ -8,6 +8,8 @@ pub static WEBSOCKETS: AtomicI64 = AtomicI64::new(0);
 pub static PING_TIMEOUTS: AtomicU64 = AtomicU64::new(0);
 pub static IN_FLIGHT: AtomicI64 = AtomicI64::new(0);
 pub static SCRAPES: AtomicU64 = AtomicU64::new(0);
+pub static TRACKS: AtomicI64 = AtomicI64::new(0);
+pub static TRACKS_REFUSED: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 pub struct Bytes {
@@ -58,6 +60,8 @@ pub fn render() -> String {
     }
     family(&mut out, "gryt_sfu_peers_active", "Total number of connected peers across all rooms", "gauge", &[(String::new(), gauge(&PEERS))]);
     family(&mut out, "gryt_sfu_rooms_active", "Number of active rooms", "gauge", &[(String::new(), gauge(&ROOMS))]);
+    family(&mut out, "gryt_sfu_tracks_active", "Number of active media tracks being forwarded", "gauge", &[(String::new(), gauge(&TRACKS))]);
+    family(&mut out, "gryt_sfu_tracks_refused_total", "Media tracks refused because the client token did not grant the capability", "counter", &[(String::new(), TRACKS_REFUSED.load(Relaxed))]);
     family(&mut out, "gryt_sfu_websocket_connections_active", "Number of active WebSocket connections", "gauge", &[(String::new(), gauge(&WEBSOCKETS))]);
     family(&mut out, "gryt_sfu_websocket_ping_timeouts_total", "WebSocket connections closed because the peer stopped answering pings", "counter", &[(String::new(), PING_TIMEOUTS.load(Relaxed))]);
     family(&mut out, "promhttp_metric_handler_requests_in_flight", "Current number of scrapes being served.", "gauge", &[(String::new(), gauge(&IN_FLIGHT))]);
@@ -69,6 +73,14 @@ pub fn render() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn track_families_are_always_there_with_go_names_and_help() {
+        let out = super::render();
+        for line in ["# HELP gryt_sfu_tracks_active Number of active media tracks being forwarded", "# TYPE gryt_sfu_tracks_active gauge", "# HELP gryt_sfu_tracks_refused_total Media tracks refused because the client token did not grant the capability", "# TYPE gryt_sfu_tracks_refused_total counter"] {
+            assert!(out.lines().any(|l| l == line), "{line}");
+        }
+    }
+
     #[test]
     fn writes_numbers_as_go_does() {
         let g = super::go_g;

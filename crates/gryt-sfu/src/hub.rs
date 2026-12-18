@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub trait Out: Send + Sync {
     fn send(&self, b: &[u8]);
@@ -85,6 +85,8 @@ pub(crate) struct MemberState {
     pings: Bucket,
     pongs: Bucket,
     pub(crate) resend_credit: usize,
+    tracks: HashMap<u8, Instant>,
+    refused: HashSet<u8>,
     pub(crate) video: Option<Box<crate::video::Kept>>,
     pub(crate) wants: HashMap<u32, HashMap<u8, u8>>,
 }
@@ -207,6 +209,11 @@ impl Hub {
         self.state.lock().unwrap().rooms.get(room_id).map(|r| r.iter().map(|(p, m)| (p.clone(), m.id)).collect()).unwrap_or_default()
     }
 
+    pub fn active_tracks(&self, now: Instant, within: Duration) -> usize {
+        let s = self.state.lock().unwrap();
+        s.rooms.values().flat_map(|r| r.values()).map(|m| m.st.lock().unwrap().tracks.values().filter(|at| now.saturating_duration_since(**at) <= within).count()).sum()
+    }
+
     pub fn drop_peer(&self, peer_id: &str) {
         let found: Vec<Arc<Member>> = self.state.lock().unwrap().rooms.values().filter_map(|r| r.get(peer_id).cloned()).collect();
         for m in found {
@@ -253,17 +260,29 @@ impl Hub {
             }
             return;
         }
-        if !(self.kind.valid)(b) || !m.is_virtual && self.may_send.get().is_some_and(|f| !f(&m.room_id, &m.peer_id, b)) {
+        if !(self.kind.valid)(b) {
+            return;
+        }
+        let track = if self.kind.controls { b[2] } else { 0 };
+        if !m.is_virtual && self.may_send.get().is_some_and(|f| !f(&m.room_id, &m.peer_id, b)) {
+            if m.st.lock().unwrap().refused.insert(track) {
+                crate::metrics::TRACKS_REFUSED.fetch_add(1, Ordering::Relaxed);
+            }
             return;
         }
         let s = self.state.lock().unwrap();
         let allowed = {
             let mut st = m.st.lock().unwrap();
-            match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
+            st.refused.remove(&track);
+            let allowed = match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
                 Some(PROBE_PING) => st.pings.allow(now, PING_RATE, PING_RATE),
                 Some(_) => st.pongs.allow(now, PONG_RATE, PONG_RATE),
                 None => st.rate.allow(now, self.kind.rate, self.kind.burst),
+            };
+            if allowed {
+                st.tracks.insert(track, now);
             }
+            allowed
         };
         if !allowed {
             return;
@@ -380,6 +399,27 @@ mod tests {
         *may.lock().unwrap() = true;
         hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         assert_eq!(b.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn refusals_count_once_a_track_and_tracks_are_active_while_they_send() {
+        let hub = Hub::new(VIDEO);
+        let may = Arc::new(Mutex::new(false));
+        let m2 = may.clone();
+        let _ = hub.may_send.set(Box::new(move |_, _, b| b[2] != 0 && *m2.lock().unwrap()));
+        let ma = hub.join("r", "pa", Box::new(Rec(Arc::default())), None);
+        let _mb = hub.join("r", "pb", Box::new(Rec(Arc::default())), None);
+        let now = Instant::now();
+        let refused = || ma.st.lock().unwrap().refused.len();
+        hub.forward(&ma, &piece(1, 1), now);
+        hub.forward(&ma, &piece(1, 2), now);
+        hub.forward(&ma, &piece(0, 1), now);
+        assert_eq!((refused(), hub.active_tracks(now, Duration::from_secs(15))), (2, 0), "a refused track counted twice or went out");
+        *may.lock().unwrap() = true;
+        hub.forward(&ma, &piece(1, 3), now);
+        hub.forward(&ma, &piece(0x81, 3), now);
+        assert_eq!((refused(), hub.active_tracks(now, Duration::from_secs(15))), (1, 2), "a granted track still counts as refused");
+        assert_eq!(hub.active_tracks(now + Duration::from_secs(16), Duration::from_secs(15)), 0, "a track that went quiet is still active");
     }
 
     fn piece(track: u8, frame: u8) -> Vec<u8> {
