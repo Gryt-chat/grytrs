@@ -11134,7 +11134,8 @@ fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui
         .flex_col()
         .flex_none()
         .ml(px(-16.0))
-        .my(px(-16.0))
+        .mt(px(-16.0 - titlebar::inset()))
+        .mb(px(-16.0))
         .bg(rgb(t::SURFACE_RAISED))
         .child(
             div().id("sidebar-drag").flex_none().h(px(36.0)).on_mouse_down(MouseButton::Left, |e, window, _| {
@@ -12482,6 +12483,7 @@ impl Render for Client {
             .min_h(px(0.0))
             .w_full()
             .when(!view.tiny(), |d| d.gap_4().p_4())
+            .when(!view.tiny() && titlebar::inset() > 0.0, |d| d.pt(px(16.0 + titlebar::inset())))
             .when(service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
@@ -12814,6 +12816,7 @@ impl Render for Client {
             }))
             .child(titlebar::bar(window))
             .child(app)
+            .children(titlebar::overlay(window))
             .child(frame_timing::painted())
             .child(webview::sweep(OVERLAYS.lock().unwrap().as_ref().is_some_and(|o| !o.is_empty())))
             .children(titlebar::resize_edges(window))
