@@ -10426,7 +10426,7 @@ fn sidebar(
                         .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu)),
                 )
         } else {
-            ui::surface(false)
+            (if t::cupertino() { div() } else { ui::surface(false) })
                 .p_0()
                 .w_full()
                 .flex_none()
@@ -10438,9 +10438,10 @@ fn sidebar(
                         .flex()
                         .w_full()
                         .p_4()
+                        .when(t::cupertino(), |d| d.px_2().py_2())
                         .items_center()
                         .gap_2()
-                        .rounded(px(t::radius_lg()))
+                        .rounded(px(if t::cupertino() { 10.0 } else { t::radius_lg() }))
                         .cursor_pointer()
                         .child(probe::probe(server_menu::TRIGGER))
                         .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu))
@@ -10454,8 +10455,8 @@ fn sidebar(
                                 .child(
                                     div()
                                         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(px(t::TEXT_BASE))
-                                        .line_height(px(24.0))
+                                        .text_size(px(if t::cupertino() { 15.0 } else { t::TEXT_BASE }))
+                                        .line_height(px(if t::cupertino() { 20.0 } else { 24.0 }))
                                         .text_color(rgb(t::TEXT))
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -11157,10 +11158,12 @@ fn member_heading(title: &str, count: usize) -> gpui::Div {
         .pb(px(6.0))
         .text_size(px(t::TEXT_XS))
         .line_height(px(16.0))
-        .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
-        .letter_spacing(px(t::TEXT_XS * 0.025))
         .text_color(rgb(t::MUTED))
-        .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase())))
+        .map(|d| if t::cupertino() {
+            d.text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ui::lift(format!("{title} \u{2014} {count}")))
+        } else {
+            d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).letter_spacing(px(t::TEXT_XS * 0.025)).child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase())))
+        })
 }
 
 fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> impl IntoElement {
