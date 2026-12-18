@@ -209,14 +209,24 @@ fn gif_frames(b: &[u8]) -> Result<u64, String> {
     Ok(n)
 }
 
-pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
-    let Some(icc) = icc else { return };
+type Srgb = std::sync::Arc<moxcms::Transform8BitExecutor>;
+
+fn srgb_transform(icc: Option<&[u8]>) -> Option<Srgb> {
     use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
-    let Ok(src) = ColorProfile::new_from_slice(icc) else { return };
+    let src = ColorProfile::new_from_slice(icc?).ok()?;
     if src.color_space != DataColorSpace::Rgb {
-        return;
+        return None;
     }
-    let Ok(t) = src.create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()) else { return };
+    src.create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()).ok()
+}
+
+pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
+    if let Some(t) = srgb_transform(icc) {
+        apply_srgb(img, &t);
+    }
+}
+
+fn apply_srgb(img: &mut RgbaImage, t: &Srgb) {
     let row = img.width() as usize * 4;
     let mut out = vec![0u8; row * 64];
     for chunk in img.chunks_mut(row * 64) {
@@ -355,13 +365,17 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
+fn bad_lzw(e: &image::ImageError) -> bool {
+    std::iter::successors(Some(e as &dyn std::error::Error), |e| e.source()).any(|e| e.is::<weezl::LzwError>())
+}
+
 pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterator<Item = Result<Frame, String>> + 'a>>, String> {
-    let (w, h, frames) = match fmt {
+    let (w, h, srgb, frames) = match fmt {
         ImageFormat::Gif => {
             let mut d = GifDecoder::new(Cursor::new(b)).map_err(err)?;
             let (w, h) = d.dimensions();
             d.set_limits(gif_limits(w, h)).map_err(err)?;
-            (w, h, d.into_frames())
+            (w, h, None, d.into_frames())
         }
         ImageFormat::WebP => {
             let mut d = WebPDecoder::new(Cursor::new(b)).map_err(err)?;
@@ -370,7 +384,8 @@ pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterat
             }
             d.set_limits(Limits::default()).map_err(err)?;
             let (w, h) = d.dimensions();
-            (w, h, d.into_frames())
+            let srgb = srgb_transform(d.icc_profile().ok().flatten().as_deref());
+            (w, h, srgb, d.into_frames())
         }
         _ => return Ok(None),
     };
@@ -385,13 +400,18 @@ pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterat
         let f = match (f, check_pixels(w, h, read)) {
             (_, Err(e)) => Err(e),
             (Ok(f), Ok(())) => Ok(f),
-            (Err(_), _) if gif && read > 1 => return None,
+            // libvips ends a GIF at a broken later block, but fails it on bad LZW codes in any frame.
+            (Err(e), _) if gif && read > 1 && !bad_lzw(&e) => return None,
             (Err(e), _) => Err(err(e)),
         };
         done = f.is_err();
         Some(f.map(|f| {
             let (num, den) = f.delay().numer_denom_ms();
-            Frame { delay_ms: if den == 0 { 0 } else { num / den }, img: f.into_buffer() }
+            let mut img = f.into_buffer();
+            if let Some(t) = &srgb {
+                apply_srgb(&mut img, t);
+            }
+            Frame { delay_ms: if den == 0 { 0 } else { num / den }, img }
         }))
     }))))
 }
@@ -451,6 +471,59 @@ mod tests {
         for (b, want) in [(&include_bytes!("testdata/cmyk.jpg")[..], [200, 49, 21]), (include_bytes!("testdata/ycck.jpg"), [191, 81, 44])] {
             let px = still(b, ImageFormat::Jpeg, true).unwrap().img.get_pixel(8, 8).0;
             assert!(px.iter().zip(want).all(|(&a, b)| a.abs_diff(b) <= 3), "{px:?} against {want:?}");
+        }
+    }
+
+    fn gif_of(frames: &[&[u8]], tail: &[u8]) -> Vec<u8> {
+        let mut g = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff".to_vec();
+        for data in frames {
+            g.extend_from_slice(b"\x21\xf9\x04\x00\x0a\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02");
+            g.extend_from_slice(data);
+        }
+        g.extend_from_slice(tail);
+        g
+    }
+
+    #[test]
+    fn a_broken_later_gif_frame_like_libvips() {
+        let (good, bad_code): (&[u8], &[u8]) = (b"\x02\x44\x01\x00", b"\x01\x3c\x00");
+        let read = |b: &[u8]| frames(b, ImageFormat::Gif).unwrap().unwrap().take(8).map(|f| f.is_ok()).collect::<Vec<_>>();
+        assert_eq!(read(&gif_of(&[good, good, good], b";")), [true, true, true]);
+        assert_eq!(read(&gif_of(&[good, good, bad_code], b";")), [true, true, false]);
+        assert_eq!(read(&gif_of(&[good, good], b"\x99")), [true, true]);
+    }
+
+    fn with_chunks(webp: &[u8], chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut out = webp.to_vec();
+        for (tag, data) in chunks {
+            out.extend_from_slice(*tag);
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                out.push(0);
+            }
+        }
+        let size = (out.len() - 8) as u32;
+        out[4..8].copy_from_slice(&size.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn animated_webp_frames_get_icc_but_keep_their_orientation() {
+        let mut second = RgbaImage::from_pixel(8, 4, image::Rgba([40, 200, 60, 255]));
+        let first = second.clone();
+        second.put_pixel(0, 0, image::Rgba([0, 0, 0, 255]));
+        let anim = crate::webp_anim::encode(&[(first, 100), (second, 100)]).unwrap();
+        let exif = b"II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+        let icc = moxcms::ColorProfile::new_adobe_rgb().encode().unwrap();
+        let tagged = with_chunks(&anim, &[(b"EXIF", exif), (b"ICCP", &icc)]);
+        let all = |b: &[u8]| frames(b, ImageFormat::WebP).unwrap().unwrap().take(4).map(|f| f.unwrap().img).collect::<Vec<_>>();
+        let plain = all(&anim);
+        let tinted = all(&tagged);
+        assert_eq!(tinted.iter().map(|f| f.dimensions()).collect::<Vec<_>>(), [(8, 4), (8, 4)]);
+        for f in &tinted {
+            let (p, t) = (plain[0].get_pixel(4, 2).0, f.get_pixel(4, 2).0);
+            assert!(t[0] + 20 < p[0] && t[1].abs_diff(p[1]) < 12, "{t:?} against {p:?}");
         }
     }
 
