@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
-use gpui::{div, prelude::*, px, relative, AnyElement, Context, MouseButton, Rgba};
+use gpui::{div, prelude::*, px, relative, AnyElement, Context, Rgba};
+use crate::ui::Release;
 use gryt_core::theme::document::GrytTheme;
 use gryt_core::theme::library as lib;
 use gryt_core::theme::presets::by_collection;
@@ -283,12 +284,12 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
     let buttons = acts.iter().map(|a| match a {
         Act::Generator => {
             let link = link.clone();
-            ghost(format!("theme-gen-{id}"), icons::PENCIL_SIMPLE_BOLD).on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&link)).into_any_element()
+            ghost(format!("theme-gen-{id}"), icons::PENCIL_SIMPLE_BOLD).on_release(move |_, _, cx| cx.open_url(&link)).into_any_element()
         }
         Act::Copy => {
             let (link, client) = (link.clone(), client.clone());
             ghost(format!("theme-copy-{id}"), icons::LINK_SIMPLE_BOLD)
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                .on_release(move |_, _, cx| {
                     let _ = client.update(cx, |this, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
                         let mut st = this.shared.lock().expect("ui state");
@@ -300,7 +301,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
         Act::Delete => {
             let (key, name, client) = (id.clone(), name.clone(), client.clone());
             ghost(format!("theme-del-{id}"), icons::TRASH_SIMPLE_BOLD)
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                .on_release(move |_, _, cx| {
                     *DELETING.lock().expect("theme delete") = Some((key.clone(), name.clone()));
                     let _ = client.update(cx, |_, cx| cx.notify());
                 })
@@ -342,7 +343,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                 )
                 .child(radius_glyph(radius))
                 .children(active.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                .on_release(move |_, _, cx| {
                     use_theme(if pick == "preset:gryt" { None } else { Some(&pick) });
                     cx.refresh_windows();
                 }),
@@ -394,7 +395,7 @@ fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>,
                 .child(div().flex().flex_none().gap_1().children(accents.into_iter().take(4).map(|c| div().size(px(10.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(c))))
                 .child(div().flex_none().text_size(px(t::TEXT_XS)).font_family(t::font_body()).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(t::MUTED)).child(count.to_string()))
                 .child(caret)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     let mut open = OPEN.lock().expect("theme collections");
                     let list = open.get_or_insert_with(Vec::new);
                     match list.iter().position(|c| *c == key) {
@@ -449,7 +450,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         .child(div().flex().flex_col().gap_1().p_1().rounded(px(t::radius_surface())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(groups))
         .child(
             div().flex().flex_wrap().items_center().gap_3().pt_1().child(
-                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(lib::IMPORT).on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(lib::IMPORT).on_release(cx.listener(|this, _, window, cx| {
                     crate::theme_import::open(this, window, cx);
                     cx.notify();
                 })),
@@ -461,7 +462,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
                     .underline()
                     .cursor_pointer()
                     .child(lib::MAKE_ONE)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(lib::GENERATOR)),
+                    .on_release(|_, _, cx| cx.open_url(lib::GENERATOR)),
             ),
         )
         .into_any_element()

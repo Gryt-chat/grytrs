@@ -1,5 +1,6 @@
 use crate::{theme as t, Client};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::message_style::{self as ms, Side, Style};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -112,7 +113,7 @@ fn choice(id: String, checked: bool, label: &'static str, hint: &'static str, ar
                 .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(crate::ui::lift(label)))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(crate::ui::lift(hint))),
         )
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             pick();
             crate::wake();
             cx.notify();
