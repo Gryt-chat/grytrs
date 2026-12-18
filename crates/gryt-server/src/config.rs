@@ -54,6 +54,7 @@ pub struct Config {
     pub voice_channel_name: Option<String>,
     pub additional_channels: Option<String>,
     pub metrics_port: u16,
+    pub message_cache_ttl_ms: Option<i64>,
 }
 
 impl Config {
@@ -135,6 +136,7 @@ impl Config {
                 Some(Ok(p)) => p,
                 Some(Err(_)) => 0,
             },
+            message_cache_ttl_ms: get("MESSAGE_CACHE_TTL_MS").map_or(Some(30_000), crate::js::parse_int),
         }
     }
 

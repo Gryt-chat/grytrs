@@ -151,7 +151,7 @@ pub(crate) fn resend_with_file(state: &State, db: &Connection, file_id: &str) ->
         let Some(message) = crate::db::messages::message_by_id(db, &c, &m)? else { continue };
         let sender = message.get("sender_server_id").and_then(Value::as_str).unwrap_or("").to_string();
         let Ok(kind) = crate::chat::conversation_access(db, &c, &sender)? else { continue };
-        let Some(enriched) = crate::chat::enrich_attachments(db, vec![message])?.pop() else { continue };
+        let Some(enriched) = crate::chat::enrich_attachments(state, db, vec![message])?.pop() else { continue };
         let Some(files) = enriched.get("enriched_attachments") else { continue };
         let payload = json!({ "conversation_id": c, "message_id": m, "enriched_attachments": files });
         for r in crate::edits::recipients(state, db, &c, kind == "dm")? {

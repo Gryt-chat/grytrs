@@ -316,6 +316,7 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
         if let Err(e) = inserted {
             return failed(e);
         }
+        crate::message_cache::appended(state, &db, &channel, &message_id);
         for f in &media.media_file_ids {
             if let Err(e) = db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", [f, &channel, &message_id]) {
                 return failed(e);

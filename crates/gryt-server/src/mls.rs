@@ -754,6 +754,7 @@ fn write_placeholder(state: &State, db: &Connection, me: &str, members: &[String
         "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, ?, ?, NULL, ?)",
         params![conversation_id, message_id, text, seq, me, created_at],
     )?;
+    crate::message_cache::appended(state, db, conversation_id, &message_id);
     let blockers = crate::db::messages::blockers_of_sender(db, me)?;
     let audience: Vec<String> = members.iter().filter(|id| *id != me && !blockers.contains(*id)).cloned().collect();
     let mut msg = Map::new();

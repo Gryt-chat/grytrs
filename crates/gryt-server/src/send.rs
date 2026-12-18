@@ -254,7 +254,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         let Some(written) = msgs::message_by_id(db, conversation_id, id)? else { return Ok(false) };
         let sender = members::user_by_server_id(db, sid)?;
         let again = crate::chat::poll_for_viewer(with_sender(written, sender.as_ref()), Some(sid), crate::time::now_ms());
-        let mut again = crate::chat::enrich_attachments(db, vec![again])?.pop().unwrap_or_default();
+        let mut again = crate::chat::enrich_attachments(state, db, vec![again])?.pop().unwrap_or_default();
         again.insert("nonce".into(), nonce.into());
         conn.emit("chat:new", Value::Object(again));
         Ok(true)
@@ -449,6 +449,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         }
         return Err(e);
     }
+    crate::message_cache::appended(state, db, conversation_id, &id);
 
     for f in &files {
         db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", rusqlite::params![crate::js::string(f), conversation_id, id])?;
@@ -477,7 +478,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         with.insert("profanity_matches".into(), Value::Array(m));
     }
     let live = crate::chat::poll_for_viewer(with, None, now);
-    let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![live])?.pop().unwrap_or_default());
+    let enriched = Value::Object(crate::chat::enrich_attachments(state, db, vec![live])?.pop().unwrap_or_default());
     let thread_update = match &thread_id {
         Some(t) => msgs::bump_thread(db, t, &created_at)?.map(|b| -> rusqlite::Result<Value> {
             let repliers = msgs::recent_repliers(db, std::slice::from_ref(&b.thread_id))?.remove(&b.thread_id).unwrap_or_default();

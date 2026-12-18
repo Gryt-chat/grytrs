@@ -52,6 +52,7 @@ mod management;
 mod media;
 mod metrics;
 mod media_metadata;
+mod message_cache;
 mod members;
 mod moderation;
 mod notices;
