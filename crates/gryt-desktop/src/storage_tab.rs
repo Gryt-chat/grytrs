@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use gryt_core::discord_import::format_file_size as size;
 use gryt_core::session::Command;
@@ -74,8 +75,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .child(div().text_size(px(26.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(size(o.used)))
                         .children(o.limit.map(|l| muted(format!("of {}", size(l))))),
                 )
-                .child(ui::button("storage-free", ui::Tone::Primary, ui::Size::Small).child(sg::FREE_UP).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("storage-free", ui::Tone::Primary, ui::Size::Small).child(sg::FREE_UP).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.open_free_up();
                         cx.notify();
@@ -109,8 +109,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().w(px(72.0)).text_right().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).child(size(c.bytes)))
                 .child({
                     let (id, label) = (c.conversation_id.clone(), sg::channel_label(c));
-                    ui::button(gpui::SharedString::from(format!("storage-review-{id}")), ui::Tone::Neutral, ui::Size::XSmall).child(sg::REVIEW).on_mouse_down(
-                        MouseButton::Left,
+                    ui::button(gpui::SharedString::from(format!("storage-review-{id}")), ui::Tone::Neutral, ui::Size::XSmall).child(sg::REVIEW).on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.open_files(Some(id.clone()), Some(label.clone()), cx);
                             cx.notify();
@@ -129,7 +128,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .text_color(rgb(t::ACCENT_11))
                     .underline()
                     .child(sg::SEE_ALL)
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.open_files(None, None, cx);
                         cx.notify();
                     })),

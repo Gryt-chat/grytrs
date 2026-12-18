@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release as _;
 use gryt_core::addons as ad;
 use serde_json::Value;
 
@@ -152,7 +153,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
             .cursor_pointer()
             .child(div().flex_1().min_w(px(0.0)).child(format!("{} ", ad::capability_label(c))).child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("({:?})", ad::capability_risk(c)).to_lowercase())))
             .child(ui::switch(gpui::SharedString::from(format!("addon-cap-switch-{id}-{c}")), on).flex_none())
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_release(cx.listener(move |_, _, _, cx| {
                 let next: Vec<&str> = if on { granted.iter().copied().filter(|g| *g != c).collect() } else { granted.iter().copied().chain([c]).collect() };
                 crate::local_store::set_item(&key, ad::grant_value(&next));
                 cx.notify();
@@ -215,7 +216,7 @@ fn release_action(addon: &Addon, id: &str) -> Option<AnyElement> {
     };
     Some(div().id(gpui::SharedString::from(format!("release-{id}"))).text_size(px(t::TEXT_XS))
         .text_color(rgb(t::ACCENT_11)).cursor_pointer().child(label)
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+        .on_release(move |_, _, cx| {
             if let Some(Release::New(_, url)) = &status {
                 cx.open_url(url);
                 return;
@@ -307,7 +308,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                                 )
                                 .child(div().truncate().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(addon.text("name").unwrap_or_default().to_string())),
                         )
-                        .child(ui::switch(gpui::SharedString::from(format!("addon-on-{id}")), on).flex_none().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        .child(ui::switch(gpui::SharedString::from(format!("addon-on-{id}")), on).flex_none().on_release(cx.listener(move |_, _, _, cx| {
                             crate::local_store::set_item(&format!("{ENABLED_PREFIX}{key}"), (!on).to_string());
                             crate::addons::reconcile();
                             crate::appearance::refresh();
@@ -333,7 +334,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .py(px(48.0))
             .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(EMPTY))
             .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(EMPTY_TEXT))
-            .child(div().id("addons-how").text_color(rgb(t::ACCENT_11)).underline().cursor_pointer().child(HOW).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(HOW_URL)))
+            .child(div().id("addons-how").text_color(rgb(t::ACCENT_11)).underline().cursor_pointer().child(HOW).on_release(|_, _, cx| cx.open_url(HOW_URL)))
             .into_any_element()
     } else {
         div().flex().flex_wrap().gap(px(12.0)).children(addons.iter().map(|a| card(a, cx))).into_any_element()
@@ -341,7 +342,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     crate::user_settings::container()
         .child(
             div().flex().justify_between().items_center().child(crate::user_settings::heading(TITLE)).child(
-                ui::button("addons-folder", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::FOLDER_FILL, 16.0, t::TEXT)).child(OPEN_FOLDER).on_mouse_down(MouseButton::Left, |_, _, cx| {
+                ui::button("addons-folder", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::FOLDER_FILL, 16.0, t::TEXT)).child(OPEN_FOLDER).on_release(|_, _, cx| {
                     if let Some(dir) = folder() {
                         let _ = std::fs::create_dir_all(&dir);
                         cx.open_url(&format!("file:///{}", dir.display().to_string().replace('\\', "/")));
