@@ -194,7 +194,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     if !invite.already_member && !invite.join_error.is_empty() && !v.needs_account {
         p = p.child(crate::pairing::alert(
             crate::pairing::Severity::Error,
-            div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(invite.join_error.clone()),
+            div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(div().flex_1().min_w_0().child(invite.join_error.clone())),
         ));
     }
 
