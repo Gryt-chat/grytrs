@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, WindowAppearance};
+use gpui::{div, prelude::*, px, AnyElement, Context, WindowAppearance};
+use crate::ui::Release;
 use gryt_core::theme::create::{create_gryt_theme, Appearance};
 use gryt_core::theme::document::{gryt_theme, theme_to_options};
 use gryt_core::theme::saved::{SavedThemes, ACTIVE_KEY, THEMES_KEY};
@@ -110,7 +111,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .cursor_pointer()
             .child(crate::ui::radio(gpui::SharedString::from(format!("theme-mode-{value}-dot")), mode == value))
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_release(cx.listener(move |_, _, _, cx| {
                 set_mode(value);
                 cx.refresh_windows();
             }))
@@ -127,7 +128,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .cursor_pointer()
             .child(crate::ui::radio(gpui::SharedString::from(format!("emoji-style-{on}-dot")), gryt_emoji == on))
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_release(cx.listener(move |_, _, _, cx| {
                 crate::emoji_pack::set(on);
                 cx.refresh_windows();
             }))
@@ -154,7 +155,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                         crate::ui::button("theme-open-editor", crate::ui::Tone::Neutral, crate::ui::Size::Small)
                             .child(crate::icons::icon(crate::icons::PENCIL_SIMPLE_REGULAR, 15.0, t::TEXT))
                             .child(gryt_core::theme::editor::OPEN_EDITOR)
-                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                            .on_release(cx.listener(|_, _, _, cx| {
                                 crate::theme_editor::open();
                                 cx.refresh_windows();
                             })),
@@ -177,7 +178,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .cursor_pointer()
                 .child(crate::ui::switch("theme-google-switch", google))
                 .child("Enable Google Fonts")
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .on_release(cx.listener(move |_, _, _, cx| {
                     crate::prefs::set(&GOOGLE_FONTS, !google);
                     refresh();
                     cx.refresh_windows();

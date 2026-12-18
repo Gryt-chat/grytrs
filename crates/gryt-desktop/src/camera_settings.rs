@@ -1,7 +1,8 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::stream_quality as sq;
 use serde_json::json;
 
@@ -163,7 +164,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .children(error.map(|_| {
                     ui::button("camera-settings-retry", ui::Tone::Neutral, ui::Size::XSmall)
                         .child(div().flex().items_center().gap_1().child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 14.0, t::TEXT)).child("Retry"))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        .on_release(cx.listener(|_, _, _, cx| {
                             crate::camera_ui::start_page_preview();
                             cx.notify();
                         }))
