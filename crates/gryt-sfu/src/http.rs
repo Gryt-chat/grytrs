@@ -322,12 +322,35 @@ async fn metrics(req: Request<Incoming>) -> Res {
     res
 }
 
-async fn serve<F, Fut>(listener: tokio::net::TcpListener, handler: F)
+// What Go's http.Serve retries, with its backoff, rather than returning.
+fn temporary(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    let fds_full = match e.raw_os_error() {
+        Some(code) if cfg!(windows) => code == 10024,
+        Some(code) => code == 23 || code == 24,
+        None => false,
+    };
+    fds_full || matches!(e.kind(), ConnectionAborted | ConnectionReset | Interrupted | WouldBlock | TimedOut)
+}
+
+async fn serve<F, Fut>(listener: tokio::net::TcpListener, handler: F) -> std::io::Error
 where
     F: Fn(Request<Incoming>) -> Fut + Clone + Send + 'static,
     Fut: std::future::Future<Output = Res> + Send,
 {
-    while let Ok((stream, addr)) = listener.accept().await {
+    let mut delay = std::time::Duration::ZERO;
+    loop {
+        let (stream, addr) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(e) if temporary(&e) => {
+                delay = (delay * 2).clamp(std::time::Duration::from_millis(5), std::time::Duration::from_secs(1));
+                eprintln!("http: Accept error: {e}; retrying in {delay:?}");
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            Err(e) => return e,
+        };
+        delay = std::time::Duration::ZERO;
         let handler = handler.clone();
         tokio::spawn(async move {
             let svc = service_fn(move |mut req: Request<Incoming>| {
@@ -418,7 +441,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         tokio::spawn(async move {
             eprintln!("📊 Metrics on {shown} (container-only; do not publish this port)");
             match tokio::net::TcpListener::bind(&addr).await {
-                Ok(l) => serve(l, metrics).await,
+                Ok(l) => eprintln!("❌ Metrics listener stopped: {}", serve(l, metrics).await),
                 Err(e) => eprintln!("❌ Metrics listener stopped: listen tcp {shown}: bind: {e}"),
             }
         });
@@ -439,7 +462,10 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     }
     crate::signal::start_sweeps(&sfu);
     let c = sfu.clone();
-    tokio::spawn(serve(control_listener, move |req| control(c.clone(), req)));
+    tokio::spawn(async move {
+        eprintln!("❌ Control listener stopped: {}", serve(control_listener, move |req| control(c.clone(), req)).await);
+        std::process::exit(1);
+    });
     let public_host = match cfg.public_host.as_str() {
         "" => "0.0.0.0".to_string(),
         h if h.contains(':') => format!("[{h}]"),
@@ -448,8 +474,8 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     let public_listener = tokio::net::TcpListener::bind(format!("{public_host}:{}", cfg.port)).await?;
     eprintln!("🚀 SFU listening on port {}", cfg.port);
     let p = sfu.clone();
-    serve(public_listener, move |req| public(p.clone(), req)).await;
-    Ok(())
+    let e = serve(public_listener, move |req| public(p.clone(), req)).await;
+    Err(std::io::Error::new(e.kind(), format!("❌ HTTP server failed: {e}")))
 }
 
 #[cfg(test)]
@@ -547,6 +573,14 @@ mod tests {
             [gz(&[]), gz(&["gzip"]), gz(&["gzip, deflate"]), gz(&["gzip;q=0"]), gz(&["gzip, identity"]), gz(&["identity;q=0.5, gzip"]), gz(&["*"]), gz(&["br;q=1.0", "gzip;q=0.8"]), gz(&["GZIP"]), gz(&["gzip;level=1"])],
             [false, true, true, false, false, true, false, true, false, false]
         );
+    }
+
+    #[test]
+    fn a_full_fd_table_or_a_dropped_connection_is_retried_like_go() {
+        use std::io::{Error, ErrorKind};
+        let full = Error::from_raw_os_error(if cfg!(windows) { 10024 } else { 24 });
+        assert!(super::temporary(&full) && super::temporary(&ErrorKind::ConnectionAborted.into()));
+        assert!(!super::temporary(&ErrorKind::InvalidInput.into()) && !super::temporary(&ErrorKind::Other.into()));
     }
 
     #[test]
