@@ -12,8 +12,8 @@ pub type Permission = &'static str;
 
 pub const PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "send_direct_messages", "create_groups", "edit_own_messages",
-    "delete_own_messages", "attach_files", "add_reactions", "report_messages", "use_link_previews",
-    "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "start_calls",
+    "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "report_messages",
+    "use_link_previews", "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "start_calls",
     "change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image",
     "view_members", "create_invite", "manage_invites", "manage_messages", "kick_members", "ban_members",
     "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports",
