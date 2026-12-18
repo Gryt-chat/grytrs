@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::server_overview as so;
@@ -313,8 +314,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
                     .flex_wrap()
                     .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }))
                     .children(can_edit.then(|| {
-                        ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(gryt_core::tour::SHOW_ME_AROUND).on_mouse_down(
-                            MouseButton::Left,
+                        ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(gryt_core::tour::SHOW_ME_AROUND).on_release(
                             cx.listener(|this, _, _, cx| {
                                 crate::tour::start_owner(&mut this.shared.lock().expect("ui state"));
                                 cx.notify();
@@ -577,8 +577,7 @@ fn switch_row(
             crate::ui::switch(id, on)
                 .when(!can_edit, |d| d.cursor_default())
                 .when(can_edit, |d| {
-                    d.on_mouse_down(
-                        MouseButton::Left,
+                    d.on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.toggle_overview(id);
                             cx.notify();
@@ -680,7 +679,7 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
         )
         .children(can_edit.then_some(badge))
         .when(can_edit && !busy, |d| {
-            d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.choose_icon(cx)))
+            d.cursor_pointer().on_release(cx.listener(|this, _, _, cx| this.choose_icon(cx)))
         });
     section("Server icon")
         .child(
@@ -702,8 +701,7 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
                 .gap_1()
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::TEXT))
                 .child(crate::ui::lift(so::CLEAR_ICON))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         let mut st = this.shared.lock().expect("ui state");
                         if !st.overview.uploading_icon && !st.overview.clearing_icon {

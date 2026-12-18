@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 
 use gryt_core::server_home as sh;
 use gryt_core::storage as sg;
@@ -104,8 +105,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().truncate().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(view.host.clone())),
         )
         .children(view.cloud_usage.as_ref().map(crate::cloud_usage::chip))
-        .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(sh::INVITE).on_mouse_down(
-            MouseButton::Left,
+        .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(sh::INVITE).on_release(
             cx.listener(move |this, _, _, cx| {
                 if open_link {
                     this.copy_open_link(cx);
@@ -148,8 +148,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(n.title))
                             .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(n.line)),
                     )
-                    .child(ui::button(gpui::SharedString::from(format!("home-need-{tab}")), ui::Tone::Neutral, ui::Size::Small).child(n.action).on_mouse_down(
-                        MouseButton::Left,
+                    .child(ui::button(gpui::SharedString::from(format!("home-need-{tab}")), ui::Tone::Neutral, ui::Size::Small).child(n.action).on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.set_server_settings_tab(tab, "", cx);
                             cx.notify();

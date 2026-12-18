@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::{actor, moderation as md, protocol};
@@ -78,8 +79,7 @@ fn ban_row(ban: &protocol::Ban, cx: &mut Context<Client>) -> AnyElement {
                     ui::button("unban", ui::Tone::Neutral, ui::Size::XSmall)
                         .flex_none()
                         .child(crate::ui::lift(md::UNBAN))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.unban(&which.clone());
                                 cx.notify();
@@ -108,8 +108,7 @@ pub fn audit(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         div().flex().justify_end().gap_2().child(
             ui::button("audit-refresh", ui::Tone::Neutral, ui::Size::Small)
                 .child(crate::ui::lift(md::REFRESH))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.refresh_moderation("audit");
                         cx.notify();
@@ -270,8 +269,7 @@ fn decide_button(
     if waiting {
         return ui::off(b).into_any_element();
     }
-    b = b.on_mouse_down(
-        MouseButton::Left,
+    b = b.on_release(
         cx.listener(move |this, _, _, cx| {
             this.decide_join_request(&gryt_user_id.clone(), approved);
             cx.notify();
@@ -299,8 +297,7 @@ fn header(count: String, which: &'static str, cx: &mut Context<Client>) -> AnyEl
         .child(
             ui::button(which, ui::Tone::Neutral, ui::Size::XSmall)
                 .child(crate::ui::lift(md::REFRESH))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.refresh_moderation(which);
                         cx.notify();

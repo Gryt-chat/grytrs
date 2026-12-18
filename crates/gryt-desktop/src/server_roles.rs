@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::member_facts::{self as mf, RoleSummary};
@@ -103,8 +104,7 @@ pub fn tab(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> 
                     ui::button("roles-refresh", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
                         .child(crate::ui::lift(sr::REFRESH))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.refresh_roles();
                                 cx.notify();
@@ -265,7 +265,7 @@ fn row(
                             .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                             .child(icons::icon(icon, 16.0, colour))
                             .child(label)
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                            .on_pick(cx.listener(move |this, _, window, cx| {
                                 use crate::server_confirm::Pending;
                                 this.shared.lock().expect("ui state").roles_menu = None;
                                 let (id, name) = (id.clone(), name.clone());
@@ -295,7 +295,7 @@ fn row(
                             .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                             .child(icons::icon(icons::ARROWS_LEFT_RIGHT_FILL, 16.0, t::TEXT))
                             .child(gryt_core::user_replace::MENU_ITEM)
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            .on_pick(cx.listener(move |this, _, _, cx| {
                                 this.open_replace_dialog(&id, &name);
                                 cx.notify();
                             }))
@@ -318,9 +318,12 @@ fn row(
                         .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 16.0, t::MUTED))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                                 let mut st = this.shared.lock().expect("ui state");
                                 st.roles_menu = if st.roles_menu.as_deref() == Some(toggle_id.as_str()) { None } else { Some(toggle_id.clone()) };
+                                if st.roles_menu.is_some() {
+                                    crate::ui::menu_pressed(e.position);
+                                }
                                 drop(st);
                                 cx.notify();
                             }),
@@ -354,8 +357,7 @@ fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<
             .children((!state.dead).then(|| {
                 ui::button(gpui::SharedString::from(format!("revoke-{member}")), ui::Tone::Ghost, ui::Size::XSmall)
                     .child("Revoke")
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.revoke_invite(&code);
                             cx.notify();
@@ -398,8 +400,7 @@ fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) ->
                 .id(gpui::SharedString::from(format!("roles-take-{member}-{role}")))
                 .cursor_pointer()
                 .child(icons::icon(icons::X_BOLD, 10.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.member_role(false, &member, &role);
                         cx.notify();

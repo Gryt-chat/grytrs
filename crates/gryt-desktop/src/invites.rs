@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::invites as inv;
@@ -57,8 +58,7 @@ fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         ui::button("invite-open-copy", ui::Tone::Primary, ui::Size::Small)
                             .child(icons::icon(icons::COPY_FILL, 16.0, t::ON_ACCENT))
                             .child(crate::ui::lift(inv::COPY))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, _, cx| this.copy_open_link(cx)),
                             ),
                     ),
@@ -167,8 +167,7 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
                         .child(
                             ui::button("invite-refresh", ui::Tone::Primary, ui::Size::Small)
                                 .child(crate::ui::lift(inv::REFRESH))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.refresh_invites();
                                         cx.notify();
@@ -179,8 +178,7 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
                             ui::button("invite-create", ui::Tone::Primary, ui::Size::Small)
                                 .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ON_ACCENT))
                                 .child(crate::ui::lift(inv::CREATE))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.create_invite();
                                         cx.notify();
@@ -216,8 +214,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         revoke = if invite.revoked {
             ui::off(revoke)
         } else {
-            revoke.on_mouse_down(
-                MouseButton::Left,
+            revoke.on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.revoke_invite(&revoke_code.clone());
                     cx.notify();
@@ -266,8 +263,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 )
                                 .child(icons::icon(icons::COPY_FILL, 16.0, t::ON_ACCENT))
                                 .child(crate::ui::lift(inv::COPY))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.copy_invite(&copy_code.clone(), cx);
                                         cx.notify();
@@ -284,8 +280,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
 fn switch(on: bool, cx: &mut Context<Client>) -> AnyElement {
     ui::switch("invite-infinite", on)
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(|this, _, _, cx| {
                 this.toggle_infinite_uses();
                 cx.notify();

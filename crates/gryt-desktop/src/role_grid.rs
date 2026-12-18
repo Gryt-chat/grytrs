@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::role_grid as rg;
@@ -151,8 +152,7 @@ fn toolbar(
                         .id("grid-compare")
                         .cursor_pointer()
                         .child(checkbox(on, false, false))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.set_grid_compare(!on);
                                 cx.notify();
@@ -325,7 +325,7 @@ fn grid_row(label: String, info: bool, perm: String, bottom: bool, cells: Vec<Ce
             .child(pill(c.on, c.locked));
         if !c.locked {
             let (client, perm) = (client.clone(), perm.clone());
-            cell = cell.cursor_pointer().on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            cell = cell.cursor_pointer().on_release(move |_, _, cx| {
                 let _ = client.update(cx, |this, cx| {
                     this.toggle_grid_cell(&c.role, &perm);
                     cx.notify();
@@ -411,8 +411,7 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                         .child(div().text_color(rgb(t::MUTED)).child("\u{d7}"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.toggle_grid_cell(&role_id.clone(), &perm.clone());
                                 cx.notify();

@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::server_settings as ss;
@@ -76,8 +77,7 @@ pub fn dialog(
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                 .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.close_server_settings(cx);
                         cx.notify();
@@ -150,8 +150,7 @@ fn rail(
                 .when(!active, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
                 .child(icons::icon(if tab.value == "hosting" && view.cloud_usage.is_some() { icons::CLOUD_FILL } else { glyph(tab.value) }, 16.0, if active { t::ON_ACCENT } else { t::MUTED }))
                 .child(tab.label)
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.set_server_settings_tab(tab.value, "", cx);
                         this.shared.lock().expect("ui state").settings_drawer_open &= multi;
@@ -178,8 +177,7 @@ fn rail(
                     .when(on, |d| d.bg(rgba(t::ACCENT_A3)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
                     .when(!on, |d| d.hover(|d| d.bg(rgba(t::NEUTRAL_A3))))
                     .child(page.label)
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.set_server_settings_tab(tab.value, value, cx);
                             this.shared.lock().expect("ui state").settings_drawer_open = false;
@@ -226,7 +224,7 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
                     .flex_none()
                     .cursor_pointer()
                     .child(warning_chip(chip).font_family(t::font_mono()))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .on_release(cx.listener(|this, _, _, cx| {
                         this.open_server_notes();
                         cx.notify();
                     })),
@@ -394,8 +392,7 @@ pub fn open_button(cx: &mut Context<Client>) -> AnyElement {
     ui::button("open-server-settings", ui::Tone::Neutral, ui::Size::Small)
         .flex_none()
         .child(icons::icon(icons::GEAR_FILL, 14.0, t::TEXT))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(|this, _, _, cx| {
                 this.open_server_settings("overview", cx);
                 cx.notify();
