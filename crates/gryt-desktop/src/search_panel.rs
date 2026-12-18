@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use gryt_core::protocol::{SearchHit, SearchKind, SearchRequest};
 
 use crate::composer::Composer;
@@ -236,8 +237,7 @@ fn chip(f: &Chip, cx: &mut Context<Client>) -> AnyElement {
                 .p(px(2.0))
                 .cursor_pointer()
                 .child(icons::icon(icons::X_BOLD, 10.0, t::ACCENT_11))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.shared.lock().expect("ui state").search.filters.retain(|c| c.key != key);
                         cx.notify();
@@ -266,8 +266,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                 .text_color(rgb(t::NEUTRAL_12))
                 .cursor_pointer()
                 .child(format!("{label}{count}"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.shared.lock().expect("ui state").search.tab = kind;
                         cx.notify();
@@ -321,8 +320,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                         .rounded(px(t::radius_sm()))
                         .cursor_pointer()
                         .child(icons::icon(icons::X_BOLD, 14.0, muted()))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 close(this);
                                 cx.notify();
@@ -501,8 +499,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
                 .child(body)
                 .when(hit.thread_id.is_some(), |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("In a thread"))),
         )
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 open(this, &id, &conversation, &message);
                 cx.notify();
@@ -643,8 +640,7 @@ fn picker(key: &'static str, opts: &[Opt], chosen: usize, start: usize, cx: &mut
                         cx.notify();
                     }
                 }))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_pick(
                     cx.listener(move |this, _, _, cx| {
                         pick(this, chip.clone(), start, cx);
                         cx.notify();

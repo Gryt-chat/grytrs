@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use serde_json::{json, Value};
 
 use gryt_core::discord_bridge::{self as db, Bridge, Channels, Person, Preview};
@@ -41,7 +42,7 @@ fn medium(text: impl Into<gpui::SharedString>) -> gpui::Div {
 fn button(id: impl Into<gpui::SharedString>, tone: ui::Tone, label: impl Into<gpui::SharedString>, on: impl Fn(&mut Client, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
     ui::button(gpui::ElementId::Name(id.into()), tone, ui::Size::Small)
         .child(label.into())
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             on(this, cx);
             cx.notify();
         }))
@@ -58,7 +59,7 @@ fn radio_row(id: String, on: bool, label: &str, hint: Option<&str>, pick: impl F
         .text_size(px(t::TEXT_SM))
         .child(crate::ui::radio(gpui::SharedString::from(format!("{id}-dot")), on))
         .child(div().flex().flex_col().child(if hint.is_some() { medium(label.to_string()) } else { div().child(label.to_string()) }).children(hint.map(|h| div().text_color(rgb(t::MUTED)).child(h.to_string()))))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             pick(this, cx);
             cx.notify();
         }))
@@ -153,7 +154,7 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
             .px_2()
             .py(px(6.0))
             .text_size(px(t::TEXT_SM))
-            .child(ui::switch(gpui::SharedString::from(format!("discord-sync-{id}")), sync).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .child(ui::switch(gpui::SharedString::from(format!("discord-sync-{id}")), sync).on_release(cx.listener(move |this, _, _, cx| {
                 if sync {
                     this.shared.lock().expect("ui state").discord.setup.confirm_off = Some(flip.clone());
                 } else {
@@ -216,7 +217,7 @@ pub fn members_to_discord(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -
             .text_size(px(t::TEXT_SM))
             .child(ui::switch(gpui::SharedString::from(format!("discord-member-switch-{id}")), !off))
             .child(div().when(off, |d| d.text_color(rgb(t::MUTED)).line_through()).child(nick))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            .on_release(cx.listener(move |this, _, _, cx| {
                 this.discord_sync_member(&flip, off, cx);
                 cx.notify();
             }))
@@ -244,7 +245,7 @@ fn sync_new(b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         .text_size(px(t::TEXT_SM))
         .child(ui::switch("discord-setup-sync-new-switch", on))
         .child(div().flex().flex_col().child(medium(db::SYNC_NEW)).child(div().text_color(rgb(t::MUTED)).child(db::SYNC_NEW_HINT)))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             this.discord_settings(json!({ "syncNewChannels": !on }), cx);
             cx.notify();
         }))
