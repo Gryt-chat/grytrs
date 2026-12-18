@@ -207,7 +207,10 @@ fn image_id(url: &str) -> String {
 }
 
 fn remember(url: &Value) -> Value {
-    let Some(url) = url.as_str().filter(|u| !u.is_empty()) else { return Value::Null };
+    url.as_str().filter(|u| !u.is_empty()).map_or(Value::Null, |u| remember_url(u).into())
+}
+
+pub(crate) fn remember_url(url: &str) -> String {
     let id = image_id(url);
     let mut images = IMAGES.lock().unwrap();
     let images = images.get_or_insert_default();
@@ -216,7 +219,7 @@ fn remember(url: &Value) -> Value {
         images.known.remove(0);
     }
     images.known.push((id.clone(), url.into()));
-    id.into()
+    id
 }
 
 pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
@@ -322,13 +325,20 @@ pub(crate) async fn image(state: &Arc<State>, id: &str, host: &str, query: Optio
     if reader.is_none() {
         return json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required", "message": "A signed link is required." }));
     }
+    match load(id).await {
+        Some((body, ty)) => serve(body, &ty),
+        None => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
+    }
+}
+
+pub(crate) async fn load(id: &str) -> Option<(Bytes, String)> {
     let mut rx = {
         let mut lock = IMAGES.lock().unwrap();
         let images = lock.get_or_insert_default();
         if let Some((_, body, ty, _)) = images.cached.iter().find(|(k, _, _, at)| k == id && at.elapsed() < MAX_AGE) {
-            return serve(body.clone(), ty);
+            return Some((body.clone(), ty.clone()));
         }
-        let Some(url) = images.known.iter().find(|(k, _)| k == id).map(|(_, u)| u.clone()) else { return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })) };
+        let url = images.known.iter().find(|(k, _)| k == id).map(|(_, u)| u.clone())?;
         match images.in_flight.get(id) {
             Some(rx) => rx.clone(),
             None => {
@@ -353,21 +363,17 @@ pub(crate) async fn image(state: &Arc<State>, id: &str, host: &str, query: Optio
             }
         }
     };
-    let got = loop {
+    loop {
         if let Some(g) = rx.borrow().clone() {
-            break g;
+            return g;
         }
         if rx.changed().await.is_err() {
-            break None;
+            return None;
         }
-    };
-    match got {
-        Some((body, ty)) => serve(body, &ty),
-        None => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
     }
 }
 
-fn serve(body: Bytes, ty: &str) -> Res {
+pub(crate) fn serve(body: Bytes, ty: &str) -> Res {
     let len = body.len();
     let mut res = Response::new(full(body));
     let h = res.headers_mut();
