@@ -169,7 +169,7 @@ impl Udp {
             match self.sock.recv_from(&mut buf).await {
                 Ok((n, addr)) => self.receive(&buf[..n], addr, Instant::now()),
                 Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue,
-                Err(e) => return eprintln!("❌ Native audio UDP stopped: {e}"),
+                Err(e) => return log!("❌ Native audio UDP stopped: {e}"),
             }
         }
     }

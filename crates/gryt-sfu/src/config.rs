@@ -10,6 +10,7 @@ pub struct Config {
     pub stun_servers: Vec<String>,
     pub disable_stun: bool,
     pub debug: bool,
+    pub verbose_log: bool,
     pub ice_advertise_ips: Vec<String>,
     pub require_client_token: bool,
     pub servers_file: Option<String>,
@@ -50,7 +51,7 @@ impl Config {
     pub fn from_env() -> Result<Self, String> {
         let mut env = std::env::vars().collect();
         if let Err(e) = crate::envfile::load(std::path::Path::new(""), &mut env) {
-            eprintln!("Warning: No config.env or .env file found: {e}");
+            log!("Warning: No config.env or .env file found: {e}");
         }
         Self::from(&env)
     }
@@ -80,11 +81,11 @@ impl Config {
                     routable |= !private(&ip);
                     ice_advertise_ips.push(entry.to_string());
                 }
-                Err(_) => eprintln!("Warning: ICE_ADVERTISE_IP entry {entry:?} is not an IP address; ignoring it"),
+                Err(_) => log!("Warning: ICE_ADVERTISE_IP entry {entry:?} is not an IP address; ignoring it"),
             }
         }
         if !ice_advertise_ips.is_empty() && !routable {
-            eprintln!("Warning: no ICE_ADVERTISE_IP entry is routable from outside this network ({}); peers elsewhere will not be able to connect", ice_advertise_ips.join(", "));
+            log!("Warning: no ICE_ADVERTISE_IP entry is routable from outside this network ({}); peers elsewhere will not be able to connect", ice_advertise_ips.join(", "));
         }
         let mut stun_servers: Vec<String> = get("STUN_SERVERS").split(',').map(String::from).collect();
         if stun_servers == [""] {
@@ -92,11 +93,11 @@ impl Config {
         }
         let mut disable_stun = !ice_advertise_ips.is_empty();
         match trim("DISABLE_STUN") {
-            "" if disable_stun => eprintln!("ICE_ADVERTISE_IP is set, so STUN discovery is off; set DISABLE_STUN=false to gather server-reflexive candidates as well"),
+            "" if disable_stun => log!("ICE_ADVERTISE_IP is set, so STUN discovery is off; set DISABLE_STUN=false to gather server-reflexive candidates as well"),
             "" => {}
             raw => match go_bool(raw) {
                 Some(b) => disable_stun = b,
-                None => eprintln!("Warning: DISABLE_STUN={raw:?} is not a boolean; using {disable_stun}"),
+                None => log!("Warning: DISABLE_STUN={raw:?} is not a boolean; using {disable_stun}"),
             },
         }
         let max_peers = go_atoi(get("MAX_PEERS")).filter(|n| *n > 0).unwrap_or(200) as usize;
@@ -108,7 +109,7 @@ impl Config {
             match go_atoi(raw.trim()).filter(|s| *s >= 0) {
                 Some(s) => Duration::from_secs(s as u64),
                 None => {
-                    eprintln!("Warning: ignoring {k}={raw:?} — want a whole number of seconds; using {fallback}s");
+                    log!("Warning: ignoring {k}={raw:?} — want a whole number of seconds; using {fallback}s");
                     Duration::from_secs(fallback)
                 }
             }
@@ -116,13 +117,13 @@ impl Config {
         let ping_interval = seconds("SFU_PING_INTERVAL", 30);
         let mut pong_timeout = seconds("SFU_PONG_TIMEOUT", 90);
         if !ping_interval.is_zero() && pong_timeout < 2 * ping_interval {
-            eprintln!("Warning: SFU_PONG_TIMEOUT ({}s) is under two ping intervals ({}s); using {}s, the least that survives a single lost pong", pong_timeout.as_secs(), ping_interval.as_secs(), 2 * ping_interval.as_secs());
+            log!("Warning: SFU_PONG_TIMEOUT ({}s) is under two ping intervals ({}s); using {}s, the least that survives a single lost pong", pong_timeout.as_secs(), ping_interval.as_secs(), 2 * ping_interval.as_secs());
             pong_timeout = 2 * ping_interval;
         }
         let require_client_token = match trim("SFU_REQUIRE_CLIENT_TOKEN") {
             "" => true,
             raw => go_bool(raw).unwrap_or_else(|| {
-                eprintln!("Warning: SFU_REQUIRE_CLIENT_TOKEN={raw:?} is not a boolean; requiring client tokens");
+                log!("Warning: SFU_REQUIRE_CLIENT_TOKEN={raw:?} is not a boolean; requiring client tokens");
                 true
             }),
         };
@@ -133,7 +134,7 @@ impl Config {
             }
             go_atoi(raw).filter(|p| (min..=65535).contains(p)).map_or_else(
                 || {
-                    eprintln!("Warning: {k}={raw:?} is not a port; using {fallback}");
+                    log!("Warning: {k}={raw:?} is not a port; using {fallback}");
                     fallback
                 },
                 |p| p as u16,
@@ -151,6 +152,7 @@ impl Config {
             stun_servers,
             disable_stun,
             debug: if get("DEBUG").is_empty() { true } else { go_bool(get("DEBUG")).unwrap_or(false) },
+            verbose_log: go_bool(get("VERBOSE_LOG")).unwrap_or(false),
             ice_advertise_ips,
             require_client_token,
             servers_file: Some(trim("SFU_SERVERS_FILE").to_string()).filter(|s| !s.is_empty()),
@@ -185,7 +187,8 @@ mod tests {
     fn reads_the_environment_as_go_does() {
         let c = cfg(&[]).unwrap();
         assert_eq!((c.port.as_str(), c.control_port, c.metrics_port, c.audio_transport_port, c.audio_udp_port, c.max_peers), ("5005", 9092, 9091, 4433, 0, 200));
-        assert!(c.debug && c.require_client_token && !c.video_transport);
+        assert!(c.debug && !c.verbose_log && c.require_client_token && !c.video_transport);
+        assert!(cfg(&[("VERBOSE_LOG", "1")]).unwrap().verbose_log && !cfg(&[("VERBOSE_LOG", "on")]).unwrap().verbose_log);
         let c = cfg(&[("PORT", "6000"), ("SFU_PORT", "7000"), ("SFU_PING_INTERVAL", "30"), ("SFU_PONG_TIMEOUT", "40"), ("DEBUG", "nope"), ("VIDEO_TRANSPORT", "T"), ("SFU_CONTROL_PORT", "0")]).unwrap();
         assert_eq!((c.port.as_str(), c.pong_timeout.as_secs(), c.debug, c.video_transport, c.control_port), ("7000", 60, false, true, 9092));
         assert!(cfg(&[("AUDIO_UDP_PORT", "70000")]).is_err() && cfg(&[("VIDEO_TRANSPORT", "yes")]).is_err() && cfg(&[("SFU_CONTROL_HOST", "localhost")]).is_err());

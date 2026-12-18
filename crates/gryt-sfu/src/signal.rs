@@ -120,7 +120,10 @@ async fn control(sfu: &Arc<Sfu>, c: &Conn, reader: &mut Reader) -> Ended {
                         sfu.rooms.set_server_connection(server_id, c.clone());
                         c.send("room_joined", "Server registered successfully".into());
                     }
-                    Err(e) => c.send("room_error", format!("Registration failed: {e}")),
+                    Err(e) => {
+                        debug_log!("[WEBSOCKET] ❌ Server registration failed for {server_id}: {e}");
+                        c.send("room_error", format!("Registration failed: {e}"));
+                    }
                 }
             }
             "disconnect_user" if sfu.rooms.server_owns_room(server_id, password, room_id) => sfu.rooms.disconnect_user(room_id, user_id),
@@ -166,6 +169,7 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
     let claims = match sfu.rooms.validate_join(&room_id, field(&join, "server_id"), field(&join, "server_password"), field(&join, "user_token"), &user_id, now_ms()) {
         Ok(c) => c,
         Err(e) => {
+            debug_log!("[WEBSOCKET] ❌ Client join validation failed for {}: {e}", c.id);
             c.send("room_error", format!("Join validation failed: {e}"));
             return Ended::Error;
         }
@@ -183,7 +187,7 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
         return Ended::Full;
     }
     if let Err(e) = sfu.rooms.add_peer(&room_id, &c.id, &user_id, c.clone(), claims) {
-        eprintln!("❌ Error adding peer {} to room {room_id}: {e}", c.id);
+        debug_log!("❌ Error adding peer {} to room {room_id}: {e}", c.id);
         c.send("room_error", "Failed to join room".into());
         return Ended::Error;
     }
@@ -265,7 +269,7 @@ pub fn start_sweeps(sfu: &Arc<Sfu>) {
     });
     let timeout = sfu.cfg.call_alone_timeout;
     if timeout.is_zero() {
-        return eprintln!("📴 Abandoned-call sweep off (SFU_CALL_ALONE_TIMEOUT=0)");
+        return log!("📴 Abandoned-call sweep off (SFU_CALL_ALONE_TIMEOUT=0)");
     }
     let s = sfu.clone();
     tokio::spawn(async move {

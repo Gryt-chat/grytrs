@@ -80,7 +80,7 @@ pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crat
                 Some(Ok(Message::Binary(b))) => hub.forward(&m, &b, Instant::now()),
                 Some(Ok(_)) => {}
                 Some(Err(e)) => {
-                    eprintln!("[{}] websocket session {peer_id} ended: {e}", if hub.kind.controls { "VIDEO" } else { "AUDIO" });
+                    log!("[{}] websocket session {peer_id} ended: {e}", if hub.kind.controls { "VIDEO" } else { "AUDIO" });
                     // gorilla's read limit answers 1009 before it drops the connection.
                     if matches!(e, Error::Capacity(_)) && tx.send(Message::Close(Some(CloseFrame { code: 1009.into(), reason: "".into() }))).await.is_ok() {
                         let _ = tokio::time::timeout(Duration::from_secs(2), &mut writer).await;
@@ -138,7 +138,7 @@ impl Wt {
     pub async fn serve(self: Arc<Self>) {
         let ep = match self.endpoint() {
             Ok(e) => e,
-            Err(e) => return eprintln!("❌ Audio transport stopped: {e}"),
+            Err(e) => return log!("❌ Audio transport stopped: {e}"),
         };
         while let Some(incoming) = ep.accept().await {
             let wt = self.clone();
@@ -189,7 +189,7 @@ async fn session_loop(hub: &Arc<Hub>, peer_id: &str, room_id: &str, session: h3_
             d = reader.read_datagram() => match d {
                 Ok(d) => hub.forward(&m, d.payload(), Instant::now()),
                 Err(e) => {
-                    eprintln!("[AUDIO] session {peer_id} ended: {e}");
+                    log!("[AUDIO] session {peer_id} ended: {e}");
                     break;
                 }
             },

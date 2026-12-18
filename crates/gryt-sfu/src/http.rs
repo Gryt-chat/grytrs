@@ -179,10 +179,11 @@ fn health() -> Res {
 
 async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     let cfg = &sfu.cfg;
+    let from = req.extensions().get::<PeerAddr>().map_or("unknown".to_string(), |PeerAddr(ip)| ip.to_string());
     match req.uri().path() {
         "/health" => health(),
         "/server" => {
-            eprintln!("🚫 Refused server registration on the public port — pointed it at {}", cfg.control_port);
+            log!("🚫 Refused server registration on the public port from {from} — pointed it at {}", cfg.control_port);
             let mut res = text(StatusCode::FORBIDDEN, "text/plain", format!("Server registration is not served on this port. Point SFU_WS_HOST at port {}.\n", cfg.control_port));
             res.headers_mut().insert("x-gryt-control-port", HeaderValue::from(cfg.control_port));
             res
@@ -190,8 +191,12 @@ async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
         "/audio-ws" if sfu.wt.is_some() => media_ws(&sfu, req, false),
         "/video-ws" if sfu.wt.is_some() => media_ws(&sfu, req, true),
         _ => {
-            let s = sfu.clone();
-            signalling(s, req, false).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into()))
+            let (method, path) = (req.method().clone(), req.uri().path().to_string());
+            let agent = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            signalling(sfu.clone(), req, false).unwrap_or_else(|| {
+                log!("📋 Non-WebSocket request from {from}: {method} {path} (User-Agent: {agent})");
+                text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into())
+            })
         }
     }
 }
@@ -344,7 +349,7 @@ where
             Ok(accepted) => accepted,
             Err(e) if temporary(&e) => {
                 delay = (delay * 2).clamp(std::time::Duration::from_millis(5), std::time::Duration::from_secs(1));
-                eprintln!("http: Accept error: {e}; retrying in {delay:?}");
+                log!("http: Accept error: {e}; retrying in {delay:?}");
                 tokio::time::sleep(delay).await;
                 continue;
             }
@@ -384,35 +389,35 @@ fn gate(sfu: &Arc<Sfu>) {
 pub async fn run(cfg: Config) -> std::io::Result<()> {
     let on = match (cfg.audio_transport_port, cfg.ice_advertise_ips.is_empty()) {
         (0, _) => {
-            eprintln!("🎙️ Audio transport off (AUDIO_TRANSPORT_PORT=0)");
+            log!("🎙️ Audio transport off (AUDIO_TRANSPORT_PORT=0)");
             false
         }
         (_, true) => {
-            eprintln!("🎙️ Audio transport off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
+            log!("🎙️ Audio transport off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
             false
         }
         _ => true,
     };
     let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
     let video = (on && cfg.video_transport).then(|| {
-        eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
+        log!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
         Arc::new(crate::hub::Hub::new(crate::hub::VIDEO))
     });
     let wt = on.then(|| crate::wt::Wt::new(cfg.public_host.clone(), cfg.audio_transport_port, cfg.ice_advertise_ips.clone(), audio.clone(), video.clone()));
     if let Some(w) = &wt {
         tokio::spawn(w.clone().serve());
-        eprintln!("🎙️ Audio transport on UDP {} for {:?}", cfg.audio_transport_port, cfg.ice_advertise_ips);
+        log!("🎙️ Audio transport on UDP {} for {:?}", cfg.audio_transport_port, cfg.ice_advertise_ips);
     }
     let udp = match cfg.audio_udp_port {
         0 => None,
         _ if wt.is_none() => None,
         port => match crate::udp::Udp::listen(&cfg.public_host, port, cfg.ice_advertise_ips.clone()) {
             Ok(u) => {
-                eprintln!("🎙️ Native audio on UDP {port}");
+                log!("🎙️ Native audio on UDP {port}");
                 Some(u)
             }
             Err(e) => {
-                eprintln!("❌ Native audio UDP stopped: {e}");
+                log!("❌ Native audio UDP stopped: {e}");
                 None
             }
         },
@@ -447,14 +452,14 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         let shown = format!("{host}:{}", cfg.metrics_port);
         let addr = if host.is_empty() { format!("0.0.0.0:{}", cfg.metrics_port) } else { shown.clone() };
         tokio::spawn(async move {
-            eprintln!("📊 Metrics on {shown} (container-only; do not publish this port)");
+            log!("📊 Metrics on {shown} (container-only; do not publish this port)");
             match tokio::net::TcpListener::bind(&addr).await {
-                Ok(l) => eprintln!("❌ Metrics listener stopped: {}", serve(l, metrics).await),
-                Err(e) => eprintln!("❌ Metrics listener stopped: listen tcp {shown}: bind: {e}"),
+                Ok(l) => log!("❌ Metrics listener stopped: {}", serve(l, metrics).await),
+                Err(e) => log!("❌ Metrics listener stopped: listen tcp {shown}: bind: {e}"),
             }
         });
     } else {
-        eprintln!("📊 SFU_METRICS_PORT=0, so metrics are recorded but not served anywhere");
+        log!("📊 SFU_METRICS_PORT=0, so metrics are recorded but not served anywhere");
     }
     let control_addr = if cfg.control_host.is_empty() { format!("0.0.0.0:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
     let control_listener = tokio::net::TcpListener::bind(&control_addr).await.map_err(|e| {
@@ -462,16 +467,16 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         std::io::Error::new(e.kind(), format!("❌ Cannot take server registration on {control_addr}: {e}. {hint}"))
     })?;
     crate::readiness::verify(&cfg.stun_servers, cfg.disable_stun);
-    eprintln!("🔐 Server registration on {control_addr} (container-only; do not publish this port)");
+    log!("🔐 Server registration on {control_addr} (container-only; do not publish this port)");
     if cfg.require_client_token {
-        eprintln!("🔒 Client tokens required; the legacy shared-password join path is off");
+        log!("🔒 Client tokens required; the legacy shared-password join path is off");
     } else {
-        eprintln!("⚠️  SFU_REQUIRE_CLIENT_TOKEN=false: clients may still join by presenting the server password. Only for a staged upgrade");
+        log!("⚠️  SFU_REQUIRE_CLIENT_TOKEN=false: clients may still join by presenting the server password. Only for a staged upgrade");
     }
     crate::signal::start_sweeps(&sfu);
     let c = sfu.clone();
     tokio::spawn(async move {
-        eprintln!("❌ Control listener stopped: {}", serve(control_listener, move |req| control(c.clone(), req)).await);
+        log!("❌ Control listener stopped: {}", serve(control_listener, move |req| control(c.clone(), req)).await);
         std::process::exit(1);
     });
     let public_host = match cfg.public_host.as_str() {
@@ -480,7 +485,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         h => h.to_string(),
     };
     let public_listener = tokio::net::TcpListener::bind(format!("{public_host}:{}", cfg.port)).await?;
-    eprintln!("🚀 SFU listening on port {}", cfg.port);
+    log!("🚀 SFU listening on port {}", cfg.port);
     let p = sfu.clone();
     let e = serve(public_listener, move |req| public(p.clone(), req)).await;
     Err(std::io::Error::new(e.kind(), format!("❌ HTTP server failed: {e}")))
