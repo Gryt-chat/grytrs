@@ -1975,6 +1975,7 @@ fn embed(
     m: &Message,
     own: bool,
     url: &str,
+    tail: bool,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
@@ -1994,8 +1995,8 @@ fn embed(
     }
     let card = match provider {
         Some(provider) if live && !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
-        Some(provider) if player => crate::embeds::player(n, &key, url, &provider, own, view, cx),
-        _ if kind != Embed::Image => link_card(ix, n, url, view, cx)?,
+        Some(provider) if player => crate::embeds::player(n, &key, url, &provider, own, tail, view, cx),
+        _ if kind != Embed::Image => link_card(ix, n, url, own, tail, view, cx)?,
         Some(provider) if !own && !crate::embeds::asked(view, url, &provider) => crate::embeds::consent(n, url, &provider, large(view), cx),
         _ => crate::embeds::image(n, url, large(view), cx),
     };
@@ -2006,11 +2007,12 @@ fn link_card(
     ix: usize,
     n: usize,
     url: &str,
+    own: bool,
+    tail: bool,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     use gryt_core::links::{self, Layout};
-    let _ = cx;
     let base = format!(
         "{}://{}",
         if view.secure { "https" } else { "http" },
@@ -2019,6 +2021,9 @@ fn link_card(
     let Some(data) = previews::cache().get(&base, &view.token, url) else {
         if previews::cache().refused(&base, url) {
             return None;
+        }
+        if t::cupertino() {
+            return Some(imessage::rich_link(None, None, links::hostname_of(url), own, tail).into_any_element());
         }
         return Some(card_skeleton(url, view));
     };
@@ -2052,6 +2057,23 @@ fn link_card(
     let failed = src.as_deref().is_some_and(|src| images::cache().state(src) == Some("failed"));
     let reserve = sized.is_some() && src.is_some() && !failed;
     let show_image = (picture.is_some() || reserve) && !matches!(layout, Layout::Text | Layout::Bare);
+
+    if t::cupertino() {
+        let media = show_image.then(|| {
+            div()
+                .h(px(imessage::link_media_height(sized)))
+                .bg(rgb(t::NEUTRAL_3))
+                .children(images::revealing(src.as_deref(), picture.clone(), &data.image_palette, sized, |i| i.size_full().object_fit(gpui::ObjectFit::Cover)))
+        });
+        let open = url.to_string();
+        return Some(
+            imessage::rich_link(media, title.clone(), links::hostname_of(url), own, tail)
+                .id(("link-card", (ix * 8 + n) as u64))
+                .cursor_pointer()
+                .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&open)))
+                .into_any_element(),
+        );
+    }
 
     let mut body = div()
         .flex()
@@ -3310,7 +3332,7 @@ fn row_inner(
         .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
         .children(poll_card(ix, &m, poll_first, view, cx))
         .children(webhook_cards(ix, &m, actions, view, cx))
-        .children(link_cards(ix, &m, mine, draws_text, view, cx).map(|cards| div().flex().flex_col().gap_1().py(px(2.0)).children(cards)))
+        .children(link_cards(ix, &m, mine, draws_text, false, view, cx).map(|cards| div().flex().flex_col().gap_1().py(px(2.0)).children(cards)))
         .children(reaction_pills(&m, view, cx))
         .children(thread_button(&m, view, cx));
     let content = div()
@@ -3441,11 +3463,12 @@ fn row_inner(
         .into_any_element()
 }
 
-fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, view: &Shared, cx: &mut Context<Client>) -> Option<Vec<AnyElement>> {
+pub(crate) fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, tail_last: bool, view: &Shared, cx: &mut Context<Client>) -> Option<Vec<AnyElement>> {
     let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
     let previews = !in_mls_dm && !m.waiting && draws_text && view.may_here("use_link_previews");
     let urls = if previews { gryt_core::links::extract_urls(m.body()) } else { Vec::new() };
-    let cards: Vec<AnyElement> = urls.iter().take(4).enumerate().filter_map(|(n, url)| embed(ix, n, m, mine, url, view, cx)).collect();
+    let last = urls.len().min(4).saturating_sub(1);
+    let cards: Vec<AnyElement> = urls.iter().take(4).enumerate().filter_map(|(n, url)| embed(ix, n, m, mine, url, tail_last && n == last, view, cx)).collect();
     (!cards.is_empty()).then_some(cards)
 }
 
