@@ -98,9 +98,11 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          src=$(curl -fsS --retry 3 https://raw.githubusercontent.com/Gryt-chat/site/main/content/changelog/releases.ts)
+          # The API, because raw.githubusercontent.com serves a copy up to five minutes old.
+          src=$(gh api -H "Accept: application/vnd.github.raw" repos/Gryt-chat/site/contents/content/changelog/releases.ts)
           today=$(date -u +%F)
           block=$(sed -n '/^export const grytrs: ReleaseLine\[\] = \[/,/^\];/p' <<< "$src")
           [[ -n "$block" ]] || { echo "::error::The site's changelog source has no grytrs releases, so the line could not be checked."; exit 1; }
