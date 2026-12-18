@@ -735,7 +735,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
         .max_h(px(736.0))
         .overflow_hidden()
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::sheet)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex().flex_col().flex_none().w(px(192.0)).gap_1().p_3().border_r_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).rounded_l(t::inner(t::radius_surface())).children(rail))
