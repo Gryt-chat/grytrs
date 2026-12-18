@@ -82,9 +82,7 @@ pub(crate) fn pins_popover(view: &Shared, cx: &mut Context<Client>) -> AnyElemen
         .flex()
         .flex_col()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .overflow_hidden()
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {

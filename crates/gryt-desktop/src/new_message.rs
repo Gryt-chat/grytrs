@@ -77,9 +77,7 @@ pub fn dialog(
         .gap_4()
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(header(mode, cx));
 

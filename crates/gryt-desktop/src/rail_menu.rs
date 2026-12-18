@@ -120,9 +120,7 @@ pub fn menu(view: &Shared, target: &Target, hosts: &[String], cx: &mut Context<C
                         .min_w(px(176.0))
                         .p_2()
                         .rounded(px(t::radius_popup()))
-                        .bg(rgb(t::SURFACE))
-                        .border_1()
-                        .border_color(rgb(t::BORDER))
+                        .map(crate::ui::glass)
                         .text_color(rgb(t::TEXT))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .children(items),

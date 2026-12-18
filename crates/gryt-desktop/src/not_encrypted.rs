@@ -166,9 +166,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         .flex_col()
         .gap(px(10.0))
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .cursor_default()
         .on_mouse_down_out(cx.listener(|_, _, _, cx| {
