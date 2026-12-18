@@ -587,25 +587,19 @@ const GLASS_VARS: [&str; 8] = [
     "dialog-dispersion",
 ];
 
-pub struct DialogGlass {
-    pub blur: f32,
-    pub opacity: f32,
-    pub lens: gpui::BackdropLens,
-}
-
-pub fn dialog_glass() -> DialogGlass {
+pub fn dialog_glass() -> gpui::BackdropGlass {
     let d = gryt_core::theme::document::DEFAULT_DIALOG;
     let get = |k, shipped: f64| glass_set(k).unwrap_or(shipped as f32);
-    DialogGlass {
+    let tint = if is_light() { gpui::BackdropGlass::LIGHT_TINT } else { gpui::BackdropGlass::DARK_TINT };
+    gpui::BackdropGlass {
         blur: get("dialog-blur", d.blur),
-        opacity: get("dialog-opacity", d.opacity),
-        lens: gpui::BackdropLens {
-            refraction: gpui::px(get("dialog-refraction", d.refraction)),
-            width: gpui::px(get("dialog-edge", d.edge)),
-            rim: get("dialog-rim", d.rim),
-            dispersion: get("dialog-dispersion", d.dispersion),
-        },
+        thickness: get("dialog-refraction", d.refraction),
+        bezel_width: get("dialog-edge", d.edge),
+        specular_opacity: get("dialog-rim", d.rim),
+        chromatic_strength: get("dialog-dispersion", d.dispersion),
+        ..Default::default()
     }
+    .tinted(tint, get("dialog-opacity", d.opacity))
 }
 
 fn glass_set(key: &str) -> Option<f32> {
