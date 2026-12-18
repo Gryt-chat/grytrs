@@ -86,6 +86,15 @@ pub static DISCONNECT_SOUND: Spec = Spec { enabled: "disconnectSoundEnabled", vo
 pub static MESSAGE_SOUND: Spec = Spec { enabled: "messageSoundEnabled", volume: "messageSoundVolume", file: "customMessageSoundFile", stored_default: 60.0, reset_to: 60, presets: Some(&MESSAGE_SOUNDS), builtin: preset };
 pub static RINGTONE: Spec = Spec { enabled: "ringtoneEnabled", volume: "ringtoneVolume", file: "customRingtoneFile", stored_default: 40.0, reset_to: 40, presets: Some(&RINGTONES), builtin: ringtone };
 
+// An instrument is all five voice sounds, so picking one on either row sets both; an uploaded file stays put.
+pub fn instrument_rows(spec: &'static Spec) -> Vec<&'static Spec> {
+    let pair = [&CONNECT_SOUND, &DISCONNECT_SOUND];
+    if !pair.iter().any(|s| std::ptr::eq(*s, spec)) {
+        return vec![spec];
+    }
+    pair.into_iter().filter(|s| std::ptr::eq(*s, spec) || !matches!(resolve_sound(s.stored().as_deref(), &VOICE_INSTRUMENTS), Sound::File(_))).collect()
+}
+
 impl Spec {
     pub fn enabled(&self) -> bool {
         crate::user_store_file::read().get(self.enabled, serde_json::json!(true)).as_bool().unwrap_or(true)
