@@ -393,6 +393,10 @@ fn revealed(key: &str) -> f32 {
     crate::call_motion::tween(since, REVEAL_MS as f32, now, |p| crate::theme::cubic_bezier(0.0, 0.0, 0.58, 1.0, p))
 }
 
+fn loading_pulse() -> f32 {
+    if gryt_core::spring::reduced() { 1.0 } else { crate::skeletons::pulse(crate::now_ms()) }
+}
+
 fn decoded(key: &str) {
     if SHOWN.with_borrow(|s| s.contains(key)) || REVEALING.with_borrow(|r| r.contains_key(key)) {
         return;
@@ -410,10 +414,12 @@ fn decoded(key: &str) {
 pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[PalettePoint], sized: Option<(u32, u32)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> Vec<AnyElement> {
     let Some(key) = src.map(gryt_core::files::cache_key) else { return Vec::new() };
     let shown = revealed(&key);
+    let wash = [PalettePoint { x: 0.5, y: 0.5, colour: 0xffffff }];
+    let (points, mesh_key, strength) = if palette.is_empty() { (&wash[..], "wash".to_string(), 0x17 as f32 / 255.0) } else { (palette, key.clone(), 1.0) };
     let under = sized
         .filter(|_| shown < 1.0)
-        .and_then(|(w, h)| mesh_image(&key, palette, w, h))
-        .map(|mesh| shape(gpui::img(mesh)).absolute().top_0().left_0().into_any_element());
+        .and_then(|(w, h)| mesh_image(&mesh_key, points, w, h))
+        .map(|mesh| shape(gpui::img(mesh)).absolute().top_0().left_0().opacity(strength * loading_pulse()).into_any_element());
     let over = picture.map(|image| {
         let source = gpui::ImageSource::Custom(Arc::new(move |window: &mut gpui::Window, cx: &mut gpui::App| {
             let got = window.use_asset::<Decoded>(&image, cx);
