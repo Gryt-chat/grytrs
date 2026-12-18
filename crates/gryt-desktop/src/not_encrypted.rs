@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use gryt_core::sealed_message::{Blocked, SealDecision};
 
 use crate::theme::{self as t, rgb};
@@ -118,8 +119,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         match changed.clone() {
             Some((peer, n)) => {
                 col = col.child(para(format!("Compare codes with {n} on a call or in person. If they match, the key is theirs."))).child(
-                    div().flex().child(crate::ui::button("not-encrypted-compare", crate::ui::Tone::Primary, crate::ui::Size::Small).child("Compare codes").on_mouse_down(
-                        MouseButton::Left,
+                    div().flex().child(crate::ui::button("not-encrypted-compare", crate::ui::Tone::Primary, crate::ui::Size::Small).child("Compare codes").on_release(
                         cx.listener(move |this, _, _, cx| {
                             close();
                             crate::compare_codes::open(this, &peer, &n);
@@ -134,8 +134,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
                 let (conversation_id, ask_id) = (id.clone(), id.clone());
                 col = col
                     .child(para(format!("Nothing on your side. {who}\u{2019}s app sets up a key by itself the next time they open an up-to-date Gryt. When it does, this conversation switches to encrypted on its own, and a line in it says so.")))
-                    .child(div().flex().items_center().child(crate::ui::button("not-encrypted-ask", crate::ui::Tone::Primary, crate::ui::Size::Small).when(asked, |b| b.opacity(0.5)).child(label).on_mouse_down(
-                        MouseButton::Left,
+                    .child(div().flex().items_center().child(crate::ui::button("not-encrypted-ask", crate::ui::Tone::Primary, crate::ui::Size::Small).when(asked, |b| b.opacity(0.5)).child(label).on_release(
                         cx.listener(move |this, _, _, cx| {
                             let mut a = ASKED.lock().expect("not encrypted");
                             if a.contains(&ask_id) {
@@ -182,8 +181,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
                 .flex()
                 .items_center()
                 .gap(px(10.0))
-                .child(crate::ui::button("not-encrypted-marks", crate::ui::Tone::Ghost, crate::ui::Size::XSmall).flex_none().child(if hidden { "Mark messages here again" } else { "Stop marking messages here" }).on_mouse_down(
-                    MouseButton::Left,
+                .child(crate::ui::button("not-encrypted-marks", crate::ui::Tone::Ghost, crate::ui::Size::XSmall).flex_none().child(if hidden { "Mark messages here again" } else { "Stop marking messages here" }).on_release(
                     cx.listener(move |_, _, _, cx| {
                         set_hidden(&host, &id, !hidden);
                         cx.notify();

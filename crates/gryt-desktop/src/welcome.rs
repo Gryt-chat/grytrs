@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use gryt_core::add_server as a;
 use gryt_core::hosted_servers as h;
 
@@ -149,7 +150,7 @@ fn clear(s: &add_server::AddServer, cx: &mut Context<Client>) -> Option<AnyEleme
         let x = ui::icon_button("welcome-clear", ui::Tone::Ghost, ui::Size::XSmall)
             .aria_label("Clear")
             .child(icons::icon(icons::X_BOLD, 12.0, t::MUTED))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+            .stop_press().on_release(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
                 this.add_address.update(cx, |f, cx| f.set_text("", window, cx));
                 let focus = this.add_address.read(cx).focus_handle.clone();
@@ -178,7 +179,7 @@ pub fn desktop_note(centered: bool) -> AnyElement {
                 .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
                 .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
                 .child(link)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(a::DOWNLOAD_URL)),
+                .on_release(|_, _, cx| cx.open_url(a::DOWNLOAD_URL)),
         )
         .child(after)
         .into_any_element()
@@ -189,8 +190,7 @@ fn start_your_own(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
     let card = |e: gpui::Stateful<gpui::Div>| div().flex_1().min_w(px(240.0)).child(e);
     let mut cards = div().flex().flex_wrap().gap(px(14.0));
     if can_host {
-        cards = cards.child(card(crate::create_server::entry("welcome-host", icons::MONITOR_FILL, h::ON_THIS_COMPUTER, false).on_mouse_down(
-            MouseButton::Left,
+        cards = cards.child(card(crate::create_server::entry("welcome-host", icons::MONITOR_FILL, h::ON_THIS_COMPUTER, false).on_release(
             cx.listener(|this, _, _, cx| {
                 if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut() {
                     s.inline = false;
@@ -200,7 +200,7 @@ fn start_your_own(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
             }),
         )));
     }
-    cards = cards.child(card(crate::create_server::entry("welcome-cloud", icons::CLOUD_FILL, h::GRYT_CLOUD, true).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(h::CLOUD_URL))));
+    cards = cards.child(card(crate::create_server::entry("welcome-cloud", icons::CLOUD_FILL, h::GRYT_CLOUD, true).on_release(|_, _, cx| cx.open_url(h::CLOUD_URL))));
     div()
         .flex()
         .flex_col()

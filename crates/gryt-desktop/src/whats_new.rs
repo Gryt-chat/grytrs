@@ -1,5 +1,6 @@
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release as _;
 use crate::theme::{rgb, rgba};
 use gryt_core::whats_new::{self as wn, Change, Release};
 use std::cell::RefCell;
@@ -447,10 +448,9 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_color(rgb(t::ACCENT_11))
                 .underline()
                 .child(label)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&href))),
+                .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&href))),
         )
-        .child(ui::button("whats-new-done", ui::Tone::Primary, ui::Size::Small).child(wn::DONE).on_mouse_down(
-            MouseButton::Left,
+        .child(ui::button("whats-new-done", ui::Tone::Primary, ui::Size::Small).child(wn::DONE).on_release(
             cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();
