@@ -276,7 +276,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(crate::pairing::alert(crate::pairing::Severity::Error, div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(error)))
+                .child(crate::pairing::alert(crate::pairing::Severity::Error, div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(div().flex_1().min_w_0().child(error))))
                 .child(
                     div().flex().justify_end().child(
                         ui::button(gpui::SharedString::from(format!("hosted-dismiss-{id}")), ui::Tone::Ghost, ui::Size::XSmall)
