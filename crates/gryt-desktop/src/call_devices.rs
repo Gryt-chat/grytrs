@@ -72,7 +72,7 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
         .flex()
         .items_center()
         .rounded_full()
-        .bg(rgb(if live { t::SUCCESS_6 } else { t::NEUTRAL_5 }))
+        .map(|d| if !live && t::cupertino() { d.bg(crate::ui::system_fill(false)) } else { d.bg(rgb(if live { t::SUCCESS_6 } else { t::NEUTRAL_5 })) })
         .child(probe)
         .children(open.then(|| div().absolute().top(px(-4.0)).bottom(px(-4.0)).left(px(-4.0)).right(px(-4.0)).rounded_full().border_2().border_color(rgb(t::ACCENT_9))))
         .child(arrow)
