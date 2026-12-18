@@ -1,0 +1,307 @@
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gryt_core::protocol::Message;
+
+use crate::markdown;
+use crate::theme::{self as t, rgb};
+use crate::{icons, Client, Shared};
+
+pub const CAPTION: f32 = 10.0;
+const AVATAR: f32 = 28.0;
+const AVATAR_GAP: f32 = 7.0;
+const STAMP_GAP_MS: i64 = 5 * 60 * 1000;
+
+pub fn scale() -> f32 {
+    crate::display::chat_font() / 16.0
+}
+
+pub fn body() -> f32 {
+    13.0 * scale()
+}
+
+pub fn leading() -> f32 {
+    16.0 / 13.0
+}
+
+pub fn sent_fill() -> gpui::Rgba {
+    gpui::rgb(if t::is_light() { 0x0088ff } else { 0x0091ff })
+}
+
+pub fn received_fill() -> gpui::Rgba {
+    gpui::rgb(if t::is_light() { 0xe9e9eb } else { 0x3b3b3d })
+}
+
+pub fn ink(sent: bool) -> gpui::Rgba {
+    gpui::rgb(if sent || !t::is_light() { 0xffffff } else { 0x000000 })
+}
+
+pub fn secondary() -> gpui::Hsla {
+    if t::is_light() { gpui::black().opacity(0.498) } else { gpui::white().opacity(0.549) }
+}
+
+pub fn transcript() -> gpui::Rgba {
+    gpui::rgb(if t::is_light() { 0xffffff } else { 0x1e1e1e })
+}
+
+pub fn code_fill() -> gpui::Hsla {
+    gpui::black().opacity(0.12)
+}
+
+pub fn restyle(line: &mut markdown::Line, sent: bool) {
+    let mentions = std::mem::take(&mut line.pills);
+    for (r, h) in line.highlights.iter_mut() {
+        if h.color.is_some() && h.color == h.background_color {
+            continue;
+        }
+        if h.background_color.is_some() {
+            h.background_color = Some(code_fill());
+        }
+        if mentions.iter().any(|(m, _)| m.start < r.end && r.start < m.end) {
+            h.font_weight = Some(gpui::FontWeight::BOLD);
+            h.color = None;
+        } else if sent {
+            h.color = None;
+        }
+    }
+    line.weights.extend(mentions.into_iter().map(|(r, _)| (r, true, false)));
+}
+
+pub fn stamp(messages: &[Message], ix: usize) -> Option<AnyElement> {
+    let ms = messages.get(ix)?.created_at_ms()?;
+    let prev = ix.checked_sub(1).and_then(|p| messages.get(p)).and_then(|p| p.created_at_ms());
+    let fresh = match prev {
+        None => true,
+        Some(before) => crate::local_day(before) != crate::local_day(ms) || ms - before >= STAMP_GAP_MS,
+    };
+    if !fresh {
+        return None;
+    }
+    let day = crate::day_label(ms, crate::now_ms());
+    Some(
+        div()
+            .flex()
+            .justify_center()
+            .w_full()
+            .pt(px(10.0))
+            .pb(px(2.0))
+            .gap(px(3.0))
+            .text_size(px(CAPTION))
+            .line_height(px(13.0))
+            .text_color(secondary())
+            .child(crate::probe::probe(format!("date-sep:{day}")))
+            .child(div().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(crate::ui::lift(day)))
+            .child(crate::ui::lift(crate::compact_clock(ms)))
+            .into_any_element(),
+    )
+}
+
+pub fn system_row(ix: usize, text: Vec<AnyElement>) -> AnyElement {
+    div()
+        .id(ix)
+        .role(gpui::Role::ListItem)
+        .flex()
+        .flex_col()
+        .items_center()
+        .w_full()
+        .py(px(6.0))
+        .text_center()
+        .text_size(px(CAPTION))
+        .text_color(secondary())
+        .children(text)
+        .into_any_element()
+}
+
+fn tail(sent: bool, fill: gpui::Rgba) -> AnyElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |b, _, window, _| {
+            let s = scale();
+            let (left, right, bottom) = (f32::from(b.left()), f32::from(b.right()), f32::from(b.bottom()));
+            let flip = |x: f32| if sent { right + x } else { left - x };
+            let at = |x: f32, y: f32| gpui::point(px(flip(x * s)), px(bottom + y * s));
+            let mut p = gpui::PathBuilder::fill();
+            p.move_to(at(-14.0, -15.0));
+            p.line_to(at(0.0, -15.0));
+            p.line_to(at(0.0, -6.0));
+            p.curve_to(at(6.0, 5.0), at(0.5, 2.5));
+            p.curve_to(at(-10.0, 0.0), at(-3.0, 5.0));
+            p.line_to(at(-14.0, 0.0));
+            p.close();
+            if let Ok(path) = p.build() {
+                window.paint_path(path, fill);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+fn caption(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
+    div().id(id).mt(px(2.0)).px(px(4.0)).flex().items_center().gap(px(3.0)).text_size(px(CAPTION)).line_height(px(13.0)).text_color(secondary())
+}
+
+pub struct Parts {
+    pub body: Vec<AnyElement>,
+    pub hidden: usize,
+    pub open: bool,
+    pub emoji_only: bool,
+    pub draws_text: bool,
+    pub toolbar: gpui::Div,
+    pub channels: Vec<(String, String)>,
+}
+
+pub fn row(
+    messages: &[Message],
+    ix: usize,
+    m: &Message,
+    p: Parts,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let sent = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let first = super::starts_group(messages, ix);
+    let last = ix + 1 >= messages.len() || super::starts_group(messages, ix + 1);
+    let dm = gryt_core::notification_prefs::is_dm_conversation(&m.conversation_id);
+    let people = !sent && (!dm || view.dm_group);
+    let s = scale();
+    let fill = if sent { sent_fill() } else { received_fill() };
+    let id = m.message_id.clone();
+    let held = view.hovering.as_deref() == Some(id.as_str());
+    let group = gpui::SharedString::from(format!("m{ix}"));
+    let has_bubble = !p.body.is_empty() && !p.emoji_only;
+    let poll_first = p.body.is_empty() && m.files().is_empty();
+    let (bubble, loose) = if has_bubble {
+        let bubble = div()
+            .id(("bubble", ix))
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h(px(30.0 * s))
+            .px(px(12.0 * s))
+            .py(px(7.0 * s))
+            .rounded(px(15.0 * s))
+            .bg(fill)
+            .text_color(ink(sent))
+            .children((last && m.files().is_empty() && m.poll.is_none()).then(|| tail(sent, fill)))
+            .children(p.body)
+            .when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))));
+        (Some(bubble), None)
+    } else {
+        (None, Some(div().flex().flex_col().when(sent, |d| d.items_end()).children(p.body)))
+    };
+
+    let marked = view.jump_mark.as_ref().is_some_and(|(at, until)| *at == id && crate::now_ms() < *until);
+    let dim = 1.0 - 0.5 * crate::chat_motion::amount(&format!("failed:{id}"), m.failed, gryt_core::spring::QUICK);
+    let edited = m.was_edited();
+    let attachments = m.attachment_count();
+    let bar = {
+        let shown = crate::chat_motion::amount(&format!("bar:{id}"), held || crate::chat_motion::hovered(&id), gryt_core::spring::BOUNCY);
+        let bar_id = id.clone();
+        div()
+            .id(("msg-bar", ix))
+            .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
+            .absolute()
+            .bottom(gpui::relative(1.0))
+            .pb(px(4.0 * shown))
+            .when(sent, |d| d.right_0())
+            .when(!sent, |d| d.left_0())
+            .opacity(shown.clamp(0.0, 1.0))
+            .when(shown <= 0.0, |d| d.invisible())
+            .child(crate::ui::scaled(0.9 + 0.1 * shown, p.toolbar.child(crate::probe::probe(format!("msg-bar:{id}")))))
+    };
+
+    let column = div()
+        .id(("msg-box", ix))
+        .relative()
+        .opacity(dim)
+        .child(crate::probe::probe(format!("msg-box:{id}")))
+        .flex()
+        .flex_col()
+        .min_w(px(0.0))
+        .max_w(gpui::relative(0.7))
+        .when(sent, |d| d.items_end())
+        .when(!sent, |d| d.items_start())
+        .child(bar)
+        .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(m) && !view.dm_open.as_deref().is_some_and(|d| crate::not_encrypted::marks_hidden(&view.host, d))).then(|| super::unencrypted_dot(ix, sent)))
+        .children(super::reply_quote(m, messages, &p.channels, cx))
+        .children(bubble)
+        .children(loose)
+        .children((attachments > 0 && m.files().is_empty()).then(|| caption("files-count").child(format!("{attachments} {}", if attachments == 1 { "file" } else { "files" }))))
+        .children((!m.files().is_empty()).then(|| div().flex().flex_col().gap_1().when(sent, |d| d.items_end()).children(super::attachment_elements(ix, m, view, cx))))
+        .children(super::poll_card(ix, m, poll_first, view, cx))
+        .children(super::webhook_cards(ix, m, actions, view, cx))
+        .children(super::link_cards(ix, m, sent, p.draws_text, view, cx).map(|cards| div().flex().flex_col().gap_1().when(sent, |d| d.items_end()).children(cards)))
+        .children(edited.then(|| {
+            caption(("edited", ix))
+                .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
+                .child("Edited")
+        }))
+        .children(m.pinned_at.is_some().then(|| caption(("pinned", ix)).child(icons::icon(icons::PUSH_PIN_FILL, CAPTION, t::NEUTRAL_9)).child("Pinned")))
+        .children(super::reaction_pills(m, view, cx))
+        .children(super::thread_button(m, view, cx))
+        .children(m.failed.then(|| super::failed_line(m)))
+        .children(m.waiting.then(|| caption(("waiting", ix)).child(gryt_core::chat_view::WAITING_LINE)))
+        .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(19.0)).border_2().border_color(rgb(t::ACCENT_9))));
+
+    let time_group = group.clone();
+    let time = move || div()
+        .id(("hover-time", ix))
+        .flex_none()
+        .px(px(6.0))
+        .pb(px(8.0 * s))
+        .text_size(px(CAPTION))
+        .text_color(secondary())
+        .invisible()
+        .group_hover(time_group.clone(), |d| d.visible())
+        .when_some(m.created_at_ms(), |d, ms| d.tooltip(crate::ui::tip(crate::full_date(ms))).child(crate::compact_clock(ms)));
+
+
+    let name = (people && first).then(|| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .pl(px(AVATAR + AVATAR_GAP + 12.0 * s))
+            .pb(px(4.0))
+            .text_size(px(CAPTION))
+            .line_height(px(13.0))
+            .text_color(secondary())
+            .child(crate::ui::lift(m.who().to_string()))
+            .children(m.sender_is_bot.then(|| super::bot_tag(("bot-tag", ix), rgb(t::TEXT), true)))
+    });
+
+    let line = div()
+        .flex()
+        .w_full()
+        .items_end()
+        .when(sent, |d| d.justify_end())
+        .when(people, |d| d.gap(px(AVATAR_GAP)).child(if last { div().flex_none().size(px(AVATAR)).child(super::avatar(m, view, AVATAR, cx)) } else { div().flex_none().w(px(AVATAR)) }))
+        .when(sent, |d| d.child(time()))
+        .child(column)
+        .when(!sent, |d| d.child(time()));
+
+    let menu_for = id.clone();
+    let hover_id = id.clone();
+    div()
+        .id(ix)
+        .role(gpui::Role::ListItem)
+        .group(group)
+        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
+        .relative()
+        .child(crate::probe::probe(format!("msg-row:{id}")))
+        .flex()
+        .flex_col()
+        .w_full()
+        .pl(px(16.0))
+        .pr(px(16.0))
+        .pt(px(if first { 9.0 } else { 3.0 }))
+        .when(ix + 1 == messages.len(), |d| d.pb(px(8.0)))
+        .children(name)
+        .child(line)
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+            this.open_menu(e.position, &menu_for, None);
+            cx.notify();
+        }))
+        .into_any_element()
+}
