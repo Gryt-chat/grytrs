@@ -384,6 +384,18 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
         row(ed::BACKDROP_BLUR, format!("{}px", gryt_core::js::number_to_string(g.blur)), blur).into_any_element(),
         row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim).child(note(ed::BACKDROP_NOTE)).into_any_element(),
     ];
+    let on = draft.glass.contains_key("dialog");
+    let toggle = ui::switch("theme-liquid-glass", on).on_mouse_down(MouseButton::Left, move |_, _, _| {
+        commit(|draft| {
+            if draft.glass.remove("dialog").is_none() {
+                draft.glass.insert("dialog".into(), gryt_core::theme::document::DEFAULT_DIALOG);
+            }
+        })
+    });
+    out.push(div().flex().items_center().justify_between().gap_2().child(small_label(ed::LIQUID_GLASS)).child(toggle).into_any_element());
+    if !on {
+        return out;
+    }
     let d = draft.glass.get("dialog").copied().unwrap_or(gryt_core::theme::document::DEFAULT_DIALOG);
     let set_dialog = move |g: Glass| {
         commit(|draft| {
