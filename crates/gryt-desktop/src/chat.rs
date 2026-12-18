@@ -1189,9 +1189,7 @@ fn picker(
         .h(px(520.0))
         .overflow_hidden()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -2483,9 +2481,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                     .child(crate::probe::probe(MENU_PANEL))
                     .p_2()
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .when(can_react, |d| d.child(
                         div()
@@ -3944,9 +3940,7 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .min_w(px(240.0))
         .p_2()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
             close_more(this);

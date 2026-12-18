@@ -292,9 +292,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .max_w(px(260.0))
                     .p_2()
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .children(items),
             )
@@ -415,9 +413,7 @@ pub fn submenu(id: &'static str, slot: u8, icon: Option<&'static str>, label: &'
             .min_w(px(176.0))
             .p_2()
             .rounded(px(t::radius_popup()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
+            .map(crate::ui::glass)
             .text_color(rgb(t::TEXT))
             .children(rows);
         wrap = wrap.child(gpui::deferred(popup));

@@ -89,9 +89,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_3()
                     .p(px(20.0))
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .child(
                         div()
@@ -160,9 +158,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         .gap_3()
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(
             div()

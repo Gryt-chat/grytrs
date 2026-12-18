@@ -340,9 +340,7 @@ fn menu(file: &sg::File, preview: Option<(Vec<String>, usize)>, cx: &mut Context
         .min_w(px(176.0))
         .p_2()
         .rounded(px(t::radius_popup()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .occlude()
         .children(preview.map(|(gallery, at)| {
             item("storage-menu-preview", sg::PREVIEW, t::TEXT).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
