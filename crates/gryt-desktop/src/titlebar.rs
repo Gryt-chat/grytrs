@@ -19,9 +19,14 @@ pub fn height() -> f32 {
     if chrome() && !flush() { HEIGHT } else { 0.0 }
 }
 
-// Cupertino on macOS: no strip, the sidebar runs up under the traffic lights as in Finder.
+// Cupertino: no strip, the sidebar runs to the window's top edge as in Finder and Music.
 pub fn flush() -> bool {
-    cfg!(target_os = "macos") && t::cupertino()
+    t::cupertino()
+}
+
+// Off the Mac a flush window still needs its buttons: the content leaves this band free for them.
+pub fn inset() -> f32 {
+    if chrome() && flush() && !cfg!(target_os = "macos") { HEIGHT } else { 0.0 }
 }
 
 fn chrome() -> bool {
@@ -69,6 +74,14 @@ pub fn bar(window: &Window) -> AnyElement {
     if !chrome() || flush() {
         return div().into_any_element();
     }
+    strip(window, false)
+}
+
+pub fn overlay(window: &Window) -> Option<AnyElement> {
+    (inset() > 0.0).then(|| strip(window, true))
+}
+
+fn strip(window: &Window, over: bool) -> AnyElement {
     let bar = div()
         .id("titlebar")
         .relative()
@@ -77,9 +90,8 @@ pub fn bar(window: &Window) -> AnyElement {
         .items_center()
         .justify_end()
         .h(px(HEIGHT))
-        .bg(rgb(t::NEUTRAL_1))
-        .border_b_1()
-        .border_color(rgba(NEUTRAL_A3))
+        .when(over, |d| d.absolute().top_0().left_0().right_0())
+        .when(!over, |d| d.bg(rgb(t::NEUTRAL_1)).border_b_1().border_color(rgba(NEUTRAL_A3)))
         .window_control_area(WindowControlArea::Drag)
         .when(cfg!(target_os = "linux"), |d| {
             d.on_mouse_down(MouseButton::Left, |_, _, _| PRESSED.store(true, Ordering::Relaxed))
@@ -95,18 +107,20 @@ pub fn bar(window: &Window) -> AnyElement {
                     }
                 })
         })
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .font_family(t::font_mono_semibold())
-                .text_size(px(12.0))
-                .text_color(rgba(NEUTRAL_A9))
-                .child(test_label().unwrap_or("gryt.chat")),
-        );
+        .when(!over, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .font_family(t::font_mono_semibold())
+                    .text_size(px(12.0))
+                    .text_color(rgba(NEUTRAL_A9))
+                    .child(test_label().unwrap_or("gryt.chat")),
+            )
+        });
     // macOS keeps its traffic lights on the left, and Electron adds no buttons there.
     if cfg!(target_os = "macos") {
         return bar.into_any_element();
