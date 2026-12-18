@@ -67,7 +67,20 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .px_2()
         .pb_2();
 
-    if requests > 0 {
+    if requests > 0 && t::cupertino() {
+        body = body.child(heading("Requests", requests)).child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(14.0))
+                .children((!shown_incoming.is_empty()).then(|| inset_group(&shown_incoming, true, None, cx)))
+                .children(
+                    (!shown_unconfirmed.is_empty())
+                        .then(|| inset_group(&shown_unconfirmed, false, Some(fl::UNCONFIRMED_LINE), cx)),
+                ),
+        );
+    } else if requests > 0 {
         body = body
             .child(heading("Requests", requests))
             .children(
@@ -115,6 +128,7 @@ fn heading(title: &str, count: usize) -> AnyElement {
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::MUTED))
+        .when(t::cupertino(), |d| d.text_size(px(11.0)).line_height(px(14.0)))
         .child(title.to_string())
         .child(div().ml_auto().child(count.to_string()))
         .into_any_element()
@@ -219,9 +233,6 @@ fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
 fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyElement {
     let server_name = crate::dm_feeds::store().name(&r.host);
     let indent = px(44.0);
-    let (yes, no) = if asking { ("Accept", "Decline") } else { ("Add", "Remove") };
-    let yes_args = (r.host.clone(), r.server_user_id.clone(), asking);
-    let no_args = (r.host.clone(), r.server_user_id.clone(), asking);
 
     div()
         .flex()
@@ -239,53 +250,156 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
                 .text_color(rgb(t::NEUTRAL_11))
                 .child(line.to_string()),
         )
+        .child(answers(r, asking, cx).pl(indent))
+        .into_any_element()
+}
+
+fn answers(r: &Row, asking: bool, cx: &mut Context<Client>) -> gpui::Div {
+    let (yes, no) = if asking { ("Accept", "Decline") } else { ("Add", "Remove") };
+    let yes_args = (r.host.clone(), r.server_user_id.clone(), asking);
+    let no_args = (r.host.clone(), r.server_user_id.clone(), asking);
+    div()
+        .flex()
+        .gap(px(6.0))
+        .child(
+            ui::button(
+                gpui::SharedString::from(format!("friend-yes-{}", r.server_user_id)),
+                ui::Tone::Primary,
+                ui::Size::XSmall,
+            )
+            .flex_none()
+            .child(crate::ui::lift(yes))
+            .on_release(
+                cx.listener(move |this, _, _, cx| {
+                    let (host, id, asking) = yes_args.clone();
+                    if asking {
+                        this.friend_action(&host, "accept", &id);
+                    } else {
+                        this.confirm_server_friend(&host, &id);
+                    }
+                    cx.notify();
+                }),
+            ),
+        )
+        .child(
+            ui::button(
+                gpui::SharedString::from(format!("friend-no-{}", r.server_user_id)),
+                ui::Tone::Neutral,
+                ui::Size::XSmall,
+            )
+            .flex_none()
+            .child(crate::ui::lift(no))
+            .on_release(
+                cx.listener(move |this, _, _, cx| {
+                    let (host, id, asking) = no_args.clone();
+                    this.friend_action(
+                        &host,
+                        if asking { "decline" } else { "remove" },
+                        &id,
+                    );
+                    cx.notify();
+                }),
+            ),
+        )
+}
+
+const INSET_FACE: f32 = 32.0;
+
+// Cupertino: an inset grouped list, one compact row each, the explanation once under the group.
+fn inset_group(rows: &[Row], asking: bool, footer: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+    let ink = if t::is_light() { gpui::black() } else { gpui::white() };
+    let mut group = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(ink.opacity(0.06))
+        .bg(ink.opacity(if t::is_light() { 0.03 } else { 0.05 }))
+        .overflow_hidden();
+    for (i, r) in rows.iter().enumerate() {
+        if i > 0 {
+            group = group.child(div().h(px(1.0)).ml(px(20.0 + INSET_FACE)).mr(px(10.0)).bg(ink.opacity(0.1)));
+        }
+        group = group.child(inset_row(r, asking, cx));
+    }
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .child(group)
+        .children(footer.map(|text| {
+            div()
+                .px(px(10.0))
+                .pt(px(6.0))
+                .text_size(px(11.0))
+                .line_height(px(14.0))
+                .text_color(rgb(t::MUTED))
+                .child(text.to_string())
+        }))
+        .into_any_element()
+}
+
+fn inset_row(r: &Row, asking: bool, cx: &mut Context<Client>) -> AnyElement {
+    let server_name = crate::dm_feeds::store().name(&r.host);
+    let (host, id) = (r.host.clone(), r.server_user_id.clone());
+    let line = |size: f32, height: f32| {
+        div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(size)).line_height(px(height))
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .min_h(px(48.0))
+        .px(px(10.0))
+        .py(px(8.0))
         .child(
             div()
+                .id(gpui::SharedString::from(format!("friend-who-{}", r.server_user_id)))
+                .relative()
+                .child(crate::probe::probe(format!("friend-row:{}", r.server_user_id)))
                 .flex()
-                .gap(px(6.0))
-                .pl(indent)
+                .flex_1()
+                .min_w(px(0.0))
+                .items_center()
+                .gap(px(10.0))
+                .cursor_pointer()
+                .child(disc(r, INSET_FACE))
                 .child(
-                    ui::button(
-                        gpui::SharedString::from(format!("friend-yes-{}", r.server_user_id)),
-                        ui::Tone::Primary,
-                        ui::Size::XSmall,
-                    )
-                    .flex_none()
-                    .child(crate::ui::lift(yes))
-                    .on_release(
-                        cx.listener(move |this, _, _, cx| {
-                            let (host, id, asking) = yes_args.clone();
-                            if asking {
-                                this.friend_action(&host, "accept", &id);
-                            } else {
-                                this.confirm_server_friend(&host, &id);
-                            }
-                            cx.notify();
-                        }),
-                    ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(0.0))
+                        .child(
+                            line(13.0, 16.0)
+                                .font_family(t::font_body_semibold())
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(t::TEXT))
+                                .child(emoji::shortcodes(&r.name).to_string()),
+                        )
+                        .child(line(11.0, 14.0).text_color(rgb(t::MUTED)).child(server_name)),
                 )
-                .child(
-                    ui::button(
-                        gpui::SharedString::from(format!("friend-no-{}", r.server_user_id)),
-                        ui::Tone::Neutral,
-                        ui::Size::XSmall,
-                    )
-                    .flex_none()
-                    .child(crate::ui::lift(no))
-                    .on_release(
-                        cx.listener(move |this, _, _, cx| {
-                            let (host, id, asking) = no_args.clone();
-                            this.friend_action(
-                                &host,
-                                if asking { "decline" } else { "remove" },
-                                &id,
-                            );
-                            cx.notify();
-                        }),
-                    ),
-                ),
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    this.open_friend_card(&host, &id);
+                    cx.notify();
+                })),
         )
+        .child(answers(r, asking, cx).flex_none())
         .into_any_element()
+}
+
+fn disc(r: &Row, side: f32) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(px(side))
+        .rounded(px(side / 2.0))
+        .bg(rgb(t::tile_colour(&r.server_user_id)))
+        .text_size(px(side * 0.4))
+        .text_color(rgb(t::ON_ACCENT))
+        .child(crate::ui::owl_fill(&r.name))
 }
 
 fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyElement {
@@ -301,19 +415,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
         .rounded(px(t::radius_md()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_none()
-                .size(px(FACE))
-                .rounded(px(FACE / 2.0))
-                .bg(rgb(t::tile_colour(&r.server_user_id)))
-                .text_size(px(FACE * 0.4))
-                .text_color(rgb(t::ON_ACCENT))
-                .child(crate::ui::owl_fill(&r.name)),
-        )
+        .child(disc(r, FACE))
         .child(
             div()
                 .flex()
