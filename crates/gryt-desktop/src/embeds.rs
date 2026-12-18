@@ -1,6 +1,7 @@
 use std::sync::{Mutex, OnceLock};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::embeds::Provider;
@@ -116,8 +117,7 @@ pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) 
         .group_hover(EMBED_GROUP, |d| d.opacity(1.0))
         .hover(|d| d.bg(rgba(0x000000cc)))
         .child(icons::icon(icons::X_BOLD, 14.0, 0xffffff))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").dismissing_embed = Some(key.clone());
                 cx.notify();
@@ -247,8 +247,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
                     ),
             )
         })
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |_, _, _, cx| {
                 if plays_here {
                     crate::webview::play(start.clone());
@@ -295,8 +294,7 @@ pub fn image(n: usize, url: &str, large: bool, cx: &mut Context<Client>) -> AnyE
                         .rounded(px(t::radius_md()))
                         .object_fit(gpui::ObjectFit::Cover)
                 }))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |_, _, _, cx| cx.open_url(&open)),
                 ),
         )
@@ -356,8 +354,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut C
                         .child(
                             ui::button(("embed-load", n as u64), Tone::Neutral, Size::Small)
                                 .child(crate::ui::lift("Load"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.shared
                                             .lock()
@@ -371,8 +368,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut C
                         .child(
                             ui::button(("embed-trust", n as u64), Tone::Ghost, Size::Small)
                                 .child(format!("Always load from {host}"))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |_, _, _, cx| {
                                         trust(&trusting);
                                         cx.notify();
@@ -426,8 +422,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .child(
                     ui::button("embed-keep", Tone::Neutral, Size::Small)
                         .child(crate::ui::lift("Cancel"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.shared.lock().expect("ui state").dismissing_embed = None;
                                 cx.notify();
@@ -437,8 +432,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .child(
                     ui::button("embed-remove", Tone::Danger, Size::Small)
                         .child(crate::ui::lift("Remove"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 dismiss_embed(&message_id, &url);
                                 this.shared.lock().expect("ui state").dismissing_embed = None;
