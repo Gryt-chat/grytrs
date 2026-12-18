@@ -1,4 +1,5 @@
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use crate::{icons, images, theme as t, ui, Client, Shared};
@@ -310,8 +311,7 @@ fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 ui::button("voice-stay", ui::Tone::Ghost, ui::Size::XSmall)
                     .flex_none()
                     .child(gryt_core::voice_call::STAY_LABEL)
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.stay_in_call();
                             cx.notify();
@@ -455,8 +455,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
             .gap_2()
             .child(div().relative().child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 28.0, 0xffffff)))
             .child(div().relative().text_size(px(13.0)).font_weight(gpui::FontWeight::BOLD).text_color(rgb(0xffffff)).child(title))
-            .child(ui::button(gpui::ElementId::Name(format!("watch-{}", s.id).into()), ui::Tone::Primary, ui::Size::Small).child("Watch").on_mouse_down(
-                MouseButton::Left,
+            .child(ui::button(gpui::ElementId::Name(format!("watch-{}", s.id).into()), ui::Tone::Primary, ui::Size::Small).child("Watch").on_release(
                 cx.listener(move |_, _, _, cx| {
                     crate::share_ui::set_watched(&user, track, true);
                     cx.notify();
@@ -475,7 +474,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
         .group(group.clone())
         .bg(rgb(0x000000))
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             toggle_focus(&focus_id);
             cx.notify();
         }))
@@ -540,7 +539,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
                 .bg(crate::theme::rgba(0x111318d9))
                 .cursor_pointer()
                 .child(icons::icon(icons::X, 12.0, 0xffffff))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .stop_press().on_release(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
@@ -564,6 +563,7 @@ fn pill_open(tile: &str) -> bool {
 fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Context<Client>) -> AnyElement {
     let tile = tile.to_string();
     div()
+        .id(gpui::SharedString::from(format!("quality-pill-{tile}")))
         .flex()
         .flex_none()
         .rounded_full()
@@ -574,8 +574,7 @@ fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Con
         .cursor_pointer()
         .child(div().pl(px(9.0)).pr(px(6.0)).py(px(2.0)).text_color(rgb(ON_VIDEO_TEXT)).child(gryt_core::stream_quality::resolution_label(st.height)))
         .child(div().pl(px(6.0)).pr(px(9.0)).py(px(2.0)).rounded_r_full().bg(rgb(ON_VIDEO_FPS_BG)).text_color(rgb(ON_VIDEO_FPS)).child(format!("{} fps", st.fps.round() as u32)))
-        .on_mouse_down(
-            MouseButton::Left,
+        .stop_press().on_release(
             cx.listener(move |_, _, _, cx| {
                 cx.stop_propagation();
                 let mut open = PILLS_OPEN.lock().unwrap();
@@ -775,7 +774,7 @@ fn share_tile_bar(
                 .font_weight(gpui::FontWeight::BOLD)
                 .cursor_pointer()
                 .child("Stop watching")
-                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .stop_press().on_release(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     stop(cx);
                 })),
@@ -786,7 +785,7 @@ fn share_tile_bar(
                 .flex()
                 .cursor_pointer()
                 .child(icons::icon(icons::CORNERS_OUT_FILL, 16.0, 0xffffff))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                .stop_press().on_release(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     fullscreen(this, window, cx);
                 })),
@@ -809,7 +808,7 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
         .justify_center()
         .cursor_pointer()
         .child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 20.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        .on_release(cx.listener(|_, _, _, cx| {
             *FOCUSED.lock().unwrap() = None;
             cx.notify();
         }))
@@ -836,7 +835,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
         .overflow_hidden()
         .bg(rgb(0x000000))
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        .on_release(cx.listener(|_, _, _, cx| {
             *FOCUSED.lock().unwrap() = None;
             cx.notify();
         }))
@@ -907,8 +906,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(icon_button("mute", if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }).aria_label(if at > 0 { "Mute stream" } else { "Unmute stream" }).on_mouse_down(
-                            MouseButton::Left,
+                        .child(icon_button("mute", if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }).aria_label(if at > 0 { "Mute stream" } else { "Unmute stream" }).stop_press().on_release(
                             cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.set_share_volume(a, if at > 0 { 0 } else { 100 });
@@ -917,7 +915,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                         ))
                         .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, "focused"), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
                 }))
-                .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").stop_press().on_release(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     crate::share_ui::set_watched(&user, track, false);
@@ -925,15 +923,14 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                 }))))
                 .children(underlay.map(|_| {
                     let (item, title) = (focus_id.clone(), title.clone());
-                    icon_button("popout", icons::ARROW_SQUARE_OUT_FILL).aria_label("Pop out video").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    icon_button("popout", icons::ARROW_SQUARE_OUT_FILL).aria_label("Pop out video").stop_press().on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         *FOCUSED.lock().unwrap() = None;
                         crate::video_popout::open(item.clone(), title.clone(), cx);
                     }))
                 }))
                 .child(
-                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).aria_label(if on { "Exit fullscreen" } else { "Fullscreen" }).on_mouse_down(
-                        MouseButton::Left,
+                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).aria_label(if on { "Exit fullscreen" } else { "Fullscreen" }).stop_press().on_release(
                         cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.set_voice_fullscreen(!on, window, cx);
@@ -941,7 +938,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                         }),
                     ),
                 )
-                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).aria_label("Minimize").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).aria_label("Minimize").stop_press().on_release(cx.listener(|_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     cx.notify();
@@ -1549,13 +1546,13 @@ fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
             .bg(rgb(t::NEUTRAL_5))
             .hover(|s| s.bg(rgb(t::NEUTRAL_6)))
             .child(icons::icon(icons::CORNERS_IN_FILL, 18.0, t::NEUTRAL_12))
-            .on_mouse_down(MouseButton::Left, toggle)
+            .on_release(toggle)
             .into_any_element()
     } else {
         ui::icon_button("voice-fullscreen", ui::Tone::Neutral, ui::Size::XSmall)
             .aria_label("Fullscreen voice view")
             .child(icons::icon(icons::CORNERS_OUT_FILL, 18.0, t::TEXT))
-            .on_mouse_down(MouseButton::Left, toggle)
+            .on_release(toggle)
             .into_any_element()
     }
 }
@@ -1578,7 +1575,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
             .aria_label("Pop the call out into its own window")
             .tooltip(ui::tip("Pop out".to_string()))
             .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 18.0, t::TEXT))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            .on_release(cx.listener(|this, _, _, cx| {
                 crate::call_popout::open(this, cx);
                 cx.notify();
             }));
@@ -1680,7 +1677,7 @@ fn chat_toggle(hidden: bool, cx: &mut Context<Client>) -> AnyElement {
         .tooltip(ui::tip(label.to_string()))
         .opacity(if hidden { 0.5 } else { 1.0 })
         .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
             let mut before = BEFORE_FULL.lock().unwrap();
             st.voice_stop = if hidden { before.take().unwrap_or(Stop::At(PRESET_1)) } else {
@@ -1747,7 +1744,7 @@ fn bar_button(
                 .bottom(px(2.0))
                 .child(icons::icon(icons::LOCK_SIMPLE_FILL, 9.0, t::DANGER_11))
         }))
-        .on_mouse_down(MouseButton::Left, click)
+        .on_release(click)
         .into_any_element()
 }
 
