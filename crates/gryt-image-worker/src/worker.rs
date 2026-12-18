@@ -59,7 +59,7 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PACKAGE_VERSION.into(), |v| v.strip_prefix('v').unwrap_or(&v).to_string()),
             production: env("NODE_ENV").as_deref() == Some("production"),
-            allow_unjailed: jail::unjailed_allowed(env("GRYT_ALLOW_UNJAILED_IMAGES").as_deref(), env("NODE_ENV").as_deref()),
+            allow_unjailed: jail::unjailed_from_env().is_some(),
             image_jail: env("IMAGEJAIL_SOCKET"),
         }
     }

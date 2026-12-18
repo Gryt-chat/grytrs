@@ -10,6 +10,9 @@ fn main() {
     let cfg = worker::Config::from_env();
     eprintln!("[ImageWorker] Starting v{}...", cfg.version);
     eprintln!("[ImageWorker] concurrency={}, pollMs={}", cfg.concurrency, cfg.poll_ms);
+    if let Some(why) = gryt_image_worker::jail::unjailed_from_env() {
+        eprintln!("[ImageWorker] WARNING: decoding uploads outside the image jail because {why}. Development only.");
+    }
     let (poll, backfill) = (Duration::from_millis(cfg.poll_ms), Duration::from_millis(cfg.backfill_ms));
     let w = match worker::Worker::new(cfg, Store::from_env()) {
         Ok(w) => w,
