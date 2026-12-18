@@ -36,6 +36,13 @@ pub struct GrytTheme {
     pub fonts: Option<Palette>,
     pub motion: Option<Motion>,
     pub glass: BTreeMap<String, Glass>,
+    pub look: Option<String>,
+}
+
+pub const LOOKS: [&str; 1] = ["cupertino"];
+
+fn look(raw: &str) -> Option<String> {
+    LOOKS.contains(&raw).then(|| raw.to_string())
 }
 
 pub fn glass(values: &[f64]) -> Option<Glass> {
@@ -89,6 +96,7 @@ pub fn gryt_theme() -> &'static GrytTheme {
             fonts: None,
             motion: None,
             glass: BTreeMap::new(),
+            look: None,
         }
     })
 }
@@ -159,6 +167,7 @@ pub fn theme_to_options(theme: &GrytTheme, appearance: Appearance) -> ThemeOptio
         fonts: theme.fonts.as_ref().map(|f| f.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
         motion: theme.motion,
         glass: theme.glass.iter().map(|(k, g)| (k.clone(), *g)).collect(),
+        look: theme.look.clone(),
     }
 }
 
@@ -230,6 +239,9 @@ pub fn encode_gryt_theme(theme: &GrytTheme, appearance: Option<Appearance>) -> V
     }
     for (surface, g) in &theme.glass {
         out.push((format!("g-{surface}"), glass_text(g)));
+    }
+    if let Some(l) = &theme.look {
+        out.push(("look".into(), l.clone()));
     }
     if let Some(fonts) = &theme.fonts {
         let defaults = default_fonts();
@@ -321,6 +333,10 @@ fn decode_params(params: &[(String, String)]) -> Option<(GrytTheme, Appearance)>
             theme.motion = Some(Motion { curve, ..theme.motion.unwrap_or(DEFAULT_MOTION) });
             present = true;
         }
+    }
+    if let Some(l) = param("look").and_then(look) {
+        theme.look = Some(l);
+        present = true;
     }
     for surface in GLASS_SURFACES {
         let Some(raw) = param(&format!("g-{surface}")) else { continue };
@@ -423,6 +439,10 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
         }
     }
 
+    if let Some(l) = source.get("look").and_then(Value::as_str).and_then(look) {
+        theme.look = Some(l);
+        present = true;
+    }
     if let Some(panes) = object(source.get("glass")) {
         for (surface, raw) in panes {
             let Some(raw) = raw.as_object() else { continue };
@@ -473,5 +493,6 @@ pub fn theme_from_json(v: &Value) -> Option<GrytTheme> {
             .and_then(Value::as_object)
             .map(|o| o.iter().filter_map(|(k, g)| Some((k.clone(), glass_object(g.as_object()?)?))).collect())
             .unwrap_or_default(),
+        look: v.get("look").and_then(Value::as_str).and_then(look),
     })
 }

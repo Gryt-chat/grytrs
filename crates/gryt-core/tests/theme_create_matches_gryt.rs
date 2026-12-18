@@ -26,6 +26,7 @@ fn options(v: &Value) -> ThemeOptions {
         fonts: pairs(&v["fonts"], |s| s.as_str().unwrap().to_string()),
         motion,
         glass: Vec::new(),
+        look: None,
     }
 }
 
