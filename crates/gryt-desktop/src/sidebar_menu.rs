@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
@@ -102,8 +103,7 @@ pub fn item_with_chips(
                 cx.notify();
             }
         }))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, window, cx| {
                 on(this, window, cx);
                 close(this);
@@ -134,8 +134,7 @@ pub fn check_item(id: &'static str, label: &'static str, on: bool, toggle: impl 
                 cx.notify();
             }
         }))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, _, cx| {
                 toggle(this, !on);
                 cx.notify();
@@ -294,6 +293,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .rounded(px(t::radius_popup()))
                     .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .children(items),
             )
             .into_any_element(),
@@ -360,8 +360,7 @@ pub fn radio_row(id: impl Into<gpui::ElementId>, label: String, checked: bool, o
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .child(crate::ui::lift(label))
         .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, _, cx| {
                 on(this);
                 cx.notify();

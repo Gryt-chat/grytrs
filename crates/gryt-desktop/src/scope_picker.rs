@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::permission_labels::label_for;
@@ -158,8 +159,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
                                     d.cursor_pointer().hover(|s| s.bg(rgb(t::NEUTRAL_4)))
                                 })
                                 .child(cell_icon(cell, inherited))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         if !disabled {
                                             match target {
