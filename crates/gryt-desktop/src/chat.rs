@@ -2106,12 +2106,7 @@ fn link_card(
                 .rounded(px(t::radius_sm()))
                 .overflow_hidden()
                 .bg(rgb(t::NEUTRAL_3))
-                .children(picture.clone().map(|picture| {
-                    gpui::img(picture)
-                        .size_full()
-                        .rounded(px(t::radius_sm()))
-                        .object_fit(gpui::ObjectFit::Cover)
-                })),
+                .children(images::revealing(src.as_deref(), picture.clone(), &data.image_palette, sized, |i| i.size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover))),
         );
     }
 
@@ -2119,7 +2114,7 @@ fn link_card(
     if layout == Layout::Large && show_image {
         let tallest = if large(view) { 300.0 } else { 200.0 };
         let r = t::inner(t::radius_md());
-        let frame = div().overflow_hidden().flex().items_center().justify_center().bg(rgb(t::NEUTRAL_3)).rounded_br(r);
+        let frame = div().relative().overflow_hidden().flex().items_center().justify_center().bg(rgb(t::NEUTRAL_3)).rounded_br(r);
         inner = inner.child(match sized.filter(|_| reserve) {
             // Sized from the picture's own shape, so the card is as wide before it lands as after.
             Some((w, h)) => {
@@ -2128,9 +2123,9 @@ fn link_card(
                     .w(px(wide))
                     .max_w_full()
                     .h(px((wide * h as f32 / w as f32).min(tallest).round()))
-                    .children(picture.map(|picture| gpui::img(picture).size_full().rounded_br(r).object_fit(gpui::ObjectFit::Cover)))
+                    .children(images::revealing(src.as_deref(), picture, &data.image_palette, sized, |i| i.size_full().rounded_br(r).object_fit(gpui::ObjectFit::Cover)))
             }
-            None => frame.w_full().max_h(px(tallest)).children(picture.map(|picture| gpui::img(picture).w_full().rounded_br(r))),
+            None => frame.w_full().max_h(px(tallest)).children(images::revealing(src.as_deref(), picture, &[], None, |i| i.w_full().rounded_br(r))),
         });
     }
 

@@ -32,6 +32,31 @@ pub struct Preview {
     pub image_id: Option<String>,
     #[serde(rename = "faviconId", default)]
     pub favicon_id: Option<String>,
+    #[serde(rename = "imagePalette", default, deserialize_with = "palette")]
+    pub image_palette: Vec<PalettePoint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PalettePoint {
+    pub x: f32,
+    pub y: f32,
+    pub colour: u32,
+}
+
+pub const PALETTE_MAX: usize = 7;
+
+fn palette<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PalettePoint>, D::Error> {
+    Ok(read_palette(&serde_json::Value::deserialize(d)?))
+}
+
+pub fn read_palette(value: &serde_json::Value) -> Vec<PalettePoint> {
+    let Some(points) = value.as_array() else { return Vec::new() };
+    let at = |p: &serde_json::Value, k: &str| p.get(k)?.as_f64().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0) as f32);
+    points
+        .iter()
+        .filter_map(|p| Some(PalettePoint { x: at(p, "x")?, y: at(p, "y")?, colour: parse_hex(p.get("color")?.as_str()?)? }))
+        .take(PALETTE_MAX)
+        .collect()
 }
 
 pub fn safe_href(href: &str) -> bool {
@@ -379,6 +404,33 @@ fn parse_hex(colour: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_palette_keeps_what_it_can_read() {
+        let card: Preview = serde_json::from_str(r##"{"imagePalette": [
+            {"x": 0.5, "y": 2, "color": "#a1b2c3"},
+            {"x": -1, "y": 0.25, "color": "#fff"},
+            {"x": 0.1, "y": 0.1, "color": "red"},
+            {"x": "0.1", "y": 0.1, "color": "#000000"},
+            {"y": 0.1, "color": "#000000"},
+            {"x": 0.3, "y": 0.3, "color": "#12345"}
+        ]}"##).expect("parses");
+        assert_eq!(card.image_palette, vec![
+            PalettePoint { x: 0.5, y: 1.0, colour: 0xa1b2c3 },
+            PalettePoint { x: 0.0, y: 0.25, colour: 0xffffff },
+        ]);
+        let many: Vec<_> = (0..10).map(|i| serde_json::json!({"x": 0.1, "y": 0.1, "color": format!("#00000{i}")})).collect();
+        assert_eq!(read_palette(&serde_json::Value::Array(many)).len(), PALETTE_MAX);
+    }
+
+    #[test]
+    fn a_card_without_a_readable_palette_still_parses() {
+        for body in [r#"{"title": "A"}"#, r#"{"title": "A", "imagePalette": null}"#, r#"{"title": "A", "imagePalette": "oops"}"#, r#"{"title": "A", "imagePalette": {"x": 1}}"#] {
+            let card: Preview = serde_json::from_str(body).expect(body);
+            assert_eq!(card.title.as_deref(), Some("A"));
+            assert!(card.image_palette.is_empty(), "{body}");
+        }
+    }
 
     #[test]
     fn a_link_whose_text_names_another_host_is_caught() {

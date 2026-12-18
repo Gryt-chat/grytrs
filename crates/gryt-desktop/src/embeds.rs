@@ -128,15 +128,15 @@ pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) 
 
 pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
-    let picture = data
-        .as_ref()
-        .and_then(|d| {
-            d.image_id
-                .as_deref()
-                .and_then(|id| view.preview_image_url(id))
-                .or_else(|| direct_picture(&d.image).filter(|_| own || asked(view, url, provider)))
-        })
-        .and_then(|src| images::cache().get(&src));
+    let src = data.as_ref().and_then(|d| {
+        d.image_id
+            .as_deref()
+            .and_then(|id| view.preview_image_url(id))
+            .or_else(|| direct_picture(&d.image).filter(|_| own || asked(view, url, provider)))
+    });
+    let picture = src.as_deref().and_then(|src| images::cache().get(src));
+    let palette = data.as_ref().map(|d| d.image_palette.clone()).unwrap_or_default();
+    let sized = data.as_ref().and_then(|d| d.image_width.zip(d.image_height)).filter(|&(w, h)| w > 0 && h > 0);
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
     let large = crate::chat::large(view);
     let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { (max_width(large) * 9.0 / 16.0).round() };
@@ -179,8 +179,8 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
                 .rounded_t(r)
                 .when(plays_here, |d| d.rounded_b(r))
                 .overflow_hidden()
-                .children(picture.map(|image| {
-                    gpui::img(image).size_full().rounded_t(r).when(plays_here, |d| d.rounded_b(r)).object_fit(gpui::ObjectFit::Cover)
+                .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| {
+                    i.size_full().rounded_t(r).when(plays_here, |d| d.rounded_b(r)).object_fit(gpui::ObjectFit::Cover)
                 }))
                 .child(
                     div()
