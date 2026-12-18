@@ -13279,6 +13279,8 @@ fn spawn_session(
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
                             st.failed = false;
+                            // A page asked for before the drop never answers, so let scrolling ask again.
+                            (st.loading_older, st.loading_newer) = (false, false);
                             if let Some(info) = s.info() {
                                 st.state.apply_ready_info(info, s.sfu_hosts());
                             }
