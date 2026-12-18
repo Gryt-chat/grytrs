@@ -2696,6 +2696,15 @@ fn webhook_tag() -> AnyElement {
         .into_any_element()
 }
 
+fn loading_older_line() -> AnyElement {
+    div()
+        .flex()
+        .justify_center()
+        .py_2()
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Loading older messages..."))
+        .into_any_element()
+}
+
 fn edited_note(ix: usize, m: &Message) -> AnyElement {
     div()
         .id(("edited", ix))
@@ -2714,6 +2723,9 @@ pub fn row(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let row = row_of(crate::text_select::Panel::Main, &view.messages, ix, view, actions, cx);
+    if ix == 0 && view.loading_older {
+        return div().flex().flex_col().w_full().child(loading_older_line()).child(row).into_any_element();
+    }
     if ix == 0 && view.exhausted {
         if let Some(poster) = crate::poster::here(view).and_then(|c| crate::poster::draw(view, c, cx)) {
             return div().flex().flex_col().w_full().child(poster).child(row).into_any_element();
@@ -4820,35 +4832,6 @@ pub fn pane(
             (open_dm_title(view).is_some() && view.dm_seal != gryt_core::dm_privacy::Decision::Plaintext)
                 .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
         )
-        .child(if !view.exhausted && !empty && !hidden {
-            div()
-                .id("older")
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(26.0))
-                .cursor_pointer()
-                .child(
-                    div()
-                        .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::MUTED))
-                        .child(if view.loading_older {
-                            "Loading older messages..."
-                        } else {
-                            "Load older messages"
-                        }),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.load_older();
-                        cx.notify();
-                    }),
-                )
-                .into_any_element()
-        } else {
-            div().h(px(0.0)).into_any_element()
-        })
         .child(if hidden {
             div()
                 .flex()

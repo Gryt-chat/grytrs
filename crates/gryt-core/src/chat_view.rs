@@ -232,6 +232,7 @@ pub const NEW_LINE_READ_MS: i64 = 3_000;
 pub const FAR_SCREENS: f32 = 2.0;
 pub const AT_BOTTOM_PX: f32 = 120.0;
 pub const NEWER_PX: f32 = 200.0;
+pub const OLDER_PX: f32 = 200.0;
 
 pub const FAILED_LINE: &str = "Failed to send";
 

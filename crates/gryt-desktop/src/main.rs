@@ -1135,6 +1135,10 @@ struct Client {
     scroll_kept: std::collections::HashMap<String, (String, gpui::Pixels, Option<String>)>,
     scroll_restore: Option<(String, gpui::Pixels, Option<String>)>,
     centre_on: Option<(usize, u8)>,
+    older_top: Option<gpui::ListOffset>,
+    older_wheel: std::rc::Rc<std::cell::Cell<bool>>,
+    older_keep: Option<(String, gpui::Pixels)>,
+    older_line: bool,
     jump_search: Option<(String, Option<String>, u32, i64)>,
     window_tried: Option<String>,
     scrolled_at: u64,
@@ -4030,9 +4034,15 @@ impl Client {
         let first = view.messages.first().map(|m| m.message_id.clone()).unwrap_or_default();
         let last = view.messages.last().map(|m| m.message_id.clone()).unwrap_or_default();
         let now = (view.open.clone(), len, first.clone(), last.clone(), view.revision);
+        let line_was_on = self.listed_ids.first().cloned();
+        let line_moved = std::mem::replace(&mut self.older_line, view.loading_older) != view.loading_older;
         if now == self.listed {
+            if line_moved {
+                self.messages.remeasure_items(0..len.min(1));
+            }
             return;
         }
+        self.older_top = None;
         let (was_open, was_len, ..) = self.listed.clone();
         let ids: Vec<String> = view.messages.iter().map(|m| m.message_id.clone()).collect();
         if was_open != view.open {
@@ -4042,8 +4052,14 @@ impl Client {
             self.scroll_restore = key.and_then(|k| self.scroll_kept.remove(&k)).filter(|_| view.pending_jump.is_none());
         } else if len > was_len && ids.starts_with(&self.listed_ids) {
             self.messages.splice(was_len..was_len, len - was_len);
-        } else if len > was_len && ids.ends_with(&self.listed_ids) {
-            self.messages.splice(0..0, len - was_len);
+        } else if let Some(added) = self.listed_ids.first().and_then(|f| ids.iter().position(|m| m == f)).filter(|p| *p > 0 && self.listed_ids.starts_with(&ids[*p..])) {
+            // The first row loses its divider and header to the page above it, so hold the row after it still.
+            if self.messages.logical_scroll_top().item_ix == 0 {
+                let top = self.messages.viewport_bounds().top();
+                self.older_keep = self.listed_ids.get(1).zip(self.messages.bounds_for_item(1)).map(|(id, b)| (id.clone(), b.top() - top));
+            }
+            self.messages.splice(len - added..was_len, 0);
+            self.messages.splice(0..0, added);
         } else if ids == self.listed_ids {
             self.messages.remeasure_items(0..len);
         } else {
@@ -4052,7 +4068,21 @@ impl Client {
         self.listed = now;
         self.listed_ids = ids;
         self.listed_host = view.host.clone();
+        if line_moved {
+            let at = line_was_on.and_then(|id| self.listed_ids.iter().position(|m| *m == id)).unwrap_or(0);
+            for ix in [0, at].into_iter().filter(|ix| *ix < len) {
+                self.messages.remeasure_items(ix..ix + 1);
+            }
+        }
         self.restore_scroll();
+    }
+
+    fn hold_older(&mut self) {
+        let Some((id, y)) = self.older_keep.take() else { return };
+        let row = self.listed_ids.iter().position(|m| *m == id).and_then(|ix| self.messages.bounds_for_item(ix));
+        if let Some(row) = row {
+            self.messages.scroll_by(row.top() - self.messages.viewport_bounds().top() - y);
+        }
     }
 
     fn keep_scroll(&mut self, open: Option<&str>) {
@@ -12075,7 +12105,11 @@ impl Render for Client {
                 }
             }
         }
+        self.hold_older();
         self.sync_list(&view);
+        if self.older_keep.is_some() {
+            window.request_animation_frame();
+        }
         // Rows just off screen keep the height they were measured at, so a card landing there goes stale.
         let landed = previews::cache().landed() + images::cache().loaded();
         if landed != self.landed {
@@ -12213,6 +12247,12 @@ impl Render for Client {
         }
         if view.present.is_some() && view.pending_jump.is_none() && self.centre_on.is_none() && near_newer(&self.messages) {
             self.load_newer();
+        }
+        let top = self.messages.logical_scroll_top();
+        let wheeled = self.older_wheel.replace(false);
+        let scrolled = self.older_top.replace(top).is_some_and(|was| wheeled || was != top);
+        if scrolled && !view.loading_older && !view.exhausted && view.pending_jump.is_none() && self.centre_on.is_none() && near_older(&self.messages) {
+            self.load_older();
         }
 
         if call_request::waiting() && view.panel == Panel::Messages {
@@ -13014,6 +13054,10 @@ fn at_bottom(list: &ListState) -> bool {
     below_end(list) < gryt_core::chat_view::AT_BOTTOM_PX
 }
 
+fn near_older(list: &ListState) -> bool {
+    f32::from(list.viewport_bounds().size.height) > 0.0 && -f32::from(list.scroll_px_offset_for_scrollbar().y) < gryt_core::chat_view::OLDER_PX
+}
+
 fn near_newer(list: &ListState) -> bool {
     // Unmeasured rows count as no height, so the distance only holds once the last row is laid out.
     let laid_out = list.item_count().checked_sub(1).is_some_and(|last| list.bounds_for_item(last).is_some());
@@ -13235,6 +13279,8 @@ fn spawn_session(
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
                             st.failed = false;
+                            // A page asked for before the drop never answers, so let scrolling ask again.
+                            (st.loading_older, st.loading_newer) = (false, false);
                             if let Some(info) = s.info() {
                                 st.state.apply_ready_info(info, s.sfu_hosts());
                             }
@@ -14706,6 +14752,10 @@ fn main() {
                     cx.on_blur(&name_focus, window, |this: &mut Client, _, cx| profile::save_name(this, cx)),
                     cx.on_blur(&activity_focus, window, |this: &mut Client, _, cx| profile::save_activity(this, cx)),
                 ];
+                let messages = ListState::new(0, ListAlignment::Bottom, px(400.0)).top_when_short();
+                let older_wheel = std::rc::Rc::new(std::cell::Cell::new(false));
+                let wheel = older_wheel.clone();
+                messages.set_scroll_handler(move |_, _, _| wheel.set(true));
                 Client {
                     session: SessionArgs {
                         secure: args.secure,
@@ -14721,7 +14771,7 @@ fn main() {
                     engine,
                     real_voice,
                     routed: false,
-                    messages: ListState::new(0, ListAlignment::Bottom, px(400.0)).top_when_short(),
+                    messages,
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
                     channels: gpui::ScrollHandle::new(),
                     thread_scroll: gpui::ScrollHandle::new(),
@@ -14738,6 +14788,10 @@ fn main() {
                     scroll_kept: std::collections::HashMap::new(),
                     scroll_restore: None,
                     centre_on: None,
+                    older_top: None,
+                    older_wheel,
+                    older_keep: None,
+                    older_line: false,
                     jump_search: None,
                     window_tried: None,
                     scrolled_at: 0,
