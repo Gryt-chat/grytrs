@@ -163,8 +163,9 @@ fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, boo
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
         .line_height(px(20.0))
+        .when(t::cupertino(), |d| d.h(px(24.0)).px(px(9.0)).rounded(px(6.0)).border_0().bg(crate::ui::system_fill(false)).text_size(px(13.0)).line_height(px(16.0)))
         .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(current.into()))
-        .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
+        .child(icons::icon(icons::CARET_UP_DOWN, if t::cupertino() { 12.0 } else { 16.0 }, if t::cupertino() { t::TEXT } else { t::MUTED }))
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
             let mut held = OPEN.lock().expect("select");
             *held = if *held == Some(id) { None } else { Some(id) };
