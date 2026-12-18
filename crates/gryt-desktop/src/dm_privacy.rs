@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::dm_privacy as dp;
@@ -43,7 +44,7 @@ pub fn notice(view: &Shared) -> AnyElement {
                         .underline()
                         .cursor_pointer()
                         .text_color(rgb(t::NEUTRAL_12))
-                        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| cx.open_url(dp::doc_link(shape)))
+                        .on_release(move |_, _, cx| cx.open_url(dp::doc_link(shape)))
                         .child(dp::READ_MORE),
                 ),
         )

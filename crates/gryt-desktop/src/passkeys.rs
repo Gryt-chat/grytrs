@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::ui::Release;
 use gryt_core::passkeys::{self as pk, Passkey};
 
 use crate::composer::Composer;
@@ -137,7 +138,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
                 ui::icon_button(("passkey-save", ix), ui::Tone::Ghost, ui::Size::XSmall)
                     .aria_label("Save")
                     .child(icons::icon(icons::CHECK_BOLD, 14.0, t::MUTED))
-                    .on_mouse_down(MouseButton::Left, move |_, _, app| {
+                    .on_release(move |_, _, app| {
                         let text = typed.as_ref().map(|f| f.read(app).text().to_string()).unwrap_or_default();
                         rename(shared.clone(), saved.clone(), &text);
                     }),
@@ -146,7 +147,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
                 ui::icon_button(("passkey-cancel", ix), ui::Tone::Ghost, ui::Size::XSmall)
                     .aria_label("Cancel")
                     .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
-                    .on_mouse_down(MouseButton::Left, |_, _, _| {
+                    .on_release(|_, _, _| {
                         STATE.lock().unwrap().editing = None;
                         crate::wake();
                     }),
@@ -163,7 +164,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
                 ui::icon_button(("passkey-rename", ix), ui::Tone::Ghost, ui::Size::XSmall)
                     .aria_label(pk::RENAME)
                     .child(icons::icon(icons::PENCIL_SIMPLE_FILL, 12.0, t::MUTED))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                    .on_release(cx.listener(move |this, _, window, cx| {
                         start_editing(this, &edit, window, cx);
                         cx.notify();
                     })),
@@ -183,7 +184,7 @@ fn row(c: &Client, key: &Passkey, editing: bool, ix: usize, cx: &mut Context<Cli
             ui::icon_button(("passkey-remove", ix), ui::Tone::Ghost, ui::Size::XSmall)
                 .aria_label(pk::REMOVE_TIP)
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::MUTED))
-                .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                .on_release(move |_, _, _| {
                     STATE.lock().unwrap().removing = Some(id.clone());
                     crate::wake();
                 }),
@@ -224,7 +225,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             .gap_2()
             .py_4()
             .child(div().text_size(px(t::TEXT_SM)).child(e))
-            .child(ui::button("passkeys-retry", ui::Tone::Neutral, ui::Size::XSmall).child(pk::RETRY).on_mouse_down(MouseButton::Left, |_, _, _| load()))
+            .child(ui::button("passkeys-retry", ui::Tone::Neutral, ui::Size::XSmall).child(pk::RETRY).on_release(|_, _, _| load()))
             .into_any_element(),
         Some(Ok(keys)) if keys.is_empty() => div()
             .flex()
@@ -251,7 +252,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .gap(px(6.0))
         .child(icons::icon(icons::PLUS_BOLD, 16.0, t::ON_ACCENT))
         .child(if crate::account::busy() { pk::ADDING } else { pk::ADD })
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             crate::account::start(this.shared.clone(), crate::account::Flow::Action(pk::ADD_ACTION), cx);
             cx.notify();
         }));
