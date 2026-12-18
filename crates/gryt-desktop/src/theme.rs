@@ -612,6 +612,11 @@ pub fn dialog_glass() -> gpui::BackdropGlass {
     .tinted(tint, get("dialog-opacity", d.opacity))
 }
 
+// Liquid glass is opt-in: only a theme with its own dialog glass gets it.
+pub fn glass_on() -> bool {
+    glass_set("dialog-blur").is_some()
+}
+
 fn glass_set(key: &str) -> Option<f32> {
     if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.glass.get(key).copied())) {
         return v;

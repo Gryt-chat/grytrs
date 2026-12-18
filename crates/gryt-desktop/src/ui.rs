@@ -971,9 +971,13 @@ pub fn surface(elevated: bool) -> Div {
         .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
 }
 
-// Liquid glass for anything floating over content; solid when the OS asks for less transparency or more contrast.
+pub fn glassy() -> bool {
+    t::glass_on() && !crate::reduced_motion::solid()
+}
+
+// Liquid glass for anything floating over content, when the theme has it and the OS allows transparency.
 pub fn glass<E: gpui::Styled>(e: E) -> E {
-    if crate::reduced_motion::solid() {
+    if !glassy() {
         e.bg(rgb(t::SURFACE)).border_1().border_color(rgb(t::BORDER))
     } else {
         e.backdrop_glass(t::dialog_glass())
@@ -982,7 +986,7 @@ pub fn glass<E: gpui::Styled>(e: E) -> E {
 
 // A full-height sheet: Apple turns these more opaque so the task holds focus.
 pub fn sheet<E: gpui::Styled>(e: E) -> E {
-    if crate::reduced_motion::solid() {
+    if !glassy() {
         return glass(e);
     }
     let mut g = t::dialog_glass();
