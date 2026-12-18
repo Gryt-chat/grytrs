@@ -1646,7 +1646,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .h(px(700.0f32.min(window_h - 48.0)))
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::sheet)
         .text_color(rgb(t::TEXT))
         .child(close)
         .child(head)
