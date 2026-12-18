@@ -2,6 +2,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use gryt_core::webhooks as wh;
@@ -28,8 +29,7 @@ pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> 
         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ON_ACCENT))
         .child(crate::ui::lift(wh::CREATE));
     if can_create {
-        create = create.on_mouse_down(
-            MouseButton::Left,
+        create = create.on_release(
             cx.listener(|this, _, _, cx| this.create_webhook(cx)),
         );
     } else {
@@ -202,7 +202,7 @@ fn avatar_button(id: &str, face: AnyElement, cx: &mut Context<Client>) -> AnyEle
         .id(gpui::SharedString::from(format!("webhook-avatar-{id}")))
         .flex_none()
         .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| choose_avatar(id.clone(), cx)))
+        .on_release(cx.listener(move |_, _, _, cx| choose_avatar(id.clone(), cx)))
         .child(face)
         .into_any_element()
 }
@@ -361,7 +361,7 @@ fn icon_button(
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
         .child(icons::icon(glyph, 16.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, on_click)
+        .on_release(on_click)
         .into_any_element()
 }
 

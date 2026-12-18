@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::emoji_files::{self, NameCheck};
@@ -281,8 +282,7 @@ fn row(
                 .aria_label("Upload")
                 .when(blocked, |d| d.opacity(0.4))
                 .child(icons::icon(icons::UPLOAD_SIMPLE_FILL, 14.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         if !blocked {
                             this.upload_emoji(id, false, cx);
@@ -296,8 +296,7 @@ fn row(
                 .aria_label("Remove")
                 .when(busy, |d| d.opacity(0.4))
                 .child(icons::icon(icons::X_BOLD, 14.0, t::DANGER_11))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, window, cx| {
                         if !busy {
                             this.remove_pending(id, window, cx);
@@ -370,8 +369,7 @@ pub fn pane(
                     ui::button("emoji-choose", Tone::Neutral, Size::XSmall)
                         .map(|b| if busy { crate::ui::off(b) } else { b })
                         .child(crate::ui::lift("Choose files"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 if !busy {
                                     this.choose_emoji_files(window, cx);
@@ -416,8 +414,7 @@ pub fn pane(
                         ui::button("emoji-clear", Tone::Neutral, Size::XSmall)
                             .map(|b| if busy { crate::ui::off(b) } else { b })
                             .child(crate::ui::lift("Clear all"))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, window, cx| {
                                     if !busy {
                                         this.clear_pending(window, cx);
@@ -434,8 +431,7 @@ pub fn pane(
                             } else {
                                 format!("Upload all ({count})")
                             })
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     if !busy && count > 0 {
                                         this.upload_all_emoji(cx);

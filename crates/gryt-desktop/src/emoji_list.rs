@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use crate::custom_emoji::Custom;
@@ -121,8 +122,7 @@ fn row(
                         ui::icon_button("emoji-save", Tone::Ghost, Size::XSmall)
                             .aria_label("Save")
                             .child(icons::icon(icons::CHECK_BOLD, 14.0, t::MUTED))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     let to = this.emoji_name.read(cx).text().to_string();
                                     this.rename_emoji(&save, &to, cx);
@@ -134,8 +134,7 @@ fn row(
                         ui::icon_button("emoji-cancel", Tone::Ghost, Size::XSmall)
                             .aria_label("Cancel")
                             .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, window, cx| {
                                     this.stop_renaming(window, cx);
                                     cx.notify();
@@ -174,8 +173,7 @@ fn row(
             ui::icon_button(("emoji-rename", taken as u64), Tone::Ghost, Size::XSmall)
                 .aria_label(format!("Rename :{name}:"))
                 .child(icons::icon(icons::PENCIL_SIMPLE_FILL, 14.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, window, cx| {
                         this.start_renaming(&edit, window, cx);
                         cx.notify();
@@ -186,8 +184,7 @@ fn row(
             ui::icon_button(("emoji-delete", taken as u64), Tone::Ghost, Size::XSmall)
                 .aria_label(format!("Delete :{name}:"))
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::MUTED))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.shared.lock().expect("ui state").emoji_confirm =
                             Some(Confirm::One(drop.clone()));
@@ -224,8 +221,7 @@ pub fn pane(
             ui::button("emoji-delete-all", Tone::Neutral, Size::XSmall)
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::TEXT))
                 .child(crate::ui::lift("Delete all"))
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").emoji_confirm = Some(Confirm::All);
                         cx.notify();
@@ -314,8 +310,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     ui::button("emoji-confirm-no", Tone::Neutral, Size::Small)
                         .child(crate::ui::lift("Cancel"))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.shared.lock().expect("ui state").emoji_confirm = None;
                                 cx.notify();
@@ -325,8 +320,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     ui::button("emoji-confirm-yes", Tone::Danger, Size::Small)
                         .child(crate::ui::lift(label))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 this.run_emoji_confirm(cx);
                                 cx.notify();
