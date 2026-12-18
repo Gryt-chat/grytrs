@@ -413,7 +413,7 @@ fn pick_box(id: gpui::ElementId, on: bool, square: bool) -> Stateful<Div> {
 
 pub fn toggle_group() -> Div {
     if t::cupertino() {
-        return div().flex().flex_wrap().items_center().self_start().rounded(px(6.0)).bg(system_fill(false));
+        return div().flex().flex_wrap().items_center().self_start().rounded_full().bg(system_fill(false));
     }
     div()
         .flex()
@@ -435,9 +435,9 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
             .flex_none()
             .items_center()
             .justify_center()
-            .h(px(24.0))
-            .px(px(12.0))
-            .rounded(px(6.0))
+            .h(px(28.0))
+            .px(px(14.0))
+            .rounded_full()
             .text_size(px(13.0))
             .font_family(t::font_body())
             .text_color(rgb(if pressed { t::ON_ACCENT } else { t::TEXT }))
@@ -547,7 +547,7 @@ impl gpui::Element for TabList {
     }
 
     fn paint(&mut self, id: Option<&gpui::GlobalElementId>, inspector: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, layout: &mut Self::RequestLayoutState, prepaint: &mut Self::PrepaintState, window: &mut gpui::Window, cx: &mut gpui::App) {
-        let round = px(if t::cupertino() { 6.0 } else { t::radius_full() });
+        let round = px(t::radius_full());
         if let Some(bg) = self.div.style().background.take().and_then(|f| f.color()) {
             window.paint_quad(gpui::fill(bounds, bg).corner_radii(gpui::Corners::all(round).clamp_radii_for_quad_size(bounds.size)));
         }
@@ -611,7 +611,7 @@ fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> crate::fade::Fade {
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .when(on, |d| d.child(active_mark()))
-        .when(t::cupertino(), |d| d.min_h(px(24.0)).px(px(12.0)).py(px(4.0)).rounded(px(6.0)).text_size(px(13.0)).line_height(px(16.0)).font_family(t::font_body()).font_weight(gpui::FontWeight::NORMAL));
+        .when(t::cupertino(), |d| d.min_h(px(28.0)).px(px(14.0)).py(px(6.0)).text_size(px(13.0)).line_height(px(16.0)).font_family(t::font_body()).font_weight(gpui::FontWeight::NORMAL));
     let hover = if on { ink } else { t::TEXT };
     crate::fade::over(face, gpui::transparent_black(), None).text(gpui::rgb(ink), rgb(hover)).press(BUTTON_SCALES)
 }
