@@ -16,7 +16,12 @@ const TILING_DESKTOPS: [&str; 11] = ["hyprland", "sway", "i3", "river", "niri", 
 static PRESSED: AtomicBool = AtomicBool::new(false);
 
 pub fn height() -> f32 {
-    if chrome() { HEIGHT } else { 0.0 }
+    if chrome() && !flush() { HEIGHT } else { 0.0 }
+}
+
+// Cupertino on macOS: no strip, the sidebar runs up under the traffic lights as in Finder.
+pub fn flush() -> bool {
+    cfg!(target_os = "macos") && t::cupertino()
 }
 
 fn chrome() -> bool {
@@ -61,7 +66,7 @@ fn button(id: &'static str, glyph: &'static str, icon: &'static str, area: Windo
 }
 
 pub fn bar(window: &Window) -> AnyElement {
-    if !chrome() {
+    if !chrome() || flush() {
         return div().into_any_element();
     }
     let bar = div()
