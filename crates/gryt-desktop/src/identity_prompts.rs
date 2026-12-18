@@ -12,7 +12,7 @@ pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement 
 
 pub(crate) fn popup(width: f32) -> gpui::Div {
     let panel = div().flex().flex_col().gap_4().w(px(width)).max_w_full().p(px(20.0)).rounded(px(t::radius_surface()));
-    panel.backdrop_glass(t::dialog_glass()).text_color(rgb(t::TEXT))
+    crate::ui::glass(panel).text_color(rgb(t::TEXT))
 }
 
 pub(crate) fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
