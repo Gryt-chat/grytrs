@@ -114,8 +114,10 @@ fn webp_animation_whole(b: &[u8]) -> bool {
     size + 8 == b.len() && riff_whole(&b[12..]) && riff(&b[12..]).filter(|(k, _)| k == b"ANMF").all(|(_, f)| f.get(16..).is_some_and(riff_whole))
 }
 
-fn gif_frames(b: &[u8]) -> u64 {
-    let Some(&flags) = b.get(10) else { return 0 };
+fn gif_frames(b: &[u8]) -> Option<u64> {
+    let Some(&flags) = b.get(10) else { return Some(0) };
+    let u16_at = |i: usize| b.get(i..i + 2).map_or(0, |v| u32::from(u16::from_le_bytes([v[0], v[1]])));
+    let (sw, sh) = (u16_at(6), u16_at(8));
     let mut i = 13 + if flags & 0x80 != 0 { 3 << ((flags & 7) + 1) } else { 0 };
     let skip_blocks = |mut i: usize| {
         while let Some(&n) = b.get(i) {
@@ -135,6 +137,9 @@ fn gif_frames(b: &[u8]) -> u64 {
             },
             0x2c => {
                 let Some(&f) = b.get(i + 9) else { break };
+                if u16_at(i + 1) + u16_at(i + 5) > sw || u16_at(i + 3) + u16_at(i + 7) > sh {
+                    return None;
+                }
                 i += 10 + if f & 0x80 != 0 { 3 << ((f & 7) + 1) } else { 0 } + 1;
                 match skip_blocks(i) {
                     Some(next) => i = next,
@@ -145,14 +150,15 @@ fn gif_frames(b: &[u8]) -> u64 {
             _ => break,
         }
     }
-    n
+    Some(n)
 }
 
 fn decode_first(b: &[u8], fmt: ImageFormat) -> image::ImageResult<()> {
     match fmt {
         ImageFormat::Gif => {
             let mut d = GifDecoder::new(Cursor::new(b))?;
-            d.set_limits(Limits::default())?;
+            let (w, h) = d.dimensions();
+            d.set_limits(gryt_image_worker::decode::gif_limits(w, h))?;
             d.into_frames().next().transpose()?;
         }
         ImageFormat::WebP => {
@@ -195,7 +201,7 @@ pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str
         (None, _) => dimensions(b, fmt).map_err(|_| UNREADABLE)?,
     };
     let pages = match fmt {
-        ImageFormat::Gif => Some(gif_frames(b)),
+        ImageFormat::Gif => Some(gif_frames(b).ok_or(UNREADABLE)?),
         ImageFormat::WebP => Some(riff(b.get(12..).unwrap_or(&[])).filter(|(k, _)| k == b"ANMF").count() as u64).filter(|n| *n > 0),
         ImageFormat::Avif | ImageFormat::Tiff => Some(1),
         _ => None,
@@ -239,6 +245,13 @@ mod tests {
             }
         }
         assert!(diffs.is_empty(), "{} diffs:\n{}", diffs.len(), diffs.join("\n"));
+    }
+
+    #[test]
+    fn refuses_a_gif_frame_outside_the_screen() {
+        let mut gif = b"GIF89a\x01\x00\x01\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x20\x4e\x20\x4e".to_vec();
+        gif.extend([0, 2, 2, 0x44, 0x01, 0, 0x3b]);
+        assert_eq!(validate(&gif, true).err(), Some(UNREADABLE));
     }
 
     #[test]
