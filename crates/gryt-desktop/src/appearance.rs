@@ -17,6 +17,9 @@ pub fn know_fonts(names: Vec<String>) {
 }
 
 pub fn on_machine(family: &str) -> bool {
+    if family == ".SystemUIFont" {
+        return cfg!(target_os = "macos");
+    }
     let fetched = crate::google_fonts::FETCHED.lock().expect("fonts").contains(&family.to_lowercase());
     !fetched && INSTALLED.lock().expect("fonts").iter().any(|n| n.eq_ignore_ascii_case(family))
 }
