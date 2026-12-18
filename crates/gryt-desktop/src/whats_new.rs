@@ -437,7 +437,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .pb(px(18.0))
         .border_t_1()
         .border_color(rgb(t::BORDER))
-        .bg(rgb(t::SURFACE_RAISED))
+        .when(crate::reduced_motion::solid(), |d| d.bg(rgb(t::SURFACE_RAISED)))
         .rounded_b(t::inner(t::radius_surface()))
         .child(
             div()
@@ -456,16 +456,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }),
         ));
-    let popup = div()
-        .flex()
-        .flex_col()
-        .w(px(card))
-        .max_h(px(608.0))
-        .overflow_hidden()
-        .rounded(px(t::radius_surface()))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .bg(rgb(t::SURFACE))
+    let popup = crate::ui::glass(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
         .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(crate::sticky::pinned("whats-new", &scroll(), PAD_X, PAD_X)))
         .child(foot);
