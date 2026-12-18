@@ -65,7 +65,7 @@ pub fn set_job_status(db: &Connection, job_id: &str, status: &str, error: Option
 }
 
 pub fn update_file(db: &Connection, file_id: &str, updates: &[(&str, Value)]) -> rusqlite::Result<()> {
-    const COLUMNS: [&str; 8] = ["s3_key", "mime", "size", "thumbnail_key", "thumbnail_px", "dominant_color", "width", "height"];
+    const COLUMNS: [&str; 9] = ["s3_key", "mime", "size", "thumbnail_key", "thumbnail_px", "dominant_color", "width", "height", "palette"];
     let set: Vec<&(&str, Value)> = COLUMNS.iter().filter_map(|c| updates.iter().find(|(k, _)| k == c)).collect();
     if set.is_empty() {
         return Ok(());
