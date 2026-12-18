@@ -126,7 +126,8 @@ pub fn dismiss(n: usize, message_id: &str, url: &str, cx: &mut Context<Client>) 
         .into_any_element()
 }
 
-pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, tail: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
     let src = data.as_ref().and_then(|d| {
         d.image_id
@@ -159,6 +160,33 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, vi
             .bg(rgb(t::NEUTRAL_3))
             .children(picture.map(|image| gpui::img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
             .child(div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))
+            .into_any_element();
+    }
+    if crate::theme::cupertino() {
+        let play = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().flex().items_center().justify_center().size(px(44.0)).rounded_full().bg(rgba(0x0000008c)).child(icons::icon(icons::PLAY_FILL, 20.0, 0xffffff)));
+        let media = div()
+            .relative()
+            .h(px(crate::chat::imessage::link_media_height(sized.or(Some((16, 9))))))
+            .bg(rgb(t::NEUTRAL_3))
+            .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| i.size_full().object_fit(gpui::ObjectFit::Cover)))
+            .child(play);
+        return crate::chat::imessage::rich_link(Some(media), Some(title), gryt_core::links::hostname_of(url), own, tail)
+            .id(("embed-player", n as u64))
+            .cursor_pointer()
+            .on_release(cx.listener(move |_, _, _, cx| {
+                if plays_here {
+                    crate::webview::play(start.clone());
+                    cx.notify();
+                } else {
+                    cx.open_url(&open);
+                }
+            }))
             .into_any_element();
     }
     let subtitle = format!("{} \u{b7} Opens in your browser", provider.name);
