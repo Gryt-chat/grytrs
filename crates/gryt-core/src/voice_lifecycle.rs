@@ -66,6 +66,8 @@ pub const DROPPED: &str =
 pub const NEVER_REACHED: &str = "Could not reach the voice server after several attempts. \
 This network may not allow voice traffic through, which is common on mobile data.";
 
+pub const NO_UDP: &str = "Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.";
+
 pub fn failure_message(
     error: Option<&str>,
     state: Connection,
