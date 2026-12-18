@@ -4782,7 +4782,17 @@ impl Client {
         use gryt_core::voice_lifecycle::{connect_timed_out, recover, Connection, Recovery};
         let (call, commands) = self.call_server();
         let dropped = SFU_DROPPED.swap(false, std::sync::atomic::Ordering::Relaxed);
+        let no_udp = SFU_NO_UDP.swap(false, std::sync::atomic::Ordering::Relaxed);
         let mut st = call.lock().expect("ui state");
+        // Retrying cannot help: the SFU is up but was started without a UDP voice port.
+        if no_udp && st.in_voice.is_some() {
+            st.voice_deadline = None;
+            st.voice_retry_at = None;
+            st.voice_error = Some(gryt_core::voice_lifecycle::NO_UDP.into());
+            drop(st);
+            self.leave_voice();
+            return;
+        }
         if st.voice_state == Connection::Connected {
             st.voice_retries = 0;
             st.voice_deadline = None;
@@ -12861,6 +12871,7 @@ fn parse() -> Result<Args, String> {
 
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SFU_NO_UDP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static VOICE_AFK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_STILL_HERE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_ALONE_SECONDS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
@@ -13061,6 +13072,9 @@ fn spawn_voice_joiner(
                     Err(e) => {
                         eprintln!("voice    {e}");
                         shared.lock().expect("ui state").status = e.to_string();
+                        if matches!(e, gryt_core::sfu::Error::NoUdpOffer) {
+                            SFU_NO_UDP.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                         SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
                         wake();
                         next = grants.recv().await;
