@@ -34,6 +34,13 @@ fn set_aside(app: &std::path::Path) -> std::path::PathBuf {
     name.into()
 }
 
+fn stale_apps<'a>(names: impl IntoIterator<Item = &'a str>, keep: &[&str]) -> Vec<&'a str> {
+    names
+        .into_iter()
+        .filter(|n| n.strip_prefix("app-").is_some_and(|v| ![".tmp", ".removing", ".zip"].iter().any(|s| v.ends_with(s)) && !keep.contains(&v)))
+        .collect()
+}
+
 // Semver order: build metadata ignored, a release beats its own prereleases.
 fn newer(a: &str, b: &str) -> bool {
     use std::cmp::Ordering;
@@ -375,6 +382,11 @@ mod win {
             let _ = std::fs::write(root.join("previous"), old);
         }
         std::fs::write(root.join("current"), version).map_err(|e| e.to_string())?;
+        let previous = read(&root.join("previous"));
+        let names: Vec<String> = std::fs::read_dir(&root).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        for stale in stale_apps(names.iter().map(String::as_str), &[version, previous.as_deref().unwrap_or(version)]) {
+            let _ = std::fs::remove_dir_all(root.join(stale));
+        }
         for marker in ["trial", "skip"] {
             let _ = std::fs::remove_file(root.join(marker));
         }
@@ -555,6 +567,12 @@ mod win {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_update_keeps_only_the_new_and_the_previous_app() {
+        let names = ["app-1.0.4", "app-1.0.5", "app-1.0.6", "app-1.0.7.tmp", "app-1.0.3.removing", "logs"];
+        assert_eq!(super::stale_apps(names, &["1.0.6", "1.0.5"]), ["app-1.0.4"]);
+    }
+
     use super::*;
 
     #[test]

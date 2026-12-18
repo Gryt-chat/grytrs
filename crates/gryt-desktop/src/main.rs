@@ -1142,6 +1142,7 @@ struct Client {
     fullscreen_focus: gpui::FocusHandle,
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
+    composer_at: Option<(Arc<Mutex<Shared>>, bool, String)>,
     thread_composer: gpui::Entity<composer::Composer>,
     pub(crate) card_edit: card_page::Edit,
     card_pronouns: gpui::Entity<composer::Composer>,
@@ -6998,10 +6999,23 @@ impl Client {
 
     pub fn copy_open_link_at(&self, host: &str, cx: &mut Context<Self>) {
         use gryt_core::invites as inv;
-        if let inv::OpenLink::Ok(url) = inv::open_server_link(host, None) {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-            let mut st = self.shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+        let mut st = self.shared.lock().expect("ui state");
+        match inv::open_server_link(host, invites::hosted(host).as_ref()) {
+            inv::OpenLink::Ok(url) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+            }
+            inv::OpenLink::NoPublicAddress { hosted } => {
+                let mut no = toasts::line("invite-no-address", inv::NO_PUBLIC_ADDRESS, toasts::Tone::Bad, now_ms());
+                no.until = now_ms() + 7_000;
+                toasts::push(&mut st, no);
+                if hosted {
+                    let text = format!("{}, then copy the link again.", inv::ADD_PUBLIC_ADDRESS.trim_end_matches('.'));
+                    let mut add = toasts::line("invite-add-address", text, toasts::Tone::Plain, now_ms());
+                    (add.until, add.icon) = (now_ms() + 10_000, Some(icons::INFO_FILL));
+                    toasts::push(&mut st, add);
+                }
+            }
         }
     }
 
@@ -9238,6 +9252,40 @@ impl Client {
         if self.shared.lock().expect("ui state").terms_queued.take().is_some() {
             cx.stop_propagation();
             cx.notify();
+        }
+    }
+
+    // One box serves every conversation, so leaving one puts its unsent text aside for it, as TS ChatView does.
+    fn park_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = {
+            let st = self.shared.lock().expect("ui state");
+            let dm = st.panel == Panel::Messages && st.dm_open.is_some();
+            (if dm { &st.dm_open } else { &st.open }).clone().map(|id| (dm, id))
+        };
+        let same = match (&self.composer_at, &now) {
+            (Some((shared, dm, id)), Some((now_dm, now_id))) => Arc::ptr_eq(shared, &self.shared) && dm == now_dm && id == now_id,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let before = std::mem::replace(&mut self.composer_at, now.map(|(dm, id)| (self.shared.clone(), dm, id)));
+        let Some((shared, dm, conversation_id)) = before else { return };
+        if shared.lock().expect("ui state").editing.is_some() {
+            return;
+        }
+        let parked = self.composer.update(cx, |c, cx| {
+            let text = c.wire_text();
+            if text.trim().is_empty() && c.staged.is_empty() {
+                return None;
+            }
+            let files = std::mem::take(&mut c.staged);
+            c.clear(window, cx);
+            Some((text, files))
+        });
+        if let Some((text, files)) = parked {
+            shared.lock().expect("ui state").returned_uploads.push(attach_upload::Draft { dm, conversation_id, thread_id: None, text, files, reply_to: None });
         }
     }
 
@@ -11876,6 +11924,7 @@ impl Render for Client {
         }
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
+        self.park_draft(window, cx);
         for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
             let editor = field.read(cx);
             let (draft, names) = {
@@ -13437,6 +13486,12 @@ fn spawn_session(
                             } else if let Some(text) = shown.toast {
                                 toasts::push(&mut st, toasts::line("refused", text, toasts::Tone::Bad, now_ms()));
                             }
+                            if fatal {
+                                // A failed session never recovers on this socket; end it so Retry starts a new one.
+                                st.link = gryt_core::server_ring::Link::Down;
+                                at.refused = true;
+                                return false;
+                            }
                         }
                         Event::Edited(mut m) => {
                             st.revision += 1;
@@ -14690,6 +14745,7 @@ fn main() {
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),
                     composer,
+                    composer_at: None,
                     thread_composer,
                     card_edit: card_page::Edit::default(),
                     card_pronouns,
