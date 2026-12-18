@@ -77,7 +77,8 @@ pub const DIALOG_BEND: &str = "Edge bend";
 pub const DIALOG_EDGE: &str = "Bend width";
 pub const DIALOG_RIM: &str = "Rim light";
 pub const DIALOG_SPLIT: &str = "Colour split";
-pub const DIALOG_NOTE: &str = "The dialog itself. Bend, rim and split only draw on Windows so far.";
+pub const DIALOG_NOTE: &str = "The dialog itself. Linux draws a plain blur so far.";
+pub const LIQUID_GLASS: &str = "Liquid glass";
 pub const CURVES: [(&str, &str); 4] = [
     ("spring", "Spring \u{2014} overshoots and settles"),
     ("smooth", "Smooth \u{2014} settles without passing"),
