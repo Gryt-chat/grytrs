@@ -437,7 +437,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .pb(px(18.0))
         .border_t_1()
         .border_color(rgb(t::BORDER))
-        .when(crate::reduced_motion::solid(), |d| d.bg(rgb(t::SURFACE_RAISED)))
+        .when(!crate::ui::glassy(), |d| d.bg(rgb(t::SURFACE_RAISED)))
         .rounded_b(t::inner(t::radius_surface()))
         .child(
             div()
