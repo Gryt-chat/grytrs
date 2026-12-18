@@ -295,6 +295,10 @@ impl Manager {
         self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.can(token::CAP_SPEAK))
     }
 
+    pub fn video_max_bps(&self, room_id: &str, client_id: &str) -> i64 {
+        self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).map_or(0, |(_, p)| p.claims.video_max_kbps().saturating_mul(1000))
+    }
+
     pub fn may_share(&self, room_id: &str, client_id: &str, capability: &str) -> bool {
         self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.may_share(capability))
     }

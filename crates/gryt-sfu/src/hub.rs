@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -75,6 +75,7 @@ pub struct Member {
     out: Box<dyn Out>,
     close: Option<Box<dyn Fn() + Send + Sync>>,
     bytes: OnceLock<Arc<crate::metrics::Bytes>>,
+    pub(crate) ceiling_bps: AtomicI64,
     pub(crate) st: Mutex<MemberState>,
 }
 
@@ -87,6 +88,7 @@ pub(crate) struct MemberState {
     pub(crate) resend_credit: usize,
     tracks: HashMap<u8, Instant>,
     refused: HashSet<u8>,
+    meters: HashMap<u8, crate::video::CapMeter>,
     pub(crate) video: Option<Box<crate::video::Kept>>,
     pub(crate) wants: HashMap<u32, HashMap<u8, u8>>,
 }
@@ -120,12 +122,13 @@ pub struct Hub {
     pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
     pub may_send: OnceLock<Box<dyn Fn(&str, &str, &[u8]) -> bool + Send + Sync>>,
     pub admits: OnceLock<Box<dyn Fn(&str, &str) -> bool + Send + Sync>>,
+    pub ceiling_bps: OnceLock<Box<dyn Fn(&str, &str) -> i64 + Send + Sync>>,
     withheld: Mutex<HashMap<String, Arc<Withheld>>>,
 }
 
 impl Hub {
     pub fn new(kind: Kind) -> Self {
-        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new(), admits: OnceLock::new(), withheld: Mutex::default() }
+        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new(), may_send: OnceLock::new(), admits: OnceLock::new(), ceiling_bps: OnceLock::new(), withheld: Mutex::default() }
     }
 
     fn notify(&self, room_id: &str) {
@@ -156,11 +159,16 @@ impl Hub {
         self.join_as(room_id, peer_id, out, None, true)
     }
 
+    fn ceiling_of(&self, room_id: &str, peer_id: &str) -> i64 {
+        self.ceiling_bps.get().map_or(0, |f| f(room_id, peer_id))
+    }
+
     fn join_as(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>, is_virtual: bool) -> Arc<Member> {
+        let ceiling_bps = AtomicI64::new(if is_virtual { 0 } else { self.ceiling_of(room_id, peer_id) });
         let old = {
             let mut s = self.state.lock().unwrap();
             s.next_id = s.next_id.wrapping_add(1);
-            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), is_virtual, out, close, bytes: OnceLock::new(), st: Mutex::default() });
+            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), is_virtual, out, close, bytes: OnceLock::new(), ceiling_bps, st: Mutex::default() });
             let room = s.rooms.entry(room_id.into()).or_default();
             let old = room.insert(peer_id.into(), m.clone());
             if let Some(previous) = &old {
@@ -241,6 +249,32 @@ impl Hub {
         self.withheld.lock().unwrap().get(room_id).cloned()
     }
 
+    pub fn refresh_ceilings(&self, room_id: &str) {
+        let members: Vec<Arc<Member>> = self.state.lock().unwrap().rooms.get(room_id).into_iter().flat_map(|r| r.values()).filter(|m| !m.is_virtual).cloned().collect();
+        for m in members {
+            m.ceiling_bps.store(self.ceiling_of(&m.room_id, &m.peer_id), Ordering::Relaxed);
+        }
+    }
+
+    fn held_to_ceiling(&self, m: &Arc<Member>, track: u8, n: usize, now: Instant) -> bool {
+        let max = m.ceiling_bps.load(Ordering::Relaxed);
+        let (paused, resume) = {
+            let mut st = m.st.lock().unwrap();
+            let meter = st.meters.entry(track).or_default();
+            let (paused, started) = meter.add(now, n, max);
+            if started {
+                meter.resume_keyframe = true;
+                crate::metrics::TRACKS_REFUSED.fetch_add(1, Ordering::Relaxed);
+                eprintln!("⏸️  Pausing video track {track} from {} for {:?}: over 1.5x its server's ceiling of {} kbps for {:?}", m.peer_id, crate::video::CAP_PAUSE_FOR, max / 1000, crate::video::CAP_OVER_FOR);
+            }
+            (paused, !paused && std::mem::take(&mut meter.resume_keyframe))
+        };
+        if resume {
+            m.send(&crate::video::keyframe_request(m.id, track));
+        }
+        paused
+    }
+
     pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
         if self.kind.controls && b.first() == Some(&crate::video::CONTROL_VERSION) {
             let s = self.state.lock().unwrap();
@@ -268,6 +302,9 @@ impl Hub {
             if m.st.lock().unwrap().refused.insert(track) {
                 crate::metrics::TRACKS_REFUSED.fetch_add(1, Ordering::Relaxed);
             }
+            return;
+        }
+        if self.kind.controls && b[2] & crate::video::AUDIO_TRACK == 0 && !m.is_virtual && self.held_to_ceiling(m, b[2], b.len(), now) {
             return;
         }
         let s = self.state.lock().unwrap();

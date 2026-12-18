@@ -6,6 +6,7 @@ pub const CAP_SPEAK: &str = "speak";
 pub const CAP_SHARE_VIDEO: &str = "share_video";
 pub const CAP_SHARE_SCREEN: &str = "share_screen";
 pub const CAP_VIDEO_CHECKED: &str = "video_checked";
+pub const CAP_VIDEO_MAX_KBPS_PREFIX: &str = "video_max_kbps:";
 
 #[derive(Debug, PartialEq)]
 pub enum TokenError {
@@ -38,6 +39,10 @@ impl Claims {
 
     pub fn may_share(&self, capability: &str) -> bool {
         !self.can(CAP_VIDEO_CHECKED) || self.can(capability)
+    }
+
+    pub fn video_max_kbps(&self) -> i64 {
+        self.capabilities.iter().filter_map(|c| c.strip_prefix(CAP_VIDEO_MAX_KBPS_PREFIX)).filter_map(go_atoi).find(|n| *n > 0).unwrap_or(0)
     }
 }
 
@@ -114,5 +119,7 @@ mod tests {
         }
         let checked = Claims { capabilities: vec!["speak".into(), "video_checked".into(), "share_video".into()] };
         assert!(checked.may_share("share_video") && !checked.may_share("share_screen") && Claims::default().may_share("share_screen"));
+        let max = |c: &[&str]| Claims { capabilities: c.iter().map(|s| s.to_string()).collect() }.video_max_kbps();
+        assert_eq!([max(&[]), max(&["speak", "video_max_kbps:12184"]), max(&["video_max_kbps:lots"]), max(&["video_max_kbps:-5"]), max(&["video_max_kbps:0", "video_max_kbps:900"])], [0, 12184, 0, 0, 900]);
     }
 }
