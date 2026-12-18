@@ -137,6 +137,58 @@ fn tail(sent: bool, fill: gpui::Rgba) -> AnyElement {
     .into_any_element()
 }
 
+pub const LINK_WIDTH: f32 = 300.0;
+
+pub fn link_only(body: &str) -> bool {
+    let urls = gryt_core::links::extract_urls(body);
+    urls.len() == 1 && body.trim().trim_start_matches('<').trim_end_matches('>') == urls[0]
+}
+
+pub fn link_media_height(sized: Option<(u32, u32)>) -> f32 {
+    let w = LINK_WIDTH * scale();
+    let (iw, ih) = sized.unwrap_or((16, 9));
+    (w * ih as f32 / iw as f32).clamp(w * 0.5, w * 0.75).round()
+}
+
+pub fn rich_link(media: Option<gpui::Div>, title: Option<String>, site: String, sent: bool, tail_on: bool) -> gpui::Div {
+    let s = scale();
+    let fill = received_fill();
+    div()
+        .relative()
+        .w(px(LINK_WIDTH * s))
+        .max_w_full()
+        .children(tail_on.then(|| tail(sent, fill)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .rounded(px(15.0 * s))
+                .overflow_hidden()
+                .bg(fill)
+                .children(media.map(|m| m.w_full().overflow_hidden()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .px(px(12.0 * s))
+                        .py(px(8.0 * s))
+                        .children(title.map(|title| {
+                            div()
+                                .text_size(px(body()))
+                                .line_height(gpui::relative(leading()))
+                                .font_family(t::font_body_semibold())
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(ink(false))
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .child(crate::ui::lift(title))
+                        }))
+                        .child(div().text_size(px(body() - 2.0)).text_color(secondary()).truncate().child(site)),
+                ),
+        )
+}
+
 fn tapbacks(m: &Message, sent: bool, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let all = m.reactions();
     if all.is_empty() {
@@ -144,7 +196,7 @@ fn tapbacks(m: &Message, sent: bool, view: &Shared, cx: &mut Context<Client>) ->
     }
     let (me, can_react) = (view.me.as_str(), super::may_react(view, m));
     let shown = if all.len() > 3 { 3 } else { all.len() };
-    let pill = || div().flex().flex_none().items_center().justify_center().gap(px(3.0)).h(px(24.0)).min_w(px(24.0)).px(px(6.0)).rounded_full().border_2().border_color(transcript());
+    let pill = || div().flex().flex_none().items_center().justify_center().gap(px(3.0)).h(px(24.0)).min_w(px(24.0)).px(px(6.0)).rounded_full().shadow_sm();
     let mut stack = div().flex().gap(px(2.0)).when(sent, |d| d.mr(px(-14.0)).flex_row_reverse()).when(!sent, |d| d.ml(px(-14.0)));
     for (i, r) in all.iter().take(shown).enumerate() {
         let ours = r.users.iter().any(|u| u == me);
@@ -269,7 +321,10 @@ pub fn row(
     let id = m.message_id.clone();
     let held = view.hovering.as_deref() == Some(id.as_str());
     let group = gpui::SharedString::from(format!("m{ix}"));
-    let has_bubble = !p.body.is_empty() && !p.emoji_only;
+    let tail_after = last && m.files().is_empty() && m.poll.is_none();
+    let cards = super::link_cards(ix, m, sent, p.draws_text, tail_after, view, cx);
+    let card_only = cards.is_some() && link_only(m.body());
+    let has_bubble = !p.body.is_empty() && !p.emoji_only && !card_only;
     let poll_first = p.body.is_empty() && m.files().is_empty();
     let reactions = tapbacks(m, sent, view, cx);
     let has_reactions = reactions.is_some();
@@ -287,13 +342,14 @@ pub fn row(
             .bg(fill)
             .text_color(ink(sent))
             .when(has_reactions && quoted, |d| d.mt(px(12.0)))
-            .children((last && m.files().is_empty() && m.poll.is_none()).then(|| tail(sent, fill)))
+            .children((tail_after && cards.is_none()).then(|| tail(sent, fill)))
             .children(p.body)
             .when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))))
             .children(reactions);
         (Some(bubble), None, None)
     } else {
-        (None, Some(div().flex().flex_col().when(sent, |d| d.items_end()).children(p.body)), reactions)
+        let loose = (!card_only).then(|| div().flex().flex_col().when(sent, |d| d.items_end()).children(p.body));
+        (None, loose, reactions)
     };
 
     let marked = view.jump_mark.as_ref().is_some_and(|(at, until)| *at == id && crate::now_ms() < *until);
@@ -329,7 +385,6 @@ pub fn row(
         .when(!sent, |d| d.items_start())
         .when(has_reactions && !(quoted && has_bubble), |d| d.pt(px(14.0)))
         .child(bar)
-        .children(reactions.map(|r| div().relative().h(px(0.0)).w_full().child(r)))
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(m) && !view.dm_open.as_deref().is_some_and(|d| crate::not_encrypted::marks_hidden(&view.host, d))).then(|| super::unencrypted_dot(ix, sent)))
         .children(quote(m, messages, &p.channels, cx))
         .children(bubble)
@@ -338,7 +393,7 @@ pub fn row(
         .children((!m.files().is_empty()).then(|| div().flex().flex_col().gap_1().when(sent, |d| d.items_end()).children(super::attachment_elements(ix, m, view, cx))))
         .children(super::poll_card(ix, m, poll_first, view, cx))
         .children(super::webhook_cards(ix, m, actions, view, cx))
-        .children(super::link_cards(ix, m, sent, p.draws_text, view, cx).map(|cards| div().flex().flex_col().gap_1().when(sent, |d| d.items_end()).children(cards)))
+        .children(cards.map(|cards| div().flex().flex_col().gap(px(3.0 * s)).when(sent, |d| d.items_end()).children(cards)))
         .children(edited.then(|| {
             caption(("edited", ix))
                 .when_some(m.edited_at_ms(), |d, ms| d.tooltip(crate::ui::tip(format!("Edited {}", crate::locale_stamp(ms)))))
@@ -348,6 +403,7 @@ pub fn row(
         .children(replies(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))
         .children(m.waiting.then(|| caption(("waiting", ix)).child(gryt_core::chat_view::WAITING_LINE)))
+        .children(reactions.map(|r| div().absolute().top(px(14.0)).left_0().right_0().h(px(0.0)).child(r)))
         .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(19.0)).border_2().border_color(rgb(t::ACCENT_9))));
 
     let time_group = group.clone();
