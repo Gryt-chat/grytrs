@@ -17,9 +17,10 @@ pub(crate) fn allow_in_process() {
     IN_PROCESS.store(true, Ordering::Relaxed);
 }
 
-// Pictures from members are decoded in the worker's jail. Doing it here needs GRYT_ALLOW_UNJAILED_IMAGES=1.
+// Pictures from members are decoded in the worker's jail. Doing it here needs GRYT_ALLOW_UNJAILED_IMAGES=1 or a NODE_ENV that isn't production.
 pub(crate) fn in_process() -> Result<(), &'static str> {
-    if cfg!(test) || IN_PROCESS.load(Ordering::Relaxed) || std::env::var("GRYT_ALLOW_UNJAILED_IMAGES").as_deref() == Ok("1") {
+    let env = |k: &str| std::env::var(k).ok();
+    if cfg!(test) || IN_PROCESS.load(Ordering::Relaxed) || gryt_image_worker::jail::unjailed_allowed(env("GRYT_ALLOW_UNJAILED_IMAGES").as_deref(), env("NODE_ENV").as_deref()) {
         return Ok(());
     }
     Err(NO_JAIL)
