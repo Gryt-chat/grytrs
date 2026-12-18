@@ -1,6 +1,7 @@
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Animation, AnimationExt, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Animation, AnimationExt, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::first_run as fr;
 use std::sync::{Arc, OnceLock};
@@ -126,7 +127,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .top_3()
         .right_3()
         .child(icons::icon(icons::X_REGULAR, 16.0, t::TEXT))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+        .on_release(cx.listener(|this, _, _, cx| {
             close(this);
             cx.notify();
         }));
@@ -163,14 +164,13 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_2()
                 .child(gpui::img(logo()).flex_none().size(px(18.0)))
                 .child(crate::ui::lift(fr::GET_A_TOUR))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_release(cx.listener(|this, _, _, cx| {
                     close(this);
                     crate::tour::start(&mut this.shared.lock().expect("ui state"));
                     cx.notify();
                 })),
         )
-        .child(ui::button("welcome-skip", ui::Tone::Ghost, ui::Size::Medium).child(fr::LOOK_MYSELF).on_mouse_down(
-            MouseButton::Left,
+        .child(ui::button("welcome-skip", ui::Tone::Ghost, ui::Size::Medium).child(fr::LOOK_MYSELF).on_release(
             cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();
