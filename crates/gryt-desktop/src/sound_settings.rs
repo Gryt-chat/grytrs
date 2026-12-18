@@ -91,7 +91,10 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
             .map(|(pid, plabel)| {
                 let next = (*pid != presets[0].0).then(|| preset_value(pid));
                 let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| {
-                    store(spec.file, next.clone().map_or(serde_json::Value::Null, serde_json::Value::String));
+                    let value = next.clone().map_or(serde_json::Value::Null, serde_json::Value::String);
+                    for s in crate::sounds::instrument_rows(spec) {
+                        store(s.file, value.clone());
+                    }
                     crate::sounds::preview(spec, next.as_deref(), volume);
                 });
                 (plabel.to_string(), current == *pid, pick)
