@@ -33,6 +33,7 @@ impl Reply {
 pub(crate) enum Limit {
     Refuse(usize),
     Cut(usize),
+    Head(usize),
 }
 
 fn literal(host: &str) -> Option<&str> {
@@ -102,7 +103,7 @@ async fn read_head<S: AsyncRead + Unpin>(s: &mut S, buf: &mut Vec<u8>) -> Result
     }
 }
 
-async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize, cut: bool) -> Result<Vec<u8>, Failure> {
+async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize, cut: bool, until_head: Option<&[String]>) -> Result<Vec<u8>, Failure> {
     let header = |k: &str| head.headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     let chunked = header("transfer-encoding").is_some_and(|t| t.to_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).filter(|_| !chunked);
@@ -117,6 +118,11 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
             }
             return Err(Failure::TooLarge);
         }
+        if let Some(codings) = until_head
+            && dechunk(&buf, chunked, true).and_then(|b| decode(b, codings, cap, true)).is_ok_and(|b| b.windows(7).any(|w| w == b"</head>"))
+        {
+            break;
+        }
         match s.read(&mut chunk).await {
             Ok(0) => break,
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
@@ -128,12 +134,18 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
     if let Some(n) = length {
         buf.truncate(n);
     }
+    dechunk(&buf, chunked, cut)
+}
+
+fn dechunk(buf: &[u8], chunked: bool, cut: bool) -> Result<Vec<u8>, Failure> {
     if !chunked {
-        return Ok(buf);
+        return Ok(buf.to_vec());
     }
-    let (mut out, mut rest) = (Vec::new(), &buf[..]);
+    let (mut out, mut rest) = (Vec::new(), buf);
     loop {
-        let end = rest.windows(2).position(|w| w == b"\r\n").ok_or_else(|| Failure::Failed("bad chunk".into()))?;
+        let Some(end) = rest.windows(2).position(|w| w == b"\r\n") else {
+            return if cut { Ok(out) } else { Err(Failure::Failed("bad chunk".into())) };
+        };
         let size_text = String::from_utf8_lossy(&rest[..end]);
         let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).map_err(|_| Failure::Failed("bad chunk size".into()))?;
         rest = &rest[end + 2..];
@@ -178,9 +190,10 @@ fn decode(body: Vec<u8>, codings: &[String], max: usize, cut: bool) -> Result<Ve
 }
 
 async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, limit: Limit) -> Result<(Head, Vec<u8>), Failure> {
-    let (max, cut) = match limit {
-        Limit::Refuse(n) => (n, false),
-        Limit::Cut(n) => (n, true),
+    let (max, cut, until_head) = match limit {
+        Limit::Refuse(n) => (n, false, false),
+        Limit::Cut(n) => (n, true, false),
+        Limit::Head(n) => (n, true, true),
     };
     s.write_all(request.as_bytes()).await.map_err(|e| Failure::Failed(e.to_string()))?;
     let mut buf = Vec::new();
@@ -195,7 +208,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, li
     if !cut && declared.is_some_and(|n| n > max) {
         return Err(Failure::TooLarge);
     }
-    let raw = read_body(&mut s, buf, &head, if cut { max } else { max + HEAD_MAX }, cut).await?;
+    let raw = read_body(&mut s, buf, &head, if cut { max } else { max + HEAD_MAX }, cut, until_head.then_some(&codings[..])).await?;
     let body = decode(raw, &codings, max, cut)?;
     if !cut && body.len() > max {
         return Err(Failure::TooLarge);
@@ -258,5 +271,42 @@ mod tests {
         assert!(!crate::address::is_public("64:ff9b::7f00:1"));
         assert!(!crate::address::is_public("2001:db8::1"));
         assert!(!crate::address::is_public("fe80::1%lo0"));
+    }
+}
+
+#[cfg(test)]
+mod head_tests {
+    use std::io::Write;
+
+    use tokio::io::AsyncWriteExt;
+
+    async fn served(response: Vec<u8>, limit: super::Limit) -> Vec<u8> {
+        let (client, mut server) = tokio::io::duplex(1 << 20);
+        tokio::spawn(async move {
+            server.write_all(&response).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let read = super::exchange(client, "GET / HTTP/1.1\r\n\r\n", limit);
+        tokio::time::timeout(std::time::Duration::from_secs(5), read).await.expect("stopped at </head>").unwrap().1
+    }
+
+    #[tokio::test]
+    async fn a_head_read_stops_once_the_head_is_in() {
+        let page = b"<html><head><title>x</title></head>";
+        let mut chunked = b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n".to_vec();
+        for part in page.chunks(9) {
+            chunked.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
+            chunked.extend_from_slice(part);
+            chunked.extend_from_slice(b"\r\n");
+        }
+        assert_eq!(served(chunked, super::Limit::Head(1 << 20)).await, page);
+
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(page).unwrap();
+        gz.flush().unwrap();
+        let body = gz.get_ref().clone();
+        let mut zipped = format!("HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: {}\r\n\r\n", body.len() + 5000).into_bytes();
+        zipped.extend_from_slice(&body);
+        assert_eq!(served(zipped, super::Limit::Head(1 << 20)).await, page);
     }
 }
