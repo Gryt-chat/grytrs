@@ -108,7 +108,8 @@ fn cupertino_button(id: gpui::ElementId, tone: Tone, size: Size) -> crate::fade:
     let (bg, hover, text): (gpui::Hsla, gpui::Hsla, u32) = match tone {
         Tone::Primary => (rgb(t::ACCENT).into(), rgb(t::ACCENT_LIGHT).into(), t::ON_ACCENT),
         Tone::Danger => (gpui::Hsla::from(rgb(t::DANGER)).opacity(0.15), gpui::Hsla::from(rgb(t::DANGER)).opacity(0.22), t::DANGER_11),
-        Tone::Secondary | Tone::Neutral | Tone::Ghost => (system_fill(false), system_fill(true), t::TEXT),
+        Tone::Ghost => (gpui::transparent_black(), system_fill(false), t::TEXT),
+        Tone::Secondary | Tone::Neutral => (system_fill(false), system_fill(true), t::TEXT),
     };
     let radius = if size == Size::Large { size.min_h() / 2.0 } else { 6.0 };
     let face = div()
