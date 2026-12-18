@@ -10140,7 +10140,7 @@ fn sidebar_row(
             let locked = c.answers.locked(&c.kind);
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
-            // Cupertino: an AppKit source list on macOS 26 has 24pt flush rows, no hover, and an accent fill only on the picked row.
+            // Cupertino, measured from Music on macOS 26: 32pt flush rows, no hover, a grey fill and semibold label on the picked row.
             let apple = t::cupertino();
             let drawn = ui::button(
                 gpui::SharedString::from(c.id.clone()),
@@ -10149,8 +10149,9 @@ fn sidebar_row(
             )
             .when(selected && apple && icons, |d| d.bg(ui::system_fill(true)))
             .when(apple && !icons, |d| {
-                let (fill, ink) = if selected { (rgb(t::ACCENT).into(), t::ON_ACCENT) } else { (gpui::transparent_black(), if connected { t::ACCENT_11 } else { t::TEXT }) };
-                d.still(fill, rgb(ink)).rounded(px(6.0)).min_h(px(24.0))
+                let fill = match (selected, t::is_light()) { (false, _) => gpui::transparent_black(), (true, true) => gpui::black().opacity(0.1), (true, false) => gpui::white().opacity(0.14) };
+                d.still(fill, rgb(if connected && !selected { t::ACCENT_11 } else { t::TEXT })).rounded(px(8.0)).min_h(px(32.0))
+                    .when(selected, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
             })
             .when(!icons, |d| d.w_full().justify_start())
             .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
@@ -10169,8 +10170,8 @@ fn sidebar_row(
                     } else {
                         icons::CHAT_TEARDROP_TEXT_FILL
                     },
-                    16.0,
-                    if selected && !(apple && icons) { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
+                    if apple && !icons { 18.0 } else { 16.0 },
+                    if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
                 )),
             )
             .children((!icons).then(|| {
@@ -11135,8 +11136,6 @@ fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui
         .ml(px(-16.0))
         .my(px(-16.0))
         .bg(rgb(t::SURFACE_RAISED))
-        .border_r_1()
-        .border_color(rgb(t::BORDER))
         .child(
             div().id("sidebar-drag").flex_none().h(px(36.0)).on_mouse_down(MouseButton::Left, |e, window, _| {
                 if e.click_count == 2 { window.zoom_window() } else { window.start_window_move() }
