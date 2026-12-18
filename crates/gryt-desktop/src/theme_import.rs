@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use crate::ui::Release;
 use gryt_core::theme::create::{create_gryt_theme, Appearance};
 use gryt_core::theme::document::{theme_to_options, GrytTheme};
 use gryt_core::theme::library as lib;
@@ -150,7 +151,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let typed = !c.theme_import_input.read(cx).text().trim().is_empty();
     let read_button = ui::button("import-read", ui::Tone::Primary, ui::Size::Small).child(READ);
     let read_button = if typed {
-        read_button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+        read_button.on_release(cx.listener(|this, _, window, cx| {
             read(this, window, cx);
             cx.notify();
         }))
@@ -180,7 +181,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .text_color(rgb(t::MUTED))
                             .child("Light")
                             .child(ui::switch("import-light-switch", light))
-                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                            .on_release(cx.listener(|_, _, _, cx| {
                                 flip();
                                 cx.notify();
                             })),
@@ -198,7 +199,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     });
     let save_button = ui::button("import-save", ui::Tone::Primary, ui::Size::Small).child(SAVE);
     let save_button = if incoming.is_some() {
-        save_button.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| save(this, cx)))
+        save_button.on_release(cx.listener(|this, _, _, cx| save(this, cx)))
     } else {
         ui::off(save_button)
     };
@@ -238,7 +239,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .underline()
                             .cursor_pointer()
                             .child(BUILD_ONE)
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(lib::GENERATOR)),
+                            .on_release(|_, _, cx| cx.open_url(lib::GENERATOR)),
                     ),
                 )
                 .children(error.map(|why| crate::pairing::alert(crate::pairing::Severity::Error, why)))
@@ -250,7 +251,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_between()
                 .gap_3()
-                .child(ui::button("import-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .child(ui::button("import-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(cx.listener(|_, _, _, cx| {
                     close();
                     cx.notify();
                 })))
