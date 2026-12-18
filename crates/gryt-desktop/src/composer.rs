@@ -8,6 +8,7 @@ use gpui::{
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, PaintQuad, Pixels,
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::chat_view::MESSAGE_MAX_LENGTH;
 use gryt_core::session::Command;
@@ -2572,8 +2573,7 @@ impl Render for Composer {
                                 16.0,
                                 t::ON_ACCENT,
                             ))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, window, cx| {
                                     this.submit(&Submit, window, cx);
                                 }),
@@ -2687,7 +2687,7 @@ impl Composer {
                         .group_hover(group, |s| s.visible())
                         .hover(|d| d.bg(rgb(t::DANGER_9)))
                         .child(crate::icons::icon(crate::icons::X_REGULAR, 11.0, t::NEUTRAL_1))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        .stop_press().on_release(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if ix < this.staged.len() {
                                 this.staged.remove(ix);
