@@ -11556,6 +11556,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                 0.5
                             };
                             let grey = !item.starting && (item.failed || reconnecting || item.awaiting);
+                            let corner = if t::cupertino() { t::AVATAR_SM * 0.225 } else { t::radius_md() };
                             div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
@@ -11565,7 +11566,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                 .child(
                                     div()
                                         .size(px(t::AVATAR_SM))
-                                        .rounded(px(t::radius_md()))
+                                        .rounded(px(corner))
                                         .overflow_hidden()
                                         .bg(rgb(t::SURFACE_RAISED))
                                         .when(selected && gryt_core::server_ring::ring(item.link, item.starting) == gryt_core::server_ring::Ring::None, |d| d.shadow(vec![
@@ -11576,7 +11577,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .cursor_pointer()
                                         .opacity(opacity)
                                         .child(server_face(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)), item.video.as_deref(), |i| {
-                                            i.rounded(px(t::radius_md())).grayscale(grey)
+                                            i.rounded(px(corner)).grayscale(grey)
                                         })),
                                 )
                                 .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))

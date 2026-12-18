@@ -3847,9 +3847,12 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                .text_size(px(t::TEXT_LG))
                 .line_height(px(28.0))
-                .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
+                .map(|d| if t::cupertino() {
+                    d.text_size(px(15.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
+                } else {
+                    d.text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
+                })
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(title)
                 .into_any_element(),
@@ -3861,6 +3864,8 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_none()
         .items_center()
         .gap_1()
+        // Cupertino: trailing toolbar items share one glass capsule, as in Apple's Mac toolbars.
+        .when(t::cupertino(), |d| d.px_1().py(px(3.0)).rounded_full().map(crate::ui::bar_glass))
         .children(call_action(view, cx))
         .children((!view.tiny()).then(|| action(
             "search-panel",
@@ -3928,8 +3933,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .gap_2()
             .mb_4()
             .pb_3()
-            .border_b_1()
-            .border_color(rgb(t::NEUTRAL_6))
+            .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
             .child(lead)
             .child(div().flex_1().min_w(px(0.0)))
             .child(buttons)
