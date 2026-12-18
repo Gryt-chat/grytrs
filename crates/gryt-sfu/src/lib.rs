@@ -1,6 +1,7 @@
 pub mod cert;
 pub mod config;
 pub mod conn;
+pub mod envfile;
 pub mod http;
 pub mod hub;
 pub mod metrics;

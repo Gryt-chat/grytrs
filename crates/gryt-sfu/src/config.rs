@@ -48,7 +48,11 @@ fn private(ip: &IpAddr) -> bool {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        Self::from(&std::env::vars().collect())
+        let mut env = std::env::vars().collect();
+        if let Err(e) = crate::envfile::load(std::path::Path::new(""), &mut env) {
+            eprintln!("Warning: No config.env or .env file found: {e}");
+        }
+        Self::from(&env)
     }
 
     pub fn from(env: &HashMap<String, String>) -> Result<Self, String> {
