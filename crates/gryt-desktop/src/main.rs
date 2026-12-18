@@ -1360,9 +1360,8 @@ impl Client {
                     _ => self.toggle_card(&id),
                 },
                 R::Attach { ids, text } => {
-                    if let Some(conversation_id) =
-                        self.shared.lock().expect("ui state").open.clone()
-                    {
+                    let open = self.shared.lock().expect("ui state").open.clone();
+                    if let Some(conversation_id) = open {
                         self.note_wrote(&conversation_id);
                         let _ = self.commands.send(Command::Send {
                                 thread_id: None,
