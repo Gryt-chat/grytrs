@@ -436,6 +436,9 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
     let mut session = gryt_core::session::Session::new(identity, nickname, host).with_note(note).with_pins(crate::pins_store::shared());
     if let Some(seed) = seed {
         session = session.with_seed(seed);
+        if let Some((key, certificate, sub)) = crate::account::for_session() {
+            session = session.with_account(key, certificate, sub).with_claim_link(crate::guest_claim::signs_link(host));
+        }
     }
     if let Some(code) = code {
         session = session.with_invite(code);
