@@ -14,7 +14,7 @@ use crate::http::{Res, State, full, json};
 use crate::safe_fetch::{Failure, Limit};
 
 const FRESH: Duration = Duration::from_secs(3600);
-const FAILED_FRESH: Duration = Duration::from_secs(300);
+pub(crate) const FAILED_FRESH: Duration = Duration::from_secs(300);
 const MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 const CACHE_MAX: usize = 2000;
 const PAGE_MAX: usize = 1_048_576;
@@ -207,10 +207,7 @@ fn image_id(url: &str) -> String {
 }
 
 fn remember(url: &Value) -> Value {
-    url.as_str().filter(|u| !u.is_empty()).map_or(Value::Null, |u| remember_url(u).into())
-}
-
-pub(crate) fn remember_url(url: &str) -> String {
+    let Some(url) = url.as_str().filter(|u| !u.is_empty()) else { return Value::Null };
     let id = image_id(url);
     let mut images = IMAGES.lock().unwrap();
     let images = images.get_or_insert_default();
@@ -219,7 +216,7 @@ pub(crate) fn remember_url(url: &str) -> String {
         images.known.remove(0);
     }
     images.known.push((id.clone(), url.into()));
-    id
+    id.into()
 }
 
 pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
@@ -325,20 +322,35 @@ pub(crate) async fn image(state: &Arc<State>, id: &str, host: &str, query: Optio
     if reader.is_none() {
         return json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required", "message": "A signed link is required." }));
     }
-    match load(id).await {
+    match load(id, None).await {
         Some((body, ty)) => serve(body, &ty),
         None => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
     }
 }
 
-pub(crate) async fn load(id: &str) -> Option<(Bytes, String)> {
+fn cached(images: &Images, id: &str) -> Option<(Bytes, String)> {
+    images.cached.iter().find(|(k, _, _, at)| k == id && at.elapsed() < MAX_AGE).map(|(_, body, ty, _)| (body.clone(), ty.clone()))
+}
+
+pub(crate) fn cached_url(url: &str) -> Option<(Bytes, String)> {
+    cached(IMAGES.lock().unwrap().get_or_insert_default(), &image_id(url))
+}
+
+pub(crate) async fn fetch_url(url: &str) -> Option<(Bytes, String)> {
+    load(&image_id(url), Some(url)).await
+}
+
+async fn load(id: &str, url: Option<&str>) -> Option<(Bytes, String)> {
     let mut rx = {
         let mut lock = IMAGES.lock().unwrap();
         let images = lock.get_or_insert_default();
-        if let Some((_, body, ty, _)) = images.cached.iter().find(|(k, _, _, at)| k == id && at.elapsed() < MAX_AGE) {
-            return Some((body.clone(), ty.clone()));
+        if let Some(hit) = cached(images, id) {
+            return Some(hit);
         }
-        let url = images.known.iter().find(|(k, _)| k == id).map(|(_, u)| u.clone())?;
+        let url = match url {
+            Some(u) => u.to_string(),
+            None => images.known.iter().find(|(k, _)| k == id).map(|(_, u)| u.clone())?,
+        };
         match images.in_flight.get(id) {
             Some(rx) => rx.clone(),
             None => {
