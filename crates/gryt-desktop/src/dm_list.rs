@@ -1,4 +1,5 @@
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::dm::{conversation_title, Entry};
@@ -190,8 +191,7 @@ fn row(
                     .children((unread > 0).then(|| ui::badge(unread, false))),
             ),
     )
-    .on_mouse_down(
-        MouseButton::Left,
+    .on_release(
         cx.listener(move |this, _, _, cx| {
             this.open_dm(&open_id);
             cx.notify();

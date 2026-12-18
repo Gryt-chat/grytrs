@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 
 use gryt_core::group_dialog as gd;
@@ -126,8 +127,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
                 ui::button("group-leave", ui::Tone::Danger, ui::Size::Medium)
                     .flex_none()
                     .child(crate::ui::lift(gd::LEAVE))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.ask_leave_group(&leaving.clone());
                             cx.notify();
@@ -138,8 +138,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
                 ui::button("group-done", ui::Tone::Primary, ui::Size::Medium)
                     .flex_none()
                     .child(crate::ui::lift(gd::DONE))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.finish_group_dialog(cx);
                             cx.notify();
@@ -208,8 +207,7 @@ fn face_fields(
                             ui::button("group-pic", ui::Tone::Ghost, ui::Size::Small)
                                 .flex_none()
                                 .child(crate::ui::lift(gd::CHOOSE_PICTURE))
-                                .on_mouse_down(
-                                    MouseButton::Left,
+                                .on_release(
                                     cx.listener(move |this, _, _, cx| choose_picture(this, conversation_id.clone(), cx)),
                                 ),
                         )
@@ -300,8 +298,7 @@ fn row(
                 .child(gd::ALREADY_IN)
         }))
         .when(!locked, |d| {
-            d.on_mouse_down(
-                MouseButton::Left,
+            d.on_release(
                 cx.listener(move |this, _, _, cx| {
                     let (conversation, id) = args.clone();
                     this.add_to_group(&conversation, &id);
