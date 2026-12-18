@@ -10134,6 +10134,7 @@ fn sidebar_row(
                 ui::Size::Small,
             )
             .when(selected && apple, |d| d.bg(ui::system_fill(true)).text_color(rgb(t::TEXT)))
+            .when(apple && !icons, |d| d.rounded(px(10.0)))
             .when(!icons, |d| d.w_full().justify_start())
             .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
