@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, Client, Shared};
@@ -91,8 +92,7 @@ pub fn button(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .bg(rgb(t::ACCENT_9))
             .shadow_lg()
             .child(icons::icon(icons::PHONE_CALL_FILL, 26.0 * k, t::ON_ACCENT))
-            .on_mouse_down(
-                MouseButton::Left,
+            .on_release(
                 cx.listener(|this, _, _, cx| {
                     this.open_voice_sheet();
                     cx.notify();
