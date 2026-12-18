@@ -20,7 +20,7 @@ fn check_header(b: &[u8], animated: bool) -> Result<ImageFormat, String> {
     let fmt = decode::format(b)?;
     decode::check_avif(b, fmt)?;
     let (w, h) = ImageReader::with_format(Cursor::new(b), fmt).into_dimensions().map_err(err)?;
-    let frames = if animated { decode::frame_count(b, fmt).max(1) } else { 1 };
+    let frames = if animated { decode::frame_count(b, fmt)?.max(1) } else { 1 };
     if u64::from(w) * u64::from(h) * frames > MAX_INPUT_PIXELS {
         return Err(PIXEL_LIMIT.into());
     }

@@ -7,6 +7,14 @@ use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageRead
 
 pub const MAX_INPUT_PIXELS: u64 = 100_000_000;
 pub const PIXEL_LIMIT: &str = "Input image exceeds pixel limit";
+const GIF_FRAME_OUTSIDE: &str = "GIF frame lies outside the logical screen";
+
+// image holds three RGBA8 canvases of the logical screen per GIF frame and checks them against max_alloc.
+pub fn gif_limits(w: u32, h: u32) -> Limits {
+    let mut l = Limits::default();
+    l.max_alloc = l.max_alloc.map(|m| m.max(u64::from(w) * u64::from(h) * 12));
+    l
+}
 
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -144,11 +152,11 @@ fn avif_extent(b: &[u8]) -> Option<(u32, u32)> {
         .max_by_key(|(w, h)| u64::from(*w) * u64::from(*h))
 }
 
-pub fn frame_count(b: &[u8], fmt: ImageFormat) -> u64 {
+pub fn frame_count(b: &[u8], fmt: ImageFormat) -> Result<u64, String> {
     match fmt {
-        ImageFormat::WebP => b.get(12..).map_or(0, |body| riff(body).filter(|(k, _)| k == b"ANMF").count() as u64),
+        ImageFormat::WebP => Ok(b.get(12..).map_or(0, |body| riff(body).filter(|(k, _)| k == b"ANMF").count() as u64)),
         ImageFormat::Gif => gif_frames(b),
-        _ => 1,
+        _ => Ok(1),
     }
 }
 
@@ -162,8 +170,10 @@ fn riff(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     })
 }
 
-fn gif_frames(b: &[u8]) -> u64 {
-    let Some(&flags) = b.get(10) else { return 0 };
+fn gif_frames(b: &[u8]) -> Result<u64, String> {
+    let Some(&flags) = b.get(10) else { return Ok(0) };
+    let u16_at = |i: usize| b.get(i..i + 2).map_or(0, |v| u32::from(u16::from_le_bytes([v[0], v[1]])));
+    let (sw, sh) = (u16_at(6), u16_at(8));
     let mut i = 13 + if flags & 0x80 != 0 { 3 << ((flags & 7) + 1) } else { 0 };
     let skip_blocks = |mut i: usize| {
         while let Some(&n) = b.get(i) {
@@ -184,6 +194,9 @@ fn gif_frames(b: &[u8]) -> u64 {
             0x2c => {
                 n += 1;
                 let Some(&f) = b.get(i + 9) else { break };
+                if u16_at(i + 1) + u16_at(i + 5) > sw || u16_at(i + 3) + u16_at(i + 7) > sh {
+                    return Err(GIF_FRAME_OUTSIDE.into());
+                }
                 i += 10 + if f & 0x80 != 0 { 3 << ((f & 7) + 1) } else { 0 } + 1;
                 match skip_blocks(i) {
                     Some(next) => i = next,
@@ -193,7 +206,7 @@ fn gif_frames(b: &[u8]) -> u64 {
             _ => break,
         }
     }
-    n
+    Ok(n)
 }
 
 pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
@@ -314,6 +327,7 @@ pub fn still(b: &[u8], fmt: ImageFormat, orient: bool) -> Result<Still, String> 
         return Err("premature end of JPEG image".into());
     }
     check_avif(b, fmt)?;
+    frame_count(b, fmt)?;
     let mut reader = ImageReader::with_format(Cursor::new(b), fmt);
     reader.limits(Limits::default());
     let mut dec = reader.into_decoder().map_err(err)?;
@@ -345,8 +359,8 @@ pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterat
     let (w, h, frames) = match fmt {
         ImageFormat::Gif => {
             let mut d = GifDecoder::new(Cursor::new(b)).map_err(err)?;
-            d.set_limits(Limits::default()).map_err(err)?;
             let (w, h) = d.dimensions();
+            d.set_limits(gif_limits(w, h)).map_err(err)?;
             (w, h, d.into_frames())
         }
         ImageFormat::WebP => {
@@ -360,7 +374,7 @@ pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterat
         }
         _ => return Ok(None),
     };
-    check_pixels(w, h, frame_count(b, fmt).max(1))?;
+    check_pixels(w, h, frame_count(b, fmt)?.max(1))?;
     let (mut frames, mut read, mut done, gif) = (frames, 0u64, false, fmt == ImageFormat::Gif);
     Ok(Some(Box::new(std::iter::from_fn(move || {
         if done {
@@ -393,7 +407,31 @@ mod tests {
         let mut gif = Vec::new();
         let frames = (0..3).map(|_| image::Frame::new(RgbaImage::new(5, 5)));
         image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
-        assert_eq!(frame_count(&gif, ImageFormat::Gif), 3);
+        assert_eq!(frame_count(&gif, ImageFormat::Gif), Ok(3));
+    }
+
+    #[test]
+    fn gif_limits_cover_three_canvases() {
+        let default = Limits::default().max_alloc;
+        assert_eq!(gif_limits(100, 100).max_alloc, default);
+        assert_eq!(gif_limits(6700, 6700).max_alloc, Some(6700 * 6700 * 12));
+        assert!(default < Some(6700 * 6700 * 12));
+    }
+
+    #[test]
+    fn refuses_a_gif_frame_outside_the_screen() {
+        let gif = |left: u16, w: u16, h: u16| {
+            let mut g = b"GIF89a\x04\x00\x04\x00\x00\x00\x00\x2c".to_vec();
+            g.extend([left, 0, w, h].into_iter().flat_map(u16::to_le_bytes));
+            g.extend([0, 2, 2, 0x44, 0x01, 0, 0x3b]);
+            g
+        };
+        assert_eq!(frame_count(&gif(0, 4, 4), ImageFormat::Gif), Ok(1));
+        for bad in [gif(0, 20000, 20000), gif(1, 4, 4), gif(0, 4, 5)] {
+            assert_eq!(frame_count(&bad, ImageFormat::Gif).unwrap_err(), GIF_FRAME_OUTSIDE);
+            assert_eq!(frames(&bad, ImageFormat::Gif).err().unwrap(), GIF_FRAME_OUTSIDE);
+            assert_eq!(still(&bad, ImageFormat::Gif, false).err().unwrap(), GIF_FRAME_OUTSIDE);
+        }
     }
 
     #[test]
