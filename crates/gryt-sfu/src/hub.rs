@@ -265,7 +265,7 @@ impl Hub {
             if started {
                 meter.resume_keyframe = true;
                 crate::metrics::TRACKS_REFUSED.fetch_add(1, Ordering::Relaxed);
-                eprintln!("⏸️  Pausing video track {track} from {} for {:?}: over 1.5x its server's ceiling of {} kbps for {:?}", m.peer_id, crate::video::CAP_PAUSE_FOR, max / 1000, crate::video::CAP_OVER_FOR);
+                log!("⏸️  Pausing video track {track} from {} for {:?}: over 1.5x its server's ceiling of {} kbps for {:?}", m.peer_id, crate::video::CAP_PAUSE_FOR, max / 1000, crate::video::CAP_OVER_FOR);
             }
             (paused, !paused && std::mem::take(&mut meter.resume_keyframe))
         };
