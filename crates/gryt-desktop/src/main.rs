@@ -10126,11 +10126,14 @@ fn sidebar_row(
             let locked = c.answers.locked(&c.kind);
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
+            // Cupertino: Finder and System Settings mark the picked row with a grey fill and keep the accent icon.
+            let apple = t::cupertino();
             let drawn = ui::button(
                 gpui::SharedString::from(c.id.clone()),
-                if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
+                if selected && !apple { ui::Tone::Primary } else { ui::Tone::Ghost },
                 ui::Size::Small,
             )
+            .when(selected && apple, |d| d.bg(ui::system_fill(true)).text_color(rgb(t::TEXT)))
             .when(!icons, |d| d.w_full().justify_start())
             .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
@@ -10149,7 +10152,7 @@ fn sidebar_row(
                         icons::CHAT_TEARDROP_TEXT_FILL
                     },
                     16.0,
-                    if selected { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(t::MUTED) },
+                    if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
                 )),
             )
             .children((!icons).then(|| {
