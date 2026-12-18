@@ -1,4 +1,5 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::server_confirm as sc;
 use gryt_core::session::Command;
@@ -52,8 +53,7 @@ fn row(ix: usize, item: Item, open: &Open, host: &str, cx: &mut Context<Client>)
         .children(icon_for(item).map(|i| icons::icon(i, 14.0, colour)))
         .child(item.label())
         .on_hover(cx.listener(|_, h: &bool, _, cx| if crate::sidebar_menu::hover_closes_sub(*h) { cx.notify() }))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, window, cx| {
                 this.close_row_menu();
                 match item {
@@ -90,8 +90,7 @@ fn mod_row(ix: usize, item: sc::Item, open: &Open, cx: &mut Context<Client>) -> 
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .child(item.label())
         .on_hover(cx.listener(|_, h: &bool, _, cx| if crate::sidebar_menu::hover_closes_sub(*h) { cx.notify() }))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, window, cx| {
                 this.close_row_menu();
                 run(this, item, id.clone(), name.clone(), window, cx);
@@ -192,8 +191,7 @@ fn role_row(ix: usize, holds: bool, r: gryt_core::member_facts::RoleSummary, ope
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .child(div().w(px(14.0)).flex_none().children(holds.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::TEXT))))
         .child(r.name.clone())
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_pick(
             cx.listener(move |this, _, _, cx| {
                 this.close_row_menu();
                 this.member_role(!holds, &id, &r.id);
@@ -237,6 +235,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .map(crate::ui::glass)
         .shadow_lg()
         .text_color(rgb(t::TEXT))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(label)
         .children(role_name.map(|n| div().px_3().pb_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(n)));
     if is_self {
@@ -278,8 +277,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                     .child(um::RESET_VOLUME)
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_pick(
                         cx.listener(move |this, _, _, cx| {
                             this.set_user_volume(&who, None);
                             cx.notify();
@@ -299,8 +297,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                 .child("Pop out video")
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_pick(
                     cx.listener(move |this, _, _, cx| {
                         this.close_row_menu();
                         crate::video_popout::open(item.clone(), title.clone(), cx);
