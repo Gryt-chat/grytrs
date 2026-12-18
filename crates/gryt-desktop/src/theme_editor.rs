@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use crate::ui::Release;
 use gryt_core::theme::create::Appearance;
 use gryt_core::theme::document::{gryt_theme, is_hex_color, normalize_hex_color, GrytTheme};
 use gryt_core::theme::editor as ed;
@@ -385,7 +386,7 @@ fn glass_field(draft: &GrytTheme, cx: &mut Context<Client>) -> Vec<AnyElement> {
         row(ed::BACKDROP_DIM, format!("{}%", (g.opacity * 100.0).round()), dim).child(note(ed::BACKDROP_NOTE)).into_any_element(),
     ];
     let on = draft.glass.contains_key("dialog");
-    let toggle = ui::switch("theme-liquid-glass", on).on_mouse_down(MouseButton::Left, move |_, _, _| {
+    let toggle = ui::switch("theme-liquid-glass", on).on_release(move |_, _, _| {
         commit(|draft| {
             if draft.glass.remove("dialog").is_none() {
                 draft.glass.insert("dialog".into(), gryt_core::theme::document::DEFAULT_DIALOG);
@@ -549,7 +550,7 @@ fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> An
         )
         .child(div().flex().flex_col().gap_1().children(rows))
         .when(failing, |d| {
-            d.child(div().pt_3().child(ui::button("theme-editor-fix", ui::Tone::Neutral, ui::Size::Small).child(ed::FIX_TEXT).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            d.child(div().pt_3().child(ui::button("theme-editor-fix", ui::Tone::Neutral, ui::Size::Small).child(ed::FIX_TEXT).on_release(cx.listener(|_, _, _, cx| {
                 if let Some(d) = with(|e| e.draft.clone()) {
                     let fixed = ed::repair_draft(&d);
                     commit(move |d| *d = fixed);
@@ -661,7 +662,7 @@ fn checkbox_row(id: &'static str, on: bool, label: &'static str, toggle: fn(bool
         .text_color(rgb(t::MUTED))
         .child(crate::ui::checkbox(gpui::SharedString::from(format!("{id}-box")), on))
         .child(label)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             toggle(!on);
             cx.notify();
         }))
@@ -693,7 +694,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     }
     let current = active.map_or("Custom".to_string(), |p| p.name.clone());
     let mode = |id: &'static str, label: &'static str, to: &'static str, on: bool, cx: &mut Context<Client>| {
-        ui::toggle(id, label, on, false).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        ui::toggle(id, label, on, false).on_release(cx.listener(move |_, _, _, cx| {
             crate::appearance::set_mode(to);
             cx.refresh_windows();
         }))
@@ -709,8 +710,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
         .border_color(rgb(t::BORDER))
         .child(div().w(px(208.0)).flex().flex_col().gap_1().child(small_label("Preset")).child(crate::select::select("theme-editor-preset", current, options, cx)))
         .child(div().w(px(192.0)).flex().flex_col().gap_1().child(small_label("Name")).child(c.theme_fields[0].clone()))
-        .child(ui::button("theme-editor-generate", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::ARROWS_CLOCKWISE_REGULAR, 15.0, t::TEXT)).child(ed::GENERATE).on_mouse_down(
-            MouseButton::Left,
+        .child(ui::button("theme-editor-generate", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::ARROWS_CLOCKWISE_REGULAR, 15.0, t::TEXT)).child(ed::GENERATE).on_release(
             cx.listener(|_, _, _, cx| {
                 let mut seed = crate::now_ms() as u64 | 1;
                 let mut random = move || {
@@ -794,7 +794,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
                     .flex_col()
                     .gap_2()
                     .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).font_family(t::font_mono()).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
-                    .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(ed::LOAD).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(ed::LOAD).on_release(cx.listener(|this, _, _, cx| {
                         load(this, cx);
                         cx.refresh_windows();
                     })))),
@@ -880,7 +880,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                 .child({
                     let b = ghost("theme-editor-revert").child(icons::icon(icons::ARROW_COUNTER_CLOCKWISE_REGULAR, 14.0, t::TEXT)).child(ed::REVERT);
                     if dirty {
-                        b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        b.on_release(cx.listener(|_, _, _, cx| {
                             revert();
                             cx.refresh_windows();
                         }))
@@ -888,11 +888,11 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                         b.opacity(0.5).cursor_default()
                     }
                 })
-                .child(ghost("theme-editor-link").child(icons::icon(icons::LINK_REGULAR, 14.0, t::TEXT)).child(if copied { ed::COPIED } else { ed::LINK }).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .child(ghost("theme-editor-link").child(icons::icon(icons::LINK_REGULAR, 14.0, t::TEXT)).child(if copied { ed::COPIED } else { ed::LINK }).on_release(cx.listener(|_, _, _, cx| {
                     copy_link(cx);
                     cx.notify();
                 })))
-                .child(ghost("theme-editor-x").child(icons::icon(icons::X_REGULAR, 14.0, t::TEXT)).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .child(ghost("theme-editor-x").child(icons::icon(icons::X_REGULAR, 14.0, t::TEXT)).on_release(cx.listener(|_, _, _, cx| {
                     close();
                     cx.refresh_windows();
                 }))),
@@ -914,11 +914,11 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
                 .ml_auto()
                 .flex()
                 .gap_2()
-                .child(ui::button("theme-editor-close", ui::Tone::Neutral, ui::Size::Small).child("Close").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .child(ui::button("theme-editor-close", ui::Tone::Neutral, ui::Size::Small).child("Close").on_release(cx.listener(|_, _, _, cx| {
                     close();
                     cx.refresh_windows();
                 })))
-                .child(if dirty { save_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| save(cx))) } else { ui::off(save_button) }),
+                .child(if dirty { save_button.on_release(cx.listener(|_, _, _, cx| save(cx))) } else { ui::off(save_button) }),
         );
     let panel = div()
         .id("theme-editor")

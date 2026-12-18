@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use gryt_core::channel_poster as cp;
 use gryt_core::role_order::PRESETS;
 use gryt_core::session::Command;
@@ -91,7 +92,7 @@ fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(&mut
                     Some(c) => d.bg(c),
                     None => d.border_1().border_dashed().border_color(rgb(t::NEUTRAL_8)),
                 })
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .on_release(cx.listener(move |this, _, _, cx| {
                     on_pick(this, pick.clone());
                     cx.notify();
                 })),
@@ -153,7 +154,7 @@ fn pattern_swatch(i: usize, c1: &str, pattern: Option<&'static str>, picked: boo
                 .border(px(border))
                 .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 })),
         )
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .on_release(cx.listener(move |this, _, _, cx| {
             edit(this, json!({ "pattern": pattern }));
             cx.notify();
         }))

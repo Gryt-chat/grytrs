@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, SharedString};
+use crate::ui::Release;
 use gryt_core::owl::{self, encode_worn, Options, EAR_STYLES, PALETTE_NAMES, SCHEMES};
 use gryt_core::owl_designer as od;
 
@@ -343,15 +344,13 @@ fn choice(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             div()
                 .flex()
                 .gap_3()
-                .child(choice_card("avatar-choice-design", owl_art, od::DESIGN, od::DESIGN_TEXT).on_mouse_down(
-                    MouseButton::Left,
+                .child(choice_card("avatar-choice-design", owl_art, od::DESIGN, od::DESIGN_TEXT).on_release(
                     cx.listener(|_, _, _, cx| {
                         design();
                         cx.notify();
                     }),
                 ))
-                .child(choice_card("avatar-choice-upload", camera, od::UPLOAD, od::UPLOAD_TEXT).on_mouse_down(
-                    MouseButton::Left,
+                .child(choice_card("avatar-choice-upload", camera, od::UPLOAD, od::UPLOAD_TEXT).on_release(
                     cx.listener(|this, _, _, cx| {
                         choose_upload(this, cx);
                         cx.notify();
@@ -409,7 +408,7 @@ fn rail_tab(pane: &'static str, shown: &'static str, d: &Designer, cx: &mut Cont
         .child(shown)
         .when(worn && !on, |s| s.child(div().size(px(6.0)).rounded_full().bg(rgb(t::ACCENT))))
         .child(tail)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             with(|d| d.pane = pane);
             cx.notify();
         }))
@@ -434,7 +433,7 @@ fn tile(id: String, art: Option<Arc<gpui::Image>>, on: bool, new: bool, tip: Str
         .when(on, |s| s.border_2().border_color(rgb(t::ACCENT)).bg(rgb(t::SURFACE_RAISED)))
         .when(!on, |s| s.hover(|s| s.bg(rgb(t::SURFACE_HOVER))))
         .children(art.map(|a| gpui::img(a).size_full().rounded(px(t::radius_md()))))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             pick();
             cx.notify();
         }));
@@ -458,7 +457,7 @@ fn pill(id: String, on: bool, text: &'static str, pick: impl Fn() + 'static, cx:
         .when(on, |s| s.bg(rgb(t::ACCENT)).text_color(rgb(t::ON_ACCENT)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
         .when(!on, |s| s.border_1().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)).hover(|s| s.bg(rgb(t::SURFACE_HOVER))))
         .child(cap)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+        .on_release(cx.listener(move |_, _, _, cx| {
             pick();
             cx.notify();
         }))
@@ -490,7 +489,7 @@ fn grid(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .when(bare, |s| s.border_2().border_color(rgb(t::ACCENT)).bg(rgb(t::SURFACE_RAISED)).text_color(rgb(t::TEXT)))
             .when(!bare, |s| s.border_1().border_dashed().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)).hover(|s| s.bg(rgb(t::SURFACE_HOVER))))
             .child(od::NOTHING)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_release(cx.listener(move |_, _, _, cx| {
                 wear(slot, None);
                 cx.notify();
             }));
@@ -528,7 +527,7 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
                     .when(on, |s| s.border_2().border_color(rgb(t::ACCENT)))
                     .when(!on, |s| s.border_1().border_color(rgb(t::BORDER)).hover(|s| s.border_color(rgb(t::ACCENT))))
                     .children(picture(seed, &past).map(|a| gpui::img(a).size_full().rounded(px(t::radius_md()))))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    .on_release(cx.listener(move |_, _, _, cx| {
                         let past = past.clone();
                         with(|d| d.look = past);
                         cx.notify();
@@ -553,7 +552,7 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
                     .group_hover(group, |s| s.visible())
                     .tooltip(ui::tip(od::FORGET_LOOK))
                     .child(icons::icon(icons::TRASH_FILL, 10.0, t::MUTED))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    .on_release(cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         with(|d| {
                             d.wardrobe.forget(&forget);
@@ -637,7 +636,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                     .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
                     .child(div().font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(label))
                     .child(div().ml_auto().pl_4().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hint))
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    .on_pick(cx.listener(move |this, _, _, cx| {
                         save_as(this, id, None, cx);
                         cx.notify();
                     }))
@@ -690,19 +689,18 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                         .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
                         .child(icons::icon(icons::SHUFFLE_BOLD, 15.0, t::TEXT))
                         .child(od::SURPRISE_ME)
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        .on_release(cx.listener(|_, _, _, cx| {
                             surprise();
                             cx.notify();
                         })),
                 )
                 .child(ui::button("owl-use", ui::Tone::Primary, ui::Size::Small).child(if saving { od::SAVING } else { od::USE_THIS_OWL }).when(!saving, |b| {
-                    b.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    b.on_release(cx.listener(|this, _, _, cx| {
                         use_owl(this, cx);
                         cx.notify();
                     }))
                 }))
-                .child(ui::button("owl-link", ui::Tone::Neutral, ui::Size::Small).child(note.unwrap_or(od::COPY_LINK)).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("owl-link", ui::Tone::Neutral, ui::Size::Small).child(note.unwrap_or(od::COPY_LINK)).on_release(
                     cx.listener(|this, _, _, cx| {
                         copy_link(this, cx);
                         cx.notify();
@@ -714,13 +712,17 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                     ui::button("owl-save-as", ui::Tone::Neutral, ui::Size::Small)
                         .child(icons::icon(icons::DOWNLOAD_SIMPLE_BOLD, 15.0, t::TEXT))
                         .child(od::SAVE_AS)
-                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-                            with(|d| d.menu = !d.menu);
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, e: &gpui::MouseDownEvent, _, cx| {
+                            if with(|d| {
+                                d.menu = !d.menu;
+                                d.menu
+                            }) == Some(true) {
+                                crate::ui::menu_pressed(e.position);
+                            }
                             cx.notify();
                         })),
                 )
-                .child(ui::button("owl-cancel", ui::Tone::Neutral, ui::Size::Small).child(od::CANCEL).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("owl-cancel", ui::Tone::Neutral, ui::Size::Small).child(od::CANCEL).on_release(
                     cx.listener(|_, _, _, cx| {
                         close();
                         cx.notify();

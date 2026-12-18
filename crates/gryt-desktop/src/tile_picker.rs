@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::bento_layout as bento;
 
@@ -119,8 +120,7 @@ fn two_picker(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .gap_3()
         .children(TWO_OPTIONS.iter().map(|(two, label, hint)| {
             let two = *two;
-            choice(label, view.two_person == two, two_swatch(two, large), label, hint).on_mouse_down(
-                MouseButton::Left,
+            choice(label, view.two_person == two, two_swatch(two, large), label, hint).on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.shared.lock().expect("ui state").two_person = two;
                     cx.notify();
@@ -138,8 +138,7 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .children(OPTIONS.iter().map(|(layout, label, hint)| {
             let layout = *layout;
             let swatch = if layout == TileLayout::Bento { bento_swatch() } else { grid_swatch(layout == TileLayout::Large) };
-            choice(label, current == layout, swatch, label, hint).on_mouse_down(
-                MouseButton::Left,
+            choice(label, current == layout, swatch, label, hint).on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.shared.lock().expect("ui state").tile_layout = layout;
                     cx.notify();

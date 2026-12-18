@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::ui::Release;
 use gryt_core::theme::editor as ed;
 use gryt_core::theme::picker::{at_square, at_strip, hex_to_hsv, hsv_to_hex, Hsv, STRIP_STOPS};
 
@@ -230,7 +231,8 @@ pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                                     .tooltip(ui::tip(ed::EYEDROPPER))
                                     .child(icons::icon(icons::EYEDROPPER_BOLD, 16.0, t::TEXT))
-                                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                    .stop_press()
+                                    .on_release(|_, window, cx| {
                                         cx.stop_propagation();
                                         crate::eyedropper::start(window.scale_factor(), cx);
                                     }),
