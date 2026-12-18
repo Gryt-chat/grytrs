@@ -1,6 +1,7 @@
 use crate::owl::{self, Line, Props};
 use crate::{theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels, Window};
+use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, Pixels, Window};
+use crate::ui::Release;
 use crate::theme::rgb;
 use gryt_core::guide_owl::Mood;
 use gryt_core::tour::{self as tr, Enter, Rect};
@@ -430,8 +431,8 @@ fn controls() -> gpui::Stateful<gpui::Div> {
 fn ask(cx: &mut Context<Client>) -> AnyElement {
     controls()
         .pl_1()
-        .child(ui::button("tour-not-now", ui::Tone::Ghost, ui::Size::Small).child(tr::NOT_NOW).on_mouse_down(MouseButton::Left, act(cx, goodbye)))
-        .child(ui::button("tour-show-around", ui::Tone::Primary, ui::Size::Small).child(tr::SHOW_ME_AROUND).on_mouse_down(MouseButton::Left, act(cx, show_around)))
+        .child(ui::button("tour-not-now", ui::Tone::Ghost, ui::Size::Small).child(tr::NOT_NOW).on_release(act(cx, goodbye)))
+        .child(ui::button("tour-show-around", ui::Tone::Primary, ui::Size::Small).child(tr::SHOW_ME_AROUND).on_release(act(cx, show_around)))
         .into_any_element()
 }
 
@@ -439,17 +440,16 @@ fn pill(index: usize, of: usize, cx: &mut Context<Client>) -> AnyElement {
     let last = index + 1 == of;
     controls()
         .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr::step_label(index, of)))
-        .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_mouse_down(MouseButton::Left, act(cx, goodbye)))
+        .child(ui::button("tour-skip", ui::Tone::Ghost, ui::Size::Small).child(tr::SKIP).on_release(act(cx, goodbye)))
         .when(index > 0, |d| {
-            d.child(ui::button("tour-back", ui::Tone::Neutral, ui::Size::Small).child(tr::BACK).on_mouse_down(
-                MouseButton::Left,
+            d.child(ui::button("tour-back", ui::Tone::Neutral, ui::Size::Small).child(tr::BACK).on_release(
                 act(cx, |tour| {
                     let back = tour.index.saturating_sub(1);
                     go_to(tour, back);
                 }),
             ))
         })
-        .child(ui::button("tour-next", ui::Tone::Primary, ui::Size::Small).child(if last { tr::DONE } else { tr::NEXT }).on_mouse_down(MouseButton::Left, act(cx, forward)))
+        .child(ui::button("tour-next", ui::Tone::Primary, ui::Size::Small).child(if last { tr::DONE } else { tr::NEXT }).on_release(act(cx, forward)))
         .into_any_element()
 }
 

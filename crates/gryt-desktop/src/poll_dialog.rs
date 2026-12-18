@@ -1,4 +1,5 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb};
 
 use crate::{icons, theme as t, Client, Shared};
@@ -78,8 +79,7 @@ fn pill(
             div().flex_none().size(px(10.0)).rounded(px(5.0)).bg(rgb(colour))
         }))
         .child(text)
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 press(this);
                 cx.notify();
@@ -116,8 +116,7 @@ fn toggle(
                 .child(hint(sub.to_string(), false)),
         )
         .child(switch(id, on))
-        .on_mouse_down(
-            MouseButton::Left,
+        .on_release(
             cx.listener(move |this, _, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 press(&mut st.poll);
@@ -239,8 +238,7 @@ pub fn dialog(
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_poll(window, cx);
                                 cx.notify();
@@ -299,8 +297,7 @@ pub fn dialog(
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                         .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
-                        .on_mouse_down(
-                            MouseButton::Left,
+                        .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 this.remove_poll_option(i, window, cx);
                                 cx.notify();
@@ -404,8 +401,7 @@ pub fn dialog(
                             .text_color(rgb(t::NEUTRAL_12))
                             .cursor_pointer()
                             .child(*text)
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     this.shared.lock().expect("ui state").poll.ends_in_seconds =
                                         seconds;
@@ -426,8 +422,7 @@ pub fn dialog(
             .child(
                 crate::ui::button("poll-cancel", crate::ui::Tone::Neutral, crate::ui::Size::Small)
                     .child(crate::ui::lift("Cancel"))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(|this, _, window, cx| {
                             this.close_poll(window, cx);
                             cx.notify();
@@ -438,8 +433,7 @@ pub fn dialog(
                 crate::ui::button("poll-post", crate::ui::Tone::Primary, crate::ui::Size::Small)
                     .when(!ready, crate::ui::off)
                     .child(crate::ui::lift("Post poll"))
-                    .on_mouse_down(
-                        MouseButton::Left,
+                    .on_release(
                         cx.listener(move |this, _, window, cx| {
                             if ready {
                                 this.post_poll(window, cx);

@@ -1,5 +1,6 @@
 use crate::{theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::rgb;
 use gryt_core::terms as tm;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,7 +43,7 @@ fn link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Conte
         .text_color(rgb(t::ACCENT_11))
         .underline()
         .child(label)
-        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
+        .on_release(cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }
 
 pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -82,15 +83,13 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_wrap()
                 .justify_end()
                 .gap_3()
-                .child(ui::button("terms-no", ui::Tone::Neutral, ui::Size::Small).child(tm::NOT_NOW).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("terms-no", ui::Tone::Neutral, ui::Size::Small).child(tm::NOT_NOW).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.shared.lock().expect("ui state").terms_queued = None;
                         cx.notify();
                     }),
                 ))
-                .child(ui::button("terms-yes", ui::Tone::Primary, ui::Size::Small).child(tm::AGREE).on_mouse_down(
-                    MouseButton::Left,
+                .child(ui::button("terms-yes", ui::Tone::Primary, ui::Size::Small).child(tm::AGREE).on_release(
                     cx.listener(|this, _, window, cx| {
                         this.agree_to_terms(window, cx);
                         cx.notify();
