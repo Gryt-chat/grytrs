@@ -126,6 +126,16 @@ fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Optio
 
 const THUMB: f32 = 16.0;
 
+// AppKit's macOS 26 slider thumb is a 20x16 lozenge rather than a dot.
+fn thumb(f: f32) -> gpui::Div {
+    let knob = div().absolute().left(relative(f)).rounded_full();
+    if t::cupertino() {
+        knob.top(px(-5.5)).ml(px(-10.0)).w(px(20.0)).h(px(16.0)).bg(rgb(if t::is_light() { 0xffffff } else { 0xd9d9d9 })).shadow(crate::ui::knob_shadow())
+    } else {
+        knob.top(px(-5.0)).ml(px(-THUMB / 2.0)).size(px(THUMB)).bg(rgb(t::TEXT))
+    }
+}
+
 pub fn slider(
     id: &'static str,
     value: u32,
@@ -150,9 +160,9 @@ pub fn slider(
             div()
                 .relative()
                 .w_full()
-                .h(px(6.0))
+                .h(px(if t::cupertino() { 5.0 } else { 6.0 }))
                 .rounded_full()
-                .bg(rgb(t::SURFACE_RAISED))
+                .bg(if t::cupertino() { crate::ui::system_fill(false) } else { rgb(t::SURFACE_RAISED).into() })
                 .child(
                     gpui::canvas(
                         move |bounds, window, _| {
@@ -196,7 +206,7 @@ pub fn slider(
                         .left(px(THUMB / 2.0))
                         .right(px(THUMB / 2.0))
                         .child(div().absolute().left_0().top_0().h_full().w(relative(f)).bg(rgb(t::ACCENT)))
-                        .child(crate::ui::scaled(k, div().absolute().top(px(-5.0)).left(relative(f)).ml(px(-THUMB / 2.0)).size(px(THUMB)).rounded_full().bg(rgb(t::TEXT)))),
+                        .child(crate::ui::scaled(k, thumb(f))),
                 ),
         )
         .on_mouse_down(
