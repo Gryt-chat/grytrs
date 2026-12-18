@@ -206,9 +206,7 @@ fn sized_menu(
                 .p_1()
                 .overflow_y_scroll()
                 .rounded(px(t::radius_popup()))
-                .bg(rgb(t::SURFACE))
-                .border_1()
-                .border_color(rgb(t::BORDER))
+                .map(crate::ui::glass)
                 .shadow_lg()
                 .occlude()
                 .children(options.into_iter().enumerate().map(|(n, (text, value))| {
@@ -281,9 +279,7 @@ pub fn dialog(
         .overflow_hidden()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(
             div()

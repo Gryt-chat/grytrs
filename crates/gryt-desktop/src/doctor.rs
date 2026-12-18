@@ -429,9 +429,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                     .gap_3()
                     .p(px(20.0))
                     .rounded(px(t::radius_popup()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .child(
                         div()

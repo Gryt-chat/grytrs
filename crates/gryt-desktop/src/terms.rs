@@ -56,9 +56,7 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .max_w_full()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tm::TITLE))
         .child(

@@ -86,9 +86,7 @@ pub fn dialog(
         .max_w_full()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .bg(rgb(t::SURFACE))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        .map(crate::ui::glass)
         .text_color(rgb(t::TEXT));
     let popup = if form.sent { sent(popup, form.kind, cx) } else { body(popup, view, form, field, cx) };
     Some(

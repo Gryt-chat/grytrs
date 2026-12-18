@@ -45,9 +45,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .overflow_y_scroll()
                     .p(px(20.0))
                     .rounded(px(t::radius_surface()))
-                    .bg(rgb(t::SURFACE))
-                    .border_1()
-                    .border_color(rgb(t::BORDER))
+                    .map(crate::ui::glass)
                     .text_color(rgb(t::TEXT))
                     .child(
                         div()
