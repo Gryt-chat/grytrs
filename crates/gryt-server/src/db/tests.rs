@@ -92,8 +92,25 @@ fn an_older_files_data_is_migrated_as_ts_migrates_it() {
     assert_eq!(one("SELECT group_concat(role_id) FROM (SELECT role_id FROM channel_permission_rules WHERE scope_id = 'scope_migrated_c1' ORDER BY 1)"), "guest,member");
     assert_eq!(
         one("SELECT permissions FROM role_definitions WHERE role_id = 'guest'"),
-        r#"["send_messages","read_messages","view_members","report_messages","use_link_previews","edit_own_messages","delete_own_messages","send_direct_messages","start_calls","create_groups"]"#
+        r#"["send_messages","read_messages","view_members","report_messages","use_link_previews","edit_own_messages","delete_own_messages","send_direct_messages","start_calls","create_groups","use_external_emojis"]"#
     );
+}
+
+#[test]
+fn external_emojis_go_to_whoever_could_already_post() {
+    let dir = scratch();
+    open(&dir).unwrap();
+    let conn = Connection::open(dir.join("gryt.db")).unwrap();
+    conn.execute_batch(
+        "UPDATE schema_meta SET value = '11' WHERE key = 'permission_schema_version';
+         UPDATE role_definitions SET permissions = '[\"send_messages\"]' WHERE role_id = 'member';
+         UPDATE role_definitions SET permissions = '[\"read_messages\"]' WHERE role_id = 'guest';",
+    )
+    .unwrap();
+    open(&dir).unwrap();
+    let perms = |role: &str| conn.query_row("SELECT permissions FROM role_definitions WHERE role_id = ?1", [role], |r| r.get::<_, String>(0)).unwrap();
+    assert_eq!(perms("member"), r#"["send_messages","use_external_emojis"]"#);
+    assert_eq!(perms("guest"), r#"["read_messages"]"#);
 }
 
 #[test]
@@ -107,8 +124,8 @@ fn an_unknown_object_or_migration_is_refused() {
     assert_eq!(left, 0, "a refused file is left as it was");
     conn.execute_batch("DELETE FROM schema_meta WHERE key = 'from_the_future'; INSERT INTO schema_meta VALUES ('default_channels_seeded', '1')").unwrap();
     open(&dir).expect("TS stamps this once it has seeded channels");
-    conn.execute_batch("UPDATE schema_meta SET value = '12' WHERE key = 'permission_schema_version'").unwrap();
-    assert_eq!(schema_error(&dir), [r#"permission_schema_version is "12", not "11""#]);
+    conn.execute_batch("UPDATE schema_meta SET value = '13' WHERE key = 'permission_schema_version'").unwrap();
+    assert_eq!(schema_error(&dir), [r#"permission_schema_version is "13", not "12""#]);
     conn.execute_batch("CREATE TABLE extra (x); ALTER TABLE users ADD COLUMN y TEXT").unwrap();
     assert_eq!(schema_error(&dir), ["table users differs", "unknown table extra"]);
 }
