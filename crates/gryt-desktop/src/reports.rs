@@ -1,4 +1,5 @@
-use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context};
+use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::reports::{self as rp, MessageAction, UserAction};
@@ -54,8 +55,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .child(
                         ui::button("reports-retry", ui::Tone::Neutral, ui::Size::Small)
                             .child(crate::ui::lift(rp::TRY_AGAIN))
-                            .on_mouse_down(
-                                MouseButton::Left,
+                            .on_release(
                                 cx.listener(|this, _, _, cx| {
                                     this.fetch_reports();
                                     cx.notify();
@@ -384,8 +384,7 @@ fn attachment(
                         .rounded(px(t::radius_md()))
                         .object_fit(gpui::ObjectFit::Contain),
                 )
-                .on_mouse_down(
-                    MouseButton::Left,
+                .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.open_lightbox(gallery.clone(), at);
                         cx.notify();
@@ -441,7 +440,7 @@ fn icon_button(
         .cursor_pointer()
         .hover(move |d| d.bg(if danger { rgb(t::DANGER_3) } else { rgba(0xffffff14) }))
         .child(icons::icon(glyph, 18.0, if danger { t::DANGER_11 } else { t::MUTED }))
-        .on_mouse_down(MouseButton::Left, on_click)
+        .on_release(on_click)
         .into_any_element()
 }
 
