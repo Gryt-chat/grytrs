@@ -70,6 +70,7 @@ fn from_value(v: &Value) -> GrytTheme {
         }),
         glass: Default::default(),
         look: None,
+        sizes: Default::default(),
     }
 }
 
