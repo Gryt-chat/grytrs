@@ -31,7 +31,7 @@ pub(crate) fn server_icon(bytes: &[u8], animated: bool) -> Result<Vec<u8>, Strin
         decode::to_srgb(&mut s.img, s.icc.as_deref());
         frames.push((cut(s.img), 0));
     }
-    if animated { webp_anim::encode(&frames) } else { reencode::avif(&frames[0].0, 50, 4) }
+    if animated { webp_anim::encode(&frames) } else { reencode::avif(&frames[0].0, 75, 4) }
 }
 
 
@@ -46,7 +46,7 @@ pub(crate) struct PictureBox {
 
 pub(crate) const AVATAR_BOX: PictureBox = PictureBox { width: 256, height: 256, thumb_width: 128, thumb_height: 128, cover: true };
 pub(crate) const BANNER_BOX: PictureBox = PictureBox { width: 960, height: 1260, thumb_width: 480, thumb_height: 630, cover: false };
-const AVATAR_QUALITY: u8 = 75;
+const AVATAR_QUALITY: u8 = 90;
 
 impl PictureBox {
     fn fit(self, img: RgbaImage) -> RgbaImage {
@@ -129,7 +129,7 @@ pub(crate) fn cut_emoji(bytes: &[u8], mime: &str) -> Result<(Vec<u8>, String, St
         pixels::resize(img, w, h)
     };
     if !animated {
-        return Ok((reencode::avif(&fit(first_page(bytes)?), 50, 4)?, "image/avif".into(), "avif".into()));
+        return Ok((reencode::avif(&fit(first_page(bytes)?), 75, 4)?, "image/avif".into(), "avif".into()));
     }
     let mut frames = Vec::new();
     // frames() only reads GIF and WebP, so a guess that fails can be anything else.
