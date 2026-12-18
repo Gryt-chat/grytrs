@@ -94,7 +94,9 @@ const LIGHT_NEUTRAL_L: [f64; 12] = [0.962, 1.0, 0.978, 0.952, 0.928, 0.898, 0.85
 const LIGHT_NEUTRAL_C: [f64; 12] = [0.006, 0.0, 0.004, 0.007, 0.01, 0.013, 0.016, 0.018, 0.016, 0.014, 0.012, 0.014];
 
 fn neutrals(a: &Anchors, ls: &[f64; 12], cs: &[f64; 12]) -> Vec<String> {
-    let h = hex_to_oklch(&a.border).h;
+    let k = hex_to_oklch(&a.border);
+    // A pure grey border's hue is float noise (about 90°, yellow), so its steps stay grey.
+    let (h, grey) = (k.h, k.c < 1e-4);
     (0..12)
         .map(|i| match i {
             0 => a.bg.clone(),
@@ -103,7 +105,7 @@ fn neutrals(a: &Anchors, ls: &[f64; 12], cs: &[f64; 12]) -> Vec<String> {
             5 => a.border.clone(),
             10 => a.muted.clone(),
             11 => a.text.clone(),
-            _ => oklch_to_hex(Oklch { l: ls[i], c: cs[i], h }),
+            _ => oklch_to_hex(Oklch { l: ls[i], c: if grey { 0.0 } else { cs[i] }, h }),
         })
         .collect()
 }
@@ -162,4 +164,18 @@ fn luminance(hex: &str) -> f64 {
 pub fn contrast(a: &str, b: &str) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grey_border_keeps_every_neutral_step_grey() {
+        let a = Anchors { bg: "#191919".into(), surface: "#191919".into(), surface_raised: "#232324".into(), border: "#353535".into(), muted: "#8e8e93".into(), text: "#f5f5f7".into() };
+        for i in [3, 4, 6, 7, 8, 9] {
+            let [r, g, b] = hex_to_rgb(&neutral_scale(&a)[i]).map(|c| round(c * 255.0) as i64);
+            assert!(r == g && g == b, "step {} is {r} {g} {b}", i + 1);
+        }
+    }
 }
