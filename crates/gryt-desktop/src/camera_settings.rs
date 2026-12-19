@@ -159,7 +159,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .p_4()
-                .text_color(rgb(if error.is_some() { t::DANGER } else { t::MUTED }))
+                .text_color(rgb(if error.is_some() { t::DANGER_11 } else { t::MUTED }))
                 .child(error.unwrap_or("No camera detected"))
                 .children(error.map(|_| {
                     ui::button("camera-settings-retry", ui::Tone::Neutral, ui::Size::XSmall)
