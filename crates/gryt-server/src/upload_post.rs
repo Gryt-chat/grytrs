@@ -164,6 +164,13 @@ pub(crate) struct Upload {
     pub name: String,
 }
 
+// With no file size cap the read still stops at the storage that is left, so one upload cannot fill the disk.
+fn storage_left(db: &Connection) -> Option<i64> {
+    let limit = crate::storage_admin::plan_storage_bytes().as_i64()?;
+    let used: i64 = db.query_row("SELECT COALESCE(SUM(size), 0) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0)).ok()?;
+    Some((limit - used).max(1))
+}
+
 pub(crate) fn over_quota(state: &State, form: &Form) -> Option<Res> {
     let db = state.db.as_ref()?.lock().unwrap();
     let mode = crate::db::members::server_config(&db).ok().flatten().map_or("active", |c| c.plan_mode);
@@ -412,7 +419,8 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
             return Ok(Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("Images are capped at {}MB so they can be checked before they are stored.", IMAGE_VALIDATION_MAX_BYTES >> 20))));
         }
         let checked = match std::fs::read(path) {
-            Ok(b) => crate::image_check::validate(&b, true),
+            // A decoder panic here would poison the database lock for every later request.
+            Ok(b) => std::panic::catch_unwind(|| crate::image_check::validate(&b, true)).unwrap_or(Err("This picture could not be read.")),
             Err(e) => return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))),
         };
         let checked = match checked {
@@ -623,14 +631,15 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
             if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
                 return Err(res);
             }
-            Ok((p, cfg.and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX)))
+            let max = cfg.and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX);
+            Ok((p, max, if max > 0 { max } else { storage_left(&db).unwrap_or(0) }))
         })()
     };
-    let (p, max) = match checked {
+    let (p, max, read_max) = match checked {
         Ok(v) => v,
         Err(res) => return res,
     };
-    let form = match read_form(req, max).await {
+    let form = match read_form(req, read_max).await {
         Ok(f) => f,
         Err(res) => return res,
     };
