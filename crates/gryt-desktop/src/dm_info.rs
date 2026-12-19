@@ -574,7 +574,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .py_2()
                 .cursor_pointer()
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::DANGER))
+                .text_color(rgb(t::DANGER_11))
                 .hover(|d| d.opacity(0.8))
                 .child(icons::icon(icons::DOOR_OPEN_BOLD, 16.0, t::DANGER))
                 .child(info::LEAVE_LABEL)
