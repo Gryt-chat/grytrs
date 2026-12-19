@@ -47,7 +47,7 @@ fn with_background<R>(f: impl FnOnce(&mut (Option<String>, u32)) -> R) -> R {
     let b = held.get_or_insert_with(|| {
         let store = crate::user_store_file::read();
         let path = store.get("backgroundPicture", serde_json::Value::Null).as_str().map(str::to_string);
-        (path, store.get("backgroundPictureOpacity", 40.into()).as_u64().unwrap_or(40).min(100) as u32)
+        (path, store.get("backgroundPictureOpacity", 10.into()).as_u64().unwrap_or(10).min(100) as u32)
     });
     f(b)
 }
@@ -180,10 +180,10 @@ fn value_at(id: &'static str, x: Pixels, min: u32, max: u32, step: u32) -> Optio
 const THUMB: f32 = 16.0;
 
 // AppKit's macOS 26 slider thumb is a 20x16 lozenge rather than a dot.
-fn thumb(f: f32) -> gpui::Div {
+fn thumb(f: f32, held: bool) -> gpui::Div {
     let knob = div().absolute().left(relative(f)).rounded_full();
     if t::cupertino() {
-        knob.top(px(-5.5)).ml(px(-10.0)).w(px(20.0)).h(px(16.0)).bg(rgb(if t::is_light() { 0xffffff } else { 0xd9d9d9 })).shadow(crate::ui::knob_shadow())
+        knob.top(px(-5.5)).ml(px(-10.0)).w(px(20.0)).h(px(16.0)).map(|d| crate::ui::knob_glass(d, if t::is_light() { 0xffffff } else { 0xd9d9d9 }, held))
     } else {
         knob.top(px(-5.0)).ml(px(-THUMB / 2.0)).size(px(THUMB)).bg(rgb(t::TEXT))
     }
@@ -259,7 +259,7 @@ pub fn slider(
                         .left(px(THUMB / 2.0))
                         .right(px(THUMB / 2.0))
                         .child(div().absolute().left_0().top_0().h_full().w(relative(f)).bg(rgb(t::ACCENT)))
-                        .child(crate::ui::scaled(k, thumb(f))),
+                        .child(crate::ui::scaled(k, thumb(f, DRAGGING.get() == Some(id)))),
                 ),
         )
         .on_mouse_down(

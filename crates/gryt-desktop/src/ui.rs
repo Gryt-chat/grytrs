@@ -366,7 +366,7 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
             .px(px((h - kh) / 2.0))
             .rounded_full()
             .bg(gpui::rgb(track_fill))
-            .child(div().w(px(kw)).h(px(kh)).rounded_full().bg(rgb(knob)).shadow(knob_shadow()).ml(px((w - kw - (h - kh)).max(0.0) * k)));
+            .child(knob_glass(div().w(px(kw)).h(px(kh)).rounded_full(), knob, false).ml(px((w - kw - (h - kh)).max(0.0) * k)));
         return div().id(id).flex_none().w(px(w)).h(px(h)).cursor_pointer().child(track);
     }
     let face = div().id(id).flex_none().w(px(40.0)).h(px(24.0)).cursor_pointer().group("switch");
@@ -1181,7 +1181,7 @@ pub fn pane<E: gpui::Styled>(e: E, fill: u32) -> E {
     if !over_picture() {
         return e.bg(rgb(fill));
     }
-    let mut g = t::dialog_glass().tinted(rgb(fill).into(), 0.6);
+    let mut g = t::dialog_glass().tinted(rgb(fill).into(), 0.45);
     g.bezel_width = 0.0;
     g.specular_opacity = 0.0;
     g.shadow_opacity = 0.0;
@@ -1206,6 +1206,16 @@ pub fn bar_glass_or<E: gpui::Styled>(e: E, fill: u32, border: u32) -> E {
 }
 
 // Toolbar-sized glass: a dialog's wide bezel would turn a 30pt capsule into all rim.
+// macOS 26 knobs: white glass at rest, clear glass while held.
+pub fn knob_glass<E: gpui::Styled>(e: E, fill: u32, held: bool) -> E {
+    if !glassy() {
+        return e.bg(rgb(fill)).shadow(knob_shadow());
+    }
+    let mut g = t::dialog_glass().tinted(rgb(fill).into(), if held { 0.15 } else { 0.9 });
+    g.bezel_width = g.bezel_width.min(4.0);
+    e.backdrop_glass(g)
+}
+
 pub fn bar_glass<E: gpui::Styled>(e: E) -> E {
     if !glassy() {
         return glass(e);
