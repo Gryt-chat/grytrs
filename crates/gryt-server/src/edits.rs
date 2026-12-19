@@ -253,6 +253,7 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", "Failed to edit message".into());
             return Ok(());
         };
+        crate::link_preview::warm(state, db, &auth, &edited);
         let record = updated.clone();
         let user = members::user_by_server_id(db, sid)?;
         let enriched = match &user {

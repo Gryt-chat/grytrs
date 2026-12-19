@@ -99,6 +99,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("discord_bridge_channels", &["skip INTEGER NOT NULL DEFAULT 0"]),
     ("files", &["deleted_at TEXT"]),
     ("files", &["uploaded_by_server_user_id TEXT"]),
+    ("files", &["palette TEXT"]),
 ];
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {

@@ -1,0 +1,162 @@
+use std::sync::atomic::Ordering;
+
+use gryt_image_worker::reencode::{Use, reencode};
+use rusqlite::Connection;
+use serde_json::{Map, Value};
+
+use crate::http::State;
+
+pub(crate) const STALE_MS: i64 = 7 * 24 * 3600 * 1000;
+
+pub(crate) struct Image {
+    pub id: String,
+    pub key: String,
+    pub mime: String,
+}
+
+pub(crate) fn fetched_at(db: &Connection, url: &str) -> Option<i64> {
+    db.query_row("SELECT fetched_at FROM link_previews WHERE url = ?", [url], |r| r.get(0)).ok()
+}
+
+pub(crate) fn load(state: &State, url: &str) -> Option<(Map<String, Value>, i64)> {
+    let db = state.db.as_ref()?.lock().unwrap();
+    let (card, at): (String, i64) = db.query_row("SELECT card, fetched_at FROM link_previews WHERE url = ?", [url], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+    Some((serde_json::from_str::<Value>(&card).ok()?.as_object()?.clone(), at))
+}
+
+pub(crate) fn save(state: &State, url: &str, card: &Map<String, Value>, image: Option<&Image>) {
+    let Some(db) = &state.db else { return };
+    let saved = db.lock().unwrap().execute(
+        "INSERT INTO link_previews (url, card, image_id, image_key, image_mime, fetched_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(url) DO UPDATE SET card = excluded.card, image_id = excluded.image_id, image_key = excluded.image_key, image_mime = excluded.image_mime, fetched_at = excluded.fetched_at",
+        rusqlite::params![url, Value::Object(card.clone()).to_string(), image.map(|i| &i.id), image.map(|i| &i.key), image.map(|i| &i.mime), crate::time::now_ms()],
+    );
+    if let Err(e) = saved {
+        eprintln!("[link-preview] could not store {url} {e}");
+    }
+}
+
+fn stored(state: &State, id: &str) -> Option<(Image, Map<String, Value>)> {
+    let db = state.db.as_ref()?.lock().unwrap();
+    let (key, mime, card): (String, String, String) =
+        db.query_row("SELECT image_key, image_mime, card FROM link_previews WHERE image_id = ? AND image_key IS NOT NULL LIMIT 1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()?;
+    let card = serde_json::from_str::<Value>(&card).ok()?.as_object()?.clone();
+    crate::storage::path(&state.cfg.data_dir, &key).is_file().then(|| (Image { id: id.into(), key, mime }, card))
+}
+
+pub(crate) fn body(state: &State, id: &str) -> Option<(Vec<u8>, String)> {
+    let (image, _) = stored(state, id)?;
+    Some((std::fs::read(crate::storage::path(&state.cfg.data_dir, &image.key)).ok()?, image.mime))
+}
+
+struct Shrunk {
+    body: Vec<u8>,
+    mime: String,
+    ext: String,
+    width: Option<i64>,
+    height: Option<i64>,
+    palette: Option<Value>,
+}
+
+// Ok(None) means nothing here may decode it: no worker that knows previews, and no GRYT_ALLOW_UNJAILED_IMAGES.
+async fn shrink(state: &State, bytes: &[u8], mime: &str) -> Result<Option<Shrunk>, String> {
+    if crate::upload_post::PREVIEWS.load(Ordering::Relaxed) {
+        let w = crate::upload_post::through_worker(state, bytes, mime, "link-previews").await?;
+        let palette = w.palette.and_then(|p| serde_json::from_str(&p).ok());
+        return Ok(Some(Shrunk { body: w.body, mime: w.mime, ext: w.ext, width: w.width, height: w.height, palette }));
+    }
+    if crate::image_check::in_process().is_err() {
+        return Ok(None);
+    }
+    let bytes = bytes.to_vec();
+    let out = tokio::task::spawn_blocking(move || {
+        crate::image_check::validate(&bytes, false).map_err(String::from)?;
+        std::panic::catch_unwind(|| reencode(&bytes, Use::Preview)).unwrap_or_else(|_| Err("could not decode".into()))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let palette = out.palette.as_deref().map(gryt_image_worker::colour::to_json);
+    Ok(Some(Shrunk { body: out.body, mime: out.mime.into(), ext: out.ext.into(), width: Some(out.width.into()), height: Some(out.height.into()), palette }))
+}
+
+pub(crate) fn can_keep(state: &State) -> bool {
+    !crate::storage::disabled() && state.db.is_some()
+}
+
+pub(crate) async fn keep(state: &State, card: &mut Map<String, Value>, id: &str, original: Option<(Vec<u8>, String)>) -> Option<Image> {
+    if !can_keep(state) {
+        return None;
+    }
+    if let Some((image, was)) = stored(state, id) {
+        for k in ["imageWidth", "imageHeight", "imagePalette"] {
+            card.insert(k.into(), was.get(k).cloned().unwrap_or(Value::Null));
+        }
+        return Some(image);
+    }
+    let (bytes, mime) = original?;
+    let shrunk = match shrink(state, &bytes, &mime).await {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            let ext = mime.rsplit(['/', '.', '-']).next().unwrap_or("bin").to_string();
+            Shrunk { body: bytes, mime, ext, width: None, height: None, palette: None }
+        }
+        Err(e) => {
+            eprintln!("[link-preview] image refused {id} {e}");
+            return None;
+        }
+    };
+    let key = format!("link-previews/{id}.{}", shrunk.ext);
+    if let Err(e) = crate::upload_post::put_bytes(&state.cfg.data_dir, &key, &shrunk.body, &shrunk.mime) {
+        eprintln!("[link-preview] could not store {key} {e}");
+        return None;
+    }
+    if let (Some(w), Some(h)) = (shrunk.width, shrunk.height) {
+        card.insert("imageWidth".into(), w.into());
+        card.insert("imageHeight".into(), h.into());
+    }
+    card.insert("imagePalette".into(), shrunk.palette.unwrap_or(Value::Null));
+    Some(Image { id: id.into(), key, mime: shrunk.mime })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn state(dir: &std::path::Path) -> State {
+        let mut cfg = crate::Config::from_map(&Default::default());
+        cfg.data_dir = dir.to_path_buf();
+        State::new(cfg, Some(crate::db::open(dir).unwrap()))
+    }
+
+    #[tokio::test]
+    async fn a_stored_card_and_image_outlive_the_server() {
+        let dir = std::env::temp_dir().join(format!("gryt-link-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut png = Vec::new();
+        image::RgbImage::from_fn(1920, 1080, |x, _| if x < 960 { image::Rgb([200, 20, 20]) } else { image::Rgb([20, 20, 200]) })
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        {
+            let s = state(&dir);
+            let mut card = Map::new();
+            card.insert("title".into(), "A page".into());
+            let image = keep(&s, &mut card, "lp-test", Some((png, "image/png".into()))).await.unwrap();
+            assert_eq!((image.mime.as_str(), &card["imageWidth"], &card["imageHeight"]), ("image/avif", &json!(1280), &json!(720)));
+            assert!(card["imagePalette"].as_array().is_some_and(|p| (2..=7).contains(&p.len())));
+            save(&s, "https://example.com/a", &card, Some(&image));
+        }
+        let s = state(&dir);
+        let (card, at) = load(&s, "https://example.com/a").unwrap();
+        assert_eq!(card["title"], "A page");
+        assert!(crate::time::now_ms() - at < STALE_MS);
+        let (body, mime) = body(&s, "lp-test").unwrap();
+        assert_eq!((mime.as_str(), image::guess_format(&body).unwrap()), ("image/avif", image::ImageFormat::Avif));
+        let mut again = Map::new();
+        keep(&s, &mut again, "lp-test", None).await.unwrap();
+        assert_eq!(again["imagePalette"], card["imagePalette"]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

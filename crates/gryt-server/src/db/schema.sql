@@ -303,7 +303,7 @@ CREATE TABLE files (
       original_name TEXT,
       dominant_color TEXT,
       created_at TEXT NOT NULL
-    , deleted_at TEXT, uploaded_by_server_user_id TEXT);
+    , deleted_at TEXT, uploaded_by_server_user_id TEXT, palette TEXT);
 
 CREATE TABLE invites (
       code TEXT PRIMARY KEY,
@@ -649,3 +649,14 @@ CREATE TABLE message_attachments (
 
 CREATE INDEX idx_message_attachments_message
         ON message_attachments(conversation_id, message_id);
+
+CREATE TABLE link_previews (
+      url TEXT PRIMARY KEY,
+      card TEXT NOT NULL,
+      image_id TEXT,
+      image_key TEXT,
+      image_mime TEXT,
+      fetched_at INTEGER NOT NULL
+    );
+
+CREATE INDEX idx_link_previews_image ON link_previews(image_id);
