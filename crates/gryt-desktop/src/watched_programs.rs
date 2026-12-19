@@ -351,7 +351,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .bg(rgb(t::NEUTRAL_3))
                     .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(entry.name.clone()))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(entry.r#match.clone()))
-                    .children(is_running.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_9)).child(wp::RUNNING)))
+                    .children(is_running.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_11)).child(wp::RUNNING)))
                     .child(ui::button(("watched-remove", i), ui::Tone::Neutral, ui::Size::XSmall).child(wp::REMOVE).on_release(
                         cx.listener(move |_, _, _, cx| {
                             remove(&m);

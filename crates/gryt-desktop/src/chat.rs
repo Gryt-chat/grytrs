@@ -964,7 +964,7 @@ fn failed_line(m: &Message) -> gpui::Div {
     div()
         .mt(px(2.0))
         .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::DANGER_9))
+        .text_color(rgb(t::DANGER_11))
         .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
 }
 

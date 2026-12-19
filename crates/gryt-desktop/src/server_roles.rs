@@ -249,7 +249,7 @@ fn row(
                     let open = view.roles_menu.as_deref() == Some(m.id.as_str());
                     let toggle_id = m.id.clone();
                     let item = |ix: usize, icon: &'static str, label: &'static str, danger: bool, ban: bool| {
-                        let colour = if danger { t::DANGER } else { t::TEXT };
+                        let colour = if danger { t::DANGER_11 } else { t::TEXT };
                         let (id, name) = (m.id.clone(), m.name.clone());
                         div()
                             .id((gpui::SharedString::from(format!("roles-menu-item-{}", m.id)), ix))

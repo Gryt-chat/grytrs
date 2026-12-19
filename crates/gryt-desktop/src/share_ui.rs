@@ -559,7 +559,7 @@ fn strain_row(i: usize, track: u8, current: ShareChoice, cx: &mut Context<Client
             .rounded(px(8.0))
             .bg(rgb(t::WARNING_3))
             .text_size(px(t::TEXT_XS))
-            .text_color(rgb(t::WARNING))
+            .text_color(rgb(t::WARNING_11))
             .child(icons::icon(icons::WARNING_FILL, 12.0, t::WARNING))
             .child(div().flex_1().min_w(px(0.0)).child(strain_text(&strain)))
             .children(action)
@@ -672,7 +672,7 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .children(rows)
         .child(add)
         .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(item("share-stop", "Stop sharing", t::DANGER).child("Stop sharing").on_pick(
+        .child(item("share-stop", "Stop sharing", t::DANGER_11).child("Stop sharing").on_pick(
             cx.listener(|this, _, _, cx| {
                 stop(this);
                 cx.notify();
@@ -758,7 +758,7 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::WARNING))
+                .text_color(rgb(t::WARNING_11))
                 .child(gpui::StyledText::new(format!("{LEAD}{PLACE}{TAIL}")).with_runs(runs)),
         )
         .child(open)

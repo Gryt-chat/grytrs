@@ -93,7 +93,7 @@ pub fn menu(view: &Shared, target: &Target, hosts: &[String], cx: &mut Context<C
         this.shared.lock().expect("ui state").leave_server = Some((h.clone(), false));
     }, cx));
     let h = host.clone();
-    items.push(item_in("rail-menu-leave", None, "Leave server".into(), t::DANGER, true, close, move |this, _, _| {
+    items.push(item_in("rail-menu-leave", None, "Leave server".into(), t::DANGER_11, true, close, move |this, _, _| {
         this.shared.lock().expect("ui state").leave_server = Some((h.clone(), true));
     }, cx));
     items.push(rule());

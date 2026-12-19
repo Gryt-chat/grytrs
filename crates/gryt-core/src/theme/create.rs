@@ -1,5 +1,5 @@
 use super::motion::{DURATIONS, SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
-use super::oklch::{alpha_scale, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, Anchors};
+use super::oklch::{alpha_scale, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, readable, Anchors};
 use crate::card_colour::to_fixed;
 use crate::js::number_to_string;
 use std::collections::BTreeMap;
@@ -137,6 +137,11 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
             color.insert(t, v.clone());
         }
     }
+    let backs: Vec<String> = ["bg", "surface", "surfaceRaised"].iter().filter_map(|k| color.get(k).cloned()).collect();
+    let backs: Vec<&str> = backs.iter().map(String::as_str).collect();
+    if let Some(m) = color.get("muted").cloned() {
+        color.insert("muted", readable(&m, &backs));
+    }
     let c = |k: &str| color.get(k).cloned().unwrap_or_else(|| "undefined".into());
     let mut radius: BTreeMap<&str, f64> = RADIUS.iter().copied().collect();
     for (k, v) in &o.radius {
@@ -146,7 +151,7 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     }
 
     let a = anchors(&c);
-    let scales: Vec<(&str, Vec<String>)> = if light {
+    let mut scales: Vec<(&str, Vec<String>)> = if light {
         vec![
             ("neutral", neutral_scale_light(&a)),
             ("accent", hue_scale_light(&c("accent"))),
@@ -165,6 +170,12 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
             ("warning", hue_scale(&c("warning"), &c("warning"))),
         ]
     };
+
+    for (_, steps) in scales.iter_mut() {
+        if let Some(text) = steps.get_mut(10) {
+            *text = readable(text, &backs);
+        }
+    }
 
     let mut vars = BTreeMap::new();
     let mut both = |name: String, value: String| {
@@ -241,4 +252,30 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
         }
     }
     vars
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+    use crate::theme::document::theme_to_options;
+    use crate::theme::oklch::{contrast, TEXT_CONTRAST};
+
+    #[test]
+    fn every_preset_has_readable_text_steps() {
+        let mut bad = Vec::new();
+        for p in crate::theme::presets::presets() {
+            for a in [Appearance::Dark, Appearance::Light] {
+                let v = create_gryt_theme(&theme_to_options(&p.theme, a));
+                for fg in ["muted", "accent-11", "secondary-11", "success-11", "danger-11", "warning-11"] {
+                    for bg in ["bg", "surface", "surface-raised"] {
+                        let r = contrast(&v[&format!("--gryt-{fg}")], &v[&format!("--gryt-{bg}")]);
+                        if r < TEXT_CONTRAST - 0.05 {
+                            bad.push(format!("{} {a:?} {fg} on {bg}: {r:.2}", p.id));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 }

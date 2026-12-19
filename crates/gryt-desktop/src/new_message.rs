@@ -103,7 +103,7 @@ pub fn dialog(
         body = body.child(
             div()
                 .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::DANGER))
+                .text_color(rgb(t::DANGER_11))
                 .child(problem),
         );
     }
