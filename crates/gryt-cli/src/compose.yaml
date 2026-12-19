@@ -53,6 +53,9 @@ services:
     networks:
       - gryt
     restart: unless-stopped
+    # It decodes files strangers upload. Same limits as Gryt Cloud's workers.
+    mem_limit: 768m
+    pids_limit: 128
 
 # Created by the shared project, which holds the SFU.
 networks:
