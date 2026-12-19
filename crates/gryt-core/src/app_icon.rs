@@ -270,7 +270,7 @@ fn owl_svg(spec: &Spec) -> String {
     format!("<g clip-path='url(#icon-clip)'><g transform='{OWL}'>{parts}{eyes}</g></g>")
 }
 
-/// The whole icon as SVG; a glass owl is left out, as `draw` paints it over this.
+// A glass owl is left out here: `draw` paints it over this backdrop.
 pub fn icon_svg(spec: &Spec, size: u32) -> String {
     if spec.owl == Owl::Glass {
         return backdrop(spec, size);
@@ -284,13 +284,11 @@ fn mask_svg(parts: &[&str], size: u32) -> String {
     format!("<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='{size}' viewBox='0 0 1024 1024'><g transform='{OWL}'>{paths}</g></svg>")
 }
 
-/// Straight RGBA, 0..1, `size` by `size`.
 pub struct Pixels {
     pub size: u32,
     pub rgba: Vec<[f32; 4]>,
 }
 
-/// Draws the icon. `raster` turns an SVG of `size` square into straight RGBA.
 pub fn draw(spec: &Spec, size: u32, raster: &dyn Fn(&str) -> Option<Pixels>) -> Option<Pixels> {
     let base = raster(&icon_svg(spec, size))?;
     if spec.owl != Owl::Glass {
@@ -315,7 +313,7 @@ pub struct Masks {
     pub holes: Vec<f32>,
 }
 
-/// The backdrop glass shader's refraction, rim light and tint, run on the CPU over any outline.
+// Ported from backdrop_glass_fragment in zed-gpui shaders.hlsl, keep the two in step.
 pub mod glass {
     use super::{rgb, Masks, Pixels, Spec};
 
@@ -395,7 +393,7 @@ pub mod glass {
         }
     }
 
-    /// Distance in pixels from each covered pixel to the nearest uncovered one (Felzenszwalb).
+    // Felzenszwalb distance transform: pixels from each covered pixel to the nearest uncovered one.
     pub fn inside_distance(mask: &[f32], w: usize, h: usize) -> Vec<f32> {
         let mut g: Vec<f64> = mask.iter().map(|&a| if a >= 0.5 { 1e20 } else { 0.0 }).collect();
         let n = w.max(h);
