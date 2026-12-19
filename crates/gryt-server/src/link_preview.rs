@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,10 @@ const JSON_MAX: usize = 512 * 1024;
 const IMAGE_MAX: usize = 5 * 1024 * 1024;
 const KNOWN_MAX: usize = 4000;
 const IMAGES_BYTES_MAX: usize = 64 * 1024 * 1024;
+const WARM_MAX: usize = 4;
+const WARM_QUEUE: usize = 24;
+static POOL: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+static WARMING: AtomicUsize = AtomicUsize::new(0);
 const SERVABLE: [&str; 7] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/x-icon", "image/vnd.microsoft.icon"];
 
 const EMPTY_KEYS: [&str; 13] = ["title", "description", "image", "imageWidth", "imageHeight", "imageAlt", "siteName", "favicon", "type", "themeColor", "oembedUrl", "author", "publishedAt"];
@@ -142,7 +147,63 @@ async fn measure(card: &mut Map<String, Value>) {
     card.insert("imageHeight".into(), meta["height"].clone());
 }
 
+struct Provider {
+    endpoint: &'static str,
+    site: &'static str,
+    kind: &'static str,
+    favicon: &'static str,
+}
+
+// Spotify is left to the page: its oEmbed has no description and a smaller cover.
+fn provider(url: &str) -> Option<Provider> {
+    use gryt_core::embeds::Embed;
+    let p = |endpoint, site, kind, favicon| Some(Provider { endpoint, site, kind, favicon });
+    match gryt_core::embeds::embed_type(url) {
+        Embed::YouTube => p("https://www.youtube.com/oembed?format=json", "YouTube", "video.other", "https://www.youtube.com/favicon.ico"),
+        Embed::Vimeo => p("https://vimeo.com/api/oembed.json", "Vimeo", "video.other", "https://vimeo.com/favicon.ico"),
+        Embed::SoundCloud => p("https://soundcloud.com/oembed?format=json", "SoundCloud", "music.song", "https://soundcloud.com/favicon.ico"),
+        Embed::TikTok => p("https://www.tiktok.com/oembed", "TikTok", "video.other", "https://www.tiktok.com/favicon.ico"),
+        Embed::X => p("https://publish.twitter.com/oembed?omit_script=true&dnt=true", "X", "article", "https://x.com/favicon.ico"),
+        _ if matches!(gryt_core::links::hostname_of(url).to_lowercase().trim_start_matches("www."), "reddit.com" | "old.reddit.com") => {
+            p("https://www.reddit.com/oembed", "Reddit", "website", "https://www.reddit.com/favicon.ico")
+        }
+        _ => None,
+    }
+}
+
+fn youtube_thumbnail(url: &str) -> Option<String> {
+    let id = gryt_core::embeds::youtube(url).filter(|id| !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))?;
+    Some(format!("https://i.ytimg.com/vi/{id}/maxresdefault.jpg"))
+}
+
+fn quote(html: &str) -> Option<String> {
+    let p = regex::Regex::new(r"(?is)<p\b[^>]*>(.*?)</p>").expect("fixed").captures(html)?;
+    summary_to_text(&Value::String(p[1].to_string()))
+}
+
+async fn from_oembed(url: &str) -> Option<Map<String, Value>> {
+    let p = provider(url)?;
+    let mut endpoint = url::Url::parse(p.endpoint).ok()?;
+    endpoint.query_pairs_mut().append_pair("url", url);
+    let body = tokio::time::timeout(Duration::from_secs(5), fetch_json(endpoint.as_str())).await.ok()??;
+    let o = body.as_object()?;
+    let field = |k: &str| text(o.get(k).unwrap_or(&Value::Null));
+    let (title, image) = (field("title"), youtube_thumbnail(url).or_else(|| field("thumbnail_url")));
+    let description = field("description").or_else(|| (p.site == "X").then(|| quote(o.get("html")?.as_str()?)).flatten());
+    if title.is_none() && image.is_none() && description.is_none() {
+        return None;
+    }
+    let mut card = empty(url, Some(200));
+    for (k, v) in [("title", json!(title)), ("description", json!(description)), ("image", json!(image)), ("siteName", p.site.into()), ("favicon", p.favicon.into()), ("type", p.kind.into()), ("oembedUrl", endpoint.as_str().into()), ("author", json!(field("author_name")))] {
+        card.insert(k.into(), v);
+    }
+    Some(card)
+}
+
 async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
+    if let Some(card) = from_oembed(url).await {
+        return Ok(card);
+    }
     let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
     let maker = parsed.host_str().is_some_and(|h| {
         let h = h.to_lowercase();
@@ -154,10 +215,9 @@ async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
         for (k, v) in resolved {
             card.insert(k, v);
         }
-        measure(&mut card).await;
         return Ok(card);
     }
-    let fetched = tokio::time::timeout(Duration::from_secs(8), crate::safe_fetch::get(url, "text/html,application/xhtml+xml", Limit::Cut(PAGE_MAX))).await;
+    let fetched = tokio::time::timeout(Duration::from_secs(8), crate::safe_fetch::get(url, "text/html,application/xhtml+xml", Limit::Head(PAGE_MAX))).await;
     let reply = match fetched {
         Err(_) => return Err("timed out".into()),
         Ok(Err(Failure::Blocked)) => return Ok(empty(url, None)),
@@ -177,7 +237,6 @@ async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
     card.insert("url".into(), url.into());
     card.extend(crate::page_metadata::parse(html, &reply.final_url));
     card.insert("status".into(), json!(reply.status));
-    measure(&mut card).await;
     Ok(card)
 }
 
@@ -185,7 +244,7 @@ fn answered(card: &Map<String, Value>) -> bool {
     card["status"].as_u64().is_some_and(|s| (200..300).contains(&s))
 }
 
-type Pending = watch::Receiver<Option<Result<Map<String, Value>, String>>>;
+type Pending = watch::Receiver<Answer>;
 
 #[derive(Default)]
 struct Previews {
@@ -248,7 +307,130 @@ pub(crate) fn remember_url(url: &str) -> String {
     id
 }
 
-pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
+fn hot(url: &str) -> Option<Map<String, Value>> {
+    let lock = PREVIEWS.lock().unwrap();
+    let fresh = lock.as_ref()?.entries.iter().find(|(u, card, at)| u == url && at.elapsed() < if answered(card) { FRESH } else { FAILED_FRESH });
+    fresh.map(|(_, card, _)| card.clone())
+}
+
+fn cache(url: &str, card: &Map<String, Value>) {
+    let mut lock = PREVIEWS.lock().unwrap();
+    let previews = lock.get_or_insert_default();
+    previews.entries.retain(|(k, _, _)| k != url);
+    if previews.entries.len() >= CACHE_MAX {
+        previews.entries.remove(0);
+    }
+    previews.entries.push((url.into(), card.clone(), Instant::now()));
+}
+
+pub(crate) fn normalise(url: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok()?;
+    u.set_fragment(None);
+    Some(u.to_string())
+}
+
+async fn original_image(card: &mut Map<String, Value>) -> Option<(Bytes, String)> {
+    let image = card["image"].as_str()?.to_string();
+    if let Some(got) = fetch_image(&image).await {
+        return Some(got);
+    }
+    let fallback = image.strip_prefix("https://i.ytimg.com/vi/")?.strip_suffix("/maxresdefault.jpg").map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))?;
+    let got = fetch_image(&fallback).await?;
+    card.insert("image".into(), fallback.into());
+    Some(got)
+}
+
+type Answer = Option<Result<Map<String, Value>, String>>;
+
+// An old link asked for by a viewer answers before the image is cut; one fetched on send waits for it.
+async fn keep_image(state: &State, card: &mut Map<String, Value>, early: Option<&watch::Sender<Answer>>) -> Option<crate::link_store::Image> {
+    if !crate::link_store::can_keep(state) {
+        return None;
+    }
+    if let Some(image) = crate::link_store::keep(state, card, &image_id(card["image"].as_str()?), None).await {
+        return Some(image);
+    }
+    measure(card).await;
+    if let Some(tx) = early {
+        tx.send_replace(Some(Ok(card.clone())));
+    }
+    let (body, ty) = original_image(card).await?;
+    crate::link_store::keep(state, card, &image_id(card["image"].as_str()?), Some((body.to_vec(), ty))).await
+}
+
+async fn refresh(state: &State, url: &str, early: Option<&watch::Sender<Answer>>) -> Result<Map<String, Value>, String> {
+    let mut card = fetch_preview(url).await?;
+    if !answered(&card) {
+        return Ok(card);
+    }
+    let kept = keep_image(state, &mut card, early).await;
+    measure(&mut card).await;
+    crate::link_store::save(state, url, &card, kept.as_ref());
+    Ok(card)
+}
+
+fn begin(state: &Arc<State>, url: &str, early: bool) -> Pending {
+    let mut lock = PREVIEWS.lock().unwrap();
+    let previews = lock.get_or_insert_default();
+    if let Some(rx) = previews.in_flight.get(url) {
+        return rx.clone();
+    }
+    let (tx, rx) = watch::channel(None);
+    previews.in_flight.insert(url.into(), rx.clone());
+    let (state, u) = (state.clone(), url.to_string());
+    tokio::spawn(async move {
+        let result = refresh(&state, &u, early.then_some(&tx)).await;
+        let keep_stored = result.as_ref().is_ok_and(|c| !answered(c)) && crate::link_store::load(&state, &u).is_some();
+        if let Some(card) = result.as_ref().ok().filter(|_| !keep_stored) {
+            cache(&u, card);
+        }
+        PREVIEWS.lock().unwrap().get_or_insert_default().in_flight.remove(&u);
+        let _ = tx.send(Some(result));
+    });
+    rx
+}
+
+async fn settled(mut rx: Pending) -> Result<Map<String, Value>, String> {
+    loop {
+        if let Some(r) = rx.borrow().clone() {
+            return r;
+        }
+        if rx.changed().await.is_err() {
+            return Err("dropped".into());
+        }
+    }
+}
+
+pub(crate) fn warm(state: &State, db: &rusqlite::Connection, p: &crate::auth::tokens::TokenPayload, text: &str) {
+    if text.is_empty() || crate::api::may(db, p, "use_link_previews").is_err() {
+        return;
+    }
+    let Some(me) = state.this.get().and_then(std::sync::Weak::upgrade) else { return };
+    let now = crate::time::now_ms();
+    for url in gryt_core::links::extract_urls(text).into_iter().take(WARM_MAX) {
+        if gryt_core::embeds::embed_type(&url) == gryt_core::embeds::Embed::Image {
+            continue;
+        }
+        let Some(url) = normalise(&url) else { continue };
+        if hot(&url).is_some() || crate::link_store::fetched_at(db, &url).is_some_and(|at| now - at < crate::link_store::STALE_MS) {
+            continue;
+        }
+        if WARMING.fetch_add(1, Ordering::Relaxed) >= WARM_QUEUE {
+            WARMING.fetch_sub(1, Ordering::Relaxed);
+            return;
+        }
+        let me = me.clone();
+        tokio::spawn(async move {
+            if crate::safe_fetch::check(&url).await.is_ok() {
+                let _turn = POOL.acquire().await;
+                let _ = settled(begin(&me, &url, false)).await;
+            }
+            WARMING.fetch_sub(1, Ordering::Relaxed);
+        });
+    }
+}
+
+pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, query: Option<&str>, ip: &str) -> Res {
     {
         let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
         let db = db.lock().unwrap();
@@ -261,57 +443,33 @@ pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Op
         }
     }
     let q = crate::uploads::query(query);
-    let Some(url) = q.get("url").cloned().flatten().filter(|u| !u.is_empty()) else {
+    let Some(asked) = q.get("url").cloned().flatten().filter(|u| !u.is_empty()) else {
         return json(StatusCode::BAD_REQUEST, &json!({ "error": "missing_url", "message": "URL parameter is required" }));
     };
-    if let Err(reason) = crate::safe_fetch::check(&url).await {
+    if let Err(reason) = crate::safe_fetch::check(&asked).await {
         let message = if reason == "blocked_host" { "Private URLs are not allowed" } else { "Invalid URL" };
         return json(StatusCode::BAD_REQUEST, &json!({ "error": reason, "message": message }));
     }
-    let mut rx = {
-        let mut lock = PREVIEWS.lock().unwrap();
-        let previews = lock.get_or_insert_default();
-        let fresh = previews.entries.iter().find(|(u, card, at)| *u == url && at.elapsed() < if answered(card) { FRESH } else { FAILED_FRESH });
-        if let Some((_, card, _)) = fresh {
-            return reply(card.clone());
+    let url = normalise(&asked).unwrap_or(asked.clone());
+    if let Some(card) = hot(&url) {
+        return reply(card, &asked);
+    }
+    if let Some((card, at)) = crate::link_store::load(state, &url) {
+        if crate::time::now_ms() - at >= crate::link_store::STALE_MS {
+            drop(begin(state, &url, false));
         }
-        match previews.in_flight.get(&url) {
-            Some(rx) => rx.clone(),
-            None => {
-                if let Some(res) = crate::api::limited(state, ip, "http:outbound", &crate::api::OUTBOUND) {
-                    return res;
-                }
-                let (tx, rx) = watch::channel(None);
-                previews.in_flight.insert(url.clone(), rx.clone());
-                let u = url.clone();
-                tokio::spawn(async move {
-                    let result = fetch_preview(&u).await;
-                    let mut lock = PREVIEWS.lock().unwrap();
-                    let previews = lock.get_or_insert_default();
-                    previews.in_flight.remove(&u);
-                    if let Ok(card) = &result {
-                        previews.entries.retain(|(k, _, _)| *k != u);
-                        if previews.entries.len() >= CACHE_MAX {
-                            previews.entries.remove(0);
-                        }
-                        previews.entries.push((u.clone(), card.clone(), Instant::now()));
-                    }
-                    let _ = tx.send(Some(result));
-                });
-                rx
-            }
-        }
-    };
-    let result = loop {
-        if let Some(r) = rx.borrow().clone() {
-            break r;
-        }
-        if rx.changed().await.is_err() {
-            break Err("dropped".into());
-        }
-    };
+        cache(&url, &card);
+        return reply(card, &asked);
+    }
+    let waiting = PREVIEWS.lock().unwrap().as_ref().and_then(|p| p.in_flight.get(&url).cloned());
+    if waiting.is_none()
+        && let Some(res) = crate::api::limited(state, ip, "http:outbound", &crate::api::OUTBOUND)
+    {
+        return res;
+    }
+    let result = settled(waiting.unwrap_or_else(|| begin(state, &url, true))).await;
     match result {
-        Ok(card) => reply(card),
+        Ok(card) => reply(card, &asked),
         Err(e) => {
             let lock = PREVIEWS.lock().unwrap();
             let previous = lock.as_ref().and_then(|p| p.entries.iter().find(|(u, card, at)| *u == url && answered(card) && at.elapsed() < MAX_AGE).map(|e| e.1.clone()));
@@ -319,7 +477,7 @@ pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Op
             match previous {
                 Some(card) => {
                     eprintln!("[link-preview] refresh failed, serving the previous card {url}");
-                    reply(card)
+                    reply(card, &asked)
                 }
                 None => {
                     eprintln!("Link preview fetch failed: {url} {e}");
@@ -330,9 +488,11 @@ pub(crate) async fn get(state: &State, auth: Option<&str>, host: &str, query: Op
     }
 }
 
-fn reply(mut card: Map<String, Value>) -> Res {
+fn reply(mut card: Map<String, Value>, url: &str) -> Res {
     let image = remember(&card["image"]);
     let favicon = remember(&card["favicon"]);
+    card.insert("url".into(), url.into());
+    card.entry("imagePalette").or_insert(Value::Null);
     card.insert("imageId".into(), image);
     card.insert("faviconId".into(), favicon);
     json(StatusCode::OK, &Value::Object(card))
@@ -350,6 +510,9 @@ pub(crate) async fn image(state: &Arc<State>, id: &str, host: &str, query: Optio
     let reader = state.db.as_ref().and_then(|db| crate::uploads::signed_reader(state, &db.lock().unwrap(), &q, id, false, host)).flatten();
     if reader.is_none() {
         return json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required", "message": "A signed link is required." }));
+    }
+    if let Some((body, ty)) = crate::link_store::body(state, id) {
+        return serve(Bytes::from(body), &ty);
     }
     match load(id, None).await {
         Some((body, ty)) => serve(body, &ty),
@@ -388,16 +551,10 @@ async fn load(id: &str, url: Option<&str>) -> Option<(Bytes, String)> {
                 let key = id.to_string();
                 tokio::spawn(async move {
                     let got = fetch_image(&url).await;
-                    let mut lock = IMAGES.lock().unwrap();
-                    let images = lock.get_or_insert_default();
-                    images.in_flight.remove(&key);
                     if let Some((body, ty)) = &got {
-                        images.cached.retain(|(k, ..)| *k != key);
-                        while images.cached.iter().map(|c| c.1.len()).sum::<usize>() + body.len() > IMAGES_BYTES_MAX && !images.cached.is_empty() {
-                            images.cached.remove(0);
-                        }
-                        images.cached.push((key, body.clone(), ty.clone(), Instant::now()));
+                        hold(&key, body, ty);
                     }
+                    IMAGES.lock().unwrap().get_or_insert_default().in_flight.remove(&key);
                     let _ = tx.send(Some(got));
                 });
                 rx
@@ -412,6 +569,16 @@ async fn load(id: &str, url: Option<&str>) -> Option<(Bytes, String)> {
             return None;
         }
     }
+}
+
+fn hold(key: &str, body: &Bytes, ty: &str) {
+    let mut lock = IMAGES.lock().unwrap();
+    let images = lock.get_or_insert_default();
+    images.cached.retain(|(k, ..)| k != key);
+    while images.cached.iter().map(|c| c.1.len()).sum::<usize>() + body.len() > IMAGES_BYTES_MAX && !images.cached.is_empty() {
+        images.cached.remove(0);
+    }
+    images.cached.push((key.into(), body.clone(), ty.into(), Instant::now()));
 }
 
 pub(crate) fn serve(body: Bytes, ty: &str) -> Res {
@@ -558,5 +725,39 @@ mod tests {
         assert_eq!(card_icon("Bad").await.status(), StatusCode::NOT_FOUND);
         assert_eq!(card_icon(&"a".repeat(49)).await.status(), StatusCode::NOT_FOUND);
         assert!(CARD_ICONS.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn youtube_links_go_to_the_maxres_still() {
+        let still = "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg";
+        for url in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42", "https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/shorts/dQw4w9WgXcQ"] {
+            assert_eq!(youtube_thumbnail(url).as_deref(), Some(still), "{url}");
+            assert_eq!(provider(url).map(|p| p.site), Some("YouTube"));
+        }
+        assert_eq!(youtube_thumbnail("https://www.youtube.com/watch?v=a%2F..%2Fb"), None);
+        assert_eq!(youtube_thumbnail("https://github.com/tokio-rs/tokio"), None);
+    }
+
+    #[test]
+    fn only_known_providers_skip_the_page() {
+        let site = |u: &str| provider(u).map(|p| p.site);
+        assert_eq!(site("https://vimeo.com/76979871"), Some("Vimeo"));
+        assert_eq!(site("https://www.reddit.com/r/rust/comments/1/x/"), Some("Reddit"));
+        assert_eq!(site("https://x.com/a/status/1"), Some("X"));
+        assert_eq!(site("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"), None);
+        assert_eq!(site("https://github.com/tokio-rs/tokio"), None);
+        assert_eq!(site("https://notreddit.com/r/x"), None);
+    }
+
+    #[test]
+    fn a_post_on_x_is_read_from_its_quote() {
+        let html = r#"<blockquote class="twitter-tweet"><p lang="en" dir="ltr">Rust 1.83 is out &amp; it<br>ships <a href="https://t.co/x">const</a></p>&mdash; Rust (@rustlang)</blockquote>"#;
+        assert_eq!(quote(html).as_deref(), Some("Rust 1.83 is out & it ships const"));
+        assert_eq!(quote("<blockquote></blockquote>"), None);
+    }
+
+    #[test]
+    fn a_fragment_is_the_same_link() {
+        assert_eq!(normalise("https://Example.com:443/a?b=1#top").as_deref(), Some("https://example.com/a?b=1"));
     }
 }

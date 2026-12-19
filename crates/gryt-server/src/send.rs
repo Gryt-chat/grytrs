@@ -453,6 +453,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     for f in &files {
         db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", rusqlite::params![crate::js::string(f), conversation_id, id])?;
     }
+    crate::link_preview::warm(state, db, &auth, text);
     let mut created = Map::new();
     for (k, v) in [
         ("conversation_id", json!(conversation_id)),
