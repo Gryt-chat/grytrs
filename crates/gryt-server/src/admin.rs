@@ -154,7 +154,9 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
 
         let purge = p.get("deleteContent") != Some(&Value::Bool(false));
         if purge {
-            let (deleted, orphans) = crate::db::messages::purge_user_content(&db, target)?;
+            let purged = crate::db::messages::purge_user_content(&db, target);
+            crate::message_cache::reset(state);
+            let (deleted, orphans) = purged?;
             let (files, _) = crate::media::delete_now(&db, &state.cfg.data_dir, &orphans)?;
             let mut affected: Vec<&str> = Vec::new();
             for (c, _) in &deleted {

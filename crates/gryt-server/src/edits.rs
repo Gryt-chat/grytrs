@@ -92,13 +92,14 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
         let next = toggle(&old, &p["reactionSrc"], &sid);
         let stored = (!next.is_empty()).then(|| Value::Array(next.clone()));
         db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![stored.as_ref().map(Value::to_string), conversation_id, message_id])?;
+        crate::message_cache::changed(state, db, &conversation_id, &message_id);
         message.insert("reactions".into(), stored.unwrap_or(Value::Null));
         let record = message.clone();
 
         let poll = message.get("poll").cloned();
         let now = crate::time::now_ms();
         let shared = crate::chat::enrich_senders(db, vec![message])?.into_iter().map(|m| crate::chat::poll_for_viewer(m, None, now)).collect();
-        let shared = crate::chat::enrich_attachments(db, shared)?.pop().unwrap_or_default();
+        let shared = crate::chat::enrich_attachments(state, db, shared)?.pop().unwrap_or_default();
         let clients = state.clients.lock().unwrap().clone();
         for r in recipients(state, db, &conversation_id, is_dm)? {
             let viewer = clients.get(&r.id).and_then(|c| c.server_user_id.clone());
@@ -125,6 +126,7 @@ pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id:
     if db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id])? == 0 {
         return Ok(false);
     }
+    crate::message_cache::removed(state, conversation_id, message_id);
     let files: Vec<String> = message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &files) {
         eprintln!("attachment cleanup after delete failed {e}");
@@ -249,6 +251,7 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             "UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
             rusqlite::params![edited, crate::time::iso(now), conversation_id, message_id],
         )?;
+        crate::message_cache::changed(state, db, &conversation_id, &message_id);
         let Some(updated) = (changed > 0).then(|| msgs::message_by_id(db, &conversation_id, &message_id)).transpose()?.flatten() else {
             conn.emit("chat:error", "Failed to edit message".into());
             return Ok(());
@@ -266,7 +269,7 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 m
             }
         };
-        let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![enriched])?.pop().unwrap_or_default());
+        let enriched = Value::Object(crate::chat::enrich_attachments(state, db, vec![enriched])?.pop().unwrap_or_default());
         for r in recipients(state, db, &conversation_id, is_dm)? {
             r.emit("chat:edited", enriched.clone());
         }
@@ -363,6 +366,7 @@ pub(crate) fn vote(state: &State, conn: &Conn, p: &Value) {
             }
         };
         db.execute("UPDATE messages SET poll = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![next.to_string(), conversation_id, message_id])?;
+        crate::message_cache::changed(state, db, &conversation_id, &message_id);
         let clients = state.clients.lock().unwrap().clone();
         for r in recipients(state, db, &conversation_id, is_dm)? {
             let mut one = Message::new();
@@ -407,6 +411,7 @@ pub(crate) fn pin(state: &State, conn: &Conn, p: &Value) {
         } else {
             let (at, by) = if pinned { (Some(crate::time::iso_now()), Some(sid.clone())) } else { (None, None) };
             let changed = db.execute("UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![at, by, conversation_id, message_id])?;
+            crate::message_cache::changed(state, db, &conversation_id, &message_id);
             (changed > 0).then(|| msgs::message_by_id(db, &conversation_id, &message_id)).transpose()?.flatten()
         };
         let Some(updated) = updated else {
@@ -450,7 +455,7 @@ pub(crate) fn pins(state: &State, conn: &Conn, p: &Value) {
         let pinned: Vec<Message> = msgs::pinned_messages(&db, conversation_id, MAX_PINS)?.into_iter().filter(|m| !hidden.contains(m["sender_server_id"].as_str().unwrap_or(""))).collect();
         let now = crate::time::now_ms();
         let items: Vec<Message> = crate::chat::enrich_senders(&db, pinned)?.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&sid), now)).collect();
-        let items = crate::chat::enrich_attachments(&db, items)?;
+        let items = crate::chat::enrich_attachments(state, &db, items)?;
         conn.emit("chat:pins", json!({ "conversation_id": conversation_id, "items": items }));
         Ok(())
     })();

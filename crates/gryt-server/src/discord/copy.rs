@@ -323,8 +323,10 @@ impl Run<'_> {
             let files = self.rt.block_on(Cdn::fetch(self.tmp.join(crate::db::members::random_uuid()), self.max, [url.clone()]));
             let avatar = self.rows.avatar(&mut self.import.progress, &url, &id, &Assets::Cdn(&files));
             let done = self.db(|db| db.execute("UPDATE messages SET sender_display_name = ?, sender_avatar_file_id = COALESCE(?, sender_avatar_file_id) WHERE sender_server_id = ?", rusqlite::params![super::presence::display_name(&m), avatar, format!("discord:{id}")]));
-            if let Err(e) = done {
-                eprintln!("[DiscordBridge] names and pictures: {e}");
+            match done {
+                Ok(n) if n > 0 => crate::message_cache::reset(self.state),
+                Ok(_) => {}
+                Err(e) => eprintln!("[DiscordBridge] names and pictures: {e}"),
             }
         }
     }
@@ -420,6 +422,7 @@ pub(crate) fn run(state: &Arc<State>) {
     tokio::task::spawn_blocking(move || {
         let media = if state.cfg.uploads_disabled { Media::Off } else { Media::Uploads(state.clone()) };
         let result = copy_guild(&state, rest, guild, &started_by, &media, b.copy_identity);
+        crate::message_cache::reset(&state);
         if let Some(db) = &state.db {
             let db = db.lock().unwrap();
             let patch: Vec<(&str, rusqlite::types::Value)> = match result {
