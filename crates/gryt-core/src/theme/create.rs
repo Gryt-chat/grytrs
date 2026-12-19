@@ -137,11 +137,6 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
             color.insert(t, v.clone());
         }
     }
-    let backs: Vec<String> = ["bg", "surface", "surfaceRaised"].iter().filter_map(|k| color.get(k).cloned()).collect();
-    let backs: Vec<&str> = backs.iter().map(String::as_str).collect();
-    if let Some(m) = color.get("muted").cloned() {
-        color.insert("muted", readable(&m, &backs));
-    }
     let c = |k: &str| color.get(k).cloned().unwrap_or_else(|| "undefined".into());
     let mut radius: BTreeMap<&str, f64> = RADIUS.iter().copied().collect();
     for (k, v) in &o.radius {
@@ -151,7 +146,7 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     }
 
     let a = anchors(&c);
-    let mut scales: Vec<(&str, Vec<String>)> = if light {
+    let scales: Vec<(&str, Vec<String>)> = if light {
         vec![
             ("neutral", neutral_scale_light(&a)),
             ("accent", hue_scale_light(&c("accent"))),
@@ -170,12 +165,6 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
             ("warning", hue_scale(&c("warning"), &c("warning"))),
         ]
     };
-
-    for (_, steps) in scales.iter_mut() {
-        if let Some(text) = steps.get_mut(10) {
-            *text = readable(text, &backs);
-        }
-    }
 
     let mut vars = BTreeMap::new();
     let mut both = |name: String, value: String| {
@@ -254,6 +243,25 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     vars
 }
 
+// Not part of create_gryt_theme, which must match the web's output byte for byte.
+pub fn with_readable_text(vars: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let hex = |v: &String| v.len() == 7 && v.starts_with('#');
+    let backs: Vec<String> = ["bg", "surface", "surface-raised"].iter().filter_map(|k| vars.get(&format!("--gryt-{k}")).filter(|v| hex(v)).cloned()).collect();
+    let mut out = vars.clone();
+    if backs.is_empty() {
+        return out;
+    }
+    let backs: Vec<&str> = backs.iter().map(String::as_str).collect();
+    for name in ["muted", "neutral-11", "accent-11", "secondary-11", "success-11", "danger-11", "warning-11"] {
+        for key in [format!("--gryt-{name}"), format!("--color-gryt-{name}")] {
+            if let Some(v) = vars.get(&key).filter(|v| hex(v)) {
+                out.insert(key, readable(v, &backs));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod contrast_tests {
     use super::*;
@@ -265,7 +273,7 @@ mod contrast_tests {
         let mut bad = Vec::new();
         for p in crate::theme::presets::presets() {
             for a in [Appearance::Dark, Appearance::Light] {
-                let v = create_gryt_theme(&theme_to_options(&p.theme, a));
+                let v = with_readable_text(&create_gryt_theme(&theme_to_options(&p.theme, a)));
                 for fg in ["muted", "accent-11", "secondary-11", "success-11", "danger-11", "warning-11"] {
                     for bg in ["bg", "surface", "surface-raised"] {
                         let r = contrast(&v[&format!("--gryt-{fg}")], &v[&format!("--gryt-{bg}")]);

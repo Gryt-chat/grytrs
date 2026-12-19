@@ -735,6 +735,7 @@ pub fn apply(vars: &std::collections::BTreeMap<String, String>) {
 }
 
 fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
+    let vars = &gryt_core::theme::create::with_readable_text(vars);
     let mut t = Table::default();
     t.cupertino = vars.get("--gryt-look").is_some_and(|v| v == "cupertino");
     let var = |name: &str| vars.get(&format!("--gryt-{name}")).and_then(|v| parse(v));
