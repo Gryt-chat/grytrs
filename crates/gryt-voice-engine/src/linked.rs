@@ -62,6 +62,7 @@ const QUEUE_BYTES: usize = 4 + 8 + 1275;
 struct State {
     voice: *mut Voice,
     monitor: *mut Voice,
+    hearing: bool,
     effects: Effects,
     bitrate: i32,
     mic: String,
@@ -153,7 +154,12 @@ impl State {
                 addrs.extend(CString::new(w).ok());
             }
         }
-        self.stop();
+        if !self.hearing {
+            self.stop();
+        } else if !self.voice.is_null() {
+            unsafe { gv_voice_stop(self.voice) };
+            self.voice = std::ptr::null_mut();
+        }
         let key = key.and_then(unbase64).filter(|k| k.len() == 32);
         if let (Some(session), Some(key), Some(period), false) = (session, key, period, addrs.is_empty()) {
             let ptrs: Vec<*const c_char> = addrs.iter().map(|a| a.as_ptr()).collect();
@@ -182,10 +188,13 @@ impl State {
             unsafe { gv_voice_stop(self.monitor) };
             self.monitor = std::ptr::null_mut();
         }
-        if !self.voice.is_null() || mode <= 0 {
+        self.hearing = false;
+        // In a call only a test you hear runs; the client stops sending meanwhile.
+        if mode <= 0 || (!self.voice.is_null() && mode != 2) {
             return;
         }
         self.monitor = unsafe { gv_voice_monitor(&self.effects, 120, c_int::from(mode == 2)) };
+        self.hearing = !self.monitor.is_null() && mode == 2;
         if !self.monitor.is_null() && !(self.mic.is_empty() && self.speaker.is_empty()) {
             self.use_devices(self.monitor);
         }
@@ -301,6 +310,7 @@ impl Engine {
         let state = State {
             voice: std::ptr::null_mut(),
             monitor: std::ptr::null_mut(),
+            hearing: false,
             effects: Effects { volume: 100.0, gate_threshold: 0.0, gate_release_ms: 200.0, gate_smoothing: 0.8, auto_gain: 0, auto_gain_target_db: -20.0, compressor: 0, compressor_amount: 50.0, limiter: 0 },
             bitrate: 0,
             mic: String::new(),
@@ -336,6 +346,25 @@ impl Drop for Engine {
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn only_a_test_you_hear_runs_in_a_call_and_it_outlives_a_start() {
+        let engine = Engine::new(|_| {}).unwrap();
+        engine.command("mic tone:440");
+        let start = format!("start 1 {} 960 127.0.0.1:9", base64::engine::general_purpose::STANDARD.encode([7u8; 32]));
+        let monitor = || engine.inner.state.lock().unwrap().monitor;
+        engine.command(&start);
+        assert!(!engine.inner.state.lock().unwrap().voice.is_null());
+        engine.command("monitor 1");
+        assert!(monitor().is_null());
+        engine.command("monitor 2");
+        let test = monitor();
+        assert!(!test.is_null());
+        engine.command(&start);
+        assert_eq!(monitor(), test);
+        engine.command("monitor 0");
+        assert!(monitor().is_null());
+    }
 
     #[test]
     fn callbacks_can_issue_commands_without_reordering_the_batch() {
