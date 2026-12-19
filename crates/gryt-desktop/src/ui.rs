@@ -1193,7 +1193,8 @@ pub fn pane<E: gpui::Styled>(e: E, fill: u32) -> E {
 
 pub fn bubble_glass(fill: gpui::Rgba, strength: f32) -> gpui::BackdropGlass {
     let mut g = t::dialog_glass().tinted(fill.into(), strength);
-    g.bezel_width = g.bezel_width.min(6.0);
+    // No rim: the tail is painted beside the bubble, and a rim would draw a line where they meet.
+    g.bezel_width = 0.0;
     g.specular_opacity *= 0.5;
     g.shadow_opacity = 0.0;
     g
