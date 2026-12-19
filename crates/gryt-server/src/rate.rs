@@ -62,6 +62,7 @@ const CHANNEL_JOINED: Rule = rule(10, 60_000, 0.5, 6.0, 3_000);
 const DOCTOR: Rule = rule(3, 60_000, 2.0, 6.0, 10_000);
 pub(crate) const JOIN: Rule = banned(rule(20, 60_000, 0.5, 10.0, 5_000), 60_000);
 pub(crate) const JOIN_REQUEST: Rule = banned(rule(10, 3_600_000, 1.0, 10.0, 60_000), 600_000);
+const SESSION: Rule = rule(20, 60_000, 0.5, 10.0, 3_000);
 pub(crate) const ACTIVITY: Rule = banned(rule(10, 10_000, 1.0, 10.0, 2_000), 30_000);
 
 #[derive(Clone, Copy)]
@@ -236,6 +237,16 @@ fn only_devices_of(me: Option<&str>, p: &Value) -> bool {
 }
 
 pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: Option<u64>) -> bool {
+    // Keyed by socket: these come before a member is known, and behind a proxy without hops every address is the same.
+    if matches!(event, "server:identify" | "token:refresh" | "session:restore") {
+        let v = check_as(state, event, Some(&conn.id), Some(&conn.ip), &SESSION);
+        if !v.allowed {
+            let mut r = refusal(&v);
+            r.as_object_mut().unwrap().remove("message");
+            conn.emit("server:error", r);
+        }
+        return !v.allowed;
+    }
     let Some((key, rule, shape)) = first_line(event) else { return false };
     let me = || state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
     let (key, rule) = if event == "mls:keypackages:claim" && only_devices_of(me().as_deref(), p) { ("mls:keypackages:claim:own", &MLS_OWN_DEVICE) } else { (key, rule) };
