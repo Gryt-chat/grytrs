@@ -153,19 +153,21 @@ pub fn link_media_height(sized: Option<(u32, u32)>) -> f32 {
 pub fn rich_link(media: Option<gpui::Div>, title: Option<String>, site: String, sent: bool, tail_on: bool) -> gpui::Div {
     let s = scale();
     let fill = received_fill();
+    let glass = crate::ui::over_picture();
     div()
         .relative()
         .w(px(LINK_WIDTH * s))
         .max_w_full()
-        .children(tail_on.then(|| tail(sent, fill)))
+        .children((tail_on && !glass).then(|| tail(sent, fill)))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .rounded(px(15.0 * s))
                 .overflow_hidden()
-                .bg(fill)
-                .children(media.map(|m| m.w_full().overflow_hidden()))
+                .map(|d| if glass { d.backdrop_glass(crate::ui::bubble_glass(fill, 0.5)) } else { d.bg(fill) })
+                // Clipping is square, so the media rounds its own top corners.
+                .children(media.map(|m| m.w_full().overflow_hidden().rounded_t(px(15.0 * s))))
                 .child(
                     div()
                         .flex()
@@ -318,6 +320,7 @@ pub fn row(
     let people = !sent && (!dm || view.dm_group);
     let s = scale();
     let fill = if sent { sent_fill() } else { received_fill() };
+    let glass = crate::ui::over_picture();
     let id = m.message_id.clone();
     let held = view.hovering.as_deref() == Some(id.as_str());
     let group = gpui::SharedString::from(format!("m{ix}"));
@@ -339,10 +342,12 @@ pub fn row(
             .px(px(12.0 * s))
             .py(px(7.0 * s))
             .rounded(px(15.0 * s))
-            .bg(fill)
+            .map(|d| if glass { d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })) } else { d.bg(fill) })
             .text_color(ink(sent))
             .when(has_reactions && quoted, |d| d.mt(px(12.0)))
-            .children((tail_after && cards.is_none()).then(|| tail(sent, fill)))
+            // A tail over glass would tint the corner twice, so glass bubbles square that corner off instead.
+            .when(glass && tail_after && cards.is_none(), |d| if sent { d.rounded_br(px(5.0 * s)) } else { d.rounded_bl(px(5.0 * s)) })
+            .children((!glass && tail_after && cards.is_none()).then(|| tail(sent, fill)))
             .children(p.body)
             .when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))))
             .children(reactions);
