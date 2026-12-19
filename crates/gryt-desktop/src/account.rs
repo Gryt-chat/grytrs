@@ -247,10 +247,13 @@ fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), St
     Ok((hex(&key.secret_bytes()), certificate))
 }
 
-fn wait_for_callback(listener: TcpListener) -> Result<String, String> {
+fn wait_for_callback(listener: TcpListener, flow: u64) -> Result<String, String> {
     let until = Instant::now() + WAIT;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     while Instant::now() < until {
+        if FLOW.load(std::sync::atomic::Ordering::Relaxed) != flow {
+            return Err(String::new());
+        }
         let (mut stream, _) = match listener.accept() {
             Ok(s) => s,
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -282,10 +285,12 @@ pub enum Flow {
     Action(&'static str),
 }
 
-static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// Each start replaces the one before, so a tab closed halfway never blocks the next try.
+static FLOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static WAITING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn busy() -> bool {
-    BUSY.load(std::sync::atomic::Ordering::Relaxed)
+    WAITING.load(std::sync::atomic::Ordering::Relaxed) != 0
 }
 
 pub fn sign_in(shared: Arc<Mutex<Shared>>, another_account: bool, cx: &mut gpui::App) {
@@ -310,13 +315,12 @@ fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refres
 }
 
 pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
-    if BUSY.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        return toast(&shared, "Finish in your browser first, or close that tab and wait a moment.".into());
-    }
+    let id = FLOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    WAITING.store(id, std::sync::atomic::Ordering::Relaxed);
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(l) => l,
         Err(e) => {
-            BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
+            let _ = WAITING.compare_exchange(id, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
             return toast(&shared, format!("Couldn't start signing in: {e}"));
         }
     };
@@ -330,7 +334,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     cx.open_url(&oidc::authorize_url(&issuer(), &redirect, &pkce, false, another_account, action));
     std::thread::spawn(move || {
         let done = (|| -> Result<bool, String> {
-            let query = wait_for_callback(listener)?;
+            let query = wait_for_callback(listener, id)?;
             match (action, oidc::action_callback(&query, &pkce.state)?.as_deref()) {
                 (Some(_), Some("cancelled")) => Ok(false),
                 (Some("delete_account"), Some("success")) => {
@@ -356,10 +360,11 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
                 }
             }
         })();
-        BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
+        let _ = WAITING.compare_exchange(id, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         match done {
             Ok(true) => crate::crash::relaunch(),
             Ok(false) => crate::wake(),
+            Err(e) if e.is_empty() => {}
             Err(e) => approval_or_toast(&shared, e),
         }
     });
