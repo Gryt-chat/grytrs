@@ -21,7 +21,7 @@ impl Render for Ghost {
             .px_3()
             .py(px(6.0))
             .rounded(px(t::radius_md()))
-            .bg(rgb(t::SURFACE_RAISED))
+            .map(|d| if crate::ui::glassy() { crate::ui::bar_glass(d) } else { d.bg(rgb(t::SURFACE_RAISED)) })
             .shadow_md()
             .text_size(px(t::TEXT_SM * 1.02))
             .text_color(rgb(t::TEXT))
