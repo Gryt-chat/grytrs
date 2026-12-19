@@ -336,7 +336,7 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
     json(if ok > 0 { StatusCode::CREATED } else { StatusCode::BAD_REQUEST }, &json!({ "results": results }))
 }
 
-pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
+pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip: &str) -> Res {
     let trimmed = rest.trim_end_matches('/').to_ascii_lowercase();
     if req.method() == Method::POST && matches!(trimmed.as_str(), "" | "/stage") {
         return upload(state, req, trimmed == "/stage").await;
@@ -370,6 +370,7 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     match (get, &parts.method, segments.as_slice()) {
         (true, _, []) => return list(state),
         (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name),
+        (true, _, [ext]) if ext.eq_ignore_ascii_case("external") => return crate::external_emoji::get(state, parts.uri.query(), &host, ip).await,
         (_, &Method::PATCH, [_]) | (_, &Method::DELETE, [_]) => {}
         _ => return cannot(),
     }

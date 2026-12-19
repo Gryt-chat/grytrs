@@ -20,6 +20,7 @@ mod edits;
 mod emoji_imports;
 mod emoji_queue;
 mod emojis;
+mod external_emoji;
 mod fetch;
 mod files;
 mod forum;
