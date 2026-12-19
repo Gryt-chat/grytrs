@@ -4,6 +4,7 @@ use crate::db::members;
 use crate::db::messages::{self as msgs, Thread};
 use crate::http::State;
 use crate::permissions;
+use crate::profanity::{CensorStyle, Outcome, ProfanityMode};
 use crate::send::{attempted_mentions, channel_recipients, dropped_as_spam, mention_rights, require_auth};
 use crate::socket::Conn;
 
@@ -122,6 +123,16 @@ pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
             refuse(json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
             return Ok(());
         }
+        let (mode, style) = members::server_config(&db).ok().flatten().map_or((ProfanityMode::Off, CensorStyle::Grawlix), |c| (c.profanity_mode, c.censor_style));
+        let clean = |s: &str| match crate::profanity::process(s, mode, style) {
+            _ if mode == ProfanityMode::Off => Some(s.to_string()),
+            Outcome::Reject => None,
+            Outcome::Pass { text, .. } => Some(text),
+        };
+        let (Some(title), Some(text)) = (clean(&title), clean(text)) else {
+            refuse("Message blocked: contains profanity.".into());
+            return Ok(());
+        };
         let Some(user) = members::user_by_server_id(&db, sid)? else {
             refuse("User not found. Please rejoin.".into());
             return Ok(());

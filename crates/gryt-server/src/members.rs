@@ -249,15 +249,19 @@ pub(crate) fn broadcast_member_list(state: &State) {
             conn.emit("members:list", Value::Array(list.clone()));
             continue;
         }
-        let visible = permissions::visible_channel_ids(&db, c.server_user_id.as_deref(), c.gryt_user_id.as_deref());
-        let rows = list.iter().cloned().map(|mut m| {
-            if !visible.contains(m["voiceChannelId"].as_str().unwrap_or("")) {
-                m["voiceChannelId"] = "".into();
-            }
-            m
-        });
-        conn.emit("members:list", Value::Array(rows.collect()));
+        conn.emit("members:list", Value::Array(seen_by(&db, c, &list)));
     }
+}
+
+fn seen_by(db: &Connection, viewer: &Client, list: &[Value]) -> Vec<Value> {
+    let visible = permissions::visible_channel_ids(db, viewer.server_user_id.as_deref(), viewer.gryt_user_id.as_deref());
+    let rows = list.iter().cloned().map(|mut m| {
+        if !visible.contains(m["voiceChannelId"].as_str().unwrap_or("")) {
+            m["voiceChannelId"] = "".into();
+        }
+        m
+    });
+    rows.collect()
 }
 
 pub(crate) fn sync_all_clients(state: &State) {
@@ -303,7 +307,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn) {
         return;
     }
     match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg.member_secret) {
-        Ok(list) => conn.emit("members:list", Value::Array(list)),
+        Ok(list) => conn.emit("members:list", Value::Array(seen_by(&db, c, &list))),
         Err(_) => conn.emit("members:error", "Failed to fetch member list".into()),
     }
 }
