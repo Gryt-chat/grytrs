@@ -368,6 +368,13 @@ pub fn presence_priority(status: &str) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn selected_text_keeps_wcag_aa_contrast() {
+        let bg = super::selection();
+        let hex = format!("#{:02x}{:02x}{:02x}", (bg.r * 255.0).round() as u8, (bg.g * 255.0).round() as u8, (bg.b * 255.0).round() as u8);
+        assert!(gryt_core::theme::oklch::contrast(&hex, &super::hex(super::TEXT)) >= 4.5);
+    }
+
     use super::*;
     use gryt_core::theme::create::{create_gryt_theme, Appearance};
     use gryt_core::theme::document::{gryt_theme, theme_to_options};
@@ -691,6 +698,12 @@ pub fn rgba(hex: u32) -> gpui::Rgba {
         return gpui::rgba(v);
     }
     gpui::rgba((mapped(hex >> 8) << 8) | (hex & 0xff))
+}
+
+pub fn selection() -> gpui::Rgba {
+    let text = hex(TEXT);
+    let step = [ACCENT_7, ACCENT_6, ACCENT_5, ACCENT_4, ACCENT_3].into_iter().find(|&s| gryt_core::theme::oklch::contrast(&hex(s), &text) >= 4.5);
+    rgb(step.unwrap_or(ACCENT_3))
 }
 
 pub fn hex(token: u32) -> String {

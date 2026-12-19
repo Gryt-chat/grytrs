@@ -2183,7 +2183,7 @@ impl Element for Line {
         let scroll = if composer.fold { px(0.0) } else { scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0)) };
         let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x, bounds.top() + p.y - scroll);
 
-        let highlight = rgb(0x05379b);
+        let highlight = t::selection();
         let (selection, cursor) = if selected.is_empty() {
             (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), line_height)), rgb(t::ACCENT))))
         } else {
