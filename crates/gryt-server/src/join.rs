@@ -245,6 +245,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
                     cfg = members::server_config(db).unwrap_or(cfg);
                 }
                 if let crate::identity_carry::Carry::Merged(m) = carry {
+                    crate::message_cache::reset(state);
                     *merged.borrow_mut() = Some(m);
                 }
             }
@@ -561,7 +562,7 @@ pub fn leave(state: &State, conn: &Conn) {
             eprintln!("clearing the avatar on leave failed {e}");
         }
         crate::plugins::emit("member:left", json!({ "userId": sid, "nickname": client.nickname, "reason": "left", "at": crate::time::iso_now() }));
-        if let Err(e) = crate::dm::purge_orphaned(&db) {
+        if let Err(e) = crate::dm::purge_orphaned(state, &db) {
             eprintln!("conversation purge failed {e}");
         }
         if let Some(g) = &client.gryt_user_id

@@ -147,6 +147,7 @@ pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
             "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
             rusqlite::params![conversation_id, message_id, sid, text, created_at],
         )?;
+        crate::message_cache::appended(state, &db, &conversation_id, &message_id);
         let valid: Vec<String> = channel.map(|c| c.forum_tags.iter().filter_map(|t| t["id"].as_str().map(String::from)).collect()).unwrap_or_default();
         let tags: Vec<&str> = p.get("tagIds").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|t| valid.iter().any(|v| v == t)).take(20).collect()).unwrap_or_default();
         let thread = Thread {
