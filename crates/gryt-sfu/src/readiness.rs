@@ -25,7 +25,7 @@ async fn binding(server: &str) -> bool {
 
 pub fn verify(stun_servers: &[String], disable_stun: bool) {
     if disable_stun || stun_servers.is_empty() {
-        eprintln!("🧊 UDP readiness: STUN disabled or no servers configured — ready immediately");
+        log!("🧊 UDP readiness: STUN disabled or no servers configured — ready immediately");
         READY.store(true, Ordering::Relaxed);
         return;
     }
@@ -35,20 +35,20 @@ pub fn verify(stun_servers: &[String], disable_stun: bool) {
         for attempt in 1..=8 {
             for raw in &servers {
                 if binding(raw.strip_prefix("stun:").unwrap_or(raw)).await {
-                    eprintln!("✅ UDP readiness verified via STUN ({raw}) on attempt {attempt}");
+                    log!("✅ UDP readiness verified via STUN ({raw}) on attempt {attempt}");
                     READY.store(true, Ordering::Relaxed);
                     return;
                 }
             }
             if attempt < 8 {
-                eprintln!("⚠️  UDP readiness: STUN probe failed (attempt {attempt}/8), retrying in {}s", delay.as_secs());
+                log!("⚠️  UDP readiness: STUN probe failed (attempt {attempt}/8), retrying in {}s", delay.as_secs());
                 tokio::time::sleep(delay).await;
                 if delay < Duration::from_secs(5) {
                     delay *= 2;
                 }
             }
         }
-        eprintln!("⚠️  UDP readiness: could not verify after 8 attempts — proceeding anyway");
+        log!("⚠️  UDP readiness: could not verify after 8 attempts — proceeding anyway");
         READY.store(true, Ordering::Relaxed);
     });
 }
