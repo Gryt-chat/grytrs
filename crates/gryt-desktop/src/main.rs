@@ -11233,7 +11233,6 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .overflow_hidden()
         .p_3()
         // Cupertino: an inspector sits on the window behind a hairline, not on a card.
-        // Over a picture it is see-through like the chat, so it doesn't read as a box.
         .map(|d| if ui::over_picture() { d } else if t::cupertino() { d.bg(rgb(t::BG)).border_l_1().border_color(rgb(t::BORDER)) } else { d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)) })
         .child(
             div().relative().flex().flex_col().flex_1().min_h(px(0.0)).overflow_hidden().child(

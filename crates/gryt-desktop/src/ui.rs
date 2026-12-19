@@ -1205,7 +1205,6 @@ pub fn bar_glass_or<E: gpui::Styled>(e: E, fill: u32, border: u32) -> E {
     if glassy() { bar_glass(e) } else { e.bg(rgb(fill)).border_1().border_color(rgb(border)) }
 }
 
-// Toolbar-sized glass: a dialog's wide bezel would turn a 30pt capsule into all rim.
 // macOS 26 knobs: white glass at rest, clear glass while held.
 pub fn knob_glass<E: gpui::Styled>(e: E, fill: u32, held: bool) -> E {
     if !glassy() {
@@ -1216,6 +1215,7 @@ pub fn knob_glass<E: gpui::Styled>(e: E, fill: u32, held: bool) -> E {
     e.backdrop_glass(g)
 }
 
+// Toolbar-sized glass: a dialog's wide bezel would turn a 30pt capsule into all rim.
 pub fn bar_glass<E: gpui::Styled>(e: E) -> E {
     if !glassy() {
         return glass(e);
