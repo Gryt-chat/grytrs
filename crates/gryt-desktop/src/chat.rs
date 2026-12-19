@@ -3076,9 +3076,7 @@ fn row_inner(
         .px(px(5.0))
         .py(px(3.0))
         .rounded(px(12.0))
-        .bg(rgb(t::NEUTRAL_3))
-        .border_1()
-        .border_color(rgb(t::NEUTRAL_6))
+        .map(|d| if crate::ui::glassy() { crate::ui::bar_glass(d) } else { d.bg(rgb(t::NEUTRAL_3)).border_1().border_color(rgb(t::NEUTRAL_6)) })
         .shadow_lg()
         .children(crate::reactions::frequent(&view.host, 4).into_iter().filter(|_| can_react).enumerate().map(|(i, src)| {
             let src = src.to_string();
