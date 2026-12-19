@@ -54,7 +54,7 @@ fn dm_call(view: &Shared, channel_id: &str) -> Option<gryt_core::dm::Entry> {
 fn disc(image: Option<std::sync::Arc<gpui::Image>>, name: &str, seed: &str) -> AnyElement {
     match image {
         Some(image) => img(image).size_full().rounded_full().into_any_element(),
-        None => div().size_full().flex().items_center().justify_center().bg(rgb(t::tile_colour(seed))).text_color(rgb(t::ON_ACCENT)).child(crate::ui::owl_fill(name)).into_any_element(),
+        None => div().size_full().rounded_full().flex().items_center().justify_center().bg(rgb(t::tile_colour(seed))).text_color(rgb(t::ON_ACCENT)).child(crate::ui::owl_fill(name)).into_any_element(),
     }
 }
 
