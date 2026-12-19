@@ -9,6 +9,21 @@ pub const HEIGHT: f32 = t::ICON_XS + 8.0 + 1.0;
 
 const DISMISSED_KEY: &str = "serviceStatusDismissed";
 
+static BAR_TICK: std::sync::Mutex<Option<(u32, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+// The bar's target moves every 3 s at most and the bar springs to it, rather than stepping each percent.
+fn bar_target(p: u32) -> u32 {
+    let mut tick = BAR_TICK.lock().expect("update bar");
+    let now = std::time::Instant::now();
+    match tick.as_mut() {
+        Some((held, at)) if p >= *held && p < 100 && now.duration_since(*at).as_secs_f32() < 3.0 => *held,
+        _ => {
+            *tick = Some((p, now));
+            p
+        }
+    }
+}
+
 fn dismissed() -> &'static std::sync::Mutex<Option<String>> {
     static DISMISSED: std::sync::OnceLock<std::sync::Mutex<Option<String>>> = std::sync::OnceLock::new();
     DISMISSED.get_or_init(|| {
@@ -133,14 +148,17 @@ pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
         .then_some(shown.percent)
         .flatten()
         .map(|p| {
+            let (f, moving) = crate::display::follow("update-bar", 0, f64::from(bar_target(p.min(100))) / 100.0, gryt_core::spring::PANEL);
             div()
+                .relative()
                 .mt_2()
                 .w_full()
                 .h(px(6.0))
                 .rounded_full()
                 .overflow_hidden()
                 .bg(rgb(t::SURFACE_RAISED))
-                .child(div().h_full().rounded_full().bg(rgb(t::ACCENT)).w(gpui::relative(p.min(100) as f32 / 100.0)))
+                .child(div().h_full().rounded_full().bg(rgb(t::ACCENT)).w(gpui::relative(f as f32)))
+                .child(crate::display::keep_drawing(moving).absolute())
         });
     let subtitle = div()
         .mt(px(4.8))
