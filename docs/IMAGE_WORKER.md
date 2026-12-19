@@ -96,6 +96,9 @@ The differences, all known:
   in the worker. The server refuses SVG uploads, so no job carries one.
 - **A truncated GIF** keeps the frames that decoded. libvips also keeps the half-decoded one, so
   it has one frame more.
+- **Animated WebP with an EXIF orientation** plays as stored here. sharp turns the whole stack of
+  frames as one picture, so it refuses a 90° or 270° one and plays a 180° one backwards. Phones
+  don't record animated WebP, so no real upload is expected to carry the tag.
 - **Decoder error text** for broken files: libvips' words against ours. Inside the jail both
   worker versions write "The upload could not be decoded" anyway.
 - **Colours** differ on near-ties. The Node worker takes the colour from its own lossy output, we
