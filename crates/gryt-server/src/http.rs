@@ -457,6 +457,9 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
     if mounted(path, "/api/server").is_some() {
         return crate::api::limited(state, &ip(), "http:server", &crate::api::UPLOAD);
     }
+    if mounted(path, "/api/webhooks").is_some() {
+        return crate::api::limited(state, &ip(), "http:webhook", &crate::api::WEBHOOK);
+    }
     let trimmed = path.trim_end_matches('/');
     if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon") || trimmed.eq_ignore_ascii_case("/icon/video")) {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);

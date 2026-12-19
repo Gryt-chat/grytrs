@@ -19,6 +19,8 @@ pub(crate) const PUBLIC: Rule = per_minute(60, None);
 pub(crate) const API: Rule = per_minute(240, None);
 pub(crate) const OUTBOUND: Rule = per_minute(20, Some(60_000));
 pub(crate) const UPLOAD: Rule = per_minute(30, Some(30_000));
+// Above the per-webhook send limit, so only wrong-token guessing reaches it.
+pub(crate) const WEBHOOK: Rule = per_minute(120, Some(60_000));
 
 pub(crate) fn limited(state: &State, ip: &str, event: &str, rule: &Rule) -> Option<Res> {
     let v = crate::rate::check_as(state, event, None, Some(ip), rule);
