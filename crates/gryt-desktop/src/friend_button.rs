@@ -388,9 +388,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
             .max_w(px(350.0))
             .p(px(16.0))
             .rounded(px(t::radius_xl()))
-            .bg(rgb(t::NEUTRAL_2))
-            .border_1()
-            .border_color(rgb(t::NEUTRAL_6))
+            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
             .shadow_lg()
             .text_color(rgb(t::NEUTRAL_12))
             .child(
