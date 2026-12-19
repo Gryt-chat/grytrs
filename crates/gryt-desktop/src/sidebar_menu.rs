@@ -280,11 +280,10 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     cx.notify();
                 }),
             )
-            .child(
+            .child(crate::ui::edge_padded(
+                open.at + gpui::point(px(2.0), px(2.0)),
+                gpui::Anchor::TopLeft,
                 div()
-                    .absolute()
-                    .left(open.at.x + px(2.0))
-                    .top(open.at.y - px(crate::titlebar::height()) + px(2.0))
                     .flex()
                     .flex_col()
                     .min_w(px(176.0))
@@ -295,7 +294,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .text_color(rgb(t::TEXT))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .children(items),
-            )
+            ))
             .into_any_element(),
     )
 }

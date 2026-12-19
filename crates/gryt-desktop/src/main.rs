@@ -3411,8 +3411,9 @@ impl Client {
                         });
                     }
                 }
-                R::Menu { message, file } => {
-                    self.open_menu(gpui::point(px(420.0), px(300.0)), &message, file);
+                R::Menu { message, file, at } => {
+                    let (x, y) = at.unwrap_or((420.0, 300.0));
+                    self.open_menu(gpui::point(px(x), px(y)), &message, file);
                 }
                 R::Type(text) => {
                     let (picking, settings, words) = {

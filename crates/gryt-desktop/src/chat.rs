@@ -2490,11 +2490,10 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                     cx.notify();
                 }),
             )
-            .child(
+            .child(crate::ui::edge_padded(
+                menu.at + gpui::point(px(2.0), px(2.0)),
+                gpui::Anchor::TopLeft,
                 div()
-                    .absolute()
-                    .left(menu.at.x + px(2.0))
-                    .top(menu.at.y - px(crate::titlebar::height()) + px(2.0))
                     .flex()
                     .flex_col()
                     .min_w(px(180.0))
@@ -2559,7 +2558,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                     )
                     .child(menu_rule()))
                     .children(items),
-            )
+            ))
             .children(menu.emoji.then(|| nested_picker(view, &id, search, scroll, cx)).flatten())
             .into_any_element(),
     )
@@ -4927,8 +4926,9 @@ pub fn pane(
             if let Some(first) = view.messages.first() {
                 crate::ui::messages_shown(&first.conversation_id, view.messages.iter().map(|m| m.message_id.as_str()));
             }
-            let bar = crate::ui::list_scrollbar("messages-bar", &list);
-            let room = if bar.is_some() { crate::ui::SCROLLBAR } else { 0.0 };
+            let end = if floating { dock_room() } else { 0.0 };
+            let bar = crate::ui::list_scrollbar("messages-bar", &list, end).map(|b| div().absolute().top_0().left_0().right(px(BAR_INSET)).bottom(px(end)).child(b));
+            let room = if bar.is_some() { crate::ui::SCROLLBAR + BAR_INSET } else { 0.0 };
             div()
                 .relative()
                 .flex()
@@ -4963,6 +4963,8 @@ pub fn pane(
 }
 
 static DOCK_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+const BAR_INSET: f32 = 3.0;
 
 fn dock_room() -> f32 {
     match DOCK_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) {

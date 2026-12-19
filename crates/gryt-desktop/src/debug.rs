@@ -16,7 +16,7 @@ pub enum Request {
     Attach { ids: Vec<String>, text: String },
     Reveal { message: String, at: usize },
     Type(String),
-    Menu { message: String, file: Option<String> },
+    Menu { message: String, file: Option<String>, at: Option<(f32, f32)> },
     Poll { question: String, options: Vec<String> },
     OpenPoll,
     Doctor,
@@ -613,13 +613,15 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             }
         }
         "menu" => {
-            let mut parts = rest.split_whitespace();
-            match parts.next() {
+            let (words, at): (Vec<&str>, Vec<&str>) = rest.split_whitespace().partition(|w| !w.starts_with('@'));
+            let at = at.first().and_then(|w| w[1..].split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+            match words.first() {
                 Some(message) => send(Request::Menu {
-                    message: message.into(),
-                    file: parts.next().map(str::to_string),
+                    message: (*message).into(),
+                    file: words.get(1).map(|f| f.to_string()),
+                    at,
                 }),
-                None => json!({"ok": false, "error": "menu <message id> [file id]"}).to_string(),
+                None => json!({"ok": false, "error": "menu <message id> [file id] [@x,y]"}).to_string(),
             }
         }
         "suggest" => match rest.trim() {
