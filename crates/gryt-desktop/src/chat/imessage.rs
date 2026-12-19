@@ -111,7 +111,8 @@ pub fn system_row(ix: usize, text: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-fn tail(sent: bool, fill: gpui::Rgba) -> AnyElement {
+// Over glass the tail paints only outside the bubble, plus the gap its round corner leaves, so no spot is tinted twice.
+fn tail(sent: bool, fill: gpui::Rgba, glass: Option<f32>) -> AnyElement {
     gpui::canvas(
         |_, _, _| {},
         move |b, _, window, _| {
@@ -127,8 +128,23 @@ fn tail(sent: bool, fill: gpui::Rgba) -> AnyElement {
             p.curve_to(at(-10.0, 0.0), at(-3.0, 5.0));
             p.line_to(at(-14.0, 0.0));
             p.close();
-            if let Ok(path) = p.build() {
-                window.paint_path(path, fill);
+            let Ok(path) = p.build() else { return };
+            let Some(a) = glass else { return window.paint_path(path, fill) };
+            let (side, below) = if sent { (b.right(), b.left()) } else { (b.left() - px(20.0 * s), b.left()) };
+            let beside = gpui::Bounds::new(gpui::point(side, b.top()), gpui::size(px(20.0 * s), b.size.height + px(10.0 * s)));
+            let under = gpui::Bounds::new(gpui::point(below, b.bottom()), gpui::size(b.size.width, px(10.0 * s)));
+            let tint = gpui::Rgba { a, ..fill };
+            for bounds in [beside, under] {
+                window.with_content_mask(Some(gpui::ContentMask { bounds }), |w| w.paint_path(path.clone(), tint));
+            }
+            let mut gap = gpui::PathBuilder::fill();
+            gap.move_to(at(0.0, -15.0));
+            gap.line_to(at(0.0, 0.0));
+            gap.line_to(at(-15.0, 0.0));
+            gap.cubic_bezier_to(at(0.0, -15.0), at(-6.72, 0.0), at(0.0, -6.72));
+            gap.close();
+            if let Ok(gap) = gap.build() {
+                window.paint_path(gap, tint);
             }
         },
     )
@@ -158,7 +174,7 @@ pub fn rich_link(media: Option<gpui::Div>, title: Option<String>, site: String, 
         .relative()
         .w(px(LINK_WIDTH * s))
         .max_w_full()
-        .children((tail_on && !glass).then(|| tail(sent, fill)))
+        .children(tail_on.then(|| tail(sent, fill, glass.then_some(0.5))))
         .child(
             div()
                 .flex()
@@ -345,9 +361,7 @@ pub fn row(
             .map(|d| if glass { d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })) } else { d.bg(fill) })
             .text_color(ink(sent))
             .when(has_reactions && quoted, |d| d.mt(px(12.0)))
-            // A tail over glass would tint the corner twice, so glass bubbles square that corner off instead.
-            .when(glass && tail_after && cards.is_none(), |d| if sent { d.rounded_br(px(5.0 * s)) } else { d.rounded_bl(px(5.0 * s)) })
-            .children((!glass && tail_after && cards.is_none()).then(|| tail(sent, fill)))
+            .children((tail_after && cards.is_none()).then(|| tail(sent, fill, glass.then_some(if sent { 0.8 } else { 0.5 }))))
             .children(p.body)
             .when(p.hidden > 0, |d| d.child(div().flex().child(super::fold_toggle(ix, p.hidden, p.open, cx))))
             .children(reactions);
