@@ -234,7 +234,13 @@ pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply
     get_as(start, accept, limit, USER_AGENT).await
 }
 
+const OVERALL: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub(crate) async fn get_as(start: &str, accept: &str, limit: Limit, agent: &str) -> Result<Reply, Failure> {
+    tokio::time::timeout(OVERALL, fetch_as(start, accept, limit, agent)).await.unwrap_or_else(|_| Err(Failure::Failed("timed out".into())))
+}
+
+async fn fetch_as(start: &str, accept: &str, limit: Limit, agent: &str) -> Result<Reply, Failure> {
     let mut current = url::Url::parse(start).map_err(|_| Failure::Blocked)?;
     for _ in 0..=MAX_REDIRECTS {
         let addr = resolve(&current).await?;
