@@ -73,6 +73,7 @@ pub mod card_colour;
 pub mod card_generated;
 pub mod card_look;
 pub mod card_marks;
+pub mod app_icon;
 pub mod card_pattern;
 pub mod card_patterns_data;
 pub mod card_style;
