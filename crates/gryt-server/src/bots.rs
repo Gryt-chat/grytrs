@@ -105,6 +105,10 @@ pub(crate) fn admit(db: &Connection, bot_id: &str, decl: Option<&crate::auth::id
     if policy.map(|p| p.to_lowercase()).as_deref() != Some("request") {
         return Ok((Err(json!({ "error": "bot_join_disabled", "message": "This server does not accept bots that have not been set up by an admin.", "canReapply": false })), false));
     }
+    let waiting: i64 = db.query_row("SELECT COUNT(*) FROM bots WHERE status = 'pending'", [], |r| r.get(0))?;
+    if waiting >= MAX_PENDING_BOTS {
+        return Ok((Err(json!({ "error": "bot_queue_full", "message": "Too many bots are waiting for approval on this server. Try again later.", "canReapply": true })), false));
+    }
     let name = Some(crate::js::slice(crate::js::trim(declared_name), 32).to_string()).filter(|n| !n.is_empty()).unwrap_or("Bot".into());
     let description = decl.and_then(|d| d.description.as_deref()).map(|d| crate::js::slice(crate::js::trim(d), 200).to_string()).filter(|d| !d.is_empty());
     let now = crate::time::iso_now();
@@ -116,6 +120,8 @@ pub(crate) fn admit(db: &Connection, bot_id: &str, decl: Option<&crate::auth::id
     audit(db, None, "bot_knocked", Some(bot_id), Some(json!({ "nickname": b.nickname, "requested": b.requested })));
     Ok((Err(pending()), true))
 }
+
+const MAX_PENDING_BOTS: i64 = 50;
 
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
