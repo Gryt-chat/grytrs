@@ -328,11 +328,19 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         let origin = header(&req, "origin").map(String::from);
         let host = header(&req, "host").map(String::from);
         let at = host.clone().unwrap_or("unknown".into());
-        let image = rest.get(..7).filter(|p| p.eq_ignore_ascii_case("/image/")).map(|_| &rest[7..]).filter(|id| !id.is_empty() && !id.contains('/'));
+        let under = |p: &str| rest.get(..p.len()).filter(|x| x.eq_ignore_ascii_case(p)).map(|_| &rest[p.len()..]).filter(|id| !id.is_empty() && !id.contains('/'));
+        let image = under("/image/");
+        let icon = under("/game-icon/").map(|id| (true, id)).or_else(|| under("/card-icon/").map(|name| (false, name)));
         let mut res = if rest.is_empty() {
             crate::link_preview::get(state, header(&req, "authorization"), &at, req.uri().query(), &request_ip(&req, state, peer)).await
         } else if let Some(id) = image {
             crate::link_preview::image(state, &percent_decode(id), &at, req.uri().query()).await
+        } else if let Some((game, id)) = icon {
+            match crate::api::limited(state, &request_ip(&req, state, peer), "http:public", &crate::api::PUBLIC) {
+                Some(res) => res,
+                None if game => crate::link_preview::game_icon(&percent_decode(id)).await,
+                None => crate::link_preview::card_icon(&percent_decode(id)).await,
+            }
         } else {
             cannot(req.method(), req.uri().path())
         };
