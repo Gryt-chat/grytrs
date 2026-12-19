@@ -1990,6 +1990,14 @@ impl Laid {
     }
 }
 
+// Puts the middle of the capitals on the middle of the line box, from the font's own metrics.
+fn optical_lift(laid: &Laid, window: &Window) -> Pixels {
+    let Some((_, line, _)) = laid.rows.first() else { return px(0.0) };
+    let l = &line.unwrapped_layout;
+    let font = window.text_system().resolve_font(&window.text_style().font());
+    (l.ascent - l.descent - window.text_system().cap_height(font, l.font_size)) / 2.0
+}
+
 fn shape(text: SharedString, runs: &[TextRun], font_size: Pixels, wrap: Option<Pixels>, line_height: Pixels, window: &Window) -> Laid {
     let lines = window.text_system().shape_text(text.clone(), font_size, runs, wrap, None).unwrap_or_default();
     let (mut start, mut y) = (0, px(0.0));
@@ -2215,9 +2223,9 @@ impl Element for Line {
         );
         let line_height = window.line_height();
         let scroll = prepaint.scroll;
-        let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
         let multiline = self.composer.read(cx).multiline();
         let laid = std::mem::replace(&mut prepaint.laid, Laid { text: SharedString::default(), rows: Vec::new(), line_height });
+        let lift = optical_lift(&laid, window);
         let selection = std::mem::take(&mut prepaint.selection);
         let cursor = prepaint.cursor.take();
         let pills = std::mem::take(&mut prepaint.pills);
