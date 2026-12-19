@@ -1120,9 +1120,10 @@ pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::
     }))
 }
 
-pub fn list_scrollbar(id: &'static str, state: &gpui::ListState) -> Option<gpui::AnyElement> {
+// `end` keeps the track clear of something floating over the list's bottom.
+pub fn list_scrollbar(id: &'static str, state: &gpui::ListState, end: f32) -> Option<gpui::AnyElement> {
     let max = f32::from(state.max_offset_for_scrollbar().y);
-    let view = f32::from(state.viewport_bounds().size.height);
+    let view = f32::from(state.viewport_bounds().size.height) - end;
     if max <= 0.5 || view <= 0.0 {
         return None;
     }
