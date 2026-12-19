@@ -39,6 +39,58 @@ pub fn zoom_key(e: &gpui::KeyDownEvent) -> bool {
     true
 }
 
+// A picture behind the whole window, kept on this device only and never in the theme.
+static BACKGROUND: Mutex<Option<(Option<String>, u32)>> = Mutex::new(None);
+
+fn with_background<R>(f: impl FnOnce(&mut (Option<String>, u32)) -> R) -> R {
+    let mut held = BACKGROUND.lock().expect("background picture");
+    let b = held.get_or_insert_with(|| {
+        let store = crate::user_store_file::read();
+        let path = store.get("backgroundPicture", serde_json::Value::Null).as_str().map(str::to_string);
+        (path, store.get("backgroundPictureOpacity", 40.into()).as_u64().unwrap_or(40).min(100) as u32)
+    });
+    f(b)
+}
+
+pub fn background_picture() -> Option<(std::path::PathBuf, f32)> {
+    with_background(|(path, opacity)| path.clone().map(|p| (p.into(), *opacity as f32 / 100.0)))
+}
+
+fn set_background(path: Option<String>) {
+    crate::user_store_file::set("backgroundPicture", path.clone().map_or(serde_json::Value::Null, Into::into));
+    with_background(|b| b.0 = path);
+}
+
+fn set_background_opacity(v: u32) {
+    crate::user_store_file::set("backgroundPictureOpacity", v.into());
+    with_background(|b| b.1 = v);
+}
+
+fn background_setting(cx: &mut Context<Client>) -> gpui::Div {
+    let (path, opacity) = with_background(|b| b.clone());
+    let name = path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
+    let choose = crate::ui::button("background-picture-choose", crate::ui::Tone::Neutral, crate::ui::Size::Small)
+        .child(if path.is_some() { "Change picture" } else { "Choose picture" })
+        .on_release(cx.listener(|_, _, _, cx| {
+            let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+            cx.spawn(async move |this, cx| {
+                let Ok(Ok(Some(paths))) = picked.await else { return };
+                let Some(path) = paths.into_iter().next() else { return };
+                set_background(Some(path.to_string_lossy().to_string()));
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }));
+    let row = div().flex().items_center().gap_2().child(choose).children(path.is_some().then(|| {
+        crate::ui::button("background-picture-remove", crate::ui::Tone::Ghost, crate::ui::Size::Small).child("Remove").on_release(cx.listener(|_, _, _, cx| {
+            set_background(None);
+            cx.notify();
+        }))
+    }));
+    setting("Background picture", name.unwrap_or_else(|| "None".into()), row.into_any_element())
+        .children(path.is_some().then(|| setting("Picture opacity", format!("{opacity}%"), slider("background-picture-opacity", opacity, 5, 100, 5, |_, v| set_background_opacity(v), cx))))
+}
+
 pub fn chat_font() -> f32 {
     CHAT_FONT.load(Ordering::Relaxed) as f32
 }
@@ -286,5 +338,6 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                     .child(div().text_size(px(emoji as f32)).line_height(px(emoji as f32 * 1.25)).child("\u{1f600}")),
             ),
         )
+        .children(crate::ui::glassy().then(|| background_setting(cx)))
         .into_any_element()
 }

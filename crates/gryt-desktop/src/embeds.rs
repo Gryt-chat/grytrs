@@ -174,7 +174,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
             .relative()
             .h(px(crate::chat::imessage::link_media_height(sized.or(Some((16, 9))))))
             .bg(rgb(t::NEUTRAL_3))
-            .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| i.size_full().object_fit(gpui::ObjectFit::Cover)))
+            .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| i.size_full().rounded_t(px(15.0 * crate::chat::imessage::scale())).object_fit(gpui::ObjectFit::Cover)))
             .child(play);
         return crate::chat::imessage::rich_link(Some(media), Some(title), gryt_core::links::hostname_of(url), own, tail)
             .id(("embed-player", n as u64))

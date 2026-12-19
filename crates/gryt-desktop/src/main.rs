@@ -11135,7 +11135,7 @@ fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui
         .ml(px(-16.0))
         .mt(px(-16.0 - titlebar::inset()))
         .mb(px(-16.0))
-        .bg(rgb(t::SURFACE_RAISED))
+        .map(|d| crate::ui::pane(d, t::SURFACE_RAISED))
         .child(
             div().id("sidebar-drag").flex_none().h(px(36.0)).on_mouse_down(MouseButton::Left, |e, window, _| {
                 if e.click_count == 2 { window.zoom_window() } else { window.start_window_move() }
@@ -11233,7 +11233,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .overflow_hidden()
         .p_3()
         // Cupertino: an inspector sits on the window behind a hairline, not on a card.
-        .map(|d| if t::cupertino() { d.bg(rgb(t::BG)).border_l_1().border_color(rgb(t::BORDER)) } else { d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)) })
+        .map(|d| if t::cupertino() { ui::pane(d, t::BG).border_l_1().border_color(rgb(t::BORDER)) } else { d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)) })
         .child(
             div().relative().flex().flex_col().flex_1().min_h(px(0.0)).overflow_hidden().child(
             div()
@@ -12486,6 +12486,7 @@ impl Render for Client {
             .when(service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
+            .children(ui::picture_layer())
             .font(t::font())
             .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
