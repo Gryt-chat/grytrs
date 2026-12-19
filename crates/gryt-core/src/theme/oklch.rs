@@ -166,6 +166,34 @@ pub fn contrast(a: &str, b: &str) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+pub const TEXT_CONTRAST: f64 = 4.5;
+
+// WCAG AA for text: moves the colour's lightness away from the backgrounds until it reads on all of them.
+pub fn readable(fg: &str, backgrounds: &[&str]) -> String {
+    let worst = |hex: &str| backgrounds.iter().map(|b| contrast(hex, b)).fold(f64::INFINITY, f64::min);
+    if worst(fg) >= TEXT_CONTRAST {
+        return fg.into();
+    }
+    let k = hex_to_oklch(fg);
+    let dark = backgrounds.iter().map(|b| hex_to_oklch(b).l).sum::<f64>() / backgrounds.len().max(1) as f64 <= 0.6;
+    let mut best = (worst(fg), fg.to_string());
+    for i in 1..=100 {
+        let l = if dark { k.l + 0.01 * f64::from(i) } else { k.l - 0.01 * f64::from(i) };
+        if !(0.0..=1.0).contains(&l) {
+            break;
+        }
+        let hex = oklch_to_hex(Oklch { l, c: k.c, h: k.h });
+        let w = worst(&hex);
+        if w > best.0 {
+            best = (w, hex);
+        }
+        if best.0 >= TEXT_CONTRAST {
+            break;
+        }
+    }
+    best.1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -174,7 +174,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                     .text_size(px(t::TEXT_XS))
                     .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(t::ACCENT_9))
+                    .text_color(rgb(t::ACCENT_11))
                     .child(icon(icons::MONITOR_ARROW_UP_FILL, t::ACCENT_9))
                     .when(seat.shares > 1, |d| d.child(seat.shares.to_string())),
             )
@@ -188,7 +188,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                     .text_size(px(t::TEXT_XS))
                     .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(t::WARNING))
+                    .text_color(rgb(t::WARNING_11))
                     .child(crate::ui::lift("AFK")),
             )
         });

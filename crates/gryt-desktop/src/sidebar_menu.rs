@@ -257,7 +257,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         items.push(item(
             "row-menu-delete",
             "Delete".into(),
-            t::DANGER,
+            t::DANGER_11,
             true,
             move |this, window, cx| this.open_server_confirm(pending.clone(), window, cx),
             cx,
