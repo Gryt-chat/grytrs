@@ -418,7 +418,7 @@ fn action(s: &AddServer, c: &Client, cx: &App) -> (Join, Option<String>) {
     let already_member = joined(c, &s.host);
     let code = gryt_core::invites::normalize_code(c.invite_code.read(cx).text());
     let code = if code.is_empty() { s.code.clone() } else { code };
-    (a::join_action(&s.host, s.lookup.as_ref(), already_member, s.invite_required, &code, Some(false)), (!code.is_empty()).then_some(code))
+    (a::join_action(&s.host, s.lookup.as_ref(), already_member, s.invite_required, &code, Some(crate::account::stored().is_some())), (!code.is_empty()).then_some(code))
 }
 
 fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: Option<String>, note: &str) -> Result<(), (a::Refused, String)> {
