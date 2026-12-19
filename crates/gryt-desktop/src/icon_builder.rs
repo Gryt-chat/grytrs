@@ -160,7 +160,7 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
     let swatches = div().flex().flex_wrap().gap_3().children(
         art::SWATCHES
             .iter()
-            .chain(std::iter::once(&("ink", "Pattern")))
+            .chain(std::iter::once(&("ink", "Pattern colour")))
             .map(|(k, name)| {
                 let key = SWATCH_KEYS.iter().find(|s| s.trim_start_matches("icon-") == *k).copied().unwrap_or("icon-body");
                 swatch(key, name, spec.swatch(k), cx)
@@ -173,8 +173,8 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
         .flex()
         .flex_wrap()
         .gap_x_5()
-        .child(control("Strength", format!("{}%", pct(spec.ink_alpha)), "icon-ink-alpha", pct(spec.ink_alpha), |s, v| s.ink_alpha = v, cx))
-        .child(control("Size", format!("{:.1}x", spec.pattern_scale), "icon-pattern-scale", pct((spec.pattern_scale - 1.0) / 11.0), |s, v| s.pattern_scale = 1.0 + v * 11.0, cx));
+        .child(control("Pattern strength", format!("{}%", pct(spec.ink_alpha)), "icon-ink-alpha", pct(spec.ink_alpha), |s, v| s.ink_alpha = v, cx))
+        .child(control("Pattern size", format!("{:.1}x", spec.pattern_scale), "icon-pattern-scale", pct((spec.pattern_scale - 1.0) / 11.0), |s, v| s.pattern_scale = 1.0 + v * 11.0, cx));
     let glass_sliders = (spec.owl == Owl::Glass).then(|| {
         div()
             .flex()
@@ -182,7 +182,7 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
             .gap_x_5()
             .child(control("Blur", format!("{}%", pct(spec.frost)), "icon-frost", pct(spec.frost), |s, v| s.frost = v, cx))
             .child(control("Colour fill", format!("{}%", pct(spec.fill)), "icon-fill", pct(spec.fill), |s, v| s.fill = v, cx))
-            .child(control("Refraction", format!("{}%", pct(spec.refraction)), "icon-refraction", pct(spec.refraction), |s, v| s.refraction = v, cx))
+            .child(control("Glass strength", format!("{}%", pct(spec.refraction)), "icon-refraction", pct(spec.refraction), |s, v| s.refraction = v, cx))
     });
 
     let save = ui::button("icon-save", ui::Tone::Primary, ui::Size::Small).child("Save and use").on_release({
