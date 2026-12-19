@@ -3937,7 +3937,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .mb_4()
             .pb_3()
             .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
-            .child(lead)
+            .child(lead.when(crate::ui::over_picture(), |d| d.px_3().py(px(5.0)).rounded_full().map(crate::ui::bar_glass)))
             .child(div().flex_1().min_w(px(0.0)))
             .child(buttons)
             .into_any_element(),
