@@ -272,8 +272,13 @@ fn wait_for_callback(listener: TcpListener, flow: u64) -> Result<String, String>
             let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             continue;
         };
-        let page = "<!doctype html><meta charset=utf-8><title>Gryt</title><body style=\"font-family:system-ui;background:#0f1117;color:#e0e0e6;display:grid;place-items:center;height:100vh;margin:0\"><p>You can close this tab and go back to Gryt.</p>";
-        let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
+        let reply = if issuer() == oidc::DEFAULT_ISSUER {
+            "HTTP/1.1 302 Found\r\nLocation: https://gryt.chat/auth/callback?signed_in=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+        } else {
+            let page = "<!doctype html><meta charset=utf-8><title>Gryt</title><body style=\"font-family:system-ui;background:#0f1117;color:#e0e0e6;display:grid;place-items:center;height:100vh;margin:0\"><p>You can close this tab and go back to Gryt.</p>";
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len())
+        };
+        let _ = stream.write_all(reply.as_bytes());
         return Ok(query.to_string());
     }
     Err("The sign-in took too long. Try again.".into())
