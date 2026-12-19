@@ -31,9 +31,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex_col()
             .gap_3()
             .rounded(px(t::radius_lg()))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .bg(rgb(t::SURFACE_RAISED))
+            .map(|d| crate::ui::glass_or(d, t::SURFACE_RAISED, t::BORDER))
             .p_4()
             .shadow_lg()
             .child(

@@ -3495,9 +3495,7 @@ fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Op
                             .px(px(14.0))
                             .py(px(6.0))
                             .rounded(px(t::radius_full()))
-                            .bg(rgb(t::NEUTRAL_3))
-                            .border_1()
-                            .border_color(rgb(t::NEUTRAL_6))
+                            .map(|d| crate::ui::bar_glass_or(d, t::NEUTRAL_3, t::NEUTRAL_6))
                             .shadow_lg()
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::NEUTRAL_12))
@@ -4029,9 +4027,7 @@ fn mention_suggestions(
             .max_h(px(280.0))
             .overflow_y_scroll()
             .rounded(px(t::radius_lg()))
-            .bg(rgb(t::NEUTRAL_2))
-            .border_1()
-            .border_color(rgb(t::NEUTRAL_6))
+            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
             .shadow_lg()
             .children(query.is_empty().then(|| {
                 div()
@@ -4142,9 +4138,7 @@ fn emoji_suggestions(
             .max_h(px(280.0))
             .overflow_y_scroll()
             .rounded(px(t::radius_lg()))
-            .bg(rgb(t::NEUTRAL_2))
-            .border_1()
-            .border_color(rgb(t::NEUTRAL_6))
+            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
             .shadow_lg()
             .children(customs.iter().enumerate().map(|(ix, hit)| {
                 let composer = composer.clone();
@@ -4399,9 +4393,7 @@ fn format_bar(
                 .px(px(6.0))
                 .py(px(4.0))
                 .rounded(px(t::radius_control()))
-                .bg(rgb(t::NEUTRAL_4))
-                .border_1()
-                .border_color(rgb(t::NEUTRAL_7))
+                .map(|d| crate::ui::bar_glass_or(d, t::NEUTRAL_4, t::NEUTRAL_7))
                 .shadow_lg()
                 .child(
                     div()
@@ -4429,9 +4421,7 @@ fn format_bar(
         .gap(px(2.0))
         .p(px(4.0))
         .rounded(px(t::radius_control()))
-        .bg(rgb(t::NEUTRAL_4))
-        .border_1()
-        .border_color(rgb(t::NEUTRAL_7))
+        .map(|d| crate::ui::bar_glass_or(d, t::NEUTRAL_4, t::NEUTRAL_7))
         .shadow_lg()
         .when_some(field_focus, |d, focus| {
             d.on_mouse_down_out(move |_, window, cx| {

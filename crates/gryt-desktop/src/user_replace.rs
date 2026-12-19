@@ -209,9 +209,7 @@ fn combobox(
                 .p_1()
                 .overflow_y_scroll()
                 .rounded(px(t::radius_md()))
-                .bg(rgb(t::NEUTRAL_2))
-                .border_1()
-                .border_color(rgb(t::NEUTRAL_6))
+                .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
                 .shadow_lg()
                 .children(rows),
         ));

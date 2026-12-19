@@ -1165,6 +1165,15 @@ pub fn glass<E: gpui::Styled>(e: E) -> E {
     }
 }
 
+// Glass under a glass theme; otherwise the caller's own fill and border.
+pub fn glass_or<E: gpui::Styled>(e: E, fill: u32, border: u32) -> E {
+    if glassy() { glass(e) } else { e.bg(rgb(fill)).border_1().border_color(rgb(border)) }
+}
+
+pub fn bar_glass_or<E: gpui::Styled>(e: E, fill: u32, border: u32) -> E {
+    if glassy() { bar_glass(e) } else { e.bg(rgb(fill)).border_1().border_color(rgb(border)) }
+}
+
 // Toolbar-sized glass: a dialog's wide bezel would turn a 30pt capsule into all rim.
 pub fn bar_glass<E: gpui::Styled>(e: E) -> E {
     if !glassy() {
@@ -1324,9 +1333,7 @@ impl gpui::Render for Tip {
             .px(px(10.0))
             .py(px(6.0))
             .rounded(px(t::radius_md()))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .bg(rgb(t::SURFACE_RAISED))
+            .map(|d| crate::ui::bar_glass_or(d, t::SURFACE_RAISED, t::BORDER))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::TEXT))
             .font_family(t::font_body())

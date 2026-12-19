@@ -151,9 +151,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .gap(px(10.0))
             .p(px(14.0))
             .rounded(px(t::radius_lg()))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
+            .map(|d| crate::ui::glass_or(d, t::SURFACE, t::BORDER))
             .shadow_lg()
             .child(
                 div()

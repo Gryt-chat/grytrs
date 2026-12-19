@@ -421,7 +421,7 @@ fn controls() -> gpui::Stateful<gpui::Div> {
         .items_center()
         .gap_2()
         .rounded_full()
-        .bg(rgb(t::SURFACE))
+        .map(|d| if crate::ui::glassy() { crate::ui::bar_glass(d) } else { d.bg(rgb(t::SURFACE)) })
         .py_1()
         .pr_1()
         .pl_3()
