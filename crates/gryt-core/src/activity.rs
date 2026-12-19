@@ -75,14 +75,21 @@ pub fn band_party_text(party: &Party) -> String {
     }
 }
 
-pub fn game_icon_url(app_id: Option<&str>) -> Option<String> {
+pub fn game_icon_url(app_id: Option<&str>, server: Option<(&str, bool)>) -> Option<String> {
     let id = app_id?;
     if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    Some(format!(
-        "https://cdn.jsdelivr.net/gh/Gryt-chat/rich-presence@main/icons/{id}.avif"
-    ))
+    match server {
+        Some(("", _)) => None,
+        Some((host, secure)) => {
+            let scheme = if secure { "https" } else { "http" };
+            Some(format!("{scheme}://{host}/api/link-preview/game-icon/{id}"))
+        }
+        None => Some(format!(
+            "https://cdn.jsdelivr.net/gh/Gryt-chat/rich-presence@main/icons/{id}.avif"
+        )),
+    }
 }
 
 pub fn button_link(url: &str) -> Option<(String, String)> {
@@ -148,11 +155,20 @@ mod tests {
     #[test]
     fn the_icon_is_mirrored_and_only_for_a_snowflake() {
         assert_eq!(
-            game_icon_url(Some("356875570916753438")).as_deref(),
+            game_icon_url(Some("356875570916753438"), None).as_deref(),
             Some("https://cdn.jsdelivr.net/gh/Gryt-chat/rich-presence@main/icons/356875570916753438.avif")
         );
-        assert_eq!(game_icon_url(Some("not-an-id")), None);
-        assert_eq!(game_icon_url(None), None);
+        assert_eq!(
+            game_icon_url(Some("356875570916753438"), Some(("gryt.example", true))).as_deref(),
+            Some("https://gryt.example/api/link-preview/game-icon/356875570916753438")
+        );
+        assert_eq!(
+            game_icon_url(Some("7"), Some(("127.0.0.1:5001", false))).as_deref(),
+            Some("http://127.0.0.1:5001/api/link-preview/game-icon/7")
+        );
+        assert_eq!(game_icon_url(Some("7"), Some(("", true))), None);
+        assert_eq!(game_icon_url(Some("not-an-id"), None), None);
+        assert_eq!(game_icon_url(None, None), None);
         assert_eq!(band_party_text(&Party { size: 2, max: Some(8) }), "2 of 8 in party");
         assert_eq!(band_party_text(&Party { size: 3, max: None }), "3 in party");
     }
