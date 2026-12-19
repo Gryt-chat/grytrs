@@ -217,17 +217,21 @@ impl Media {
     pub(crate) fn store_file(&self, file_id: &str, path: &Path, name: &str, by: &str, image_only: bool) -> Outcome {
         let Media::Uploads(state) = self else { return Outcome::Skipped("this server has file storage turned off".into()) };
         let Some(db) = &state.db else { return Outcome::Skipped("no database".into()) };
-        let db = db.lock().unwrap();
-        if crate::db::messages::file_row(&db, file_id).ok().flatten().is_some() {
-            return Outcome::Exists;
-        }
+        let max = {
+            let db = db.lock().unwrap();
+            if crate::db::messages::file_row(&db, file_id).ok().flatten().is_some() {
+                return Outcome::Exists;
+            }
+            crate::db::members::server_config(&db).ok().flatten().and_then(|c| c.upload_max_bytes).unwrap_or(25 * 1024 * 1024)
+        };
         let mime = mime_of(&path.to_string_lossy()).or_else(|| mime_of(name)).unwrap_or("application/octet-stream");
         if image_only && !raster(mime) {
             return Outcome::Skipped("not a picture".into());
         }
         let Ok(size) = std::fs::metadata(path).map(|m| m.len()) else { return Outcome::Skipped("not in the export".into()) };
-        let max = crate::db::members::server_config(&db).ok().flatten().and_then(|c| c.upload_max_bytes).unwrap_or(25 * 1024 * 1024);
-        match crate::upload_post::store_file(state, &db, path, size, mime, name, false, by, max, file_id, (None, None)) {
+        let picture = crate::upload_post::check_picture(path, size, mime, name, false, max);
+        let db = db.lock().unwrap();
+        match crate::upload_post::store_file(state, &db, path, size, mime, name, false, by, max, file_id, (None, None), picture) {
             Ok(Ok(_)) => Outcome::Stored,
             Ok(Err((_, _, message))) => Outcome::Skipped(message),
             Err(e) => Outcome::Skipped(e.to_string()),

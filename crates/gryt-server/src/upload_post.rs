@@ -388,11 +388,11 @@ fn dimension(v: Option<&str>) -> Option<i64> {
     (n.is_finite() && n > 0.0).then(|| (n + 0.5).floor() as i64)
 }
 
-fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) -> rusqlite::Result<Res> {
+fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64, picture: Picture) -> rusqlite::Result<Res> {
     let Upload { path, size, mime, name, .. } = form.file().expect("checked by the caller");
     let claimed = (dimension(form.text("width")), dimension(form.text("height")));
     let id = crate::db::members::random_uuid();
-    Ok(match store_file(state, db, path, *size, mime, name, form.text("sealed") == Some("1"), uploader, max, &id, claimed)? {
+    Ok(match store_file(state, db, path, *size, mime, name, form.text("sealed") == Some("1"), uploader, max, &id, claimed, picture)? {
         Ok((key, quarantined)) => json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined })),
         Err((status, code, message)) => error(status, code, &message),
     })
@@ -402,8 +402,31 @@ const IMAGE_VALIDATION_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) type Refusal = (StatusCode, &'static str, String);
 
+pub(crate) type Picture = Result<Option<(i64, i64)>, Refusal>;
+
+// Decodes outside the database lock; store_file only reads the result.
+pub(crate) fn check_picture(path: &Path, size: u64, mime: &str, name: &str, sealed: bool, max: i64) -> Picture {
+    let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
+    let s = storage(sealed, "", sniffed.unwrap_or(mime), name);
+    let quarantined = s.job && CLEARS.load(Ordering::Relaxed) && (s.image || (s.video && CHAT_VIDEO.load(Ordering::Relaxed)));
+    if (max > 0 && size as i64 > max) || s.svg || !s.image || quarantined {
+        return Ok(None);
+    }
+    if size > IMAGE_VALIDATION_MAX_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("Images are capped at {}MB so they can be checked before they are stored.", IMAGE_VALIDATION_MAX_BYTES >> 20)));
+    }
+    let checked = match std::fs::read(path) {
+        Ok(b) => std::panic::catch_unwind(|| crate::image_check::validate(&b, true)).unwrap_or(Err("This picture could not be read.")),
+        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string())),
+    };
+    match checked {
+        Ok(c) => Ok(Some((c.width as i64, c.height as i64))),
+        Err(reason) => Err((StatusCode::BAD_REQUEST, "invalid_file", reason.into())),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>)) -> rusqlite::Result<Result<(String, bool), Refusal>> {
+pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>), picture: Picture) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
     let s = storage(sealed, id, sniffed.unwrap_or(mime), name);
     if max > 0 && size as i64 > max {
@@ -415,21 +438,14 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
     }
     let (mut width, mut height) = (None, None);
     if s.image && !quarantined {
-        if size > IMAGE_VALIDATION_MAX_BYTES {
-            return Ok(Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("Images are capped at {}MB so they can be checked before they are stored.", IMAGE_VALIDATION_MAX_BYTES >> 20))));
-        }
-        let checked = match std::fs::read(path) {
-            // A decoder panic here would poison the database lock for every later request.
-            Ok(b) => std::panic::catch_unwind(|| crate::image_check::validate(&b, true)).unwrap_or(Err("This picture could not be read.")),
-            Err(e) => return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))),
-        };
-        let checked = match checked {
-            Ok(c) => c,
-            Err(reason) => return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", reason.into()))),
+        let checked = match picture {
+            Ok(Some(dims)) => dims,
+            Ok(None) => return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "This picture could not be checked. Try again.".into()))),
+            Err(refusal) => return Ok(Err(refusal)),
         };
         (width, height) = match claimed {
             (Some(w), Some(h)) => (Some(w), Some(h)),
-            _ => (Some(checked.width as i64), Some(checked.height as i64)),
+            _ => (Some(checked.0), Some(checked.1)),
         };
     }
     let key = if quarantined { format!("quarantine/{}", s.key) } else { s.key.clone() };
@@ -650,10 +666,11 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         form.discard().await;
         return res;
     }
+    let picture = form.file().map_or(Ok(None), |Upload { path, size, mime, name, .. }| check_picture(path, *size, mime, name, form.text("sealed") == Some("1"), max));
     let res = {
         let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
         let db = db.lock().unwrap();
-        store(&state, &db, &form, &p.server_user_id, max).unwrap_or_else(|e| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))
+        store(&state, &db, &form, &p.server_user_id, max, picture).unwrap_or_else(|e| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))
     };
     form.discard().await;
     res
