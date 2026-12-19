@@ -355,6 +355,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             ),
         )
         .children(crate::ui::glassy().then(|| background_setting(cx)))
+        .children(crate::app_icon::section(cx))
         .into_any_element()
 }
 
