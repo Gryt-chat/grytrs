@@ -72,43 +72,39 @@ fn reported(current: Option<&str>, v: &Versions) -> Value {
     }
 }
 
-async fn latest(repo: &'static str) -> Versions {
-    if let Some((v, at)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(repo)).cloned()
+fn newest(tags: &[String]) -> Versions {
+    let pick = |pre: bool| tags.iter().filter(|t| parse(t).is_some_and(|(_, p)| p.is_some() == pre)).max_by(|a, b| compare(a, b).unwrap_or(std::cmp::Ordering::Equal)).cloned();
+    Versions { stable: pick(false).unwrap_or("0.0.0".into()), beta: pick(true) }
+}
+
+// The *-rs images have no GitHub releases of their own, so read their tags on GHCR.
+async fn tags(image: &str) -> Result<Vec<String>, String> {
+    let agent = ("user-agent", "gryt-server");
+    let r = crate::fetch::get(&format!("https://ghcr.io/token?scope=repository:gryt-chat/{image}:pull"), &[agent], Duration::from_secs(10)).await?;
+    let token = serde_json::from_str::<Value>(&r.body).ok().and_then(|v| v["token"].as_str().map(String::from)).ok_or(format!("GHCR token {}", r.status))?;
+    let auth = format!("Bearer {token}");
+    let r = crate::fetch::get(&format!("https://ghcr.io/v2/gryt-chat/{image}/tags/list?n=1000"), &[agent, ("authorization", &auth)], Duration::from_secs(10)).await?;
+    if !r.ok() {
+        return Err(format!("GHCR {}", r.status));
+    }
+    let list = serde_json::from_str::<Value>(&r.body).map_err(|e| e.to_string())?;
+    Ok(list["tags"].as_array().map(|a| a.iter().filter_map(|t| t.as_str().map(String::from)).collect()).unwrap_or_default())
+}
+
+async fn latest(image: &'static str) -> Versions {
+    if let Some((v, at)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(image)).cloned()
         && at.elapsed() < CACHE_TTL
     {
         return v;
     }
-    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=20");
-    let headers = [("accept", "application/vnd.github+json"), ("user-agent", "gryt-server")];
-    let reply = crate::fetch::get(&url, &headers, Duration::from_secs(10)).await;
-    let releases = match reply {
-        Ok(r) if r.ok() => serde_json::from_str::<Vec<Value>>(&r.body).map_err(|e| e.to_string()),
-        Ok(r) => Err(format!("GitHub API {}", r.status)),
-        Err(e) => Err(e),
-    };
-    let releases = match releases {
-        Ok(r) => r,
+    let v = match tags(image).await {
+        Ok(t) => newest(&t),
         Err(e) => {
-            eprintln!("Version check: failed to fetch releases for {repo}: {e}");
+            eprintln!("Version check: failed to read the tags of {image}: {e}");
             return Versions { stable: "0.0.0".into(), beta: None };
         }
     };
-    let (mut stable, mut beta) = (None, None);
-    for r in &releases {
-        let tag = r["tag_name"].as_str().unwrap_or("");
-        let ver = tag.strip_prefix('v').unwrap_or(tag).to_string();
-        let pre = r["prerelease"].as_bool().unwrap_or(false);
-        if !pre && stable.is_none() {
-            stable = Some(ver);
-        } else if pre && beta.is_none() {
-            beta = Some(ver);
-        }
-        if stable.is_some() && beta.is_some() {
-            break;
-        }
-    }
-    let v = Versions { stable: stable.filter(|s| !s.is_empty()).unwrap_or("0.0.0".into()), beta };
-    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(repo, (v.clone(), Instant::now()));
+    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(image, (v.clone(), Instant::now()));
     v
 }
 
@@ -126,10 +122,10 @@ pub(crate) async fn status() -> Value {
     });
     let worker_url = env("IMAGE_WORKER_URL").map(|u| format!("{}/version", u.strip_suffix('/').unwrap_or(&u)));
     let (server, sfu_versions, sfu_current, worker_current) = tokio::join!(
-        latest("Gryt-chat/server"),
+        latest("server-rs"),
         async {
             match &sfu_host {
-                Some(_) => Some(latest("Gryt-chat/sfu").await),
+                Some(_) => Some(latest("sfu-rs").await),
                 None => None,
             }
         },
@@ -147,7 +143,7 @@ pub(crate) async fn status() -> Value {
         },
     );
     let worker = match &worker_current {
-        Some(c) => reported(Some(c), &latest("Gryt-chat/image-worker").await),
+        Some(c) => reported(Some(c), &latest("image-worker-rs").await),
         None => Value::Null,
     };
     json!({
@@ -186,6 +182,9 @@ mod tests {
         assert_eq!((info["channel"].as_str(), info["latest"].as_str(), info["updateAvailable"].as_bool()), (Some("beta"), Some(beta), Some(false)));
         let info = component(beta, &v(stable, Some("1.6.16-beta.1")));
         assert_eq!((info["latest"].as_str(), info["updateAvailable"].as_bool()), (Some("1.6.16-beta.1"), Some(true)));
+        let tags: Vec<String> = ["1", "1.0", "latest", "latest-beta", "1.0.2", "1.0.10", "1.0.9", "1.1.0-beta.1", "1.1.0-beta.2", "sha256-abc"].map(String::from).into();
+        assert_eq!(newest(&tags), v("1.0.10", Some("1.1.0-beta.2")));
+        assert_eq!(newest(&["latest".into()]), v("0.0.0", None));
         let info = component(beta, &v("1.6.15", Some(beta)));
         assert_eq!((info["channel"].as_str(), info["latest"].as_str(), info["updateAvailable"].as_bool()), (Some("stable"), Some("1.6.15"), Some(true)));
     }
