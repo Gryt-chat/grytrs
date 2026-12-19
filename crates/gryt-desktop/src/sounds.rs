@@ -106,7 +106,15 @@ impl Spec {
     }
 
     pub fn stored(&self) -> Option<String> {
-        crate::user_store_file::read().get(self.file, serde_json::Value::Null).as_str().map(str::to_string)
+        let store = crate::user_store_file::read();
+        let read = |key: &str| store.get(key, serde_json::Value::Null).as_str().map(str::to_string);
+        // A voice row with nothing saved plays the instrument picked on the other row.
+        let partner = match self.file {
+            "customConnectSoundFile" => Some("customDisconnectSoundFile"),
+            "customDisconnectSoundFile" => Some("customConnectSoundFile"),
+            _ => None,
+        };
+        read(self.file).or_else(|| partner.and_then(read).filter(|s| s.starts_with("preset:")))
     }
 
     fn bytes(&self, stored: Option<&str>) -> Option<std::borrow::Cow<'static, [u8]>> {
