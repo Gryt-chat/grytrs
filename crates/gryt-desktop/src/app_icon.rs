@@ -60,7 +60,7 @@ pub fn apply(window: &Window) {
 }
 
 pub fn supported() -> bool {
-    cfg!(windows)
+    cfg!(any(windows, target_os = "macos"))
 }
 
 #[cfg(windows)]
@@ -87,9 +87,23 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 mod platform {
-    // TODO(macOS): NSApp.setApplicationIconImage from the PNG, or nil for the bundle's icon.
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    // Sets the Dock icon; None hands it back to the bundle's.
+    pub fn set(_window: &gpui::Window, png: Option<&[u8]>) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let image = png.and_then(|png| NSImage::initWithData(mtm.alloc(), &NSData::with_bytes(png)));
+        // SAFETY: AppKit documents nil as "use the bundle's icon".
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+mod platform {
     pub fn set(_window: &gpui::Window, _png: Option<&[u8]>) {}
 }
 
