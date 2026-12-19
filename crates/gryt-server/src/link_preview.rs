@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,9 @@ const IMAGE_MAX: usize = 5 * 1024 * 1024;
 const KNOWN_MAX: usize = 4000;
 const IMAGES_BYTES_MAX: usize = 64 * 1024 * 1024;
 const WARM_MAX: usize = 4;
+const WARM_QUEUE: usize = 24;
 static POOL: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+static WARMING: AtomicUsize = AtomicUsize::new(0);
 const SERVABLE: [&str; 7] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/x-icon", "image/vnd.microsoft.icon"];
 
 const EMPTY_KEYS: [&str; 13] = ["title", "description", "image", "imageWidth", "imageHeight", "imageAlt", "siteName", "favicon", "type", "themeColor", "oembedUrl", "author", "publishedAt"];
@@ -356,7 +359,6 @@ async fn keep_image(state: &State, card: &mut Map<String, Value>, early: Option<
 }
 
 async fn refresh(state: &State, url: &str, early: Option<&watch::Sender<Answer>>) -> Result<Map<String, Value>, String> {
-    let _turn = POOL.acquire().await;
     let mut card = fetch_preview(url).await?;
     if !answered(&card) {
         return Ok(card);
@@ -388,6 +390,17 @@ fn begin(state: &Arc<State>, url: &str, early: bool) -> Pending {
     rx
 }
 
+async fn settled(mut rx: Pending) -> Result<Map<String, Value>, String> {
+    loop {
+        if let Some(r) = rx.borrow().clone() {
+            return r;
+        }
+        if rx.changed().await.is_err() {
+            return Err("dropped".into());
+        }
+    }
+}
+
 pub(crate) fn warm(state: &State, db: &rusqlite::Connection, p: &crate::auth::tokens::TokenPayload, text: &str) {
     if text.is_empty() || crate::api::may(db, p, "use_link_previews").is_err() {
         return;
@@ -402,11 +415,17 @@ pub(crate) fn warm(state: &State, db: &rusqlite::Connection, p: &crate::auth::to
         if hot(&url).is_some() || crate::link_store::fetched_at(db, &url).is_some_and(|at| now - at < crate::link_store::STALE_MS) {
             continue;
         }
+        if WARMING.fetch_add(1, Ordering::Relaxed) >= WARM_QUEUE {
+            WARMING.fetch_sub(1, Ordering::Relaxed);
+            return;
+        }
         let me = me.clone();
         tokio::spawn(async move {
             if crate::safe_fetch::check(&url).await.is_ok() {
-                drop(begin(&me, &url, false));
+                let _turn = POOL.acquire().await;
+                let _ = settled(begin(&me, &url, false)).await;
             }
+            WARMING.fetch_sub(1, Ordering::Relaxed);
         });
     }
 }
@@ -448,15 +467,7 @@ pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, quer
     {
         return res;
     }
-    let mut rx = waiting.unwrap_or_else(|| begin(state, &url, true));
-    let result = loop {
-        if let Some(r) = rx.borrow().clone() {
-            break r;
-        }
-        if rx.changed().await.is_err() {
-            break Err("dropped".into());
-        }
-    };
+    let result = settled(waiting.unwrap_or_else(|| begin(state, &url, true))).await;
     match result {
         Ok(card) => reply(card, &asked),
         Err(e) => {

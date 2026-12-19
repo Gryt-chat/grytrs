@@ -108,6 +108,7 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
     let chunked = header("transfer-encoding").is_some_and(|t| t.to_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).filter(|_| !chunked);
     let mut chunk = [0u8; 16384];
+    let mut looked = None;
     loop {
         if length.is_some_and(|n| buf.len() >= n) {
             break;
@@ -118,12 +119,21 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
             }
             return Err(Failure::TooLarge);
         }
-        if let Some(codings) = until_head
-            && dechunk(&buf, chunked, true).and_then(|b| decode(b, codings, cap, true)).is_ok_and(|b| b.windows(7).any(|w| w == b"</head>"))
-        {
-            break;
-        }
-        match s.read(&mut chunk).await {
+        // A look decodes everything so far: take one per 4 KiB, or when the peer pauses, never one per read.
+        let unlooked = until_head.is_some() && looked != Some(buf.len());
+        let read = match (unlooked, looked) {
+            (true, Some(at)) if buf.len() < at + 4096 => tokio::time::timeout(std::time::Duration::from_millis(20), s.read(&mut chunk)).await.ok(),
+            (true, _) => None,
+            (false, _) => Some(s.read(&mut chunk).await),
+        };
+        let Some(read) = read else {
+            looked = Some(buf.len());
+            if until_head.is_some_and(|codings| head_ended(&buf, chunked, codings, cap)) {
+                break;
+            }
+            continue;
+        };
+        match read {
             Ok(0) => break,
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
             // A peer that closes without TLS close_notify has still sent what came before.
@@ -135,6 +145,10 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
         buf.truncate(n);
     }
     dechunk(&buf, chunked, cut)
+}
+
+fn head_ended(buf: &[u8], chunked: bool, codings: &[String], cap: usize) -> bool {
+    dechunk(buf, chunked, true).and_then(|b| decode(b, codings, cap, true)).is_ok_and(|b| b.windows(7).any(|w| w.eq_ignore_ascii_case(b"</head>")))
 }
 
 fn dechunk(buf: &[u8], chunked: bool, cut: bool) -> Result<Vec<u8>, Failure> {
@@ -308,5 +322,19 @@ mod head_tests {
         let mut zipped = format!("HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: {}\r\n\r\n", body.len() + 5000).into_bytes();
         zipped.extend_from_slice(&body);
         assert_eq!(served(zipped, super::Limit::Head(1 << 20)).await, page);
+    }
+
+    #[tokio::test]
+    async fn a_head_that_arrives_in_pieces_still_stops() {
+        let (client, mut server) = tokio::io::duplex(1 << 20);
+        tokio::spawn(async move {
+            server.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\n<html><HEAD><title>x").await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            server.write_all(b"</title></HEAD><body>").await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+        let read = super::exchange(client, "GET / HTTP/1.1\r\n\r\n", super::Limit::Head(1 << 20));
+        let body = tokio::time::timeout(std::time::Duration::from_secs(5), read).await.expect("stopped at </head>").unwrap().1;
+        assert_eq!(body, b"<html><HEAD><title>x</title></HEAD><body>");
     }
 }
