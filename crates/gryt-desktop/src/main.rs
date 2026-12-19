@@ -1042,8 +1042,11 @@ impl Shared {
     }
 
     pub fn avatar_url(&self, id: &str) -> Option<String> {
-        let row = self.members.iter().find(|m| m.id == id)?;
-        self.file_url(row.avatar.as_deref()?, true)
+        if let Some(row) = self.members.iter().find(|m| m.id == id) {
+            return self.file_url(row.avatar.as_deref()?, true);
+        }
+        let discord = self.roster.iter().find(|(_, c)| c.get("serverUserId").and_then(|v| v.as_str()) == Some(id))?.1.get("discord")?;
+        self.preview_image_url(discord.get("avatarId")?.as_str().filter(|a| !a.is_empty())?)
     }
 
     pub fn typing_line(&self) -> Option<String> {
@@ -15198,4 +15201,21 @@ mod retarget_tests {
 
 fn scroll_key(host: &str, open: &str) -> String {
     format!("{host}\u{1f}{open}")
+}
+
+#[cfg(test)]
+mod avatar_tests {
+    use super::Shared;
+
+    #[test]
+    fn a_discord_voice_seat_shows_its_discord_picture() {
+        let roster = vec![("discord-voice:discord:7".to_string(), serde_json::json!({ "serverUserId": "discord:7", "discord": { "name": "K", "avatarId": "lp-7" } }))];
+        let st = Shared {
+            state: gryt_session::state::ServerState { roster, file_access: gryt_core::files::Access::Token("t".into()), ..Default::default() },
+            host: "h".into(),
+            ..Default::default()
+        };
+        assert!(st.avatar_url("discord:7").is_some_and(|u| u.contains("/api/link-preview/image/lp-7")));
+        assert_eq!(st.avatar_url("someone"), None);
+    }
 }
