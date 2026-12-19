@@ -10,6 +10,9 @@ async fn main() -> std::io::Result<()> {
         eprintln!("{e}");
         std::process::exit(1);
     }
+    if let Some(why) = gryt_image_worker::jail::unjailed_from_env() {
+        eprintln!("WARNING: picture uploads are decoded in this process, outside the image jail, because {why}. Development only.");
+    }
     let db = gryt_server::db::open(&cfg.data_dir).inspect_err(|e| eprintln!("SQLite initialization failed: {e}")).ok();
     match gryt_server::auth::server_key::ServerKey::load(&cfg.data_dir) {
         Ok(k) => eprintln!("Server identity key ready ({})", k.key_id),
