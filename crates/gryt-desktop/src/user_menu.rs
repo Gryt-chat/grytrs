@@ -36,7 +36,7 @@ fn icon_for(item: Item) -> Option<&'static str> {
 }
 
 fn row(ix: usize, item: Item, open: &Open, host: &str, cx: &mut Context<Client>) -> AnyElement {
-    let colour = if item.danger() { t::DANGER } else { t::TEXT };
+    let colour = if item.danger() { t::DANGER_11 } else { t::TEXT };
     let (id, name, host) = (open.server_user_id.clone(), open.nickname.clone(), host.to_string());
     div()
         .id(("user-menu", ix))
@@ -77,7 +77,7 @@ fn row(ix: usize, item: Item, open: &Open, host: &str, cx: &mut Context<Client>)
 }
 
 fn mod_row(ix: usize, item: sc::Item, open: &Open, cx: &mut Context<Client>) -> AnyElement {
-    let colour = if item.danger() { t::DANGER } else { t::TEXT };
+    let colour = if item.danger() { t::DANGER_11 } else { t::TEXT };
     let (id, name) = (open.server_user_id.clone(), open.nickname.clone());
     div()
         .id(("user-menu-mod", ix))

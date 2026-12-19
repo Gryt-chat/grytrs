@@ -1,5 +1,5 @@
 use super::motion::{DURATIONS, SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
-use super::oklch::{alpha_scale, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, Anchors};
+use super::oklch::{alpha_scale, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, readable, Anchors};
 use crate::card_colour::to_fixed;
 use crate::js::number_to_string;
 use std::collections::BTreeMap;
@@ -241,4 +241,49 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
         }
     }
     vars
+}
+
+// Not part of create_gryt_theme, which must match the web's output byte for byte.
+pub fn with_readable_text(vars: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let hex = |v: &String| v.len() == 7 && v.starts_with('#');
+    let backs: Vec<String> = ["bg", "surface", "surface-raised"].iter().filter_map(|k| vars.get(&format!("--gryt-{k}")).filter(|v| hex(v)).cloned()).collect();
+    let mut out = vars.clone();
+    if backs.is_empty() {
+        return out;
+    }
+    let backs: Vec<&str> = backs.iter().map(String::as_str).collect();
+    for name in ["muted", "neutral-11", "accent-11", "secondary-11", "success-11", "danger-11", "warning-11"] {
+        for key in [format!("--gryt-{name}"), format!("--color-gryt-{name}")] {
+            if let Some(v) = vars.get(&key).filter(|v| hex(v)) {
+                out.insert(key, readable(v, &backs));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+    use crate::theme::document::theme_to_options;
+    use crate::theme::oklch::{contrast, TEXT_CONTRAST};
+
+    #[test]
+    fn every_preset_has_readable_text_steps() {
+        let mut bad = Vec::new();
+        for p in crate::theme::presets::presets() {
+            for a in [Appearance::Dark, Appearance::Light] {
+                let v = with_readable_text(&create_gryt_theme(&theme_to_options(&p.theme, a)));
+                for fg in ["muted", "accent-11", "secondary-11", "success-11", "danger-11", "warning-11"] {
+                    for bg in ["bg", "surface", "surface-raised"] {
+                        let r = contrast(&v[&format!("--gryt-{fg}")], &v[&format!("--gryt-{bg}")]);
+                        if r < TEXT_CONTRAST - 0.05 {
+                            bad.push(format!("{} {a:?} {fg} on {bg}: {r:.2}", p.id));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 }

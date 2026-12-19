@@ -1210,7 +1210,7 @@ fn refusals(c: &Client) -> Option<AnyElement> {
             Some(format!("{}: {message}", if st.server.is_empty() { &s.host } else { &st.server }))
         })
         .collect();
-    (!lines.is_empty()).then(|| div().flex().flex_col().gap_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER)).children(lines).into_any_element())
+    (!lines.is_empty()).then(|| div().flex().flex_col().gap_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).children(lines).into_any_element())
 }
 
 pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {

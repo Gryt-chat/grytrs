@@ -235,7 +235,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
             .rounded(px(10.0))
             .cursor_pointer()
             .text_size(px(t::TEXT_SM))
-            .text_color(rgb(t::DANGER))
+            .text_color(rgb(t::DANGER_11))
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
             .child("Turn camera off")
             .on_pick(cx.listener(|this, _, _, cx| {
