@@ -22,6 +22,7 @@ pub fn pack(out: &Reencoded) -> Vec<u8> {
     let header = json!({
         "bodyBytes": out.body.len(), "thumbBytes": thumb.len(), "mime": out.mime, "ext": out.ext,
         "width": out.width, "height": out.height, "animated": out.animated, "thumbPx": out.thumb_px, "dominantColor": out.colour,
+        "palette": out.palette.as_deref().map(crate::colour::to_json),
     })
     .to_string();
     let mut b = (header.len() as u32).to_be_bytes().to_vec();
@@ -61,12 +62,16 @@ pub fn unpack(b: &[u8]) -> Result<Reencoded, String> {
         Value::String(s) if is_hex_colour(s) => Some(s.clone()),
         _ => return Err(bad()),
     };
+    let palette = match &h["palette"] {
+        Value::Null => None,
+        v => Some(crate::colour::from_json(v).ok_or_else(bad)?),
+    };
     let start = 4 + len;
     if Some(b.len()) != start.checked_add(body_bytes).and_then(|n| n.checked_add(thumb_bytes)) {
         return Err(bad());
     }
     let end = start + body_bytes;
-    Ok(Reencoded { body: b[start..end].to_vec(), thumb: (thumb_bytes > 0).then(|| b[end..].to_vec()), mime, ext, width, height, animated, thumb_px, colour })
+    Ok(Reencoded { body: b[start..end].to_vec(), thumb: (thumb_bytes > 0).then(|| b[end..].to_vec()), mime, ext, width, height, animated, thumb_px, colour, palette })
 }
 
 #[cfg(not(unix))]
@@ -296,10 +301,14 @@ mod tests {
 
     #[test]
     fn round_trip_and_tamper() {
-        let out = Reencoded { body: vec![1, 2, 3], mime: "image/avif", ext: "avif", width: 4, height: 5, animated: false, thumb: Some(vec![9]), thumb_px: Some(320), colour: Some("#a0b0c0".into()) };
+        let out = Reencoded { body: vec![1, 2, 3], mime: "image/avif", ext: "avif", width: 4, height: 5, animated: false, thumb: Some(vec![9]), thumb_px: Some(320), colour: Some("#a0b0c0".into()), palette: None };
         let packed = pack(&out);
         let back = unpack(&packed).unwrap();
         assert_eq!((back.body, back.thumb, back.width, back.colour), (vec![1, 2, 3], Some(vec![9]), 4, Some("#a0b0c0".into())));
+        assert!(back.palette.is_none());
+        let point = crate::colour::Point { x: 0.25, y: 1.0, colour: "#102030".into() };
+        let with = Reencoded { palette: Some(vec![point.clone()]), ..unpack(&packed).unwrap() };
+        assert_eq!(unpack(&pack(&with)).unwrap().palette, Some(vec![point]));
         assert!(unpack(&packed[..packed.len() - 1]).is_err());
         assert!(unpack(&[0, 0, 0xff, 0xff]).is_err());
         let forged = String::from_utf8_lossy(&packed).replace("image/avif", "text/html ");
