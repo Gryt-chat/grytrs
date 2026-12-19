@@ -215,6 +215,7 @@ mod debug;
 pub use gryt_session::dm_feeds;
 mod cheer;
 mod cloud_away;
+mod cloud_sync;
 mod cloud_usage;
 mod discord_bridge;
 mod discord_link;
@@ -5030,6 +5031,7 @@ impl Client {
             let Some(ix) = self.servers.iter().position(|s| &s.host == host) else { continue };
             let server = self.servers.remove(ix);
             user_store_file::forget_server(host);
+            cloud_sync::forget(host);
             {
                 let mut st = server.shared.lock().expect("ui state");
                 st.closing = true;
@@ -14631,9 +14633,11 @@ fn main() {
                 start_call_stats(cx);
                 start_engine_drain(cx);
                 start_last_view(cx);
-                cx.observe_window_activation(window, |this: &mut Client, window, _| {
+                cloud_sync::start(cx);
+                cx.observe_window_activation(window, |this: &mut Client, window, cx| {
                     if window.is_window_active() {
                         os_notify::clear();
+                        this.sync_cloud_servers(cx);
                         let gave_up = {
                             let st = this.shared.lock().expect("ui state");
                             st.link == gryt_core::server_ring::Link::Down && st.failure.is_none()
