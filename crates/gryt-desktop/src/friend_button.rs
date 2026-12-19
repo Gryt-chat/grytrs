@@ -401,7 +401,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
                     .my(px(4.0))
                     .gap(px(14.0))
                     .child(who)
-                    .children(shown.ask.failed.then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::DANGER)).child(fb::NO_ANSWER)))
+                    .children(shown.ask.failed.then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::DANGER_11)).child(fb::NO_ANSWER)))
                     .children((!friend_now).then(|| div().flex().gap_2().child(decline).child(accept))),
             )
             .into_any_element(),
