@@ -456,6 +456,32 @@ fn state() -> VoiceState {
     STATE.lock().expect("tray").clone().unwrap_or_default()
 }
 
+static IDLE: Mutex<Option<std::sync::Arc<Vec<u8>>>> = Mutex::new(None);
+
+// The app icon picked in Appearance stands in for the owl while not in a call; None puts the owl back.
+pub fn set_idle(png: Option<std::sync::Arc<Vec<u8>>>) {
+    *IDLE.lock().expect("tray idle") = png;
+    #[cfg(target_os = "linux")]
+    sni::changed();
+    #[cfg(windows)]
+    {
+        let tray = TRAY.load(Ordering::Relaxed);
+        if tray != 0 {
+            // SAFETY: posting to the tray's own window.
+            unsafe { win::PostMessageW(tray, WM_REFRESH, 0, 0) };
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn picture(name: &str) -> Option<image::RgbaImage> {
+    let custom = (name == "tray-idle").then(|| IDLE.lock().expect("tray idle").clone()).flatten();
+    match custom.and_then(|png| image::load_from_memory(&png).ok()) {
+        Some(p) => Some(p.resize_exact(32, 32, image::imageops::FilterType::Lanczos3).to_rgba8()),
+        None => image::load_from_memory(png(name)).ok().map(|p| p.to_rgba8()),
+    }
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 fn png(name: &str) -> &'static [u8] {
     match name {
@@ -469,8 +495,7 @@ fn png(name: &str) -> &'static [u8] {
 #[cfg(windows)]
 fn icon(name: &str) -> isize {
     use win::*;
-    let Ok(picture) = image::load_from_memory(png(name)) else { return 0 };
-    let rgba = picture.to_rgba8();
+    let Some(rgba) = picture(name) else { return 0 };
     let (w, h) = (rgba.width() as i32, rgba.height() as i32);
     let header = BitmapInfoHeader { size: 40, width: w, height: -h, planes: 1, bit_count: 32, ..Default::default() };
     // SAFETY: a DIB section sized and filled within bounds; CreateIconIndirect copies both bitmaps, so they're freed after.

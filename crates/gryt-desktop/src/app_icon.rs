@@ -163,6 +163,7 @@ pub fn apply(window: &Window, cx: &App) {
     let id = chosen();
     let png = (id != "default").then(|| spec_of(&id)).flatten().and_then(|s| os_png(&s, cx));
     platform::set(window, png.as_deref().map(|p| p.as_slice()));
+    crate::tray::set_idle(png);
 }
 
 pub fn supported() -> bool {
@@ -172,17 +173,23 @@ pub fn supported() -> bool {
 #[cfg(windows)]
 mod platform {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, DestroyIcon, SendMessageW, HICON, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR, WM_SETICON};
+    use windows::core::PCWSTR;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, DestroyIcon, LoadImageW, SendMessageW, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, WM_SETICON};
     use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    // None hands the window back to the exe's own icon.
+    // None puts back the exe's own icon (resource 1), since a null WM_SETICON leaves the old one showing.
     pub fn set(window: &gpui::Window, png: Option<&[u8]>) {
         let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
         let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
         let hwnd = HWND(h.hwnd.get() as *mut _);
         for (which, size) in [(ICON_BIG, 256), (ICON_SMALL, 32)] {
             // SAFETY: the bytes are a whole PNG, which Windows accepts as icon resource data since Vista.
-            let icon = png.and_then(|png| unsafe { CreateIconFromResourceEx(png, true, 0x0003_0000, size, size, LR_DEFAULTCOLOR) }.ok());
+            let icon = match png {
+                Some(png) => unsafe { CreateIconFromResourceEx(png, true, 0x0003_0000, size, size, LR_DEFAULTCOLOR) }.ok(),
+                // SAFETY: this exe's module handle and its own icon resource; a copy we own, freed when replaced.
+                None => unsafe { GetModuleHandleW(None).ok().and_then(|m| LoadImageW(Some(m.into()), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR).ok()) }.map(|h| HICON(h.0)),
+            };
             // SAFETY: this window's own handle; the old icon is one this function made, or null.
             let old = unsafe { SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(icon.map_or(0, |i| i.0 as isize)))) };
             if old.0 != 0 {
