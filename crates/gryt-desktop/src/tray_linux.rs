@@ -21,8 +21,7 @@ const SHOW: u8 = 2;
 type Pixmap = Vec<(i32, i32, Vec<u8>)>;
 
 fn pixmap(name: &str) -> Pixmap {
-    let Ok(picture) = image::load_from_memory(super::png(name)) else { return Vec::new() };
-    let rgba = picture.to_rgba8();
+    let Some(rgba) = super::picture(name) else { return Vec::new() };
     let argb = rgba.pixels().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
     vec![(rgba.width() as i32, rgba.height() as i32, argb)]
 }
