@@ -456,7 +456,6 @@ fn state() -> VoiceState {
     STATE.lock().expect("tray").clone().unwrap_or_default()
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 static IDLE: Mutex<Option<std::sync::Arc<Vec<u8>>>> = Mutex::new(None);
 
 // The app icon picked in Appearance stands in for the owl while not in a call; None puts the owl back.
@@ -483,6 +482,7 @@ fn picture(name: &str) -> Option<image::RgbaImage> {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 fn png(name: &str) -> &'static [u8] {
     match name {
         "tray-live" => include_bytes!("../assets/tray/tray-live@2x.png"),
