@@ -57,6 +57,25 @@ pub fn usage_from(body: &[u8]) -> Option<Usage> {
     serde_json::from_slice(body).ok()
 }
 
+pub const SERVERS_SEEN: &str = "gryt:cloudServersSeen";
+
+pub fn app_servers_url() -> String {
+    format!("{CONSOLE}/api/app/servers")
+}
+
+// A host in seen was removed on purpose, so it isn't joined again.
+pub fn to_join(body: &[u8], have: &[String], seen: &[String]) -> Vec<String> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return Vec::new() };
+    let hosts = v["servers"].as_array().into_iter().flatten().filter_map(|h| h.as_str()).map(crate::invites::normalize_host);
+    let mut out: Vec<String> = Vec::new();
+    for host in hosts {
+        if !host.is_empty() && !have.contains(&host) && !seen.contains(&host) && !out.contains(&host) {
+            out.push(host);
+        }
+    }
+    out
+}
+
 pub const PLAN: &str = "Plan";
 pub const STORAGE: &str = "Storage";
 pub const TRANSFER: &str = "Transfer this month";
@@ -237,5 +256,13 @@ mod tests {
         assert!(matches!(away("Home", Some(&p), None), Some(Away::Paused { text, .. }) if text == "Its owner cancelled it. They can still restore it until 2 Jan, and then it\u{2019}s deleted."));
         assert!(matches!(away("Home", Some(&Status { state: "down".into(), ..Default::default() }), None), Some(Away::Down { .. })));
         assert_eq!(away("Home", Some(&Status { state: "live".into(), ..Default::default() }), None), None);
+    }
+
+    #[test]
+    fn joins_only_cloud_servers_this_device_never_had() {
+        let s = |v: &[&str]| v.iter().map(|h| h.to_string()).collect::<Vec<_>>();
+        let body = br#"{"servers":["a.gryt.host","https://b.gryt.host/","c.gryt.host","a.gryt.host",7,""]}"#;
+        assert_eq!(to_join(body, &s(&["a.gryt.host"]), &s(&["c.gryt.host"])), s(&["b.gryt.host"]));
+        assert!(to_join(b"nope", &[], &[]).is_empty() && to_join(br#"{"servers":"x"}"#, &[], &[]).is_empty());
     }
 }
