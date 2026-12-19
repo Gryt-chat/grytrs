@@ -79,6 +79,7 @@ mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
 mod card_presets;
+mod app_icon;
 mod appearance;
 mod owl_designer;
 mod links;
@@ -11856,6 +11857,7 @@ fn voice_rail_controls(
 
 fn start_frames(window: &Window, cx: &mut Context<Client>) {
     reduced_motion::watch();
+    app_icon::apply(window);
     let handle = window.window_handle();
     cx.spawn(async move |this, cx| {
         loop {
