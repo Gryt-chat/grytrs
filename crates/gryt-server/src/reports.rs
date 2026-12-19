@@ -427,6 +427,7 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                 let deleted: Vec<(String, String)> =
                     db.prepare("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?")?.query_map([&target], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
                 db.execute("DELETE FROM messages WHERE sender_server_id = ?", [&target])?;
+                crate::message_cache::reset(state);
                 for a in aggregated(&db)? {
                     if a.first.sender == target {
                         resolve_for_message(&db, &a.first.message_id, "deleted", me, None)?;

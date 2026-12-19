@@ -3,12 +3,13 @@ use serde_json::{Map, Value, json};
 
 use crate::http::State;
 
-pub(crate) fn insert(db: &Connection, conversation_id: &str, text: &str) -> rusqlite::Result<Value> {
+pub(crate) fn insert(state: &State, db: &Connection, conversation_id: &str, text: &str) -> rusqlite::Result<Value> {
     let (message_id, created_at) = (crate::db::members::random_uuid(), crate::time::iso_now());
     db.execute(
         "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
         [conversation_id, &message_id, text, &created_at],
     )?;
+    crate::message_cache::appended(state, db, conversation_id, &message_id);
     let mut msg = Map::new();
     for (k, v) in [
         ("conversation_id", json!(conversation_id)), ("sender_server_id", json!("system")), ("text", json!(text)), ("attachments", Value::Null),
@@ -35,7 +36,7 @@ pub(crate) fn post(state: &State, text: &str) {
             eprintln!("[systemMessage] No system channel found, skipping system message");
             return Ok(());
         };
-        let msg = insert(&db, &channel, text)?;
+        let msg = insert(state, &db, &channel, text)?;
         for c in crate::send::channel_recipients(state, &db, &channel, None)? {
             c.emit("chat:new", msg.clone());
         }

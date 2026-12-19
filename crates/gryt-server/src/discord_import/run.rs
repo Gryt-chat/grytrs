@@ -255,6 +255,7 @@ impl<'a> Import<'a> {
             return Ok(());
         }
         let n = self.db(|db| store::insert_rows(db, batch))?;
+        crate::message_cache::reset(self.state);
         self.progress.messages_imported += n as i64;
         self.progress.messages_already_there += (batch.len() - n) as i64;
         batch.clear();
@@ -412,6 +413,7 @@ fn run_one(state: &Arc<State>, record: &store::Record, media: &Media) -> rusqlit
     let mut import = Import { state, progress: Progress::default(), warnings: Vec::new(), channels: Vec::new(), threads: Vec::new(), names: HashMap::new(), notices: HashMap::new(), report: &mut report };
     let result = import.run(&root, &record.started_by, media);
     let (progress, warnings) = (import.progress.clone(), import.warnings.clone());
+    crate::message_cache::reset(state);
     match result {
         Ok(()) => {
             eprintln!("[DiscordImport] {id} done: {} messages", progress.messages_imported);

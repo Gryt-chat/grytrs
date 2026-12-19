@@ -161,7 +161,7 @@ pub(crate) fn poll_for_viewer(mut m: Message, viewer: Option<&str>, now_ms: i64)
     m
 }
 
-pub(crate) fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
+pub(crate) fn enrich_attachments(state: &State, db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
     let ids: Vec<String> = messages.iter().flat_map(|m| m.get("attachments").and_then(Value::as_array).into_iter().flatten()).filter_map(|v| v.as_str().map(String::from)).collect();
     if ids.is_empty() {
         return Ok(messages);
@@ -203,6 +203,7 @@ pub(crate) fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rus
             if let Err(e) = msgs::delete_message(db, c, id) {
                 eprintln!("Auto-pruned empty message with missing attachments {id}: {e}");
             }
+            crate::message_cache::removed(state, c, id);
             continue;
         }
         m.insert("enriched_attachments".into(), enriched.into());
@@ -238,7 +239,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn, payload: &Value) {
     let Some(conversation_id) = payload.get("conversationId").and_then(Value::as_str) else {
         return conn.emit("chat:error", "Invalid fetch payload".into());
     };
-    match history(&db, conversation_id, &sid, payload) {
+    match history(state, &db, conversation_id, &sid, payload) {
         Ok(Ok(h)) => conn.emit("chat:history", h),
         Ok(Err(refusal)) => conn.emit("chat:error", refusal),
         Err(e) => {
@@ -248,7 +249,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn, payload: &Value) {
     }
 }
 
-fn history(db: &Connection, conversation_id: &str, sid: &str, payload: &Value) -> rusqlite::Result<Result<Value, Value>> {
+fn history(state: &State, db: &Connection, conversation_id: &str, sid: &str, payload: &Value) -> rusqlite::Result<Result<Value, Value>> {
     if let Err(refusal) = conversation_access(db, conversation_id, sid)? {
         return Ok(Err(refusal));
     }
@@ -279,8 +280,10 @@ fn history(db: &Connection, conversation_id: &str, sid: &str, payload: &Value) -
         let items = msgs::list_messages_after(db, conversation_id, limit, after)?;
         has_newer = Some(items.len() as i64 >= limit);
         items
+    } else if let Some(before) = &before {
+        msgs::list_messages(db, conversation_id, limit, Some(before))?
     } else {
-        msgs::list_messages(db, conversation_id, limit, before.as_deref())?
+        crate::message_cache::first_page(state, db, conversation_id, limit, crate::time::now_ms())?
     };
 
     let hidden = msgs::blocked_server_ids_for(db, sid)?;
@@ -293,7 +296,7 @@ fn history(db: &Connection, conversation_id: &str, sid: &str, payload: &Value) -
         .collect();
     let now = crate::time::now_ms();
     let enriched: Vec<Message> = enrich_senders(db, visible)?.into_iter().map(|m| poll_for_viewer(m, Some(sid), now)).collect();
-    let enriched = enrich_attachments(db, enriched)?;
+    let enriched = enrich_attachments(state, db, enriched)?;
     let roots: Vec<String> = enriched.iter().filter_map(|m| m["message_id"].as_str().map(String::from)).collect();
     let threads = msgs::thread_summaries(db, conversation_id, &roots)?;
 

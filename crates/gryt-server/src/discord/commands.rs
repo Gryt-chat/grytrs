@@ -131,6 +131,7 @@ pub(crate) async fn interaction(state: &State, rest: &Rest, d: &Value) {
                             let db = db.lock().unwrap();
                             let n = remove_person_messages(state, &db, user_id).unwrap_or(0);
                             let _ = db.execute("DELETE FROM discord_member_links WHERE discord_user_id = ?", [user_id]);
+                            crate::message_cache::reset(state);
                             n
                         });
                         let text = format!("Done. {removed} of your messages were removed from Gryt. New ones you post here will still be copied while the bridge runs.");

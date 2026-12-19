@@ -57,6 +57,7 @@ pub(crate) struct State {
     pub unrecognised: Mutex<HashMap<String, i64>>,
     pub add_asks: Mutex<HashMap<String, Vec<(String, String, i64)>>>,
     pub approve_asks: Mutex<HashMap<String, Vec<(String, String)>>>,
+    pub messages: Mutex<crate::message_cache::Cache>,
     pub this: std::sync::OnceLock<std::sync::Weak<State>>,
 }
 
@@ -107,7 +108,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), this: Default::default() }
+        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), this: Default::default() }
     }
 }
 
@@ -132,6 +133,7 @@ pub async fn serve(listener: TcpListener, mut cfg: Config, db: Option<rusqlite::
     crate::media::start(&cfg);
     crate::upload_post::start();
     crate::link_preview::start();
+    crate::message_cache::start(&cfg);
     crate::emoji_queue::start(&cfg);
     crate::mls_retention::start(&cfg);
     crate::management::start(&cfg);

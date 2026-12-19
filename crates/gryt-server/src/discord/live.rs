@@ -52,7 +52,7 @@ pub(crate) fn place_of(db: &Connection, cache: &Cache, m: &Value) -> rusqlite::R
 }
 
 pub(crate) fn emit(state: &State, db: &Connection, conversation_id: &str, event: &str, message: crate::db::messages::Message, stamp: bool) -> rusqlite::Result<()> {
-    let mut shown = crate::chat::enrich_attachments(db, crate::chat::enrich_senders(db, vec![message])?)?.pop().unwrap_or_default();
+    let mut shown = crate::chat::enrich_attachments(state, db, crate::chat::enrich_senders(db, vec![message])?)?.pop().unwrap_or_default();
     if stamp && let Some(at) = shown.get("created_at").and_then(Value::as_str).map(crate::time::reiso) {
         shown.insert("created_at".into(), at.into());
     }
@@ -110,6 +110,7 @@ pub(crate) async fn created(state: &Arc<State>, cache: &std::sync::Mutex<Cache>,
         if store::insert_rows(&db, std::slice::from_ref(&row)).unwrap_or(0) == 0 {
             return;
         }
+        crate::message_cache::appended(state, &db, &place.conversation_id, &row.message_id);
         let _ = link(&db, m, &place.conversation_id);
         if let Some(t) = &place.thread_id {
             let _ = store::refresh_thread(&db, t);
@@ -227,6 +228,7 @@ pub(crate) async fn updated(state: &Arc<State>, rest: &super::rest::Rest, cache:
         if let Some(text) = row.and_then(|r| r.text) {
             let db = db.lock().unwrap();
             let changed = db.execute("UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![text, crate::time::iso_now(), place.conversation_id, gid]).unwrap_or(0);
+            crate::message_cache::changed(state, &db, &place.conversation_id, &gid);
             if changed > 0
                 && let Some(updated) = crate::db::messages::message_by_id(&db, &place.conversation_id, &gid).ok().flatten()
                 && let Err(e) = emit(state, &db, &place.conversation_id, "chat:edited", updated, false)
@@ -240,6 +242,7 @@ pub(crate) async fn updated(state: &Arc<State>, rest: &super::rest::Rest, cache:
         let by = (m["pinned"] == true).then(|| "discord:0".to_string());
         let at = by.as_ref().map(|_| crate::time::iso_now());
         let changed = db.execute("UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![at, by, place.conversation_id, gid]).unwrap_or(0);
+        crate::message_cache::changed(state, &db, &place.conversation_id, &gid);
         if changed > 0 && let Some(updated) = crate::db::messages::message_by_id(&db, &place.conversation_id, &gid).ok().flatten() {
             let event = serde_json::json!({ "conversation_id": place.conversation_id, "message_id": gid, "pinned_at": updated.get("pinned_at").cloned().unwrap_or(Value::Null), "pinned_by": updated.get("pinned_by").cloned().unwrap_or(Value::Null) });
             for c in crate::send::channel_recipients(state, &db, &place.conversation_id, None).unwrap_or_default() {
@@ -310,6 +313,7 @@ pub(crate) fn reacted(state: &State, cache: &std::sync::Mutex<Cache>, d: &Value,
     };
     let stored = (!next.is_empty()).then(|| Value::Array(next));
     db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![stored.as_ref().map(Value::to_string), place.conversation_id, id])?;
+    crate::message_cache::changed(state, &db, &place.conversation_id, &id);
     message.insert("reactions".into(), stored.unwrap_or(Value::Null));
     emit(state, &db, &place.conversation_id, "chat:reaction", message, false)
 }
@@ -333,7 +337,9 @@ pub(crate) async fn profile(state: &Arc<State>, before: Option<Value>, d: &Value
         "UPDATE messages SET sender_display_name = ?, sender_avatar_file_id = COALESCE(?, sender_avatar_file_id) WHERE sender_server_id = ?",
         rusqlite::params![super::presence::display_name(&after), avatar, format!("discord:{id}")],
     );
-    if let Err(e) = done {
-        eprintln!("[DiscordBridge] profile failed {e}");
+    match done {
+        Ok(n) if n > 0 => crate::message_cache::reset(state),
+        Ok(_) => {}
+        Err(e) => eprintln!("[DiscordBridge] profile failed {e}"),
     }
 }

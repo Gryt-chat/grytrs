@@ -428,3 +428,56 @@ async fn a_server_mute_takes_speak_away_at_the_sfu_and_unmute_gives_it_back() {
         assert_eq!(speaks, !muted, "{pushed}");
     }
 }
+
+async fn act(ws: &mut Ws, event: &str, data: Value, expect: &str) -> Value {
+    ws.send(Message::text(format!("42{}", json!([event, data])))).await.unwrap();
+    loop {
+        let v: Value = serde_json::from_str(next(ws).await.strip_prefix("42").unwrap()).unwrap();
+        assert_ne!(v[0], "chat:error", "{event}: {}", v[1]);
+        if v[0] == expect {
+            return v[1].clone();
+        }
+    }
+}
+
+async fn first_page(ws: &mut Ws) -> Vec<Value> {
+    act(ws, "chat:fetch", json!({ "conversationId": "general" }), "chat:history").await["items"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_cached_first_page_follows_every_change() {
+    let dir = scratch();
+    let (mut ws, _, _) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("MESSAGE_CACHE_TTL_MS", "600000")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    let token = joined["accessToken"].clone();
+    let at = |id: &Value| json!({ "conversationId": "general", "messageId": id, "accessToken": token });
+    let with = |mut v: Value, k: &str, x: Value| {
+        v[k] = x;
+        v
+    };
+    let find = |page: &[Value], id: &Value| page.iter().find(|m| &m["message_id"] == id).cloned();
+
+    let before = first_page(&mut ws).await.len();
+    let sent = act(&mut ws, "chat:send", json!({ "conversationId": "general", "accessToken": token, "text": "one" }), "chat:new").await;
+    let id = sent["message_id"].clone();
+    assert_eq!(first_page(&mut ws).await.len(), before + 1, "send");
+
+    act(&mut ws, "chat:edit", with(at(&id), "text", json!("uno")), "chat:edited").await;
+    assert_eq!(find(&first_page(&mut ws).await, &id).unwrap()["text"], "uno", "edit");
+
+    act(&mut ws, "chat:react", with(at(&id), "reactionSrc", json!("👍")), "chat:reaction").await;
+    assert!(find(&first_page(&mut ws).await, &id).unwrap()["reactions"].is_array(), "react");
+
+    act(&mut ws, "chat:pin", with(at(&id), "pinned", json!(true)), "chat:pinned").await;
+    assert!(find(&first_page(&mut ws).await, &id).unwrap()["pinned_at"].is_string(), "pin");
+
+    let poll = json!({ "conversationId": "general", "accessToken": token, "poll": { "question": "q", "options": ["a", "b"] } });
+    let poll_id = act(&mut ws, "chat:send", poll, "chat:new").await["message_id"].clone();
+    let unvoted = find(&first_page(&mut ws).await, &poll_id).unwrap()["poll"].clone();
+    act(&mut ws, "poll:vote", with(at(&poll_id), "choices", json!([0])), "poll:updated").await;
+    assert_ne!(find(&first_page(&mut ws).await, &poll_id).unwrap()["poll"], unvoted, "vote");
+
+    act(&mut ws, "chat:delete", at(&id), "chat:deleted").await;
+    assert_eq!(find(&first_page(&mut ws).await, &id), None, "delete");
+}

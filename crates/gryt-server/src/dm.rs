@@ -248,7 +248,7 @@ pub(crate) fn drop_mls_group(db: &Connection, conversation_id: &str) -> rusqlite
     Ok(())
 }
 
-pub(crate) fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn purge_orphaned(state: &State, db: &Connection) -> rusqlite::Result<()> {
     let ids: Vec<String> = db
         .prepare(
             "SELECT c.conversation_id FROM conversations c WHERE NOT EXISTS (
@@ -258,6 +258,7 @@ pub(crate) fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
         drop_mls_group(db, &id)?;
+        crate::message_cache::forget(state, &id);
         for table in ["messages", "conversation_members", "conversations"] {
             db.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?"), [&id])?;
         }
@@ -435,7 +436,7 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
 }
 
 fn post_system_message(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String], text: &str) {
-    let sent = crate::system_messages::insert(db, conversation_id, text).and_then(|msg| Ok((msg, crate::send::dm_recipients(state, db, member_ids, None)?)));
+    let sent = crate::system_messages::insert(state, db, conversation_id, text).and_then(|msg| Ok((msg, crate::send::dm_recipients(state, db, member_ids, None)?)));
     match sent {
         Ok((msg, to)) => {
             for c in to {
@@ -464,7 +465,7 @@ pub(crate) fn group_leave(state: &State, conn: &Conn, p: &Value) {
         db.execute("DELETE FROM conversation_members WHERE conversation_id = ? AND server_user_id = ?", [conversation_id, me])?;
         let remaining = member_ids(db, conversation_id)?;
         if remaining.is_empty()
-            && let Err(e) = purge_orphaned(db)
+            && let Err(e) = purge_orphaned(state, db)
         {
             eprintln!("purging the empty group failed {e}");
         }

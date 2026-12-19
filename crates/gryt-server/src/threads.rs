@@ -129,7 +129,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
         let now = crate::time::now_ms();
         let enrich = |list: Vec<Message>| -> rusqlite::Result<Vec<Message>> {
             let list = crate::chat::enrich_senders(&db, list)?.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&sid), now)).collect();
-            crate::chat::enrich_attachments(&db, list)
+            crate::chat::enrich_attachments(state, &db, list)
         };
         let visible: Vec<Message> = replies.into_iter().filter(|m| !hidden.contains(m["sender_server_id"].as_str().unwrap_or(""))).collect();
         let items = enrich(visible)?;

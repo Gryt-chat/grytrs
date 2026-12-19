@@ -102,7 +102,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    its 100 and 200 ms debounce, and `members:fetch` matches TS row for row.
    `chat:fetch` matches TS on a shared database for latest, before, after
    and around pages, blocks, polls, attachments, threads and every refusal.
-   It reads each page fresh where TS caches one for 30 seconds.
+   The latest page is kept for `MESSAGE_CACHE_TTL_MS` (30 seconds) as in TS
+   (`message_cache.rs`). Every write to `messages` updates or drops it, and a
+   test fails if one doesn't. Unlike TS it rereads when asked for more than it
+   holds, and a new message doesn't push the expiry back.
 5. Writing: send, edit, delete, reactions, typing and read state.
    `chat:send` takes plain text in a channel, with a reply, and matches TS
    on a shared database: the live copy, the nonce echo for a resend, who
