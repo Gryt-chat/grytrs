@@ -7,6 +7,8 @@ use serde_json::{Map, Value};
 use crate::http::State;
 
 pub(crate) const STALE_MS: i64 = 7 * 24 * 3600 * 1000;
+// Viewing a stale preview refetches it, so this many days without a refetch means nobody has looked.
+pub(crate) const UNSEEN_MS: i64 = 90 * 24 * 3600 * 1000;
 
 pub(crate) struct Image {
     pub id: String,
@@ -26,14 +28,37 @@ pub(crate) fn load(state: &State, url: &str) -> Option<(Map<String, Value>, i64)
 
 pub(crate) fn save(state: &State, url: &str, card: &Map<String, Value>, image: Option<&Image>) {
     let Some(db) = &state.db else { return };
-    let saved = db.lock().unwrap().execute(
+    let db = db.lock().unwrap();
+    let old: Option<String> = db.query_row("SELECT image_key FROM link_previews WHERE url = ?", [url], |r| r.get(0)).ok().flatten();
+    let saved = db.execute(
         "INSERT INTO link_previews (url, card, image_id, image_key, image_mime, fetched_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(url) DO UPDATE SET card = excluded.card, image_id = excluded.image_id, image_key = excluded.image_key, image_mime = excluded.image_mime, fetched_at = excluded.fetched_at",
         rusqlite::params![url, Value::Object(card.clone()).to_string(), image.map(|i| &i.id), image.map(|i| &i.key), image.map(|i| &i.mime), crate::time::now_ms()],
     );
     if let Err(e) = saved {
         eprintln!("[link-preview] could not store {url} {e}");
+    } else if let Some(old) = old.filter(|k| Some(k) != image.map(|i| &i.key)) {
+        drop_unused(&db, &state.cfg.data_dir, &old);
     }
+}
+
+fn drop_unused(db: &Connection, data_dir: &std::path::Path, key: &str) {
+    if db.query_row("SELECT 1 FROM link_previews WHERE image_key = ?", [key], |_| Ok(())).is_err()
+        && let Err(e) = crate::storage::remove(data_dir, key)
+    {
+        eprintln!("[link-preview] could not remove {key} {e}");
+    }
+}
+
+pub(crate) fn prune(db: &Connection, data_dir: &std::path::Path, now: i64) -> rusqlite::Result<usize> {
+    let cutoff = now - UNSEEN_MS;
+    let keys: Vec<String> =
+        db.prepare("SELECT image_key FROM link_previews WHERE fetched_at < ? AND image_key IS NOT NULL")?.query_map([cutoff], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let gone = db.execute("DELETE FROM link_previews WHERE fetched_at < ?", [cutoff])?;
+    for key in keys {
+        drop_unused(db, data_dir, &key);
+    }
+    Ok(gone)
 }
 
 fn stored(state: &State, id: &str) -> Option<(Image, Map<String, Value>)> {
@@ -156,6 +181,32 @@ mod tests {
         let mut again = Map::new();
         keep(&s, &mut again, "lp-test", None).await.unwrap();
         assert_eq!(again["imagePalette"], card["imagePalette"]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replaced_and_unseen_images_are_removed() {
+        let dir = std::env::temp_dir().join(format!("gryt-link-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = state(&dir);
+        let file = |key: &str| crate::storage::path(&dir, key);
+        let put = |id: &str| {
+            let key = format!("link-previews/{id}.avif");
+            crate::upload_post::put_bytes(&dir, &key, b"x", "image/avif").unwrap();
+            Image { id: id.into(), key, mime: "image/avif".into() }
+        };
+        let (a, b, shared) = (put("a"), put("b"), put("shared"));
+        save(&s, "https://example.com/one", &Map::new(), Some(&a));
+        save(&s, "https://example.com/one", &Map::new(), Some(&b));
+        assert!(!file(&a.key).exists() && file(&b.key).exists());
+        save(&s, "https://example.com/old", &Map::new(), Some(&shared));
+        save(&s, "https://example.com/new", &Map::new(), Some(&shared));
+        let db = s.db.as_ref().unwrap().lock().unwrap();
+        db.execute("UPDATE link_previews SET fetched_at = 0 WHERE url != 'https://example.com/new'", []).unwrap();
+        assert_eq!(prune(&db, &dir, crate::time::now_ms()).unwrap(), 2);
+        assert!(!file(&b.key).exists() && file(&shared.key).exists());
+        drop(db);
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
     }
