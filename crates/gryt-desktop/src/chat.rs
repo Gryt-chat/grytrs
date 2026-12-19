@@ -2063,7 +2063,7 @@ fn link_card(
             div()
                 .h(px(imessage::link_media_height(sized)))
                 .bg(rgb(t::NEUTRAL_3))
-                .children(images::revealing(src.as_deref(), picture.clone(), &data.image_palette, sized, |i| i.size_full().object_fit(gpui::ObjectFit::Cover)))
+                .children(images::revealing(src.as_deref(), picture.clone(), &data.image_palette, sized, |i| i.size_full().rounded_t(px(15.0 * imessage::scale())).object_fit(gpui::ObjectFit::Cover)))
         });
         let open = url.to_string();
         return Some(
@@ -4580,7 +4580,7 @@ fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
         .h_full()
         .p_3()
         .when(!flush, |d| d.rounded(px(t::radius_lg())))
-        .map(|d| if t::cupertino() { d.bg(imessage::transcript()) } else { d.bg(rgb(t::NEUTRAL_3)) })
+        .map(|d| if crate::ui::over_picture() { d } else if t::cupertino() { d.bg(imessage::transcript()) } else { d.bg(rgb(t::NEUTRAL_3)) })
 }
 
 fn mute_line(view: &Shared) -> Option<AnyElement> {

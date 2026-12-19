@@ -1165,6 +1165,37 @@ pub fn glass<E: gpui::Styled>(e: E) -> E {
     }
 }
 
+// A chat background picture fills the window, and the panes over it turn to glass.
+pub fn over_picture() -> bool {
+    glassy() && crate::display::background_picture().is_some()
+}
+
+pub fn picture_layer() -> Option<gpui::AnyElement> {
+    crate::display::background_picture().filter(|_| glassy()).map(|(path, opacity)| {
+        gpui::img(path).absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover).opacity(opacity).into_any_element()
+    })
+}
+
+// A pane over the picture: its own colour, see-through, with no lens at the edge.
+pub fn pane<E: gpui::Styled>(e: E, fill: u32) -> E {
+    if !over_picture() {
+        return e.bg(rgb(fill));
+    }
+    let mut g = t::dialog_glass().tinted(rgb(fill).into(), 0.6);
+    g.bezel_width = 0.0;
+    g.specular_opacity = 0.0;
+    g.shadow_opacity = 0.0;
+    e.backdrop_glass(g)
+}
+
+pub fn bubble_glass(fill: gpui::Rgba, strength: f32) -> gpui::BackdropGlass {
+    let mut g = t::dialog_glass().tinted(fill.into(), strength);
+    g.bezel_width = g.bezel_width.min(6.0);
+    g.specular_opacity *= 0.5;
+    g.shadow_opacity = 0.0;
+    g
+}
+
 // Glass under a glass theme; otherwise the caller's own fill and border.
 pub fn glass_or<E: gpui::Styled>(e: E, fill: u32, border: u32) -> E {
     if glassy() { glass(e) } else { e.bg(rgb(fill)).border_1().border_color(rgb(border)) }
