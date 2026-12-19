@@ -11,18 +11,19 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::{Value, json};
 
 static ANNOUNCED: OnceLock<Vec<Value>> = OnceLock::new();
-static QUEUE: OnceLock<std::sync::mpsc::Sender<Job>> = OnceLock::new();
+// Bounded so a stuck plugin drops events rather than growing memory without end.
+static QUEUE: OnceLock<std::sync::mpsc::SyncSender<Job>> = OnceLock::new();
 static LISTENING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn emit(event: &'static str, payload: Value) {
     if let Some(q) = QUEUE.get() {
-        let _ = q.send(Job::Event(event, payload));
+        let _ = q.try_send(Job::Event(event, payload));
     }
 }
 
 fn deliver(plugin_id: &str, message: Value) {
     if let Some(q) = QUEUE.get() {
-        let _ = q.send(Job::Message(plugin_id.into(), message));
+        let _ = q.try_send(Job::Message(plugin_id.into(), message));
     }
 }
 
@@ -117,7 +118,7 @@ pub(crate) fn start(state: std::sync::Weak<crate::http::State>) {
                 Err(e) => eprintln!("plugin {} failed to start and was skipped: {e}", m.id),
             }
         }
-        let (queue, jobs) = std::sync::mpsc::channel();
+        let (queue, jobs) = std::sync::mpsc::sync_channel(4096);
         if !started.is_empty() {
             let _ = QUEUE.set(queue);
         }
