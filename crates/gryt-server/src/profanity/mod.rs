@@ -355,6 +355,30 @@ fn replacement(length: usize, style: CensorStyle, pick: &mut dyn FnMut(usize) ->
     }
 }
 
+// Ids inside [](mention:...) are random and sometimes spell a listed word.
+fn references(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("](").map(|i| from + i) {
+        let rest = &text[i + 2..];
+        let close = rest.find(|c: char| c == ')' || c.is_whitespace()).filter(|&n| rest.as_bytes()[n] == b')');
+        match close {
+            Some(n) if ["mention:", "role:", "channel:"].iter().any(|s| rest.starts_with(s)) => {
+                let start = text[..i].encode_utf16().count();
+                out.push((start, start + text[i..i + n + 3].encode_utf16().count() - 1));
+                from = i + n + 3;
+            }
+            _ => from = i + 2,
+        }
+    }
+    out
+}
+
+fn find_matches(text: &str) -> Vec<Match> {
+    let refs = references(text);
+    get_all_matches(text, true).into_iter().filter(|m| !refs.iter().any(|&(a, b)| m.start_index <= b && m.end_index >= a)).collect()
+}
+
 pub fn process(text: &str, mode: ProfanityMode, style: CensorStyle) -> Outcome {
     process_with(text, mode, style, &mut |n| OsRng.next_u32() as usize % n)
 }
@@ -363,7 +387,7 @@ pub fn process_with(text: &str, mode: ProfanityMode, style: CensorStyle, pick: &
     if mode == ProfanityMode::Off {
         return Outcome::Pass { text: text.to_owned(), matches: None };
     }
-    let raw = get_all_matches(text, true);
+    let raw = find_matches(text);
     match mode {
         ProfanityMode::Off => unreachable!(),
         ProfanityMode::Flag => Outcome::Pass {
@@ -383,6 +407,16 @@ pub fn process_with(text: &str, mode: ProfanityMode, style: CensorStyle, pick: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaves_reference_ids_alone_and_filters_around_them() {
+        let mention = "[](mention:user_09b61e42-2f0e-4ab0-9094-346882000cb3) can you check this?";
+        assert!(!get_all_matches(mention, true).is_empty());
+        let pass = |t: &str| Outcome::Pass { text: t.to_owned(), matches: None };
+        assert_eq!(process(mention, ProfanityMode::Censor, CensorStyle::Asterisks), pass(mention));
+        assert_eq!(process(mention, ProfanityMode::Block, CensorStyle::Asterisks), pass(mention));
+        assert_eq!(process(&format!("ø {mention} shit"), ProfanityMode::Censor, CensorStyle::Asterisks), pass(&format!("ø {mention} ****")));
+    }
     use serde_json::{Value, json};
 
     fn node_json(n: &Node) -> Value {
