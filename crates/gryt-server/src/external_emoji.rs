@@ -87,7 +87,9 @@ mod tests {
     const HOST: &str = "127.0.0.1:5001";
 
     fn state() -> (State, String) {
-        let dir = std::env::temp_dir().join(format!("gryt-server-extemoji-{}", std::process::id()));
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gryt-server-extemoji-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let db = crate::db::open(&dir).unwrap();
         let now = crate::time::now_ms();
