@@ -349,7 +349,7 @@ pub struct Person {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub avatar: Option<String>,
+    pub avatar_id: Option<String>,
     #[serde(default)]
     pub messages: u64,
     #[serde(default)]

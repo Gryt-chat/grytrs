@@ -184,7 +184,7 @@ fn detection(cx: &mut Context<Client>) -> AnyElement {
         .children((!rows.is_empty()).then(|| {
             div().flex().flex_col().gap_1().mt_1().children(rows.into_iter().enumerate().map(|(i, (id, name, shown))| {
                 let (a, b, label) = (id.clone(), id.clone(), name.unwrap_or_else(|| copy::unknown_app(&id)));
-                let icon = match gryt_core::activity::game_icon_url(Some(&id)).and_then(|url| crate::images::cache().get(&url)) {
+                let icon = match gryt_core::activity::game_icon_url(Some(&id), None).and_then(|url| crate::images::cache().get(&url)) {
                     Some(image) => gpui::img(image).flex_none().size(px(20.0)).rounded(px(4.0)).into_any_element(),
                     None => icons::icon(icons::GAME_CONTROLLER_FILL, 20.0, t::MUTED),
                 };

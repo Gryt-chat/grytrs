@@ -130,16 +130,16 @@ async fn people(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result
             if m["user"]["bot"] == true {
                 continue;
             }
-            let entry = (Value::from(super::presence::display_name(m)), Value::from(super::presence::avatar_url(guild.id(), m, 64)));
+            let entry = (Value::from(super::presence::display_name(m)), Value::from(crate::link_preview::remember_url(&super::presence::avatar_url(guild.id(), m, 64))));
             match list.iter_mut().find(|p| p.0 == *id) {
                 Some(p) => (p.1, p.2) = entry,
                 None => list.push((id.clone(), entry.0, entry.1, 0)),
             }
         }
     }
-    Ok(json!({ "people": list.into_iter().map(|(id, name, avatar, messages)| {
+    Ok(json!({ "people": list.into_iter().map(|(id, name, avatar_id, messages)| {
         let l = links.iter().find(|l| l.0 == id);
-        json!({ "discordUserId": id, "name": name, "avatar": avatar, "messages": messages, "linkedTo": l.map(|l| &l.1), "proof": l.map(|l| &l.2), "sync": !excluded.contains(&id) })
+        json!({ "discordUserId": id, "name": name, "avatarId": avatar_id, "messages": messages, "linkedTo": l.map(|l| &l.1), "proof": l.map(|l| &l.2), "sync": !excluded.contains(&id) })
     }).collect::<Vec<_>>() }))
 }
 

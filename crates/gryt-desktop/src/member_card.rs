@@ -970,7 +970,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
             .text_color(text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(banner)
-            .children(playing.then(|| row.game.as_ref().map(|g| crate::game_band(g, &band))).flatten())
+            .children(playing.then(|| row.game.as_ref().map(|g| crate::game_band(g, &band, (&view.host, view.secure)))).flatten())
             .children(status_band)
             .child(body)
             .into_any_element(),

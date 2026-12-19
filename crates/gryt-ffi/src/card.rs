@@ -33,7 +33,8 @@ pub fn answer(state: &Arc<Mutex<ServerState>>, files: &sealed::Files, emojis: &c
         let (state, files, emojis, events, command) = (state.clone(), files.clone(), emojis.clone(), events.clone(), command.clone());
         move || push(&events, answer(&state, &files, &emojis, &events, &command))
     };
-    let mut card = member_card(&|e| emoji_picture(emojis, e, again()), m, command);
+    let server = sealed::access(files).map(|(host, secure, _)| (host, secure));
+    let mut card = member_card(&|e| emoji_picture(emojis, e, again()), server.as_ref().map(|(h, s)| (h.as_str(), *s)), m, command);
     card["picture"] = json!(m.avatar.as_ref().and_then(|id| sealed::link(files, id, m.avatar_video)));
     card["banner"] = json!(m.banner.as_ref().and_then(|(id, video)| sealed::link(files, id, *video)));
     card["banner_video"] = json!(m.banner.as_ref().filter(|(_, video)| *video).and_then(|(id, _)| sealed::link(files, id, false)));
@@ -73,7 +74,7 @@ fn data_url(bytes: &[u8]) -> Option<String> {
 }
 
 // The look and the banner as pictures, so both apps draw the card the desktop and the TS phone app do.
-pub fn member_card(server_emoji: &dyn Fn(&str) -> Option<String>, row: &MemberRow, command: &Value) -> Value {
+pub fn member_card(server_emoji: &dyn Fn(&str) -> Option<String>, server: Option<(&str, bool)>, row: &MemberRow, command: &Value) -> Value {
     let Some(width) = command.get("width").and_then(Value::as_f64).filter(|w| (1.0..=1000.0).contains(w)) else {
         return json!({ "type": "error", "message": "member_card needs a width" });
     };
@@ -102,7 +103,7 @@ pub fn member_card(server_emoji: &dyn Fn(&str) -> Option<String>, row: &MemberRo
             "details": g.details,
             "state": g.state,
             "started_at": g.started_at,
-            "icon": game_icon_url(g.app_id.as_deref()),
+            "icon": game_icon_url(g.app_id.as_deref(), server),
             "party": g.party.as_ref().map(|p| json!({ "size": p.size, "max": p.max, "text": band_party_text(p) })),
             "links": links,
         })
@@ -162,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_plain_card_gets_a_short_banner_drawn_at_the_scale_asked_for() {
-        let card = member_card(&|_| None, &row(json!({ "pattern": "none" }), None), &json!({ "width": 320, "scale": 3 }));
+        let card = member_card(&|_| None, None, &row(json!({ "pattern": "none" }), None), &json!({ "width": 320, "scale": 3 }));
         assert_eq!(card["banner_height"], 96.0);
         assert_eq!(size(&card["banner_png"]), (960, 288));
         assert_eq!(card["look"]["full"], true);
@@ -173,10 +174,10 @@ mod tests {
     #[test]
     fn a_pattern_makes_it_tall_and_a_front_pattern_over_a_picture_comes_separately() {
         let style = json!({ "pattern": "dots", "pLayer": "front" });
-        assert_eq!(member_card(&|_| None, &row(style.clone(), None), &json!({ "width": 300 }))["banner_height"], 164.0);
-        let card = member_card(&|_| None, &row(style, Some(("file_1".into(), false))), &json!({ "width": 300, "scale": 2 }));
+        assert_eq!(member_card(&|_| None, None, &row(style.clone(), None), &json!({ "width": 300 }))["banner_height"], 164.0);
+        let card = member_card(&|_| None, None, &row(style, Some(("file_1".into(), false))), &json!({ "width": 300, "scale": 2 }));
         assert_eq!(size(&card["pattern_png"]), (600, 328));
-        assert!(member_card(&|_| None, &row(json!({}), None), &json!({}))["type"] == "error");
+        assert!(member_card(&|_| None, None, &row(json!({}), None), &json!({}))["type"] == "error");
     }
 
     #[test]
@@ -187,23 +188,25 @@ mod tests {
             "party": { "size": 2, "max": 4 },
             "buttons": [{ "label": "Join", "url": "https://www.example.com/x" }, { "label": "Bad", "url": "javascript:alert(1)" }],
         })).unwrap());
-        let game = &member_card(&|_| None, &playing, &json!({ "width": 300 }))["game"];
+        let game = &member_card(&|_| None, None, &playing, &json!({ "width": 300 }))["game"];
         assert_eq!(game["heading"], "Listening to");
         assert_eq!(game["party"]["text"], "2 of 4 in party");
         assert_eq!(game["links"], json!([{ "label": "Join", "href": "https://www.example.com/x", "host": "example.com" }]));
         assert!(game["icon"].as_str().unwrap().ends_with("/123.avif"));
+        let through = &member_card(&|_| None, Some(("gryt.example", true)), &playing, &json!({ "width": 300 }))["game"];
+        assert_eq!(through["icon"], "https://gryt.example/api/link-preview/game-icon/123");
         playing.presence = "offline".into();
-        assert!(member_card(&|_| None, &playing, &json!({ "width": 300 }))["game"].is_null());
+        assert!(member_card(&|_| None, None, &playing, &json!({ "width": 300 }))["game"].is_null());
     }
 
     #[test]
     fn a_pattern_on_a_card_coloured_whole_comes_at_the_cards_height() {
         let style = json!({ "pattern": "dots", "cover": "card" });
-        let card = member_card(&|_| None, &row(style.clone(), None), &json!({ "width": 300, "card_height": 250, "scale": 2 }));
+        let card = member_card(&|_| None, None, &row(style.clone(), None), &json!({ "width": 300, "card_height": 250, "scale": 2 }));
         assert_eq!(card["look"]["pattern_on_card"], true);
         assert!(card["banner_png"].is_null());
         assert_eq!(size(&card["card_pattern_png"]), (600, 500));
-        assert!(member_card(&|_| None, &row(style, None), &json!({ "width": 300 }))["card_pattern_png"].is_null());
+        assert!(member_card(&|_| None, None, &row(style, None), &json!({ "width": 300 }))["card_pattern_png"].is_null());
     }
 
     #[test]
@@ -214,8 +217,8 @@ mod tests {
         assert!(data_url(b"\0\0\0\x1cftypavif").is_none());
         let style = json!({ "pattern": "emoji", "pEmoji": "server:party" });
         let cmd = json!({ "width": 300 });
-        let sparkle = member_card(&|_| None, &row(style.clone(), None), &cmd)["banner_png"].clone();
-        let drawn = member_card(&|id| (id == "server:party").then(|| picture.clone()), &row(style, None), &cmd)["banner_png"].clone();
+        let sparkle = member_card(&|_| None, None, &row(style.clone(), None), &cmd)["banner_png"].clone();
+        let drawn = member_card(&|id| (id == "server:party").then(|| picture.clone()), None, &row(style, None), &cmd)["banner_png"].clone();
         assert_ne!(sparkle, drawn);
     }
 }

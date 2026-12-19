@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 pub(crate) struct Participant {
     pub(crate) server_user_id: String,
     pub(crate) name: String,
-    pub(crate) avatar: String,
+    pub(crate) avatar_id: String,
     pub(crate) channel_id: String,
 }
 
@@ -37,12 +37,12 @@ pub(crate) fn record(p: &Participant, room: &str) -> Value {
         "isServerDeafened": false, "isAFK": false, "streamID": "", "hasJoinedChannel": true, "voiceChannelId": room,
         "isConnectedToVoice": true, "cameraEnabled": false, "cameraStreamID": "", "screenShareEnabled": false,
         "screenShareVideoStreamID": "", "screenShareAudioStreamID": "", "screenShares": [],
-        "discord": { "name": p.name, "avatar": p.avatar },
+        "discord": { "name": p.name, "avatarId": p.avatar_id },
     })
 }
 
 pub(crate) fn hash() -> String {
-    Value::Array(all().iter().map(|p| json!({ "serverUserId": p.server_user_id, "name": p.name, "avatar": p.avatar, "channelId": p.channel_id })).collect()).to_string()
+    Value::Array(all().iter().map(|p| json!({ "serverUserId": p.server_user_id, "name": p.name, "avatarId": p.avatar_id, "channelId": p.channel_id })).collect()).to_string()
 }
 
 #[cfg(test)]
@@ -51,14 +51,14 @@ mod tests {
 
     #[test]
     fn participants_join_the_client_list_as_ts_lists_them() {
-        let p = super::Participant { server_user_id: "discord:7".into(), name: "Kari".into(), avatar: "https://a/7.png".into(), channel_id: "voice-1".into() };
+        let p = super::Participant { server_user_id: "discord:7".into(), name: "Kari".into(), avatar_id: "lp-7".into(), channel_id: "voice-1".into() };
         super::set(p.clone());
         super::set(super::Participant { name: "Kari K".into(), ..p.clone() });
         let all = crate::details::public_client_list(&HashMap::new(), None);
         assert_eq!(all.keys().collect::<Vec<_>>(), ["discord-voice:discord:7"]);
         let r = &all["discord-voice:discord:7"];
         assert_eq!(r.as_object().unwrap().keys().last().map(String::as_str), Some("discord"));
-        assert_eq!((r["nickname"].as_str(), r["voiceChannelId"].as_str(), r["discord"]["avatar"].as_str()), (Some("Kari K"), Some("voice-1"), Some("https://a/7.png")));
+        assert_eq!((r["nickname"].as_str(), r["voiceChannelId"].as_str(), r["discord"]["avatarId"].as_str()), (Some("Kari K"), Some("voice-1"), Some("lp-7")));
         assert!(crate::details::public_client_list(&HashMap::new(), Some(&HashSet::from(["other"]))).is_empty());
         assert!(super::hash().contains(r#""channelId":"voice-1""#));
         assert!(super::remove("discord:7") && !super::remove("discord:7"));

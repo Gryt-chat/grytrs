@@ -49,7 +49,7 @@ pub(crate) fn people(db: &Connection, guild: &Guild) -> rusqlite::Result<Vec<Val
             continue;
         }
         let status = guild.presences.get(id).and_then(|p| p["status"].as_str()).filter(|s| ["online", "idle", "dnd"].contains(s)).unwrap_or("offline");
-        out.push(json!({ "discordUserId": id, "name": display_name(m), "avatar": avatar_url(guild.id(), m, 64), "status": status }));
+        out.push(json!({ "discordUserId": id, "name": display_name(m), "avatarId": crate::link_preview::remember_url(&avatar_url(guild.id(), m, 64)), "status": status }));
     }
     Ok(out)
 }

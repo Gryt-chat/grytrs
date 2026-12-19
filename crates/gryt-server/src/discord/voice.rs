@@ -134,7 +134,7 @@ fn add_person(state: &State, b: &mut Bridged, guild: &super::cache::Guild, disco
     }
     let server_user_id = format!("discord:{discord_user_id}");
     sfu.virtual_voice_join(&crate::voice::sfu_room_id(state, &b.gryt_channel_id), &server_user_id, false);
-    voice_participants::set(Participant { server_user_id: server_user_id.clone(), name: super::presence::display_name(member), avatar: super::presence::avatar_url(guild.id(), member, 128), channel_id: b.gryt_channel_id.clone() });
+    voice_participants::set(Participant { server_user_id: server_user_id.clone(), name: super::presence::display_name(member), avatar_id: crate::link_preview::remember_url(&super::presence::avatar_url(guild.id(), member, 128)), channel_id: b.gryt_channel_id.clone() });
     b.people.insert(discord_user_id.to_string(), Speaker { server_user_id, stream: false, seq: 0, timestamp: 0, last_at: 0, reframe: None });
     crate::members::sync_all_clients(state);
 }

@@ -14,7 +14,7 @@ const CARD_PREFIX: &str = "discord:";
 pub struct Person {
     pub id: String,
     pub name: String,
-    pub avatar: String,
+    pub avatar_id: String,
     pub status: String,
 }
 
@@ -31,7 +31,7 @@ fn status(s: &str) -> (Option<&'static str>, u32, u8) {
 
 pub fn parse(body: &serde_json::Value) -> Vec<Person> {
     let s = |p: &serde_json::Value, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-    body.get("people").and_then(|p| p.as_array()).into_iter().flatten().map(|p| Person { id: s(p, "discordUserId"), name: s(p, "name"), avatar: s(p, "avatar"), status: s(p, "status") }).collect()
+    body.get("people").and_then(|p| p.as_array()).into_iter().flatten().map(|p| Person { id: s(p, "discordUserId"), name: s(p, "name"), avatar_id: s(p, "avatarId"), status: s(p, "status") }).collect()
 }
 
 pub fn set(host: &str, people: Vec<Person>) {
@@ -62,9 +62,9 @@ pub fn load(st: &Shared) {
     });
 }
 
-fn face(p: &Person, side: f32) -> gpui::Div {
+fn face(p: &Person, view: &Shared, side: f32) -> gpui::Div {
     let frame = crate::ui::avatar_frame(side);
-    match images::cache().get(&p.avatar) {
+    match view.preview_image_url(&p.avatar_id).and_then(|url| images::cache().get(&url)) {
         Some(image) => frame.child(gpui::img(image).size(px(side)).rounded(px(t::radius_full()))),
         None => frame.child(p.name.chars().next().map(String::from).unwrap_or_default()),
     }
@@ -95,7 +95,7 @@ fn row(p: &Person, view: &Shared, compact: bool, cx: &mut Context<Client>) -> An
     let avatar = div()
         .relative()
         .flex_none()
-        .child(face(p, side).text_size(px(if compact { 10.0 } else { t::TEXT_XS })).when(offline, |d| d.opacity(0.4)))
+        .child(face(p, view, side).text_size(px(if compact { 10.0 } else { t::TEXT_XS })).when(offline, |d| d.opacity(0.4)))
         .child(badge(if compact { 11.0 } else { 14.0 }));
     let base = div()
         .id(gpui::SharedString::from(key.clone()))
@@ -203,7 +203,7 @@ pub fn card(view: &Shared) -> Option<AnyElement> {
                     .px_4()
                     .pb_4()
                     .mt(px(-28.0))
-                    .child(face(&p, 56.0).text_size(px(18.0)).shadow(vec![gpui::BoxShadow { color: rgb(t::NEUTRAL_4).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false }]))
+                    .child(face(&p, view, 56.0).text_size(px(18.0)).shadow(vec![gpui::BoxShadow { color: rgb(t::NEUTRAL_4).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false }]))
                     .child(div().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(crate::ui::lift(p.name.clone())))
                     .child(
                         div()
@@ -231,10 +231,10 @@ mod tests {
     #[test]
     fn people_sort_by_status_then_name() {
         let body = serde_json::json!({"people": [
-            {"discordUserId": "1", "name": "Zed", "avatar": "", "status": "online"},
-            {"discordUserId": "2", "name": "Bo", "avatar": "", "status": "offline"},
-            {"discordUserId": "3", "name": "Al", "avatar": "", "status": "dnd"},
-            {"discordUserId": "4", "name": "Cy", "avatar": "", "status": "online"},
+            {"discordUserId": "1", "name": "Zed", "avatarId": "", "status": "online"},
+            {"discordUserId": "2", "name": "Bo", "avatarId": "", "status": "offline"},
+            {"discordUserId": "3", "name": "Al", "avatarId": "", "status": "dnd"},
+            {"discordUserId": "4", "name": "Cy", "avatarId": "", "status": "online"},
         ]});
         set("sort.test", parse(&body));
         let names: Vec<String> = of("sort.test").into_iter().map(|p| p.name).collect();
