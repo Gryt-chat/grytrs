@@ -12,6 +12,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 pub const PING_INTERVAL: Duration = Duration::from_millis(15_000);
 pub const PING_TIMEOUT: Duration = Duration::from_millis(10_000);
+static PROXY_WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub const MAX_PAYLOAD: usize = 1_000_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(45_000);
 
@@ -292,6 +294,9 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
+                        if !from.1 && !PROXY_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                            eprintln!("Sockets arrive through a proxy but GRYT_TRUSTED_PROXY_HOPS is 0, so every member shares {} for rate limits and bans. Set it to the number of proxies in front of this server.", from.0);
+                        }
                         let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone(), slow: slow.clone() });
                         handler.connected(c, auth).await;
                     }

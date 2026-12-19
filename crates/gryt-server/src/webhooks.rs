@@ -274,10 +274,6 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
         Ok(v) => v,
         Err(res) => return res,
     };
-    let v = crate::rate::check_as(state, "webhook:send", Some(id), Some(id), &SEND);
-    if !v.allowed {
-        return json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited", "retry_after_ms": v.retry_after_ms }));
-    }
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let (hook, channel, parsed) = {
         let db = db.lock().unwrap();
@@ -287,6 +283,10 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
             Ok(None) => return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": "Unknown webhook." })),
             Err(e) => return failed(e),
         };
+        let v = crate::rate::check_as(state, "webhook:send", Some(id), Some(id), &SEND);
+        if !v.allowed {
+            return json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited", "retry_after_ms": v.retry_after_ms }));
+        }
         let Some(channel) = hook["channel_id"].as_str().filter(|c| !c.is_empty()).map(String::from) else {
             return json(StatusCode::BAD_REQUEST, &json!({ "error": "no_channel", "message": "Webhook has no channel configured." }));
         };
