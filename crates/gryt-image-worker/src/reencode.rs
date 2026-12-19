@@ -94,7 +94,8 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     let fmt = decode::format(bytes)?;
     let mut still = None;
     let mut frames = Vec::new();
-    if let Some(mut it) = decode::frames(bytes, fmt)?.filter(|_| p.animated_max > 0) {
+    let animation = if p.animated_max > 0 { decode::frames(bytes, fmt)? } else { None };
+    if let Some(mut it) = animation {
         let first = it.next().transpose()?;
         match it.next().transpose()? {
             None => still = first.map(|f| f.img),
@@ -171,6 +172,11 @@ mod tests {
         let small = reencode(&png(300, 200), Use::Preview).unwrap();
         assert_eq!((small.width, small.height), (300, 200));
         assert!(reencode(&png(300, 200), Use::Upload).unwrap().palette.is_none());
+        let mut gif = Vec::new();
+        let frames = (0..3).map(|_| image::Frame::new(image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))));
+        image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
+        let still = reencode(&gif, Use::Preview).unwrap();
+        assert_eq!((still.mime, still.animated), ("image/avif", false));
     }
 
     #[test]
