@@ -61,6 +61,21 @@ fn set_background(path: Option<String>) {
     with_background(|b| b.0 = path);
 }
 
+// A 5K picture takes seconds to load on every start, and the glass blurs it anyway.
+fn shrink_picture(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    const LONG_SIDE: u32 = 2560;
+    let picture = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    if picture.width().max(picture.height()) <= LONG_SIDE {
+        return None;
+    }
+    let dir = std::path::PathBuf::from(crate::local_store::config_base()?).join("gryt-rs").join("background");
+    std::fs::create_dir_all(&dir).ok()?;
+    let out = dir.join(path.file_stem()?).with_extension("jpg");
+    let small = picture.resize(LONG_SIDE, LONG_SIDE, image::imageops::FilterType::Lanczos3).to_rgb8();
+    small.save_with_format(&out, image::ImageFormat::Jpeg).ok()?;
+    Some(out)
+}
+
 fn set_background_opacity(v: u32) {
     crate::user_store_file::set("backgroundPictureOpacity", v.into());
     with_background(|b| b.1 = v);
@@ -76,7 +91,8 @@ fn background_setting(cx: &mut Context<Client>) -> gpui::Div {
             cx.spawn(async move |this, cx| {
                 let Ok(Ok(Some(paths))) = picked.await else { return };
                 let Some(path) = paths.into_iter().next() else { return };
-                set_background(Some(path.to_string_lossy().to_string()));
+                let shrunk = cx.background_executor().spawn(async move { shrink_picture(&path).unwrap_or(path) }).await;
+                set_background(Some(shrunk.to_string_lossy().to_string()));
                 let _ = this.update(cx, |_, cx| cx.notify());
             })
             .detach();
@@ -340,4 +356,19 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         )
         .children(crate::ui::glassy().then(|| background_setting(cx)))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod shrink_tests {
+    #[test]
+    fn big_pictures_are_shrunk_and_small_ones_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.png");
+        image::RgbImage::new(4000, 1000).save(&big).unwrap();
+        let out = super::shrink_picture(&big).expect("shrunk copy");
+        assert_eq!(image::image_dimensions(&out).unwrap(), (2560, 640));
+        let small = dir.path().join("small.png");
+        image::RgbImage::new(800, 600).save(&small).unwrap();
+        assert!(super::shrink_picture(&small).is_none());
+    }
 }
