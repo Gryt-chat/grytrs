@@ -305,6 +305,9 @@ pub fn section(cx: &mut Context<Client>) -> Option<AnyElement> {
                 .into_any_element(),
         );
     }
+    // Gryt and Yours hold far fewer tiles than a style, so empty slots keep the page from jumping on a tab switch.
+    let slots = presets::presets().len();
+    tiles.extend((tiles.len()..slots).map(|_| div().flex_none().size(px(TILE + 12.0)).into_any_element()));
     let where_shown = if cfg!(target_os = "macos") { "Shown in the Dock." } else { "Shown on the taskbar and the window." };
     let customise = ui::button("app-icon-customise", ui::Tone::Neutral, ui::Size::Small).child("Customise").on_release(|_, window, _| {
         let id = chosen();
