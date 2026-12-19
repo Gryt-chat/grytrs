@@ -105,10 +105,14 @@ pub(crate) fn start(state: &std::sync::Arc<State>) {
     eprintln!("[media-sweep] Starting periodic sweep every {}s (grace period: {}s)", (every as f64 / 1000.0).round(), (grace as f64 / 1000.0).round());
     let run = move |state: &std::sync::Weak<State>| {
         let Some(s) = state.upgrade() else { return false };
-        if let Some(db) = &s.db
-            && let Err(e) = sweep(&db.lock().unwrap(), &s.cfg.data_dir, crate::time::now_ms(), grace)
-        {
-            eprintln!("[media-sweep] Sweep failed: {e}");
+        if let Some(db) = &s.db {
+            let db = db.lock().unwrap();
+            if let Err(e) = sweep(&db, &s.cfg.data_dir, crate::time::now_ms(), grace) {
+                eprintln!("[media-sweep] Sweep failed: {e}");
+            }
+            if let Err(e) = crate::link_store::prune(&db, &s.cfg.data_dir, crate::time::now_ms()) {
+                eprintln!("[link-preview] prune failed {e}");
+            }
         }
         true
     };
