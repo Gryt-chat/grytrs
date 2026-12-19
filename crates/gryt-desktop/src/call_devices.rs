@@ -88,6 +88,21 @@ fn header(text: &'static str) -> gpui::Div {
     div().px(px(10.0)).pt_2().pb_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(text)
 }
 
+// The same meter as Settings > Voice: springs to the level, green above the noise gate, grey below it.
+fn mic_meter(level: Option<(f32, f32)>, gate: f32, muted: bool) -> gpui::Div {
+    let (raw, shown) = level.unwrap_or((0.0, 0.0));
+    let (f, moving) = crate::display::follow("call-mic-meter", 0, f64::from(shown.clamp(0.0, 100.0)) / 100.0, gryt_core::spring::LEVEL);
+    let live = level.is_some() && !muted && raw > gate;
+    div()
+        .relative()
+        .h(px(6.0))
+        .rounded_full()
+        .bg(rgb(t::NEUTRAL_6))
+        .child(div().h_full().w(gpui::relative(f as f32)).rounded_full().bg(rgb(if live { t::SUCCESS_9 } else { t::NEUTRAL_9 })))
+        .when(gate > 0.0, |d| d.child(div().absolute().top(px(-3.0)).left(gpui::relative((gate / 100.0).clamp(0.0, 1.0))).ml(px(-1.0)).w(px(2.0)).h(px(12.0)).rounded(px(1.0)).bg(rgb(t::TEXT))))
+        .child(crate::display::keep_drawing(moving).absolute())
+}
+
 fn rule() -> gpui::Div {
     div().mx_1().my(px(6.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6))
 }
@@ -194,7 +209,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
         Menu::Mic => {
             let current = cd::chosen(&view.mic_name).to_string();
             let options = cd::device_options(&view.mic_devices).into_iter().map(|(l, v)| { let fresh = v.as_ref().is_some_and(|d| view.fresh_mics.contains(d)); (l, v, fresh) }).collect();
-            let level = if view.in_voice.is_some() { cd::level(view.mic_raw_db) } else { 0.0 };
+            let level = view.in_voice.as_ref().and(view.gate_level).map(|raw| (raw, view.meter_shown));
             let muted = view.muted || view.server_muted;
             let rnnoise = c.rnnoise;
             vec![
@@ -204,11 +219,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                     .px(px(10.0))
                     .pt(px(6.0))
                     .pb_1()
-                    .child(
-                        div().h(px(6.0)).overflow_hidden().rounded_full().bg(rgb(t::NEUTRAL_6)).child(
-                            div().h_full().w(gpui::relative(level)).rounded_full().bg(rgb(if muted { t::ACCENT_7 } else { t::SUCCESS_9 })),
-                        ),
-                    )
+                    .child(mic_meter(level, c.audio.noise_gate as f32, muted))
                     .children(muted.then(|| div().mt(px(6.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(cd::MUTED_LINE)))
                     .into_any_element(),
                 rule().into_any_element(),
