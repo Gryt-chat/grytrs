@@ -136,7 +136,10 @@ The differences, all known:
 - libwebp is C, and only encodes: it sees pixels this worker decoded, never the upload.
 - Pictures are only decoded inside the image jail, by the worker and by the server alike. With no
   jail, the worker leaves legacy jobs, the colour backfill and avatar thumbnails alone, and the
-  server refuses picture uploads. `GRYT_ALLOW_UNJAILED_IMAGES=1` lifts that, for development only.
+  server refuses picture uploads. `GRYT_ALLOW_UNJAILED_IMAGES=1` lifts that, and so does
+  `NODE_ENV` set to `development` or `test`. Both are for development only, and both print a
+  warning at startup. Any other `NODE_ENV`, or an empty or missing one, keeps the jail on. The Node
+  worker turns it off for anything but `production`.
 
 ## Slices
 

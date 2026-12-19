@@ -179,6 +179,18 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
     Ok(RunResult { code: status.code(), stdout, stderr, timed_out, too_big })
 }
 
+pub fn unjailed_reason(flag: Option<&str>, node_env: Option<&str>) -> Option<String> {
+    if flag == Some("1") {
+        return Some("GRYT_ALLOW_UNJAILED_IMAGES=1".into());
+    }
+    let env = node_env.map(str::trim).filter(|e| ["development", "test"].iter().any(|d| e.eq_ignore_ascii_case(d)))?;
+    Some(format!("NODE_ENV={env}"))
+}
+
+pub fn unjailed_from_env() -> Option<String> {
+    unjailed_reason(std::env::var("GRYT_ALLOW_UNJAILED_IMAGES").ok().as_deref(), std::env::var("NODE_ENV").ok().as_deref())
+}
+
 pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjailed: bool) -> Result<Reencoded, String> {
     let Some(socket) = socket.filter(|s| !s.is_empty()) else {
         if !allow_unjailed {
@@ -250,6 +262,27 @@ mod tests {
         assert!(r.timed_out && t.elapsed() < Duration::from_secs(5));
         let r = run(Path::new("/usr/bin/yes"), &[], Path::new("/dev/null"), Duration::from_secs(10), 1000).unwrap();
         assert!(r.too_big && !r.timed_out);
+    }
+
+    #[test]
+    fn unjailed_in_dev_or_with_the_flag() {
+        for (flag, env, want) in [
+            (None, None, None),
+            (None, Some("production"), None),
+            (None, Some(""), None),
+            (None, Some("  "), None),
+            (None, Some("staging"), None),
+            (None, Some("dev"), None),
+            (Some("0"), Some("production"), None),
+            (Some("true"), None, None),
+            (None, Some("development"), Some("NODE_ENV=development")),
+            (None, Some(" Development\n"), Some("NODE_ENV=Development")),
+            (None, Some("TEST"), Some("NODE_ENV=TEST")),
+            (Some("1"), None, Some("GRYT_ALLOW_UNJAILED_IMAGES=1")),
+            (Some("1"), Some("production"), Some("GRYT_ALLOW_UNJAILED_IMAGES=1")),
+        ] {
+            assert_eq!(unjailed_reason(flag, env).as_deref(), want, "{flag:?} {env:?}");
+        }
     }
 
     #[test]
