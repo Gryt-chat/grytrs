@@ -140,8 +140,11 @@ fn tail(sent: bool, fill: gpui::Rgba, glass: Option<f32>) -> AnyElement {
             let mut gap = gpui::PathBuilder::fill();
             gap.move_to(at(0.0, -15.0));
             gap.line_to(at(0.0, 0.0));
+            // Reaches a quarter point into the bubble so the two soft edges overlap instead of leaving a line.
+            let (d, k) = (0.25, 0.5523 * 14.75);
             gap.line_to(at(-15.0, 0.0));
-            gap.cubic_bezier_to(at(0.0, -15.0), at(-6.72, 0.0), at(0.0, -6.72));
+            gap.line_to(at(-15.0, -d));
+            gap.cubic_bezier_to(at(-d, -15.0), at(-15.0 + k, -d), at(-d, -15.0 + k));
             gap.close();
             if let Ok(gap) = gap.build() {
                 window.paint_path(gap, tint);
