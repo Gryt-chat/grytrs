@@ -89,6 +89,10 @@ pub fn import(dir: &Path, archive: &str) -> Result<Value, String> {
     std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     let here = crate::storage::folder();
     let Some(there) = manifest["uploadsFolder"].as_str() else { return Err("The \"path\" argument must be of type string.".into()) };
+    let one_folder = { let mut parts = Path::new(there).components(); matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None)) };
+    if !one_folder {
+        return Err("The export names an uploads folder outside its own data.".into());
+    }
     if there != here && dir.join(there).exists() && !dir.join(&here).exists() {
         std::fs::rename(dir.join(there), dir.join(&here)).map_err(|e| e.to_string())?;
     }

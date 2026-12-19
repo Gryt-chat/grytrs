@@ -47,6 +47,13 @@ fn set(r: &mut Response<Body>, name: &'static str, value: &str) {
     }
 }
 
+// Header values are ASCII, so the real name goes in filename*; a header that failed to build would serve the file inline.
+fn attachment(name: &str) -> String {
+    let plain: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
+    let encoded: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{encoded}")
+}
+
 pub(crate) fn query(raw: Option<&str>) -> HashMap<String, Option<String>> {
     let mut out: HashMap<String, Option<String>> = HashMap::new();
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or("").as_bytes()) {
@@ -223,7 +230,7 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
     set(&mut r, "content-security-policy", "default-src 'none'; sandbox");
     if q.get("download").cloned().flatten().as_deref() == Some("1") || !inline_safe(content_type.as_deref()) {
         let name = meta.original_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{file_id}.{}", meta.mime.as_deref().and_then(extension).unwrap_or("bin")));
-        set(&mut r, "content-disposition", &format!("attachment; filename=\"{}\"", name.replace('"', "\\\"")));
+        set(&mut r, "content-disposition", &attachment(&name));
     }
     if let Some(cr) = content_range {
         *r.status_mut() = StatusCode::PARTIAL_CONTENT;
@@ -246,6 +253,13 @@ mod tests {
         assert_eq!(super::extension("image/jpeg"), Some("jpeg"));
         assert_eq!(super::extension("application/x-unknown"), None);
         assert!(super::inline_safe(Some("image/png; charset=x")) && !super::inline_safe(Some("text/html")) && !super::inline_safe(None));
+    }
+
+    #[test]
+    fn a_download_keeps_a_name_that_is_not_ascii() {
+        let h = super::attachment("søknad \"v2\".pdf");
+        assert!(hyper::header::HeaderValue::from_str(&h).is_ok());
+        assert_eq!(h, "attachment; filename=\"s_knad _v2_.pdf\"; filename*=UTF-8''s%C3%B8knad%20%22v2%22.pdf");
     }
 }
 
