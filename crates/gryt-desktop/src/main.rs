@@ -3706,14 +3706,15 @@ impl Client {
             }
         }
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
-        let monitor = match (on_audio && !in_call, self.test_mic) {
-            (false, _) => 0,
-            (true, false) => 1,
-            (true, true) => 2,
+        let monitor = match (on_audio, self.test_mic, in_call) {
+            (true, true, _) => 2,
+            (true, false, false) => 1,
+            _ => 0,
         };
         if monitor != self.monitor_sent {
             self.monitor_sent = monitor;
             self.engine.send(&format!("monitor {monitor}"));
+            self.apply_sending();
             if monitor == 0 {
                 let mut st = self.shared.lock().expect("ui state");
                 st.gate_level = None;
@@ -9767,7 +9768,7 @@ impl Client {
             let st = call.lock().expect("ui state");
             st.muted || st.server_muted
         };
-        gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held)
+        self.monitor_sent != 2 && gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held)
     }
 
     fn apply_sending(&self) {
