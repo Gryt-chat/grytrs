@@ -553,7 +553,10 @@ impl gpui::Element for TabList {
 
     fn paint(&mut self, id: Option<&gpui::GlobalElementId>, inspector: Option<&gpui::InspectorElementId>, bounds: gpui::Bounds<gpui::Pixels>, layout: &mut Self::RequestLayoutState, prepaint: &mut Self::PrepaintState, window: &mut gpui::Window, cx: &mut gpui::App) {
         let round = px(t::radius_full());
-        if let Some(bg) = self.div.style().background.take().and_then(|f| f.color()) {
+        let bg = self.div.style().background.take().and_then(|f| f.color());
+        if glassy() {
+            window.paint_backdrop_glass(bounds, gpui::Corners::all(round).clamp_radii_for_quad_size(bounds.size), small_glass());
+        } else if let Some(bg) = bg {
             window.paint_quad(gpui::fill(bounds, bg).corner_radii(gpui::Corners::all(round).clamp_radii_for_quad_size(bounds.size)));
         }
         if let (Some(id), Some(to)) = (id, self.active) {
@@ -1220,10 +1223,14 @@ pub fn bar_glass<E: gpui::Styled>(e: E) -> E {
     if !glassy() {
         return glass(e);
     }
+    e.backdrop_glass(small_glass())
+}
+
+fn small_glass() -> gpui::BackdropGlass {
     let mut g = t::dialog_glass();
     g.bezel_width = g.bezel_width.min(8.0);
     g.specular_opacity *= 0.5;
-    e.backdrop_glass(g)
+    g
 }
 
 // A full-height sheet: Apple turns these more opaque so the task holds focus.
