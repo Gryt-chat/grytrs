@@ -20,6 +20,7 @@ const MAX_FIELD_BYTES: usize = 1024 * 1024;
 static CLEARS: AtomicBool = AtomicBool::new(false);
 static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
+pub(crate) static PREVIEWS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn worker_clears() -> bool {
     CLEARS.load(Ordering::Relaxed)
@@ -40,6 +41,7 @@ async fn refresh_worker() {
     }
     VIDEO.store(clears && has("video-v1"), Ordering::Relaxed);
     CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
+    PREVIEWS.store(clears && has("preview-v1"), Ordering::Relaxed);
 }
 
 pub(crate) fn start() {
@@ -541,6 +543,20 @@ pub(crate) async fn reencode(state: &State, bytes: &[u8], mime: &str, use_: &str
 }
 
 pub(crate) async fn reencode_with_thumbnail(state: &State, bytes: &[u8], mime: &str, use_: &str) -> Result<(Vec<u8>, String, String, Option<Vec<u8>>), String> {
+    through_worker(state, bytes, mime, use_).await.map(|w| (w.body, w.mime, w.ext, w.thumb))
+}
+
+pub(crate) struct Worked {
+    pub body: Vec<u8>,
+    pub mime: String,
+    pub ext: String,
+    pub thumb: Option<Vec<u8>>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub palette: Option<String>,
+}
+
+pub(crate) async fn through_worker(state: &State, bytes: &[u8], mime: &str, use_: &str) -> Result<Worked, String> {
     let id = crate::db::members::random_uuid();
     let key = format!("quarantine/{use_}/{id}");
     {
@@ -571,12 +587,13 @@ pub(crate) async fn reencode_with_thumbnail(state: &State, bytes: &[u8], mime: &
             return Err(if verdict == Verdict::Refused { "The image could not be processed." } else { "The image worker took too long." }.to_string());
         }
         let db = state.db.as_ref().ok_or("no database")?.lock().unwrap();
-        let (key, done_mime, thumb): (String, Option<String>, Option<String>) =
-            db.query_row("SELECT s3_key, mime, thumbnail_key FROM files WHERE file_id = ?", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|_| "The image could not be processed.".to_string())?;
+        let (key, done_mime, thumb, width, height, palette): (String, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<String>) = db
+            .query_row("SELECT s3_key, mime, thumbnail_key, width, height, palette FROM files WHERE file_id = ?", [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .map_err(|_| "The image could not be processed.".to_string())?;
         let body = std::fs::read(crate::storage::path(&state.cfg.data_dir, &key)).map_err(|e| e.to_string())?;
         let ext = key.rsplit('.').next().filter(|e| !e.is_empty()).unwrap_or("bin").to_string();
         let thumb = thumb.and_then(|t| std::fs::read(crate::storage::path(&state.cfg.data_dir, &t)).ok());
-        Ok((body, done_mime.unwrap_or_else(|| mime.to_string()), ext, thumb))
+        Ok(Worked { body, mime: done_mime.unwrap_or_else(|| mime.to_string()), ext, thumb, width, height, palette })
     })();
     if let Some(db) = &state.db {
         let _ = crate::media::delete_now(&db.lock().unwrap(), &state.cfg.data_dir, std::slice::from_ref(&id));
