@@ -15,6 +15,12 @@ pub fn read(b: &[u8]) -> Option<Result<RgbaImage, String>> {
     ycbcr.then(|| decode(&mut d, b))
 }
 
+// JPEG-in-TIFF decodes outside image's Limits and the fax codecs are more parser for nothing.
+pub fn compression_allowed(b: &[u8]) -> bool {
+    let Ok(mut d) = Decoder::new(Cursor::new(b)) else { return false };
+    tag(&mut d, 259).is_ok_and(|c| matches!(c.as_deref().and_then(<[u64]>::first).copied().unwrap_or(1), 1 | 5 | 8 | 32946 | 32773))
+}
+
 fn tag(d: &mut Decoder<Cursor<&[u8]>>, t: u16) -> Result<Option<Vec<u64>>, String> {
     d.find_tag_unsigned_vec(Tag::from_u16_exhaustive(t)).map_err(err)
 }

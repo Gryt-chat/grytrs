@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Already in the workspace (image for gryt-desktop, the rest for gryt-server), apart from libwebp-sys.
-image = { version = "0.25.10", default-features = false, features = ["avif", "avif-native", "gif", "jpeg", "png", "webp", "rayon"] }
+image = { version = "0.25.10", default-features = false, features = ["avif", "avif-native", "gif", "jpeg", "png", "tiff", "webp", "rayon"] }
 # Encoding animated WebP only. Decoding stays in Rust.
 libwebp-sys = { version = "0.14.4", default-features = false, features = ["std"] }
 # What image's avif-native already pulls in, used directly to bound the frame size before image decodes.
