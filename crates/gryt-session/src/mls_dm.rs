@@ -32,6 +32,8 @@ pub enum Input {
     OwnDevices,
     RemoveOwnDevice { device_id: String },
     Diagnose { conversation_id: String },
+    RequestAdd { conversation_id: String },
+    AskCopy { conversation_id: String, name: String },
     SignDmPreview { key: [u8; 32] },
     GroupPositions { done: tokio::sync::oneshot::Sender<Vec<GroupPosition>> },
     HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<Record>> },
@@ -77,6 +79,9 @@ pub enum DmEvent {
     OwnDevicesChanged,
     Diagnosis { conversation_id: String, details: serde_json::Value },
     DmPreviewSigned { key: [u8; 32], signed: Result<(String, String), String> },
+    // Whether the server refused this device for the account's device limit, on each start.
+    DeviceLimit(bool),
+    Told(String),
     Error(String),
 }
 
@@ -322,10 +327,14 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                     match r.driver.start().await {
                         Ok(()) => {
                             r.started = true;
+                            out(DmEvent::DeviceLimit(false));
                             out(DmEvent::Ready { device_id: r.driver.device_id().into() });
                             r.flush(&*store, &seed, &device_name, &mut out).await;
                         }
-                        Err(e) => out(DmEvent::Error(e.to_string())),
+                        Err(e) => {
+                            out(DmEvent::DeviceLimit(e.error == "too_many_devices"));
+                            out(DmEvent::Error(e.to_string()));
+                        }
                     }
                 }
                 Some(Input::Session(e)) => if let Some(r) = running.as_mut() {
@@ -465,6 +474,18 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         None => serde_json::Value::Null,
                     };
                     out(DmEvent::Diagnosis { conversation_id, details });
+                }
+                Some(Input::RequestAdd { conversation_id }) => if let Some(r) = running.as_mut() {
+                    if let Err(e) = r.driver.request_add(&conversation_id).await {
+                        out(DmEvent::Told(format!("Couldn't ask to be added: {}", e.message)));
+                    }
+                },
+                Some(Input::AskCopy { conversation_id, name }) => {
+                    let text = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
+                        Ok(_) => gryt_core::mls_notice::asked_text(&name),
+                        Err(e) => format!("Couldn't ask: {}", e.message),
+                    };
+                    out(DmEvent::Told(text));
                 }
                 Some(Input::SignDmPreview { key }) => {
                     let signed = running.as_ref().filter(|r| r.started).map(|r| {

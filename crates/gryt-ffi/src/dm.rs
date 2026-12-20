@@ -34,6 +34,7 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     let bundles = inputs.clone();
     let reactions = Reactions::default();
     let kept = reactions.clone();
+    let mut limit = false;
     rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         match &e {
             DmEvent::Message { conversation_id, content: Content::Message { attachments, .. }, .. } => crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(attachments.as_ref())),
@@ -45,7 +46,8 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
             }
             _ => {}
         }
-        let st = state.lock().expect("state");
+        let mut st = state.lock().expect("state");
+        let notices = notices(&mut st, &host, &e, &mut limit);
         let mut event = match track(&kept, &st.me, &e) {
             Some((conversation_id, id)) => reactions_json(&st, &kept, &conversation_id, &id),
             None => event_json(e),
@@ -54,9 +56,87 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         with_blocks(&st, &mut event);
         with_reactions(&st, &kept, &mut event);
         drop(st);
-        push(&events, event)
+        push(&events, event);
+        notices.into_iter().for_each(|n| push(&events, n));
     }));
     Mls { inputs, reactions, requests, pushes }
+}
+
+// The desktop's notice line for each DM a problem touched, as `dm_notice` events.
+fn notices(st: &mut ServerState, host: &str, e: &DmEvent, limit: &mut bool) -> Vec<Value> {
+    use gryt_core::mls_notice::Lost;
+    let touched: Vec<String> = match e {
+        DmEvent::Undecryptable { conversation_id, .. } => {
+            st.apply_dm_problem(Some(conversation_id), |p| p.undecryptable += 1);
+            vec![conversation_id.clone()]
+        }
+        DmEvent::Lost { conversation_id, reason } => {
+            st.apply_dm_problem(Some(conversation_id), |p| p.lost = Some(Lost::from_reason(reason)));
+            vec![conversation_id.clone()]
+        }
+        DmEvent::Joined { conversation_id } => {
+            st.apply_dm_problem(Some(conversation_id), |p| p.lost = None);
+            vec![conversation_id.clone()]
+        }
+        DmEvent::Message { conversation_id, content: Content::History { .. }, .. } => {
+            st.apply_dm_problem(Some(conversation_id), |p| p.undecryptable = 0);
+            vec![conversation_id.clone()]
+        }
+        DmEvent::Removed => {
+            st.dm_device_removed = true;
+            every_dm(st, host)
+        }
+        DmEvent::DeviceLimit(on) if *on != *limit => {
+            *limit = *on;
+            every_dm(st, host)
+        }
+        _ => Vec::new(),
+    };
+    touched.iter().map(|id| notice_json(st, host, id, *limit)).collect()
+}
+
+fn every_dm(st: &ServerState, host: &str) -> Vec<String> {
+    let mut ids: Vec<String> = gryt_session::dm_feeds::store().for_host(host).into_iter().map(|c| c.conversation_id).collect();
+    ids.extend(st.dm_problems.keys().filter(|k| !ids.contains(k)).cloned().collect::<Vec<_>>());
+    ids
+}
+
+fn notice_json(st: &ServerState, host: &str, conversation_id: &str, limit: bool) -> Value {
+    use gryt_core::mls_notice::{self as mn, Action, Lost};
+    let mut problems = st.dm_problems.get(conversation_id).cloned().unwrap_or_default();
+    if st.dm_device_removed {
+        problems.lost = Some(Lost::DeviceRemoved);
+    } else if limit && problems.lost.is_none() {
+        problems.lost = Some(Lost::TooManyDevices);
+    }
+    let feeds = gryt_session::dm_feeds::store().for_host(host);
+    let peer = feeds.iter().find(|c| c.conversation_id == conversation_id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "them".into());
+    // Compare has no screen on the phones yet, so its buttons are left out rather than shown dead.
+    let actions: Vec<Value> = mn::actions(&problems, &peer, false)
+        .into_iter()
+        .filter_map(|(label, action)| {
+            let action = match action {
+                Action::Ask => "ask",
+                Action::AskCopy => "ask_copy",
+                Action::RemoveDevices => "remove_devices",
+                Action::Compare => return None,
+            };
+            Some(json!({ "label": label, "action": action }))
+        })
+        .collect();
+    json!({ "type": "dm_notice", "conversation_id": conversation_id, "peer": peer, "text": mn::notice(None, &problems, &peer, false, false), "actions": actions })
+}
+
+pub fn ask(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::to_string);
+    let Some(conversation_id) = text("conversation_id") else { return Some(json!({ "type": "error", "message": "dm_ask needs a conversation_id" })) };
+    let input = match (text("action").as_deref(), text("peer")) {
+        (Some("ask"), _) => Input::RequestAdd { conversation_id },
+        (Some("ask_copy"), Some(name)) => Input::AskCopy { conversation_id, name },
+        _ => return Some(json!({ "type": "error", "message": "dm_ask needs an action of ask, or ask_copy with a peer" })),
+    };
+    let _ = inputs.send(input);
+    None
 }
 
 // A 1:1 reaction goes over MLS, as TS mls.react, and takes yours back when you already have it.
@@ -329,12 +409,31 @@ fn event_json(e: DmEvent) -> Value {
             }
         }
         DmEvent::Error(message) => json!({ "type": "mls_error", "message": message }),
+        DmEvent::Told(text) => json!({ "type": "dm_told", "text": text }),
+        DmEvent::DeviceLimit(on) => json!({ "type": "dm_device_limit", "on": on }),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dm_problem_gives_the_desktops_notice_and_a_history_copy_clears_it() {
+        let (mut st, mut limit, host) = (ServerState::default(), false, "notices.test");
+        let missing = DmEvent::Undecryptable { conversation_id: "c".into(), seq: 4, reason: "unreadable".into() };
+        let n = notices(&mut st, host, &missing, &mut limit);
+        assert_eq!(n[0]["text"], "1 message couldn't be opened on this device. them has it and can send you a copy.");
+        assert_eq!(n[0]["actions"], json!([{ "label": "Ask them for their copy", "action": "ask_copy" }]));
+        let copy = Content::History { id: "h".into(), entries: vec![] };
+        let n = notices(&mut st, host, &DmEvent::Message { conversation_id: "c".into(), seq: 5, sender: "u".into(), device: "d".into(), at: 0, content: copy, live: true }, &mut limit);
+        assert_eq!((&n[0]["text"], &n[0]["actions"]), (&Value::Null, &json!([])));
+        let n = notices(&mut st, host, &DmEvent::DeviceLimit(true), &mut limit);
+        assert_eq!(n[0]["actions"][0]["action"], "remove_devices");
+        assert!(notices(&mut st, host, &DmEvent::DeviceLimit(true), &mut limit).is_empty());
+        let n = notices(&mut st, host, &DmEvent::Lost { conversation_id: "c".into(), reason: "not_added".into() }, &mut limit);
+        assert_eq!(n[0]["actions"], json!([{ "label": "Ask again", "action": "ask" }]));
+    }
 
     #[test]
     fn dm_text_gets_the_same_blocks_as_a_channel() {
