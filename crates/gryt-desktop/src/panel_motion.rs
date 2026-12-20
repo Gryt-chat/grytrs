@@ -52,7 +52,8 @@ pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyEl
     if (width - full).abs() < 0.5 || full <= 0.0 {
         return panel;
     }
-    div().flex_none().w(px(width)).overflow_hidden().child(panel).into_any_element()
+    // Without h_full the panel collapses to its header for as long as the slide lasts.
+    div().flex_none().h_full().w(px(width)).overflow_hidden().child(panel).into_any_element()
 }
 
 pub fn expand(expanded: bool) -> f32 {
