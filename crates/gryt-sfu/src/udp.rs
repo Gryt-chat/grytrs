@@ -17,7 +17,7 @@ const CHALLENGE_GAP: Duration = Duration::from_millis(250);
 const CHALLENGE_PATIENCE: Duration = Duration::from_secs(2);
 const NONCES_KEPT: usize = 4;
 const ADDR_TTL: Duration = Duration::from_secs(30);
-const PONG_RATE: f64 = 64.0;
+const PONG_RATE: f64 = 20.0;
 
 pub type Spent = Arc<OnceLock<Box<dyn Fn(&str) + Send + Sync>>>;
 

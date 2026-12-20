@@ -165,19 +165,27 @@ impl Hub {
 
     fn join_as(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>, is_virtual: bool) -> Arc<Member> {
         let ceiling_bps = AtomicI64::new(if is_virtual { 0 } else { self.ceiling_of(room_id, peer_id) });
-        let old = {
+        let (old, sends) = {
             let mut s = self.state.lock().unwrap();
             s.next_id = s.next_id.wrapping_add(1);
             let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), is_virtual, out, close, bytes: OnceLock::new(), ceiling_bps, st: Mutex::default() });
             let room = s.rooms.entry(room_id.into()).or_default();
             let old = room.insert(peer_id.into(), m.clone());
+            let mut sends = vec![];
             if let Some(previous) = &old {
                 for viewer in room.values() {
                     viewer.st.lock().unwrap().wants.remove(&previous.id);
                 }
+                // A replaced UDP member never reaches leave(), so its demands go here.
+                if self.kind.controls {
+                    sends = crate::video::viewer_left(room, previous.id);
+                }
             }
-            (m, old)
+            ((m, old), sends)
         };
+        for (to, out) in sends {
+            to.send(&out);
+        }
         if let Some(c) = old.1.as_ref().and_then(|o| o.close.as_ref()) {
             c();
         }
