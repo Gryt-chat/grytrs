@@ -3335,6 +3335,7 @@ fn row_inner(
     let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
     let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
     let dim = 1.0 - 0.5 * crate::chat_motion::amount(&format!("failed:{probe_id}"), m.failed, gryt_core::spring::QUICK);
+    let wide = !bubbles && !align_right;
     let inner = div()
         .id(("msg-box", ix))
         .relative()
@@ -3361,17 +3362,17 @@ fn row_inner(
         .child({
             let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
             let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
-            let short = !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
+            let short = !wide && !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
             let shown = crate::chat_motion::amount(&format!("bar:{probe_id}"), held || crate::chat_motion::hovered(&probe_id), gryt_core::spring::BOUNCY);
             let bar_id = probe_id.clone();
             div()
                 .id(("msg-bar", ix))
                 .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
                 .absolute()
-                .bottom(gpui::relative(1.0))
-                .pb(px(4.0 * shown))
+                .when(wide, |d| d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)))
+                .when(!wide, |d| d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)))
                 .when(short, |d| d.left_0())
-                .when(!short, |d| d.right_0())
+                .when(!short && !wide, |d| d.right_0())
                 .opacity(shown.clamp(0.0, 1.0))
                 .when(shown <= 0.0, |d| d.invisible())
                 .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
@@ -3445,7 +3446,7 @@ fn row_inner(
         .self_stretch()
         .when(!bubbles, |d| d.mx(px(-8.0)))
         .when(align_right, |d| d.items_end())
-        .when(!align_right, |d| d.items_start())
+        .when(!align_right && !wide, |d| d.items_start())
         .child(
             div()
                 .flex()
@@ -3453,6 +3454,7 @@ fn row_inner(
                 .when(align_right, |d| d.items_end())
                 .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
                 .when(!bubbles, |d| d.max_w_full())
+                .when(wide, |d| d.w_full())
                 .child(crate::fade::over(inner, rgb(if bubbles { bubble_lit } else { t::NEUTRAL_4 }), None).lit(crate::chat_motion::on_bar(&probe_id))),
         );
 
