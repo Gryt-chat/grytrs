@@ -393,3 +393,19 @@ mod tests {
         assert_eq!(super::url_of("https://x/y.mp4"), "https://x/y.mp4");
     }
 }
+
+#[cfg(test)]
+mod sniff_tests {
+    fn passes(name: &str, bytes: &[u8]) -> bool {
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        super::head(path.to_str().unwrap()).is_some_and(|b| gryt_core::media_sniff::allowed(&b))
+    }
+
+    #[test]
+    fn a_local_file_is_judged_by_its_bytes_not_its_name() {
+        assert!(passes("gryt-sniff-wav.bin", b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0"));
+        assert!(!passes("gryt-sniff-asf.mp4", &[0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9]));
+        assert!(super::head("Z:/no/such/file.mp4").is_none());
+    }
+}
