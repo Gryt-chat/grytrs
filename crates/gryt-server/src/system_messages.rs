@@ -47,9 +47,9 @@ pub(crate) fn post(state: &State, text: &str) {
     }
 }
 
-// A nickname inside mention link text, minus what would end or break the link: brackets, newlines, backslashes, angle brackets.
+// A nickname inside mention link text, minus what would end or break the link: brackets, line breaks, backslashes, angle brackets.
 pub(crate) fn label(nickname: &str) -> String {
-    nickname.chars().filter(|c| !matches!(c, '[' | ']' | '\n' | '\\' | '<' | '>')).collect()
+    nickname.chars().filter(|c| !matches!(c, '[' | ']' | '\r' | '\n' | '\\' | '<' | '>')).collect()
 }
 
 pub(crate) fn joined(nickname: &str, server_user_id: &str) -> String {
@@ -67,13 +67,14 @@ mod tests {
 
     #[test]
     fn a_nickname_cannot_break_out_of_its_mention() {
-        for nick in ["x](https://evil.example) [y", "back\\", "<https://evil.example>", "two\nlines"] {
+        for nick in ["x](https://evil.example) [y", "back\\", "<https://evil.example>", "two\nlines", "two\r\rlines"] {
             let line = super::joined(nick, "u1");
             match runs(&line).first() {
                 Some(Run::Token { target: Target::User(id), .. }) => assert_eq!(id, "u1", "{line}"),
                 other => panic!("{line} starts with {other:?}"),
             }
             assert!(line.ends_with("](mention:u1) joined the server") && line.matches("](").count() == 1, "{line}");
+            assert!(!line.contains(['\r', '\n']), "{line:?}");
         }
         assert_eq!(super::left("Kari", "u2"), "[@Kari](mention:u2) left the server");
     }
