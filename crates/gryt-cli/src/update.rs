@@ -31,30 +31,29 @@ struct Release {
     assets: Vec<Asset>,
 }
 
-fn latest_stable() -> Result<Release, String> {
-    let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", LIMIT)?;
-    serde_json::from_slice(&body).map_err(|e| e.to_string())
-}
-
-pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
+fn latest(beta: bool, limit: Duration) -> Result<Release, String> {
     if !beta {
         let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", limit)?;
-        return serde_json::from_slice::<Release>(&body).map(|r| r.tag_name).map_err(|e| e.to_string());
+        return serde_json::from_slice(&body).map_err(|e| e.to_string());
     }
     let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases?per_page=10", limit)?;
     let list: Vec<Release> = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    list.into_iter().find(|r| !r.draft).map(|r| r.tag_name).ok_or_else(|| "no installable release found".into())
+    list.into_iter().find(|r| !r.draft).ok_or_else(|| "no installable release found".into())
 }
 
-pub fn apply_newest() -> Result<String, String> {
-    let release = latest_stable()?;
+pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
+    latest(beta, limit).map(|r| r.tag_name)
+}
+
+pub fn apply_newest(beta: bool) -> Result<String, String> {
+    let release = latest(beta, LIMIT)?;
     apply(&release, &self_path()?)?;
     Ok(release.tag_name)
 }
 
-pub fn run_cli(version: &str, args: &[String]) -> i32 {
+pub fn run_cli(version: &str, beta: bool, args: &[String]) -> i32 {
     let check_only = args.first().is_some_and(|a| a == "--check" || a == "check");
-    let release = match latest_stable() {
+    let release = match latest(beta, LIMIT) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("gryt: could not reach the releases API: {e}");

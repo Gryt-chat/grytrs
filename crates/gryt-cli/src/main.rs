@@ -47,7 +47,7 @@ fn main() {
         "doctor" => std::process::exit(doctor::run(&store)),
         "remove" | "rm" => std::process::exit(remove::run_cli(&store, &args[1..])),
         "pull" => std::process::exit(pull::run_cli(&store, &args[1..])),
-        "update" => std::process::exit(update::run_cli(VERSION, &args[1..])),
+        "update" => std::process::exit(update::run_cli(VERSION, store.preferences().is_beta(), &args[1..])),
         other => fatal(format!("unknown command {}; run gryt help", config::go_quote(other))),
     }
 }
