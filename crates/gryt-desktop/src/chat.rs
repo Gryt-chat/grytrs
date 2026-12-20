@@ -82,7 +82,7 @@ fn reply_row(m: &Message, page: &[Message], channels: &[(String, String)], view:
         .h(px(row_h / 2.0 + 4.0))
         .border_l_2()
         .border_t_2()
-        .rounded_tl(px(6.0))
+        .rounded_tl(px((t::radius_sm() * 0.75).min(row_h / 2.0 + 4.0)))
         .border_color(rgb(t::NEUTRAL_7));
     let excerpt = div()
         .flex_1()
