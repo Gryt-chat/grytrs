@@ -11980,6 +11980,8 @@ impl Render for Client {
         google_fonts::sync(window, cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::sweep(window);
+        images::sweep(window, cx);
+        banner::sweep(window, cx);
         #[cfg(windows)]
         face_debug::sweep(window);
         if (window.zoom() - display::ui_scale()).abs() > 0.001 {
