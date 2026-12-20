@@ -863,8 +863,7 @@ pub struct Shared {
     pub emoji_skipped: Option<String>,
     pub emoji_editing: Option<String>,
     pub emoji_error: Option<String>,
-    pub emoji_selected: Vec<String>,
-    pub emoji_anchor: Option<String>,
+    pub emoji_picks: emoji_list::Picks,
     pub emoji_selecting: bool,
     pub emoji_doomed: Vec<String>,
     pub emoji_doom: u64,
@@ -1531,7 +1530,7 @@ impl Client {
                             }
                         }
                         "drop" => {
-                            self.shared.lock().expect("ui state").emoji_selected = rest.split(',').filter(|n| !n.is_empty()).map(str::to_string).collect();
+                            self.shared.lock().expect("ui state").emoji_picks.selected = rest.split(',').filter(|n| !n.is_empty()).map(str::to_string).collect();
                             self.delete_picked_emoji(cx);
                         }
                         "undo" => self.toast_action("emoji-undo", &toasts::Action::UndoEmojiDelete),
@@ -8437,23 +8436,33 @@ impl Client {
         custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).filter(|n| !st.emoji_doomed.contains(n)).collect()
     }
 
+    pub fn press_emoji(&mut self, name: &str) {
+        self.shared.lock().expect("ui state").emoji_picks.press(name);
+    }
+
+    pub fn drag_emoji(&mut self, name: &str) -> bool {
+        let order = self.emoji_names();
+        self.shared.lock().expect("ui state").emoji_picks.drag(&order, name)
+    }
+
     pub fn click_emoji(&mut self, name: &str, range: bool, toggle: bool) {
         let order = self.emoji_names();
         let mut st = self.shared.lock().expect("ui state");
-        let toggle = toggle || st.emoji_selecting || !st.emoji_selected.is_empty();
-        let st = &mut *st;
-        emoji_list::click(&mut st.emoji_selected, &mut st.emoji_anchor, &order, name, range, toggle);
+        if st.emoji_picks.dragged() {
+            return;
+        }
+        let toggle = toggle || st.emoji_selecting || !st.emoji_picks.selected.is_empty();
+        st.emoji_picks.click(&order, name, range, toggle);
     }
 
     pub fn select_all_emoji(&mut self) {
         let all = self.emoji_names();
-        self.shared.lock().expect("ui state").emoji_selected = all;
+        self.shared.lock().expect("ui state").emoji_picks.all(&all);
     }
 
     pub fn clear_emoji_selection(&mut self) {
         let mut st = self.shared.lock().expect("ui state");
-        st.emoji_selected.clear();
-        st.emoji_anchor = None;
+        st.emoji_picks = Default::default();
         st.emoji_selecting = false;
     }
 
@@ -8462,11 +8471,10 @@ impl Client {
         self.send_doomed_emoji();
         let doom = {
             let mut st = self.shared.lock().expect("ui state");
-            let picked = std::mem::take(&mut st.emoji_selected);
+            let picked = std::mem::take(&mut st.emoji_picks).selected;
             if picked.is_empty() {
                 return;
             }
-            st.emoji_anchor = None;
             st.emoji_selecting = false;
             let mut toast = toasts::line("emoji-undo", format!("Deleted {} emoji", picked.len()), toasts::Tone::Plain, now_ms());
             toast.until = now_ms() + 5_000;
