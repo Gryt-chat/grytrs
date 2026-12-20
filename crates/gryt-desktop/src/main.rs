@@ -694,8 +694,6 @@ pub struct Shared {
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
-    pub tile_layout: voice_view::TileLayout,
-    pub two_person: voice_view::TwoPerson,
     pub dm_query: String,
     pub dm_friends_tab: bool,
     pub dm_hidden_expanded: bool,
@@ -3010,14 +3008,7 @@ impl Client {
                         });
                     }
                 }
-                R::Tiles(which) => {
-                    let mut st = self.shared.lock().expect("ui state");
-                    st.tile_layout = match which.trim() {
-                        "meet" => voice_view::TileLayout::Meet,
-                        "large" => voice_view::TileLayout::Large,
-                        _ => voice_view::TileLayout::Bento,
-                    };
-                }
+                R::Tiles(which) => tile_picker::show_layout(tile_picker::layout_from(which.trim())),
                 R::Alone(rest) => {
                     *SFU_ALONE_SECONDS.lock().expect("alone") = rest.trim().parse().ok();
                     let mut st = self.shared.lock().expect("ui state");
