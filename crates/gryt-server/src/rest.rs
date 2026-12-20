@@ -55,8 +55,8 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
     let limit = match truthy("limit") {
         Some(true) => {
             let n = q["limit"].as_deref().map_or(f64::NAN, number);
-            // SQLite reads a negative LIMIT as no limit.
-            if n.is_nan() { n } else { n.clamp(0.0, 200.0) }
+            // SQLite reads a negative LIMIT as no limit; 1 matches chat:fetch.
+            if n.is_nan() { n } else { n.clamp(1.0, 200.0) }
         }
         _ => 50.0,
     };
@@ -93,7 +93,7 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
 #[cfg(test)]
 mod tests {
     #[tokio::test]
-    async fn a_negative_limit_does_not_return_the_whole_history() {
+    async fn a_limit_below_one_returns_one_message() {
         const HOST: &str = "127.0.0.1:5001";
         let dir = std::env::temp_dir().join(format!("gryt-server-rest-limit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -119,7 +119,8 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&body).unwrap()["items"].as_array().unwrap().len()
         };
         assert_eq!(items("limit=2").await, 2);
-        assert!(items("limit=-1").await <= 1);
+        assert_eq!(items("limit=-1").await, 1);
+        assert_eq!(items("limit=0").await, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
