@@ -198,8 +198,28 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
     join_within(grant, JOIN_TIMEOUT).await
 }
 
+// As @gryt/voice's selectBestSfuUrl: of several, the first whose /health answers in 2 s, else the first listed.
+async fn fastest(urls: &[String]) -> String {
+    use futures_util::StreamExt;
+    let ws: Vec<String> = urls.iter().map(|u| url_from_grant(u)).collect();
+    let mut pings: futures_util::stream::FuturesUnordered<_> = ws
+        .iter()
+        .skip(usize::from(ws.len() < 2))
+        .map(|u| async move {
+            let health = format!("{}/health", u.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1).trim_end_matches('/'));
+            matches!(tokio::time::timeout(std::time::Duration::from_secs(2), crate::http::get(&health, 4096)).await, Ok(Ok(_))).then_some(u)
+        })
+        .collect();
+    while let Some(answer) = pings.next().await {
+        if let Some(url) = answer {
+            return url.clone();
+        }
+    }
+    ws.first().cloned().unwrap_or_default()
+}
+
 async fn join_within(grant: &crate::protocol::VoiceGrant, limit: std::time::Duration) -> Result<(AudioUdp, SfuLink), Error> {
-    let url = url_from_grant(&grant.sfu_url);
+    let url = if grant.sfu_urls.is_empty() { url_from_grant(&grant.sfu_url) } else { fastest(&grant.sfu_urls).await };
     tokio::time::timeout(limit, handshake(&url, grant)).await.map_err(|_| Error::Connect(format!("{url}: timed out")))?
 }
 
@@ -475,6 +495,30 @@ mod tests {
         assert_eq!(url_from_grant("sfu.example.com"), "wss://sfu.example.com");
         assert_eq!(url_from_grant("ws://sfu.example.com"), "ws://sfu.example.com");
         assert_eq!(url_from_grant("https://sfu.example.com"), "wss://sfu.example.com");
+    }
+
+    #[test]
+    fn of_several_sfus_the_one_that_answers_is_dialled() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let live = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let (dead, up) = (silent.local_addr().unwrap(), live.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let _held = silent.accept().await.unwrap();
+                let (mut tcp, _) = live.accept().await.unwrap();
+                let _ = tcp.read(&mut [0u8; 1024]).await;
+                tcp.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok").await.unwrap();
+                drop(tcp);
+                std::future::pending::<()>().await
+            });
+            let started = std::time::Instant::now();
+            assert_eq!(fastest(&[format!("{dead}"), format!("{up}")]).await, format!("ws://{up}"));
+            assert!(started.elapsed() < std::time::Duration::from_secs(1), "waited for the silent one");
+            assert_eq!(fastest(&[format!("{dead}")]).await, format!("ws://{dead}"), "one is dialled without a ping");
+            server.abort();
+        });
     }
 
     #[test]
