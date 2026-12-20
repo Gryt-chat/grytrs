@@ -3,6 +3,7 @@ use std::collections::HashMap;
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
 pub(crate) const PORTED_FROM: &str = "1.13.2";
 const JWT_SECRET_FILE: &str = "jwt_secret";
+const PLACEHOLDER_SECRETS: [&str; 3] = ["your-secret-key-change-in-production", "change-me-in-production", "change-me-to-something-random"];
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
 
@@ -141,8 +142,14 @@ impl Config {
     }
 
     pub fn startup_error(&self) -> Option<&'static str> {
-        (self.production && self.jwt_secret.is_empty()).then_some(
-            "FATAL: JWT_SECRET is not set. Set a strong secret via JWT_SECRET env var before running in production.",
+        if !self.production {
+            return None;
+        }
+        if self.jwt_secret.is_empty() {
+            return Some("FATAL: JWT_SECRET is not set. Set a strong secret via JWT_SECRET env var before running in production.");
+        }
+        PLACEHOLDER_SECRETS.contains(&self.jwt_secret.as_str()).then_some(
+            "FATAL: JWT_SECRET is the placeholder from an example file. Set a strong secret via JWT_SECRET env var before running in production.",
         )
     }
 
@@ -278,6 +285,8 @@ mod tests {
         assert!(cfg(&[]).startup_error().is_none());
         assert!(cfg(&[("NODE_ENV", "production")]).startup_error().is_some());
         assert!(cfg(&[("NODE_ENV", "production"), ("JWT_SECRET", "s")]).startup_error().is_none());
+        assert!(cfg(&[("NODE_ENV", "production"), ("JWT_SECRET", "change-me-in-production")]).startup_error().is_some());
+        assert!(cfg(&[("JWT_SECRET", "change-me-in-production")]).startup_error().is_none());
     }
 
     #[test]
