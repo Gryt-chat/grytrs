@@ -300,7 +300,7 @@ impl gpui::Element for Pills {
                 Some(Placed { range: range.clone(), row: f32::from(a.y), x0: f32::from(a.x), x1: f32::from(b.x), top, side, wide, picture })
             })
             .collect();
-        // Emoji sent with nothing between them touch; each run is centred in the space its gaps take.
+        // Emoji sent with nothing between them touch; a run starts where its first emoji alone would.
         let mut i = 0;
         while i < placed.len() {
             let mut j = i + 1;
@@ -308,7 +308,7 @@ impl gpui::Element for Pills {
                 j += 1;
             }
             let run = &placed[i..j];
-            let mut x = (run[0].x0 + run[run.len() - 1].x1 - run.iter().map(|p| p.wide).sum::<f32>()) / 2.0;
+            let mut x = (run[0].x0 + run[0].x1 - run[0].wide) / 2.0;
             for p in run {
                 if let Some(picture) = &p.picture {
                     let bounds = gpui::Bounds::new(gpui::point(px(x), px(p.top)), gpui::size(px(p.wide), px(p.side)));
