@@ -10204,10 +10204,10 @@ fn sidebar_row(
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
+            // The voice card behind the row carries the in-call fill; a fill here too would stack with it.
             .when(tint > 0.0 && !selected, |d| {
-                let fill = gpui::Rgba { a: tint, ..rgb(t::ACCENT_3) };
                 let text = rgb(t::mix(t::ACCENT_11, t::TEXT, tint));
-                d.fills(fill, fill).text(text, text)
+                d.fills(gpui::transparent_black(), gpui::transparent_black()).text(text, text)
             })
             .when(tint > 0.0 && !selected && !icons, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
             .child(
