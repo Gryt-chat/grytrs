@@ -218,7 +218,7 @@ pub async fn get_following_watched(url: &str, cap: usize, reading: Option<Watche
 
 // A Location as a browser reads it: absolute, scheme-relative, root-relative, or relative to the current path.
 fn resolve(base: &str, next: &str) -> String {
-    if next.contains("://") {
+    if next.split(['/', '?', '#']).next().is_some_and(|s| s.ends_with(':')) {
         return next.to_string();
     }
     if let Some(rest) = next.strip_prefix("//") {
@@ -523,6 +523,7 @@ mod tests {
         assert_eq!(super::resolve(base, "https://b.example/f"), "https://b.example/f");
         assert_eq!(super::resolve(base, "//cdn.example/f"), "https://cdn.example/f");
         assert_eq!(super::resolve(base, "/root"), "https://a.example/root");
+        assert_eq!(super::resolve(base, "/login?next=https://b.example/"), "https://a.example/login?next=https://b.example/");
         assert_eq!(super::resolve(base, "other"), "https://a.example/dl/v1/other");
         assert_eq!(super::resolve("https://a.example", "f"), "https://a.example/f");
         assert_eq!(super::resolve(base, "?y=2"), "https://a.example/dl/v1/file?y=2");
