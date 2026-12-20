@@ -7,6 +7,8 @@ use gpui::{prelude::*, AnyElement, Image, ImageFormat, RenderImage};
 use gryt_core::links::PalettePoint;
 
 const CAP: usize = 4 * 1024 * 1024;
+const BUDGET: u64 = 512 * 1024 * 1024;
+const IDLE_MS: i64 = 15_000;
 
 type Held = Arc<Mutex<HashMap<String, Option<Arc<Image>>>>>;
 
@@ -15,6 +17,13 @@ pub struct Images {
     asked: Mutex<HashSet<String>>,
     unreadable: Arc<Mutex<HashMap<String, usize>>>,
     tx: Sender<String>,
+    used: Arc<Mutex<HashMap<String, Use>>>,
+}
+
+#[derive(Clone, Copy)]
+struct Use {
+    bytes: u64,
+    at: i64,
 }
 
 static LOCAL: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
@@ -253,11 +262,12 @@ impl Images {
     fn new() -> Self {
         let held: Held = Arc::new(Mutex::new(HashMap::new()));
         let unreadable: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
+        let used: Arc<Mutex<HashMap<String, Use>>> = Arc::new(Mutex::new(HashMap::new()));
         let (tx, rx) = channel::<String>();
         let rx = Arc::new(Mutex::new(rx));
         // Several fetchers, so one slow URL can't hold up every avatar and emoji behind it.
         for _ in 0..4 {
-            let (rx, into, count) = (rx.clone(), held.clone(), unreadable.clone());
+            let (rx, into, count, used) = (rx.clone(), held.clone(), unreadable.clone(), used.clone());
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -310,12 +320,16 @@ impl Images {
                             None
                         }
                     };
-                    into.lock().expect("images").insert(gryt_core::files::cache_key(&url), image);
+                    let key = gryt_core::files::cache_key(&url);
+                    if let Some(image) = &image {
+                        used.lock().expect("images").insert(key.clone(), Use { bytes: decoded_bytes(image), at: crate::now_ms() });
+                    }
+                    into.lock().expect("images").insert(key, image);
                     crate::wake();
                 }
             });
         }
-        Self { held, asked: Mutex::new(HashSet::new()), unreadable, tx }
+        Self { held, asked: Mutex::new(HashSet::new()), unreadable, tx, used }
     }
 
     pub fn unreadable(&self) -> Vec<(String, usize)> {
@@ -339,7 +353,9 @@ impl Images {
     }
 
     pub fn put(&self, url: &str, image: Arc<Image>) {
-        self.held.lock().expect("images").insert(gryt_core::files::cache_key(url), Some(image));
+        let key = gryt_core::files::cache_key(url);
+        self.used.lock().expect("images").insert(key.clone(), Use { bytes: decoded_bytes(&image), at: crate::now_ms() });
+        self.held.lock().expect("images").insert(key, Some(image));
     }
 
     pub fn loaded(&self) -> usize {
@@ -349,12 +365,75 @@ impl Images {
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
         let key = gryt_core::files::cache_key(url);
         if let Some(slot) = self.held.lock().expect("images").get(&key) {
+            if let Some(used) = self.used.lock().expect("images").get_mut(&key) {
+                used.at = crate::now_ms();
+            }
             return slot.clone();
         }
         if self.asked.lock().expect("images").insert(key) {
             let _ = self.tx.send(url.to_string());
         }
         None
+    }
+}
+
+// What GPUI holds once it decodes the picture: every frame at the full canvas, four bytes a pixel.
+fn decoded_bytes(image: &Image) -> u64 {
+    let b = &image.bytes;
+    let (canvas, frames) = match image.format {
+        ImageFormat::Pnm => return b.len() as u64,
+        ImageFormat::Gif => gif_frames(b),
+        ImageFormat::Webp => webp_frames(b),
+        _ => (image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok()).unwrap_or_default(), Vec::new()),
+    };
+    canvas.0 as u64 * canvas.1 as u64 * 4 * frames.len().max(1) as u64
+}
+
+// Least recently shown first, down to three quarters of the budget, and never a picture shown in the last IDLE_MS.
+fn to_evict(used: &HashMap<String, Use>, now: i64, budget: u64) -> Vec<String> {
+    let mut total: u64 = used.values().map(|u| u.bytes).sum();
+    if total <= budget {
+        return Vec::new();
+    }
+    let mut idle: Vec<_> = used.iter().filter(|(_, u)| now - u.at > IDLE_MS).collect();
+    idle.sort_by_key(|(_, u)| u.at);
+    let mut out = Vec::new();
+    for (key, u) in idle {
+        if total <= budget / 4 * 3 {
+            break;
+        }
+        total -= u.bytes;
+        out.push(key.clone());
+    }
+    out
+}
+
+pub fn sweep(window: &mut gpui::Window, cx: &mut gpui::App) {
+    static LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let now = crate::now_ms();
+    if now - LAST.load(std::sync::atomic::Ordering::Relaxed) < 1000 {
+        return;
+    }
+    LAST.store(now, std::sync::atomic::Ordering::Relaxed);
+    let images = cache();
+    let gone = to_evict(&images.used.lock().expect("images"), now, BUDGET);
+    for key in gone {
+        images.used.lock().expect("images").remove(&key);
+        images.asked.lock().expect("images").remove(&key);
+        let Some(Some(image)) = images.held.lock().expect("images").remove(&key) else { continue };
+        // The texture stays on the GPU until it's dropped by hand; removing the asset only frees the decoded copy.
+        if image.is_asset_cached(cx) {
+            if let Some(render) = image.clone().get_render_image(window, cx) {
+                cx.drop_image(render, Some(window));
+            }
+            image.clone().remove_asset(cx);
+        }
+        if cx.has_asset::<Decoded>(&image) {
+            if let Some(Ok(render)) = window.get_asset::<Decoded>(&image, cx) {
+                cx.drop_image(render, Some(window));
+            }
+            cx.remove_asset::<Decoded>(&image);
+        }
     }
 }
 
@@ -479,6 +558,26 @@ fn mesh(points: &[PalettePoint], w: u32, h: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eviction_takes_the_longest_unseen_first_and_spares_recent_ones() {
+        let at = |bytes, at| Use { bytes, at };
+        let used: HashMap<String, Use> = [("old".to_string(), at(40, 0)), ("older".to_string(), at(40, -5)), ("recent".to_string(), at(40, 99_000))].into();
+        assert!(to_evict(&used, 100_000, 200).is_empty(), "under budget nothing goes");
+        assert_eq!(to_evict(&used, 100_000, 100), vec!["older".to_string(), "old".to_string()]);
+        assert_eq!(to_evict(&used, 100_000, 110), vec!["older".to_string()], "stops at three quarters of the budget");
+        let all_recent: HashMap<String, Use> = [("a".to_string(), at(400, 99_000))].into();
+        assert!(to_evict(&all_recent, 100_000, 100).is_empty(), "a picture on screen stays even over budget");
+    }
+
+    #[test]
+    fn decoded_size_is_the_canvas_at_four_bytes_a_pixel() {
+        let mut png = Vec::new();
+        image::RgbaImage::new(30, 20).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        assert_eq!(decoded_bytes(&Image::from_bytes(ImageFormat::Png, png)), 30 * 20 * 4);
+        assert_eq!(decoded_bytes(&Image::from_bytes(ImageFormat::Pnm, vec![0; 77])), 77);
+    }
+
 
     fn pixel(m: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
         let at = ((y * w + x) * 4) as usize;
