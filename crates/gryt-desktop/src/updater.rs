@@ -518,6 +518,7 @@ fn switch(window: gpui::WindowBounds, host: &str) {
         return eprintln!("update   couldn't switch to {version}: {e}");
     }
     remember(window, host, version.clone());
+    crate::crash::hand_focus_on();
     if std::process::Command::new(root.join("GrytRS.exe")).args(crate::crash::launch_args()).env(crate::crash::RESTARTED, "1").current_dir(&root).spawn().is_ok() {
         crate::crash::leave(0);
     }
