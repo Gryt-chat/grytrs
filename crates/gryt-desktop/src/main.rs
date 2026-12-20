@@ -4388,6 +4388,9 @@ impl Client {
         };
         configure_engine(&engine);
         self.engine = engine;
+        if in_call {
+            self.send_bitrate(self.call_cap());
+        }
         self.routed = false;
         self.monitor_sent = 0;
         self.spectrum_sent = "spectrum 0";
@@ -9678,7 +9681,18 @@ impl Client {
 
     pub(crate) fn set_bitrate(&mut self, bitrate: i32) {
         self.bitrate = bitrate;
-        self.engine.send(&format!("bitrate {bitrate}"));
+        self.send_bitrate(self.call_cap());
+    }
+
+    fn call_cap(&self) -> Option<i64> {
+        let server = self.call_server().0;
+        let st = server.lock().expect("ui state");
+        let id = st.in_voice.clone()?;
+        st.channels.iter().find(|c| c.id == id).and_then(|c| c.max_bitrate)
+    }
+
+    fn send_bitrate(&self, cap: Option<i64>) {
+        self.engine.send(&format!("bitrate {}", capped_bitrate(self.bitrate, cap)));
     }
 
     fn voice_state(&self) -> VoiceState {
@@ -9752,6 +9766,8 @@ impl Client {
             st.status = "asking for a voice seat".into();
             st.in_voice = Some(channel_id.to_string());
         }
+        let cap = self.shared.lock().expect("ui state").channels.iter().find(|c| c.id == channel_id).and_then(|c| c.max_bitrate);
+        self.send_bitrate(cap);
         // `voice:channel:joined` waits for the grant: the server only knows the room once the request has finished.
         let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
     }
@@ -9787,6 +9803,7 @@ impl Client {
     }
 
     fn restore_channel_rules(&mut self) {
+        self.send_bitrate(None);
         let Some((ptt, rnnoise, esports)) = self.channel_rules.take() else {
             return;
         };
@@ -13182,6 +13199,11 @@ fn denoise_line(rnnoise: bool, esports: bool) -> &'static str {
     if rnnoise && !esports { "denoise 1" } else { "denoise 0" }
 }
 
+// A channel's maxBitrate caps the user's own setting, as in @gryt/voice.
+fn capped_bitrate(user: i32, cap: Option<i64>) -> i64 {
+    cap.filter(|c| *c > 0).map_or(user as i64, |c| c.min(user as i64))
+}
+
 fn configure_engine(engine: &voice::Engine) {
     let (rnnoise, esports, output) = user_store_file::switches();
     let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
@@ -15266,6 +15288,17 @@ fn hide_dm_with(st: &mut Shared, server_user_id: &str) {
         hidden_dms::save(&st.host, &st.me, &st.hidden);
         st.unread.remove(&id);
         st.first_unread.remove(&id);
+    }
+}
+
+#[cfg(test)]
+mod bitrate_tests {
+    #[test]
+    fn a_channel_cap_lowers_but_never_raises_the_bitrate() {
+        assert_eq!(super::capped_bitrate(64_000, Some(32_000)), 32_000);
+        assert_eq!(super::capped_bitrate(64_000, Some(128_000)), 64_000);
+        assert_eq!(super::capped_bitrate(64_000, None), 64_000);
+        assert_eq!(super::capped_bitrate(64_000, Some(0)), 64_000);
     }
 }
 
