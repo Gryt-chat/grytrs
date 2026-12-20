@@ -17,6 +17,10 @@ use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
 
 fn avatar(m: &Message, view: &Shared, size: f32, cx: &mut Context<Client>) -> AnyElement {
+    avatar_keyed(m, view, size, format!("chat-avatar:{}", m.message_id), cx)
+}
+
+fn avatar_keyed(m: &Message, view: &Shared, size: f32, key: String, cx: &mut Context<Client>) -> AnyElement {
     let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
     let file = member.and_then(|r| r.avatar.clone()).or_else(|| m.sender_avatar_file_id.clone()).unwrap_or_default();
     let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
@@ -31,7 +35,6 @@ fn avatar(m: &Message, view: &Shared, size: f32, cx: &mut Context<Client>) -> An
     }
     let face = crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size);
     let Some(id) = member.map(|r| r.id.clone()) else { return face.into_any_element() };
-    let key = format!("chat-avatar:{}", m.message_id);
     div()
         .id(gpui::SharedString::from(key.clone()))
         .relative()
@@ -39,11 +42,85 @@ fn avatar(m: &Message, view: &Shared, size: f32, cx: &mut Context<Client>) -> An
         .cursor_pointer()
         .child(crate::probe::probe(key.clone()))
         .child(face)
-        .on_release(cx.listener(move |this, _, _, cx| {
+        .stop_press().on_release(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
             this.toggle_card_from(&id, &key);
             cx.notify();
         }))
         .into_any_element()
+}
+
+// A sender's name opens their card, like their avatar; non-members stay plain text.
+fn name_link(m: &Message, view: &Shared, key: String, name: gpui::Div, cx: &mut Context<Client>) -> AnyElement {
+    let Some(id) = m.sender_id.clone().filter(|id| view.members.iter().any(|r| &r.id == id)) else { return name.into_any_element() };
+    name.id(gpui::SharedString::from(key.clone()))
+        .relative()
+        .cursor_pointer()
+        .hover(|d| d.underline())
+        .child(crate::probe::probe(key.clone()))
+        .stop_press().on_release(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.toggle_card_from(&id, &key);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+const AVATAR: f32 = 51.0;
+const COLUMN: f32 = 63.0;
+
+// Above the header: a line curls from the avatar to the quoted author; the row jumps, their name and face open the card.
+fn reply_row(m: &Message, page: &[Message], channels: &[(String, String)], view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = m.reply_to.clone()?;
+    let quoted = page.iter().find(|q| q.message_id == id);
+    let row_h = 22.0;
+    let spine = div()
+        .absolute()
+        .left(px(AVATAR / 2.0 - 1.0))
+        .top(px(row_h / 2.0))
+        .w(px(COLUMN - AVATAR / 2.0 - 5.0))
+        .h(px(row_h / 2.0 + 4.0))
+        .border_l_2()
+        .border_t_2()
+        .rounded_tl(px((t::radius_sm() * 0.75).min(row_h / 2.0 + 4.0)))
+        .border_color(rgb(t::NEUTRAL_7));
+    let excerpt = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .text_color(rgb(t::NEUTRAL_11))
+        .group_hover("reply-row", |d| d.text_color(rgb(t::NEUTRAL_12)))
+        .when(quoted.is_none(), |d| d.italic().font_family(t::font_body_italic()))
+        .child(reply_preview(quoted, channels, 160));
+    Some(
+        div()
+            .id(gpui::SharedString::from(format!("reply-row-{}", m.message_id)))
+            .group("reply-row")
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .h(px(row_h))
+            .mb(px(4.0))
+            .pl(px(COLUMN))
+            .text_size(px(13.0))
+            .cursor_pointer()
+            .child(spine)
+            .when_some(quoted, |d, q| {
+                let colour = role_colour(view, q.sender_id.as_deref()).unwrap_or(t::NEUTRAL_12);
+                let name = div().flex_none().font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(colour)).child(q.who().to_string());
+                d.child(avatar_keyed(q, view, 16.0, format!("reply-avatar:{}", m.message_id), cx))
+                    .child(name_link(q, view, format!("reply-name:{}", m.message_id), name, cx))
+            })
+            .child(excerpt)
+            .on_release(cx.listener(move |this, _, _, cx| {
+                this.jump_to_message(&id);
+                cx.notify();
+            }))
+            .into_any_element(),
+    )
 }
 
 fn body_px(system: bool) -> f32 {
@@ -2904,7 +2981,7 @@ fn starts_group(messages: &[Message], ix: usize) -> bool {
     let Some(m) = messages.get(ix) else { return false };
     let Some(prev) = ix.checked_sub(1).and_then(|p| messages.get(p)) else { return true };
     let day = |m: &Message| m.created_at_ms().and_then(crate::local_day);
-    day(m) != day(prev) || !m.groups_with(prev)
+    day(m) != day(prev) || !m.groups_with(prev) || m.reply_to.is_some()
 }
 
 static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -3192,8 +3269,8 @@ fn row_inner(
                 .items_baseline()
                 .gap_2()
                 .mb(px(2.0))
-                .child(
-                    div()
+                .child({
+                    let name = div()
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(20.0))
                         .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
@@ -3206,8 +3283,9 @@ fn row_inner(
                             "system".to_string()
                         } else {
                             m.who().to_string()
-                        })),
-                )
+                        }));
+                    if system { name.into_any_element() } else { name_link(&m, view, format!("chat-name:{}", m.message_id), name, cx) }
+                })
                 .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
                 .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
                 .children(webhook.then(webhook_tag))
@@ -3299,7 +3377,7 @@ fn row_inner(
                 .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
         })
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m) && !view.dm_open.as_deref().is_some_and(|id| crate::not_encrypted::marks_hidden(&view.host, id))).then(|| unencrypted_dot(ix, align_right)))
-        .children(reply_quote(&m, messages, &seen, cx))
+        .when(compact || bubbles, |d| d.children(reply_quote(&m, messages, &seen, cx)))
         .map(|d| {
             if hidden == 0 {
                 return d.children(body);
@@ -3390,14 +3468,15 @@ fn row_inner(
         .children(name_line.filter(|_| !compact))
         .children(if compact { None } else { content.take() });
 
-    let lead_row = || {
+    let mut lead_name = Some(name_link(&m, view, format!("chat-name:{}", m.message_id), div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(name_colour)).child(m.who().to_string()), cx));
+    let mut lead_row = || {
         div()
             .flex()
             .items_baseline()
             .gap(px(6.0))
             .when(align_right, |d| d.flex_row_reverse())
             .child(div().text_size(px(11.0)).text_color(rgb(t::NEUTRAL_9)).child(lead_time.clone()))
-            .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(name_colour)).child(m.who().to_string()))
+            .children(lead_name.take())
             .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
     };
     let mini_row = (compact && mini).then(|| {
@@ -3411,6 +3490,7 @@ fn row_inner(
             .when(!lead_inline, |d| d.child(lead_row()))
             .children(content.take())
     });
+    let mut compact_name = Some(name_link(&m, view, format!("chat-name:{}", m.message_id), div().flex_none().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(name_colour)).child(m.who().to_string()), cx));
     let compact_row = (compact && !mini).then(|| {
         div()
             .flex()
@@ -3421,15 +3501,7 @@ fn row_inner(
             .when(has_text, |d| d.items_baseline())
             .when(!has_text, |d| d.items_start())
             .child(compact_time(&m, align_right))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(t::TEXT_SM))
-                    .font_family(t::font_body_bold())
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(name_colour))
-                    .child(m.who().to_string()),
-            )
+            .children(compact_name.take())
             .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
             .child(div().flex().flex_col().flex_1().min_w(px(0.0)).children(content.take()))
     });
@@ -3454,7 +3526,8 @@ fn row_inner(
         }
     });
 
-    let hovered = div().flex().flex_col().w_full().children(cozy_row).children(compact_row).children(mini_row);
+    let reply = (!compact && !bubbles && !align_right).then(|| reply_row(&m, messages, &seen, view, cx)).flatten();
+    let hovered = div().flex().flex_col().w_full().children(reply).children(cozy_row).children(compact_row).children(mini_row);
 
     let menu_for = m.message_id.clone();
     let hover_id = m.message_id.clone();
