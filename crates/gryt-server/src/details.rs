@@ -94,7 +94,7 @@ pub(crate) fn plan_message(mode: &str) -> &'static str {
     }
 }
 
-pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str) -> bool {
+pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str, payload: &Value) -> bool {
     let Some(cfg) = state.db.as_ref().and_then(|db| members::server_config(&db.lock().unwrap()).ok().flatten()) else { return false };
     let refused = match cfg.plan_mode {
         "paused" => {
@@ -105,7 +105,16 @@ pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str) -> bool {
         _ => false,
     };
     if refused {
-        conn.emit("server:plan_mode", json!({ "error": cfg.plan_mode, "message": plan_message(cfg.plan_mode), "event": event }));
+        let mut error = json!({ "error": cfg.plan_mode, "message": plan_message(cfg.plan_mode) });
+        // A chat event fails its own pending row, by nonce when it has one.
+        match payload.get("nonce").and_then(Value::as_str) {
+            _ if !event.starts_with("chat:") => {
+                error["event"] = event.into();
+                conn.emit("server:plan_mode", error)
+            }
+            Some(n) => conn.emit_args("chat:error", vec![error, json!({ "nonce": n })]),
+            None => conn.emit("chat:error", error),
+        }
     }
     refused
 }
