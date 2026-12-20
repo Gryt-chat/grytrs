@@ -11,7 +11,8 @@ pub const SHEET: Preset = Preset { stiffness: 400.0, damping: 36.0, mass: 1.0 };
 pub const SHEET_BUTTON: Preset = Preset { stiffness: 400.0, damping: 24.0, mass: 1.0 };
 
 thread_local! {
-    static MOUNTED: RefCell<HashMap<String, (i64, i64)>> = RefCell::new(HashMap::new());
+    static MOUNTED: RefCell<HashMap<String, (i64, u64)>> = RefCell::new(HashMap::new());
+    static FRAME: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static FADES: RefCell<HashMap<String, (bool, f32, i64)>> = RefCell::new(HashMap::new());
     static GLIDES: RefCell<HashMap<String, (f32, f32, i64, i64)>> = RefCell::new(HashMap::new());
     static SCROLLS: RefCell<HashMap<&'static str, ScrollGlide>> = RefCell::new(HashMap::new());
@@ -76,12 +77,18 @@ fn keep_drawing(now: i64) {
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub fn next_frame() {
+    FRAME.with(|f| f.set(f.get() + 1));
+}
+
+// Counted in frames, not ms: an idle window draws nothing for seconds, and that is not an unmount.
 pub fn mounted(key: &str, now: i64) -> i64 {
+    let frame = FRAME.with(|f| f.get());
     MOUNTED.with(|m| {
         let mut m = m.borrow_mut();
-        m.retain(|_, (_, seen)| now - *seen < 200);
-        let e = m.entry(key.to_string()).or_insert((now, now));
-        e.1 = now;
+        m.retain(|_, (_, seen)| frame - *seen <= 1);
+        let e = m.entry(key.to_string()).or_insert((now, frame));
+        e.1 = frame;
         e.0
     })
 }
@@ -188,9 +195,11 @@ mod tests {
     #[test]
     fn a_mount_is_remembered_while_drawn_and_forgotten_after() {
         assert_eq!(mounted("a", 0), 0);
-        assert_eq!(mounted("a", 150), 0);
-        assert_eq!(mounted("a", 300), 0);
-        assert_eq!(mounted("a", 600), 600, "gone for 300ms, so it mounts again");
+        next_frame();
+        assert_eq!(mounted("a", 5000), 0, "an idle gap between frames is not an unmount");
+        next_frame();
+        next_frame();
+        assert_eq!(mounted("a", 6000), 6000, "skipped a frame, so it mounts again");
     }
 
     #[test]
