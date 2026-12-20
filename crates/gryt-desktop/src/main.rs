@@ -363,6 +363,7 @@ pub fn activate(window: &Window) {
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 const JUMP_MARK_MS: i64 = 5_000;
+const GRIP_DEADZONE: f32 = 8.0;
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
@@ -813,6 +814,7 @@ pub struct Shared {
     pub real_height: f32,
     pub voice_sheet: bool,
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
+    pub grip_from: Option<f32>,
     pub voice_stop: gryt_core::voice_grip::Stop,
     pub alone_since: Option<i64>,
     pub voice_retries: u32,
@@ -4763,6 +4765,14 @@ impl Client {
         }
     }
 
+    pub fn toggle_call(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.voice_stop = match st.voice_stop {
+            gryt_core::voice_grip::Stop::Hidden => gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1),
+            _ => gryt_core::voice_grip::Stop::Hidden,
+        };
+    }
+
     pub fn decline_call(&self) {
         let ringing = self.shared.lock().expect("ui state").ringing.take();
         if let Some(r) = ringing {
@@ -4773,6 +4783,10 @@ impl Client {
     pub fn grip_dragged(&self, x: f32) {
         use gryt_core::voice_grip as grip;
         let mut st = self.shared.lock().expect("ui state");
+        let from = *st.grip_from.get_or_insert(x);
+        if st.grip_target.is_none() && (x - from).abs() <= GRIP_DEADZONE {
+            return;
+        }
         let room = st.voice_room();
         let at = (x - st.middle_left() - 8.0).round() as i64;
         st.voice_stop = grip::Stop::At(grip::drag_width(at, room));
@@ -4781,13 +4795,10 @@ impl Client {
 
     pub fn grip_released(&self) {
         let mut st = self.shared.lock().expect("ui state");
+        st.grip_from = None;
         if let Some(target) = st.grip_target.take() {
             st.voice_stop = target;
         }
-    }
-
-    pub fn grip_press(&self) {
-        self.cycle_voice_stop();
     }
 
     pub fn grip_step(&self, by: i64) {
@@ -10247,8 +10258,10 @@ fn sidebar_row(
                                 && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected
                                     || gryt_core::voice_lifecycle::opening(st.voice_state))
                         };
-                        this.show_call();
-                        if !here {
+                        if here {
+                            this.toggle_call();
+                        } else {
+                            this.show_call();
                             this.join_voice(&id);
                             this.set_muted(false);
                         }
@@ -12416,7 +12429,7 @@ impl Render for Client {
         let room = view.voice_room();
         let voice_full = view.voice_full();
         let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
-        let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
+        let voice_panel = panel_motion::voice(voice_open, width)
             // Gryt springs the width and the gutter together and lets the content reflow.
             .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), width, voice_view::panel_height(), voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| voice_view::measured(panel_motion::voice_slot(p, width, full))));
         {
@@ -12440,7 +12453,7 @@ impl Render for Client {
         }
         let grip = voice_panel
             .is_some()
-            .then(|| voice_grip::handle(&view, cx));
+            .then(|| voice_grip::handle(&view));
         let panel = panels::pane(self, &view, cx);
         let chat = if view.tiny_list() {
             dm_space::column(&view, &self.dm_find, cx)

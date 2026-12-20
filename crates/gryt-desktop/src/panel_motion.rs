@@ -26,7 +26,7 @@ fn step(spring: &mut Spring, at: &mut i64, now: i64) {
     }
 }
 
-pub fn voice(open: Option<&str>, width: f32, dragging: bool) -> Option<(String, f32, f32)> {
+pub fn voice(open: Option<&str>, width: f32) -> Option<(String, f32, f32)> {
     let now = crate::now_ms();
     VOICE_PANEL.with(|v| {
         let mut v = v.borrow_mut();
@@ -36,9 +36,6 @@ pub fn voice(open: Option<&str>, width: f32, dragging: bool) -> Option<(String, 
             *full = width;
         }
         spring.set_target(if open.is_some() { width as f64 } else { 0.0 });
-        if dragging {
-            *spring = Spring::new(width as f64, VOICE);
-        }
         step(spring, at, now);
         if spring.value < 1.0 && open.is_none() {
             *channel = None;

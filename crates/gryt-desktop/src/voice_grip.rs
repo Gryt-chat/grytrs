@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Render, Window};
 use crate::theme::{rgb};
 
 use crate::{theme as t, Client, Shared};
@@ -16,9 +16,8 @@ impl Render for NoGhost {
     }
 }
 
-pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn handle(view: &Shared) -> AnyElement {
     let dragging = view.grip_target.is_some();
-    let at_full = view.voice_full();
     // The panel's gutter is Gryt's gap, so the row's gap on either side of this column is taken back.
     div()
         .relative()
@@ -30,7 +29,8 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .id("voice-grip")
                 .absolute()
                 .top(px(crate::voice_view::panel_height() / 2.0 - 28.0))
-                .left(px(if at_full { 13.0 } else { -19.0 }))
+                // On the panel's edge at every stop: past it, the members rail draws over the grip at Full.
+                .left(px(-19.0))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -47,14 +47,7 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .children((0..3).map(|_| {
                     div().size(px(4.0)).rounded(px(2.0)).bg(rgb(t::NEUTRAL_10))
                 }))
-                .on_drag(GripDrag, |_, _, _, cx| cx.new(|_| NoGhost))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.grip_press();
-                        cx.notify();
-                    }),
-                ),
+                .on_drag(GripDrag, |_, _, _, cx| cx.new(|_| NoGhost)),
         )
         .into_any_element()
 }
