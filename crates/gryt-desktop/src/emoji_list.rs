@@ -40,28 +40,79 @@ impl Sent {
     }
 }
 
-// Shift extends from the anchor, Cmd/Ctrl or select mode toggles, a plain click picks one.
-pub fn click(selected: &mut Vec<String>, anchor: &mut Option<String>, order: &[String], name: &str, range: bool, toggle: bool) {
+// Everything between two tiles in reading order, either way round.
+pub fn span(order: &[String], from: &str, to: &str) -> Option<Vec<String>> {
     let at = |n: &str| order.iter().position(|o| o == n);
-    if let (true, Some(from), Some(to)) = (range, anchor.as_deref().and_then(at), at(name)) {
-        for n in &order[from.min(to)..=from.max(to)] {
-            if !selected.contains(n) {
-                selected.push(n.clone());
-            }
+    let (a, b) = (at(from)?, at(to)?);
+    Some(order[a.min(b)..=a.max(b)].to_vec())
+}
+
+// Shift-click and drag repeat the anchor click (select or deselect) over the span, on top of the selection from before.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picks {
+    pub selected: Vec<String>,
+    anchor: Option<String>,
+    on: bool,
+    base: Vec<String>,
+    drag: Option<(String, bool)>,
+}
+
+impl Picks {
+    fn spread(&mut self, order: &[String], to: &str) -> bool {
+        let Some(run) = self.anchor.as_deref().and_then(|a| span(order, a, to)) else { return false };
+        let mut next: Vec<String> = self.base.iter().filter(|n| !run.contains(n)).cloned().collect();
+        if self.on {
+            next.extend(run);
         }
-        return;
+        let changed = next != self.selected;
+        self.selected = next;
+        changed
     }
-    if toggle {
-        match selected.iter().position(|n| n == name) {
-            Some(i) => {
-                selected.remove(i);
-            }
-            None => selected.push(name.to_string()),
+
+    pub fn click(&mut self, order: &[String], name: &str, range: bool, toggle: bool) {
+        if range && self.anchor.is_some() {
+            self.spread(order, name);
+            return;
         }
-    } else {
-        *selected = vec![name.to_string()];
+        let was = self.selected.contains(&name.to_string());
+        if !toggle {
+            self.selected.clear();
+        }
+        self.on = !toggle || !was;
+        self.selected.retain(|n| n != name);
+        self.base = self.selected.clone();
+        if self.on {
+            self.selected.push(name.to_string());
+        }
+        self.anchor = Some(name.to_string());
     }
-    *anchor = Some(name.to_string());
+
+    pub fn press(&mut self, name: &str) {
+        self.drag = Some((name.to_string(), false));
+    }
+
+    pub fn drag(&mut self, order: &[String], name: &str) -> bool {
+        let Some((from, moved)) = self.drag.clone() else { return false };
+        if !moved {
+            if from == name {
+                return false;
+            }
+            self.on = !self.selected.contains(&from);
+            self.base = self.selected.iter().filter(|n| **n != from).cloned().collect();
+            self.anchor = Some(from.clone());
+            self.drag = Some((from, true));
+        }
+        self.spread(order, name)
+    }
+
+    // A release that ends a drag is not also a click.
+    pub fn dragged(&mut self) -> bool {
+        self.drag.take().is_some_and(|d| d.1)
+    }
+
+    pub fn all(&mut self, order: &[String]) {
+        *self = Picks { selected: order.to_vec(), ..Picks::default() };
+    }
 }
 
 pub fn refusal(status: u16, answer: &serde_json::Value) -> String {
@@ -74,11 +125,11 @@ fn tile(item: &Custom, selecting: bool, on: bool, editing: bool, error: Option<&
     let group: gpui::SharedString = format!("emoji-tile-{ix}").into();
     let pick = item.name.clone();
     let edit = item.name.clone();
-    let (border, fill) = if on { (t::ACCENT_9, t::ACCENT_3) } else { (t::NEUTRAL_5, t::NEUTRAL_3) };
+    let (border, fill) = if on { (t::ACCENT_9, t::ACCENT_3) } else { (t::NEUTRAL_3, t::NEUTRAL_3) };
     let mark = div()
         .absolute()
-        .top(px(-4.0))
-        .left(px(-4.0))
+        .top(px(6.0))
+        .left(px(6.0))
         .size(px(16.0))
         .rounded_full()
         .flex()
@@ -87,64 +138,84 @@ fn tile(item: &Custom, selecting: bool, on: bool, editing: bool, error: Option<&
         .when(on, |d| d.bg(rgb(t::ACCENT_9)).child(icons::icon(icons::CHECK_BOLD, 10.0, t::ON_ACCENT)))
         .when(!on, |d| d.bg(rgb(t::NEUTRAL_2)).border(px(1.5)).border_color(rgb(t::NEUTRAL_9)))
         .when(!selecting && !on, |d| d.invisible().group_hover(group.clone(), |s| s.visible()));
-    let thumb = div()
-        .id(("emoji-tile", ix as u64))
-        .relative()
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(32.0))
-        .cursor_pointer()
-        .children(picture.map(|image| gpui::img(image).size(px(32.0)).object_fit(gpui::ObjectFit::Contain)))
-        .child(mark)
-        .on_release(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-            this.click_emoji(&pick, e.modifiers.shift, e.modifiers.platform || e.modifiers.control);
-            cx.notify();
-        }));
     let label = if editing {
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .w(px(200.0))
+            .w_full()
             .child(field.clone())
             .children(error.map(|m| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(m.to_string())))
             .into_any_element()
     } else {
         div()
             .id(("emoji-name", ix as u64))
+            .relative()
             .flex()
-            .items_center()
-            .gap_1()
-            .min_w_0()
-            .h(px(24.0))
-            .px_1()
+            .justify_center()
+            .w_full()
+            .h(px(22.0))
+            .px(px(2.0))
             .rounded(px(t::radius_control()))
             .cursor_pointer()
             .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
-            .child(div().min_w_0().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_mono()).text_color(rgb(t::TEXT)).child(item.name.clone()))
-            .child(div().flex_none().invisible().group_hover(group.clone(), |s| s.visible()).child(icons::icon(icons::PENCIL_SIMPLE_FILL, 12.0, t::MUTED)))
+            .child(div().min_w_0().truncate().line_height(px(22.0)).text_size(px(t::TEXT_XS)).font_family(t::font_mono()).text_color(rgb(t::TEXT)).child(item.name.clone()))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(3.0))
+                    .right(px(2.0))
+                    .p(px(2.0))
+                    .rounded(px(t::radius_control()))
+                    .bg(rgb(t::NEUTRAL_5))
+                    .invisible()
+                    .group_hover(group.clone(), |s| s.visible())
+                    .child(icons::icon(icons::PENCIL_SIMPLE_FILL, 11.0, t::MUTED)),
+            )
             .on_release(cx.listener(move |this, _, window, cx| {
                 this.start_renaming(&edit, window, cx);
                 cx.notify();
             }))
             .into_any_element()
     };
+    let (start, over) = (item.name.clone(), item.name.clone());
     div()
         .group(group)
+        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, _| this.press_emoji(&start)))
+        .on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
+            if e.pressed_button == Some(gpui::MouseButton::Left) && this.drag_emoji(&over) {
+                cx.notify();
+            }
+        }))
+        .relative()
         .flex()
+        .flex_col()
         .items_center()
-        .gap_2()
-        .max_w(px(280.0))
-        .py(px(6.0))
-        .pl(px(8.0))
-        .pr_1()
+        .gap(px(2.0))
+        .w(px(104.0))
+        .pt(px(8.0))
+        .pb(px(4.0))
+        .px(px(4.0))
         .rounded(px(t::radius_field()))
         .border(px(1.5))
         .border_color(rgb(border))
         .bg(rgb(fill))
-        .child(thumb)
+        .child(
+            div()
+                .id(("emoji-tile", ix as u64))
+                .flex()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .h(px(44.0))
+                .cursor_pointer()
+                .children(picture.map(|image| gpui::img(image).size(px(40.0)).object_fit(gpui::ObjectFit::Contain)))
+                .on_release(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    this.click_emoji(&pick, e.modifiers.shift, e.modifiers.platform || e.modifiers.control);
+                    cx.notify();
+                })),
+        )
+        .child(mark)
         .child(label)
         .into_any_element()
 }
@@ -174,7 +245,7 @@ fn bar(count: usize, total: usize, cx: &mut Context<Client>) -> gpui::Div {
         })
         .when(count == 1, |d| {
             d.child(quiet("emoji-rename-one", "Rename").on_release(cx.listener(|this, _, window, cx| {
-                let one = this.shared.lock().expect("ui state").emoji_selected.first().cloned();
+                let one = this.shared.lock().expect("ui state").emoji_picks.selected.first().cloned();
                 if let Some(name) = one {
                     this.start_renaming(&name, window, cx);
                 }
@@ -194,7 +265,7 @@ fn bar(count: usize, total: usize, cx: &mut Context<Client>) -> gpui::Div {
 
 pub fn pane(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
     let list: Vec<Custom> = crate::custom_emoji::cache().get(&view.http_base()).into_iter().filter(|c| !view.emoji_doomed.contains(&c.name)).collect();
-    let picked = view.emoji_selected.iter().filter(|n| list.iter().any(|c| &c.name == *n)).count();
+    let picked = view.emoji_picks.selected.iter().filter(|n| list.iter().any(|c| &c.name == *n)).count();
     let selecting = view.emoji_selecting || picked > 0;
     let head = if selecting {
         bar(picked, list.len(), cx)
@@ -226,7 +297,7 @@ pub fn pane(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx: 
         .children(list.is_empty().then(|| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child("No custom emojis yet.")))
         .child(div().flex().flex_wrap().gap_2().children(list.iter().enumerate().map(|(ix, item)| {
             let editing = view.emoji_editing.as_deref() == Some(item.name.as_str());
-            let on = view.emoji_selected.contains(&item.name);
+            let on = view.emoji_picks.selected.contains(&item.name);
             tile(item, selecting, on, editing, if editing { view.emoji_error.as_deref() } else { None }, ix, field, cx)
         })))
         .into_any_element()
@@ -249,18 +320,40 @@ mod tests {
         assert_eq!(refusal(500, &json!(null)), "HTTP 500");
     }
 
+    fn names() -> Vec<String> {
+        ["a", "b", "c", "d", "e"].map(String::from).to_vec()
+    }
+
     #[test]
-    fn clicks_pick_toggle_and_extend() {
-        let order: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
-        let (mut sel, mut anchor) = (Vec::new(), None);
-        click(&mut sel, &mut anchor, &order, "b", false, false);
-        assert_eq!(sel, ["b"]);
-        click(&mut sel, &mut anchor, &order, "d", true, false);
-        assert_eq!(sel, ["b", "c", "d"], "shift fills the range from the anchor");
-        click(&mut sel, &mut anchor, &order, "c", false, true);
-        assert_eq!(sel, ["b", "d"], "toggle takes one out");
-        click(&mut sel, &mut anchor, &order, "a", false, false);
-        assert_eq!(sel, ["a"], "a plain click starts over");
+    fn shift_repeats_the_anchor_click_either_way() {
+        let (order, mut p) = (names(), Picks::default());
+        p.click(&order, "b", false, false);
+        p.click(&order, "d", true, false);
+        assert_eq!(p.selected, ["b", "c", "d"]);
+        p.click(&order, "a", true, false);
+        assert_eq!(p.selected, ["a", "b"], "the other way replaces the span");
+        p.click(&order, "e", false, true);
+        p.click(&order, "b", false, true);
+        assert_eq!(p.selected, ["a", "e"], "toggling b off makes it a deselect anchor");
+        p.click(&order, "e", true, false);
+        assert_eq!(p.selected, ["a"], "shift then deselects b..e");
+    }
+
+    #[test]
+    fn a_drag_selects_or_deselects_like_its_first_tile() {
+        let (order, mut p) = (names(), Picks::default());
+        p.click(&order, "e", false, false);
+        p.press("a");
+        assert!(!p.drag(&order, "a"), "no move, no change");
+        assert!(p.drag(&order, "c"));
+        assert_eq!(p.selected, ["e", "a", "b", "c"]);
+        assert!(p.dragged());
+        p.press("b");
+        p.drag(&order, "e");
+        assert_eq!(p.selected, ["a"], "starting on a picked tile deselects");
+        assert!(p.dragged());
+        p.press("a");
+        assert!(!p.dragged(), "a press without a move is a click");
     }
 
     #[test]
