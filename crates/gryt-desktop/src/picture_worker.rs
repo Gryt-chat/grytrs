@@ -35,7 +35,9 @@ fn decode_here(bytes: &[u8]) -> Option<Rgba> {
     if crate::images::too_big("", bytes) {
         return None;
     }
-    let p = image::load_from_memory(bytes).ok()?.into_rgba8();
+    // guess_format only knows the avif brand, so an avis file would fail without this.
+    let p = if crate::images::is_avif("", bytes) { image::load_from_memory_with_format(bytes, image::ImageFormat::Avif) } else { image::load_from_memory(bytes) };
+    let p = p.ok()?.into_rgba8();
     Some(Rgba { width: p.width(), height: p.height(), pixels: p.into_raw() })
 }
 
@@ -156,6 +158,7 @@ mod tests {
         bad.extend_from_slice(&[0xff; 64]);
         assert!(decode_here(&bad).is_none());
         assert!(decode_here(b"\x89PNG\r\n\x1a\nnot really").is_none());
+        assert!(decode_here(include_bytes!("../../gryt-image-worker/src/testdata/avis.avif")).is_some());
 
         let mut wire = Vec::new();
         answer(&mut wire, decode_here(&png(3, 2)).as_ref()).unwrap();

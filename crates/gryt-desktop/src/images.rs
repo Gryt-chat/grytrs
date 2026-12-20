@@ -41,7 +41,7 @@ pub fn cache() -> &'static Images {
     IMAGES.get_or_init(Images::new)
 }
 
-fn is_avif(content_type: &str, bytes: &[u8]) -> bool {
+pub(crate) fn is_avif(content_type: &str, bytes: &[u8]) -> bool {
     content_type.split(';').next().unwrap_or("").trim() == "image/avif"
         || (bytes.len() > 12 && &bytes[4..8] == b"ftyp" && matches!(&bytes[8..12], b"avif" | b"avis"))
 }
