@@ -75,6 +75,11 @@ pub fn effective_standing(db: &Connection, server_user_id: &str, gryt_user_id: O
     compute(db, server_user_id, gryt_user_id).unwrap_or_else(|_| Standing::none())
 }
 
+// A failed read counts as outranking everyone, so a kick or ban is refused rather than let through.
+pub(crate) fn rank_of(db: &Connection, server_user_id: &str) -> i64 {
+    compute(db, server_user_id, None).map_or(i64::MAX, |s| s.rank)
+}
+
 fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) -> rusqlite::Result<Standing> {
     let subject = match gryt_user_id {
         Some(g) => g.to_string(),
@@ -264,6 +269,12 @@ pub fn visible_channel_ids(db: &Connection, server_user_id: Option<&str>, gryt_u
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failed_rank_read_outranks_everyone() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        assert_eq!(super::rank_of(&db, "u1"), i64::MAX);
+    }
+
     use serde_json::{Value, json};
 
     #[test]
