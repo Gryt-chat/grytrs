@@ -4035,7 +4035,7 @@ fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Sta
         .rounded(px(t::radius_lg()))
         .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
         .shadow_lg()
-        .child(list.w_full())
+        .child(list.w_full().when(crate::ui::overflows(scroll), |l| l.pr(px(8.0 + crate::ui::SCROLLBAR + 4.0))))
         .children(crate::ui::scrollbar_inset(bar, scroll, t::radius_lg()))
         .into_any_element()
 }
