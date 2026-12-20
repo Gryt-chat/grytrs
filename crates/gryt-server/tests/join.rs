@@ -260,6 +260,9 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     gryt_server::db::open(&dir).unwrap().execute("UPDATE server_config SET plan_mode = 'paused'", []).unwrap();
     let (event, data) = emit(&mut other, "server:join", json!({ "nickname": "Nils" })).await;
     assert_eq!((event.as_str(), &data["error"], &data["event"]), ("server:plan_mode", &json!("paused"), &json!("server:join")));
+    other.send(Message::text(format!("42{}", json!(["chat:send", { "conversationId": "general", "accessToken": "x", "text": "hi", "nonce": "n-1" }])))).await.unwrap();
+    let refused: Value = serde_json::from_str(next(&mut other).await.strip_prefix("42").unwrap()).unwrap();
+    assert_eq!((&refused[0], &refused[1]["error"], &refused[2]), (&json!("chat:error"), &json!("paused"), &json!({ "nonce": "n-1" })));
     assert_eq!(emit(&mut ws, "server:details", json!(null)).await.0, "server:details");
 }
 
