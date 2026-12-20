@@ -31,6 +31,8 @@ pub struct Conn {
 }
 
 const MAX_BINARY_QUEUED: usize = 256;
+// A member that stops reading would otherwise hold its task, socket and queue forever.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl Conn {
     pub fn send(&self, event: &str, data: String) {
@@ -145,13 +147,13 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
             tokio::select! {
                 msg = out.recv() => match msg {
                     Some(Out::Text(t)) => {
-                        if sink.send(Message::text(t)).await.is_err() {
+                        if !matches!(tokio::time::timeout(WRITE_TIMEOUT, sink.send(Message::text(t))).await, Ok(Ok(()))) {
                             return;
                         }
                     }
                     Some(Out::Binary(b)) => {
                         queued.fetch_sub(1, Relaxed);
-                        if sink.send(Message::binary(b)).await.is_err() {
+                        if !matches!(tokio::time::timeout(WRITE_TIMEOUT, sink.send(Message::binary(b))).await, Ok(Ok(()))) {
                             return;
                         }
                     }
