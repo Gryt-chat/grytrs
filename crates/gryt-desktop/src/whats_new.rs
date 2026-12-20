@@ -458,7 +458,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         ));
     let popup = crate::ui::sheet(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
-        .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(crate::sticky::pinned("whats-new", &scroll(), PAD_X, PAD_X)))
+        .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(crate::sticky::pinned("whats-new", &scroll(), PAD_X, PAD_X)).children(crate::ui::scrollbar("whats-new-bar", &scroll())))
         .child(foot);
     if UNSEEN.load(Ordering::Relaxed) && RETRIES.load(Ordering::Relaxed) < 3 {
         RETRIES.fetch_add(1, Ordering::Relaxed);

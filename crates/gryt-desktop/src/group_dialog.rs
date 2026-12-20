@@ -98,7 +98,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
                         .child(gd::ADD_LABEL),
                 )
                 .child(
-                    div()
+                    crate::ui::with_bar("group-add-list", div()
                         .id("group-add-list")
                         .flex()
                         .flex_col()
@@ -110,7 +110,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
                                 .iter()
                                 .map(|p| row(view, &conversation_id, p, cx))
                                 .collect::<Vec<_>>(),
-                        ),
+                        )),
                 ),
         );
     }
