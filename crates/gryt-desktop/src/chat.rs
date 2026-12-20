@@ -3996,6 +3996,34 @@ fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
     gpui::Rgba { a, ..rgb(t::NEUTRAL_4) }
 }
 
+thread_local! {
+    static SUGGEST: std::cell::RefCell<std::collections::HashMap<&'static str, (gpui::ScrollHandle, Option<usize>)>> = Default::default();
+}
+
+// The highlight only moves on arrow keys, so following it never pulls the list from under the mouse.
+fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
+    SUGGEST.with(|s| {
+        let mut s = s.borrow_mut();
+        let (scroll, last) = s.entry(key).or_insert_with(|| (gpui::ScrollHandle::new(), None));
+        let scroll = scroll.clone();
+        match item {
+            None => {
+                *last = None;
+                scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            }
+            Some(item) => {
+                crate::call_motion::step_scroll(key, &scroll);
+                if last.replace(item) != Some(item) {
+                    if let Some(row) = scroll.bounds_for_item(item) {
+                        crate::call_motion::scroll_centre(key, &scroll, row);
+                    }
+                }
+            }
+        }
+        scroll
+    })
+}
+
 fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
@@ -4005,13 +4033,18 @@ fn mention_suggestions(
         let c = composer.read(cx);
         let (sigil, query) = match c.mention_query() {
             Some((sigil, query, _)) => (sigil, query),
-            None => return None,
+            None => {
+                suggest_scroll("mention-autocomplete", None);
+                return None;
+            }
         };
         (c.mentions(), c.highlighted(), sigil, query)
     };
     if hits.is_empty() {
+        suggest_scroll("mention-autocomplete", None);
         return None;
     }
+    let scroll = suggest_scroll("mention-autocomplete", Some(at + usize::from(query.is_empty())));
     let composer = composer.clone();
     let title = if sigil == '#' { "Channels" } else { "Members" };
 
@@ -4026,6 +4059,7 @@ fn mention_suggestions(
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .rounded(px(t::radius_lg()))
             .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
             .shadow_lg()
@@ -4122,8 +4156,10 @@ fn emoji_suggestions(
         (c.custom_suggestions(), c.suggestions(), c.highlighted())
     };
     if customs.is_empty() && hits.is_empty() {
+        suggest_scroll("emoji-autocomplete", None);
         return None;
     }
+    let scroll = suggest_scroll("emoji-autocomplete", Some(at));
     let offset = customs.len();
     let composer = composer.clone();
     Some(
@@ -4137,6 +4173,7 @@ fn emoji_suggestions(
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .rounded(px(t::radius_lg()))
             .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
             .shadow_lg()
