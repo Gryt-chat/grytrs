@@ -14502,7 +14502,7 @@ fn main() {
         cx.on_app_quit(|_| async { local_store::flush() }).detach();
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         cx.on_app_quit(|_| async { camera::stop() }).detach();
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         cx.on_app_quit(|_| async { updater::apply_on_quit() }).detach();
         #[cfg(windows)]
         cx.on_app_quit(|_| async {
