@@ -990,7 +990,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
     let Some(p) = paint(c, &c.shared.lock().expect("ui state"), &style) else { return Vec::new() };
     let current = ce::pattern(&style.pattern);
     let all = ce::patterns();
-    let mut picker = div()
+    let mut picker = crate::ui::with_bar("card-patterns", div()
         .id("card-patterns")
         .flex()
         .flex_col()
@@ -1009,7 +1009,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .border_b_1()
                 .border_color(rgb(t::BORDER))
                 .child(gpui::StyledText::new(format!("{}{}", ce::SELECTED, current.1)).with_highlights(vec![(ce::SELECTED.len()..ce::SELECTED.len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
-        );
+        ));
     for group in ce::PATTERN_GROUPS {
         let tiles: Vec<AnyElement> = all
             .iter()
@@ -1351,10 +1351,12 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                     }),
                 )),
         )
-        .child(div().id("card-pane").flex().flex_col().flex_1().min_h(px(0.0)).gap_6().p_4().overflow_y_scroll().children(content));
+        .child(crate::ui::with_bar("card-pane", div().id("card-pane").flex().flex_col().flex_1().min_h(px(0.0)).gap_6().p_4().overflow_y_scroll().children(content)).flex_1());
     let figure = div()
         .id("card-figure")
         .overflow_y_scroll()
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .flex_none()
@@ -1384,7 +1386,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                     .map(crate::ui::sheet)
                     .text_color(rgb(t::TEXT))
                     .child(header)
-                    .child(div().flex().flex_1().min_h(px(0.0)).child(editor).child(figure)),
+                    .child(div().flex().flex_1().min_h(px(0.0)).child(editor).child(crate::ui::with_bar("card-figure", figure).flex_none())),
             )
             .into_any_element(),
     )
