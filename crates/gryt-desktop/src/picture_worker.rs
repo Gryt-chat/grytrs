@@ -2,12 +2,15 @@ use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const FLAG: &str = "--decode-picture";
 const MAX_INPUT: usize = 32 * 1024 * 1024;
 const MAX_PIXELS: u64 = 1 << 26;
 const TIMEOUT: Duration = Duration::from_secs(10);
+// A child idle this long exits; the app stops reusing one well before, so none is sent work as it goes.
+const CHILD_IDLE: Duration = Duration::from_secs(60);
+const REUSE_IDLE: Duration = Duration::from_secs(45);
 
 pub struct Rgba {
     pub width: u32,
@@ -17,12 +20,21 @@ pub struct Rgba {
 
 // The child: length-prefixed files in on stdin, one answer each on stdout, until stdin closes.
 pub fn serve() -> ! {
+    static WAITING: Mutex<Option<Instant>> = Mutex::new(None);
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(5));
+        if WAITING.lock().expect("idle").is_some_and(|at| at.elapsed() > CHILD_IDLE) {
+            std::process::exit(0);
+        }
+    });
     let (mut input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
     loop {
         let mut len = [0u8; 4];
+        *WAITING.lock().expect("idle") = Some(Instant::now());
         if input.read_exact(&mut len).is_err() {
             std::process::exit(0);
         }
+        *WAITING.lock().expect("idle") = None;
         let len = u32::from_le_bytes(len) as usize;
         let mut bytes = vec![0; len.min(MAX_INPUT)];
         if len > MAX_INPUT || input.read_exact(&mut bytes).is_err() || answer(&mut out, decode_here(&bytes).as_ref()).is_err() {
@@ -114,7 +126,13 @@ fn own_command() -> Option<Command> {
     Some(cmd)
 }
 
-static IDLE: Mutex<Vec<Worker>> = Mutex::new(Vec::new());
+static IDLE: Mutex<Vec<(Worker, Instant)>> = Mutex::new(Vec::new());
+
+fn take_idle() -> Option<Worker> {
+    let mut idle = IDLE.lock().expect("picture workers");
+    idle.retain(|(_, at)| at.elapsed() < REUSE_IDLE);
+    idle.pop().map(|(w, _)| w)
+}
 
 // Decodes a picture from outside the app in a child process; None if it doesn't decode, crashes the child or hangs.
 pub fn decode(bytes: &[u8]) -> Option<Rgba> {
@@ -124,14 +142,14 @@ pub fn decode(bytes: &[u8]) -> Option<Rgba> {
     if bytes.len() > MAX_INPUT {
         return None;
     }
-    let idle = IDLE.lock().expect("picture workers").pop();
+    let idle = take_idle();
     let mut worker = match idle {
         Some(w) => w,
         None => Worker::spawn(own_command()?).map_err(|e| eprintln!("image    decoder: {e}")).ok()?,
     };
     match worker.decode(bytes, TIMEOUT) {
         Ok(got) => {
-            IDLE.lock().expect("picture workers").push(worker);
+            IDLE.lock().expect("picture workers").push((worker, Instant::now()));
             got
         }
         Err(()) => {
@@ -196,5 +214,22 @@ mod tests {
         drop(hanging);
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(!Command::new("kill").args(["-0", &pid.to_string()]).status().unwrap().success(), "the hung child was killed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worker_idle_too_long_is_not_reused_and_is_stopped() {
+        let spawn = || {
+            let mut c = Command::new("sh");
+            c.args(["-c", "exec sleep 30"]);
+            Worker::spawn(c).unwrap()
+        };
+        let (stale, fresh) = (spawn(), spawn());
+        let (stale_pid, fresh_pid) = (stale.child.id(), fresh.child.id());
+        IDLE.lock().unwrap().extend([(stale, Instant::now() - REUSE_IDLE), (fresh, Instant::now())]);
+        let got = take_idle().expect("the fresh one");
+        assert_eq!(got.child.id(), fresh_pid);
+        assert!(IDLE.lock().unwrap().is_empty());
+        assert!(!Command::new("kill").args(["-0", &stale_pid.to_string()]).status().unwrap().success(), "the stale child was stopped");
     }
 }
