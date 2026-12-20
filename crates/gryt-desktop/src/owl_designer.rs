@@ -610,7 +610,7 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
                 .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(od::pane_label(d.pane)))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(od::pane_count(d.pane))),
         )
-        .child(div().id("owl-grid").flex().flex_wrap().gap_2().p(px(6.0)).max_h(px(480.0)).overflow_y_scroll().children(grid(&seed, d, cx)))
+        .child(crate::ui::with_bar("owl-grid", div().id("owl-grid").flex().flex_wrap().gap_2().p(px(6.0)).max_h(px(480.0)).overflow_y_scroll().children(grid(&seed, d, cx))))
         .children(colour_fields)
         .children(wardrobe_row(&seed, d, cx));
     let note = d.note.filter(|(_, until)| crate::now_ms() < *until).map(|(n, _)| n);
