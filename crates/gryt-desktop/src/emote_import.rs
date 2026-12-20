@@ -4,6 +4,7 @@ use crate::theme::{rgb, rgba};
 
 use gryt_core::emoji_files::NameCheck;
 use gryt_core::emote_import::{self as core, Emote};
+use gryt_core::protocol::EmojiJob;
 
 use crate::theme as t;
 use crate::ui::{self, Size, Tone};
@@ -68,6 +69,7 @@ pub struct Row {
     pub progress: u8,
     pub last_error: Option<String>,
     pub finished_at: i64,
+    pub job: Option<String>,
 }
 
 pub fn settle(rows: &mut [Row], existing: &[String]) {
@@ -109,6 +111,44 @@ pub fn started(rows: &[Row]) -> bool {
     rows.iter().any(|r| r.status != Status::Idle)
 }
 
+pub fn resolve(st: &mut Shared, at: usize, status: Status) {
+    if let Some(row) = st.import_emotes.get_mut(at) {
+        row.status = status;
+        row.progress = 0;
+        row.finished_at = crate::now_ms();
+        if status == Status::Done {
+            IMPORTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    st.importing = in_flight(&st.import_emotes) || next_to_import(&st.import_emotes, false).is_some();
+    if !st.importing {
+        let n = IMPORTED.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if n > 0 && !st.import_open {
+            crate::toasts::push(st, crate::toasts::line("emote-batch", format!("Imported {n} emoji(s)!"), crate::toasts::Tone::Good, crate::now_ms()));
+        }
+    }
+}
+
+fn outcome(row: &Row, jobs: &[EmojiJob]) -> Option<(Status, Option<String>)> {
+    let job = jobs.iter().find(|j| row.status == Status::Processing && row.job.as_ref() == Some(&j.job_id))?;
+    match job.status.as_str() {
+        "done" => Some((Status::Done, None)),
+        "error" => Some((Status::Error, Some(job.error_message.clone().unwrap_or_else(|| "Processing failed".into())))),
+        "superseded" => Some((Status::Error, Some("Replaced by a newer upload".into()))),
+        _ => None,
+    }
+}
+
+// The server's queue snapshot settles the tiles still processing: ready flashes, failed gets its reason.
+pub fn on_queue(st: &mut Shared, jobs: &[EmojiJob]) {
+    for at in 0..st.import_emotes.len() {
+        if let Some((status, why)) = outcome(&st.import_emotes[at], jobs) {
+            st.import_emotes[at].last_error = why;
+            resolve(st, at, status);
+        }
+    }
+}
+
 fn in_run(rows: &[Row], at: usize) -> bool {
     rows[at].status != Status::Idle || wanted(rows, at)
 }
@@ -137,7 +177,7 @@ pub fn matching<'a>(rows: &'a [Row], filter: &str) -> Vec<(usize, &'a Row)> {
         .collect()
 }
 
-fn checkbox(on: bool) -> AnyElement {
+fn checkbox(on: bool, fill: u32) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -146,7 +186,7 @@ fn checkbox(on: bool) -> AnyElement {
         .size(px(20.0))
         .rounded(px(t::radius_sm()))
         .when(!on, |d| d.border(px(1.5)).border_color(rgb(t::NEUTRAL_9)))
-        .when(on, |d| d.bg(rgb(t::ACCENT_9)))
+        .when(on, |d| d.bg(rgb(fill)))
         .children(on.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
         .into_any_element()
 }
@@ -158,7 +198,15 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
     } else if let Some(error) = &item.check.error {
         Some((error.clone(), t::DANGER_11))
     } else {
-        item.check.warning.clone().map(|w| (w, t::WARNING_11))
+        item.check.warning.clone().map(|w| (w, t::WARNING_12))
+    };
+    let warned = item.selected && item.check.error.is_none() && item.check.warning.is_some();
+    let (border, fill, badge) = if warned {
+        (t::WARNING_8, t::WARNING_3, t::WARNING_9)
+    } else if item.selected {
+        (t::ACCENT_9, t::ACCENT_3, t::ACCENT_9)
+    } else {
+        (t::NEUTRAL_5, t::NEUTRAL_3, t::ACCENT_9)
     };
     div()
         .flex()
@@ -169,8 +217,8 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
         .p(px(10.0))
         .rounded(px(t::radius_field()))
         .border(px(1.5))
-        .border_color(rgb(if item.selected { t::ACCENT_9 } else { t::NEUTRAL_5 }))
-        .bg(rgb(if item.selected { t::ACCENT_3 } else { t::NEUTRAL_3 }))
+        .border_color(rgb(border))
+        .bg(rgb(fill))
         .overflow_hidden()
         .when(!item.selected, |d| d.opacity(0.5))
         .child(
@@ -182,7 +230,7 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
                 .justify_center()
                 .h(px(64.0))
                 .cursor_pointer()
-                .child(div().absolute().top_0().left_0().child(checkbox(item.selected)))
+                .child(div().absolute().top_0().left_0().child(checkbox(item.selected, badge)))
                 .children(item.emote.animated.then(|| {
                     div()
                         .absolute()
@@ -210,7 +258,8 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
 
 fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
     let calm = gryt_core::spring::reduced();
-    let working = matches!(item.status, Status::Downloading | Status::Uploading | Status::Processing);
+    let processing = item.status == Status::Processing;
+    let faded = matches!(item.status, Status::Idle | Status::Downloading | Status::Uploading);
     let failed = item.status == Status::Error;
     let waiting = item.status == Status::Idle;
     let why = item.last_error.clone().filter(|_| failed);
@@ -219,11 +268,11 @@ fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
         gpui::img(image)
             .size_full()
             .object_fit(gpui::ObjectFit::Contain)
-            .when(waiting, |i| i.opacity(0.22).grayscale(true))
+            .when(faded, |i| i.opacity(0.22).grayscale(true))
             .when(failed, |i| i.opacity(0.45).grayscale(true))
     });
     let base = div().size(px(56.0)).flex().items_center().justify_center().children(picture);
-    let picture: AnyElement = if working && !calm {
+    let picture: AnyElement = if processing && !calm {
         base.with_animation(
             ("emote-pulse", at as u64),
             gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
@@ -521,7 +570,7 @@ pub fn dialog(
             d.child(line(core::SOURCES, t::MUTED))
         } else if running {
             let ids = (0..rows.len()).filter(|&at| in_run(rows, at)).collect();
-            d.child(lazy_grid(ids, 8, RUN_H, |at| Some(run_tile(at, &rows[at], now))).pt(px(6.0)))
+            d.child(div().pt(px(6.0)).child(lazy_grid(ids, 8, RUN_H, |at| Some(run_tile(at, &rows[at], now)))))
         } else {
             let ids = matching(rows, &text).into_iter().map(|(at, _)| at).collect();
             d.child(lazy_grid(ids, 6, PICK_H, |at| fields.get(at).map(|field| pick_tile(at, &rows[at], field, cx))))
@@ -655,6 +704,7 @@ mod tests {
             progress: 0,
             last_error: None,
             finished_at: 0,
+            job: None,
         }
     }
 
@@ -727,6 +777,26 @@ mod tests {
         let out = image::load_from_memory(&white.bytes).unwrap().to_rgba8();
         assert_eq!(out.get_pixel(0, 0).0, [255, 255, 255, 255]);
         assert_eq!(out.get_pixel(1, 0).0[3], 0, "transparent stays transparent");
+    }
+
+    #[test]
+    fn the_stage_answer_says_whether_to_wait_for_processing() {
+        assert_eq!(staged_job(br#"{"jobs":[{"ok":true,"job_id":"j1","name":"cat","status":"queued"}]}"#), Ok(Some("j1".into())));
+        assert_eq!(staged_job(br#"{"jobs":[{"ok":false,"name":"cat","message":"Invalid emoji name."}]}"#), Err("Invalid emoji name.".into()));
+        assert_eq!(staged_job(br#"{"ok":true}"#), Ok(None), "no job, already in");
+    }
+
+    #[test]
+    fn a_processing_tile_settles_on_its_own_job() {
+        let job = |id: &str, status: &str| EmojiJob { job_id: id.into(), name: "cat".into(), status: status.into(), error_message: None };
+        let mut row = row_for("cat", true);
+        row.status = Status::Processing;
+        row.job = Some("j2".into());
+        assert_eq!(outcome(&row, &[job("j2", "processing"), job("j1", "done")]), None, "an older cat is not this one");
+        assert_eq!(outcome(&row, &[job("j2", "done")]), Some((Status::Done, None)));
+        assert_eq!(outcome(&row, &[job("j2", "error")]), Some((Status::Error, Some("Processing failed".into()))));
+        row.status = Status::Uploading;
+        assert_eq!(outcome(&row, &[job("j2", "done")]), None, "still uploading");
     }
 
     #[test]
@@ -912,9 +982,18 @@ pub fn take_one(
         sent = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&body), Some(&watch)));
     }
     match sent {
-        Ok(r) if (200..300).contains(&r.status) => {
-            true
-        }
+        Ok(r) if (200..300).contains(&r.status) => match staged_job(&r.body) {
+            Ok(job) => {
+                if let Some(row) = shared.lock().expect("ui state").import_emotes.get_mut(at) {
+                    row.job = job;
+                }
+                true
+            }
+            Err(why) => {
+                fail(shared, at, why);
+                false
+            }
+        },
         Ok(r) => {
             fail(shared, at, crate::emoji_upload::refused(r.status, &r.body));
             false
@@ -924,6 +1003,16 @@ pub fn take_one(
             false
         }
     }
+}
+
+// No queued job in the answer means the emoji is already in.
+fn staged_job(body: &[u8]) -> Result<Option<String>, String> {
+    let answer: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let Some(job) = answer["jobs"].get(0) else { return Ok(None) };
+    if job["ok"] == false {
+        return Err(job["message"].as_str().unwrap_or("Failed to stage emoji.").to_string());
+    }
+    Ok(job["job_id"].as_str().filter(|_| job["status"] == "queued").map(str::to_string))
 }
 
 fn fail(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, at: usize, why: String) {
