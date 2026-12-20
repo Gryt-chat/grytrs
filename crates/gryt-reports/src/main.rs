@@ -20,12 +20,9 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    tokio::spawn(async {
-        shutdown().await;
-        std::process::exit(0);
-    });
-    if let Err(e) = gryt_reports::http::run(cfg).await {
+    if let Err(e) = gryt_reports::http::run(cfg, shutdown()).await {
         eprintln!("[reports] Failed to start {e}");
         std::process::exit(1);
     }
+    std::process::exit(0);
 }

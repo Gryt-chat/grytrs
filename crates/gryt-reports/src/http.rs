@@ -391,7 +391,7 @@ fn give_unknown_apps(st: &State, h: &HeaderMap) -> Result<(u16, Value), HttpErro
     Ok((200, obj(&[("ids", Value::Arr(ids.iter().map(|i| json::s(i)).collect()))])))
 }
 
-pub async fn run(cfg: Config) -> std::io::Result<()> {
+pub async fn run(cfg: Config, stop: impl std::future::Future<Output = ()>) -> std::io::Result<()> {
     let db = db::open(&cfg.data_dir).map_err(std::io::Error::other)?;
     let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;
     eprintln!("[reports] {} on {}:{} — reports in, inbox at /admin", cfg.version, cfg.host, cfg.port);
@@ -417,19 +417,27 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
             scrub(&hourly);
         }
     });
-    loop {
-        let Ok((stream, addr)) = listener.accept().await else {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            continue;
-        };
-        let st = st.clone();
-        let peer = addr.ip().to_string();
-        tokio::spawn(async move {
-            let svc = service_fn(move |req| handle(st.clone(), req, peer.clone()));
-            // Node's defaults: a 16 KiB header cap and 60 s to send the headers, idle keep-alive included.
-            let _ = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(60)).max_buf_size(24 * 1024).serve_connection(TokioIo::new(stream), svc).await;
-        });
+    let serve = async {
+        loop {
+            let Ok((stream, addr)) = listener.accept().await else {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                continue;
+            };
+            let st = st.clone();
+            let peer = addr.ip().to_string();
+            tokio::spawn(async move {
+                let svc = service_fn(move |req| handle(st.clone(), req, peer.clone()));
+                // Node's defaults: a 16 KiB header cap and 60 s to send the headers, idle keep-alive included.
+                let _ = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(60)).max_buf_size(24 * 1024).serve_connection(TokioIo::new(stream), svc).await;
+            });
+        }
+    };
+    tokio::select! {
+        _ = serve => {}
+        _ = stop => {}
     }
+    // TS closes the database on the way out; without this the last writes stay in the -wal file.
+    st.db.lock().unwrap_or_else(|e| e.into_inner()).execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").map_err(std::io::Error::other)
 }
 
 fn scrub(st: &State) {
@@ -438,8 +446,9 @@ fn scrub(st: &State) {
         return;
     }
     let before = time::iso(time::now_ms() - days * 86_400_000);
-    let n = st.db.lock().map(|db| db::scrub_report_identifiers(&db, &before).unwrap_or(0)).unwrap_or(0);
-    if n > 0 {
-        eprintln!("[reports] Forgot the sender of {n} report(s) older than {days} days");
+    match db::scrub_report_identifiers(&st.db.lock().unwrap_or_else(|e| e.into_inner()), &before) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("[reports] Forgot the sender of {n} report(s) older than {days} days"),
+        Err(e) => eprintln!("[reports] Couldn't forget old senders: {e}"),
     }
 }

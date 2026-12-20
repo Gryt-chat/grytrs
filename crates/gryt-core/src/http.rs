@@ -270,6 +270,11 @@ pub async fn send_with_headers(
     send_full(method, url, cap, bearer, body, None, extra, None).await
 }
 
+// No 60 s deadline and a 15 min quiet limit, for a model that can take minutes to load; the caller sets the real limit.
+pub async fn send_patient(method: &str, url: &str, cap: usize, body: &Body<'_>, extra: &[(&str, &str)]) -> Result<Response, Error> {
+    send_once(method, url, cap, None, Some(body), None, extra, None, PATIENT).await
+}
+
 async fn send_full(
     method: &str,
     url: &str,
@@ -280,7 +285,7 @@ async fn send_full(
     extra: &[(&str, &str)],
     reading: Option<Watcher<'_>>,
 ) -> Result<Response, Error> {
-    let once = send_once(method, url, cap, bearer, body, watch, extra, reading);
+    let once = send_once(method, url, cap, bearer, body, watch, extra, reading, IDLE);
     if watch.is_none() && reading.is_none() { within(DEADLINE, once).await } else { once.await }
 }
 
@@ -293,6 +298,7 @@ async fn send_once(
     watch: Option<Watcher<'_>>,
     extra: &[(&str, &str)],
     reading: Option<Watcher<'_>>,
+    idle: Duration,
 ) -> Result<Response, Error> {
     let parts = split(url)?;
     let head = request(method, parts.authority, parts.path, bearer, body, extra);
@@ -301,10 +307,10 @@ async fn send_once(
     if parts.secure {
         let name = rustls::pki_types::ServerName::try_from(parts.host.to_string()).map_err(err)?;
         let mut stream = within(CONNECT, tokio_rustls::TlsConnector::from(tls_config()).connect(name, socket)).await?;
-        exchange(&mut stream, &head, body, watch, &mut raw, cap, reading).await?;
+        exchange(&mut stream, &head, body, watch, &mut raw, cap, reading, idle).await?;
     } else {
         let mut stream = socket;
-        exchange(&mut stream, &head, body, watch, &mut raw, cap, reading).await?;
+        exchange(&mut stream, &head, body, watch, &mut raw, cap, reading, idle).await?;
     }
     parse(raw)
 }
@@ -318,6 +324,7 @@ async fn exchange<S>(
     raw: &mut Vec<u8>,
     cap: usize,
     reading: Option<Watcher<'_>>,
+    idle: Duration,
 ) -> Result<(), Error>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -341,13 +348,14 @@ where
         },
     };
     raw.extend_from_slice(&first[..answered]);
-    read_capped(&mut rd, raw, cap, reading, IDLE).await
+    read_capped(&mut rd, raw, cap, reading, idle).await
 }
 
 const CHUNK: usize = 64 * 1024;
 const CONNECT: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(30);
 const DEADLINE: Duration = Duration::from_secs(60);
+const PATIENT: Duration = Duration::from_secs(15 * 60);
 const MIN_PER_WINDOW: usize = 1024;
 
 async fn within<T, E: std::fmt::Display>(limit: Duration, work: impl Future<Output = Result<T, E>>) -> Result<T, Error> {
