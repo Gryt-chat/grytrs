@@ -68,7 +68,14 @@ pub fn launch_args() -> Vec<String> {
     args
 }
 
+// Windows only lets the next copy take the foreground if this one, which has it, says so before it goes.
+pub fn hand_focus_on() {
+    #[cfg(windows)]
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX) };
+}
+
 pub fn relaunch() {
+    hand_focus_on();
     if let Ok(exe) = std::env::current_exe() {
         if std::process::Command::new(exe).args(launch_args()).env(RESTARTED, "1").spawn().is_ok() {
             leave(0);
