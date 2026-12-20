@@ -81,7 +81,7 @@ pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .children(grip::stop_marks(room).into_iter().map(|m| {
                 let on = m.stop == target;
                 let left = view.middle_left()
-                    + (m.x + 8).clamp(2, room - 2) as f32;
+                    + (m.x + 8).clamp(2, room + 8) as f32;
                 let pill = div()
                     .absolute()
                     .top(px(crate::voice_view::panel_height() / 2.0 - 120.0))
