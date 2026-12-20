@@ -109,8 +109,8 @@ mod tests {
         st.mentions.insert("news".into(), 1);
         st.unread.insert("general".into(), 2);
         st.roster = vec![
-            ("c1".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge", "isMuted": true })),
-            ("c2".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge" })),
+            ("c1".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge", "hasJoinedChannel": true, "isMuted": true })),
+            ("c2".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge", "hasJoinedChannel": true })),
             ("c3".into(), json!({ "serverUserId": "b", "nickname": "Per" })),
         ];
         let out = json(&st);
