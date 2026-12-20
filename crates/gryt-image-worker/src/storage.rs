@@ -48,10 +48,10 @@ impl Store {
         if let Some(dir) = p.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&p, body).map_err(|e| e.to_string())?;
+        replace(&p, body)?;
         let mut meta = p.into_os_string();
         meta.push(".meta");
-        std::fs::write(meta, serde_json::json!({ "contentType": mime }).to_string()).map_err(|e| e.to_string())
+        replace(Path::new(&meta), serde_json::json!({ "contentType": mime }).to_string().as_bytes())
     }
 
     pub fn delete(&self, key: &str) -> Result<(), String> {
@@ -68,6 +68,20 @@ impl Store {
     }
 }
 
+// Written beside the target and renamed over it, so a symlink already there is replaced rather than followed.
+fn replace(p: &Path, body: &[u8]) -> Result<(), String> {
+    let mut name = [0u8; 6];
+    getrandom::fill(&mut name).map_err(|e| e.to_string())?;
+    let mut tmp = p.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", name.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    let tmp = PathBuf::from(tmp);
+    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, body)).and_then(|_| std::fs::rename(&tmp, p));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written.map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -76,5 +90,23 @@ mod tests {
         for k in ["../gryt.db", "/etc/passwd", "a/../../b", ""] {
             assert!(s.get(k, 10).unwrap_err().starts_with("Bad object key"), "{k}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn put_replaces_symlinks_instead_of_writing_through_them() {
+        let dir = std::env::temp_dir().join(format!("gryt-put-links-{}", std::process::id()));
+        let (outside, s) = (dir.join("outside"), super::Store::new(dir.join("gryt")));
+        std::fs::create_dir_all(dir.join("gryt/uploads")).unwrap();
+        std::fs::write(&outside, "keep").unwrap();
+        for link in ["gryt/uploads/a.avif", "gryt/uploads/a.avif.meta"] {
+            std::os::unix::fs::symlink(&outside, dir.join(link)).unwrap();
+        }
+        s.put("uploads/a.avif", b"body", "image/avif").unwrap();
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
+        assert_eq!(s.get("uploads/a.avif", 10).unwrap(), b"body");
+        assert!(std::fs::symlink_metadata(dir.join("gryt/uploads/a.avif.meta")).unwrap().is_file());
+        assert_eq!(std::fs::read_dir(dir.join("gryt/uploads")).unwrap().count(), 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
