@@ -214,8 +214,8 @@ pub fn banner_error(status: u16, body: &[u8]) -> String {
     if status == 404 {
         return "this server can't take a banner yet".into();
     }
-    let text = String::from_utf8_lossy(body).trim().to_string();
-    if text.is_empty() { format!("HTTP {status}") } else { text }
+    let message = serde_json::from_slice::<Value>(body).ok().and_then(|v| Some(v.get("message")?.as_str()?.trim().to_string()));
+    message.filter(|m| !m.is_empty()).unwrap_or_else(|| format!("the server refused it (HTTP {status})"))
 }
 
 pub fn banner_failed(uploading: bool, why: &str) -> String {
@@ -286,7 +286,10 @@ mod tests {
         assert!(!may_upload_banner(&s(&["upload_banner_image", "upload_avatar_image"]), Some(&s(&["upload_avatar_image"]))));
         assert!(may_upload_banner(&s(&["upload_avatar_image"]), Some(&s(&["upload_avatar_image"]))));
         assert_eq!(banner_error(404, b"x"), "this server can't take a banner yet");
-        assert_eq!(banner_error(413, b""), "HTTP 413");
+        assert_eq!(banner_error(413, b""), "the server refused it (HTTP 413)");
+        assert_eq!(banner_error(400, br#"{"error":"invalid_file","message":"A banner can't be an SVG."}"#), "A banner can't be an SVG.");
+        assert_eq!(banner_error(400, br#"{"error":"invalid_upload"}"#), "the server refused it (HTTP 400)");
+        assert_eq!(banner_error(502, b"<html>Bad gateway</html>"), "the server refused it (HTTP 502)");
         assert_eq!(saved_but_refused(1), "Card saved, but 1 server refused the banner");
         assert_eq!(banner_hint(0, 2), "Pictures only: none of your servers takes a video banner.");
         assert_eq!(banner_hint(1, 3), "A video banner goes to the 1 of your servers that take one. The others keep the banner they have.");
