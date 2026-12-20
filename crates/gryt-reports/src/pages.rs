@@ -85,12 +85,8 @@ fn device(o: &Obj) -> String {
 }
 
 fn when(at: &str) -> Result<String, HttpError> {
-    let b = at.as_bytes();
-    let shape = b.len() == 24 && b[10] == b'T' && b[23] == b'Z' && b[..10].iter().chain(&b[11..23]).all(|c| c.is_ascii_digit() || matches!(c, b'-' | b':' | b'.'));
-    if !shape {
-        return Err(HttpError::internal());
-    }
-    Ok(format!("{} {}", &at[..10], &at[11..16]))
+    let utc = crate::time::iso(crate::time::parse_iso(at).ok_or_else(HttpError::internal)?);
+    Ok(format!("{} {}", &utc[..10], &utc[11..16]))
 }
 
 fn page_link(path: &str, q: &[(String, String)], page: f64) -> String {
