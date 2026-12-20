@@ -4789,7 +4789,11 @@ impl Client {
         match kind {
             "reply" => self.reply_to(message_id, window, cx),
             "react" => self.toggle_picker(message_id, window, cx),
-            _ => self.set_voice_stop(gryt_core::voice_grip::Stop::Hidden),
+            _ => {
+                let mut st = self.shared.lock().expect("ui state");
+                st.hidden_for_chat = st.voice_stop != gryt_core::voice_grip::Stop::Hidden && gryt_core::voice_grip::forced_full(st.voice_room());
+                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+            }
         }
     }
 
