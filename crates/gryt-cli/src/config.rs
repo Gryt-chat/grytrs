@@ -128,10 +128,16 @@ pub fn go_quote(value: &str) -> String {
             '\t' => out += "\\t",
             '\x0b' => out += "\\v",
             c if (c as u32) < 0x20 || c as u32 == 0x7f => out += &format!("\\x{:02x}", c as u32),
+            c if !go_printable(c) => out += &format!("\\u{:04x}", c as u32),
             c => out.push(c),
         }
     }
     out + "\""
+}
+
+// The common non-printing characters strconv.Quote escapes: C1 controls, non-ASCII spaces, separators and format marks.
+fn go_printable(c: char) -> bool {
+    !matches!(c, '\u{80}'..='\u{a0}' | '\u{ad}' | '\u{1680}' | '\u{2000}'..='\u{200f}' | '\u{2028}'..='\u{202f}' | '\u{205f}'..='\u{206f}' | '\u{3000}' | '\u{feff}')
 }
 
 pub fn slug(value: &str) -> String {
@@ -307,7 +313,10 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(data)
+    let mut file = options.open(path)?;
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    file.write_all(data)
 }
 
 pub fn ports_in_use(profiles: &[Profile]) -> Vec<i64> {
@@ -349,6 +358,7 @@ mod tests {
     #[test]
     fn quotes_like_strconv() {
         assert_eq!(go_quote("a\"b\\c\n\x01ø"), "\"a\\\"b\\\\c\\n\\x01ø\"");
+        assert_eq!(go_quote("a\u{2028}b\u{feff}\u{a0}\u{85}"), "\"a\\u2028b\\ufeff\\u00a0\\u0085\"");
     }
 
     #[test]
@@ -369,5 +379,18 @@ mod tests {
     fn timestamp_shape() {
         let t = now_rfc3339();
         assert!(t.ends_with('Z') && t.len() >= 20 && &t[4..5] == "-" && &t[10..11] == "T", "{t}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_tightens_an_existing_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("gryt-cli-private-{}", std::process::id()));
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, b"new").unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let _ = fs::remove_file(&path);
     }
 }

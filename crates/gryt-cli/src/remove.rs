@@ -119,7 +119,8 @@ fn remove_all(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(failed(e)),
-        Ok(m) if !m.is_dir() => return fs::remove_file(path).map_err(failed),
+        // A directory junction or symlink on Windows only goes with remove_dir.
+        Ok(m) if !m.is_dir() => return fs::remove_file(path).or_else(|e| if m.is_symlink() { fs::remove_dir(path) } else { Err(e) }).map_err(failed),
         Ok(_) => {}
     }
     let mut first = None;
