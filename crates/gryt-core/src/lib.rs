@@ -33,6 +33,7 @@ pub mod device_certificate;
 pub mod device_name;
 pub mod dm_search;
 pub mod emoji_props;
+pub mod media_sniff;
 pub mod member_keys;
 pub mod mls;
 pub mod mls_driver;
