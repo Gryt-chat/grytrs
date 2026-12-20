@@ -11747,7 +11747,7 @@ fn server_rail(
     top_live: bool,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
-    let capsule_left = call_motion::fade("mini-capsule", in_call, 100.0, now_ms(), |p| p);
+    let capsule_left = call_motion::fade("mini-capsule", in_call, 200.0, now_ms(), |p| crate::theme::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     div()
         .flex()
         .flex_col()
@@ -11771,11 +11771,16 @@ fn server_rail(
                     rows.extend(capsule_face);
                     rows.extend(call_motion::stagger(voice_rail_controls(true, muted, deafened, media, cx)));
                     let capsule = call_capsule::capsule(live_call, rows);
-                    if in_call {
-                        capsule
-                    } else {
-                        div().relative().left(px(-15.0 * (1.0 - capsule_left))).opacity(capsule_left).child(capsule).into_any_element()
-                    }
+                    // 44 px wide on a 40 px rail: it hangs into the gutters, and mb clears the avatar's -4 px.
+                    div()
+                        .relative()
+                        .mx(px(-2.0))
+                        .mb(px(7.0))
+                        .when(in_call, |d| d.top(px(8.0 * (1.0 - capsule_left))))
+                        .when(!in_call, |d| d.left(px(-15.0 * (1.0 - capsule_left))))
+                        .opacity(capsule_left)
+                        .child(capsule)
+                        .into_any_element()
                 }))
                 .child(
                     div()
