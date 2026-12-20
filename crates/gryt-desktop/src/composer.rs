@@ -2387,6 +2387,11 @@ impl Render for Composer {
                 .into_any_element();
         }
         let live = !self.disabled;
+        let wait = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            st.rate_limited_until.filter(|_| st.editing.is_none()).map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32)
+        };
         let plus_open = !self.thread && self.target.lock().expect("active target").shared.lock().expect("ui state").plus_menu;
         let apple = t::cupertino();
         let s = crate::chat::imessage::scale();
@@ -2574,13 +2579,20 @@ impl Render for Composer {
                             .mr(px(4.0))
                             .ml(px(2.0))
                             .rounded(px(t::radius_full()))
-                            .bg(rgb(t::ACCENT_9))
-                            .when(live, |d| d.cursor_pointer())
-                            .child(crate::icons::icon(
+                            .bg(rgb(if wait > 0 { t::NEUTRAL_5 } else { t::ACCENT_9 }))
+                            .when(live && wait == 0, |d| d.cursor_pointer())
+                            .when(wait > 0, |d| {
+                                d.text_size(px(13.0))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                                    .text_color(rgb(t::NEUTRAL_11))
+                                    .child(wait.to_string())
+                            })
+                            .when(wait == 0, |d| d.child(crate::icons::icon(
                                 crate::icons::ARROW_UP_BOLD,
                                 16.0,
                                 t::ON_ACCENT,
-                            ))
+                            )))
                             .on_release(
                                 cx.listener(|this, _, window, cx| {
                                     this.submit(&Submit, window, cx);
