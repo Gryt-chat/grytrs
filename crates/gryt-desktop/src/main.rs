@@ -13352,9 +13352,9 @@ fn spawn_voice_joiner(
                         tokio::pin!(held);
                         let replaced = loop {
                             tokio::select! {
-                                _ = &mut held => {
+                                clean = &mut held => {
                                     shared.lock().expect("ui state").status = "voice signalling closed".into();
-                                    SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    SFU_DROPPED.fetch_or(!clean, std::sync::atomic::Ordering::Relaxed);
                                     wake();
                                     break false;
                                 }
