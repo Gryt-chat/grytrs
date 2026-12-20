@@ -7,7 +7,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::http::{self, status_text};
-use crate::updater::{github_json, newer};
+use crate::updater::newer;
 
 const LIMIT: Duration = Duration::from_secs(120);
 const BINARY_CAP: usize = 128 << 20;
@@ -26,19 +26,12 @@ struct Release {
     #[serde(default)]
     tag_name: String,
     #[serde(default)]
-    draft: bool,
-    #[serde(default)]
     assets: Vec<Asset>,
 }
 
-fn latest(beta: bool, limit: Duration) -> Result<Release, String> {
-    if !beta {
-        let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", limit)?;
-        return serde_json::from_slice(&body).map_err(|e| e.to_string());
-    }
-    let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases?per_page=10", limit)?;
-    let list: Vec<Release> = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    list.into_iter().find(|r| !r.draft).ok_or_else(|| "no installable release found".into())
+// Gryt-chat/cli releases are the Go CLI, so installing one would swap this binary for it.
+fn latest(_beta: bool, _limit: Duration) -> Result<Release, String> {
+    Err("the Rust CLI has no published releases yet, so gryt update can't replace this binary. Build it from source to update".into())
 }
 
 pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
@@ -56,7 +49,7 @@ pub fn run_cli(version: &str, beta: bool, args: &[String]) -> i32 {
     let release = match latest(beta, LIMIT) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("gryt: could not reach the releases API: {e}");
+            eprintln!("gryt: {e}");
             return 1;
         }
     };
@@ -253,6 +246,12 @@ mod tests {
         h.extend_from_slice(body);
         h.resize(512 + body.len().div_ceil(512) * 512, 0);
         h
+    }
+
+    #[test]
+    fn never_installs_a_go_cli_release() {
+        assert!(latest(false, Duration::from_millis(1)).is_err_and(|e| e.contains("no published releases")));
+        assert!(latest(true, Duration::from_millis(1)).is_err_and(|e| e.contains("no published releases")));
     }
 
     #[test]
