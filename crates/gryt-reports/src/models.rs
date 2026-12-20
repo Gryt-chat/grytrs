@@ -82,7 +82,7 @@ impl Model {
         ]);
         let url = format!("{}/api/chat", c.ollama_url.strip_suffix('/').unwrap_or(&c.ollama_url));
         let text = json::stringify(&body);
-        let res = http::send("POST", &url, CAP, None, Some(&http::Body::json(text.as_bytes()))).await.map_err(|e| fail(e.to_string()))?;
+        let res = http::send_patient("POST", &url, CAP, &http::Body::json(text.as_bytes()), &[]).await.map_err(|e| fail(e.to_string()))?;
         let body = String::from_utf8_lossy(&res.body).into_owned();
         if !(200..300).contains(&res.status) {
             return Err(fail(format!("Ollama replied {} {}", res.status, units(&body, 200))));
@@ -125,7 +125,7 @@ impl Model {
         let headers = [("x-api-key", key.as_str()), ("anthropic-version", "2023-06-01")];
         let mut attempt = 0;
         let res = loop {
-            let sent = tokio::time::timeout(Duration::from_secs(600), http::post_with_headers(&url, CAP, &http::Body::json(text.as_bytes()), &headers)).await;
+            let sent = tokio::time::timeout(Duration::from_secs(600), http::send_patient("POST", &url, CAP, &http::Body::json(text.as_bytes()), &headers)).await;
             let (retryable, retry_after) = match &sent {
                 Ok(Ok(r)) => (matches!(r.status, 408 | 409 | 429 | 500..), r.retry_after.as_deref().and_then(|v| v.trim().parse::<f64>().ok())),
                 _ => (true, None),
