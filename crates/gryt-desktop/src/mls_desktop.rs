@@ -1043,9 +1043,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let _ = done.send(spoke);
                 }
                 Job::Opened { conversation_id } => {
+                    let mls = shared.lock().expect("ui state").mls_capable;
                     if let (Some(d), Some(p)) = (driver.as_mut(), &people)
                         && let Some([a, b]) = conversations.get(&conversation_id).map(Vec::as_slice)
-                        && let Ok(mode) = d.mode_for(&conversation_id, if *a == p.me { b } else { a }, true).await
+                        && let Ok(mode) = d.mode_for(&conversation_id, if *a == p.me { b } else { a }, mls).await
                     {
                         let mut st = shared.lock().expect("ui state");
                         let sealed_v1 = matches!(mode, SealingMode::SealedV1(_));

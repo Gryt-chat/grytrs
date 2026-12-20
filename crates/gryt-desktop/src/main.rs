@@ -808,6 +808,7 @@ pub struct Shared {
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
     pub dm_group: bool,
     pub mls_reports: bool,
+    pub mls_capable: bool,
     pub dm_shown: std::collections::HashMap<String, usize>,
     pub group_plaintext: Option<group_dm::Held>,
     pub leaving_group: Option<(String, String)>,
@@ -13684,6 +13685,7 @@ fn spawn_session(
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
+                            st.mls_capable = s.mls_capable();
                             st.hidden = hidden_dms::load(&st.host, &st.me);
                             st.contact.self_id = Some(st.me.clone()).filter(|m| !m.is_empty());
                             st.contact.host = st.host.clone();
@@ -14165,7 +14167,10 @@ fn spawn_session(
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
-                        Event::MlsReports(taken) => st.mls_reports = taken,
+                        Event::MlsReports(taken) => {
+                            st.mls_reports = taken;
+                            st.mls_capable = s.mls_capable();
+                        }
                         Event::UserReportSubmitted(id) => {
                             if let Some(text) = st.state.apply_user_report_answer(&id, false) {
                                 let line = toasts::line("report-user", text, toasts::Tone::Good, now_ms());
