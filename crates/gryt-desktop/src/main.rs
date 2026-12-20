@@ -411,8 +411,6 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 const SIDEBAR_WIDTH: f32 = 200.0;
-// A list avatar's centre sits 40 px into the column, a face's 24 px.
-const MEMBER_AVATAR_SHIFT: f32 = 16.0;
 
 const PAGE: u32 = 50;
 
@@ -1003,19 +1001,24 @@ impl Shared {
         (w - left - Self::members_width(mode)).max(0)
     }
 
-    // Held grip: the list narrows to faces over the drag just before the chat's floor, so the chat holds still.
+    // Held grip: the list finishes folding to faces right where the resting layout swaps them, so letting go changes nothing.
     pub fn members_drag(&self) -> Option<f32> {
         use gryt_core::{narrow_layout as nl, voice_grip as vg};
         self.grip_target?;
+        let (w, open) = (self.window_width(), self.left_fold.open());
         let thread = if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 };
-        if nl::member_list_mode(self.window_width(), 0, false, thread, self.left_fold.open()) != nl::MemberListMode::Full {
+        let full = |panel: i64| nl::member_list_mode(w, panel, false, thread, open) == nl::MemberListMode::Full;
+        if !full(1) {
             return None;
         }
-        let room = self.grip_room();
-        let shown = self.grip_shown.map_or_else(|| vg::shown_width(self.voice_stop, room), |w| w as i64);
+        let (mut lo, mut hi) = (1, w);
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            if full(mid) { lo = mid } else { hi = mid - 1 }
+        }
+        let shown = self.grip_shown.map_or_else(|| vg::shown_width(self.voice_stop, self.grip_room()), |px| px as i64);
         let span = SIDEBAR_WIDTH as i64 - nl::AVATAR_COLUMN_WIDTH;
-        let start = room - vg::MIN_CHAT_WIDTH - span;
-        Some(((shown - start) as f32 / span as f32).clamp(0.0, 1.0))
+        Some(((shown - (lo + 1 - span)) as f32 / span as f32).clamp(0.0, 1.0))
     }
 
     // The room at Full, where the members list is faces or gone: stops measured here stay put as the list folds.
@@ -11281,29 +11284,80 @@ fn members_pane_or_panel(
         None => {
             let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
             let k = member_mix(view.members_drag(), view.member_faces);
-            let list = |cx: &mut Context<Client>| member_cache::wrap(view, members_pane(view, scroll, cx).into_any_element(), window_zoom, scroll, cx);
+            let list = |cx: &mut Context<Client>| {
+                let pane = div().relative().flex().size_full().child(probe::probe("member-list-origin")).child(members_pane(view, scroll, cx));
+                member_cache::wrap(view, pane.into_any_element(), window_zoom, scroll, cx)
+            };
             let (width, content) = if k >= 1.0 {
                 (faces_w, face_strip(view, cx))
             } else if k <= 0.0 {
                 (SIDEBAR_WIDTH, list(cx))
             } else {
-                // The list slides its avatars onto the strip's centre as the column clips its names; faces take over at the end.
                 let width = SIDEBAR_WIDTH + (faces_w - SIDEBAR_WIDTH) * k;
-                let swap = ((k - 0.75) / 0.25).clamp(0.0, 1.0);
+                let names = 1.0 - (k / 0.25).clamp(0.0, 1.0);
                 let both = div()
                     .relative()
                     .flex()
                     .w(px(width))
                     .h_full()
                     .overflow_hidden()
-                    .child(div().relative().left(px(-MEMBER_AVATAR_SHIFT * k)).flex().flex_none().w(px(SIDEBAR_WIDTH)).h_full().opacity(1.0 - swap).child(list(cx)))
-                    .child(div().absolute().top_0().left_0().flex().w(px(faces_w)).h_full().opacity(swap).child(face_strip(view, cx)))
+                    .rounded(px(t::radius_lg()))
+                    .bg(rgb(t::NEUTRAL_3))
+                    .child(div().flex().flex_none().w(px(SIDEBAR_WIDTH)).h_full().opacity(names).child(list(cx)))
+                    .child(member_morph(view, k))
                     .into_any_element();
                 (width, both)
             };
             side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, content, now_ms(), cx)
         }
     }
+}
+
+// The list's own avatars shrink and slide onto the face strip's slots once the names have faded.
+fn member_morph(view: &Shared, k: f32) -> gpui::AnyElement {
+    let roles: Vec<gryt_core::member_groups::RoleInfo> = view
+        .roles
+        .iter()
+        .map(|r| gryt_core::member_groups::RoleInfo { id: &r.id, rank: r.rank, name: &r.name, color: r.color.as_deref() })
+        .collect();
+    let groups = gryt_core::member_groups::group_by_role(&view.members, &roles, |m: &Row| m.name.clone(), |m: &Row| m.role.clone(), |m: &Row| m.presence == "offline");
+    let origin = probe::bounds("member-list-origin").map(|b| b.origin);
+    let shown = (k / 0.25).clamp(0.0, 1.0);
+    let e = t::cubic_bezier(0.4, 0.0, 0.2, 1.0, ((k - 0.25) / 0.75).clamp(0.0, 1.0));
+    let lerp = |a: f32, b: f32| a + (b - a) * e;
+    // Face strip slots: 12 padding, 26 header, 6 gap, then 24 px faces 4 apart and 8 between groups.
+    let mut top = 44.0;
+    let mut faces = Vec::new();
+    for (ix, g) in groups.iter().filter(|g| !g.members.is_empty()).enumerate() {
+        if ix > 0 {
+            top += 8.0 - 4.0;
+        }
+        for m in &g.members {
+            let row = origin.zip(probe::bounds(&format!("member-list-row:{}", m.id)));
+            if let Some((o, b)) = row {
+                let (x0, y0) = (f32::from(b.origin.x - o.x) + 12.0, f32::from(b.origin.y - o.y) + (f32::from(b.size.height) - 32.0) / 2.0);
+                let size = lerp(32.0, 24.0);
+                let picture = view.avatar_url(&m.id).and_then(|url| images::cache().get(&url));
+                let alpha = if m.presence == "offline" { 0.4 } else { 1.0 } * shown;
+                faces.push(
+                    div()
+                        .absolute()
+                        .left(px(lerp(x0, 8.0)))
+                        .top(px(lerp(y0, top)))
+                        .child(ui::avatar_for(&m.name, m.worn.as_deref(), picture, size).text_size(px(size * 0.42)).opacity(alpha))
+                        .into_any_element(),
+                );
+            }
+            top += 28.0;
+        }
+    }
+    let header = ((k - 0.75) / 0.25).clamp(0.0, 1.0);
+    div()
+        .absolute()
+        .inset_0()
+        .children(faces)
+        .child(div().absolute().top(px(14.0)).left(px(11.0)).opacity(header).child(icons::icon(icons::USERS_BOLD, 18.0, t::MUTED)))
+        .into_any_element()
 }
 
 // Follows the grip while it's held; let go, and it eases the rest of the way to the stop's own list.
@@ -11547,6 +11601,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .aria_expanded(open)
         .relative()
         .child(probe::probe(format!("member-row:{}", m.id)))
+        .child(probe::probe(format!("member-list-row:{}", m.id)))
         .flex()
         .items_center()
         .gap_2()
