@@ -238,6 +238,8 @@ struct Store {
     failed_sends: Vec<(String, Content, i64, String)>,
     resume: Vec<(String, Content, i64)>,
     unsaved: Vec<(String, String, Option<String>, Content, i64)>,
+    // Log entries that came as a push, so a catch-up after a reconnect counts without notifying.
+    pushed: std::collections::HashSet<(String, u64)>,
     failed: bool,
     seed: [u8; 32],
     scope: String,
@@ -396,6 +398,7 @@ impl MlsEvents for Events {
         };
         let id = content.id().to_string();
         let mut s = self.0.lock().expect("archive");
+        let live = s.pushed.remove(&(m.conversation_id.clone(), m.seq));
         {
             let mut st = s.shared.lock().expect("ui state");
             let open = st.dm_open.as_deref() == Some(m.conversation_id.as_str()) && st.panel == crate::Panel::Messages;
@@ -406,7 +409,7 @@ impl MlsEvents for Events {
         s.show(&m.conversation_id);
         let shared = s.shared.clone();
         drop(s);
-        if let Some((text, files)) = arrived {
+        if let Some((text, files)) = arrived.filter(|_| live) {
             notify_dm(&shared, &m.conversation_id, &m.sender_server_user_id, &text, files);
         }
     }
@@ -704,7 +707,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             .iter()
                             .map(|o| (o.conversation_id.clone(), Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }, o.at))
                             .collect();
-                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unsaved: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unsaved: Vec::new(), pushed: Default::default(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -851,7 +854,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let v = p.data.first().cloned().unwrap_or_default();
                     let r = match p.name.as_str() {
                         "mls:message" => match LogEntry::read(&v, &p.binary) {
-                            Some(e) => d.handle_message(e).await.map_err(|e| e.to_string()),
+                            Some(e) => {
+                                if let (true, Some(s)) = (e.kind == "application", &store) {
+                                    s.lock().expect("archive").pushed.insert((e.conversation_id.clone(), e.seq));
+                                }
+                                d.handle_message(e).await.map_err(|e| e.to_string())
+                            }
                             None => Ok(()),
                         },
                         "mls:welcome" => match WelcomeDelivery::read(&v, &p.binary) {
@@ -1280,7 +1288,7 @@ mod tests {
     #[test]
     fn a_send_that_gave_up_says_why_and_gives_its_text_back() {
         let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
-        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
         let c = super::message("hei".into(), None);
         let id = c.id().to_string();
         s.fail("dm_1", c.clone(), "offline");
