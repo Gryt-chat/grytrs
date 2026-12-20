@@ -12580,6 +12580,10 @@ impl Render for Client {
                 None => self.set_voice_fullscreen(false, window, cx),
             }
         }
+        if voice_view::back_from_chat(&view) {
+            self.show_call();
+            window.request_animation_frame();
+        }
         let voice_open = dm_call.filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden).or_else(|| view.server_call());
         let room = view.voice_room();
         let voice_full = view.voice_full();
