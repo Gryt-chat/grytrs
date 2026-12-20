@@ -31,6 +31,7 @@ fn note(line: &str) {
         *LAST_START.lock().unwrap() = Some(line.to_string());
     } else if line == "stop" {
         *LAST_START.lock().unwrap() = None;
+        EXCLUSIVE_HELD.store(false, std::sync::atomic::Ordering::Relaxed);
     } else if let Some(gains) = line.strip_prefix("gains ") {
         *LAST_GAINS.lock().unwrap() = gains.to_string();
     }
@@ -38,9 +39,6 @@ fn note(line: &str) {
 
 pub fn command(line: String) {
     note(&line);
-    if line == "stop" {
-        EXCLUSIVE_HELD.store(false, std::sync::atomic::Ordering::Relaxed);
-    }
     if let Some(tx) = COMMANDS.lock().unwrap().as_ref() {
         let _ = tx.send(line);
     }

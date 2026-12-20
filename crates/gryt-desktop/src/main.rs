@@ -9757,10 +9757,12 @@ impl Client {
     }
 
     pub(crate) fn hang_up(&mut self) {
-        if self.call_server().0.lock().expect("ui state").in_voice.is_some() {
+        let was_in = self.call_server().0.lock().expect("ui state").in_voice.is_some();
+        self.leave_voice();
+        // After leaving, so in exclusive mode it waits for the speaker rather than going to a helper that is stopping.
+        if was_in {
             sounds::voice(sounds::Voice::Disconnect);
         }
-        self.leave_voice();
     }
 
     fn leave_voice(&mut self) {

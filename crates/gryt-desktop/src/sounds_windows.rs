@@ -21,7 +21,7 @@ pub fn play(bytes: &[u8], gain: f32) {
         }
     }
     let bytes = bytes.to_vec();
-    std::thread::spawn(move || match open(&bytes, gain, false) {
+    std::thread::spawn(move || match opened_when_free(&bytes, gain) {
         Ok(out) => {
             std::thread::sleep(out.length + Duration::from_millis(200));
             drop(out);
@@ -66,6 +66,18 @@ impl Drop for Out {
 
 fn failed(what: &str, code: u32) -> windows::core::Error {
     windows::core::Error::new(windows::core::HRESULT(-1), format!("{what} failed with MMRESULT {code}"))
+}
+
+// Leaving a call in exclusive mode plays its sound while the helper is still letting go of the speaker.
+fn opened_when_free(bytes: &[u8], gain: f32) -> Result<Out> {
+    let mut tries = 0;
+    loop {
+        match open(bytes, gain, false) {
+            Err(e) if tries < 30 && e.message().contains("waveOutOpen") => tries += 1,
+            got => return got,
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn open(bytes: &[u8], gain: f32, looping: bool) -> Result<Out> {
