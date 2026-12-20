@@ -450,10 +450,11 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     if cfg.metrics_port > 0 {
         let host = if cfg.metrics_host.contains(':') { format!("[{}]", cfg.metrics_host) } else { cfg.metrics_host.clone() };
         let shown = format!("{host}:{}", cfg.metrics_port);
-        let addr = if host.is_empty() { format!("0.0.0.0:{}", cfg.metrics_port) } else { shown.clone() };
+        let (addr, port) = (shown.clone(), cfg.metrics_port);
         tokio::spawn(async move {
             log!("📊 Metrics on {shown} (container-only; do not publish this port)");
-            match tokio::net::TcpListener::bind(&addr).await {
+            let l = if host.is_empty() { listen_any(port).await } else { tokio::net::TcpListener::bind(&addr).await };
+            match l {
                 Ok(l) => log!("❌ Metrics listener stopped: {}", serve(l, metrics).await),
                 Err(e) => log!("❌ Metrics listener stopped: listen tcp {shown}: bind: {e}"),
             }
@@ -461,8 +462,9 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     } else {
         log!("📊 SFU_METRICS_PORT=0, so metrics are recorded but not served anywhere");
     }
-    let control_addr = if cfg.control_host.is_empty() { format!("0.0.0.0:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
-    let control_listener = tokio::net::TcpListener::bind(&control_addr).await.map_err(|e| {
+    let control_addr = if cfg.control_host.is_empty() { format!("[::]:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
+    let control_listener = if cfg.control_host.is_empty() { listen_any(cfg.control_port).await } else { tokio::net::TcpListener::bind(&control_addr).await };
+    let control_listener = control_listener.map_err(|e| {
         let hint = if cfg.control_host.is_empty() { "Set SFU_CONTROL_PORT to a free port".to_string() } else { "Set SFU_CONTROL_PORT to a free port, or SFU_CONTROL_HOST to an address this machine has".into() };
         std::io::Error::new(e.kind(), format!("❌ Cannot take server registration on {control_addr}: {e}. {hint}"))
     })?;
@@ -479,16 +481,33 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         log!("❌ Control listener stopped: {}", serve(control_listener, move |req| control(c.clone(), req)).await);
         std::process::exit(1);
     });
-    let public_host = match cfg.public_host.as_str() {
-        "" => "0.0.0.0".to_string(),
-        h if h.contains(':') => format!("[{h}]"),
-        h => h.to_string(),
+    let public_listener = match cfg.public_host.as_str() {
+        "" => listen_any(cfg.port.parse().map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("PORT {} is not a port", cfg.port)))?).await?,
+        h if h.contains(':') => tokio::net::TcpListener::bind(format!("[{h}]:{}", cfg.port)).await?,
+        h => tokio::net::TcpListener::bind(format!("{h}:{}", cfg.port)).await?,
     };
-    let public_listener = tokio::net::TcpListener::bind(format!("{public_host}:{}", cfg.port)).await?;
     log!("🚀 SFU listening on port {}", cfg.port);
     let p = sfu.clone();
     let e = serve(public_listener, move |req| public(p.clone(), req)).await;
     Err(std::io::Error::new(e.kind(), format!("❌ HTTP server failed: {e}")))
+}
+
+// Both families on one socket, like Go's ":port"; IPv4 alone where the host has no IPv6.
+async fn listen_any(port: u16) -> std::io::Result<tokio::net::TcpListener> {
+    let v6 = || -> std::io::Result<tokio::net::TcpListener> {
+        let s = socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, None)?;
+        s.set_only_v6(false)?;
+        #[cfg(unix)]
+        s.set_reuse_address(true)?;
+        s.bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port)).into())?;
+        s.listen(1024)?;
+        s.set_nonblocking(true)?;
+        tokio::net::TcpListener::from_std(s.into())
+    };
+    match v6() {
+        Ok(l) => Ok(l),
+        Err(_) => tokio::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).await,
+    }
 }
 
 #[cfg(test)]
