@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -81,6 +81,7 @@ pub struct Player {
     id: Option<u64>,
     last: Cell<Option<i64>>,
     shown: Cell<bool>,
+    pending: RefCell<Option<String>>,
 }
 
 impl Player {
@@ -109,13 +110,25 @@ impl Player {
             let flags = if video { 0 } else { MF_MEDIA_ENGINE_AUDIOONLY.0 as u32 };
             let factory: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_ALL)?;
             let engine = factory.CreateInstance(flags, &attributes)?;
-            engine.SetSource(&BSTR::from(url_of(source)))?;
             let id = gpu.map(|_| UNDERLAY | (hashed(source) >> 2));
-            Ok(Player { engine, failed, id, last: Cell::new(None), shown: Cell::new(false) })
+            let player = Player { engine, failed, id, last: Cell::new(None), shown: Cell::new(false), pending: RefCell::new(Some(source.to_string())) };
+            player.settle();
+            Ok(player)
+        }
+    }
+
+    // The engine gets its source only once the first bytes pass the allowlist; a refused file shows as failed.
+    fn settle(&self) {
+        let Some(source) = self.pending.borrow().clone() else { return };
+        let Some(ok) = admitted(&source) else { return };
+        self.pending.replace(None);
+        if !ok || unsafe { self.engine.SetSource(&BSTR::from(url_of(&source))) }.is_err() {
+            self.failed.store(true, Ordering::Relaxed);
         }
     }
 
     pub fn status(&self) -> Status {
+        self.settle();
         if self.failed.load(Ordering::Relaxed) {
             return Status::Failed;
         }
@@ -126,14 +139,22 @@ impl Player {
     }
 
     pub fn play(&self) {
+        if self.pending.borrow().is_some() {
+            let _ = unsafe { self.engine.SetAutoPlay(true) };
+        }
         let _ = unsafe { self.engine.Play() };
     }
 
     pub fn pause(&self) {
+        let _ = unsafe { self.engine.SetAutoPlay(false) };
         let _ = unsafe { self.engine.Pause() };
     }
 
     pub fn playing(&self) -> bool {
+        self.settle();
+        if self.pending.borrow().is_some() {
+            return false;
+        }
         unsafe { !self.engine.IsPaused().as_bool() && !self.engine.IsEnded().as_bool() }
     }
 
@@ -188,6 +209,7 @@ impl Player {
     }
 
     pub fn frame(&self) -> Option<gpui::SurfaceSource> {
+        self.settle();
         let (id, gpu, (w, h)) = (self.id?, gpu()?, self.native()?);
         let tile = crate::video_presenter::tile_size(id).unwrap_or((w, h));
         let fresh = self.fresh();
@@ -226,6 +248,7 @@ impl Player {
     }
 
     pub fn frame_bgra(&self) -> Option<(u32, u32, Vec<u8>)> {
+        self.settle();
         let (gpu, (w, h)) = (gpu()?, self.native()?);
         if !self.fresh() {
             return None;
@@ -278,6 +301,51 @@ fn hashed(source: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut h);
     h.finish()
+}
+
+static SNIFFED: Mutex<Option<HashMap<String, Option<bool>>>> = Mutex::new(None);
+
+fn admitted(source: &str) -> Option<bool> {
+    let mut all = SNIFFED.lock().expect("sniffed");
+    let all = all.get_or_insert_with(HashMap::new);
+    if let Some(known) = all.get(source) {
+        return *known;
+    }
+    all.insert(source.to_string(), None);
+    let source = source.to_string();
+    std::thread::spawn(move || {
+        let ok = head(&source).is_some_and(|b| gryt_core::media_sniff::allowed(&b));
+        if !ok {
+            eprintln!("media    refused {source}: not a known audio or video format");
+        }
+        SNIFFED.lock().expect("sniffed").get_or_insert_with(HashMap::new).insert(source, Some(ok));
+        crate::wake();
+    });
+    None
+}
+
+fn head(source: &str) -> Option<Vec<u8>> {
+    let web = |s: &str| s.starts_with("http://") || s.starts_with("https://");
+    if !web(source) {
+        let mut bytes = Vec::with_capacity(16);
+        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(source).ok()?, 16), &mut bytes).ok()?;
+        return Some(bytes);
+    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let mut url = source.to_string();
+    for _ in 0..4 {
+        let r = rt.block_on(gryt_core::http::send_with_headers("GET", &url, 64 * 1024, None, None, &[("Range", "bytes=0-15")])).ok()?;
+        match (r.status, r.location) {
+            (200 | 206, _) => return Some(r.body),
+            (301 | 302 | 303 | 307 | 308, Some(to)) if web(&to) => url = to,
+            (301 | 302 | 303 | 307 | 308, Some(to)) if to.starts_with('/') => {
+                let host_end = url.find("://").map(|i| i + 3).and_then(|i| url[i..].find('/').map(|j| i + j)).unwrap_or(url.len());
+                url = format!("{}{to}", &url[..host_end]);
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn url_of(source: &str) -> String {
