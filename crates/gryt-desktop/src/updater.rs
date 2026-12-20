@@ -530,7 +530,7 @@ fn replace(window: gpui::WindowBounds, host: &str) {
     eprintln!("update   couldn't start the new AppImage; it runs next time");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn apply_on_quit() {
     if let Some((version, _)) = put_in_place() {
         crate::local_store::set_item(UPDATED_TO, version);
@@ -596,31 +596,45 @@ const MOVE_TO_APPLICATIONS: &str = "To update, move GrytRS to your Applications 
 
 #[cfg(target_os = "macos")]
 fn swap(window: gpui::WindowBounds, host: &str) {
-    let Some(app) = bundle() else { return };
-    let Some((version, new_app)) = STAGED.lock().unwrap().take() else { return };
+    if bundle().is_none() || STAGED.lock().unwrap().is_none() {
+        return;
+    }
     NOW.store(false, Ordering::Relaxed);
+    let Some((version, _)) = put_in_place() else { return };
+    remember(window, host, version);
+    crate::crash::relaunch();
+}
+
+#[cfg(target_os = "macos")]
+fn put_in_place() -> Option<(String, PathBuf)> {
+    let app = bundle()?;
+    let (version, new_app) = STAGED.lock().unwrap().take()?;
     // A quarantined download or the mounted DMG runs read-only; moving it into Applications fixes that.
     let path = app.to_string_lossy();
     if path.contains("/AppTranslocation/") || path.starts_with("/Volumes/") {
         let message = MOVE_TO_APPLICATIONS.to_string();
         eprintln!("update   {version} waits: GrytRS runs from a read-only copy");
-        return report(State::Failed(message.clone()), Some(Status::Error { message: Some(message) }));
+        report(State::Failed(message.clone()), Some(Status::Error { message: Some(message) }));
+        return None;
     }
-    if let Err(e) = verify(&new_app, &version) {
-        return eprintln!("update   {e}");
+    if let Err(e) = verify(&new_app, &version).and_then(|_| replace_bundle(&app, &new_app)) {
+        eprintln!("update   couldn't install {version}: {e}");
+        return None;
     }
+    Some((version, app))
+}
+
+#[cfg(target_os = "macos")]
+fn replace_bundle(app: &Path, new_app: &Path) -> Result<(), String> {
     let old = app.with_file_name("GrytRS.old.app");
     let _ = std::fs::remove_dir_all(&old);
-    if let Err(e) = std::fs::rename(&app, &old) {
-        return eprintln!("update   couldn't move the old app aside: {e}");
-    }
-    if let Err(e) = std::fs::rename(&new_app, &app) {
-        let _ = std::fs::rename(&old, &app);
-        return eprintln!("update   couldn't put {version} in place: {e}");
+    std::fs::rename(app, &old).map_err(|e| format!("couldn't move the old app aside: {e}"))?;
+    if let Err(e) = std::fs::rename(new_app, app) {
+        let _ = std::fs::rename(&old, app);
+        return Err(format!("couldn't put it in place: {e}"));
     }
     let _ = std::fs::remove_dir_all(&old);
-    remember(window, host, version);
-    crate::crash::relaunch();
+    Ok(())
 }
 
 pub fn announce(st: &mut crate::Shared) {
@@ -738,6 +752,24 @@ mod tests {
         std::fs::remove_dir_all(dir.join("Other.app")).unwrap();
         std::os::unix::fs::symlink("/Applications", dir.join("GrytRS.app")).unwrap();
         assert_eq!(sole_app(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_staged_bundle_replaces_the_app_and_a_failed_move_puts_the_old_one_back() {
+        let dir = scratch("replace");
+        let app = dir.join("GrytRS.app");
+        let new_app = dir.join("unpacked/GrytRS.app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("v"), "old").unwrap();
+        assert!(replace_bundle(&app, &new_app).is_err(), "nothing staged there");
+        assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "old");
+        std::fs::create_dir_all(&new_app).unwrap();
+        std::fs::write(new_app.join("v"), "new").unwrap();
+        replace_bundle(&app, &new_app).unwrap();
+        assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "new");
+        assert!(!new_app.exists() && !dir.join("GrytRS.old.app").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
