@@ -98,6 +98,8 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     if let Some(mut it) = animation {
         let first = it.next().transpose()?;
         match it.next().transpose()? {
+            // One WebP frame is a still to libvips, so its EXIF orientation counts.
+            None if fmt == image::ImageFormat::WebP => {}
             None => still = first.map(|f| f.img),
             Some(second) => {
                 let (bw, bh) = (p.width.min(p.animated_max), p.height.min(p.animated_max));

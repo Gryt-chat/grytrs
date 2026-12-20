@@ -34,6 +34,9 @@ pub fn format(b: &[u8]) -> Result<ImageFormat, String> {
     if b.starts_with(&[0xff, 0xd8]) {
         return Ok(ImageFormat::Jpeg);
     }
+    if avif_brand(b) {
+        return Ok(ImageFormat::Avif);
+    }
     match image::guess_format(b) {
         Ok(f @ (ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Avif)) => Ok(f),
         Ok(ImageFormat::Tiff) => Err("Unsupported image format: tiff".into()),
@@ -84,6 +87,9 @@ fn av1_frames(data: &[u8], limit: u64) -> Result<(), String> {
                     return Err(PIXEL_LIMIT.into());
                 }
                 pictures += 1;
+                if pictures > 1 {
+                    return Err("AVIF item with more than one frame".into());
+                }
                 idle = false;
                 continue;
             }
@@ -141,6 +147,54 @@ fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
         b = &b[size..];
         Some((kind, body))
     })
+}
+
+// guess_format only knows a major brand of avif; libheif also takes avis and mif1 files that list avif.
+fn avif_brand(b: &[u8]) -> bool {
+    let Some((kind, body)) = boxes(b).next() else { return false };
+    kind == *b"ftyp" && body.chunks_exact(4).enumerate().any(|(i, br)| i != 1 && (br == b"avif" || br == b"avis"))
+}
+
+fn avif_orientation(b: &[u8]) -> Option<Orientation> {
+    let meta = boxes(b).find(|(k, _)| k == b"meta")?.1.get(4..)?;
+    let pitm = boxes(meta).find(|(k, _)| k == b"pitm")?.1;
+    let primary = if pitm.first()? == &0 { u32::from(u16::from_be_bytes(pitm.get(4..6)?.try_into().ok()?)) } else { u32::from_be_bytes(pitm.get(4..8)?.try_into().ok()?) };
+    let iprp = boxes(meta).find(|(k, _)| k == b"iprp")?.1;
+    let props: Vec<_> = boxes(boxes(iprp).find(|(k, _)| k == b"ipco")?.1).collect();
+    let ipma = boxes(iprp).find(|(k, _)| k == b"ipma")?.1;
+    let (version, wide) = (*ipma.first()?, ipma.get(3)? & 1 == 1);
+    let mut i = 8;
+    for _ in 0..u32::from_be_bytes(ipma.get(4..8)?.try_into().ok()?) {
+        let item = if version < 1 { i += 2; u32::from(u16::from_be_bytes(ipma.get(i - 2..i)?.try_into().ok()?)) } else { i += 4; u32::from_be_bytes(ipma.get(i - 4..i)?.try_into().ok()?) };
+        let n = usize::from(*ipma.get(i)?);
+        i += 1;
+        let mut idx = Vec::with_capacity(n);
+        for _ in 0..n {
+            idx.push(if wide { i += 2; usize::from(u16::from_be_bytes(ipma.get(i - 2..i)?.try_into().ok()?) & 0x7fff) } else { i += 1; usize::from(ipma.get(i - 1)? & 0x7f) });
+        }
+        if item != primary {
+            continue;
+        }
+        let (mut cw, mut flip) = (0u8, None::<bool>);
+        for p in idx.into_iter().filter_map(|j| props.get(j.checked_sub(1)?)) {
+            match &p.0 {
+                // A mirror before the rotation turns it the other way.
+                b"irot" => cw = if flip.is_some() { p.1.first()? & 3 } else { (4 - (p.1.first()? & 3)) % 4 },
+                b"imir" => flip = Some(p.1.first()? & 1 == 1),
+                _ => {}
+            }
+        }
+        return Some(orientation_of(cw, flip));
+    }
+    None
+}
+
+fn orientation_of(cw: u8, flip_vertical: Option<bool>) -> Orientation {
+    use Orientation::*;
+    match flip_vertical {
+        None => [NoTransforms, Rotate90, Rotate180, Rotate270][usize::from(cw % 4)],
+        Some(v) => [FlipHorizontal, Rotate90FlipH, FlipVertical, Rotate270FlipH][usize::from((cw + if v { 2 } else { 0 }) % 4)],
+    }
 }
 
 fn avif_extent(b: &[u8]) -> Option<(u32, u32)> {
@@ -209,15 +263,22 @@ fn gif_frames(b: &[u8]) -> Result<u64, String> {
     Ok(n)
 }
 
-type Srgb = std::sync::Arc<moxcms::Transform8BitExecutor>;
+struct Srgb {
+    t: std::sync::Arc<moxcms::Transform8BitExecutor>,
+    gray: bool,
+}
 
 fn srgb_transform(icc: Option<&[u8]>) -> Option<Srgb> {
     use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
     let src = ColorProfile::new_from_slice(icc?).ok()?;
-    if src.color_space != DataColorSpace::Rgb {
-        return None;
-    }
-    src.create_transform_8bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()).ok()
+    let gray = match src.color_space {
+        DataColorSpace::Rgb => false,
+        DataColorSpace::Gray => true,
+        _ => return None,
+    };
+    let layout = if gray { Layout::GrayAlpha } else { Layout::Rgba };
+    let t = src.create_transform_8bit(layout, &ColorProfile::new_srgb(), Layout::Rgba, TransformOptions::default()).ok()?;
+    Some(Srgb { t, gray })
 }
 
 pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
@@ -229,9 +290,17 @@ pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
 fn apply_srgb(img: &mut RgbaImage, t: &Srgb) {
     let row = img.width() as usize * 4;
     let mut out = vec![0u8; row * 64];
+    let mut ga = Vec::new();
     for chunk in img.chunks_mut(row * 64) {
         let out = &mut out[..chunk.len()];
-        if t.transform(chunk, out).is_err() {
+        let done = if t.gray {
+            ga.clear();
+            ga.extend(chunk.chunks_exact(4).flat_map(|p| [p[0], p[3]]));
+            t.t.transform(&ga, out)
+        } else {
+            t.t.transform(chunk, out)
+        };
+        if done.is_err() {
             return;
         }
         chunk.copy_from_slice(out);
@@ -343,7 +412,7 @@ pub fn still(b: &[u8], fmt: ImageFormat, orient: bool) -> Result<Still, String> 
     let mut dec = reader.into_decoder().map_err(err)?;
     let (w, h) = dec.dimensions();
     check_pixels(w, h, 1)?;
-    let mut orientation = dec.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut orientation = if fmt == ImageFormat::Avif { avif_orientation(b) } else { dec.orientation().ok() }.unwrap_or(Orientation::NoTransforms);
     let mut icc = dec.icc_profile().ok().flatten();
     let cmyk = if fmt == ImageFormat::Jpeg { cmyk_jpeg(b, icc.as_deref())? } else { None };
     let mut img = match cmyk {
@@ -419,6 +488,50 @@ pub fn frames<'a>(b: &'a [u8], fmt: ImageFormat) -> Result<Option<Box<dyn Iterat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takes_an_animated_avif_as_its_primary_still() {
+        let b = include_bytes!("testdata/avis.avif");
+        assert_eq!(format(b), Ok(ImageFormat::Avif));
+        assert_eq!(still(b, ImageFormat::Avif, true).unwrap().img.dimensions(), (64, 48));
+    }
+
+    #[test]
+    fn turns_an_avif_by_its_irot() {
+        let img = still(include_bytes!("testdata/irot.avif"), ImageFormat::Avif, true).unwrap().img;
+        assert_eq!(img.dimensions(), (48, 64));
+        let (tl, tr) = (img.get_pixel(0, 0), img.get_pixel(47, 0));
+        assert!(tl[2] > 200 && tl[0] < 40 && tr[0] > 200 && tr[2] < 40, "{tl:?} {tr:?}");
+    }
+
+    #[test]
+    fn irot_and_imir_compose_like_the_steps() {
+        use image::imageops::{flip_horizontal, flip_vertical, rotate90};
+        let base = RgbaImage::from_fn(2, 3, |x, y| image::Rgba([x as u8, y as u8, 0, 255]));
+        let rot = |mut i: RgbaImage, cw: u8| { for _ in 0..cw { i = rotate90(&i); } i };
+        let flip = |i: RgbaImage, v: Option<bool>| match v { None => i, Some(false) => flip_horizontal(&i), Some(true) => flip_vertical(&i) };
+        let oriented = |o| { let mut d = DynamicImage::ImageRgba8(base.clone()); d.apply_orientation(o); d.into_rgba8() };
+        for cw in 0..4 {
+            for v in [None, Some(false), Some(true)] {
+                assert_eq!(oriented(orientation_of(cw, v)), flip(rot(base.clone(), cw), v), "rotate {cw} then {v:?}");
+                if v.is_some() {
+                    assert_eq!(oriented(orientation_of((4 - cw) % 4, v)), rot(flip(base.clone(), v), cw), "{v:?} then rotate {cw}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn converts_a_grey_icc_profile_like_libvips() {
+        let b = include_bytes!("testdata/gray-icc.jpg");
+        let mut s = still(b, ImageFormat::Jpeg, true).unwrap();
+        to_srgb(&mut s.img, s.icc.as_deref());
+        // lcms (ImageMagick) gives 201, 144 and 77 for these from Generic Gray to sRGB.
+        for (y, want) in [(12, 201i32), (24, 144), (36, 77)] {
+            let got = i32::from(s.img.get_pixel(32, y)[0]);
+            assert!((got - want).abs() <= 3, "row {y}: {got} vs {want}");
+        }
+    }
 
     #[test]
     fn reads_sizes_from_containers() {
