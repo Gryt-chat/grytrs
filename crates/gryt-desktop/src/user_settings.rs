@@ -1320,7 +1320,7 @@ fn signed_in(profile: crate::account::Profile, advanced: Option<AnyElement>, cx:
         .gap_2()
         .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Delete your account"))
         .child(div().text_size(px(t::TEXT_XS)).child("Permanent, and it cannot be undone. It removes your Gryt account. Messages you sent live on the servers that received them, and deleting this does not reach them."))
-        .child(action("account-delete", "Delete account", "delete_account", ui::Tone::Neutral, cx).self_start());
+        .child(action("account-delete", "Delete account", "delete_account", ui::Tone::Danger, cx).self_start());
     let sign_out = ui::button("account-sign-out", ui::Tone::Primary, ui::Size::Small)
         .self_start()
         .gap(px(6.0))

@@ -98,7 +98,7 @@ fn background_setting(cx: &mut Context<Client>) -> gpui::Div {
             .detach();
         }));
     let row = div().flex().items_center().gap_2().child(choose).children(path.is_some().then(|| {
-        crate::ui::button("background-picture-remove", crate::ui::Tone::Ghost, crate::ui::Size::Small).child("Remove").on_release(cx.listener(|_, _, _, cx| {
+        crate::ui::button("background-picture-remove", crate::ui::Tone::Danger, crate::ui::Size::Small).child("Remove").on_release(cx.listener(|_, _, _, cx| {
             set_background(None);
             cx.notify();
         }))
