@@ -660,6 +660,16 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
     let (tx, rx): (Sender<Msg>, Receiver<Msg>) = channel();
     let mut app = App::new(store, version, tx);
     let mut out = std::io::stdout();
+    let main = std::thread::current().id();
+    let previous = std::panic::take_hook();
+    // A panic on the UI thread would otherwise leave the shell raw and on the alternate screen.
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() == main {
+            let _ = execute!(std::io::stdout(), cursor::Show, terminal::LeaveAlternateScreen);
+            let _ = terminal::disable_raw_mode();
+        }
+        previous(info);
+    }));
     terminal::enable_raw_mode().map_err(|e| e.to_string())?;
     let _ = execute!(out, terminal::EnterAlternateScreen, cursor::Hide, terminal::SetTitle("Gryt server manager"));
     if let Ok((w, h)) = terminal::size() {
