@@ -43,7 +43,7 @@ impl Config {
     pub fn from_env() -> Config {
         let env = |k: &str| std::env::var(k).ok();
         Config {
-            data_dir: env("DATA_DIR").unwrap_or_else(|| "./data".into()).into(),
+            data_dir: env("DATA_DIR").filter(|d| !d.is_empty()).unwrap_or_else(|| "./data".into()).into(),
             concurrency: clamp_int(env("IMAGE_WORKER_CONCURRENCY"), 2, 1, 8) as usize,
             poll_ms: clamp_int(env("IMAGE_WORKER_POLL_MS"), 1000, 250, 10_000) as u64,
             health_port: clamp_int(env("HEALTH_PORT"), 8080, 1, 65535) as u16,
@@ -487,11 +487,20 @@ impl Worker {
     }
 }
 
-fn job_lock(dir: &std::path::Path, id: &str) -> std::io::Result<Option<std::fs::File>> {
-    let slot = id.bytes().fold(0u8, |n, byte| n.wrapping_mul(31).wrapping_add(byte));
-    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(dir.join(format!("image-job-{slot}.lock")))?;
+struct JobLock(#[allow(dead_code)] std::fs::File, PathBuf);
+
+impl Drop for JobLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.1);
+    }
+}
+
+fn job_lock(dir: &std::path::Path, id: &str) -> std::io::Result<Option<JobLock>> {
+    let h = id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    let path = dir.join(format!("image-job-{h:016x}.lock"));
+    let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
+        Ok(()) => Ok(Some(JobLock(file, path))),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
@@ -561,9 +570,7 @@ fn a_live_worker_keeps_its_claim_even_if_the_job_is_slow() {
     assert!(job_lock(&dir, "b").unwrap().is_some());
     drop(lock);
     assert!(job_lock(&dir, "a").unwrap().is_some());
-    for slot in [97, 98] {
-        std::fs::remove_file(dir.join(format!("image-job-{slot}.lock"))).unwrap();
-    }
+    assert!(!std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".lock")));
     std::fs::remove_dir(dir).unwrap();
 }
 
