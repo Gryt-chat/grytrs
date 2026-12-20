@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ const CHALLENGE_PATIENCE: Duration = Duration::from_secs(2);
 const NONCES_KEPT: usize = 4;
 const ADDR_TTL: Duration = Duration::from_secs(30);
 const PONG_RATE: f64 = 20.0;
+const BACKLOG: usize = 256;
 
 pub type Spent = Arc<OnceLock<Box<dyn Fn(&str) + Send + Sync>>>;
 
@@ -51,6 +52,64 @@ impl Live {
     }
 }
 
+// Go's WriteToUDP waits for room in the send buffer. This waits in a short per-session queue instead.
+type Waiting = VecDeque<(Vec<u8>, SocketAddr)>;
+
+struct Backlog {
+    sock: Arc<UdpSocket>,
+    queue: Mutex<(Waiting, bool)>,
+}
+
+fn dropped() {
+    crate::metrics::UDP_SEND_DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+impl Backlog {
+    fn new(sock: Arc<UdpSocket>) -> Arc<Self> {
+        Arc::new(Backlog { sock, queue: Mutex::default() })
+    }
+
+    fn send(self: &Arc<Self>, datagram: Vec<u8>, addr: SocketAddr) {
+        let mut q = self.queue.lock().unwrap();
+        let (waiting, draining) = &mut *q;
+        if !*draining {
+            match self.sock.try_send_to(&datagram, addr) {
+                Ok(_) => return,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(_) => return dropped(),
+            }
+        }
+        if waiting.len() >= BACKLOG {
+            return dropped();
+        }
+        waiting.push_back((datagram, addr));
+        if !*draining {
+            let Ok(rt) = tokio::runtime::Handle::try_current() else {
+                waiting.clear();
+                return dropped();
+            };
+            *draining = true;
+            rt.spawn(self.clone().drain());
+        }
+    }
+
+    async fn drain(self: Arc<Self>) {
+        loop {
+            let Some((datagram, addr)) = ({
+                let mut q = self.queue.lock().unwrap();
+                let next = q.0.pop_front();
+                q.1 = next.is_some();
+                next
+            }) else {
+                return;
+            };
+            if self.sock.send_to(&datagram, addr).await.is_err() {
+                dropped();
+            }
+        }
+    }
+}
+
 struct Session {
     id: u32,
     key: LessSafeKey,
@@ -58,7 +117,7 @@ struct Session {
     room_id: String,
     created: Instant,
     hub: Arc<Hub>,
-    sock: Arc<UdpSocket>,
+    out: Arc<Backlog>,
     spent: Spent,
     live: Mutex<Live>,
 }
@@ -86,12 +145,7 @@ impl Session {
             (l.next(), l.member.clone())
         };
         match counter {
-            Some(counter) => {
-                // Go's write waits for room in the send buffer; this one can't wait, so it drops and counts.
-                if self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr).is_err() {
-                    crate::metrics::UDP_SEND_DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                }
-            }
+            Some(counter) => self.out.send(seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr),
             None => {
                 member.into_iter().for_each(|m| self.hub.end(&m));
                 if let Some(f) = self.spent.get() {
@@ -158,7 +212,7 @@ impl Udp {
         while id == 0 || sessions.contains_key(&id) {
             id = rand_core::RngCore::next_u32(&mut rand_core::OsRng);
         }
-        let s = Session { id, key: seal::key(&raw), peer_id: peer_id.into(), room_id: room_id.into(), created: now, hub: hub.clone(), sock: self.sock.clone(), spent: self.spent.clone(), live: Mutex::default() };
+        let s = Session { id, key: seal::key(&raw), peer_id: peer_id.into(), room_id: room_id.into(), created: now, hub: hub.clone(), out: Backlog::new(self.sock.clone()), spent: self.spent.clone(), live: Mutex::default() };
         sessions.insert(id, Arc::new(s));
         let addrs: Vec<String> = self.hosts.iter().map(|h| join_host_port(h, self.port)).collect();
         json!({ "addrs": addrs, "session": id, "key": base64::engine::general_purpose::STANDARD.encode(raw) })
@@ -506,7 +560,40 @@ mod tests {
         let dropped = || crate::metrics::UDP_SEND_DROPPED.load(std::sync::atomic::Ordering::Relaxed);
         let before = dropped();
         s.send_to("[::1]:40008".parse().unwrap(), &[0; 13]);
+        for _ in 0..100 {
+            if dropped() > before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert!(dropped() > before, "an IPv6 send from an IPv4 socket failed without being counted");
+    }
+
+    #[tokio::test]
+    async fn a_full_send_buffer_queues_in_order_up_to_the_backlog_then_counts() {
+        let sock = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let viewer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let at = viewer.local_addr().unwrap();
+        let out = Backlog::new(sock);
+        out.queue.lock().unwrap().1 = true;
+        let dropped = || crate::metrics::UDP_SEND_DROPPED.load(std::sync::atomic::Ordering::Relaxed);
+        let before = dropped();
+        for i in 0..BACKLOG as u16 + 10 {
+            out.send(i.to_be_bytes().to_vec(), at);
+        }
+        assert_eq!(out.queue.lock().unwrap().0.len(), BACKLOG);
+        assert!(dropped() - before >= 10, "the overflow past the backlog wasn't counted");
+        tokio::spawn(out.clone().drain());
+        let mut buf = [0u8; 16];
+        for i in 0..BACKLOG as u16 {
+            let n = tokio::time::timeout(Duration::from_secs(2), viewer.recv(&mut buf)).await.unwrap().unwrap();
+            assert_eq!(&buf[..n], i.to_be_bytes(), "the backlog went out of order");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(*out.queue.lock().unwrap(), (VecDeque::new(), false));
+        out.send(b"now".to_vec(), at);
+        let n = tokio::time::timeout(Duration::from_secs(2), viewer.recv(&mut buf)).await.unwrap().unwrap();
+        assert_eq!(&buf[..n], b"now");
     }
 
     #[tokio::test]
