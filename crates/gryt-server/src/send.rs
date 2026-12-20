@@ -539,7 +539,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         crate::discord::outbound::created(state, db, &record, Some(&user.nickname), user.avatar_file_id.as_deref());
     }
     if let Some(c) = &canonical {
-        match notify_mentions(state, db, c, &enriched, &recipients, sid) {
+        match notify_mentions(state, db, c, &enriched, &recipients, sid, is_dm) {
             Ok(kinds) if !is_dm => pushed("mention", (|| {
                 let blockers = msgs::blockers_of_sender(db, sid)?;
                 let (mut woken, mut crowd) = (Vec::new(), Vec::new());
@@ -591,8 +591,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     Ok(())
 }
 
-fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonical, msg: &Value, recipients: &[Conn], sender: &str) -> rusqlite::Result<Vec<(String, &'static str)>> {
-    let mass = c.everyone || c.here || !c.role_ids.is_empty();
+fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonical, msg: &Value, recipients: &[Conn], sender: &str, is_dm: bool) -> rusqlite::Result<Vec<(String, &'static str)>> {
+    let mass = !is_dm && (c.everyone || c.here || !c.role_ids.is_empty());
     if !(msg["text"].as_str().is_some_and(|t| t.contains('@')) || mass) {
         return Ok(Vec::new());
     }
