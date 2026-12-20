@@ -145,8 +145,11 @@ impl Hub {
         self.admits.get().is_none_or(|f| f(room_id, peer_id))
     }
 
-    // Checked again after the insert: the peer's signalling may end between a ticket's redeem and this join.
+    // Checked before, so a refused join replaces and announces nobody, and after, for signalling that ends in between.
     pub fn join_checked(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>) -> Option<Arc<Member>> {
+        if !self.admitted(room_id, peer_id) {
+            return None;
+        }
         let m = self.join(room_id, peer_id, out, close);
         if self.admitted(room_id, peer_id) {
             return Some(m);
@@ -223,6 +226,10 @@ impl Hub {
 
     pub fn senders(&self, room_id: &str) -> HashMap<String, u32> {
         self.state.lock().unwrap().rooms.get(room_id).map(|r| r.iter().map(|(p, m)| (p.clone(), m.id)).collect()).unwrap_or_default()
+    }
+
+    pub fn holds(&self, peer_id: &str) -> bool {
+        self.state.lock().unwrap().rooms.values().any(|r| r.contains_key(peer_id))
     }
 
     pub fn active_tracks(&self, now: Instant, within: Duration) -> usize {
@@ -567,6 +574,21 @@ mod tests {
         let _md = audio.join("r", "deaf", Box::new(Rec(deaf.clone())), None);
         audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         assert_eq!((b.lock().unwrap().len(), deaf.lock().unwrap().len()), (1, 0));
+    }
+
+    #[test]
+    fn a_refused_join_announces_and_replaces_nobody() {
+        let hub = Hub::new(AUDIO);
+        let changes = Arc::new(Mutex::new(0));
+        let c = changes.clone();
+        let _ = hub.changed.set(Box::new(move |_| *c.lock().unwrap() += 1));
+        let _ = hub.admits.set(Box::new(|_, peer| peer != "gone"));
+        let closed = Arc::new(Mutex::new(false));
+        let c = closed.clone();
+        hub.join("r", "gone", Box::new(Rec(Arc::default())), Some(Box::new(move || *c.lock().unwrap() = true)));
+        *changes.lock().unwrap() = 0;
+        assert!(hub.join_checked("r", "gone", Box::new(Rec(Arc::default())), None).is_none());
+        assert_eq!((*changes.lock().unwrap(), *closed.lock().unwrap()), (0, false), "a refused join told the room or closed the live session");
     }
 
     #[test]

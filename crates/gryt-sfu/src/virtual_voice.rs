@@ -89,7 +89,10 @@ pub fn join(sfu: &Arc<Sfu>, conn: &Conn, set: &mut Set, d: &Value) {
 pub fn leave(sfu: &Sfu, set: &mut Set, peer: &str) {
     if let Some(m) = set.0.remove(peer) {
         sfu.audio.leave(&m);
-        sfu.virtual_users.lock().unwrap().remove(peer);
+        // Another server connection may have taken this peer over, and it still needs the name.
+        if !sfu.audio.holds(peer) {
+            sfu.virtual_users.lock().unwrap().remove(peer);
+        }
     }
 }
 
@@ -106,5 +109,26 @@ pub fn forward(sfu: &Sfu, set: &Set, b: &[u8]) {
     let (peer, datagram) = b[2..].split_at(b[1] as usize);
     if let Some(m) = std::str::from_utf8(peer).ok().and_then(|p| set.0.get(p)) {
         sfu.audio.forward(m, datagram, Instant::now());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stale_connection_leaving_keeps_the_name_its_successor_uses() {
+        let cfg = crate::config::Config::from(&[("SFU_REQUIRE_CLIENT_TOKEN".to_string(), "false".to_string())].into()).unwrap();
+        let sfu = Sfu { rooms: crate::rooms::Manager::new(false, None), cfg, audio: Arc::new(crate::hub::Hub::new(crate::hub::AUDIO)), video: None, udp: None, wt: None, virtual_users: Default::default() };
+        let peer = peer_id("u");
+        sfu.virtual_users.lock().unwrap().insert(peer.clone(), "u".into());
+        let mut old = Set::default();
+        old.0.insert(peer.clone(), sfu.audio.join_virtual("s_r", &peer, Box::new(Deaf)));
+        let mut new = Set::default();
+        new.0.insert(peer.clone(), sfu.audio.join_virtual("s_r", &peer, Box::new(Deaf)));
+        leave(&sfu, &mut old, &peer);
+        assert_eq!(crate::signal::users_in(&sfu, "s_r").get(&peer).map(String::as_str), Some("u"), "the old connection took the new one's name");
+        leave(&sfu, &mut new, &peer);
+        assert!(sfu.virtual_users.lock().unwrap().is_empty());
     }
 }
