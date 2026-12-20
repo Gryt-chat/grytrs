@@ -77,7 +77,7 @@ pub fn picture(banner: &StoredBanner) -> Option<(String, Arc<image::RgbaImage>)>
     if let Some(p) = crate::banner::held(&key) {
         return Some((key, p));
     }
-    let picture = image::load_from_memory(&bytes(banner)?).ok()?.into_rgba8();
+    let picture = crate::images::decode(&bytes(banner)?)?.into_rgba8();
     crate::banner::put(&key, picture);
     Some((key.clone(), crate::banner::held(&key)?))
 }

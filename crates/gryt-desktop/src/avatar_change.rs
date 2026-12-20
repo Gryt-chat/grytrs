@@ -53,7 +53,7 @@ pub(crate) fn mime_of(bytes: &[u8]) -> Option<&'static str> {
 }
 
 fn fit(bytes: Vec<u8>, limit: u64) -> (Vec<u8>, &'static str) {
-    let Ok(picture) = image::load_from_memory(&bytes) else { return (bytes, "image/png") };
+    let Some(picture) = crate::images::decode(&bytes) else { return (bytes, "image/png") };
     let mut best: Option<Vec<u8>> = None;
     for side in [256u32, 218, 179] {
         let square = picture.resize_to_fill(side, side, image::imageops::FilterType::Lanczos3).into_rgb8();

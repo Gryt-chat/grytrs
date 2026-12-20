@@ -266,7 +266,7 @@ fn silhouette(url: &str, source: &gpui::Image) -> Option<std::sync::Arc<gpui::Im
     let mut made = WHITE.lock().expect("silhouettes");
     made.entry(url.to_string())
         .or_insert_with(|| {
-            let mut rgba = image::load_from_memory(&source.bytes).ok()?.to_rgba8();
+            let mut rgba = crate::images::decode(&source.bytes)?.to_rgba8();
             for p in rgba.pixels_mut() {
                 p.0[..3].fill(255);
             }

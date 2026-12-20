@@ -88,7 +88,7 @@ pub fn pick_banner(c: &mut Client, path: std::path::PathBuf) {
         return hold_video(c, bytes, mime);
     }
     let read = std::fs::read(&path).ok().and_then(|b| crate::avatar_change::mime_of(&b).map(|mime| (b, mime)));
-    let Some((bytes, mime, picture)) = read.and_then(|(b, mime)| image::load_from_memory(&b).ok().map(|p| (b, mime, p.into_rgba8()))) else {
+    let Some((bytes, mime, picture)) = read.and_then(|(b, mime)| crate::images::decode(&b).map(|p| (b, mime, p.into_rgba8()))) else {
         eprintln!("banner   {} isn't a picture", path.display());
         toast(c, ce::CANT_OPEN, toasts::Tone::Bad);
         return;
@@ -469,7 +469,7 @@ pub fn pick_preset(c: &mut Client, id: &str, window: &mut Window, cx: &mut Conte
             if let Some((bytes, mime)) = crate::card_presets::bytes(&b).and_then(|bytes| banner_video(&bytes).map(|m| (bytes, m))) {
                 return hold_video(c, bytes, mime);
             }
-            let picture = crate::card_presets::bytes(&b).and_then(|bytes| image::load_from_memory(&bytes).ok().map(|p| (bytes, p.into_rgba8())));
+            let picture = crate::card_presets::bytes(&b).and_then(|bytes| crate::images::decode(&bytes).map(|p| (bytes, p.into_rgba8())));
             if let Some((bytes, picture)) = picture {
                 let mime = crate::avatar_change::mime_of(&bytes).unwrap_or("image/png");
                 hold(c, bytes, mime, picture);

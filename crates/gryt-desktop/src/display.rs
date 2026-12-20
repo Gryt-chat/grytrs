@@ -64,7 +64,7 @@ fn set_background(path: Option<String>) {
 // A 5K picture takes seconds to load on every start, and the glass blurs it anyway.
 fn shrink_picture(path: &std::path::Path) -> Option<std::path::PathBuf> {
     const LONG_SIDE: u32 = 2560;
-    let picture = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let picture = crate::images::decode(&std::fs::read(path).ok()?)?;
     if picture.width().max(picture.height()) <= LONG_SIDE {
         return None;
     }
