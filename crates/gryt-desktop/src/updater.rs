@@ -354,6 +354,11 @@ fn settle(root: PathBuf) {
     std::thread::sleep(Duration::from_secs(20));
     let _folders = FOLDERS.lock().unwrap();
     let _ = std::fs::remove_file(root.join("trial"));
+    if let Some(shipped) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("GrytRS.exe"))) {
+        if replace_launcher(&root, &shipped) {
+            println!("update   the launcher now matches this version");
+        }
+    }
     let mut keep: Vec<String> = ["current", "previous"].iter().filter_map(|f| std::fs::read_to_string(root.join(f)).ok()).map(|v| format!("app-{}", v.trim())).collect();
     keep.extend(std::env::current_exe().ok().and_then(|e| Some(e.parent()?.file_name()?.to_string_lossy().to_string())));
     keep.extend(STAGED.lock().unwrap().as_ref().map(|(v, _)| format!("app-{v}")));
@@ -363,6 +368,20 @@ fn settle(root: PathBuf) {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
+}
+
+// No launcher runs while the app does, so its file can be swapped. A running one fails the rename and the next settle tries again.
+#[cfg(windows)]
+fn replace_launcher(root: &std::path::Path, shipped: &std::path::Path) -> bool {
+    let Ok(new) = std::fs::read(shipped) else { return false };
+    let launcher = root.join("GrytRS.exe");
+    if std::fs::read(&launcher).is_ok_and(|old| old == new) {
+        return false;
+    }
+    let next = root.join("GrytRS.exe.new");
+    let swapped = std::fs::write(&next, &new).is_ok() && std::fs::rename(&next, &launcher).is_ok();
+    let _ = std::fs::remove_file(&next);
+    swapped
 }
 
 fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
@@ -602,6 +621,21 @@ pub fn announce(st: &mut crate::Shared) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn a_newer_launcher_replaces_the_installed_one_and_a_matching_one_is_left() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("app-9.9.9");
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(root.path().join("GrytRS.exe"), b"old launcher").unwrap();
+        assert!(!super::replace_launcher(root.path(), &app.join("GrytRS.exe")), "a version without one changes nothing");
+        std::fs::write(app.join("GrytRS.exe"), b"new launcher").unwrap();
+        assert!(super::replace_launcher(root.path(), &app.join("GrytRS.exe")));
+        assert_eq!(std::fs::read(root.path().join("GrytRS.exe")).unwrap(), b"new launcher");
+        assert!(!super::replace_launcher(root.path(), &app.join("GrytRS.exe")), "already the same");
+        assert!(!root.path().join("GrytRS.exe.new").exists());
+    }
+
     use super::*;
 
     #[cfg(target_os = "macos")]
