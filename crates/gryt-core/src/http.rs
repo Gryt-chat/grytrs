@@ -167,8 +167,9 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
         dechunk(body)?
     } else {
         match length {
-            Some(n) if n <= body.len() => body[..n].to_vec(),
-            _ => body.to_vec(),
+            Some(n) if n > body.len() => return Err(err(format!("response ended after {} of {n} bytes", body.len()))),
+            Some(n) => body[..n].to_vec(),
+            None => body.to_vec(),
         }
     };
     Ok(Response { status, content_type, retry_after, location, body })
@@ -584,6 +585,12 @@ mod tests {
     fn content_length_cuts_a_longer_read() {
         let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nabcd".to_vec();
         assert_eq!(parse(raw).unwrap().body, b"ab");
+    }
+
+    #[test]
+    fn a_body_shorter_than_its_content_length_is_an_error() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nab".to_vec();
+        assert_eq!(parse(raw).unwrap_err().to_string(), "response ended after 2 of 5 bytes");
     }
 
     #[test]
