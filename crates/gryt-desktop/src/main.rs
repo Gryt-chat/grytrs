@@ -11772,8 +11772,10 @@ fn server_rail(
                     rows.extend(call_motion::stagger(voice_rail_controls(true, muted, deafened, media, cx)));
                     let capsule = call_capsule::capsule(live_call, rows);
                     // Rises in from below and leaves to the left; the margin clears the avatar's own -4 px.
+                    // The capsule is 44 px against the rail's 40, so it hangs 2 px into each gutter rather than widen the rail.
                     div()
                         .relative()
+                        .mx(px(-2.0))
                         .mb(px(7.0))
                         .when(in_call, |d| d.top(px(8.0 * (1.0 - capsule_left))))
                         .when(!in_call, |d| d.left(px(-15.0 * (1.0 - capsule_left))))
