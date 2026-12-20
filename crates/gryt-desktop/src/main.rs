@@ -641,6 +641,7 @@ pub struct Shared {
     pub dm_info_shut: bool,
     pub dm_full_card: bool,
     pub info_before_call: Option<bool>,
+    pub hidden_for_chat: bool,
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
     pub dm_archive_failed: bool,
@@ -1046,6 +1047,20 @@ impl Shared {
         let open = self.open.as_deref().filter(voice);
         let call = self.in_voice.as_deref().filter(voice).filter(|_| self.panel != Panel::Messages);
         open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
+    }
+
+    // Hidden for its chat because the window was too narrow, the call comes back when it widens.
+    pub fn restore_hidden_for_chat(&mut self) -> bool {
+        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        if self.voice_stop != Stop::Hidden || self.in_voice.is_none() {
+            self.hidden_for_chat = false;
+        }
+        if !self.hidden_for_chat || forced_full(self.voice_room()) {
+            return false;
+        }
+        self.hidden_for_chat = false;
+        self.voice_stop = Stop::At(PRESET_1);
+        true
     }
 
     pub fn voice_full(&self) -> bool {
@@ -12553,6 +12568,9 @@ impl Render for Client {
                     window.request_animation_frame();
                 }
                 _ => {}
+            }
+            if st.restore_hidden_for_chat() {
+                window.request_animation_frame();
             }
         }
         if view.voice_fullscreen {
