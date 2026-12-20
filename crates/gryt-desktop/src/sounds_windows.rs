@@ -14,8 +14,15 @@ static DECODED: Mutex<Option<HashMap<(usize, u64), Pcm>>> = Mutex::new(None);
 static PREVIEW: Mutex<Option<Out>> = Mutex::new(None);
 
 pub fn play(bytes: &[u8], gain: f32) {
+    // The helper's own report of holding the speaker can come after the join sound, so go by the setting.
+    if crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed) && crate::voice::last_start().is_some() {
+        match chime(bytes, gain) {
+            Ok(()) => return,
+            Err(e) => eprintln!("sound    {e}"),
+        }
+    }
     let bytes = bytes.to_vec();
-    std::thread::spawn(move || match open(&bytes, gain, false) {
+    std::thread::spawn(move || match opened_when_free(&bytes, gain) {
         Ok(out) => {
             std::thread::sleep(out.length + Duration::from_millis(200));
             drop(out);
@@ -60,6 +67,18 @@ impl Drop for Out {
 
 fn failed(what: &str, code: u32) -> windows::core::Error {
     windows::core::Error::new(windows::core::HRESULT(-1), format!("{what} failed with MMRESULT {code}"))
+}
+
+// Leaving a call in exclusive mode plays its sound while the helper is still letting go of the speaker.
+fn opened_when_free(bytes: &[u8], gain: f32) -> Result<Out> {
+    let mut tries = 0;
+    loop {
+        match open(bytes, gain, false) {
+            Err(e) if tries < 30 && e.message().contains("waveOutOpen") => tries += 1,
+            got => return got,
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn open(bytes: &[u8], gain: f32, looping: bool) -> Result<Out> {
@@ -120,6 +139,36 @@ fn output_id() -> u32 {
             !name.is_empty() && chosen.starts_with(name)
         })
         .unwrap_or(WAVE_MAPPER)
+}
+
+fn chime(bytes: &[u8], gain: f32) -> Result<()> {
+    let (rate, channels, samples) = decoded(bytes)?;
+    let path = std::env::temp_dir().join(format!("gryt-chime-{:016x}-{:08x}.f32", fingerprint(bytes), gain.to_bits()));
+    if !path.exists() {
+        std::fs::write(&path, stereo_48k(rate, channels, &samples, gain)).map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string()))?;
+    }
+    crate::voice::command(format!("chime {}", path.display()));
+    Ok(())
+}
+
+// What the helper's chime reads: interleaved stereo float at 48 kHz, little-endian.
+fn stereo_48k(rate: u32, channels: u16, samples: &[i16], gain: f32) -> Vec<u8> {
+    let ch = usize::from(channels.max(1));
+    let frames = samples.len() / ch;
+    if frames == 0 || rate == 0 {
+        return Vec::new();
+    }
+    let out_frames = (frames as u64 * 48_000 / u64::from(rate)) as usize;
+    let at = |f: usize, c: usize| f32::from(samples[f.min(frames - 1) * ch + c.min(ch - 1)]) / 32768.0;
+    let mut out = Vec::with_capacity(out_frames * 8);
+    for i in 0..out_frames {
+        let pos = i as f64 * f64::from(rate) / 48_000.0;
+        let (f, t) = (pos as usize, pos.fract() as f32);
+        for c in 0..2 {
+            out.extend_from_slice(&((at(f, c) * (1.0 - t) + at(f + 1, c) * t) * gain).to_le_bytes());
+        }
+    }
+    out
 }
 
 fn decoded(bytes: &[u8]) -> Result<Pcm> {
@@ -185,6 +234,14 @@ fn fingerprint(bytes: &[u8]) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chime_is_stereo_at_48k_with_the_gain_in() {
+        let out = super::stereo_48k(24_000, 1, &[16384, 16384, 16384], 0.5);
+        let floats: Vec<f32> = out.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        assert_eq!(floats.len(), 6 * 2);
+        assert!(floats.iter().all(|v| (*v - 0.25).abs() < 1e-6));
+    }
+
     #[test]
     fn the_bundled_connect_sound_decodes() {
         let bytes: &'static [u8] = include_bytes!("../assets/sounds/connect.wav");
