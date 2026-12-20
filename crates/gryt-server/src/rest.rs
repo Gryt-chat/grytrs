@@ -103,11 +103,13 @@ mod tests {
         let sid = crate::db::members::upsert_user(&db, "acct-reader", "reader", None, now).unwrap().server_user_id;
         db.execute_batch("INSERT INTO conversations (conversation_id, kind, created_at) VALUES ('c1', 'dm', '2026-01-01T00:00:00.000Z')").unwrap();
         db.execute("INSERT INTO conversation_members (conversation_id, server_user_id, created_at) VALUES ('c1', ?, '2026-01-01T00:00:00.000Z')", [&sid]).unwrap();
-        for i in 0..5 {
-            db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('c1', ?, ?, 'hi', ?)", [format!("m{i}"), sid.clone(), format!("2026-01-01T00:00:0{i}.000Z")]).unwrap();
-        }
         let cfg = crate::Config::from_map(&[("JWT_SECRET".to_string(), "s".repeat(64))].into_iter().collect());
         let state = crate::http::State::new(cfg, Some(db));
+        for i in 0..5 {
+            let row = [format!("m{i}"), sid.clone(), format!("2026-01-01T00:00:0{i}.000Z")];
+            state.db.as_ref().unwrap().lock().unwrap().execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('c1', ?, ?, 'hi', ?)", row).unwrap();
+            crate::message_cache::reset(&state);
+        }
         let payload = crate::auth::tokens::TokenPayload { gryt_user_id: "acct-reader".into(), server_user_id: sid, nickname: "reader".into(), server_host: HOST.into(), token_version: 0, user_token_version: Some(0) };
         let auth = format!("Bearer {}", crate::auth::tokens::access_token(&payload, &state.cfg.jwt_secret, now / 1000));
         let items = async |q: &str| {
