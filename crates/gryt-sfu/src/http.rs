@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use crate::config::Config;
 use crate::signal::Sfu;
 
-fn upgrade<F, Fut>(mut req: Request<Incoming>, config: Option<WebSocketConfig>, then: F) -> Option<Res>
+pub(crate) fn upgrade<F, Fut>(mut req: Request<Incoming>, config: Option<WebSocketConfig>, then: F) -> Option<Res>
 where
     F: FnOnce(crate::conn::Stream) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send,
