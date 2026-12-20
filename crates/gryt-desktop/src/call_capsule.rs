@@ -110,9 +110,10 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::TEXT))
             .child(face_inner(view, &channel_id))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.capsule_hover(true, *on, cx)))
             .on_release(
                 cx.listener(|this, _, _, cx| {
-                    this.toggle_capsule_card();
+                    this.back_to_call();
                     cx.notify();
                 }),
             )
@@ -142,6 +143,8 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     Some(
         div()
+            .id("call-capsule-card")
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.capsule_hover(false, *on, cx)))
             .absolute()
             .left(px(66.0))
             .bottom(px(72.0))
