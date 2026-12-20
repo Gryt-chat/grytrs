@@ -7,7 +7,7 @@ if ! gh release view "$TAG" >/dev/null 2>&1; then
   [ "$PRERELEASE" = true ] && latest=--prerelease
   # Another platform may make it at the same moment; then theirs is the one to add to.
   gh release create "$TAG" --verify-tag "$latest" --title "GrytRS $VERSION" \
-    --notes "GrytRS $VERSION. Windows: GrytRS-$VERSION-win-x64-setup.exe. macOS: GrytRS-$VERSION-mac-arm64.zip. Linux: GrytRS-$VERSION-linux-x86_64.AppImage." \
+    --notes "GrytRS $VERSION. Windows: GrytRS-$VERSION-win-x64-setup.exe. macOS: GrytRS-$VERSION-mac-arm64.dmg. Linux: GrytRS-$VERSION-linux-x86_64.AppImage." \
     || gh release view "$TAG" >/dev/null
 fi
 # Manifest last: the updater skips a release without one, but rejects one whose .sig is missing.

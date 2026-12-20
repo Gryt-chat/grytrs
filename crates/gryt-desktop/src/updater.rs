@@ -554,13 +554,19 @@ fn remember(window: gpui::WindowBounds, host: &str, version: String) {
 }
 
 #[cfg(target_os = "macos")]
+const MOVE_TO_APPLICATIONS: &str = "To update, move GrytRS to your Applications folder.";
+
+#[cfg(target_os = "macos")]
 fn swap(window: gpui::WindowBounds, host: &str) {
     let Some(app) = bundle() else { return };
     let Some((version, new_app)) = STAGED.lock().unwrap().take() else { return };
     NOW.store(false, Ordering::Relaxed);
-    // A quarantined download runs from a read-only copy; moving it into Applications fixes that.
-    if app.to_string_lossy().contains("/AppTranslocation/") {
-        return eprintln!("update   {version} waits: GrytRS runs from a translocated copy");
+    // A quarantined download or the mounted DMG runs read-only; moving it into Applications fixes that.
+    let path = app.to_string_lossy();
+    if path.contains("/AppTranslocation/") || path.starts_with("/Volumes/") {
+        let message = MOVE_TO_APPLICATIONS.to_string();
+        eprintln!("update   {version} waits: GrytRS runs from a read-only copy");
+        return report(State::Failed(message.clone()), Some(Status::Error { message: Some(message) }));
     }
     if let Err(e) = verify(&new_app, &version) {
         return eprintln!("update   {e}");
