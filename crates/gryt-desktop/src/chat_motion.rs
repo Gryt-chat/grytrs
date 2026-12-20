@@ -1,26 +1,16 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use gryt_core::protocol::Reaction;
 use gryt_core::spring::{Preset, Spring};
 
 pub const ROOM: Preset = Preset { stiffness: 500.0, damping: 30.0, mass: 1.0 };
 
-pub const ENTER_MS: f32 = 160.0;
-const ENTER_HOLD_MS: i64 = 600;
-pub const GLIDE_MS: f32 = 220.0;
-
-#[derive(Default)]
-struct Entering {
-    conversation: String,
-    seen: HashSet<String>,
-    since: HashMap<String, i64>,
-    last: (usize, String),
-}
+const GLIDE_TAU_MS: f32 = 50.0;
+const GLIDE_MAX_MS: i64 = 600;
 
 thread_local! {
-    static ENTERING: RefCell<Entering> = RefCell::new(Entering::default());
-    static GLIDE: Cell<Option<(f32, i64, f32)>> = const { Cell::new(None) };
+    static GLIDE: Cell<Option<(i64, f32, i64)>> = const { Cell::new(None) };
     static POPS: RefCell<HashMap<String, (Spring, i64)>> = RefCell::new(HashMap::new());
     static CHIPS: RefCell<HashMap<String, Vec<(Reaction, Spring, i64)>>> = RefCell::new(HashMap::new());
     static HOVERED: RefCell<Option<(String, u8)>> = const { RefCell::new(None) };
@@ -135,65 +125,21 @@ impl<T: Clone> Ghost<T> {
     }
 }
 
-fn row_key(m: &gryt_core::protocol::Message) -> &str {
-    m.nonce.as_deref().unwrap_or(&m.message_id)
-}
-
-// As in Gryt: rows there when a conversation loads count as seen; a later one among the last ten fades in.
-pub fn note_rows(messages: &[gryt_core::protocol::Message]) {
-    let conversation = messages.first().map_or("", |m| m.conversation_id.as_str());
-    let last = (messages.len(), messages.last().map_or("", |m| row_key(m)).to_string());
-    let now = crate::now_ms();
-    ENTERING.with(|e| {
-        let mut e = e.borrow_mut();
-        let fresh = e.conversation != conversation;
-        if fresh {
-            e.conversation = conversation.to_string();
-            e.seen.clear();
-            e.since.clear();
-        } else if e.last == last {
-            e.since.retain(|_, at| now - *at < ENTER_HOLD_MS);
-            return;
-        }
-        let near = messages.len().saturating_sub(10);
-        for (i, m) in messages.iter().enumerate() {
-            let key = row_key(m);
-            if !e.seen.contains(key) {
-                e.seen.insert(key.to_string());
-                if !fresh && i >= near {
-                    e.since.insert(key.to_string(), now);
-                }
-            }
-        }
-        e.last = last;
-        e.since.retain(|_, at| now - *at < ENTER_HOLD_MS);
-    });
-}
-
-pub fn entered(m: &gryt_core::protocol::Message) -> f32 {
-    if gryt_core::spring::reduced() {
-        return 1.0;
-    }
-    let Some(at) = ENTERING.with(|e| e.borrow().since.get(row_key(m)).copied()) else { return 1.0 };
-    let now = crate::now_ms();
-    let p = ((now - at) as f32 / ENTER_MS).clamp(0.0, 1.0);
-    if p < 1.0 {
-        crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
-    }
-    crate::theme::cubic_bezier(0.2, 0.8, 0.2, 1.0, p)
-}
-
-// As in Gryt: a message landing at the bottom glides into view rather than jumping there. Scrolling up ends it.
+// As in Gryt: a message landing at the bottom glides into view, following the bottom as rows measure. Scrolling up ends it.
 pub fn start_glide(list: &gpui::ListState) {
-    let from = f32::from(list.max_offset_for_scrollbar().y);
-    if from <= 0.0 || gryt_core::spring::reduced() {
+    if gliding() {
+        return;
+    }
+    let (at, max) = top(list);
+    if max <= 0.0 || gryt_core::spring::reduced() {
         list.scroll_to_end();
         return;
     }
     list.scroll_to(gpui::ListOffset { item_ix: 0, offset_in_item: gpui::px(0.0) });
-    list.scroll_by(gpui::px(from));
-    GLIDE.with(|g| g.set(Some((from, crate::now_ms(), from))));
-    crate::ANIMATE_UNTIL.fetch_max(crate::now_ms() + 50, std::sync::atomic::Ordering::Relaxed);
+    list.scroll_by(gpui::px(at));
+    let now = crate::now_ms();
+    GLIDE.with(|g| g.set(Some((now, at, now))));
+    crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn gliding() -> bool {
@@ -204,25 +150,39 @@ pub fn stop_glide() {
     GLIDE.with(|g| g.set(None));
 }
 
+fn top(list: &gpui::ListState) -> (f32, f32) {
+    let max = f32::from(list.max_offset_for_scrollbar().y);
+    ((-f32::from(list.scroll_px_offset_for_scrollbar().y)).min(max), max)
+}
+
 pub fn glide(list: &gpui::ListState) {
-    let Some((from, since, last)) = GLIDE.with(|g| g.get()) else { return };
+    let Some((since, last, then)) = GLIDE.with(|g| g.get()) else { return };
     let now = crate::now_ms();
-    let at = -f32::from(list.scroll_px_offset_for_scrollbar().y);
-    if at < last - 1.0 {
-        stop_glide();
-        return;
-    }
-    let p = ((now - since) as f32 / GLIDE_MS).clamp(0.0, 1.0);
-    if p >= 1.0 {
+    let (at, max) = top(list);
+    if max <= 0.0 || now - since > GLIDE_MAX_MS {
         list.scroll_to_end();
         stop_glide();
         return;
     }
-    let to = f32::from(list.max_offset_for_scrollbar().y);
-    let want = from + (to - from) * (1.0 - (1.0 - p).powi(3));
-    list.scroll_by(gpui::px(want - at));
-    GLIDE.with(|g| g.set(Some((from, since, want))));
+    if at < last - 1.0 && at < max - 1.0 {
+        stop_glide();
+        return;
+    }
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+    let left = max - at;
+    // The new row measures a frame after it lands, so a glide that has not moved yet is not done.
+    if left < 0.5 {
+        if now - since > 64 {
+            list.scroll_to_end();
+            stop_glide();
+        }
+        return;
+    }
+    // Capped, so a stalled frame carries on from where it was rather than jumping to the end.
+    let step = (now - then).min(20) as f32;
+    let want = at + left * (1.0 - (-step / GLIDE_TAU_MS).exp());
+    list.scroll_by(gpui::px(want - at));
+    GLIDE.with(|g| g.set(Some((since, want, now))));
 }
 
 #[cfg(test)]
@@ -265,23 +225,5 @@ mod tests {
         assert_eq!(g.hold(Some(1), 0.0), Some(1));
         assert_eq!(g.hold(None, 0.4), Some(1));
         assert_eq!(g.hold(None, 0.0), None);
-    }
-
-    fn m(id: &str) -> gryt_core::protocol::Message {
-        serde_json::from_value(serde_json::json!({ "conversationId": "c", "messageId": id })).unwrap()
-    }
-
-    #[test]
-    fn only_a_message_that_lands_after_the_load_fades_in() {
-        let mut rows: Vec<_> = (1..=12).map(|i| m(&format!("old{i}"))).collect();
-        note_rows(&rows);
-        assert_eq!(entered(&m("old12")), 1.0);
-        rows.insert(0, m("older"));
-        note_rows(&rows);
-        assert_eq!(entered(&m("older")), 1.0, "a page of older history is not new");
-        rows.push(m("new"));
-        note_rows(&rows);
-        assert!(entered(&m("new")) < 0.5);
-        assert_eq!(entered(&m("old12")), 1.0);
     }
 }
