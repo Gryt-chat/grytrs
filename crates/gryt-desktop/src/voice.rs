@@ -38,11 +38,16 @@ fn note(line: &str) {
 
 pub fn command(line: String) {
     note(&line);
+    if line == "stop" {
+        EXCLUSIVE_HELD.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some(tx) = COMMANDS.lock().unwrap().as_ref() {
         let _ = tx.send(line);
     }
 }
 
+// While set, the helper holds the speaker and the app's sounds go to it as a chime.
+pub static EXCLUSIVE_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static SHARE_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn share_packet(line: &str) -> bool {
@@ -73,6 +78,7 @@ impl Engine {
         let (tx, rx) = channel();
         let helper = gryt_session::voice::Helper::spawn(exe, move |line| {
             let Some(line) = line else {
+                EXCLUSIVE_HELD.store(false, std::sync::atomic::Ordering::Relaxed);
                 let _ = tx.send(Line::Exited);
                 crate::wake();
                 return;
@@ -81,6 +87,7 @@ impl Engine {
                 return;
             }
             if let Some(got) = line.strip_prefix("exclusive ") {
+                EXCLUSIVE_HELD.store(got.trim() == "1", std::sync::atomic::Ordering::Relaxed);
                 eprintln!("voice    exclusive mode {}", if got.trim() == "1" { "in use" } else { "not in use" });
                 return;
             }
