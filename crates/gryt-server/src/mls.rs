@@ -448,6 +448,24 @@ struct Group {
     head_seq: i64,
 }
 
+// When the group last changed: its head entry, or once the log is pruned, the message that carried it.
+fn head_at(db: &Connection, g: &Group) -> rusqlite::Result<Option<String>> {
+    let created: String = db.query_row("SELECT created_at FROM mls_groups WHERE group_id = ?", [&g.group_id], |r| r.get(0))?;
+    if g.head_seq == 0 {
+        return Ok(Some(created));
+    }
+    let log = db.query_row("SELECT created_at FROM mls_log WHERE group_id = ? AND seq = ?", params![g.group_id, g.head_seq], |r| r.get(0)).optional()?;
+    if log.is_some() {
+        return Ok(log);
+    }
+    db.query_row(
+        "SELECT created_at FROM messages WHERE conversation_id = ? AND mls_seq = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 1",
+        params![g.conversation_id, g.head_seq, created],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 impl Group {
     fn view(&self) -> Value {
         json!({ "conversationId": self.conversation_id, "groupId": self.group_id, "epoch": self.epoch, "headSeq": self.head_seq })
@@ -584,8 +602,12 @@ pub(crate) fn group_replace(state: &State, conn: &Conn, p: &Value, ack: Option<u
             return Ok(());
         };
         let tree = group_info(db, &group.group_id)?.and_then(|(_, d)| crate::mls_wire::group_info_people(&d));
-        let registered: Vec<String> = list_devices(db, &members)?.into_iter().map(|d| d.device_id).collect();
-        if tree.as_ref().is_none_or(|t| t.devices.iter().any(|d| registered.contains(d))) {
+        let registered = list_devices(db, &members)?;
+        let abandoned = match &tree {
+            Some(t) => !t.devices.iter().any(|d| registered.iter().any(|r| &r.device_id == d)),
+            None => head_at(db, &group)?.is_some_and(|at| registered.iter().all(|r| r.created_at > at)),
+        };
+        if !abandoned {
             reply(conn, ack, fail("not_abandoned", "Somebody in this group can still add devices."));
             return Ok(());
         }
@@ -1095,4 +1117,17 @@ pub(crate) fn welcome_ack(state: &State, conn: &Conn, p: &Value, ack: Option<u64
         reply(conn, ack, json!({ "ok": true, "deleted": deleted }));
         Ok(())
     });
+}
+
+#[test]
+fn a_pruned_head_falls_back_to_the_message_that_carried_it() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("db/schema.sql")).unwrap();
+    db.execute("INSERT INTO mls_groups (group_id, conversation_id, epoch, head_seq, created_by_server_user_id, created_at) VALUES ('g', 'dm_a_b', 3, 0, 'a', '2026-01-01T00:00:00.000Z')", []).unwrap();
+    let mut g = Group { group_id: "g".into(), conversation_id: "dm_a_b".into(), epoch: 3, head_seq: 0 };
+    assert_eq!(head_at(&db, &g).unwrap().as_deref(), Some("2026-01-01T00:00:00.000Z"));
+    g.head_seq = 7;
+    assert_eq!(head_at(&db, &g).unwrap(), None);
+    db.execute(concat!("INSERT INTO ", "messages (conversation_id, message_id, sender_server_id, text, text_fallback, mls_seq, created_at) VALUES ('dm_a_b', 'm', 'system', '', 0, 7, '2026-02-01T00:00:00.000Z')"), []).unwrap();
+    assert_eq!(head_at(&db, &g).unwrap().as_deref(), Some("2026-02-01T00:00:00.000Z"));
 }
