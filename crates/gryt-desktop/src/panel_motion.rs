@@ -52,15 +52,6 @@ pub fn voice(open: Option<&str>, width: f32) -> Option<(String, f32, f32, bool)>
     })
 }
 
-pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyElement {
-    use gpui::{div, prelude::*, px};
-    if (width - full).abs() < 0.5 || full <= 0.0 {
-        return panel;
-    }
-    // Without h_full the panel collapses to its header for as long as the slide lasts.
-    div().flex_none().h_full().w(px(width)).overflow_hidden().child(panel).into_any_element()
-}
-
 pub fn expand(expanded: bool) -> f32 {
     crate::transition::css("thread-expand", if expanded { 1.0 } else { 0.0 }, 360.0, crate::transition::STANDARD)
 }

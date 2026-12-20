@@ -12473,15 +12473,17 @@ impl Render for Client {
         let voice_full = view.voice_full();
         let past_chat = view.dragged_past_chat();
         let width = match view.voice_stop {
-            _ if voice_full => room,
+            // The column took back the row's gap, and at Full the panel's gutter stands in for it.
+            _ if voice_full => room + 16,
             gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
             stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
         } as f32;
         let motion = panel_motion::voice(voice_open, width);
         let voice_drawn = motion.as_ref().map_or(0.0, |m| m.1);
+        // Preset 1's width is the panel's floor: narrower, it keeps that layout and goes behind the chat.
+        let voice_min = ((gryt_core::voice_grip::PRESET_1 + 16) as f32).min(room as f32);
         let voice_panel = motion
-            // Gryt springs the width and the gutter together and lets the content reflow.
-            .and_then(|(id, width, full, sliding)| voice_view::panel(&view, Some(&id), if sliding { full } else { width }, voice_view::panel_height(), voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| voice_view::measured(panel_motion::voice_slot(p, width, full))));
+            .and_then(|(id, width, full, sliding)| voice_view::panel(&view, Some(&id), (if sliding { full } else { width }).max(voice_min), voice_view::panel_height(), voice_view::GUTTER_WIDTH, cx).map(voice_view::measured));
         {
             let shown = voice_panel.is_some();
             let mode = gryt_core::narrow_layout::member_list_mode(
@@ -12711,27 +12713,38 @@ impl Render for Client {
                             &self.thread_composer,
                             cx,
                         ));
-                    div()
-                        .relative()
+                    let chat_layer = div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right(px(16.0))
+                        .left(px(chat_left))
                         .flex()
-                        .flex_1()
-                        .min_w(px(0.0))
+                        .opacity(1.0 - covered)
+                        .child(ui::scaled(1.0 - 0.06 * covered, chat_slot))
+                    .into_any_element();
+                    let behind = voice_panel.is_some() && voice_drawn < voice_min;
+                    let hidden = if behind { ((voice_min - voice_drawn) / voice_min.max(1.0)).clamp(0.0, 1.0) } else { 0.0 };
+                    let voice_panel = voice_panel.map(|p| {
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .w(px(voice_drawn))
+                            .when(!behind, |d| d.overflow_hidden().occlude())
+                            .opacity(1.0 - hidden)
+                            .child(ui::scaled(1.0 - 0.06 * hidden, p))
+                            .into_any_element()
+                    });
+                    let grip = grip.filter(|_| !view.tiny());
+                    // Paint order is the stacking order: whichever is being covered goes first.
+                    let column = div().relative().flex().flex_1().min_w(px(0.0))
                         // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
-                        .mr(px(-16.0))
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .right(px(16.0))
-                                .left(px(chat_left))
-                                .flex()
-                                .opacity(1.0 - covered)
-                                .child(ui::scaled(1.0 - 0.06 * covered, chat_slot)),
-                        )
-                        .children(voice_panel.map(|p| div().flex_none().h_full().occlude().child(p)))
-                        .children(grip.filter(|_| !view.tiny()))
-                        .into_any_element()
+                        .mr(px(-16.0));
+                    if behind {
+                        column.children(voice_panel).children(grip).child(chat_layer).into_any_element()
+                    } else {
+                        column.child(chat_layer).children(voice_panel).children(grip).into_any_element()
+                    }
                 }])
                 .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx)))
                 .collect();
