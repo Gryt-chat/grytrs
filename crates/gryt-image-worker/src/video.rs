@@ -230,7 +230,7 @@ pub fn grab_frame(input: &Path, t: &Tools) -> Result<Vec<u8>, Fail> {
     Err(fail(true, "no video frame could be decoded"))
 }
 
-// ffmpeg's answer is decoded outside the jail, so only the PNG it was asked for reaches a decoder.
+// Only the PNG ffmpeg was asked for reaches a decoder, even inside the image jail.
 pub fn poster_from_frame(frame: &[u8]) -> Result<Vec<u8>, String> {
     if decode::format(frame)? != ImageFormat::Png {
         return Err("ffmpeg's frame wasn't a PNG".into());
@@ -245,7 +245,7 @@ pub fn poster_from_frame(frame: &[u8]) -> Result<Vec<u8>, String> {
 
 pub struct Transcoded {
     pub video: Vec<u8>,
-    pub poster: Vec<u8>,
+    pub frame: Vec<u8>,
     pub width: u32,
     pub height: u32,
 }
@@ -256,8 +256,7 @@ fn finish(video: Vec<u8>, t: &Tools) -> Result<Transcoded, Fail> {
     std::fs::write(&written, &video).map_err(|e| fail(false, e.to_string()))?;
     let frame = grab_frame(&written, t).map_err(|f| fail(true, format!("no poster from the transcode: {}", f.reason)))?;
     let (width, height) = ImageReader::with_format(Cursor::new(&frame), ImageFormat::Png).into_dimensions().map_err(|_| fail(true, "the transcode has no picture size"))?;
-    let poster = poster_from_frame(&frame).map_err(|e| fail(true, e))?;
-    Ok(Transcoded { video, poster, width, height })
+    Ok(Transcoded { video, frame, width, height })
 }
 
 fn checked(r: jail::RunResult, t: &Tools) -> Result<Vec<u8>, Fail> {
