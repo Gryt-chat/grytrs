@@ -236,6 +236,11 @@ fn only_devices_of(me: Option<&str>, p: &Value) -> bool {
     me.is_some_and(|me| p["devices"].as_array().is_some_and(|d| !d.is_empty() && d.iter().all(|x| x["serverUserId"].as_str() == Some(me))))
 }
 
+// A refused leave keeps a seat nobody is in, and a leave costs nothing.
+fn unlimited(event: &str, p: &Value) -> bool {
+    event == "voice:channel:joined" && !crate::js::truthy(Some(p))
+}
+
 pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: Option<u64>) -> bool {
     // Keyed by socket: these come before a member is known, and behind a proxy without hops every address is the same.
     if matches!(event, "server:identify" | "token:refresh" | "session:restore") {
@@ -246,6 +251,9 @@ pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: O
             conn.emit("server:error", r);
         }
         return !v.allowed;
+    }
+    if unlimited(event, p) {
+        return false;
     }
     let Some((key, rule, shape)) = first_line(event) else { return false };
     let me = || state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
@@ -308,6 +316,13 @@ mod tests {
         ("tenths of points", rule(1000, 60_000, 0.3, 10.0, 1500)),
         ("more than a point", rule(1000, 60_000, 2.0, 5.0, 1000)),
     ];
+
+    #[test]
+    fn leaving_voice_is_never_limited() {
+        assert!(unlimited("voice:channel:joined", &json!(false)));
+        assert!(!unlimited("voice:channel:joined", &json!(true)));
+        assert!(first_line("voice:channel:joined").is_some());
+    }
 
     fn refuse(l: &mut Limiter, rule: &Rule, extra: usize, now: i64) -> i64 {
         for _ in 0..1000 {
