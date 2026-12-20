@@ -4,6 +4,8 @@
 
 mod call_bubbles;
 mod picture_worker;
+#[cfg(target_os = "macos")]
+mod media_worker;
 mod call_motion;
 mod fade;
 mod dms_later;
@@ -14434,6 +14436,10 @@ impl gryt_session::connection::Host for Connection {
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(picture_worker::FLAG) {
         picture_worker::serve();
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::args().nth(1).as_deref() == Some(media_worker::FLAG) {
+        media_worker::serve();
     }
     // The Windows setup runs this once it has unpacked, before anything else starts.
     #[cfg(windows)]
