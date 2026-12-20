@@ -362,6 +362,7 @@ pub fn activate(window: &Window) {
 
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+const JUMP_GLIDE_ROWS: usize = 40;
 const JUMP_MARK_MS: i64 = 5_000;
 const GRIP_DEADZONE: f32 = 8.0;
 const GRIP_SNAP: i64 = 32;
@@ -1191,6 +1192,7 @@ struct Client {
     scroll_kept: std::collections::HashMap<String, (String, gpui::Pixels, Option<String>)>,
     scroll_restore: Option<(String, gpui::Pixels, Option<String>)>,
     centre_on: Option<(usize, u8)>,
+    glide_to: Option<(usize, i64, i64)>,
     older_top: Option<gpui::ListOffset>,
     older_wheel: std::rc::Rc<std::cell::Cell<bool>>,
     older_keep: Option<(String, gpui::Pixels)>,
@@ -4010,16 +4012,56 @@ impl Client {
         st.pending_jump = None;
         st.jump_mark = Some((message_id.to_string(), now_ms() + JUMP_MARK_MS));
         drop(st);
-        self.messages.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) });
-        self.centre_on = Some((ix, 10));
+        let top = self.messages.logical_scroll_top().item_ix;
+        if ix + JUMP_GLIDE_ROWS >= top && ix <= top + JUMP_GLIDE_ROWS && !gryt_core::spring::reduced() {
+            self.glide_to = Some((ix, now_ms(), now_ms()));
+            self.centre_on = None;
+            ANIMATE_UNTIL.fetch_max(now_ms() + 100, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            self.glide_to = None;
+            self.messages.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) });
+            self.centre_on = Some((ix, 10));
+        }
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(JUMP_MARK_MS as u64 + 20));
             wake();
         });
     }
 
+    // Rows above the top one have no bounds, so until the row is drawn the glide aims at a 60px-per-row guess.
+    fn jump_offset(&self, ix: usize) -> f32 {
+        let view = self.messages.viewport_bounds();
+        if let Some(row) = self.messages.bounds_for_item(ix) {
+            return f32::from(row.center().y - view.center().y);
+        }
+        let top = self.messages.logical_scroll_top();
+        let height = f32::from(view.size.height);
+        let pinned = if top.item_ix >= self.messages.item_count() { height } else { 0.0 };
+        (ix as f32 - top.item_ix as f32) * 60.0 - f32::from(top.offset_in_item) + pinned - height / 2.0
+    }
+
     fn settle_jump(&mut self, view: &Shared) {
         self.advance_jump(view);
+        if let Some((ix, since, started)) = self.glide_to {
+            let now = now_ms();
+            let off = self.jump_offset(ix);
+            if off.abs() <= 1.0 {
+                self.glide_to = None;
+            } else if now - started > 1500 {
+                self.glide_to = None;
+                self.messages.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) });
+                self.centre_on = Some((ix, 10));
+            } else {
+                // The wheel glide's decay, tau 0.0995 s.
+                let step = 1.0 - (-((now - since) as f32) / 99.5).exp();
+                // Pinned to the end, the list's top is the end itself; step from the view's real top or it re-pins.
+                let pinned = self.messages.logical_scroll_top().item_ix >= self.messages.item_count();
+                let lift = if pinned { f32::from(self.messages.viewport_bounds().size.height) } else { 0.0 };
+                self.messages.scroll_by(px(off * step - lift));
+                self.glide_to = Some((ix, now, started));
+                ANIMATE_UNTIL.fetch_max(now + 100, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         let Some((ix, tries)) = self.centre_on else { return };
         let off = self.messages.bounds_for_item(ix).map(|row| row.center().y - self.messages.viewport_bounds().center().y);
         if let Some(off) = off {
@@ -15071,6 +15113,7 @@ fn main() {
                     scroll_kept: std::collections::HashMap::new(),
                     scroll_restore: None,
                     centre_on: None,
+                    glide_to: None,
                     older_top: None,
                     older_wheel,
                     older_keep: None,
