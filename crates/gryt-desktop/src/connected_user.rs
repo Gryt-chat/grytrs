@@ -82,14 +82,13 @@ fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
     out
 }
 
-// In-call purple: holds while the seats fold into the row, then fades over the same time again.
+// In-call purple, fading on the same clock the seats fold on.
 pub fn tint(channel: &str, in_call: bool) -> f32 {
-    let k = crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, 2.0 * ENTER_MS as f32, crate::now_ms(), |x| x);
-    t::motion_ease_in_out((2.0 * k).min(1.0))
+    crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
 }
 
 fn edge(d: gpui::Div) -> gpui::Div {
-    d.absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0))
+    d.absolute().inset_0().rounded(px(20.0))
 }
 
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
