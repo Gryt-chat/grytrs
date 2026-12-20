@@ -691,16 +691,6 @@ impl Session {
         self.silence_ms
     }
 
-    pub fn can(&self, permission: &str) -> bool {
-        let Some(info) = self.info.as_ref() else {
-            return true;
-        };
-        match &info.permissions {
-            None => true,
-            Some(list) => list.iter().any(|p| p == permission),
-        }
-    }
-
     pub fn start(&mut self) -> Vec<Action> {
         self.state = State::Connecting;
         vec![Action::Send(socketio::encode_connect())]
@@ -1616,7 +1606,11 @@ impl Session {
                     self.access_token = Some(t.to_string());
                 }
                 self.absorb_file_access(&first);
-                vec![Action::Event(Event::TokenRefreshed)]
+                let mut out = vec![Action::Event(Event::TokenRefreshed)];
+                if self.info.is_none() {
+                    out.extend([events::DETAILS, events::MEMBERS_FETCH].map(|e| Action::Send(socketio::encode_event(e, &[]))));
+                }
+                out
             }
             events::TOKEN_REVOKED => self.on_token_revoked(&first, now_ms()),
             events::SERVER_KICKED => {
@@ -2415,6 +2409,14 @@ impl Session {
                 )))]
             }
         };
+        if details.error.as_deref() == Some("join_required") {
+            let frame = match (&self.access_token, self.refresh_token.as_deref().filter(|t| !t.is_empty())) {
+                (Some(_), Some(t)) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                (Some(at), None) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "accessToken": at })]),
+                (None, _) => return vec![Action::SendLater { delay_ms: 500, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) }],
+            };
+            return vec![Action::Send(frame)];
+        }
         if let Some(err) = details.error {
             return self.fail(err);
         }
@@ -2926,8 +2928,7 @@ mod tests {
         assert!(matches!(evs[0], Event::Channels(ref c) if c[0].name == "general"));
         assert_eq!(evs[1], Event::Ready);
         assert_eq!(s.info().unwrap().name, "Home");
-        assert!(s.can("send_messages"));
-        assert!(!s.can("manage_server"));
+        assert_eq!(s.info().unwrap().permissions.as_deref(), Some(&["send_messages".to_string()][..]));
     }
 
     #[test]
@@ -3018,6 +3019,16 @@ mod tests {
     }
 
     #[test]
+    fn details_asking_for_a_join_rejoin_or_refresh_as_the_web_client() {
+        let mut s = session();
+        let ask = r#"42["server:details",{"error":"join_required"}]"#;
+        assert!(matches!(&s.on_frame(ask)[..], [Action::SendLater { delay_ms: 500, frame }] if frame.starts_with(r#"42["server:join""#)));
+        assert_ne!(s.state(), State::Failed);
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        assert_eq!(s.on_frame(ask), vec![Action::Send(r#"42["token:refresh",{"refreshToken":"rt"}]"#.into())]);
+    }
+
+    #[test]
     fn ready_fires_only_the_first_time() {
         let mut s = session();
         let details = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home"}}]"#;
@@ -3025,7 +3036,7 @@ mod tests {
         assert!(!events(&s.on_frame(details)).contains(&Event::Ready));
         let changed = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home","permissions":["kick_members"],"role":"mod"}}]"#;
         assert!(events(&s.on_frame(changed)).contains(&Event::InfoUpdated));
-        assert!(s.can("kick_members") && !s.can("ban_members"));
+        assert_eq!(s.info().unwrap().permissions.as_deref(), Some(&["kick_members".to_string()][..]));
     }
 
     #[test]
@@ -3285,7 +3296,9 @@ mod tests {
         let out = s.on_token_revoked(&json!({}), 2);
         assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, .. }, _]));
         let out = s.on_frame(r#"42["token:refreshed",{"accessToken":"at2"}]"#);
-        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed)]);
+        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed), Action::Send(r#"42["server:details"]"#.into()), Action::Send(r#"42["members:fetch"]"#.into())]);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","name":"Home"}}]"#);
+        assert_eq!(s.on_frame(r#"42["token:refreshed",{"accessToken":"at3"}]"#), vec![Action::Event(Event::TokenRefreshed)]);
         let out = s.on_token_revoked(&json!({ "reason": "signed_out_elsewhere", "message": "" }), 3);
         assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { message: None, outcome: Revocation::Ended })]));
         let out = s.on_frame(r#"42["token:revoked"]"#);
