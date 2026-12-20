@@ -992,8 +992,17 @@ impl Refusal {
         serde_json::from_value(v.clone()).unwrap_or_default()
     }
 
+    // A "too fast" refusal also carries retryAfterMs, but retrying only earns another one.
     pub fn voice_retries(&self) -> bool {
-        self.plain || self.retry_after_ms.is_some()
+        (self.plain || self.retry_after_ms.is_some()) && !self.rate_limited()
+    }
+
+    pub fn rate_limited(&self) -> bool {
+        self.error.as_deref() == Some("rate_limited")
+    }
+
+    pub fn join_wait_ms(&self) -> i64 {
+        self.retry_after_ms.filter(|ms| ms.is_finite() && *ms > 0.0).map_or(5_000, |ms| ms.ceil() as i64)
     }
 
     pub fn voice_reason(&self) -> String {
