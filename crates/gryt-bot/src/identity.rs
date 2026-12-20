@@ -9,13 +9,19 @@ use crate::Error;
 
 pub type BotIdentity = Identity;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct PrivateJwk {
     pub kty: String,
     pub x: String,
     pub y: String,
     pub crv: String,
     pub d: String,
+}
+
+impl std::fmt::Debug for PrivateJwk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrivateJwk").field("kty", &self.kty).field("x", &self.x).field("y", &self.y).field("crv", &self.crv).field("d", &"<redacted>").finish()
+    }
 }
 
 #[derive(Serialize)]
@@ -87,6 +93,13 @@ pub fn load_identity(path: impl AsRef<Path>) -> Result<BotIdentity, Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn debug_hides_the_private_key() {
+        let (_, jwk) = super::create_identity();
+        let shown = format!("{jwk:?}");
+        assert!(!shown.contains(&jwk.d) && shown.contains("<redacted>"));
+    }
+
     use super::*;
     use gryt_core::identity::jws_parts;
     use serde_json::Value;
