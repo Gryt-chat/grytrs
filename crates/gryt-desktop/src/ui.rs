@@ -1168,8 +1168,9 @@ pub fn surface(elevated: bool) -> Div {
         .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
 }
 
+// Linux's wgpu renderer skips backdrop blurs, so glass there would draw nothing and leave dialogs see-through.
 pub fn glassy() -> bool {
-    t::glass_on() && !crate::reduced_motion::solid()
+    t::glass_on() && !crate::reduced_motion::solid() && !cfg!(target_os = "linux")
 }
 
 // Liquid glass for anything floating over content, when the theme has it and the OS allows transparency.
