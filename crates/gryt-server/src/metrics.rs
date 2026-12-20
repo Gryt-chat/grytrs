@@ -63,8 +63,7 @@ fn matches(pattern: &str, path: &str) -> bool {
 
 pub(crate) fn label(method: &Method, path: &str, how: Option<&Counted>) -> String {
     if let Some(Counted::Within(mount)) = how {
-        let rest = &path[mount.len().min(path.len())..];
-        return if rest.is_empty() { "/".into() } else { rest.to_string() };
+        return (*mount).to_string();
     }
     let m = if *method == Method::HEAD { "GET" } else { method.as_str() };
     // Never the raw path: it can hold a webhook token.
@@ -207,7 +206,7 @@ mod tests {
         assert_eq!(l(Method::GET, "/api/webhooks/hook/secret"), "unmatched");
         assert_eq!(l(Method::POST, "/api/webhooks/hook/secret/extra"), "unmatched");
         assert_eq!((l(Method::GET, "/api/emojis"), l(Method::POST, "/api/uploads/")), ("/api/emojis/".into(), "/api/uploads/".into()));
-        assert_eq!(super::label(&Method::GET, "/api/imports/discord/folders", Some(&super::Counted::Within("/api/imports/discord"))), "/folders");
-        assert_eq!(super::label(&Method::GET, "/api/members", Some(&super::Counted::Within("/api/members"))), "/");
+        assert_eq!(super::label(&Method::GET, "/api/imports/discord/folders", Some(&super::Counted::Within("/api/imports/discord"))), "/api/imports/discord");
+        assert_eq!(super::label(&Method::GET, "/api/members", Some(&super::Counted::Within("/api/members"))), "/api/members");
     }
 }
