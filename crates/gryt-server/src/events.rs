@@ -16,7 +16,7 @@ impl Handler for State {
 
     async fn event(&self, conn: &Conn, name: &str, args: Vec<Value>, ack: Option<u64>) {
         let payload = args.into_iter().next().unwrap_or(Value::Null);
-        if !matches!(name, "server:info" | "server:identify" | "session:restore") && crate::details::refused_by_plan(self, conn, name) {
+        if !matches!(name, "server:info" | "server:identify" | "session:restore") && crate::details::refused_by_plan(self, conn, name, &payload) {
             return;
         }
         if crate::rate::refused(self, conn, name, &payload, ack) {
