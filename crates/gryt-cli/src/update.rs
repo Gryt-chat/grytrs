@@ -125,7 +125,9 @@ fn apply(release: &Release, path: &Path) -> Result<(), String> {
 
     let dir = path.parent().unwrap_or(Path::new("."));
     let temp = dir.join(format!(".gryt-update-{}", std::process::id()));
-    let written = std::fs::write(&temp, &binary).map_err(|e| format!("cannot write to {}: {e}", dir.display()));
+    let _ = std::fs::remove_file(&temp);
+    // create_new refuses an existing file or symlink, so a planted link can't redirect the write.
+    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).and_then(|mut f| std::io::Write::write_all(&mut f, &binary)).map_err(|e| format!("cannot write to {}: {e}", dir.display()));
     let result = written.and_then(|()| {
         #[cfg(unix)]
         std::fs::set_permissions(&temp, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
