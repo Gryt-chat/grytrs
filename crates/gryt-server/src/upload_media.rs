@@ -305,7 +305,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
     };
     let (p, max) = match checked {
         Ok(v) => v,
-        Err(res) => return res,
+        Err(res) => return crate::upload_post::unread(req, res),
     };
     let form = match read_form(req, max).await {
         Ok(f) => f,

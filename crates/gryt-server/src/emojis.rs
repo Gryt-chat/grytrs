@@ -179,21 +179,25 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
     let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
     let (auth, host) = (header("authorization"), header("host").unwrap_or("unknown".into()));
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
-    let (p, max) = {
+    let checked = (|| {
         let db = db.lock().unwrap();
         let p = match crate::api::bearer(state, &db, auth.as_deref(), &host) {
             Ok(p) => p,
-            Err(res) => return res,
+            Err(res) => return Err(res),
         };
         if let Err(res) = crate::api::may(&db, &p, "manage_emojis") {
-            return res;
+            return Err(res);
         }
         let cfg = crate::db::members::server_config(&db).ok().flatten();
         if let Some(res) = crate::upload_post::refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode), 0).unwrap_or(None) {
-            return res;
+            return Err(res);
         }
         let max: Option<i64> = db.query_row("SELECT emoji_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
-        (p, max.unwrap_or(DEFAULT_MAX))
+        Ok((p, max.unwrap_or(DEFAULT_MAX)))
+    })();
+    let (p, max) = match checked {
+        Ok(v) => v,
+        Err(res) => return crate::upload_post::unread(req, res),
     };
     let form = match crate::upload_post::read_fields(req, max, &[("file", Some(1)), ("files", None)]).await {
         Ok(f) => f,

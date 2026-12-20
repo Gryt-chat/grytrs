@@ -635,6 +635,24 @@ pub(crate) async fn settle(state: Arc<State>, id: String) {
     }
 }
 
+// Answering before reading the body makes hyper close with data unread, and the client then gets a reset, not the answer.
+pub(crate) fn unread(req: Request<Incoming>, res: Res) -> Res {
+    tokio::spawn(async move {
+        let mut body = req.into_body();
+        let mut left = 32u64 << 20;
+        let _ = tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(Ok(frame)) = body.frame().await {
+                left = left.saturating_sub(frame.data_ref().map_or(0, |d| d.len() as u64));
+                if left == 0 {
+                    break;
+                }
+            }
+        })
+        .await;
+    });
+    res
+}
+
 pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
     let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
     let checked = {
@@ -653,7 +671,7 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
     };
     let (p, max, read_max) = match checked {
         Ok(v) => v,
-        Err(res) => return res,
+        Err(res) => return unread(req, res),
     };
     let form = match read_form(req, read_max).await {
         Ok(f) => f,
