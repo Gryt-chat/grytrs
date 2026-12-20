@@ -14176,7 +14176,7 @@ fn main() {
         links::queue(url);
     }
 
-    let activate = args.activate;
+    let activate = args.activate || std::env::var_os(crash::RESTARTED).is_some();
 
     let bundled = std::env::current_exe().ok().map(|e| e.with_file_name(format!("gryt-voice{}", std::env::consts::EXE_SUFFIX))).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
     let (engine, real_voice) = match args.voice_exe.as_ref().or(bundled.as_ref()) {
