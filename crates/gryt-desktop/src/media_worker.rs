@@ -294,7 +294,12 @@ impl Player {
         loop {
             let got = self.worker.borrow().answers.try_recv();
             match got {
-                Ok(Ok(Up::State(s))) => self.state.set(s),
+                Ok(Ok(Up::State(s))) => {
+                    self.state.set(s);
+                    if s.status == Status::Failed {
+                        return self.stop();
+                    }
+                }
                 Ok(Ok(Up::Frame(w, h, bgra))) => *self.frame.borrow_mut() = Some((w, h, bgra)),
                 Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => return self.die(),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -307,8 +312,15 @@ impl Player {
     }
 
     fn die(&self) {
-        if !self.dead.replace(true) {
+        if !self.dead.get() {
             eprintln!("media    player crashed or stopped answering");
+        }
+        self.stop();
+    }
+
+    // A child whose engine failed has nothing left to do, so it goes rather than idling until the row unmounts.
+    fn stop(&self) {
+        if !self.dead.replace(true) {
             let _ = self.worker.borrow_mut().child.kill();
         }
     }
@@ -443,5 +455,19 @@ mod tests {
         let pid = hanging.worker.borrow().child.id();
         drop(hanging);
         assert!(!Command::new("kill").args(["-0", &pid.to_string()]).status().unwrap().success(), "the hung child was killed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_whose_engine_failed_is_stopped() {
+        let mut c = Command::new("sh");
+        c.args(["-c", r"printf '\000\002\000'; head -c 24 /dev/zero; exec sleep 30"]);
+        let failed = Player::spawn(c, "x", true).unwrap();
+        let started = Instant::now();
+        while failed.status() != Status::Failed && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(failed.worker.borrow_mut().child.try_wait().unwrap().is_some(), "the child was killed");
     }
 }
