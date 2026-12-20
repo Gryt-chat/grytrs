@@ -140,7 +140,11 @@ impl AudioUdp {
     }
 }
 
-pub const PERIOD_FRAMES: u32 = 960;
+// 2.5 ms on macOS; 10 ms elsewhere, since Windows shared mode never ticks faster and asking for less only makes callbacks uneven.
+#[cfg(target_os = "macos")]
+pub const PERIOD_FRAMES: u32 = 120;
+#[cfg(not(target_os = "macos"))]
+pub const PERIOD_FRAMES: u32 = 480;
 
 pub fn url(sfu_host: &str, secure: bool) -> String {
     let scheme = if secure { "wss" } else { "ws" };
@@ -397,10 +401,7 @@ mod tests {
         let udp = joined.audio_transport.unwrap().udp.unwrap();
         assert_eq!(udp.session, 7);
         assert_eq!(udp.addrs.len(), 2);
-        assert_eq!(
-            udp.start_line(PERIOD_FRAMES),
-            "start 7 AAAA 960 10.0.0.1:3478 10.0.0.2:3478"
-        );
+        assert_eq!(udp.start_line(120), "start 7 AAAA 120 10.0.0.1:3478 10.0.0.2:3478");
     }
 
     #[test]
@@ -459,9 +460,9 @@ mod tests {
     #[test]
     fn period_is_frames_not_milliseconds() {
         let mut udp = AudioUdp { addrs: vec!["h:1".into()], session: 1, key: "k".into(), ws: false, ws_url: None };
-        assert!(udp.start_line(PERIOD_FRAMES).contains(" 960 "));
+        assert!(udp.start_line(120).contains(" 120 "));
         udp.ws_url = Some("ws://h/audio-ws?ticket=t".into());
-        assert_eq!(udp.start_line(PERIOD_FRAMES), "start 1 k 960 h:1 ws://h/audio-ws?ticket=t");
-        assert_eq!(PERIOD_FRAMES, 960, "20ms at 48kHz");
+        assert_eq!(udp.start_line(480), "start 1 k 480 h:1 ws://h/audio-ws?ticket=t");
+        assert_eq!(PERIOD_FRAMES, if cfg!(target_os = "macos") { 120 } else { 480 }, "2.5 ms on macOS, 10 ms elsewhere, at 48kHz");
     }
 }
