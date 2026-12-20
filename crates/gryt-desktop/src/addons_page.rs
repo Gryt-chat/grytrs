@@ -96,7 +96,7 @@ fn banner(addon: &Addon) -> Option<Arc<gpui::RenderImage>> {
     let held = held.get_or_insert_with(Default::default);
     held.entry(path.clone())
         .or_insert_with(|| {
-            let mut picture = image::open(&path).ok()?.into_rgba8();
+            let mut picture = crate::images::decode(&std::fs::read(&path).ok()?)?.into_rgba8();
             for p in picture.chunks_exact_mut(4) {
                 p.swap(0, 2);
             }
