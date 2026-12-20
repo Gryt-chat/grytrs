@@ -17,6 +17,19 @@ impl Reply {
 
 const MAX_REPLY: u64 = 64 * 1024;
 
+static TLS: std::sync::OnceLock<Result<Arc<rustls::ClientConfig>, String>> = std::sync::OnceLock::new();
+
+fn tls() -> Result<Arc<rustls::ClientConfig>, String> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(Arc::new(cfg))
+}
+
 pub async fn post(url: &str, headers: &[(&str, &str)], body: &str, timeout: Duration) -> Result<Reply, String> {
     request("POST", url, headers, Some(body.as_bytes()), timeout).await
 }
@@ -45,15 +58,9 @@ async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&
     match u.scheme() {
         "http" => exchange(tcp, &head).await,
         "https" => {
-            let mut roots = rustls::RootCertStore::empty();
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .map_err(|e| e.to_string())?
-                .with_root_certificates(roots)
-                .with_no_client_auth();
+            let cfg = TLS.get_or_init(tls).clone()?;
             let name = rustls::pki_types::ServerName::try_from(host).map_err(|e| e.to_string())?;
-            let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(name, tcp).await.map_err(|e| e.to_string())?;
+            let tls = tokio_rustls::TlsConnector::from(cfg).connect(name, tcp).await.map_err(|e| e.to_string())?;
             exchange(tls, &head).await
         }
         s => Err(format!("unsupported scheme {s}")),
