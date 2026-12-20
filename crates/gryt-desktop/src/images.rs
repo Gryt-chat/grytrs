@@ -51,9 +51,23 @@ fn avif_as_pam(bytes: &[u8]) -> Option<Vec<u8>> {
         .map_err(|e| eprintln!("image    avif: {e}"))
         .ok()?
         .into_rgba8();
-    let mut pam = format!("P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", picture.width(), picture.height()).into_bytes();
-    pam.extend_from_slice(picture.as_raw());
-    Some(pam)
+    Some(pam(picture.width(), picture.height(), picture.as_raw()))
+}
+
+fn pam(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut pam = format!("P7\nWIDTH {width}\nHEIGHT {height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n").into_bytes();
+    pam.extend_from_slice(rgba);
+    pam
+}
+
+// Pictures from a server decode in a child process, so a file that crashes or hangs the decoder costs only itself.
+fn from_worker(format: Option<ImageFormat>, body: Vec<u8>) -> Option<Arc<Image>> {
+    let picture = crate::picture_worker::decode(&body)?;
+    match format {
+        // Kept as bytes so they still animate; the child has decoded the first frame by now.
+        Some(f @ (ImageFormat::Gif | ImageFormat::Webp)) => Some(Arc::new(Image::from_bytes(f, body))),
+        _ => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam(picture.width, picture.height, &picture.pixels)))),
+    }
 }
 
 const MAX_SIDE: u32 = 8192;
@@ -90,7 +104,8 @@ pub fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
     if too_big("", bytes) {
         return None;
     }
-    image::load_from_memory(bytes).ok()
+    let p = crate::picture_worker::decode(bytes)?;
+    image::RgbaImage::from_raw(p.width, p.height, p.pixels).map(image::DynamicImage::ImageRgba8)
 }
 
 fn avif_frame_sides(b: &[u8]) -> Vec<(u32, u32)> {
@@ -275,6 +290,7 @@ impl Images {
                     .expect("runtime");
                 loop {
                     let Ok(url) = rx.lock().expect("images").recv() else { break };
+                    let bundled = url.starts_with(crate::emoji_pack::PREFIX) || local_allowed(&url);
                     let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
                         Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
                         None if url.starts_with(crate::emoji_pack::PREFIX) => crate::emoji_pack::bytes(&url)
@@ -290,13 +306,13 @@ impl Images {
                             eprintln!("image    too large to decode for {}", crate::log_capture::host(&url));
                             None
                         }
-                        Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
-                            Some(pam) => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))),
-                            None => {
+                        Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => {
+                            let image = if bundled { avif_as_pam(&r.body).map(|pam| Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))) } else { from_worker(None, r.body) };
+                            if image.is_none() {
                                 *count.lock().expect("images").entry("image/avif".into()).or_insert(0) += 1;
-                                None
                             }
-                        },
+                            image
+                        }
                         Ok(r) if r.status == 200 => {
                             let format = format_of(&r.content_type, &r.body);
                             if format.is_none() {
@@ -309,7 +325,11 @@ impl Images {
                                     .to_string();
                                 *count.lock().expect("images").entry(mime).or_insert(0) += 1;
                             }
-                            format.map(|format| Arc::new(Image::from_bytes(format, r.body)))
+                            match format {
+                                Some(format) if bundled => Some(Arc::new(Image::from_bytes(format, r.body))),
+                                Some(format) => from_worker(Some(format), r.body),
+                                None => None,
+                            }
                         }
                         Ok(r) => {
                             eprintln!("image    {} for {}", r.status, crate::log_capture::host(&url));
