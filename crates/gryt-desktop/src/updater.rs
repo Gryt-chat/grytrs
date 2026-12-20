@@ -28,6 +28,10 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static TOAST: Mutex<Vec<Status>> = Mutex::new(Vec::new());
 static BUSY: AtomicBool = AtomicBool::new(false);
 static NOW: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
+static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+// As in Gryt: focusing the window checks too, at most once every five minutes.
+const FLOOR: Duration = Duration::from_secs(5 * 60);
 
 pub fn state() -> Option<State> {
     STATE.lock().unwrap().clone()
@@ -86,6 +90,16 @@ pub fn restart_now() {
     crate::wake();
 }
 
+fn due() -> bool {
+    LAST.lock().unwrap().is_none_or(|at| at.elapsed() >= FLOOR)
+}
+
+pub fn on_focus() {
+    if STARTED.load(Ordering::Relaxed) && due() {
+        spawn(auto_update(), false);
+    }
+}
+
 fn spawn(download: bool, asked: bool) {
     std::thread::Builder::new().name("update check".into()).spawn(move || run(download, asked)).ok();
 }
@@ -94,6 +108,7 @@ fn run(download: bool, asked: bool) {
     if BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
+    *LAST.lock().unwrap() = Some(std::time::Instant::now());
     match check(download, asked) {
         Ok(Some(v)) => println!("update   {v} found"),
         Ok(None) => NOW.store(false, Ordering::Relaxed),
@@ -458,12 +473,15 @@ pub fn start() {
         let Some(image) = appimage() else { return };
         let _ = std::fs::remove_file(staged_beside(&image));
     }
+    STARTED.store(true, Ordering::Relaxed);
     std::thread::Builder::new()
         .name("updater".into())
         .spawn(|| {
             std::thread::sleep(Duration::from_secs(uc::LAUNCH_DELAY_SECS));
             loop {
-                run(auto_update(), false);
+                if due() {
+                    run(auto_update(), false);
+                }
                 std::thread::sleep(Duration::from_secs(uc::INTERVAL_SECS));
             }
         })
