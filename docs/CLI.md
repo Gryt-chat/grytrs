@@ -58,5 +58,7 @@ In order of what people run most. Each one is its own PR.
    lipgloss the screens use, and `scripts/cli-parity/tui.sh` diffs the rendered screens
    byte for byte, then drives both managers in a pty and diffs their docker calls and files.
 
-All nine are done. The text input doesn't blink, scroll past 48 cells or move by word, and
-`--lan` and `update` don't do anything on Windows yet (GRYT-2411).
+All nine are done, and `gryt channel` prints or sets the release channel. `update`, `pull` and
+the manager's `u` key follow it. The text input doesn't blink, scroll past 48 cells or move by
+word. `--lan` and `update` work on Windows, where `update` swaps the running `gryt.exe` for
+the new one.
