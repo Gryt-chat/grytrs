@@ -411,6 +411,8 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 const SIDEBAR_WIDTH: f32 = 200.0;
+// A list avatar's centre sits 40 px into the column, a face's 24 px.
+const MEMBER_AVATAR_SHIFT: f32 = 16.0;
 
 const PAGE: u32 = 50;
 
@@ -815,6 +817,7 @@ pub struct Shared {
     pub real_height: f32,
     pub voice_sheet: bool,
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
+    pub grip_shown: Option<f32>,
     pub grip_from: Option<f32>,
     pub voice_stop: gryt_core::voice_grip::Stop,
     pub alone_since: Option<i64>,
@@ -994,7 +997,7 @@ impl Shared {
             if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
             self.left_fold.open(),
         );
-        if mode == nl::MemberListMode::Full && let Some(k) = self.members_drag() {
+        if let Some(k) = self.members_drag() {
             return (w - left - 32 - (SIDEBAR_WIDTH + (nl::AVATAR_COLUMN_WIDTH as f32 - SIDEBAR_WIDTH) * k) as i64).max(0);
         }
         (w - left - Self::members_width(mode)).max(0)
@@ -1009,10 +1012,7 @@ impl Shared {
             return None;
         }
         let room = self.grip_room();
-        let shown = match self.voice_stop {
-            vg::Stop::Full => return Some(1.0),
-            stop => vg::shown_width(stop, room),
-        };
+        let shown = self.grip_shown.map_or_else(|| vg::shown_width(self.voice_stop, room), |w| w as i64);
         let span = SIDEBAR_WIDTH as i64 - nl::AVATAR_COLUMN_WIDTH;
         let start = room - vg::MIN_CHAT_WIDTH - span;
         Some(((shown - start) as f32 / span as f32).clamp(0.0, 1.0))
@@ -4828,10 +4828,14 @@ impl Client {
         }
         let room = st.grip_room();
         let at = grip::drag_width((x - st.middle_left() - 8.0).round() as i64, room);
-        // Snaps live within GRIP_SNAP of a line; Hidden waits for release, since hiding drops the grip mid-drag.
-        let near = grip::stop_marks(room).into_iter().find(|m| m.stop != grip::Stop::Hidden && (at - m.x).abs() <= GRIP_SNAP);
-        st.voice_stop = near.map_or(grip::Stop::At(at), |m| m.stop);
-        st.grip_target = Some(grip::dragged_stop(at, room));
+        // Hidden snaps to zero width and only hides on release, since hiding drops the grip mid-drag.
+        let near = grip::stop_marks(room).into_iter().find(|m| (at - m.x).abs() <= GRIP_SNAP).map(|m| m.stop);
+        st.voice_stop = match near {
+            Some(grip::Stop::Hidden) => grip::Stop::At(0),
+            Some(stop) => stop,
+            None => grip::Stop::At(at),
+        };
+        st.grip_target = Some(near.unwrap_or_else(|| grip::dragged_stop(at, room)));
     }
 
     pub fn grip_released(&self) {
@@ -11283,16 +11287,17 @@ fn members_pane_or_panel(
             } else if k <= 0.0 {
                 (SIDEBAR_WIDTH, list(cx))
             } else {
-                // Mid-change the list keeps its own width and fades under the faces while the column narrows or widens.
+                // The list slides its avatars onto the strip's centre as the column clips its names; faces take over at the end.
                 let width = SIDEBAR_WIDTH + (faces_w - SIDEBAR_WIDTH) * k;
+                let swap = ((k - 0.75) / 0.25).clamp(0.0, 1.0);
                 let both = div()
                     .relative()
                     .flex()
                     .w(px(width))
                     .h_full()
                     .overflow_hidden()
-                    .child(div().flex().flex_none().w(px(SIDEBAR_WIDTH)).h_full().opacity(1.0 - k).child(list(cx)))
-                    .child(div().absolute().top_0().left_0().flex().w(px(faces_w)).h_full().opacity(k).child(face_strip(view, cx)))
+                    .child(div().relative().left(px(-MEMBER_AVATAR_SHIFT * k)).flex().flex_none().w(px(SIDEBAR_WIDTH)).h_full().opacity(1.0 - swap).child(list(cx)))
+                    .child(div().absolute().top_0().left_0().flex().w(px(faces_w)).h_full().opacity(swap).child(face_strip(view, cx)))
                     .into_any_element();
                 (width, both)
             };
@@ -12521,6 +12526,15 @@ impl Render for Client {
         } as f32;
         let motion = panel_motion::voice(voice_open, width);
         let voice_drawn = motion.as_ref().map_or(0.0, |m| m.1);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.grip_shown = st.grip_target.map(|_| voice_drawn);
+            // A release outside the window never reaches it; the drag ending is the release.
+            if st.grip_from.is_some() && st.grip_target.is_some() && !cx.has_active_drag() {
+                drop(st);
+                self.grip_released();
+            }
+        }
         // Preset 1's width is the panel's floor: narrower, it keeps that layout and goes behind the chat.
         let voice_min = ((gryt_core::voice_grip::PRESET_1 + 16) as f32).min(room as f32);
         let voice_panel = motion
