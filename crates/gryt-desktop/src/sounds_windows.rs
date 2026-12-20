@@ -14,7 +14,8 @@ static DECODED: Mutex<Option<HashMap<(usize, u64), Pcm>>> = Mutex::new(None);
 static PREVIEW: Mutex<Option<Out>> = Mutex::new(None);
 
 pub fn play(bytes: &[u8], gain: f32) {
-    if crate::voice::EXCLUSIVE_HELD.load(std::sync::atomic::Ordering::Relaxed) {
+    // The helper's own report of holding the speaker can come after the join sound, so go by the setting.
+    if crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed) && crate::voice::last_start().is_some() {
         match chime(bytes, gain) {
             Ok(()) => return,
             Err(e) => eprintln!("sound    {e}"),
