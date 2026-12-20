@@ -868,13 +868,13 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis, dm_reactions }
 }
 
-// A panic on the connection thread ends the session with gave_up, and the state stays usable for the app's commands.
+// A panic on the connection thread ends the session with a crashed event, and the state stays usable for the app's commands.
 fn guarded(closing: &AtomicBool, state: &Mutex<ServerState>, events: &Events, body: impl FnOnce()) {
     let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) else { return };
     closing.store(true, Ordering::SeqCst);
     state.clear_poison();
     let why = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
-    push(events, json!({ "type": "dropped", "error": format!("the connection stopped on an internal error: {why}"), "misses": 0, "gave_up": true }));
+    push(events, json!({ "type": "crashed", "error": why }));
 }
 
 fn channels_json(st: &ServerState) -> Value {
@@ -1603,8 +1603,7 @@ mod tests {
         assert!(closing.load(Ordering::SeqCst));
         assert!(state.lock().is_ok());
         let e = events.lock().unwrap().queue.pop_front().unwrap();
-        assert_eq!((&e["type"], &e["gave_up"]), (&json!("dropped"), &json!(true)));
-        assert!(e["error"].as_str().unwrap().ends_with("boom"));
+        assert_eq!(e, json!({ "type": "crashed", "error": "boom" }));
         guarded(&closing, &state, &events, || {});
         assert!(events.lock().unwrap().queue.is_empty());
     }
