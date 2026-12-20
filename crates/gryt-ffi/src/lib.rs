@@ -1035,7 +1035,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let gone = st.apply_history(ms, &page, history::PAGE as usize);
             let open_at = history::open_at(st, asked, &page, gone);
             let messages: Vec<Value> = st.messages.iter().map(|m| message_json(st, m, &url)).collect();
-            Some(json!({ "type": "history", "conversation_id": page.conversation_id, "messages": messages, "has_older": !st.exhausted, "detached": st.present.is_some(), "open_at": open_at }))
+            Some(json!({ "type": "history", "conversation_id": page.conversation_id, "messages": messages, "has_older": !st.exhausted, "has_more": !st.exhausted, "detached": st.present.is_some(), "open_at": open_at }))
         }
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
@@ -1332,8 +1332,8 @@ pub extern "C" fn gryt_value_set(out: *mut GrytValue, bytes: *const u8, len: usi
 pub extern "C" fn gryt_session_send_json(session: *mut GrytSession, command_json: *const c_char) -> c_int {
     // SAFETY: a pointer from gryt_session_new that hasn't been freed, or NULL.
     let (Some(session), Some(command)) = (unsafe { session.as_ref() }, parse(command_json)) else { return -1 };
-    session.handle(command);
-    0
+    // A panic can't unwind out of extern "C": uncaught, it would abort the whole app.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.handle(command))).map_or(-1, |()| 0)
 }
 
 #[unsafe(no_mangle)]
@@ -1395,6 +1395,21 @@ pub extern "C" fn gryt_session_free(session: *mut GrytSession) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_that_panics_is_refused_rather_than_aborting() {
+        let config = CString::new("{}").unwrap();
+        let session = gryt_session_new(config.as_ptr(), std::ptr::null());
+        // SAFETY: the session was just made and is freed below.
+        let held = unsafe { &*session };
+        let _ = std::thread::scope(|s| s.spawn(|| {
+            let _link = held.link.lock().unwrap();
+            panic!("poison the link");
+        }).join());
+        let ping = CString::new(r#"{"type":"ping"}"#).unwrap();
+        assert_eq!(gryt_session_send_json(session, ping.as_ptr()), -1);
+        gryt_session_free(session);
+    }
 
     #[test]
     fn the_typing_line_reads_like_the_phone_app() {
