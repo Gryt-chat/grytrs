@@ -263,6 +263,7 @@ pub fn pane(
 
 pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let about = view.emoji_confirm.clone()?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").emoji_confirm = None);
     let count = crate::custom_emoji::cache().get(&view.http_base()).len();
     let (title, text, label) = match &about {
         Confirm::One(name) => (

@@ -10590,6 +10590,19 @@ fn sidebar(
         )
 }
 
+// Overlays are built in the order they opened, so the newest is on top, gets Escape, and the oldest keeps the backdrop.
+macro_rules! stack {
+    ($($id:literal => $e:expr),* $(,)?) => {{
+        let mut out: Vec<gpui::AnyElement> = Vec::new();
+        for id in ui::stack_order(&[$($id),*]) {
+            let el: Option<gpui::AnyElement> = match id { $($id => $e,)* _ => None };
+            ui::stack_seen(id, el.is_some());
+            out.extend(el);
+        }
+        out
+    }};
+}
+
 static OVERLAYS: Mutex<Option<std::collections::HashMap<&'static str, (Arc<Shared>, Option<std::time::Instant>)>>> = Mutex::new(None);
 
 fn pop(
@@ -12677,12 +12690,13 @@ impl Render for Client {
             .children(mobile_sheet::voice_sheet(&view, cx))
             .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
-            .children(pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)))
-            .children(pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)))
-            .children(pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)))
-            .children(pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)))
-            .children(pop("account_menu_menu", &view, |view| account_menu::menu(&view, cx)))
-            .children({
+            .children(stack! {
+                "device_switch_dialog" => pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)),
+                "sidebar_menu_menu" => pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)),
+                "server_menu_menu" => pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)),
+                "plus_menu" => pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)),
+                "account_menu_menu" => pop("account_menu_menu", &view, |view| account_menu::menu(&view, cx)),
+                "rail_menu_menu" => {
                 let target = view
                     .rail_menu
                     .as_ref()
@@ -12691,15 +12705,15 @@ impl Render for Client {
                     .unwrap_or_default();
                 let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
                 pop("rail_menu_menu", &view, |view| rail_menu::menu(&view, &target, &hosts, cx))
-            })
-            .children(pop("list_menu_menu", &view, |view| list_menu::menu(&view, cx)))
-            .children(pop("dm_menu", &view, |view| dm_menu::menu(&view, cx)))
-            .children(pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)))
-            .children(pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)))
-            .children(pop("chat_context_menu", &view, |view| chat::context_menu(&view, &self.emoji_search, &self.emoji_scroll, cx)))
-            .children(pop("doctor_dialog", &view, |view| doctor::dialog(&view, &self.doctor, cx)))
-            .children(pop("sidebar_edit_new_folder", &view, |view| sidebar_edit::new_folder(&view, &self.folder_name, cx)))
-            .children(pop("sidebar_edit_edit", &view, |view| sidebar_edit::edit(
+            },
+                "list_menu_menu" => pop("list_menu_menu", &view, |view| list_menu::menu(&view, cx)),
+                "dm_menu" => pop("dm_menu", &view, |view| dm_menu::menu(&view, cx)),
+                "friend_menu_menu" => pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)),
+                "user_menu_menu" => pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)),
+                "chat_context_menu" => pop("chat_context_menu", &view, |view| chat::context_menu(&view, &self.emoji_search, &self.emoji_scroll, cx)),
+                "doctor_dialog" => pop("doctor_dialog", &view, |view| doctor::dialog(&view, &self.doctor, cx)),
+                "sidebar_edit_new_folder" => pop("sidebar_edit_new_folder", &view, |view| sidebar_edit::new_folder(&view, &self.folder_name, cx)),
+                "sidebar_edit_edit" => pop("sidebar_edit_edit", &view, |view| sidebar_edit::edit(
                 &view,
                 &sidebar_edit::EditFields {
                     name: &self.edit_name,
@@ -12709,115 +12723,116 @@ impl Render for Client {
                     tags: &self.edit_tag,
                 },
                 cx,
-            )))
-            .children(pop("create_channel_dialog", &view, |view| create_channel::dialog(
+            )),
+                "create_channel_dialog" => pop("create_channel_dialog", &view, |view| create_channel::dialog(
                 &view,
                 &self.create_name,
                 &self.create_desc,
                 &self.create_tag,
                 cx,
-            )))
-            .children(pop("emoji_list_confirm", &view, |view| emoji_list::confirm(&view, cx)))
-            .children(pop("embeds_dismiss_dialog", &view, |view| embeds::dismiss_dialog(&view, cx)))
-            .children(pop("mass_mention_confirm", &view, |view| composer::mass_confirm(&view, cx)))
-            .children(pop("poll_dialog_dialog", &view, |view| poll_dialog::dialog(
+            )),
+                "emoji_list_confirm" => pop("emoji_list_confirm", &view, |view| emoji_list::confirm(&view, cx)),
+                "embeds_dismiss_dialog" => pop("embeds_dismiss_dialog", &view, |view| embeds::dismiss_dialog(&view, cx)),
+                "mass_mention_confirm" => pop("mass_mention_confirm", &view, |view| composer::mass_confirm(&view, cx)),
+                "poll_dialog_dialog" => pop("poll_dialog_dialog", &view, |view| poll_dialog::dialog(
                 &view,
                 &self.poll_question,
                 &self.poll_options,
                 cx,
-            )))
-            .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)))
-            .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
-            .children(pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)))
-            .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
-            .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
-            .children(pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)))
-            .children(pop("plan_why_dialog", &view, |view| plan_mode::why(&view, cx)))
-            .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
-            .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, &self.group_name_field, cx)))
-            .children(pop("group_dm_plaintext", &view, |view| group_dm::prompt(&view, cx)))
-            .children(pop("group_dm_leave", &view, |view| group_dm::leave_prompt(&view, cx)))
-            .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
-            .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
-            .children(pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, &self.overview_fields, cx)))
-            .children(pop("user_replace_confirm", &view, |view| user_replace::confirm(&view, cx)))
-            .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
-            .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
-            .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
-            .children(pop("delete_confirm", &view, |view| chat::delete_confirm(&view, cx)))
-            .children(confirm_dialog::notice_layer(cx))
-            .children(confirm_dialog::link_layer(cx))
-            .children(compare_codes::dialog(&view, cx))
-            .children({
+            )),
+                "new_message_dialog" => pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)),
+                "server_settings_dialog" => pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)),
+                "emote_import_dialog" => pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)),
+                "overview_clear_icon" => pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)),
+                "storage_free_dialog" => pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)),
+                "discord_link_dialog" => pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)),
+                "plan_why_dialog" => pop("plan_why_dialog", &view, |view| plan_mode::why(&view, cx)),
+                "storage_files_confirm" => pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)),
+                "group_dialog_dialog" => pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, &self.group_name_field, cx)),
+                "group_dm_plaintext" => pop("group_dm_plaintext", &view, |view| group_dm::prompt(&view, cx)),
+                "group_dm_leave" => pop("group_dm_leave", &view, |view| group_dm::leave_prompt(&view, cx)),
+                "friend_button_request_dialog" => pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)),
+                "friend_button_confirm" => pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)),
+                "user_replace_dialog" => pop("user_replace_dialog", &view, |view| user_replace::dialog(&view, &self.overview_fields, cx)),
+                "user_replace_confirm" => pop("user_replace_confirm", &view, |view| user_replace::confirm(&view, cx)),
+                "reports_confirms" => pop("reports_confirms", &view, |view| reports::confirms(&view, cx)),
+                "rail_menu_merge_confirm" => pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)),
+                "clear_history_confirm" => pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)),
+                "delete_confirm" => pop("delete_confirm", &view, |view| chat::delete_confirm(&view, cx)),
+                "confirm_dialog_notice_layer" => confirm_dialog::notice_layer(cx),
+                "confirm_dialog_link_layer" => confirm_dialog::link_layer(cx),
+                "compare_codes_dialog" => compare_codes::dialog(&view, cx),
+                "report_user_dialog" => {
                 let blocked = match view.report_host.as_deref() {
                     Some(h) => self.report_server(Some(h)).0.lock().expect("ui state").blocked.clone(),
                     None => view.blocked.clone(),
                 };
                 pop("report_user_dialog", &view, |view| report_user::dialog(&view, &blocked, &self.report_reason.clone(), cx))
-            })
-            .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
-            .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))
-            .children(pop("server_confirm_dialog", &view, |view| server_confirm::dialog(
+            },
+                "call_devices_menu" => pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)),
+                "server_confirm_folder_move" => pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)),
+                "server_confirm_dialog" => pop("server_confirm_dialog", &view, |view| server_confirm::dialog(
                 &view,
                 server_confirm::Fields { kick_reason: &self.kick_reason.clone(), ban_reason: &self.ban_reason.clone(), ban_phrase: &self.ban_phrase.clone() },
                 cx,
-            )))
-            .children(pop("bug_report_dialog", &view, |view| bug_report::dialog(&view, &self.bug_message.clone(), cx)))
-            .children(pop("server_plugins_modal", &view, |view| server_plugins::modal(&view, cx)))
-            .children(pop("discord_import_dialog", &view, |view| discord_import::dialog(&view, &self.discord_query.clone(), cx)))
-            .children(pop("discord_import_receipt", &view, |view| discord_import::receipt(&view, cx)))
-            .children({
+            )),
+                "bug_report_dialog" => pop("bug_report_dialog", &view, |view| bug_report::dialog(&view, &self.bug_message.clone(), cx)),
+                "server_plugins_modal" => pop("server_plugins_modal", &view, |view| server_plugins::modal(&view, cx)),
+                "discord_import_dialog" => pop("discord_import_dialog", &view, |view| discord_import::dialog(&view, &self.discord_query.clone(), cx)),
+                "discord_import_receipt" => pop("discord_import_receipt", &view, |view| discord_import::receipt(&view, cx)),
+                "media_player_fullscreen" => {
                 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                 let full = media_player::fullscreen(cx);
                 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
                 let full: Option<gpui::AnyElement> = None;
                 full
-            })
-            .children(pop("identity_prompts_claim", &view, |view| identity_prompts::claim(&view, cx)))
-            .children(pop("identity_prompts_save_words", &view, |view| identity_prompts::save_words(&view, cx)))
-            .children(pop("pairing_sign_in", &view, |view| pairing::sign_in(&view, &self.pairing_words.clone(), cx)))
-            .children(pop("pairing_warning", &view, |view| pairing::warning(&view, cx)))
-            .children(pop("pairing_new_key", &view, |view| pairing::new_key(&view, cx)))
-            .children(pop("approve_not_me", &view, |view| pairing::not_me(&view, cx)))
-            .children(pop("approve_denied", &view, |view| pairing::denied(&view, cx)))
-            .children({
+            },
+                "identity_prompts_claim" => pop("identity_prompts_claim", &view, |view| identity_prompts::claim(&view, cx)),
+                "identity_prompts_save_words" => pop("identity_prompts_save_words", &view, |view| identity_prompts::save_words(&view, cx)),
+                "pairing_sign_in" => pop("pairing_sign_in", &view, |view| pairing::sign_in(&view, &self.pairing_words.clone(), cx)),
+                "pairing_warning" => pop("pairing_warning", &view, |view| pairing::warning(&view, cx)),
+                "pairing_new_key" => pop("pairing_new_key", &view, |view| pairing::new_key(&view, cx)),
+                "approve_not_me" => pop("approve_not_me", &view, |view| pairing::not_me(&view, cx)),
+                "approve_denied" => pop("approve_denied", &view, |view| pairing::denied(&view, cx)),
+                "user_settings_dialog" => {
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
-            })
-            .children({
+            },
+                "card_page_dialog" => {
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("card_page_dialog", &view, |_view| card_page::dialog(self, h, cx))
-            })
-            .children(pop("owl_designer_dialog", &view, |_view| owl_designer::dialog(self, cx)))
-            .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
-            .children(user_settings::own_device_confirm(self, cx))
-            .children(user_settings::unused_devices_confirm(self, cx))
-            .children(user_settings::linked_device_confirm(self, cx))
-            .children(passkeys::confirm(self, cx))
-            .children(my_servers::delete_dialog(self, cx))
-            .children({
+            },
+                "owl_designer_dialog" => pop("owl_designer_dialog", &view, |_view| owl_designer::dialog(self, cx)),
+                "user_settings_identity_confirm" => pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)),
+                "user_settings_own_device_confirm" => user_settings::own_device_confirm(self, cx),
+                "user_settings_unused_devices_confirm" => user_settings::unused_devices_confirm(self, cx),
+                "user_settings_linked_device_confirm" => user_settings::linked_device_confirm(self, cx),
+                "passkeys_confirm" => passkeys::confirm(self, cx),
+                "my_servers_delete_dialog" => my_servers::delete_dialog(self, cx),
+                "updates_page_switch_dialog" => {
                 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
                 let d = updates_page::switch_dialog(cx);
                 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
                 let d: Option<gpui::AnyElement> = None;
                 d
+            },
+                "profile_remove_confirm" => profile::remove_confirm(self, cx),
+                "theme_library_delete_dialog" => pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)),
+                "theme_import_dialog" => pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)),
+                "ptt_modal_dialog" => pop("ptt_modal_dialog", &view, |_view| ptt_modal::dialog(self, cx)),
+                "share_ui_dialog" => pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))),
+                "share_ui_audio_dialog" => share_ui::audio_dialog(cx),
+                "theme_editor_panel" => theme_editor::panel(self, window, cx),
+                "whats_new_dialog" => pop("whats_new_dialog", &view, |view| whats_new::dialog(&view, cx)),
+                "invite_accept_dialog" => pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)),
+                "invite_accept_leave" => pop("invite_accept_leave", &view, |view| invite_accept::leave(&view, cx)),
+                "add_server_dialog" => pop("add_server_dialog", &view, |view| add_server::dialog(&view, self, cx)),
+                "picture_crop_dialog" => pop("picture_crop_dialog", &view, |_| picture_crop::dialog(self, window, cx)),
+                "terms_prompt" => pop("terms_prompt", &view, |view| terms::prompt(&view, cx)),
+                "first_run_welcome" => pop("first_run_welcome", &view, |view| (no_servers && view.discovery_opened.is_none()).then(|| first_run::welcome(&view, cx)).flatten()),
+                "linking_link" => pop("linking_link", &view, |view| linking::link(&view, cx)),
+                "linking_approve" => pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)),
             })
-            .children(profile::remove_confirm(self, cx))
-            .children(pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)))
-            .children(pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)))
-            .children(pop("ptt_modal_dialog", &view, |_view| ptt_modal::dialog(self, cx)))
-            .children(pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))))
-            .children(share_ui::audio_dialog(cx))
-            .children(theme_editor::panel(self, window, cx))
-            .children(pop("whats_new_dialog", &view, |view| whats_new::dialog(&view, cx)))
-            .children(pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
-            .children(pop("invite_accept_leave", &view, |view| invite_accept::leave(&view, cx)))
-            .children(pop("add_server_dialog", &view, |view| add_server::dialog(&view, self, cx)))
-            .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(self, window, cx)))
-            .children(pop("terms_prompt", &view, |view| terms::prompt(&view, cx)))
-            .children(pop("first_run_welcome", &view, |view| (no_servers && view.discovery_opened.is_none()).then(|| first_run::welcome(&view, cx)).flatten()))
-            .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
-            .children(pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)))
             .children(lightbox::render(&view, window, cx))
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
