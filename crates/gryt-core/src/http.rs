@@ -301,14 +301,47 @@ async fn send_once(
     if parts.secure {
         let name = rustls::pki_types::ServerName::try_from(parts.host.to_string()).map_err(err)?;
         let mut stream = within(CONNECT, tokio_rustls::TlsConnector::from(tls_config()).connect(name, socket)).await?;
-        write_body(&mut stream, &head, body, watch).await?;
-        read_capped(&mut stream, &mut raw, cap, reading, IDLE).await?;
+        exchange(&mut stream, &head, body, watch, &mut raw, cap, reading).await?;
     } else {
         let mut stream = socket;
-        write_body(&mut stream, &head, body, watch).await?;
-        read_capped(&mut stream, &mut raw, cap, reading, IDLE).await?;
+        exchange(&mut stream, &head, body, watch, &mut raw, cap, reading).await?;
     }
     parse(raw)
+}
+
+// Reads while it writes, as curl does: a server that answers early and closes resets the socket, and Windows then drops the answer unread.
+async fn exchange<S>(
+    stream: &mut S,
+    head: &[u8],
+    body: Option<&Body<'_>>,
+    watch: Option<Watcher<'_>>,
+    raw: &mut Vec<u8>,
+    cap: usize,
+    reading: Option<Watcher<'_>>,
+) -> Result<(), Error>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let (mut rd, mut wr) = tokio::io::split(stream);
+    let mut first = [0u8; 16 * 1024];
+    let write = write_body(&mut wr, head, body, watch);
+    tokio::pin!(write);
+    let answered = tokio::select! {
+        biased;
+        wrote = &mut write => {
+            wrote?;
+            0
+        }
+        got = rd.read(&mut first) => match got {
+            Ok(n) if n > 0 => n,
+            _ => {
+                write.await?;
+                0
+            }
+        },
+    };
+    raw.extend_from_slice(&first[..answered]);
+    read_capped(&mut rd, raw, cap, reading, IDLE).await
 }
 
 const CHUNK: usize = 64 * 1024;
@@ -332,12 +365,12 @@ where
 {
     let bytes = body.map(|b| b.bytes).unwrap_or(&[]);
     let headers = head.len() - bytes.len();
-    within(IDLE, stream.write_all(&head[..headers])).await?;
+    within(IDLE, stream.write_all(&head[..headers])).await.map_err(|e| err(format!("sending the request: {e}")))?;
     let total = bytes.len() as u64;
     watch.inspect(|w| w(0, total));
     let mut sent = 0u64;
     for chunk in bytes.chunks(CHUNK) {
-        within(IDLE, stream.write_all(chunk)).await?;
+        within(IDLE, stream.write_all(chunk)).await.map_err(|e| err(format!("sending the request ({sent} of {total} bytes sent): {e}")))?;
         sent += chunk.len() as u64;
         watch.inspect(|w| w(sent, total));
     }
@@ -406,7 +439,7 @@ where
         };
         let n = match read {
             Ok(n) => n,
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && complete(into) => 0,
+            Err(_) if complete(into) => 0,
             Err(e) => return Err(err(e)),
         };
         if n == 0 {
@@ -599,5 +632,23 @@ mod tests {
         let r = parse(raw).unwrap();
         assert_eq!(r.status, 401);
         assert!(r.body.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_answer_sent_before_the_body_is_read_still_arrives() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut s, &mut buf).await;
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut s, b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbig").await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        });
+        let bytes = vec![b'x'; 8 * 1024 * 1024];
+        let body = Body { content_type: "application/octet-stream", bytes: &bytes };
+        let r = send_watched("POST", &format!("http://127.0.0.1:{port}/up"), 1024, None, Some(&body), None).await.expect("the 413, not a reset");
+        assert_eq!(r.status, 413);
+        assert_eq!(r.body, b"big");
     }
 }
