@@ -855,8 +855,7 @@ pub struct Shared {
     pub import_fetch: u64,
     pub importing: bool,
     pub import_open: bool,
-    pub pending_emojis: Vec<emoji_upload::Pending>,
-    pub uploading: bool,
+    pub import_local: bool,
     pub emoji_skipped: Option<String>,
     pub emoji_editing: Option<String>,
     pub emoji_error: Option<String>,
@@ -1177,7 +1176,6 @@ struct Client {
     card_ink_shown: std::sync::Mutex<Option<String>>,
     emoji_search: gpui::Entity<composer::Composer>,
     emoji_name: gpui::Entity<composer::Composer>,
-    emoji_names: Vec<gpui::Entity<composer::Composer>>,
     topic_title: gpui::Entity<composer::Composer>,
     topic_body: gpui::Entity<composer::Composer>,
     create_name: gpui::Entity<composer::Composer>,
@@ -1503,18 +1501,6 @@ impl Client {
                                 .collect();
                             self.take_emoji_files(paths, cx);
                         }
-                        "send" => {
-                            let at: usize = rest.trim().parse().unwrap_or(0);
-                            let id = {
-                                let st = self.shared.lock().expect("ui state");
-                                st.pending_emojis.get(at).map(|p| p.id)
-                            };
-                            if let Some(id) = id {
-                                self.upload_emoji(id, false, cx);
-                            }
-                        }
-                        "sendall" => self.upload_all_emoji(cx),
-                        "clear" => self.clear_pending(window, cx),
                         "save" => {
                             if let Some((from, to)) = rest.split_once(' ') {
                                 self.rename_emoji(from, to, cx);
@@ -7085,7 +7071,6 @@ impl Client {
 
     pub fn emoji_fields(&self) -> emoji_upload::Fields<'_> {
         emoji_upload::Fields {
-            names: &self.emoji_names,
             rename: &self.emoji_name,
         }
     }
@@ -8008,7 +7993,8 @@ impl Client {
                 return;
             }
             let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
-            let fresh: Vec<_> = emotes.into_iter().filter(|e| !existing.contains(&core::sanitize_name(&e.code))).collect();
+            let local = st.import_local;
+            let fresh: Vec<_> = emotes.into_iter().filter(|e| local || !existing.contains(&core::sanitize_name(&e.code))).collect();
             if fresh.is_empty() {
                 st.import_problem = Some("You already have every emote on that link.".into());
                 return;
@@ -8129,6 +8115,9 @@ impl Client {
             st.import_title = None;
             st.import_problem = None;
             st.import_note = None;
+            if std::mem::take(&mut st.import_local) {
+                emoji_upload::sweep_unpacked();
+            }
         }
         self.import_filter.update(cx, |f, cx| f.set_text_quietly("", cx));
         cx.notify();
@@ -8286,178 +8275,36 @@ impl Client {
         }
         let notes: Vec<String> = skipped.line().into_iter().chain(zip_notes).collect();
         st.emoji_skipped = (!notes.is_empty()).then(|| notes.join(" "));
-        let existing: Vec<String> = custom_emoji::cache()
-            .get(&st.http_base())
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
-        for path in paths {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-            if !taken.contains(&name) || st.pending_emojis.len() >= emoji_upload::ROWS {
-                continue;
-            }
-            if let Some(item) = emoji_upload::Pending::new(path) {
-                st.pending_emojis.push(item);
-            }
+        if st.importing {
+            toasts::push(&mut st, toasts::line("emoji-busy", "Wait for the import that's running to finish.", toasts::Tone::Bad, now_ms()));
+            return;
         }
-        emoji_upload::settle(&mut st.pending_emojis, &existing);
-        let names: Vec<String> = st.pending_emojis.iter().map(|p| p.name.clone()).collect();
-        drop(st);
-        self.sync_emoji_fields(&names, cx);
-        cx.notify();
-    }
-
-    fn sync_emoji_fields(&mut self, names: &[String], cx: &mut Context<Self>) {
-        let fields = self.emoji_names.clone();
-        for (field, name) in fields.iter().zip(names) {
-            let name = name.clone();
-            field.update(cx, |f, cx| f.set_text_quietly(name, cx));
-        }
-    }
-
-    fn read_emoji_fields(&mut self, cx: &mut Context<Self>) {
-        let texts: Vec<String> = self
-            .emoji_names
+        let emotes: Vec<gryt_core::emote_import::Emote> = paths
             .iter()
-            .map(|f| f.read(cx).text().to_string())
+            .filter(|p| taken.contains(&p.file_name().unwrap_or_default().to_string_lossy().to_string()))
+            .map(|p| {
+                let path = p.to_string_lossy().to_string();
+                let filename = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+                images::allow_local(&path);
+                gryt_core::emote_import::Emote {
+                    id: path.clone(),
+                    code: gryt_core::emoji_files::derive_name(&filename),
+                    animated: ext == "gif",
+                    image_type: if ext == "jpg" { "jpeg".into() } else { ext },
+                    preview_url: path.clone(),
+                    file_url: path,
+                }
+            })
             .collect();
-        let mut st = self.shared.lock().expect("ui state");
-        let existing: Vec<String> = custom_emoji::cache()
-            .get(&st.http_base())
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
-        for (item, text) in st.pending_emojis.iter_mut().zip(&texts) {
-            item.name = text
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
+        if emotes.is_empty() {
+            return;
         }
-        emoji_upload::settle(&mut st.pending_emojis, &existing);
-    }
-
-    pub fn remove_pending(&mut self, id: u64, _window: &mut Window, cx: &mut Context<Self>) {
-        self.read_emoji_fields(cx);
-        self.drop_pending(id, cx);
-        cx.notify();
-    }
-
-    fn drop_pending(&mut self, id: u64, cx: &mut Context<Self>) {
-        let names = {
-            let mut st = self.shared.lock().expect("ui state");
-            let Some(at) = st.pending_emojis.iter().position(|p| p.id == id) else {
-                return;
-            };
-            st.pending_emojis.remove(at);
-            if st.pending_emojis.is_empty() {
-                emoji_upload::sweep_unpacked();
-            }
-            let existing: Vec<String> = custom_emoji::cache()
-                .get(&st.http_base())
-                .into_iter()
-                .map(|c| c.name)
-                .collect();
-            emoji_upload::settle(&mut st.pending_emojis, &existing);
-            st.pending_emojis.iter().map(|p| p.name.clone()).collect::<Vec<_>>()
-        };
-        self.sync_emoji_fields(&names, cx);
-    }
-
-    pub fn clear_pending(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        {
-            let mut st = self.shared.lock().expect("ui state");
-            st.pending_emojis.clear();
-            st.emoji_skipped = None;
-            emoji_upload::sweep_unpacked();
-        }
-        self.sync_emoji_fields(&[], cx);
-        cx.notify();
-    }
-
-    pub fn upload_all_emoji(&mut self, cx: &mut Context<Self>) {
-        self.read_emoji_fields(cx);
-        emoji_upload::QUEUED.store(0, std::sync::atomic::Ordering::Relaxed);
-        for _ in 0..emoji_upload::CONCURRENCY {
-            let next = {
-                let st = self.shared.lock().expect("ui state");
-                emoji_upload::next_to_send(&st.pending_emojis)
-            };
-            let Some(id) = next else { break };
-            self.upload_emoji(id, true, cx);
-        }
-    }
-
-    pub fn upload_emoji(&mut self, id: u64, batch: bool, cx: &mut Context<Self>) {
-        self.read_emoji_fields(cx);
-        let (path, filename, name, base, token) = {
-            let mut st = self.shared.lock().expect("ui state");
-            let Some(item) = st.pending_emojis.iter_mut().find(|p| p.id == id) else {
-                return;
-            };
-            if item.check.error.is_some() {
-                return;
-            }
-            item.status = emoji_upload::Status::Uploading;
-            item.progress = 0;
-            let out = (
-                item.path.clone(),
-                item.filename.clone(),
-                item.name.clone(),
-                st.http_base(),
-                st.token.clone(),
-            );
-            st.uploading = true;
-            out
-        };
-
-        let shared = self.shared.clone();
-        let (done, wait) = tokio::sync::oneshot::channel::<bool>();
-        std::thread::spawn(move || {
-            let ok = emoji_upload::stage_one(&shared, id, &path, &filename, &name, &base, &token);
-            let mut st = shared.lock().expect("ui state");
-            if let Some(item) = st.pending_emojis.iter_mut().find(|p| p.id == id) {
-                item.status = if ok {
-                    emoji_upload::Status::Done
-                } else {
-                    emoji_upload::Status::Error
-                };
-                item.progress = if ok { 100 } else { 0 };
-            }
-            if ok && batch {
-                emoji_upload::QUEUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-            st.uploading = emoji_upload::in_flight(&st.pending_emojis) || (batch && emoji_upload::next_to_send(&st.pending_emojis).is_some());
-            if batch && !st.uploading {
-                let n = emoji_upload::QUEUED.swap(0, std::sync::atomic::Ordering::Relaxed);
-                if n > 0 {
-                    toasts::push(&mut st, toasts::line("emoji-batch", format!("Queued {n} emoji(s) for processing."), toasts::Tone::Good, now_ms()));
-                }
-            }
-            drop(st);
-            if ok {
-                custom_emoji::cache().refresh(&base);
-            }
-            let _ = done.send(ok);
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(ok) = wait.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                if ok {
-                    this.drop_pending(id, cx);
-                }
-                if batch {
-                    let next = {
-                        let st = this.shared.lock().expect("ui state");
-                        emoji_upload::next_to_send(&st.pending_emojis)
-                    };
-                    if let Some(next) = next {
-                        this.upload_emoji(next, true, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        st.import_open = true;
+        st.import_local = true;
+        st.import_problem = None;
+        drop(st);
+        self.take_listing(Some((None, emotes, None)), None, cx);
         cx.notify();
     }
 
@@ -14472,12 +14319,6 @@ fn main() {
                 });
                 let emoji_name =
                     cx.new(|cx| composer::Composer::bare(cx, target.clone(), "name"));
-                let emoji_names: Vec<_> = (0..emoji_upload::ROWS)
-                    .map(|_| {
-                        let target = target.clone();
-                        cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
-                    })
-                    .collect();
                 let create_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
                 let discord_query = cx.new(|cx| {
@@ -14970,7 +14811,6 @@ fn main() {
                     card_ink_shown: std::sync::Mutex::new(None),
                     emoji_search,
                     emoji_name,
-                    emoji_names,
                     create_name,
                     report_reason,
                     kick_reason,

@@ -239,7 +239,7 @@ pub fn check_name(
     if existing.iter().any(|n| n == name) {
         return NameCheck {
             error: None,
-            warning: Some("Already exists \u{2014} will replace.".into()),
+            warning: Some("Replaces old".into()),
         };
     }
     NameCheck::default()

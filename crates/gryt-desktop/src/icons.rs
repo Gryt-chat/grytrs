@@ -387,7 +387,6 @@ pub const TEXT_ITALIC_BOLD: &str = "icons/text-italic-bold.svg";
 pub const TEXT_STRIKETHROUGH_BOLD: &str = "icons/text-strikethrough-bold.svg";
 pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
 pub const TRASH_SIMPLE_FILL: &str = "icons/trash-simple-fill.svg";
-pub const UPLOAD_SIMPLE_FILL: &str = "icons/upload-simple-fill.svg";
 pub const UPLOAD_SIMPLE_REGULAR: &str = "icons/upload-simple-regular.svg";
 pub const USER_FILL: &str = "icons/user-fill.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
