@@ -93,6 +93,7 @@ pub(crate) fn signed_reader(state: &State, db: &Connection, q: &HashMap<String, 
     let check = || {
         let config_version = crate::db::members::server_config(db).ok()?.map_or(0, |c| c.token_version);
         let member = crate::db::members::user_by_server_id(db, &u).ok()??;
+        crate::db::members::check_session(db, &member.gryt_user_id, &member.server_user_id, crate::time::now_ms()).ok()?.ok()?;
         let signed = crate::auth::tokens::SignedUrl { user: u.clone(), until: k.parse().ok()?, expires: e.parse().ok()?, sig: s.clone() };
         let ok = crate::auth::tokens::check_signed_file_url(&state.cfg.jwt_secret, &signed, file_id, thumb, host, config_version, member.token_version, crate::time::now_ms());
         ok.then_some((member.server_user_id, member.gryt_user_id))
@@ -111,7 +112,7 @@ fn reader(state: &State, db: &Connection, q: &HashMap<String, Option<String>>, f
     if p.server_host != host || p.token_version != config_version {
         return None;
     }
-    let member = crate::db::members::user_by_server_id(db, &p.server_user_id).ok()??;
+    let member = crate::db::members::check_session(db, &p.gryt_user_id, &p.server_user_id, now).ok()?.ok()?;
     (p.user_token_version.unwrap_or(0) == member.token_version).then_some((p.server_user_id, p.gryt_user_id))
 }
 
@@ -257,6 +258,45 @@ mod tests {
         assert_eq!(super::extension("image/jpeg"), Some("jpeg"));
         assert_eq!(super::extension("application/x-unknown"), None);
         assert!(super::inline_safe(Some("image/png; charset=x")) && !super::inline_safe(Some("text/html")) && !super::inline_safe(None));
+    }
+
+    #[tokio::test]
+    async fn a_kicked_banned_or_replaced_member_stops_reading_files() {
+        use crate::auth::jws::{b64url, b64url_decode};
+        use hmac::Mac;
+        const HOST: &str = "127.0.0.1:5001";
+        let dir = std::env::temp_dir().join(format!("gryt-server-file-reader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        let now = crate::time::now_ms();
+        crate::db::members::create_server_config_if_not_exists(&db, now).unwrap();
+        let sid = crate::db::members::upsert_user(&db, "acct-reader", "reader", None, now).unwrap().server_user_id;
+        db.execute("INSERT INTO files (file_id, s3_key, mime, size, uploaded_by_server_user_id, created_at) VALUES ('f1', 'uploads/f1.png', 'image/png', 1, ?, ?)", [&sid, &crate::time::iso(now)]).unwrap();
+        let cfg = crate::Config::from_map(&[("JWT_SECRET".to_string(), "s".repeat(64))].into_iter().collect());
+        let state = std::sync::Arc::new(crate::http::State::new(cfg, Some(db)));
+        let payload = crate::auth::tokens::TokenPayload { gryt_user_id: "acct-reader".into(), server_user_id: sid.clone(), nickname: "reader".into(), server_host: HOST.into(), token_version: 0, user_token_version: Some(0) };
+        let token = format!("t={}", crate::auth::tokens::file_token(&payload, &state.cfg.jwt_secret, now / 1000));
+        let fk = crate::auth::tokens::file_url_key(&payload, &state.cfg.jwt_secret, now);
+        let expires = now / 1000 + 300;
+        let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(&b64url_decode(fk["key"].as_str().unwrap()).unwrap()).unwrap();
+        mac.update(format!("file-url\nf1\nfull\n{expires}").as_bytes());
+        let signed = format!("u={sid}&k={}&e={expires}&s={}", fk["until"], b64url(&mac.finalize().into_bytes()));
+        let status = async |q: &str| super::read(state.clone(), "f1".into(), Some(q.into()), HOST.into(), None, true).await.status();
+        let sql = |s: &str| state.db.as_ref().unwrap().lock().unwrap().execute_batch(s).unwrap();
+        assert_ne!(status(&token).await, hyper::StatusCode::UNAUTHORIZED);
+        assert_ne!(status(&signed).await, hyper::StatusCode::UNAUTHORIZED);
+        sql("UPDATE users SET is_active = 0");
+        assert_eq!(status(&token).await, hyper::StatusCode::UNAUTHORIZED);
+        assert_eq!(status(&signed).await, hyper::StatusCode::UNAUTHORIZED);
+        sql("UPDATE users SET is_active = 1; INSERT INTO bans (gryt_user_id, banned_by_server_user_id, created_at) VALUES ('acct-reader', 'x', '2026-01-01T00:00:00.000Z')");
+        assert_eq!(status(&token).await, hyper::StatusCode::UNAUTHORIZED);
+        assert_eq!(status(&signed).await, hyper::StatusCode::UNAUTHORIZED);
+        sql("DELETE FROM bans");
+        assert_ne!(status(&signed).await, hyper::StatusCode::UNAUTHORIZED);
+        let replaced = crate::admin::replace_identity(&state.db.as_ref().unwrap().lock().unwrap(), &sid, "acct-other").unwrap();
+        assert!(replaced.is_ok());
+        assert_eq!(status(&token).await, hyper::StatusCode::UNAUTHORIZED);
+        assert_eq!(status(&signed).await, hyper::StatusCode::UNAUTHORIZED);
     }
 
     #[test]
