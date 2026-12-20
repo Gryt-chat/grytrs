@@ -10384,6 +10384,7 @@ fn sidebar(
                 mentions: mentions.get(&row_id).copied().unwrap_or(0),
                 muted: muted.contains(&row_id),
                 connected: in_voice.as_deref() == Some(row_id.as_str()),
+                tint: connected_user::tint(&row_id, in_voice.as_deref() == Some(row_id.as_str())),
                 collapsed: collapsed.iter().any(|c| *c == row.item.id),
                 rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
                 icons,

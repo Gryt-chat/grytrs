@@ -22,6 +22,7 @@ pub struct Inputs<'a> {
     pub mentions: usize,
     pub muted: bool,
     pub connected: bool,
+    pub tint: f32,
     pub collapsed: bool,
     pub rollup: Option<&'a Rollup>,
     pub icons: bool,
@@ -32,7 +33,7 @@ pub fn key(i: &Inputs) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     format!("{:?}", (i.row, i.channel)).hash(&mut h);
     let rollup = i.rollup.map(|r| (r.children, r.unread, r.mentions, r.holds_selected));
-    (i.n, i.selected, i.unread, i.thread_unread, i.mentions, i.muted, i.connected, i.collapsed, rollup, i.icons, i.width.to_bits()).hash(&mut h);
+    (i.n, i.selected, i.unread, i.thread_unread, i.mentions, i.muted, i.connected, i.collapsed, rollup, i.icons, i.width.to_bits(), i.tint.to_bits()).hash(&mut h);
     (crate::display::ui_scale().to_bits(), crate::theme::generation(), crate::theme::is_light()).hash(&mut h);
     h.finish()
 }
