@@ -1597,7 +1597,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .child(
             div()
                 .flex()
-                .flex_wrap()
+                .flex_none()
                 .items_center()
                 .justify_center()
                 .gap(px(6.0))

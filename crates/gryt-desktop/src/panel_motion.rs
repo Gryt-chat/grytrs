@@ -9,10 +9,11 @@ struct Voice {
     full: f32,
     spring: Spring,
     at: i64,
+    sliding: bool,
 }
 
 thread_local! {
-    static VOICE_PANEL: RefCell<Voice> = RefCell::new(Voice { channel: None, full: 0.0, spring: Spring::new(0.0, VOICE), at: 0 });
+    static VOICE_PANEL: RefCell<Voice> = RefCell::new(Voice { channel: None, full: 0.0, spring: Spring::new(0.0, VOICE), at: 0, sliding: false });
 }
 
 fn step(spring: &mut Spring, at: &mut i64, now: i64) {
@@ -26,34 +27,29 @@ fn step(spring: &mut Spring, at: &mut i64, now: i64) {
     }
 }
 
-pub fn voice(open: Option<&str>, width: f32, dragging: bool) -> Option<(String, f32, f32)> {
+// The last value is whether the panel is sliding in or out, when its content keeps the open width rather than reflowing.
+pub fn voice(open: Option<&str>, width: f32) -> Option<(String, f32, f32, bool)> {
     let now = crate::now_ms();
     VOICE_PANEL.with(|v| {
         let mut v = v.borrow_mut();
-        let Voice { channel, full, spring, at } = &mut *v;
+        let Voice { channel, full, spring, at, sliding } = &mut *v;
+        if open.is_none() || spring.value < 1.0 {
+            *sliding = true;
+        }
         if let Some(id) = open {
             *channel = Some(id.to_string());
             *full = width;
         }
         spring.set_target(if open.is_some() { width as f64 } else { 0.0 });
-        if dragging {
-            *spring = Spring::new(width as f64, VOICE);
-        }
         step(spring, at, now);
+        if spring.is_settled() {
+            *sliding = false;
+        }
         if spring.value < 1.0 && open.is_none() {
             *channel = None;
         }
-        channel.clone().map(|c| (c, spring.value.max(0.0) as f32, *full))
+        channel.clone().map(|c| (c, spring.value.max(0.0) as f32, *full, *sliding))
     })
-}
-
-pub fn voice_slot(panel: gpui::AnyElement, width: f32, full: f32) -> gpui::AnyElement {
-    use gpui::{div, prelude::*, px};
-    if (width - full).abs() < 0.5 || full <= 0.0 {
-        return panel;
-    }
-    // Without h_full the panel collapses to its header for as long as the slide lasts.
-    div().flex_none().h_full().w(px(width)).overflow_hidden().child(panel).into_any_element()
 }
 
 pub fn expand(expanded: bool) -> f32 {
