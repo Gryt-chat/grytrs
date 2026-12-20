@@ -10,7 +10,7 @@ use crate::ui::{self, Size, Tone};
 use crate::{icons, images, Client, Shared};
 
 pub const START_FIELDS: usize = 64;
-pub const CONCURRENCY: usize = 3;
+pub const CONCURRENCY: usize = 2;
 pub static IMPORTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,16 +49,18 @@ pub fn settle(rows: &mut [Row], existing: &[String]) {
     }
 }
 
+fn wanted(rows: &[Row], at: usize) -> bool {
+    let r = &rows[at];
+    let beats = |j: usize, o: &Row| (o.emote.animated && !r.emote.animated) || (o.emote.animated == r.emote.animated && j < at);
+    r.selected && r.check.error.is_none() && !rows.iter().enumerate().any(|(j, o)| j != at && o.selected && o.check.error.is_none() && o.name == r.name && beats(j, o))
+}
+
 pub fn importable(rows: &[Row]) -> usize {
-    rows.iter()
-        .filter(|r| r.selected && r.check.error.is_none())
-        .count()
+    (0..rows.len()).filter(|&at| wanted(rows, at)).count()
 }
 
 pub fn next_to_import(rows: &[Row], retry: bool) -> Option<usize> {
-    rows.iter().position(|r| {
-        r.selected && r.check.error.is_none() && (r.status == Status::Idle || (retry && r.status == Status::Error))
-    })
+    (0..rows.len()).find(|&at| wanted(rows, at) && (rows[at].status == Status::Idle || (retry && rows[at].status == Status::Error)))
 }
 
 pub fn in_flight(rows: &[Row]) -> bool {
@@ -417,9 +419,7 @@ pub fn pane(
                     .gap_1()
                     .max_h(px(400.0))
                     .overflow_y_scroll()
-                    .children(shown.iter().enumerate().filter_map(|(slot, (at, item))| {
-                        fields.get(slot).map(|field| row(*at, item, field, busy, cx))
-                    })),
+                    .children(shown.iter().filter_map(|(at, item)| fields.get(*at).map(|field| row(*at, item, field, busy, cx)))),
             )
             .child(
                 div()
@@ -505,6 +505,17 @@ mod tests {
         rows[1].selected = true;
         settle(&mut rows, &[]);
         assert!(rows[0].check.warning.is_some(), "now they collide");
+    }
+
+    #[test]
+    fn of_two_picked_twins_only_the_animated_one_goes_up() {
+        let mut rows = vec![row_for("cat", true), row_for("cat", true), row_for("cat", true)];
+        rows[1].emote.animated = true;
+        settle(&mut rows, &[]);
+        assert_eq!(importable(&rows), 1);
+        assert_eq!(next_to_import(&rows, false), Some(1));
+        rows[1].emote.animated = false;
+        assert_eq!(next_to_import(&rows, false), Some(0), "between stills the first listed wins");
     }
 
     #[test]
@@ -688,14 +699,17 @@ pub fn take_one(
         }
     };
 
-    match rt.block_on(gryt_core::http::send_watched(
-        "POST",
-        &format!("{base}/api/emojis/stage"),
-        64 * 1024,
-        bearer,
-        Some(&body),
-        Some(&watch),
-    )) {
+    let url = format!("{base}/api/emojis/stage");
+    let mut sent = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&body), Some(&watch)));
+    // A dropped connection gets two more tries, a few seconds apart; an answer from the server is final.
+    for wait in [2, 5] {
+        if sent.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(wait));
+        sent = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&body), Some(&watch)));
+    }
+    match sent {
         Ok(r) if (200..300).contains(&r.status) => {
             crate::emoji_upload::say(shared, name, format!(":{name}: queued for processing."), crate::toasts::Tone::Good);
             true
