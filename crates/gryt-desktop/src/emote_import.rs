@@ -197,12 +197,15 @@ fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
     } else {
         base.into_any_element()
     };
-    let cover = (item.status == Status::Done && !calm && now - item.finished_at < 1000).then(|| {
+    let white = (item.status == Status::Done && !calm && now - item.finished_at < 1000)
+        .then(|| images::cache().get(&item.emote.preview_url))
+        .flatten()
+        .and_then(|image| silhouette(&item.emote.preview_url, &image));
+    let cover = white.map(|white| {
         div()
             .absolute()
             .size(px(56.0))
-            .rounded(px(t::radius_sm()))
-            .bg(rgb(0xffffff))
+            .child(gpui::img(white).size_full().object_fit(gpui::ObjectFit::Contain))
             .with_animation(
                 ("emote-cover", at as u64),
                 gpui::Animation::new(std::time::Duration::from_millis(650)),
@@ -254,6 +257,24 @@ fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
                 .child(caption),
         )
         .into_any_element()
+}
+
+// A white copy keeping the emote's own alpha, so the finish flash has its shape rather than a square.
+fn silhouette(url: &str, source: &gpui::Image) -> Option<std::sync::Arc<gpui::Image>> {
+    static WHITE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Option<std::sync::Arc<gpui::Image>>>>> =
+        std::sync::LazyLock::new(Default::default);
+    let mut made = WHITE.lock().expect("silhouettes");
+    made.entry(url.to_string())
+        .or_insert_with(|| {
+            let mut rgba = image::load_from_memory(&source.bytes).ok()?.to_rgba8();
+            for p in rgba.pixels_mut() {
+                p.0[..3].fill(255);
+            }
+            let mut png = std::io::Cursor::new(Vec::new());
+            rgba.write_to(&mut png, image::ImageFormat::Png).ok()?;
+            Some(std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png.into_inner())))
+        })
+        .clone()
 }
 
 fn line(text: &str, colour: u32) -> AnyElement {
@@ -668,6 +689,18 @@ mod tests {
         assert_eq!(short_reason("Staging failed: An existing connection was forcibly closed by the remote host. (os error 10054)"), "Connection closed");
         assert_eq!(short_reason("Failed to fetch emote file (404)"), "Couldn't download");
         assert_eq!(short_reason("Over 5 MB"), "Over 5 MB");
+    }
+
+    #[test]
+    fn the_flash_is_white_in_the_emote_shape() {
+        let mut src = image::RgbaImage::new(2, 1);
+        src.put_pixel(0, 0, image::Rgba([200, 30, 30, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        src.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let white = silhouette("test://dot", &gpui::Image::from_bytes(gpui::ImageFormat::Png, png.into_inner())).unwrap();
+        let out = image::load_from_memory(&white.bytes).unwrap().to_rgba8();
+        assert_eq!(out.get_pixel(0, 0).0, [255, 255, 255, 255]);
+        assert_eq!(out.get_pixel(1, 0).0[3], 0, "transparent stays transparent");
     }
 
     #[test]
