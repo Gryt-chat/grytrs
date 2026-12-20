@@ -398,11 +398,26 @@ impl gpui::Element for Pills {
     }
 }
 
+// Decoding to frames costs a few ms per emoji, so it runs off the UI thread; None until it lands.
 pub(crate) fn emoji_picture(url: &str, cx: &mut gpui::App) -> Option<std::sync::Arc<gpui::RenderImage>> {
-    static HELD: std::sync::Mutex<Option<std::collections::HashMap<String, Option<std::sync::Arc<gpui::RenderImage>>>>> = std::sync::Mutex::new(None);
-    let image = images::cache().get(url)?;
+    type Frames = std::collections::HashMap<String, Option<Option<std::sync::Arc<gpui::RenderImage>>>>;
+    static HELD: std::sync::Mutex<Option<Frames>> = std::sync::Mutex::new(None);
     let mut held = HELD.lock().expect("emoji frames");
-    held.get_or_insert_with(Default::default).entry(url.to_string()).or_insert_with(|| image.to_image_data(cx.svg_renderer()).ok()).clone()
+    let held = held.get_or_insert_with(Default::default);
+    if let Some(state) = held.get(url) {
+        return state.clone().flatten();
+    }
+    let image = images::cache().get(url)?;
+    held.insert(url.to_string(), None);
+    let (url, svg) = (url.to_string(), cx.svg_renderer());
+    cx.background_executor()
+        .spawn(async move {
+            let frames = image.to_image_data(svg).ok();
+            HELD.lock().expect("emoji frames").get_or_insert_with(Default::default).insert(url, Some(frames));
+            crate::wake();
+        })
+        .detach();
+    None
 }
 
 pub(crate) fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
@@ -1171,7 +1186,7 @@ fn emoji_cell(
         .rounded(px(t::radius_control()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .children(glyph.map(|g| crate::emoji_pack::picture(g, 28.0, cx).unwrap_or_else(|| div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g).into_any_element())))
+        .children(glyph.map(|g| crate::emoji_pack::picture(g, 28.0, cx).unwrap_or_else(|| if crate::emoji_pack::in_pack(g) { div().size(px(6.0)).rounded_full().bg(rgb(t::NEUTRAL_6)).into_any_element() } else { div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g).into_any_element() })))
         .children(picture.map(|image| {
             gpui::img(image)
                 .size(px(28.0))

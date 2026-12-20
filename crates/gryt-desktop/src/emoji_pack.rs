@@ -69,6 +69,10 @@ pub fn at_start(text: &str) -> Option<(usize, String)> {
     best
 }
 
+pub fn in_pack(text: &str) -> bool {
+    at_start(text).is_some_and(|(n, _)| n == text.len())
+}
+
 pub fn picture(text: &str, size: f32, cx: &mut gpui::App) -> Option<gpui::AnyElement> {
     use gpui::{px, IntoElement, StyledImage, Styled};
     let (_, url) = at_start(text).filter(|(n, _)| *n == text.len())?;
