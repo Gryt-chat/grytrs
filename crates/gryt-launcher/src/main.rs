@@ -306,7 +306,9 @@ mod win {
                 p
             }
         };
-        let tries = std::fs::read_to_string(root.join("trial")).ok().and_then(|s| s.trim().parse().ok());
+        // With the app already up this start only hands it a link. A restart from the app is a real start while the old copy quits.
+        let handing_over = std::env::var_os("GRYT_RS_RESTARTED").is_none() && close_all(running_from(&root, true), false) > 0;
+        let tries = std::fs::read_to_string(root.join("trial")).ok().and_then(|s| s.trim().parse().ok()).filter(|_| !handing_over);
         match trial(tries) {
             Trial::Run(Some(n)) => {
                 let _ = put(&root, "trial", &n.to_string());
@@ -406,9 +408,10 @@ mod win {
     }
 
     // Handles to every process started from the install folder: the app and its helpers.
-    fn running_from(root: &Path) -> Vec<Hwnd> {
+    fn running_from(root: &Path, app_only: bool) -> Vec<Hwnd> {
         let norm = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_lowercase();
         let prefix = format!("{}\\", norm(&root.display().to_string()));
+        let app = format!("\\{}", APP_EXE.to_lowercase());
         let me = std::process::id();
         let mut found = Vec::new();
         unsafe {
@@ -424,8 +427,8 @@ mod win {
                 if !process.is_null() {
                     let mut name = [0u16; 1024];
                     let mut len = name.len() as u32;
-                    let ours = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut len) != 0
-                        && norm(&String::from_utf16_lossy(&name[..len as usize])).starts_with(&prefix);
+                    let path = (QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut len) != 0).then(|| norm(&String::from_utf16_lossy(&name[..len as usize])));
+                    let ours = path.is_some_and(|p| p.starts_with(&prefix) && (!app_only || p.ends_with(&app)));
                     if ours {
                         found.push(process);
                     } else {
@@ -454,19 +457,19 @@ mod win {
 
     // A copy from 1.0.3 on quits when asked; an older or stuck one is ended after a few seconds.
     fn quit_running(root: &Path, staging: &Path) {
-        if close_all(running_from(root), false) == 0 {
+        if close_all(running_from(root, false), false) == 0 {
             return;
         }
         let _ = Command::new(staging.join(APP_EXE)).arg("--quit-running").current_dir(staging).creation_flags(NO_WINDOW).status();
         for _ in 0..50 {
-            if close_all(running_from(root), false) == 0 {
+            if close_all(running_from(root, false), false) == 0 {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        close_all(running_from(root), true);
+        close_all(running_from(root, false), true);
         for _ in 0..30 {
-            if close_all(running_from(root), false) == 0 {
+            if close_all(running_from(root, false), false) == 0 {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
