@@ -54,10 +54,14 @@ fn file(scope: &str, kind: &str) -> Option<std::path::PathBuf> {
     Some(dir()?.join("mls").join(format!("{safe}.{kind}")))
 }
 
+// Each write gets its own temp file, so two files of one scope written at once can't swap contents.
 pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) {
-    let tmp = path.with_extension("tmp");
-    if crate::local_store::write_private(&tmp, bytes).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let kind = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_extension(format!("{kind}.{}-{}.tmp", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let written = crate::local_store::write_private(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -1217,6 +1221,22 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn files_of_one_scope_written_together_keep_their_own_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let writers: Vec<_> = (0..8)
+            .map(|i| {
+                let path = dir.path().join(format!("scope.{}", ["state", "archive", "seen", "pins"][i % 4]));
+                std::thread::spawn(move || (0..50).for_each(|_| super::write(&path, path.extension().unwrap().as_encoded_bytes())))
+            })
+            .collect();
+        writers.into_iter().for_each(|w| w.join().unwrap());
+        for kind in ["state", "archive", "seen", "pins"] {
+            assert_eq!(std::fs::read(dir.path().join(format!("scope.{kind}"))).unwrap(), kind.as_bytes());
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4, "no temp file is left behind");
+    }
+
 
     #[test]
     fn a_restore_clears_every_removed_marker_and_nothing_else() {
