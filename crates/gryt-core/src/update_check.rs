@@ -5,6 +5,7 @@ pub const MAC_MANIFEST: &str = "latest-mac-rs.yml";
 pub const WIN_MANIFEST: &str = "latest-win-rs.yml";
 pub const LINUX_MANIFEST: &str = "latest-linux-rs.yml";
 pub const MANIFEST: &str = if cfg!(windows) { WIN_MANIFEST } else if cfg!(target_os = "linux") { LINUX_MANIFEST } else { MAC_MANIFEST };
+pub const PACKAGE: &str = if cfg!(target_os = "linux") { ".AppImage" } else { ".zip" };
 pub const INTERVAL_SECS: u64 = 10 * 60;
 pub const LAUNCH_DELAY_SECS: u64 = 10;
 
@@ -34,7 +35,7 @@ pub struct Manifest {
     pub size: Option<u64>,
 }
 
-pub fn parse_manifest(yml: &str) -> Option<Manifest> {
+pub fn parse_manifest(yml: &str, package: &str) -> Option<Manifest> {
     let value = |line: &str, key: &str| {
         line.trim_start_matches(['-', ' ']).strip_prefix(key).and_then(|r| r.strip_prefix(':')).map(|v| v.trim().trim_matches(['\'', '"']).to_string())
     };
@@ -44,7 +45,7 @@ pub fn parse_manifest(yml: &str) -> Option<Manifest> {
         if !line.starts_with(' ') {
             break;
         }
-        if line.trim_start().starts_with('-') && url.as_ref().is_some_and(|u| u.ends_with(".zip")) && sha512.is_some() {
+        if line.trim_start().starts_with('-') && url.as_ref().is_some_and(|u| u.ends_with(package)) && sha512.is_some() {
             break;
         }
         if let Some(u) = value(line, "url") {
@@ -55,7 +56,7 @@ pub fn parse_manifest(yml: &str) -> Option<Manifest> {
             size = n.parse().ok();
         }
     }
-    let url = url.filter(|u| u.ends_with(".zip"))?;
+    let url = url.filter(|u| u.ends_with(package))?;
     Some(Manifest { version, url, sha512: sha512?, size })
 }
 
@@ -106,7 +107,7 @@ mod tests {
     fn a_written_manifest_reads_back_and_checks_the_bytes() {
         let bytes = b"zip bytes";
         let yml = write_manifest("1.13.0", "GrytRS-1.13.0-mac-arm64.zip", bytes, "2026-11-24T20:00:00.000Z");
-        let m = parse_manifest(&yml).unwrap();
+        let m = parse_manifest(&yml, ".zip").unwrap();
         assert_eq!((m.version.as_str(), m.url.as_str(), m.size), ("1.13.0", "GrytRS-1.13.0-mac-arm64.zip", Some(9)));
         assert!(matches(&m, bytes));
         assert!(!matches(&m, b"zip bytez"));
@@ -115,8 +116,18 @@ mod tests {
     #[test]
     fn electron_builders_own_manifest_parses() {
         let yml = "version: 1.12.3\nfiles:\n  - url: Gryt-Chat-1.12.3-arm64-mac.dmg\n    sha512: AAA=\n    size: 10\n  - url: Gryt-Chat-1.12.3-arm64-mac.zip\n    sha512: BBB=\n    size: 20\npath: Gryt-Chat-1.12.3-arm64-mac.zip\nsha512: BBB=\nreleaseDate: '2026-11-01T00:00:00.000Z'\n";
-        let m = parse_manifest(yml).unwrap();
+        let m = parse_manifest(yml, ".zip").unwrap();
         assert_eq!((m.url.as_str(), m.sha512.as_str(), m.size), ("Gryt-Chat-1.12.3-arm64-mac.zip", "BBB=", Some(20)));
-        assert!(parse_manifest("version: 1\nfiles:\n  - url: a.dmg\n    sha512: x\n").is_none());
+        assert!(parse_manifest("version: 1\nfiles:\n  - url: a.dmg\n    sha512: x\n", ".zip").is_none());
+    }
+
+    #[test]
+    fn the_linux_manifest_names_an_appimage() {
+        let bytes = b"appimage bytes";
+        let yml = write_manifest("1.13.0", "GrytRS-1.13.0-linux-x86_64.AppImage", bytes, "2026-11-24T20:00:00.000Z");
+        let m = parse_manifest(&yml, ".AppImage").unwrap();
+        assert_eq!(m.url, "GrytRS-1.13.0-linux-x86_64.AppImage");
+        assert!(matches(&m, bytes));
+        assert!(parse_manifest(&yml, ".zip").is_none());
     }
 }
