@@ -17,20 +17,19 @@ impl Render for NoGhost {
 }
 
 pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let dragging = view.grip_target.is_some();
-    let at_full = view.voice_full();
-    // The panel's gutter is Gryt's gap, so the row's gap on either side of this column is taken back.
+    let dragging = view.grip_from.is_some();
     div()
         .relative()
         .w(px(0.0))
-        .mx(px(-16.0))
         .flex_none()
-        .child(
+        // Deferred: the chat paints after this column and would cover the grip's right half.
+        .child(gpui::deferred(crate::fade::fill(
             div()
                 .id("voice-grip")
                 .absolute()
                 .top(px(crate::voice_view::panel_height() / 2.0 - 28.0))
-                .left(px(if at_full { 13.0 } else { -19.0 }))
+                // On the panel's edge at every stop: past it, the members rail draws over the grip at Full.
+                .left(px(-19.0))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -39,38 +38,50 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .w(px(22.0))
                 .h(px(56.0))
                 .rounded(px(11.0))
-                .bg(rgb(t::NEUTRAL_5))
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_7))
-                .when(dragging, |d| d.cursor_grabbing())
-                .when(!dragging, |d| d.cursor_grab())
+                // Windows has no grab cursor, so it gets its own left-right resize cursor.
+                .when(cfg!(windows), |d| d.cursor_ew_resize())
+                .when(!cfg!(windows) && dragging, |d| d.cursor_grabbing())
+                .when(!cfg!(windows) && !dragging, |d| d.cursor_grab())
                 .children((0..3).map(|_| {
                     div().size(px(4.0)).rounded(px(2.0)).bg(rgb(t::NEUTRAL_10))
                 }))
                 .on_drag(GripDrag, |_, _, _, cx| cx.new(|_| NoGhost))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.grip_press();
+                    cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.grip_held(f32::from(e.position.x));
                         cx.notify();
                     }),
                 ),
+            rgb(t::NEUTRAL_5),
+            rgb(t::NEUTRAL_6),
         )
+        .press(crate::press_scale::Scales { rest: 1.0, hover: 1.1, press: 0.92 })))
         .into_any_element()
 }
 
 pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let target = view.grip_target?;
     let _ = cx;
-    let room = view.voice_room();
+    let shown = crate::call_motion::fade("grip-marks", view.grip_from.is_some(), 150.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
+    if shown <= 0.0 {
+        return None;
+    }
+    let room = view.grip_room();
+    let target = view.grip_target.unwrap_or(match view.voice_stop {
+        Stop::At(px) => grip::dragged_stop(px, room),
+        other => other,
+    });
     Some(
         div()
             .absolute()
             .inset_0()
+            .opacity(shown)
             .children(grip::stop_marks(room).into_iter().map(|m| {
                 let on = m.stop == target;
                 let left = view.middle_left()
-                    + (m.x + 8).clamp(2, room - 2) as f32;
+                    + (m.x + 8).clamp(2, room + 8) as f32;
                 let pill = div()
                     .absolute()
                     .top(px(crate::voice_view::panel_height() / 2.0 - 120.0))

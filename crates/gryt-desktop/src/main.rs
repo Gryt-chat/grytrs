@@ -363,6 +363,8 @@ pub fn activate(window: &Window) {
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 const JUMP_MARK_MS: i64 = 5_000;
+const GRIP_DEADZONE: f32 = 8.0;
+const GRIP_SNAP: i64 = 32;
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
@@ -813,6 +815,8 @@ pub struct Shared {
     pub real_height: f32,
     pub voice_sheet: bool,
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
+    pub grip_shown: Option<f32>,
+    pub grip_from: Option<f32>,
     pub voice_stop: gryt_core::voice_grip::Stop,
     pub alone_since: Option<i64>,
     pub voice_retries: u32,
@@ -986,17 +990,51 @@ impl Shared {
         let widest = (w - left - strip).max(0);
         let mode = nl::member_list_mode(
             w,
-            vg::shown_width(self.voice_stop, widest),
-            self.voice_stop == vg::Stop::Full || vg::forced_full(widest),
+            vg::shown_width(self.voice_stop, self.grip_room()),
+            self.voice_stop == vg::Stop::Full || vg::forced_full(widest) || self.dragged_past_chat(),
             if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
             self.left_fold.open(),
         );
-        let right = match mode {
+        if let Some(k) = self.members_drag() {
+            return (w - left - 32 - (SIDEBAR_WIDTH + (nl::AVATAR_COLUMN_WIDTH as f32 - SIDEBAR_WIDTH) * k) as i64).max(0);
+        }
+        (w - left - Self::members_width(mode)).max(0)
+    }
+
+    // Held grip: the list finishes folding to faces right where the resting layout swaps them, so letting go changes nothing.
+    pub fn members_drag(&self) -> Option<f32> {
+        use gryt_core::{narrow_layout as nl, voice_grip as vg};
+        self.grip_target?;
+        let (w, open) = (self.window_width(), self.left_fold.open());
+        let thread = if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 };
+        let full = |panel: i64| nl::member_list_mode(w, panel, false, thread, open) == nl::MemberListMode::Full;
+        if !full(1) {
+            return None;
+        }
+        let (mut lo, mut hi) = (1, w);
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            if full(mid) { lo = mid } else { hi = mid - 1 }
+        }
+        let shown = self.grip_shown.map_or_else(|| vg::shown_width(self.voice_stop, self.grip_room()), |px| px as i64);
+        let span = SIDEBAR_WIDTH as i64 - nl::AVATAR_COLUMN_WIDTH;
+        Some(((shown - (lo + 1 - span)) as f32 / span as f32).clamp(0.0, 1.0))
+    }
+
+    // The room at Full, where the members list is faces or gone: stops measured here stay put as the list folds.
+    pub fn grip_room(&self) -> i64 {
+        let w = self.window_width();
+        let mode = gryt_core::narrow_layout::member_list_mode(w, 0, true, 0, self.left_fold.open());
+        (w - self.middle_left() as i64 - Self::members_width(mode)).max(0)
+    }
+
+    fn members_width(mode: gryt_core::narrow_layout::MemberListMode) -> i64 {
+        use gryt_core::narrow_layout as nl;
+        match mode {
             nl::MemberListMode::Full => 16 + SIDEBAR_WIDTH as i64 + 16,
             nl::MemberListMode::Avatars => 16 + nl::AVATAR_COLUMN_WIDTH + 16,
-            nl::MemberListMode::None => strip,
-        };
-        (w - left - right).max(0)
+            nl::MemberListMode::None => 16 + side_fold::HOVER_PX as i64 + 16,
+        }
     }
 
     pub fn server_call(&self) -> Option<&str> {
@@ -1009,6 +1047,12 @@ impl Shared {
     pub fn voice_full(&self) -> bool {
         use gryt_core::voice_grip::{forced_full, Stop};
         self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
+    }
+
+    // Mid-drag past the chat's floor: the chat steps aside and the members fold as at Full, while the panel follows the mouse.
+    pub fn dragged_past_chat(&self) -> bool {
+        use gryt_core::voice_grip::{Stop, MIN_CHAT_WIDTH};
+        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - MIN_CHAT_WIDTH)
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -4763,6 +4807,14 @@ impl Client {
         }
     }
 
+    pub fn toggle_call(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.voice_stop = match st.voice_stop {
+            gryt_core::voice_grip::Stop::Hidden => gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1),
+            _ => gryt_core::voice_grip::Stop::Hidden,
+        };
+    }
+
     pub fn decline_call(&self) {
         let ringing = self.shared.lock().expect("ui state").ringing.take();
         if let Some(r) = ringing {
@@ -4773,27 +4825,38 @@ impl Client {
     pub fn grip_dragged(&self, x: f32) {
         use gryt_core::voice_grip as grip;
         let mut st = self.shared.lock().expect("ui state");
-        let room = st.voice_room();
-        let at = (x - st.middle_left() - 8.0).round() as i64;
-        st.voice_stop = grip::Stop::At(grip::drag_width(at, room));
-        st.grip_target = Some(grip::dragged_stop(at, room));
+        let Some(from) = st.grip_from else { return };
+        if st.grip_target.is_none() && (x - from).abs() <= GRIP_DEADZONE {
+            return;
+        }
+        let room = st.grip_room();
+        let at = grip::drag_width((x - st.middle_left() - 8.0).round() as i64, room);
+        // Hidden snaps to zero width and only hides on release, since hiding drops the grip mid-drag.
+        let near = grip::stop_marks(room).into_iter().find(|m| (at - m.x).abs() <= GRIP_SNAP).map(|m| m.stop);
+        st.voice_stop = match near {
+            Some(grip::Stop::Hidden) => grip::Stop::At(0),
+            Some(stop) => stop,
+            None => grip::Stop::At(at),
+        };
+        st.grip_target = Some(near.unwrap_or_else(|| grip::dragged_stop(at, room)));
     }
 
     pub fn grip_released(&self) {
         let mut st = self.shared.lock().expect("ui state");
+        st.grip_from = None;
         if let Some(target) = st.grip_target.take() {
             st.voice_stop = target;
         }
     }
 
-    pub fn grip_press(&self) {
-        self.cycle_voice_stop();
+    pub fn grip_held(&self, x: f32) {
+        self.shared.lock().expect("ui state").grip_from = Some(x);
     }
 
     pub fn grip_step(&self, by: i64) {
         use gryt_core::voice_grip as grip;
         let mut st = self.shared.lock().expect("ui state");
-        let room = st.voice_room();
+        let room = st.grip_room();
         let marks = grip::stop_marks(room);
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
             st.voice_stop = next;
@@ -7465,7 +7528,7 @@ impl Client {
 
     pub fn cycle_voice_stop(&self) {
         let mut st = self.shared.lock().expect("ui state");
-        let room = st.voice_room();
+        let room = st.grip_room();
         st.voice_stop = gryt_core::voice_grip::next_stop(st.voice_stop, room);
     }
 
@@ -10241,8 +10304,10 @@ fn sidebar_row(
                                 && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected
                                     || gryt_core::voice_lifecycle::opening(st.voice_state))
                         };
-                        this.show_call();
-                        if !here {
+                        if here {
+                            this.toggle_call();
+                        } else {
+                            this.show_call();
                             this.join_voice(&id);
                             this.set_muted(false);
                         }
@@ -11223,12 +11288,103 @@ fn members_pane_or_panel(
         None if view.panel == Panel::Messages => {
             dm_info::slot(view, cx)
         }
-        None if view.member_faces => {
-            let width = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
-            side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, face_strip(view, cx), now_ms(), cx)
+        None => {
+            let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
+            let k = member_mix(view.members_drag(), view.member_faces);
+            let list = |cx: &mut Context<Client>| {
+                let pane = div().relative().flex().size_full().child(probe::probe("member-list-origin")).child(members_pane(view, scroll, cx));
+                member_cache::wrap(view, pane.into_any_element(), window_zoom, scroll, cx)
+            };
+            let (width, content) = if k >= 1.0 {
+                (faces_w, face_strip(view, cx))
+            } else if k <= 0.0 {
+                (SIDEBAR_WIDTH, list(cx))
+            } else {
+                let width = SIDEBAR_WIDTH + (faces_w - SIDEBAR_WIDTH) * k;
+                let names = 1.0 - (k / 0.25).clamp(0.0, 1.0);
+                let both = div()
+                    .relative()
+                    .flex()
+                    .w(px(width))
+                    .h_full()
+                    .overflow_hidden()
+                    .rounded(px(t::radius_lg()))
+                    .bg(rgb(t::NEUTRAL_3))
+                    .child(div().flex().flex_none().w(px(SIDEBAR_WIDTH)).h_full().opacity(names).child(list(cx)))
+                    .child(member_morph(view, k))
+                    .into_any_element();
+                (width, both)
+            };
+            side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, content, now_ms(), cx)
         }
-        None => side_fold::wrap(side_fold::Side::Right, &view.right_fold, SIDEBAR_WIDTH, member_cache::wrap(view, members_pane(view, scroll, cx).into_any_element(), window_zoom, scroll, cx), now_ms(), cx),
     }
+}
+
+// The list's own avatars shrink and slide onto the face strip's slots once the names have faded.
+fn member_morph(view: &Shared, k: f32) -> gpui::AnyElement {
+    let roles: Vec<gryt_core::member_groups::RoleInfo> = view
+        .roles
+        .iter()
+        .map(|r| gryt_core::member_groups::RoleInfo { id: &r.id, rank: r.rank, name: &r.name, color: r.color.as_deref() })
+        .collect();
+    let groups = gryt_core::member_groups::group_by_role(&view.members, &roles, |m: &Row| m.name.clone(), |m: &Row| m.role.clone(), |m: &Row| m.presence == "offline");
+    let origin = probe::bounds("member-list-origin").map(|b| b.origin);
+    let shown = (k / 0.25).clamp(0.0, 1.0);
+    let e = t::cubic_bezier(0.4, 0.0, 0.2, 1.0, ((k - 0.25) / 0.75).clamp(0.0, 1.0));
+    let lerp = |a: f32, b: f32| a + (b - a) * e;
+    // Face strip slots: 12 padding, 26 header, 6 gap, then 24 px faces 4 apart and 8 between groups.
+    let mut top = 44.0;
+    let mut faces = Vec::new();
+    for (ix, g) in groups.iter().filter(|g| !g.members.is_empty()).enumerate() {
+        if ix > 0 {
+            top += 8.0 - 4.0;
+        }
+        for m in &g.members {
+            let row = origin.zip(probe::bounds(&format!("member-list-row:{}", m.id)));
+            if let Some((o, b)) = row {
+                let (x0, y0) = (f32::from(b.origin.x - o.x) + 12.0, f32::from(b.origin.y - o.y) + (f32::from(b.size.height) - 32.0) / 2.0);
+                let size = lerp(32.0, 24.0);
+                let picture = view.avatar_url(&m.id).and_then(|url| images::cache().get(&url));
+                let alpha = if m.presence == "offline" { 0.4 } else { 1.0 } * shown;
+                faces.push(
+                    div()
+                        .absolute()
+                        .left(px(lerp(x0, 8.0)))
+                        .top(px(lerp(y0, top)))
+                        .child(ui::avatar_for(&m.name, m.worn.as_deref(), picture, size).text_size(px(size * 0.42)).opacity(alpha))
+                        .into_any_element(),
+                );
+            }
+            top += 28.0;
+        }
+    }
+    let header = ((k - 0.75) / 0.25).clamp(0.0, 1.0);
+    div()
+        .absolute()
+        .inset_0()
+        .children(faces)
+        .child(div().absolute().top(px(14.0)).left(px(11.0)).opacity(header).child(icons::icon(icons::USERS_BOLD, 18.0, t::MUTED)))
+        .into_any_element()
+}
+
+// Follows the grip while it's held; let go, and it eases the rest of the way to the stop's own list.
+fn member_mix(drag: Option<f32>, faces: bool) -> f32 {
+    thread_local!(static MIX: std::cell::Cell<Option<(f32, i64)>> = const { std::cell::Cell::new(None) });
+    let now = now_ms();
+    let target = if faces { 1.0 } else { 0.0 };
+    let k = match (drag, MIX.get()) {
+        (Some(d), _) => d,
+        (None, Some((was, at))) => {
+            let step = (now - at) as f32 / 260.0;
+            if was < target { (was + step).min(target) } else { (was - step).max(target) }
+        }
+        (None, None) => target,
+    };
+    MIX.set(Some((k, now)));
+    if drag.is_none() && k != target {
+        call_motion::keep_drawing(now);
+    }
+    k
 }
 
 fn effects_line(fx: &[f64; 9]) -> String {
@@ -11452,6 +11608,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .aria_expanded(open)
         .relative()
         .child(probe::probe(format!("member-row:{}", m.id)))
+        .child(probe::probe(format!("member-list-row:{}", m.id)))
         .flex()
         .items_center()
         .gap_2()
@@ -12422,16 +12579,34 @@ impl Render for Client {
         let voice_open = dm_call.filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden).or_else(|| view.server_call());
         let room = view.voice_room();
         let voice_full = view.voice_full();
-        let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
-        let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
-            // Gryt springs the width and the gutter together and lets the content reflow.
-            .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), width, voice_view::panel_height(), voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| voice_view::measured(panel_motion::voice_slot(p, width, full))));
+        let past_chat = view.dragged_past_chat();
+        let width = match view.voice_stop {
+            // The column took back the row's gap, and at Full the panel's gutter stands in for it.
+            _ if voice_full => room + 16,
+            gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
+            stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
+        } as f32;
+        let motion = panel_motion::voice(voice_open, width);
+        let voice_drawn = motion.as_ref().map_or(0.0, |m| m.1);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.grip_shown = st.grip_target.map(|_| voice_drawn);
+            // A release outside the window never reaches it; the drag ending is the release.
+            if st.grip_from.is_some() && st.grip_target.is_some() && !cx.has_active_drag() {
+                drop(st);
+                self.grip_released();
+            }
+        }
+        // Preset 1's width is the panel's floor: narrower, it keeps that layout and goes behind the chat.
+        let voice_min = ((gryt_core::voice_grip::PRESET_1 + 16) as f32).min(room as f32);
+        let voice_panel = motion
+            .and_then(|(id, width, full, sliding)| voice_view::panel(&view, Some(&id), (if sliding { full } else { width }).max(voice_min), voice_view::panel_height(), voice_view::GUTTER_WIDTH, cx).map(voice_view::measured));
         {
             let shown = voice_panel.is_some();
             let mode = gryt_core::narrow_layout::member_list_mode(
                 view.window_width(),
                 if shown { width as i64 } else { 0 },
-                shown && voice_full,
+                shown && (voice_full || past_chat),
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
                 view.left_fold.open(),
             );
@@ -12501,6 +12676,14 @@ impl Render for Client {
                 },
             ))
             .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip_released();
+                    cx.notify();
+                }),
+            )
+            // The voice panel occludes, so a release over it reaches the root as one outside it.
+            .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.grip_released();
@@ -12585,15 +12768,21 @@ impl Render for Client {
                         }
                     })
                 .into_iter()
-                .chain(voice_panel.filter(|_| !view.tiny()))
-                .chain(grip.filter(|_| !view.tiny()))
-                .chain([
-                    div()
+                .chain([{
+                    let voice_panel = voice_panel.filter(|_| !view.tiny());
+                    // The chat never lays out under its floor: past it, the voice panel covers it while it fades and shrinks behind.
+                    let floor = gryt_core::voice_grip::MIN_CHAT_WIDTH as f32;
+                    let (chat_left, covered) = if voice_panel.is_some() {
+                        let left = voice_drawn.min((room as f32 - floor).max(0.0));
+                        (left, ((voice_drawn - left) / floor).clamp(0.0, 1.0))
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let chat_slot = div()
                         .relative()
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
-                        .when(voice_full && voice_open.is_some(), |d| d.hidden())
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
@@ -12640,9 +12829,40 @@ impl Render for Client {
                             &self.actions,
                             &self.thread_composer,
                             cx,
-                        ))
-                        .into_any_element(),
-                ])
+                        ));
+                    let chat_layer = div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right(px(16.0))
+                        .left(px(chat_left))
+                        .flex()
+                        .opacity(1.0 - covered)
+                        .child(ui::scaled(1.0 - 0.06 * covered, chat_slot))
+                    .into_any_element();
+                    let behind = voice_panel.is_some() && voice_drawn < voice_min;
+                    let hidden = if behind { ((voice_min - voice_drawn) / voice_min.max(1.0)).clamp(0.0, 1.0) } else { 0.0 };
+                    let voice_panel = voice_panel.map(|p| {
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .w(px(voice_drawn))
+                            .when(!behind, |d| d.overflow_hidden().occlude())
+                            .opacity(1.0 - hidden)
+                            .child(ui::scaled(1.0 - 0.06 * hidden, p))
+                            .into_any_element()
+                    });
+                    let grip = grip.filter(|_| !view.tiny());
+                    // Paint order is the stacking order: whichever is being covered goes first.
+                    let column = div().relative().flex().flex_1().min_w(px(0.0))
+                        // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
+                        .mr(px(-16.0));
+                    if behind {
+                        column.children(voice_panel).children(grip).child(chat_layer).into_any_element()
+                    } else {
+                        column.child(chat_layer).children(voice_panel).children(grip).into_any_element()
+                    }
+                }])
                 .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx)))
                 .collect();
                 with_banners(&view, row, cx) }

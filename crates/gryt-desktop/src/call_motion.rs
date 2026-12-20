@@ -73,7 +73,7 @@ pub fn step_scroll(key: &'static str, scroll: &gpui::ScrollHandle) {
     }
 }
 
-fn keep_drawing(now: i64) {
+pub(crate) fn keep_drawing(now: i64) {
     crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
 }
 
