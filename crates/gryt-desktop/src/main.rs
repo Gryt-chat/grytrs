@@ -9514,6 +9514,10 @@ impl Client {
     }
 
     fn discard_failed(&self, message_id: &str) {
+        // A group DM goes through the plain send queue, so its failed row is ours to drop.
+        if let Some(nonce) = message_id.strip_prefix("pending-") {
+            return drop_failed_send(&mut self.shared.lock().expect("ui state"), nonce);
+        }
         let Some((conversation_id, mls)) = self.dm_shown() else { return };
         let _ = mls.send(mls_desktop::Job::Discard { conversation_id, id: message_id.to_string() });
     }
@@ -13495,6 +13499,17 @@ fn send_echoed(st: &mut Shared, commands: &UnboundedSender<Command>, nonce: &str
     pump_sends(st, commands);
 }
 
+fn drop_failed_send(st: &mut Shared, nonce: &str) {
+    st.failed_sends.remove(nonce);
+    st.pending_files.remove(nonce);
+    let id = format!("pending-{nonce}");
+    for list in st.state.lists_mut() {
+        list.retain(|r| r.message_id != id);
+    }
+    st.revision += 1;
+    wake();
+}
+
 fn give_back(st: &mut Shared, nonce: String, send: Command) {
     if let Command::Send { conversation_id, text, thread_id, reply_to, .. } = send {
         let files = st.pending_files.remove(&nonce).unwrap_or_default();
@@ -15515,6 +15530,30 @@ mod send_queue_tests {
         assert!(super::take_draft(&mut st, "c", Some("thread"), false, false).is_none());
         assert_eq!(super::take_draft(&mut st, "c", None, false, false).unwrap().text, "hi");
         assert!(st.returned_uploads.is_empty());
+    }
+
+    #[test]
+    fn deleting_a_failed_group_send_drops_its_row() {
+        let state = gryt_session::state::ServerState { open: Some("c".into()), me: "u1".into(), ..Default::default() };
+        let shared = Arc::new(Mutex::new(Shared { state, ..Default::default() }));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        send_chat(&shared, &tx, Command::Send { thread_id: None, conversation_id: "c".into(), text: "hi".into(), reply_to: None, attachments: vec![] });
+        let mut st = shared.lock().unwrap();
+        let row = st.messages.remove(0);
+        st.state.cache.insert("group".into(), vec![row]);
+        st.sends.restored();
+        pump_sends(&mut st, &tx);
+        let Ok(Command::Nonced { nonce, .. }) = rx.try_recv() else { panic!("a nonced send") };
+        for _ in 0..2 {
+            if let Some(gryt_core::send_queue::Step::Fail(n, send)) = st.sends.refused(Some(nonce.as_str()), &serde_json::json!({ "error": "x" }), 0.0) {
+                give_back(&mut st, n, send);
+            }
+        }
+        mark_sends(&mut st);
+        assert!(st.state.cache["group"][0].failed);
+        super::drop_failed_send(&mut st, &nonce);
+        assert!(st.state.cache["group"].is_empty());
+        assert!(!st.failed_sends.contains(&nonce));
     }
 }
 
