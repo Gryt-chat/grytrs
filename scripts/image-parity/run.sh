@@ -24,7 +24,7 @@ for side in ts rs; do "$NODE" "$H/parity.cjs" setup "$C" "$WORK/data-$side"; don
 common="env -i PATH=/usr/bin:/bin HOME=$HOME IMAGE_WORKER_CONCURRENCY=2 IMAGE_WORKER_POLL_MS=500 IMAGE_WORKER_BACKFILL_MS=3600000 IMAGE_WORKER_BACKFILL_BATCH=5"
 (cd "$TS_WORKER" && exec $common DATA_DIR="$WORK/data-ts" HEALTH_PORT=5100 NODE_PATH="$NODE_MODULES" "$NODE" -r ts-node/register/transpile-only src/index.ts > "$WORK/ts.log" 2>&1) &
 TS=$!
-$common DATA_DIR="$WORK/data-rs" HEALTH_PORT=5101 "$RS_BIN" > "$WORK/rs.log" 2>&1 &
+$common GRYT_ALLOW_UNJAILED_IMAGES=1 DATA_DIR="$WORK/data-rs" HEALTH_PORT=5101 "$RS_BIN" > "$WORK/rs.log" 2>&1 &
 RS=$!
 "$NODE" "$H/parity.cjs" wait "$WORK/data-ts/gryt.db"
 "$NODE" "$H/parity.cjs" wait "$WORK/data-rs/gryt.db"
