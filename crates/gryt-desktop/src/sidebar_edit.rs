@@ -75,7 +75,7 @@ fn shell(
         .children(body);
 
     crate::ui::scrim(id)
-        .child(card)
+        .child(crate::ui::with_bar(id, card))
         .into_any_element()
 }
 

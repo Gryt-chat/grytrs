@@ -203,7 +203,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     } else {
         ui::off(save_button)
     };
-    let popup = div()
+    let popup = crate::ui::with_bar("theme-import", div()
         .id("theme-import")
         .flex()
         .flex_col()
@@ -256,7 +256,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     cx.notify();
                 })))
                 .child(save_button),
-        );
+        ));
     Some(
         crate::ui::scrim_layer("theme-import-backdrop")
             .occlude()
