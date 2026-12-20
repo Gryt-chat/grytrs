@@ -588,7 +588,8 @@ fn scrolling(view: &Shared, body: AnyElement) -> AnyElement {
     let pane = crate::tour::pane("add-server");
     crate::tour::follow(&pane);
     let room = view.real_height - 220.0;
-    div().id("add-server-body").when(view.real_height > 0.0, |d| d.max_h(px(room.max(160.0)))).overflow_y_scroll().track_scroll(&pane).child(body).into_any_element()
+    let area = div().id("add-server-body").when(view.real_height > 0.0, |d| d.max_h(px(room.max(160.0)))).overflow_y_scroll().track_scroll(&pane).child(body);
+    div().relative().flex().flex_col().min_h_0().child(area).children(crate::ui::scrollbar("add-server-bar", &pane)).into_any_element()
 }
 
 fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {

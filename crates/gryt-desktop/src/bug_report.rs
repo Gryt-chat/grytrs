@@ -350,7 +350,7 @@ fn list(lines: &[(&'static str, String)]) -> AnyElement {
 }
 
 fn json(text: &str) -> AnyElement {
-    div()
+    crate::ui::with_bar("bug-report-pre", div()
         .id("bug-report-pre")
         .max_h(px(256.0))
         .overflow_y_scroll()
@@ -362,6 +362,6 @@ fn json(text: &str) -> AnyElement {
         .children(text.lines().map(|l| {
             let indent = l.len() - l.trim_start().len();
             div().pl(px(indent as f32 * 3.6)).child(l.trim_start().to_string())
-        }))
+        })))
         .into_any_element()
 }

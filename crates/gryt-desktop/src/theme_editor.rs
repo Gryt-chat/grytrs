@@ -936,7 +936,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .shadow_2xl()
         .occlude()
         .child(header)
-        .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().track_scroll(&SCROLL.with(|s| s.clone())).px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, window, cx)))
+        .child(div().relative().flex().flex_col().flex_1().min_h_0().child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().track_scroll(&SCROLL.with(|s| s.clone())).px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, window, cx))).children(SCROLL.with(|s| crate::ui::scrollbar("theme-editor-bar", s))))
         .child(footer);
     let catcher = dragging.then(|| {
         div()
