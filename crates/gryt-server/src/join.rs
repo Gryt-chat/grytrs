@@ -125,10 +125,12 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
         }
     };
     let gryt_user_id = proved.cert.gryt_user_id.clone();
-    if let Some(c) = state.clients.lock().unwrap().get_mut(&conn.id)
-        && c.gryt_user_id.as_ref().is_some_and(|g| *g != gryt_user_id)
-    {
-        *c = Client::default();
+    let switched = state.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.gryt_user_id.as_ref().is_some_and(|g| *g != gryt_user_id));
+    if switched {
+        crate::voice::remove_from_voice(state, &conn.id);
+        if let Some(c) = state.clients.lock().unwrap().get_mut(&conn.id) {
+            *c = Client::default();
+        }
     }
     let mut bot_name = None;
     if proved.cert.tier == Tier::Bot {

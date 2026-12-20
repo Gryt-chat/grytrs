@@ -133,7 +133,7 @@ fn screen_shares(p: &Value) -> Vec<Value> {
     let Some(o) = p.as_object() else { return Vec::new() };
     let single = [json!({ "videoStreamId": o.get("videoStreamId"), "audioStreamId": o.get("audioStreamId") })];
     let raw: &[Value] = o.get("shares").and_then(Value::as_array).map_or(&single, |a| a.as_slice());
-    let id = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| crate::js::len(s) <= MAX_ID_LENGTH).map(String::from);
+    let id = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty() && crate::js::len(s) <= MAX_ID_LENGTH).map(String::from);
     raw.iter()
         .take(MAX_SCREEN_SHARES)
         .filter_map(Value::as_object)
@@ -841,6 +841,11 @@ pub(crate) fn on_peer_joined(state: &State, room: &str, user: &str) {
         sfu.track(room, user);
     }
     push_capabilities(state, room, user, true);
+    // A state update sent before the peer existed was lost at the SFU, and a server deafen must hold from the start.
+    let joined: Vec<_> = state.clients.lock().unwrap().values().filter(|c| c.server_user_id.as_deref() == Some(user) && c.voice.has_joined_channel).cloned().collect();
+    for c in joined.iter().filter(|c| sfu_room_id(state, &c.voice.voice_channel_id) == room) {
+        crate::moderation::push_audio(state, c);
+    }
 }
 
 pub(crate) fn on_peer_left(state: &State, user: &str) {
@@ -995,6 +1000,9 @@ pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
         v.is_connected_to_voice = false;
     }
     if let (Some(sfu), Some(sid)) = (state.sfu.get(), c.server_user_id.as_deref()) {
+        if c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty() {
+            sfu.disconnect_user(&sfu_room_id(state, &c.voice.voice_channel_id), sid);
+        }
         sfu.untrack(sid);
     }
     if forget && let Some(sid) = c.server_user_id.as_deref() {
