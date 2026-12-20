@@ -851,6 +851,7 @@ pub struct Shared {
     pub import_problem: Option<String>,
     pub import_fetching: bool,
     pub importing: bool,
+    pub import_open: bool,
     pub pending_emojis: Vec<emoji_upload::Pending>,
     pub uploading: bool,
     pub emoji_skipped: Option<String>,
@@ -3336,6 +3337,7 @@ impl Client {
                         "all" => self.toggle_all_emotes(true, window, cx),
                         "none" => self.toggle_all_emotes(false, window, cx),
                         "import" => self.import_emotes(cx),
+                        "open" => self.shared.lock().expect("ui state").import_open = true,
                         "clear" => self.clear_import(window, cx),
                         "filter" => {
                             let field = self.import_filter.clone();
@@ -7076,9 +7078,6 @@ impl Client {
     pub fn emoji_fields(&self) -> emoji_upload::Fields<'_> {
         emoji_upload::Fields {
             names: &self.emoji_names,
-            import_url: &self.import_url,
-            import_filter: &self.import_filter,
-            import_names: &self.import_names,
             rename: &self.emoji_name,
         }
     }
@@ -8019,6 +8018,7 @@ impl Client {
                     status: emote_import::Status::Idle,
                     progress: 0,
                     last_error: None,
+                    finished_at: 0,
                 })
                 .collect();
             st.import_title = title;
@@ -8110,6 +8110,11 @@ impl Client {
         cx.notify();
     }
 
+    pub fn finish_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_import(window, cx);
+        self.shared.lock().expect("ui state").import_open = false;
+    }
+
     pub fn import_emotes(&mut self, cx: &mut Context<Self>) {
         self.read_import_fields(cx);
         emote_import::IMPORTED.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -8151,13 +8156,9 @@ impl Client {
             );
             let mut st = shared.lock().expect("ui state");
             if let Some(row) = st.import_emotes.get_mut(at) {
-                row.status = if ok {
-                    emote_import::Status::Idle
-                } else {
-                    emote_import::Status::Error
-                };
-                row.selected = !ok;
+                row.status = if ok { emote_import::Status::Done } else { emote_import::Status::Error };
                 row.progress = 0;
+                row.finished_at = now_ms();
             }
             if ok {
                 emote_import::IMPORTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -8165,7 +8166,7 @@ impl Client {
             st.importing = emote_import::in_flight(&st.import_emotes) || emote_import::next_to_import(&st.import_emotes, false).is_some();
             if !st.importing {
                 let n = emote_import::IMPORTED.swap(0, std::sync::atomic::Ordering::Relaxed);
-                if n > 0 {
+                if n > 0 && !st.import_open {
                     toasts::push(&mut st, toasts::line("emote-batch", format!("Imported {n} emoji(s)!"), toasts::Tone::Good, now_ms()));
                 }
             }
@@ -12661,6 +12662,7 @@ impl Render for Client {
             )))
             .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)))
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
+            .children(pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
             .children(pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)))
