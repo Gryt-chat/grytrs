@@ -105,8 +105,12 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
 internal fun fileName(key: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(key).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
-// The file a key was kept in before it was hashed: only a regular file inside directory.
+private val HASHED = Regex("[0-9a-f]{64}(\\.bak|\\.new)?")
+
+// The file a key was kept in before it was hashed: a regular file inside directory that isn't another key's hashed file.
 internal fun legacyFile(directory: File, key: ByteArray): File? {
     val root = directory.canonicalFile
-    return File(root, String(key)).canonicalFile.takeIf { it.path.startsWith(root.path + File.separator) && it.isFile }
+    return File(root, String(key)).canonicalFile.takeIf {
+        it.path.startsWith(root.path + File.separator) && it.isFile && !(it.parentFile == root && HASHED.matches(it.name))
+    }
 }

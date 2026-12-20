@@ -22,6 +22,12 @@ class DeviceStorageKeysTest {
         assertNull(legacyFile(dir, "/../../secret".toByteArray()))
         assertNull(legacyFile(dir, "mls".toByteArray()))
         assertEquals(File(dir, "mls/a.state").canonicalFile, legacyFile(dir, "mls/a.state".toByteArray()))
+        val hashed = fileName("profile".toByteArray())
+        File(dir, hashed).writeText("someone else's")
+        File(dir, "$hashed.bak").writeText("someone else's")
+        assertNull(legacyFile(dir, hashed.toByteArray()))
+        assertNull(legacyFile(dir, "./$hashed".toByteArray()))
+        assertNull(legacyFile(dir, "$hashed.bak".toByteArray()))
         base.deleteRecursively()
     }
 }
