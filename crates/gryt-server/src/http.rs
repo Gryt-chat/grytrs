@@ -570,6 +570,7 @@ fn health(state: &State) -> Res {
     });
     let unhealthy = match &state.db {
         None => Some("init failed"),
+        Some(conn) if conn.is_poisoned() => Some("poisoned"),
         Some(conn) => (!writable(state, conn)).then_some("not writable"),
     };
     let Some(detail) = unhealthy else { return json(StatusCode::OK, &body) };

@@ -151,6 +151,15 @@ fn env_clamped(key: &str, fallback: f64, min: f64, max: f64) -> u64 {
     (if n.is_finite() { n.floor().clamp(min, max) } else { fallback }) as u64
 }
 
+// Frees the slot even when a job panics, or the queue stops for good.
+struct Slot(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub(crate) fn start(state: &std::sync::Arc<State>) {
     if state.db.is_none() {
         return;
@@ -182,6 +191,7 @@ pub(crate) fn start(state: &std::sync::Arc<State>) {
                 running.fetch_add(1, Ordering::SeqCst);
                 let (state, running) = (state.clone(), running.clone());
                 tokio::spawn(async move {
+                    let _slot = Slot(running);
                     if let Err(e) = run(&state, &id).await {
                         eprintln!("[EmojiQueue] Job failed: {id} {e}");
                         if let Some(db) = &state.db {
@@ -189,7 +199,6 @@ pub(crate) fn start(state: &std::sync::Arc<State>) {
                         }
                         announce(&state);
                     }
-                    running.fetch_sub(1, Ordering::SeqCst);
                 });
             }
         }

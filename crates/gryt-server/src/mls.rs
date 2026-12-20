@@ -683,6 +683,7 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         }
         let at = crate::time::iso_now();
         let seq = group.head_seq + 1;
+        let tx = db.unchecked_transaction()?;
         insert_entry(db, "commit", &group, parsed.epoch as i64, &me, &device, &commit, seq, &at)?;
         db.execute("UPDATE mls_groups SET epoch = ?, head_seq = ? WHERE group_id = ?", params![group.epoch + 1, seq, group.group_id])?;
         let mut ids = Vec::new();
@@ -694,6 +695,7 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             )?;
             ids.push(id);
         }
+        tx.commit()?;
         let entry = Entry { group_id: group.group_id.clone(), seq, kind: "commit".into(), epoch: parsed.epoch as i64, sender: me.clone(), device: device.clone(), data: commit, created_at: at.clone() };
         fan_out(state, db, &members, &entry, &conversation_id)?;
         for ((sid, dev), id) in welcomes.iter().zip(&ids) {
