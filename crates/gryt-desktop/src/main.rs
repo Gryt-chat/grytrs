@@ -130,6 +130,7 @@ mod mpv_player;
 mod mf_player;
 mod account_menu;
 mod local_store;
+mod channel_drafts;
 mod prefs;
 mod user_store_file;
 mod debug_overlay;
@@ -1154,6 +1155,7 @@ struct Client {
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
     composer_at: Option<(Arc<Mutex<Shared>>, bool, String)>,
+    disk_drafts: channel_drafts::Disk,
     thread_composer: gpui::Entity<composer::Composer>,
     pub(crate) card_edit: card_page::Edit,
     card_pronouns: gpui::Entity<composer::Composer>,
@@ -11989,6 +11991,7 @@ impl Render for Client {
         links::drain(self, window, cx);
         webhooks::drain(self, cx);
         self.park_draft(window, cx);
+        let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
         for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
             let editor = field.read(cx);
             let (draft, names) = {
@@ -11996,14 +11999,11 @@ impl Render for Client {
                 if st.editing.is_some() || st.replying_to.is_some() || st.terms_queued.is_some() {
                     continue;
                 }
-                let dm = st.panel == Panel::Messages && st.dm_open.is_some();
-                let target = if thread {
-                    st.thread.as_ref().map(|o| (o.thread.conversation_id.clone(), Some(o.thread.thread_id.clone())))
-                } else {
-                    (if dm { &st.dm_open } else { &st.open }).clone().map(|id| (id, None))
-                };
-                let Some((id, thread_id)) = target else { continue };
-                let Some(draft) = take_draft(&mut st, &id, thread_id.as_deref(), dm, !editor.text().is_empty() || !editor.staged.is_empty()) else { continue };
+                let Some((dm, id, thread_id)) = composer_target(&st, thread) else { continue };
+                let occupied = !editor.text().is_empty() || !editor.staged.is_empty();
+                let saved = (!dm && !host.is_empty()).then(|| channel_drafts::key(&host, &id, thread_id.as_deref())).and_then(|key| self.disk_drafts.first_load(&key, occupied));
+                let from_disk = saved.map(|text| attach_upload::Draft { dm, conversation_id: id.clone(), thread_id: thread_id.clone(), text, files: vec![], reply_to: None });
+                let Some(draft) = take_draft(&mut st, &id, thread_id.as_deref(), dm, occupied).or(from_disk) else { continue };
                 st.replying_to = draft.reply_to.as_deref().and_then(|id| shown_message(&st, id));
                 let names: Vec<_> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
                 (draft, names)
@@ -12012,6 +12012,16 @@ impl Render for Client {
                 c.staged = draft.files;
                 c.set_text_with_mentions(&draft.text, &|id| names.iter().find(|(k, _)| k == id).map(|(_, name)| name.clone()), window, cx);
             });
+        }
+        for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
+            let target = {
+                let st = self.shared.lock().expect("ui state");
+                // While editing, the box holds the message being edited, not a draft.
+                if st.editing.is_some() { None } else { composer_target(&st, thread) }
+            };
+            if let Some((false, id, thread_id)) = target.filter(|_| !host.is_empty()) {
+                self.disk_drafts.keep(&channel_drafts::key(&host, &id, thread_id.as_deref()), &field.read(cx).wire_text());
+            }
         }
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
@@ -13109,6 +13119,15 @@ fn near_newer(list: &ListState) -> bool {
     // Unmeasured rows count as no height, so the distance only holds once the last row is laid out.
     let laid_out = list.item_count().checked_sub(1).is_some_and(|last| list.bounds_for_item(last).is_some());
     laid_out && below_end(list) < gryt_core::chat_view::NEWER_PX
+}
+
+fn composer_target(st: &Shared, thread: bool) -> Option<(bool, String, Option<String>)> {
+    let dm = st.panel == Panel::Messages && st.dm_open.is_some();
+    if thread {
+        st.thread.as_ref().map(|o| (dm, o.thread.conversation_id.clone(), Some(o.thread.thread_id.clone())))
+    } else {
+        (if dm { &st.dm_open } else { &st.open }).clone().map(|id| (dm, id, None))
+    }
 }
 
 fn take_draft(st: &mut Shared, id: &str, thread: Option<&str>, dm: bool, occupied: bool) -> Option<attach_upload::Draft> {
@@ -14846,6 +14865,7 @@ fn main() {
                     card_menu_focus: cx.focus_handle(),
                     composer,
                     composer_at: None,
+                    disk_drafts: channel_drafts::Disk::default(),
                     thread_composer,
                     card_edit: card_page::Edit::default(),
                     card_pronouns,
