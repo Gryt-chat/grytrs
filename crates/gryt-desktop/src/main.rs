@@ -12012,6 +12012,7 @@ impl Render for Client {
             }
         });
         ui::scrims_begin();
+        call_motion::next_frame();
         let _timed = frame_timing::Timed::start();
         frame_timing::display(window.refresh_interval(cx));
         appearance::follow(window.appearance());
