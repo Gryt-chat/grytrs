@@ -10182,6 +10182,7 @@ fn sidebar_row(
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
+            let tint = connected_user::tint(&c.id, connected);
             let locked = c.answers.locked(&c.kind);
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
@@ -10203,8 +10204,12 @@ fn sidebar_row(
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
-            .when(connected && !selected, |d| d.fills(rgb(t::ACCENT_3), rgb(t::ACCENT_4)).text(rgb(t::ACCENT_11), rgb(t::ACCENT_11)))
-            .when(connected && !selected && !icons, |d| d.rounded(px(20.0)))
+            // The voice card behind the row carries the in-call fill; a fill here too would stack with it.
+            .when(tint > 0.0 && !selected, |d| {
+                let text = rgb(t::mix(t::ACCENT_11, t::TEXT, tint));
+                d.fills(gpui::transparent_black(), gpui::transparent_black()).text(text, text)
+            })
+            .when(tint > 0.0 && !selected && !icons, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
             .child(
                 div().flex().flex_none().items_center().child(icons::icon(
                     if locked {
@@ -10383,6 +10388,7 @@ fn sidebar(
                 mentions: mentions.get(&row_id).copied().unwrap_or(0),
                 muted: muted.contains(&row_id),
                 connected: in_voice.as_deref() == Some(row_id.as_str()),
+                tint: connected_user::tint(&row_id, in_voice.as_deref() == Some(row_id.as_str())),
                 collapsed: collapsed.iter().any(|c| *c == row.item.id),
                 rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
                 icons,

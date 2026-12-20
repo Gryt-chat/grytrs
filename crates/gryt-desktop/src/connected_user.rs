@@ -82,28 +82,26 @@ fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
     out
 }
 
+// In-call purple, fading on the same clock the seats fold on.
+pub fn tint(channel: &str, in_call: bool) -> f32 {
+    crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
+}
+
+fn edge(d: gpui::Div) -> gpui::Div {
+    d.absolute().inset_0().rounded(px(20.0))
+}
+
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let here = with_leavers(channel, &seats(&view.roster, channel));
-    if here.is_empty() {
+    let shown = tint(channel, view.in_voice.as_deref() == Some(channel));
+    if here.is_empty() && shown <= 0.0 {
         return row;
     }
-    let in_call = view.in_voice.as_deref() == Some(channel);
-    let edge = if in_call { rgb(t::ACCENT_6) } else { rgba(t::ACCENT_A3) };
+    let gap_at = here.iter().position(|(_, leaving)| !leaving).unwrap_or(0);
     let people: Vec<AnyElement> = here
         .iter()
-        .map(|(seat, leaving)| {
-            let drawn = self::row(view, seat, channel, cx);
-            if !leaving {
-                return drawn;
-            }
-            let exit = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
-            div()
-                .w_full()
-                .overflow_hidden()
-                .child(drawn)
-                .with_animation(gpui::ElementId::Name(format!("seat-leave-{}", seat.client).into()), exit, |d, v| d.h(px(ROW_HEIGHT * (1.0 - v))).opacity(1.0 - v))
-                .into_any_element()
-        })
+        .enumerate()
+        .map(|(n, (seat, leaving))| self::row(view, seat, channel, *leaving, if n == gap_at { 8.0 } else { 0.0 }, cx))
         .collect();
     div()
         .relative()
@@ -111,23 +109,16 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(edge))
-        .when(in_call, |d| d.child(div().absolute().top(px(18.0)).left_0().right_0().h(px(22.0)).bg(rgb(t::ACCENT_3))))
+        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge(div()).border_1().border_color(rgba(t::ACCENT_A3))))
+        .when(shown > 0.0, |d| d.child(edge(div()).bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
         .child(row)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .pt_2()
-                .rounded_b(px(18.0))
-                .when(in_call, |d| d.bg(rgb(t::ACCENT_3)))
-                .children(people),
-        )
+        // The edge goes over the row, or the row's pill softens it at the top corners.
+        .when(shown > 0.0, |d| d.child(edge(div()).border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
+        .child(div().flex().flex_col().w_full().children(people))
         .into_any_element()
 }
 
-pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) -> AnyElement {
+pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, cx: &mut Context<Client>) -> AnyElement {
     let me = seat.user == view.me;
     let member = view.members.iter().find(|m| m.id == seat.user);
     let worn = member.and_then(|m| m.worn.clone());
@@ -192,14 +183,16 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                     .child(crate::ui::lift("AFK")),
             )
         });
-    let enter = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
+    let motion = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let icons = view.channel_icons();
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
-    div()
+    let seat_row = div()
         .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
         .relative()
         .w_full()
+        .h(px(ROW_HEIGHT))
+        .flex_none()
         .overflow_hidden()
         .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
@@ -282,9 +275,17 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         }))
         .children(live.filter(|_| card).zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(underlay, at)| {
             live_card(&seat.client, &seat.name, channel, underlay, at, cx)
-        }))
-        .with_animation(gpui::ElementId::Name(format!("seat-{}", seat.client).into()), enter, |d, v| {
-            d.h(px(ROW_HEIGHT * v)).opacity(v)
+        }));
+    // Same element either way: wrapping only a leaving row would restart its entrance from zero. Padding can't shrink, so the gap is a spacer.
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .child(div().h(px(gap)).flex_none())
+        .child(seat_row)
+        .with_animation(gpui::ElementId::Name(format!("seat-{}-{leaving}", seat.client).into()), motion, move |d, v| {
+            d.h(px((ROW_HEIGHT + gap) * if leaving { 1.0 - v } else { v }))
         })
         .into_any_element()
 }
