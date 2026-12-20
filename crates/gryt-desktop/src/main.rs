@@ -14649,6 +14649,8 @@ fn main() {
                 cx.observe_window_activation(window, |this: &mut Client, window, cx| {
                     if window.is_window_active() {
                         os_notify::clear();
+                        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+                        updater::on_focus();
                         this.sync_cloud_servers(cx);
                         let gave_up = {
                             let st = this.shared.lock().expect("ui state");
