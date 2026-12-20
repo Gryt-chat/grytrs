@@ -67,7 +67,9 @@ pub(crate) fn label(method: &Method, path: &str, how: Option<&Counted>) -> Strin
         return if rest.is_empty() { "/".into() } else { rest.to_string() };
     }
     let m = if *method == Method::HEAD { "GET" } else { method.as_str() };
-    ROUTES.iter().find(|(rm, p)| *rm == m && matches(p, path)).map_or_else(|| path.to_string(), |(_, p)| (*p).to_string())
+    // A known route under the wrong method still gets its pattern: the raw path can hold a webhook token.
+    let known = ROUTES.iter().find(|(rm, p)| *rm == m && matches(p, path)).or_else(|| ROUTES.iter().find(|(_, p)| matches(p, path)));
+    known.map_or_else(|| path.to_string(), |(_, p)| (*p).to_string())
 }
 
 struct Series {
@@ -202,6 +204,7 @@ mod tests {
         assert_eq!(l(Method::HEAD, "/api/uploads/files/abc"), "/api/uploads/files/:fileId");
         assert_eq!(l(Method::GET, "/api/messages/a/b"), "/api/messages/a/b");
         assert_eq!(l(Method::GET, "/nope/x"), "/nope/x");
+        assert_eq!(l(Method::GET, "/api/webhooks/hook/secret"), "/api/webhooks/:webhookId/:token");
         assert_eq!((l(Method::GET, "/api/emojis"), l(Method::POST, "/api/uploads/")), ("/api/emojis/".into(), "/api/uploads/".into()));
         assert_eq!(super::label(&Method::GET, "/api/imports/discord/folders", Some(&super::Counted::Within("/api/imports/discord"))), "/folders");
         assert_eq!(super::label(&Method::GET, "/api/members", Some(&super::Counted::Within("/api/members"))), "/");
