@@ -12251,13 +12251,15 @@ impl Render for Client {
             *in_conversation = view.open.clone();
             *last_seen = None;
             marker = None;
+            chat_motion::stop_glide();
         }
+        chat_motion::note_rows(&view.messages);
         if view.appended > self.scrolled_at {
             let landed = view.appended - self.scrolled_at;
             self.scrolled_at = view.appended;
-            let at_end = at_bottom(&self.messages);
+            let at_end = at_bottom(&self.messages) || chat_motion::gliding();
             if at_end {
-                self.messages.scroll_to_end();
+                chat_motion::start_glide(&self.messages);
             } else {
                 self.new_below += landed;
             }
@@ -12266,6 +12268,7 @@ impl Render for Client {
                 *read_at = None;
             }
         }
+        chat_motion::glide(&self.messages);
         *last_seen = view.messages.last().map(|m| m.message_id.clone());
         if marker.is_some() && window.is_window_active() && at_bottom(&self.messages) {
             let now = now_ms();
@@ -12289,7 +12292,7 @@ impl Render for Client {
             self.shared.lock().expect("ui state").new_marker = marker;
             wake();
         }
-        if at_bottom(&self.messages) {
+        if at_bottom(&self.messages) || chat_motion::gliding() {
             self.new_below = 0;
         }
         if view.present.is_some() && view.pending_jump.is_none() && self.centre_on.is_none() && near_newer(&self.messages) {
