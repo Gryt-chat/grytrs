@@ -72,6 +72,7 @@ pub struct Worker {
     db: Mutex<Connection>,
     store: Store,
     in_flight: AtomicUsize,
+    videos: AtomicUsize,
     processed: AtomicUsize,
     errors: AtomicUsize,
     coloured: AtomicUsize,
@@ -103,6 +104,7 @@ impl Worker {
             db,
             store,
             in_flight: AtomicUsize::new(0),
+            videos: AtomicUsize::new(0),
             processed: AtomicUsize::new(0),
             errors: AtomicUsize::new(0),
             coloured: AtomicUsize::new(0),
@@ -294,19 +296,22 @@ impl Worker {
     }
 
     pub fn tick(self: &Arc<Self>) {
-        let cap = self.cfg.concurrency;
-        if self.in_flight.load(Ordering::Relaxed) >= cap {
+        let (cap, running) = (self.cfg.concurrency, self.in_flight.load(Ordering::Relaxed));
+        if running >= cap {
             return;
         }
-        let Ok(ids) = self.db(|d| db::queued_job_ids(d, cap - self.in_flight.load(Ordering::Relaxed))) else { return };
-        for id in ids {
-            if self.in_flight.load(Ordering::Relaxed) >= cap {
-                break;
-            }
+        let Ok(queued) = self.db(|d| db::queued_jobs(d, QUEUE_LOOKAHEAD)) else { return };
+        for (id, video) in pick(queued, cap, running, self.videos.load(Ordering::Relaxed)) {
             self.in_flight.fetch_add(1, Ordering::Relaxed);
+            if video {
+                self.videos.fetch_add(1, Ordering::Relaxed);
+            }
             let me = self.clone();
             std::thread::spawn(move || {
                 me.run_one(&id);
+                if video {
+                    me.videos.fetch_sub(1, Ordering::Relaxed);
+                }
                 me.in_flight.fetch_sub(1, Ordering::Relaxed);
             });
         }
@@ -487,6 +492,25 @@ impl Worker {
     }
 }
 
+const QUEUE_LOOKAHEAD: usize = 50;
+
+// A chat video can transcode for ten minutes, so with two slots or more videos never take the last one.
+fn pick(queued: Vec<(String, bool)>, cap: usize, running: usize, videos: usize) -> Vec<(String, bool)> {
+    let video_cap = cap.saturating_sub(1).max(1);
+    let (mut free, mut videos) = (cap.saturating_sub(running), videos);
+    queued
+        .into_iter()
+        .filter(|(_, video)| {
+            if free == 0 || (*video && videos >= video_cap) {
+                return false;
+            }
+            free -= 1;
+            videos += usize::from(*video);
+            true
+        })
+        .collect()
+}
+
 struct JobLock(#[allow(dead_code)] std::fs::File, PathBuf);
 
 impl Drop for JobLock {
@@ -559,6 +583,19 @@ fn idle_connections_do_not_lock_out_the_health_poll() {
     let _ = poll.read_to_string(&mut answer);
     assert!(answer.contains("\"status\":\"ok\""), "{answer:?}");
     drop(idle);
+}
+
+#[test]
+fn videos_leave_a_slot_for_pictures() {
+    let q = |jobs: &[(&str, bool)]| jobs.iter().map(|(id, v)| (id.to_string(), *v)).collect::<Vec<_>>();
+    let ids = |picked: Vec<(String, bool)>| picked.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    let queue = q(&[("v1", true), ("v2", true), ("v3", true), ("p1", false), ("p2", false)]);
+    assert_eq!(ids(pick(queue.clone(), 2, 0, 0)), ["v1", "p1"]);
+    assert_eq!(ids(pick(queue.clone(), 2, 1, 1)), ["p1"]);
+    assert_eq!(ids(pick(queue.clone(), 3, 0, 0)), ["v1", "v2", "p1"]);
+    assert_eq!(ids(pick(queue.clone(), 1, 0, 0)), ["v1"]);
+    assert!(pick(queue, 2, 2, 1).is_empty());
+    assert_eq!(ids(pick(q(&[("p1", false), ("p2", false), ("p3", false)]), 2, 0, 0)), ["p1", "p2"]);
 }
 
 #[test]
