@@ -49,16 +49,18 @@ pub fn settle(rows: &mut [Row], existing: &[String]) {
     }
 }
 
+fn wanted(rows: &[Row], at: usize) -> bool {
+    let r = &rows[at];
+    let beats = |j: usize, o: &Row| (o.emote.animated && !r.emote.animated) || (o.emote.animated == r.emote.animated && j < at);
+    r.selected && r.check.error.is_none() && !rows.iter().enumerate().any(|(j, o)| j != at && o.selected && o.check.error.is_none() && o.name == r.name && beats(j, o))
+}
+
 pub fn importable(rows: &[Row]) -> usize {
-    rows.iter()
-        .filter(|r| r.selected && r.check.error.is_none())
-        .count()
+    (0..rows.len()).filter(|&at| wanted(rows, at)).count()
 }
 
 pub fn next_to_import(rows: &[Row], retry: bool) -> Option<usize> {
-    rows.iter().position(|r| {
-        r.selected && r.check.error.is_none() && (r.status == Status::Idle || (retry && r.status == Status::Error))
-    })
+    (0..rows.len()).find(|&at| wanted(rows, at) && (rows[at].status == Status::Idle || (retry && rows[at].status == Status::Error)))
 }
 
 pub fn in_flight(rows: &[Row]) -> bool {
@@ -503,6 +505,17 @@ mod tests {
         rows[1].selected = true;
         settle(&mut rows, &[]);
         assert!(rows[0].check.warning.is_some(), "now they collide");
+    }
+
+    #[test]
+    fn of_two_picked_twins_only_the_animated_one_goes_up() {
+        let mut rows = vec![row_for("cat", true), row_for("cat", true), row_for("cat", true)];
+        rows[1].emote.animated = true;
+        settle(&mut rows, &[]);
+        assert_eq!(importable(&rows), 1);
+        assert_eq!(next_to_import(&rows, false), Some(1));
+        rows[1].emote.animated = false;
+        assert_eq!(next_to_import(&rows, false), Some(0), "between stills the first listed wins");
     }
 
     #[test]
