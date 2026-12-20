@@ -4,6 +4,13 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::Notify;
 
 pub const RECONNECT_ATTEMPTS: u32 = 15;
+const MAX_DELAY_MS: f64 = 10_000.0;
+
+// socket.io's spread: half to one and a half times the step, so a restarted server isn't hit by every client at once.
+fn retry_delay(backoff_secs: u64) -> std::time::Duration {
+    let r = rand_core::RngCore::next_u32(&mut rand_core::OsRng) as f64 / u32::MAX as f64;
+    std::time::Duration::from_millis((backoff_secs as f64 * 1000.0 * (0.5 + r)).min(MAX_DELAY_MS) as u64)
+}
 
 #[derive(Default)]
 pub struct Attempt {
@@ -77,7 +84,7 @@ pub async fn run(
                     continue;
                 }
                 tokio::select! {
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(backoff)) => {}
+                    _ = tokio::time::sleep(retry_delay(backoff)) => {}
                     _ = nudge.notified() => {}
                     _ = transport::refuse_while_down(mls_requests) => {}
                 }
@@ -129,6 +136,15 @@ mod tests {
         assert_eq!(app.drops[15], (1, 1, false));
         assert_eq!(app.drops[16], (2, 2, false));
         assert_eq!(app.connecting, 1);
+    }
+
+    #[test]
+    fn retries_spread_around_the_step_and_stay_under_the_cap() {
+        for step in [1u64, 4, 10] {
+            let delays: Vec<u128> = (0..200).map(|_| retry_delay(step).as_millis()).collect();
+            assert!(delays.iter().all(|&d| d >= step as u128 * 500 && d <= (step as u128 * 1500).min(10_000)), "{step}: {delays:?}");
+            assert!(delays.iter().any(|&d| d != delays[0]), "{step}: no spread");
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]
