@@ -82,7 +82,7 @@ fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
     out
 }
 
-// How much of the in-call purple a channel shows, eased so leaving fades out with the seats.
+// How far the in-call card is pulled out from behind the channel row: 0 hidden, 1 down to the last seat.
 pub fn tint(channel: &str, in_call: bool) -> f32 {
     crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
 }
@@ -93,7 +93,8 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         return row;
     }
     let k = tint(channel, view.in_voice.as_deref() == Some(channel));
-    let fill = gpui::Rgba { a: k, ..rgb(t::ACCENT_3) };
+    let height = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.height));
+    let pulled = height(format!("voice-card-head:{channel}")).zip(height(format!("voice-card:{channel}"))).map(|(head, all)| head + (all - head) * k);
     let people: Vec<AnyElement> = here
         .iter()
         .map(|(seat, leaving)| self::row(view, seat, channel, *leaving, cx))
@@ -104,22 +105,13 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
+        .child(crate::probe::probe(format!("voice-card:{channel}")))
         .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgba(t::ACCENT_A3)))
-        .when(k > 0.0, |d| {
-            d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgb(t::ACCENT_6)).opacity(k))
-                .child(div().absolute().top(px(18.0)).left_0().right_0().h(px(22.0)).bg(fill))
+        .when_some(pulled.filter(|_| k > 0.0), |d, h| {
+            d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).h(px(h + 2.0)).rounded(px(21.0)).border_1().border_color(rgb(t::ACCENT_6)).bg(rgb(t::ACCENT_3)))
         })
-        .child(row)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .pt_2()
-                .rounded_b(px(18.0))
-                .when(k > 0.0, |d| d.bg(fill))
-                .children(people),
-        )
+        .child(div().relative().w_full().child(crate::probe::probe(format!("voice-card-head:{channel}"))).child(row))
+        .child(div().flex().flex_col().w_full().pt_2().children(people))
         .into_any_element()
 }
 
@@ -281,8 +273,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, cx: &mut Co
         }))
         // Same element either way: wrapping a leaving row would restart its entrance from zero.
         .with_animation(gpui::ElementId::Name(format!("seat-{}-{leaving}", seat.client).into()), motion, move |d, v| {
-            let shown = if leaving { 1.0 - v } else { v };
-            d.h(px(ROW_HEIGHT * shown)).opacity(shown)
+            d.h(px(ROW_HEIGHT * if leaving { 1.0 - v } else { v }))
         })
         .into_any_element()
 }
