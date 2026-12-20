@@ -54,7 +54,15 @@ fn png(svg: &str, px: u32) -> Option<String> {
 }
 
 pub fn png_sized(svg: &str, w: u32, h: u32) -> Option<String> {
-    let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+    // Card patterns come from other people's profiles; usvg's default reads any path an href names.
+    let options = resvg::usvg::Options {
+        image_href_resolver: resvg::usvg::ImageHrefResolver {
+            resolve_data: resvg::usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(svg, &options).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
     let size = tree.size();
     let scale = resvg::tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
@@ -83,6 +91,19 @@ mod tests {
         assert_eq!(owl(&json!({ "nickname": "Kari", "worn": "a" }))["svg"], named["svg"]);
         assert_eq!(owl(&json!({ "nickname": "  " }))["svg"], Value::Null);
         assert_eq!(owl(&json!({}))["type"], "error");
+    }
+
+    #[test]
+    fn an_image_href_never_reads_a_local_file() {
+        let red = png_sized("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'><rect width='4' height='4' fill='red'/></svg>", 4, 4).unwrap();
+        let path = std::env::temp_dir().join("gryt-ffi-href-test.png");
+        std::fs::write(&path, base64::engine::general_purpose::STANDARD.decode(&red).unwrap()).unwrap();
+        let blank = png_sized("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'></svg>", 4, 4);
+        let linked = png_sized(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'><image href='{}' width='4' height='4'/></svg>", path.display()), 4, 4);
+        std::fs::remove_file(&path).ok();
+        assert_eq!(linked, blank);
+        let inline = png_sized(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'><image href='data:image/png;base64,{red}' width='4' height='4'/></svg>"), 4, 4);
+        assert_ne!(inline, blank, "a data: URL still draws");
     }
 
     #[test]
