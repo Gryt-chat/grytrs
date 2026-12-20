@@ -2401,6 +2401,19 @@ impl Session {
     }
 
     fn absorb_details(&mut self, payload: Value) -> Vec<Action> {
+        // A refusal comes without server_info, so it's read before the details are.
+        match payload.get("error").and_then(Value::as_str) {
+            Some("join_required") => {
+                let frame = match (&self.access_token, self.refresh_token.as_deref().filter(|t| !t.is_empty())) {
+                    (Some(_), Some(t)) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                    (Some(at), None) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "accessToken": at })]),
+                    (None, _) => return vec![Action::SendLater { delay_ms: 500, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) }],
+                };
+                return vec![Action::Send(frame)];
+            }
+            Some(err) if !err.is_empty() => return self.fail(err.to_string()),
+            _ => {}
+        }
         let details: Details = match serde_json::from_value(payload) {
             Ok(d) => d,
             Err(e) => {
@@ -2409,17 +2422,6 @@ impl Session {
                 )))]
             }
         };
-        if details.error.as_deref() == Some("join_required") {
-            let frame = match (&self.access_token, self.refresh_token.as_deref().filter(|t| !t.is_empty())) {
-                (Some(_), Some(t)) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
-                (Some(at), None) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "accessToken": at })]),
-                (None, _) => return vec![Action::SendLater { delay_ms: 500, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) }],
-            };
-            return vec![Action::Send(frame)];
-        }
-        if let Some(err) = details.error {
-            return self.fail(err);
-        }
         let first_time = self.info.is_none();
         self.info = Some(details.server_info);
         self.sfu_hosts = if details.sfu_hosts.is_empty() {

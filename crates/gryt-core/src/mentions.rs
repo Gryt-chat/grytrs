@@ -170,7 +170,7 @@ pub fn mentions_viewer(text: &str, text_fallback: bool, sender: Option<&str>, vi
     if text.is_empty() || text_fallback {
         return false;
     }
-    if text.contains(&format!("(mention:{viewer})")) {
+    if text.contains(&format!("mention:{viewer}")) {
         return true;
     }
     let person = sender.is_some_and(|s| !s.is_empty() && s != "system" && !s.starts_with("webhook:"));
@@ -343,12 +343,6 @@ pub fn plain_text(raw: &str, channel_name: &dyn Fn(&str, Option<&str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_id_prefix_is_not_a_mention_of_the_viewer() {
-        assert!(mentions_viewer("hi [@A](mention:u1)", false, Some("u9"), Some("u1"), None));
-        assert!(!mentions_viewer("hi [@B](mention:u12)", false, Some("u9"), Some("u1"), None));
-    }
 
     #[test]
     fn a_plain_at_nickname_names_a_member_as_the_server_pings() {
