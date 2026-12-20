@@ -4024,6 +4024,22 @@ fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle 
     })
 }
 
+// Rows sit 4px inside the frame, so their radius is the frame's less 4 to stay concentric.
+fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
+    div()
+        .absolute()
+        .bottom_full()
+        .left_0()
+        .right_0()
+        .mb(px(4.0))
+        .rounded(px(t::radius_lg()))
+        .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
+        .shadow_lg()
+        .child(list.w_full())
+        .children(crate::ui::scrollbar_inset(bar, scroll, t::radius_lg()))
+        .into_any_element()
+}
+
 fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
@@ -4048,21 +4064,16 @@ fn mention_suggestions(
     let composer = composer.clone();
     let title = if sigil == '#' { "Channels" } else { "Members" };
 
-    Some(
+    Some(suggest_frame(
+        "mention-autocomplete-bar",
+        &scroll,
         div()
             .id("mention-autocomplete")
-            .absolute()
-            .bottom_full()
-            .left_0()
-            .right_0()
-            .mb(px(4.0))
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .rounded(px(t::radius_lg()))
-            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
-            .shadow_lg()
             .children(query.is_empty().then(|| {
                 div()
                     .pt_1()
@@ -4087,7 +4098,7 @@ fn mention_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::radius_md()))
+                    .rounded(px(t::radius_lg() - 4.0))
                     .cursor_pointer()
                     .bg(picked_bg(&format!("mention-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
@@ -4142,9 +4153,8 @@ fn mention_suggestions(
                             cx.notify();
                         }),
                     )
-            }))
-            .into_any_element(),
-    )
+            })),
+    ))
 }
 
 fn emoji_suggestions(
@@ -4162,21 +4172,16 @@ fn emoji_suggestions(
     let scroll = suggest_scroll("emoji-autocomplete", Some(at));
     let offset = customs.len();
     let composer = composer.clone();
-    Some(
+    Some(suggest_frame(
+        "emoji-autocomplete-bar",
+        &scroll,
         div()
             .id("emoji-autocomplete")
-            .absolute()
-            .bottom_full()
-            .left_0()
-            .right_0()
-            .mb(px(4.0))
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .rounded(px(t::radius_lg()))
-            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
-            .shadow_lg()
             .children(customs.iter().enumerate().map(|(ix, hit)| {
                 let composer = composer.clone();
                 let picture = images::cache().get(&hit.url);
@@ -4187,7 +4192,7 @@ fn emoji_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::radius_md()))
+                    .rounded(px(t::radius_lg() - 4.0))
                     .cursor_pointer()
                     .bg(picked_bg(&format!("custom-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
@@ -4242,7 +4247,7 @@ fn emoji_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::radius_md()))
+                    .rounded(px(t::radius_lg() - 4.0))
                     .cursor_pointer()
                     .bg(picked_bg(&format!("emoji-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
@@ -4272,9 +4277,8 @@ fn emoji_suggestions(
                             cx.notify();
                         }),
                     )
-            }))
-            .into_any_element(),
-    )
+            })),
+    ))
 }
 
 fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
