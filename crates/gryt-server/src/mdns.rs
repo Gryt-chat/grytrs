@@ -451,7 +451,8 @@ pub fn sync(db: &Connection) {
 }
 
 pub fn start(cfg: &Config, db: &Connection) {
-    if !cfg.mdns {
+    // SERVER_DISCOVERABLE=false wins over the stored flag, which it only seeds on a new database.
+    if !cfg.mdns || !cfg.discoverable {
         return;
     }
     let interface = std::env::var("MDNS_INTERFACE").ok().and_then(|v| v.parse().ok());
