@@ -11,12 +11,12 @@ const DISMISSED_KEY: &str = "serviceStatusDismissed";
 
 static BAR_TICK: std::sync::Mutex<Option<(u32, std::time::Instant)>> = std::sync::Mutex::new(None);
 
-// The bar's target moves every 3 s at most and the bar springs to it, rather than stepping each percent.
+// The bar's target moves every 0.5 s at most and the bar springs to it, rather than stepping each percent.
 fn bar_target(p: u32) -> u32 {
     let mut tick = BAR_TICK.lock().expect("update bar");
     let now = std::time::Instant::now();
     match tick.as_mut() {
-        Some((held, at)) if p >= *held && p < 100 && now.duration_since(*at).as_secs_f32() < 3.0 => *held,
+        Some((held, at)) if p >= *held && p < 100 && now.duration_since(*at).as_secs_f32() < 0.5 => *held,
         _ => {
             *tick = Some((p, now));
             p
