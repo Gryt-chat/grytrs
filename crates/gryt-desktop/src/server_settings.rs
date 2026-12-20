@@ -96,6 +96,7 @@ pub fn dialog(
         let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
         let rail = rail(view, &tabs, open, &pages, drawer, cx);
         let page = page(c, view, open, emoji, overview, scroll, cx);
+        let page = div().relative().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(crate::ui::scrollbar("server-settings-page-bar", scroll)).into_any_element();
         card = card.child(if drawer {
             crate::settings_drawer::layer(view.settings_drawer_open, page, rail, w - 2.0 * 20.0, cx)
         } else {
@@ -294,6 +295,7 @@ fn page(
         .min_w(px(0.0))
         .min_h(px(0.0))
         .pl_4()
+        .pr(px(if crate::ui::overflows(scroll) { crate::ui::SCROLLBAR } else { 0.0 }))
         .overflow_y_scroll();
 
     if !known {
