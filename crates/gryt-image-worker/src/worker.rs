@@ -142,6 +142,7 @@ impl Worker {
             self.errors.fetch_add(1, Ordering::Relaxed);
             if self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(GAVE_UP)))).is_ok() {
                 forget_tries(&self.cfg.data_dir, &tries);
+                self.drop_refused(&job.raw_s3_key);
             }
             return;
         }
@@ -176,11 +177,21 @@ impl Worker {
         if let Err(msg) = result {
             eprintln!("[ImageWorker] Job {job_id} failed: {msg}");
             self.errors.fetch_add(1, Ordering::Relaxed);
-            if let Err(e) = self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(&msg)))) {
-                eprintln!("Failed to update job status {e}");
+            match self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(&msg)))) {
+                Ok(_) => self.drop_refused(&job.raw_s3_key),
+                Err(e) => eprintln!("Failed to update job status {e}"),
             }
         }
         forget_tries(&self.cfg.data_dir, &tries);
+    }
+
+    // A refused chat file is still offered as a download, so only the other uses' originals go.
+    fn drop_refused(&self, raw_key: &str) {
+        if raw_key.starts_with("quarantine/") && !raw_key.starts_with("quarantine/uploads/")
+            && let Err(e) = self.store.delete(raw_key)
+        {
+            eprintln!("[ImageWorker] Could not delete refused {raw_key} {e}");
+        }
     }
 
     fn quarantine_job(&self, job_id: &str, file_id: &str, raw_key: &str, raw_bytes: i64, u: Use) -> Result<(), String> {
@@ -541,6 +552,34 @@ fn a_job_that_keeps_killing_the_worker_is_given_up() {
     let (status, msg): (String, String) = w.db(|d| d.query_row("SELECT status, error_message FROM image_jobs", [], |r| Ok((r.get(0)?, r.get(1)?)))).unwrap();
     assert_eq!((status.as_str(), msg.as_str()), ("error", GAVE_UP));
     assert_eq!(begin_try(&dir, "job:job"), 1);
+    drop(w);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_refused_original_is_deleted_unless_it_is_a_chat_file() {
+    let dir = std::env::temp_dir().join(format!("gryt-refused-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::new(dir.join("gryt"));
+    for key in ["quarantine/avatars/a", "quarantine/uploads/b"] {
+        store.put(key, b"not a picture", "image/png").unwrap();
+    }
+    let d = db::open(&dir).unwrap();
+    d.execute_batch(
+        "CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, file_id TEXT, status TEXT, raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER, error_message TEXT, created_at TEXT, updated_at TEXT);
+         INSERT INTO image_jobs VALUES ('ja', 'a', 'queued', 'quarantine/avatars/a', 'image/png', 13, NULL, '1', '1'), ('jb', 'b', 'queued', 'quarantine/uploads/b', 'image/png', 13, NULL, '2', '2');",
+    )
+    .unwrap();
+    drop(d);
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: None, backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: true, allow_unjailed: false, image_jail: None };
+    let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
+    w.run_one("ja");
+    w.run_one("jb");
+    let errors: i64 = w.db(|d| d.query_row("SELECT COUNT(*) FROM image_jobs WHERE status = 'error'", [], |r| r.get(0))).unwrap();
+    assert_eq!(errors, 2);
+    assert!(store.get("quarantine/avatars/a", 64).is_err());
+    assert!(!dir.join("gryt/quarantine/avatars/a.meta").exists());
+    assert_eq!(store.get("quarantine/uploads/b", 64).unwrap(), b"not a picture");
     drop(w);
     let _ = std::fs::remove_dir_all(dir);
 }
