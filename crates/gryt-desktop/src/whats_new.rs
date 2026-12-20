@@ -392,11 +392,12 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let newest = shown.releases.first().cloned().unwrap_or_default();
     let several = shown.releases.len() > 1 || shown.ahead.is_some();
     crate::sticky::begin("whats-new");
+    let top;
     let mut pad = div().id("whats-new-pad").flex_1().min_h_0().track_scroll(&scroll()).overflow_y_scroll().px(px(PAD_X)).pb_1().flex().flex_col();
     match &shown.ahead {
         Some(ahead) => {
             let count = shown.releases.len();
-            pad = pad.child(head(wn::server_runs(&ahead.running), wn::ahead_line(count, shown.capped, &ahead.latest)));
+            top = Some(head(wn::server_runs(&ahead.running), wn::ahead_line(count, shown.capped, &ahead.latest)));
             if count == 0 {
                 pad = pad.child(text_14(ahead.empty.clone()).mt_4().pt(px(11.0)).border_t_1().border_color(rgb(t::BORDER)));
             } else {
@@ -411,17 +412,16 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         }
         None if shown.releases.is_empty() => {
             let (from, to) = shown.jump.clone().unwrap_or_default();
-            pad = pad
-                .child(head_with(wn::UPDATED.into(), jump(&from, &to)))
-                .child(text_14(wn::NO_NOTES).mt_4().pt(px(11.0)).border_t_1().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)));
+            top = Some(head_with(wn::UPDATED.into(), jump(&from, &to)));
+            pad = pad.child(text_14(wn::NO_NOTES).mt_4().pt(px(11.0)).border_t_1().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)));
         }
         None => {
             let title = wn::greeting(several && shown.jump.is_none(), shown.since.as_deref());
-            let top = match &shown.jump {
+            top = Some(match &shown.jump {
                 Some((from, to)) => head_with(title, jump(from, to)),
                 None => head(title, wn::meta(&shown.releases, several, shown.capped)),
-            };
-            pad = pad.child(top).children(picture(card, &shown.releases));
+            });
+            pad = pad.children(picture(card, &shown.releases));
             pad = if several { pad.child(release_list(&shown.releases, cx)) } else { pad.child(release_body(&newest, cx)) };
         }
     }
@@ -445,9 +445,13 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .id("whats-new-link")
                 .cursor_pointer()
                 .text_size(px(13.44))
+                .flex()
+                .items_center()
+                .gap_1()
                 .text_color(rgb(t::ACCENT_11))
                 .underline()
                 .child(label)
+                .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 13.0, t::ACCENT_11))
                 .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&href))),
         )
         .child(ui::button("whats-new-done", ui::Tone::Primary, ui::Size::Small).child(wn::DONE).on_release(
@@ -458,6 +462,11 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         ));
     let popup = crate::ui::sheet(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
+        // The greeting stays put above the notes; a hairline shows once they scroll under it.
+        .children(top.map(|h| {
+            let under = scroll().offset().y < px(0.0);
+            h.flex_none().px(px(PAD_X)).pb_3().border_b_1().border_color(if under { rgb(t::BORDER).into() } else { gpui::transparent_black() })
+        }))
         .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(pad).children(crate::sticky::pinned("whats-new", &scroll(), PAD_X, PAD_X)).children(crate::ui::scrollbar_inset("whats-new-bar", &scroll(), t::radius_surface())))
         .child(foot);
     if UNSEEN.load(Ordering::Relaxed) && RETRIES.load(Ordering::Relaxed) < 3 {
