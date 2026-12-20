@@ -35,7 +35,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(
         crate::ui::scrim("server-plugins")
             .child(
-                div()
+                crate::ui::with_bar("server-plugins-popup", div()
                     .id("server-plugins-popup")
                     .flex()
                     .flex_col()
@@ -83,7 +83,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 .child(muted_xs(sp::MISSING_BODY)),
                         )
                     }))
-                    .child(list),
+                    .child(list)),
             )
             .into_any_element(),
     )

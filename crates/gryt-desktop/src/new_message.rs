@@ -293,7 +293,7 @@ fn list(
             .child(text)
             .into_any_element();
     }
-    div()
+    crate::ui::with_bar("nm-list", div()
         .id("nm-list")
         .flex()
         .flex_col()
@@ -305,7 +305,7 @@ fn list(
                 .iter()
                 .map(|c| row(view, c, mode, waiting, cx))
                 .collect::<Vec<_>>(),
-        )
+        ))
         .into_any_element()
 }
 

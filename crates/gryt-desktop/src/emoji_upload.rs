@@ -383,7 +383,7 @@ pub fn pane(
     if !list.is_empty() {
         box_ = box_
             .child(
-                div()
+                crate::ui::with_bar("emoji-pending", div()
                     .id("emoji-pending")
                     .flex()
                     .flex_col()
@@ -394,7 +394,7 @@ pub fn pane(
                         fields
                             .get(at)
                             .map(|field| row(at, item.id, item, field, busy, cx))
-                    })),
+                    }))),
             )
             .child(
                 div()

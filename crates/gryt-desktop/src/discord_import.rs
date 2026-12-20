@@ -265,7 +265,7 @@ pub fn dialog(
                 title(di::PICK_TITLE).into_any_element(),
                 hint(di::pick_hint(d.dms.len())).into_any_element(),
                 div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(query.clone()).into_any_element(),
-                div()
+                crate::ui::with_bar("discord-dms", div()
                     .id("discord-dms")
                     .flex()
                     .flex_col()
@@ -310,7 +310,7 @@ pub fn dialog(
                                     cx.notify();
                                 }),
                             )
-                    }))
+                    })))
                     .into_any_element(),
                 div()
                     .flex()
@@ -385,7 +385,7 @@ pub fn dialog(
         },
     };
 
-    Some(backdrop("discord-dialog", popup("discord-popup").child(header).children(body)))
+    Some(backdrop("discord-dialog", crate::ui::with_bar("discord-popup", popup("discord-popup").child(header).children(body))))
 }
 
 fn shine(label: &'static str) -> impl IntoElement {
@@ -616,7 +616,7 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     };
 
     let list = |id: &'static str, files: &[di::LeftOut]| {
-        div()
+        crate::ui::with_bar(id, div()
             .id(id)
             .flex()
             .flex_col()
@@ -630,7 +630,7 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_3()
                     .child(div().flex_1().min_w_0().truncate().child(f.name.clone()))
                     .children(f.size.map(|s| div().text_color(rgb(t::MUTED)).child(di::format_file_size(s))))
-            }))
+            })))
     };
     let section_title = |s: &'static str| {
         div().text_size(px(13.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(s)
@@ -680,5 +680,5 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .children(can_retry.then(|| div().flex().child(small("discord-gone-again", ui::Tone::Neutral, "Try again", again(&gone), cx))))
         }))
         .child(div().flex().justify_end().child(small("discord-receipt-close", ui::Tone::Neutral, "Close", close, cx)));
-    Some(backdrop("discord-receipt-backdrop", popup))
+    Some(backdrop("discord-receipt-backdrop", crate::ui::with_bar("discord-receipt", popup)))
 }

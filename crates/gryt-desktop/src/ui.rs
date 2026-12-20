@@ -1123,6 +1123,13 @@ pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::
     }))
 }
 
+// Wraps a scroll area so it shows the shared bar; the handle is kept per id, so callers hold no field for it.
+pub fn with_bar(id: &'static str, area: gpui::Stateful<gpui::Div>) -> gpui::Div {
+    thread_local!(static HANDLES: std::cell::RefCell<std::collections::HashMap<&'static str, gpui::ScrollHandle>> = Default::default());
+    let handle = HANDLES.with_borrow_mut(|m| m.entry(id).or_insert_with(gpui::ScrollHandle::new).clone());
+    div().relative().flex().flex_col().min_h_0().child(area.track_scroll(&handle)).children(scrollbar(id, &handle))
+}
+
 // `end` keeps the track clear of something floating over the list's bottom.
 pub fn list_scrollbar(id: &'static str, state: &gpui::ListState, end: f32) -> Option<gpui::AnyElement> {
     let max = f32::from(state.max_offset_for_scrollbar().y);
