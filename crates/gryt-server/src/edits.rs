@@ -72,6 +72,10 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "Failed to add reaction", |db| {
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        if let Some(refusal) = crate::send::voice_write_refusal(state, db, &sid, &conversation_id)? {
+            conn.emit("chat:error", refusal.into());
+            return Ok(());
+        }
         if !permissions::may_in_channel(db, &conversation_id, Some(&sid), "add_reactions", Some(&gryt)) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to react here.", "permission": "add_reactions" }));
             return Ok(());
@@ -229,6 +233,10 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 return Ok(());
             }
         };
+        if let Some(refusal) = crate::send::voice_write_refusal(state, db, sid, &conversation_id)? {
+            conn.emit("chat:error", refusal.into());
+            return Ok(());
+        }
         let Some(message) = msgs::message_by_id(db, &conversation_id, &message_id)? else {
             conn.emit("chat:error", "Message not found".into());
             return Ok(());
@@ -347,6 +355,10 @@ pub(crate) fn vote(state: &State, conn: &Conn, p: &Value) {
         let now = crate::time::now_ms();
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, now)? else { return Ok(()) };
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        if let Some(refusal) = crate::send::voice_write_refusal(state, db, &sid, &conversation_id)? {
+            conn.emit("chat:error", refusal.into());
+            return Ok(());
+        }
         if !permissions::may_in_channel(db, &conversation_id, Some(&sid), "add_reactions", Some(&gryt)) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to vote here.", "permission": "add_reactions" }));
             return Ok(());
@@ -449,6 +461,10 @@ pub(crate) fn pins(state: &State, conn: &Conn, p: &Value) {
     let result = (|| -> rusqlite::Result<()> {
         if let Err(refusal) = crate::chat::conversation_access(&db, conversation_id, &sid)? {
             conn.emit("chat:error", refusal);
+            return Ok(());
+        }
+        if crate::send::voice_text(&db, conversation_id)? == Some(false) {
+            conn.emit("chat:error", crate::send::VOICE_TEXT_OFF.into());
             return Ok(());
         }
         let hidden = msgs::blocked_server_ids_for(&db, &sid)?;

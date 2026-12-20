@@ -96,6 +96,17 @@ pub(crate) fn in_call(clients: &std::collections::HashMap<String, crate::http::C
     clients.values().any(|c| c.server_user_id.as_deref() == Some(sid) && c.voice.has_joined_channel && c.voice.voice_channel_id == channel_id)
 }
 
+pub(crate) const VOICE_TEXT_OFF: &str = "Text chat is disabled in this voice channel";
+
+// Why this person can't react, vote or edit in a voice channel's text, or None when they can.
+pub(crate) fn voice_write_refusal(state: &State, db: &Connection, sid: &str, channel_id: &str) -> rusqlite::Result<Option<&'static str>> {
+    Ok(match voice_text(db, channel_id)? {
+        None => None,
+        Some(false) => Some(VOICE_TEXT_OFF),
+        Some(true) => (!in_call(&state.clients.lock().unwrap(), sid, channel_id)).then_some("You must be connected to this voice channel"),
+    })
+}
+
 pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
     let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
     let voice = voice_text(db, channel_id)?.is_some();
@@ -695,5 +706,13 @@ mod tests {
         assert!(super::in_call(&clients, "ua", "lounge"), "a second device of someone in the call counts");
         assert!(!super::in_call(&clients, "ua", "quiet"));
         assert!(!super::in_call(&clients, "ub", "lounge"));
+
+        let state = crate::http::State::new(crate::Config::from_map(&Default::default()), None);
+        *state.clients.lock().unwrap() = clients;
+        let refusal = |sid, id| super::voice_write_refusal(&state, &db, sid, id).unwrap();
+        assert_eq!(refusal("ua", "lounge"), None);
+        assert_eq!(refusal("ub", "lounge"), Some("You must be connected to this voice channel"), "a reaction from outside the call");
+        assert_eq!(refusal("ua", "quiet"), Some(super::VOICE_TEXT_OFF));
+        assert_eq!((refusal("ub", "general"), refusal("ub", "dm_x")), (None, None));
     }
 }
