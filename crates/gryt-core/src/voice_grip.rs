@@ -13,7 +13,7 @@ impl Default for Stop {
 }
 
 pub const PRESET_1: i64 = 352;
-pub const MIN_CHAT_WIDTH: i64 = 200;
+pub const MIN_CHAT_WIDTH: i64 = 320;
 const MIN_CHAT_BESIDE_PRESET: i64 = 360;
 const SNAP_PX: i64 = 8;
 const GOLDEN: f64 = 0.618;
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn the_shown_width_carries_the_gutter_and_leaves_the_chat_its_floor() {
         assert_eq!(shown_width(Stop::At(PRESET_1), WIDE), 368);
-        assert_eq!(shown_width(Stop::At(5_000), WIDE), WIDE - 200);
+        assert_eq!(shown_width(Stop::At(5_000), WIDE), WIDE - 320);
     }
 
     #[test]
@@ -188,7 +188,8 @@ mod tests {
 
     #[test]
     fn preset_two_is_dropped_when_it_crowds_either_side() {
-        assert_eq!(presets(760), Some((352, 470)));
+        assert_eq!(presets(900), Some((352, 556)));
+        assert_eq!(presets(760), None);
         assert_eq!(presets(500), None);
     }
 

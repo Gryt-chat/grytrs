@@ -11241,17 +11241,6 @@ fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Clie
     vec![div().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).gap_4().children(banners).child(div().flex().flex_1().min_h(px(0.0)).when(!view.tiny(), |d| d.gap_4()).children(row)).into_any_element()]
 }
 
-thread_local!(static CHAT_HOLD: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) });
-
-fn chat_hold_width(holding: bool) -> f32 {
-    if !holding {
-        if let Some(b) = probe::bounds("thread-slot") {
-            CHAT_HOLD.set(f32::from(b.size.width));
-        }
-    }
-    CHAT_HOLD.get()
-}
-
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
@@ -12483,15 +12472,14 @@ impl Render for Client {
         let room = view.voice_room();
         let voice_full = view.voice_full();
         let past_chat = view.dragged_past_chat();
-        let chat_gone = (voice_full || past_chat) && view.voice_stop != gryt_core::voice_grip::Stop::Hidden && voice_open.is_some();
-        let chat_shown = call_motion::fade("chat-shown", !chat_gone, 220.0, now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
-        let chat_hold = chat_hold_width(chat_shown < 1.0);
         let width = match view.voice_stop {
             _ if voice_full => room,
             gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
             stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
         } as f32;
-        let voice_panel = panel_motion::voice(voice_open, width)
+        let motion = panel_motion::voice(voice_open, width);
+        let voice_drawn = motion.as_ref().map_or(0.0, |m| m.1);
+        let voice_panel = motion
             // Gryt springs the width and the gutter together and lets the content reflow.
             .and_then(|(id, width, full, sliding)| voice_view::panel(&view, Some(&id), if sliding { full } else { width }, voice_view::panel_height(), voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| voice_view::measured(panel_motion::voice_slot(p, width, full))));
         {
@@ -12653,22 +12641,26 @@ impl Render for Client {
                         }
                     })
                 .into_iter()
-                .chain(voice_panel.filter(|_| !view.tiny()))
-                .chain(grip.filter(|_| !view.tiny()))
-                .chain([
-                    div()
+                .chain([{
+                    let voice_panel = voice_panel.filter(|_| !view.tiny());
+                    // The chat never lays out under its floor: past it, the voice panel covers it while it fades and shrinks behind.
+                    let floor = gryt_core::voice_grip::MIN_CHAT_WIDTH as f32;
+                    let (chat_left, covered) = if voice_panel.is_some() {
+                        let left = voice_drawn.min((room as f32 - floor).max(0.0));
+                        (left, ((voice_drawn - left) / floor).clamp(0.0, 1.0))
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let chat_slot = div()
                         .relative()
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
-                        .when(chat_shown <= 0.0, |d| d.hidden())
-                        // Leaving or coming back, the chat keeps the width it had and is clipped and faded rather than reflowed.
-                        .when(chat_shown < 1.0, |d| d.overflow_hidden().opacity(chat_shown).mr(px(-16.0 * (1.0 - chat_shown))))
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
                         }))
-                        .child(if chat_shown < 1.0 { div().flex().flex_none().h_full().w(px(chat_hold)).child(chat).into_any_element() } else { chat })
+                        .child(chat)
                         .child(probe::probe("thread-slot"))
                         .child(
                             div()
@@ -12710,9 +12702,27 @@ impl Render for Client {
                             &self.actions,
                             &self.thread_composer,
                             cx,
-                        ))
-                        .into_any_element(),
-                ])
+                        ));
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right_0()
+                                .left(px(chat_left))
+                                .flex()
+                                .opacity(1.0 - covered)
+                                .child(ui::scaled(1.0 - 0.06 * covered, chat_slot)),
+                        )
+                        .children(voice_panel.map(|p| div().flex_none().h_full().occlude().child(p)))
+                        .children(grip.filter(|_| !view.tiny()))
+                        .into_any_element()
+                }])
                 .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx)))
                 .collect();
                 with_banners(&view, row, cx) }

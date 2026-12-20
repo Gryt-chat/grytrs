@@ -18,11 +18,9 @@ impl Render for NoGhost {
 
 pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dragging = view.grip_from.is_some();
-    // The panel's gutter is Gryt's gap, so the row's gap on either side of this column is taken back.
     div()
         .relative()
         .w(px(0.0))
-        .mx(px(-16.0))
         .flex_none()
         // Deferred: the chat paints after this column and would cover the grip's right half.
         .child(gpui::deferred(crate::fade::fill(
