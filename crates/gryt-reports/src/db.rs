@@ -453,7 +453,7 @@ pub fn record_digest(db: &Connection, sent_at: &str, covering: &str, sent_to: i6
 }
 
 pub fn last_digest_at(db: &Connection) -> rusqlite::Result<Option<String>> {
-    Ok(db.query_row("SELECT sent_at FROM digest_runs WHERE sent_to > 0 ORDER BY sent_at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).optional()?.filter(|s| !s.is_empty()))
+    Ok(db.query_row("SELECT sent_at FROM digest_runs ORDER BY sent_at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).optional()?.filter(|s| !s.is_empty()))
 }
 
 pub fn waitlist_by_plan(db: &Connection) -> rusqlite::Result<Vec<(String, i64)>> {
@@ -473,12 +473,10 @@ pub fn waitlist_count(db: &Connection) -> rusqlite::Result<i64> {
 }
 
 #[test]
-fn empty_digest_attempts_do_not_suppress_retries() {
+fn an_empty_digest_run_still_counts_as_the_last_one() {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(include_str!("migrate.sql")).unwrap();
-    record_digest(&db, "2026-01-01", "week", 0).unwrap();
-    assert_eq!(last_digest_at(&db).unwrap(), None);
     record_digest(&db, "2026-01-02", "week", 2).unwrap();
     record_digest(&db, "2026-01-03", "week", 0).unwrap();
-    assert_eq!(last_digest_at(&db).unwrap().as_deref(), Some("2026-01-02"));
+    assert_eq!(last_digest_at(&db).unwrap().as_deref(), Some("2026-01-03"));
 }

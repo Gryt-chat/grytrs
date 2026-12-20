@@ -439,7 +439,7 @@ fn get(st: &State, path: &str, pathname: &str, q: &[(String, String)], actor: &A
         "/admin/digest/mark.png" => Ok(Out::Raw(200, vec![("content-type", "image/png".into()), ("cache-control", "no-store".into())], crate::mail::MARK.to_vec())),
         "/admin/digest/preview" => {
             let now = time::now_ms();
-            let week = if q.iter().any(|(k, v)| k == "live" && v == "1") { crate::digest::week_for(&db, now).map_err(internal)? } else { crate::digest::sample_week(now) };
+            let week = if query(&q, "live") == Some("1") { crate::digest::week_for(&db, now).map_err(internal)? } else { crate::digest::sample_week(now) };
             let html = crate::digest_mail::render(&week, st.cfg.public_url.as_deref()).html;
             let inline = format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, crate::mail::MARK));
             let html = html.replacen(&format!("cid:{}", crate::digest_mail::MARK_CID), &inline, 1);
