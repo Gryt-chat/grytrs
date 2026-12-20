@@ -578,6 +578,18 @@ fn jump_gone(st: &mut Shared) {
     toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
 }
 
+// Toasts and the "said no" dialog are app-wide in Gryt, whichever server relayed them.
+fn take_app_wide(from: &mut Shared) -> (Vec<toasts::Toast>, bool) {
+    (std::mem::take(&mut from.toasts), std::mem::take(&mut from.pairing.denied))
+}
+
+fn show_app_wide(to: &mut Shared, (moved, denied): (Vec<toasts::Toast>, bool)) {
+    for toast in moved {
+        toasts::push(to, toast);
+    }
+    to.pairing.denied |= denied;
+}
+
 pub(crate) fn leave_window(st: &mut Shared) {
     if let Some((run, exhausted)) = st.present.take() {
         st.messages = run;
@@ -3614,12 +3626,9 @@ impl Client {
 
     fn tick(&mut self) {
         for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
-            let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
-            if !moved.is_empty() {
-                let mut st = self.shared.lock().expect("ui state");
-                for toast in moved {
-                    toasts::push(&mut st, toast);
-                }
+            let carried = take_app_wide(&mut server.shared.lock().expect("ui state"));
+            if !carried.0.is_empty() || carried.1 {
+                show_app_wide(&mut self.shared.lock().expect("ui state"), carried);
             }
         }
         let opened = {
@@ -15515,6 +15524,22 @@ mod send_queue_tests {
         assert!(super::take_draft(&mut st, "c", Some("thread"), false, false).is_none());
         assert_eq!(super::take_draft(&mut st, "c", None, false, false).unwrap().text, "hi");
         assert!(st.returned_uploads.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::*;
+
+    #[test]
+    fn a_background_servers_toast_and_denial_reach_the_active_one() {
+        let (mut from, mut to) = (Shared::default(), Shared::default());
+        toasts::push(&mut from, toasts::line("approve-ask-Mac", "A Mac wants to be approved", toasts::Tone::Plain, now_ms()));
+        from.pairing.denied = true;
+        show_app_wide(&mut to, take_app_wide(&mut from));
+        assert!(from.toasts.is_empty() && !from.pairing.denied);
+        assert_eq!(to.toasts.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["approve-ask-Mac"]);
+        assert!(to.pairing.denied);
     }
 }
 
