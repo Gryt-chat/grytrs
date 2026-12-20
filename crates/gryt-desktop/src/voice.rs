@@ -80,6 +80,10 @@ impl Engine {
             if share_packet(line) {
                 return;
             }
+            if let Some(got) = line.strip_prefix("exclusive ") {
+                eprintln!("voice    exclusive mode {}", if got.trim() == "1" { "in use" } else { "not in use" });
+                return;
+            }
             if let Some(on) = line.strip_prefix("share ") {
                 let asked = SHARE_ASKED.load(std::sync::atomic::Ordering::Relaxed);
                 match on.trim().parse::<usize>() {
