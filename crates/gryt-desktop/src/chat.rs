@@ -274,20 +274,49 @@ impl gpui::Element for Pills {
             crate::probe::record(key, gpui::Bounds::from_corners(a, gpui::point(right, a.y + layout.line_height())));
         }
         self.child.paint(window, cx);
-        for (range, url) in &self.emoji {
-            let Some(font) = layout.line_layout_for_index(range.start).map(|l| f32::from(l.font_size())) else { continue };
-            let (Some(a), Some(b)) = (layout.position_for_index(range.start), layout.position_for_index(range.end)) else { continue };
-            let Some(picture) = emoji_picture(url, cx) else { continue };
-            if a.y != b.y {
-                continue;
+        struct Placed {
+            range: std::ops::Range<usize>,
+            row: f32,
+            x0: f32,
+            x1: f32,
+            top: f32,
+            side: f32,
+            wide: f32,
+            picture: Option<std::sync::Arc<gpui::RenderImage>>,
+        }
+        let placed: Vec<Placed> = self
+            .emoji
+            .iter()
+            .filter_map(|(range, url)| {
+                let font = f32::from(layout.line_layout_for_index(range.start)?.font_size());
+                let (a, b) = (layout.position_for_index(range.start)?, layout.position_for_index(range.end)?);
+                if a.y != b.y {
+                    return None;
+                }
+                let side = font * self.emoji_em;
+                let picture = emoji_picture(url, cx);
+                let wide = picture.as_ref().map_or(side, |p| side * p.size(0).width.0 as f32 / (p.size(0).height.0 as f32).max(1.0));
+                let top = f32::from(a.y) + (f32::from(layout.line_height()) - side) / 2.0 + font * t::TEXT_LIFT_EM;
+                Some(Placed { range: range.clone(), row: f32::from(a.y), x0: f32::from(a.x), x1: f32::from(b.x), top, side, wide, picture })
+            })
+            .collect();
+        // Emoji sent with nothing between them touch; each run is centred in the space its gaps take.
+        let mut i = 0;
+        while i < placed.len() {
+            let mut j = i + 1;
+            while j < placed.len() && placed[j].range.start == placed[j - 1].range.end && placed[j].row == placed[i].row {
+                j += 1;
             }
-            let side = font * self.emoji_em;
-            let (x0, x1) = (f32::from(a.x), f32::from(b.x));
-            let top = f32::from(a.y) + (f32::from(layout.line_height()) - side) / 2.0 + font * t::TEXT_LIFT_EM;
-            let size = picture.size(0);
-            let wide = side * size.width.0 as f32 / (size.height.0 as f32).max(1.0);
-            let bounds = gpui::Bounds::new(gpui::point(px((x0 + x1 - wide) / 2.0), px(top)), gpui::size(px(wide), px(side)));
-            let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture, 0, false);
+            let run = &placed[i..j];
+            let mut x = (run[0].x0 + run[run.len() - 1].x1 - run.iter().map(|p| p.wide).sum::<f32>()) / 2.0;
+            for p in run {
+                if let Some(picture) = &p.picture {
+                    let bounds = gpui::Bounds::new(gpui::point(px(x), px(p.top)), gpui::size(px(p.wide), px(p.side)));
+                    let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture.clone(), 0, false);
+                }
+                x += p.wide;
+            }
+            i = j;
         }
     }
 }
