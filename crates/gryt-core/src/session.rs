@@ -496,6 +496,8 @@ pub struct Session {
     setup: Option<Value>,
     identify_nonce: Option<String>,
     gate: Gate,
+    healed_at: i64,
+    nonce_retried_at: i64,
 }
 
 impl Session {
@@ -520,6 +522,8 @@ impl Session {
             setup: None,
             identify_nonce: None,
             gate: Gate::Open,
+            healed_at: 0,
+            nonce_retried_at: 0,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -2302,6 +2306,32 @@ impl Session {
             events::SERVER_ERROR => {
                 let refusal = Refusal { server_error: true, ..Refusal::from_value(&first) };
                 let why = refusal.describe();
+                let now = now_ms();
+                match refusal.error.as_deref().filter(|_| !refusal.plain) {
+                    Some("token_invalid") => {
+                        self.access_token = None;
+                        if !cooled(&mut self.healed_at, now) {
+                            return Vec::new();
+                        }
+                        let frame = match self.refresh_token.as_deref().filter(|t| !t.is_empty()) {
+                            Some(t) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                            None => socketio::encode_event(events::JOIN, &[self.join_payload()]),
+                        };
+                        return vec![Action::Send(frame)];
+                    }
+                    Some("join_required") => {
+                        return vec![Action::SendLater { delay_ms: 500, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) }];
+                    }
+                    Some("identity_verification_failed") if first["reason"] == "nonce_mismatch" && cooled(&mut self.nonce_retried_at, now) => {
+                        return self.send_join();
+                    }
+                    Some("join_refused" | "banned" | "membership_required") => {
+                        self.access_token = None;
+                        self.refresh_token = None;
+                        return self.fail_with(why, refusal);
+                    }
+                    _ => {}
+                }
                 if self.state == State::Joined {
                     vec![Action::Event(Event::Refused(why, refusal))]
                 } else {
@@ -2415,6 +2445,15 @@ impl Session {
         self.state = State::Failed;
         vec![Action::Event(Event::Refused(why, refusal))]
     }
+}
+
+// One heal per 10 s, as the web client: a server refusing every try must not get a loop.
+fn cooled(last: &mut i64, now: i64) -> bool {
+    if now - *last < 10_000 {
+        return false;
+    }
+    *last = now;
+    true
 }
 
 fn screen_state(shares: &[(String, String)]) -> serde_json::Value {
@@ -3027,6 +3066,31 @@ mod tests {
                 protocol::Refusal { error: Some("something".into()), plain: true, server_error: true, ..Default::default() }
             )]
         );
+    }
+
+    #[test]
+    fn a_server_error_after_the_join_heals_or_ends_as_the_web_client_does() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_frame(r#"42["server:error",{"error":"token_invalid","message":"Invalid access token."}]"#);
+        assert_eq!(sent(&out), vec![r#"42["token:refresh",{"refreshToken":"rt"}]"#]);
+        assert!(events(&out).is_empty() && s.access_token().is_none());
+        assert!(s.on_frame(r#"42["server:error",{"error":"token_invalid"}]"#).is_empty(), "once per cooldown");
+
+        let out = s.on_frame(r#"42["server:error",{"error":"join_required"}]"#);
+        assert!(matches!(&out[..], [Action::SendLater { delay_ms: 500, frame }] if frame.starts_with(r#"42["server:join""#)));
+
+        let out = s.on_frame(r#"42["server:error",{"error":"membership_required","message":"gone"}]"#);
+        assert_eq!(s.state(), State::Failed);
+        assert!(matches!(&events(&out)[..], [Event::Refused(..)]));
+        assert!(s.access_token().is_none());
+        assert!(s.on_frame(r#"42["server:error",{"error":"token_invalid"}]"#).iter().all(|a| !matches!(a, Action::Send(f) if f.contains("rt"))));
+
+        let mut s = session();
+        let out = s.on_frame(r#"42["server:error",{"error":"identity_verification_failed","reason":"nonce_mismatch"}]"#);
+        assert_eq!((s.state(), sent(&out).len()), (State::Joining, 1));
+        s.on_frame(r#"42["server:error",{"error":"identity_verification_failed","reason":"nonce_mismatch"}]"#);
+        assert_eq!(s.state(), State::Failed, "a second one inside the cooldown ends the join");
     }
 
     #[test]
