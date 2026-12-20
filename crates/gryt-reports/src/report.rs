@@ -97,11 +97,11 @@ fn permissions(raw: Option<&Value>) -> Value {
 }
 
 fn extras(raw: Option<&Value>, max: usize) -> Value {
-    let Some(o) = object(raw) else { return Value::Null };
+    let Some(v @ Value::Obj(_)) = raw else { return Value::Null };
     if max == 0 {
         return Value::Null;
     }
-    let Some(text) = json::stringify_max(&Value::Obj(o.clone()), max) else { return Value::Null };
+    let Some(text) = json::stringify_max(v, max) else { return Value::Null };
     json::parse(&text.encode_utf16().collect::<Vec<_>>()).unwrap_or(Value::Null)
 }
 
@@ -251,5 +251,23 @@ mod tests {
         let bad = |t: &str| normalise(&json::parse(&json::u(t)).unwrap(), "x", &limits).err().map(|e| e.code);
         assert_eq!((bad("[]"), bad(r#"{"type":"x"}"#), bad(r#"{"type":"bug","message":" "}"#)), (Some("invalid_body"), Some("invalid_type"), Some("empty_message")));
         assert_eq!(new_id(1_700_000_000_000, "ab"), "rep_loyw3v28ab");
+    }
+
+    #[test]
+    fn deep_extra_and_many_keys_stay_cheap() {
+        let deep = format!(r#"{{"type":"bug","message":"x","extra":{{"a":{}{}}}}}"#, "[".repeat(200_000), "]".repeat(200_000));
+        let on_worker_stack = std::thread::Builder::new().stack_size(2 << 20).spawn(move || {
+            let limits = Limits { max_message_chars: 200, max_log_lines: 2, max_log_line_chars: 80, max_extra_chars: 50 };
+            normalise(&json::parse(&json::u(&deep)).unwrap(), "x", &limits).is_ok()
+        });
+        assert!(on_worker_stack.unwrap().join().unwrap());
+        let keys = (0..60_000).rev().map(|i| format!(r#""{i}":0"#)).collect::<Vec<_>>().join(",");
+        let started = std::time::Instant::now();
+        let parsed = json::parse(&json::u(&format!(r#"{{"b":1,{keys},"a":2,"b":3}}"#))).unwrap();
+        let Value::Obj(o) = &parsed else { panic!() };
+        assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+        let names: Vec<String> = o.0.iter().map(|(k, _)| String::from_utf16_lossy(k)).collect();
+        assert_eq!((&names[..2], &names[60_000..]), (&["0".to_string(), "1".to_string()][..], &["b".to_string(), "a".to_string()][..]));
+        assert_eq!(o.get("b"), Some(&Value::Num(3.0)));
     }
 }

@@ -88,7 +88,7 @@ pub fn s(text: &str) -> Value {
 
 enum Open {
     Arr(Vec<Value>),
-    Obj(Obj, Option<JsStr>),
+    Obj(Vec<(JsStr, Value)>, std::collections::HashMap<JsStr, usize>, Option<JsStr>),
 }
 
 struct Parser<'a> {
@@ -188,7 +188,7 @@ impl Parser<'_> {
         Some(Some(match self.peek()? {
             0x7b => {
                 self.i += 1;
-                stack.push(Open::Obj(Obj::default(), None));
+                stack.push(Open::Obj(Vec::new(), Default::default(), None));
                 return Some(None);
             }
             0x5b => {
@@ -222,7 +222,16 @@ pub fn parse(text: &[u16]) -> Option<Value> {
                 return (p.i == text.len()).then_some(v);
             }
             Some(Open::Arr(a)) => a.push(v),
-            Some(Open::Obj(o, key)) => o.set(key.take()?, v),
+            Some(Open::Obj(pairs, seen, key)) => {
+                let k = key.take()?;
+                match seen.get(&k) {
+                    Some(&at) => pairs[at].1 = v,
+                    None => {
+                        seen.insert(k.clone(), pairs.len());
+                        pairs.push((k, v));
+                    }
+                }
+            }
         }
         p.ws();
         let arr = matches!(stack.last()?, Open::Arr(_));
@@ -242,7 +251,7 @@ fn member(p: &mut Parser, stack: &mut Vec<Open>, arr: bool) -> Option<Option<Val
         let k = p.string()?;
         p.ws();
         p.eat(b':').then_some(())?;
-        if let Some(Open::Obj(_, key)) = stack.last_mut() {
+        if let Some(Open::Obj(_, _, key)) = stack.last_mut() {
             *key = Some(k);
         }
     }
@@ -252,7 +261,11 @@ fn member(p: &mut Parser, stack: &mut Vec<Open>, arr: bool) -> Option<Option<Val
 fn close(stack: &mut Vec<Open>) -> Value {
     match stack.pop() {
         Some(Open::Arr(a)) => Value::Arr(a),
-        Some(Open::Obj(o, _)) => Value::Obj(o),
+        Some(Open::Obj(mut pairs, _, _)) => {
+            // JS puts array-index keys first in numeric order; a stable sort keeps the rest in insertion order.
+            pairs.sort_by_key(|(k, _)| index_of(k).map_or((1, 0), |i| (0, i)));
+            Value::Obj(Obj(pairs))
+        }
         None => Value::Null,
     }
 }

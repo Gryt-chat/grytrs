@@ -7,7 +7,7 @@ use hyper::header::HeaderValue;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use rand_core::{OsRng, RngCore};
 use rusqlite::Connection;
 
@@ -159,15 +159,20 @@ fn name_the_proxy(st: &State, peer: &str) {
 pub(crate) async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Reset> {
     let mut out = Vec::new();
     let mut body = body;
-    while let Some(frame) = body.frame().await {
-        let Ok(frame) = frame else { return Err(Reset) };
-        if let Ok(data) = frame.into_data() {
-            if out.len() + data.len() > max {
-                return Err(Reset);
+    // Node's requestTimeout: the whole body within 300 s.
+    let read = async {
+        while let Some(frame) = body.frame().await {
+            let Ok(frame) = frame else { return Err(Reset) };
+            if let Ok(data) = frame.into_data() {
+                if out.len() + data.len() > max {
+                    return Err(Reset);
+                }
+                out.extend_from_slice(&data);
             }
-            out.extend_from_slice(&data);
         }
-    }
+        Ok(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(300), read).await.map_err(|_| Reset)??;
     Ok(out)
 }
 
@@ -282,6 +287,8 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
     let raw = read_body(body, cfg.max_body_bytes).await?;
     Ok((|| {
         let app_id = auth::check_app_key(header(h, "x-gryt-app").as_deref(), header(h, "x-gryt-app-key").as_deref(), &cfg.app_keys, cfg.allow_unkeyed)?;
+        let text: Vec<u16> = String::from_utf8_lossy(&raw).encode_utf16().collect();
+        let parsed = json::parse(&text);
         let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut subject = None;
         if let Some(assertion) = header(h, "x-gryt-identity") {
@@ -295,8 +302,7 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
             return Err(HttpError::new(401, "signature_required", "X-Gryt-Identity is required"));
         }
 
-        let text: Vec<u16> = String::from_utf8_lossy(&raw).encode_utf16().collect();
-        let Some(parsed) = json::parse(&text) else { return Err(HttpError::new(400, "invalid_json", "Body is not valid JSON")) };
+        let Some(parsed) = parsed else { return Err(HttpError::new(400, "invalid_json", "Body is not valid JSON")) };
         let r = report::normalise(&parsed, &app_id, &cfg.report)?;
 
         let now = time::now_ms();
@@ -412,12 +418,16 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         }
     });
     loop {
-        let Ok((stream, addr)) = listener.accept().await else { continue };
+        let Ok((stream, addr)) = listener.accept().await else {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            continue;
+        };
         let st = st.clone();
         let peer = addr.ip().to_string();
         tokio::spawn(async move {
             let svc = service_fn(move |req| handle(st.clone(), req, peer.clone()));
-            let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), svc).await;
+            // Node's defaults: a 16 KiB header cap and 60 s to send the headers, idle keep-alive included.
+            let _ = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(60)).max_buf_size(24 * 1024).serve_connection(TokioIo::new(stream), svc).await;
         });
     }
 }
