@@ -1,6 +1,52 @@
+use std::cell::Cell;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::time::{Duration, Instant};
+
+thread_local! {
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+// Every docker command run inside `f` on this thread shares one deadline, as a Go context would.
+pub fn within<T>(limit: Duration, f: impl FnOnce() -> T) -> T {
+    let before = DEADLINE.replace(Some(Instant::now() + limit));
+    let out = f();
+    DEADLINE.set(before);
+    out
+}
+
+fn wait(child: &mut Child) -> std::io::Result<ExitStatus> {
+    let Some(by) = DEADLINE.get() else { return child.wait() };
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if Instant::now() >= by {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "context deadline exceeded"));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut p) = pipe {
+            let _ = p.read_to_end(&mut bytes);
+        }
+        bytes
+    })
+}
+
+pub fn output(cmd: &mut Command) -> std::io::Result<Output> {
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let status = wait(&mut child)?;
+    Ok(Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
 
 pub struct Check {
     pub name: &'static str,
@@ -14,13 +60,8 @@ pub fn check(name: &'static str, ok: bool, detail: impl Into<String>, fix: impl 
 }
 
 pub fn probe(name: &str, args: &[&str]) -> bool {
-    Command::new(name)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    let child = Command::new(name).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    child.and_then(|mut c| wait(&mut c)).is_ok_and(|s| s.success())
 }
 
 pub fn look_path(name: &str) -> Option<PathBuf> {
@@ -83,7 +124,7 @@ pub fn available() -> Result<(), String> {
 }
 
 pub fn inspect(name: &str, format: &str) -> Option<String> {
-    let out = Command::new("docker").args(["inspect", "-f", format, name]).stderr(Stdio::null()).output().ok()?;
+    let out = output(Command::new("docker").args(["inspect", "-f", format, name])).ok()?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !text.is_empty()).then_some(text)
 }
@@ -94,7 +135,7 @@ pub fn running(name: &str) -> bool {
 
 pub fn container_env(name: &str, key: &str) -> String {
     let format = "{{range .Config.Env}}{{println .}}{{end}}";
-    let out = std::process::Command::new("docker").args(["inspect", "--format", format, name]).output();
+    let out = output(Command::new("docker").args(["inspect", "--format", format, name]));
     let Some(all) = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()) else {
         return String::new();
     };
@@ -116,9 +157,13 @@ pub fn compose(dir: &Path, args: &[&str]) -> Result<(), String> {
     cmd.stdout(writer.try_clone().map_err(|e| e.to_string())?).stderr(writer);
     let mut child = cmd.spawn().map_err(|e| format!("docker compose: {e}"))?;
     drop(cmd);
-    let mut output = String::new();
-    let _ = reader.read_to_string(&mut output);
-    let status = child.wait().map_err(|e| e.to_string())?;
+    let read = std::thread::spawn(move || {
+        let mut output = String::new();
+        let _ = reader.read_to_string(&mut output);
+        output
+    });
+    let status = wait(&mut child).map_err(|e| format!("docker compose: {e}"))?;
+    let output = read.join().unwrap_or_default();
     if status.success() {
         return Ok(());
     }
@@ -165,5 +210,17 @@ mod tests {
         assert_eq!(compose_reason("Container a Creating\nError: boom\nbye\n", "x"), "Error: boom");
         assert_eq!(compose_reason("a\n b \n\n", "x"), "b");
         assert_eq!(compose_reason("  ", "exit status 1"), "exit status 1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_past_its_deadline_is_killed() {
+        let at = Instant::now();
+        let out = within(Duration::from_millis(200), || output(Command::new("sleep").arg("5")));
+        assert_eq!(out.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(at.elapsed() < Duration::from_secs(2));
+        assert!(DEADLINE.get().is_none());
+        let echoed = output(Command::new("echo").arg("hi")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&echoed.stdout), "hi\n");
     }
 }
