@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, Render, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
 use crate::theme::{rgb};
 
 use crate::{theme as t, Client, Shared};
@@ -16,8 +16,8 @@ impl Render for NoGhost {
     }
 }
 
-pub fn handle(view: &Shared) -> AnyElement {
-    let dragging = view.grip_target.is_some();
+pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let dragging = view.grip_from.is_some();
     // The panel's gutter is Gryt's gap, so the row's gap on either side of this column is taken back.
     div()
         .relative()
@@ -47,19 +47,34 @@ pub fn handle(view: &Shared) -> AnyElement {
                 .children((0..3).map(|_| {
                     div().size(px(4.0)).rounded(px(2.0)).bg(rgb(t::NEUTRAL_10))
                 }))
-                .on_drag(GripDrag, |_, _, _, cx| cx.new(|_| NoGhost)),
+                .on_drag(GripDrag, |_, _, _, cx| cx.new(|_| NoGhost))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.grip_held(f32::from(e.position.x));
+                        cx.notify();
+                    }),
+                ),
         )
         .into_any_element()
 }
 
 pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let target = view.grip_target?;
     let _ = cx;
-    let room = view.voice_room();
+    let shown = crate::call_motion::fade("grip-marks", view.grip_from.is_some(), 150.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
+    if shown <= 0.0 {
+        return None;
+    }
+    let room = view.grip_room();
+    let target = view.grip_target.unwrap_or(match view.voice_stop {
+        Stop::At(px) => grip::dragged_stop(px, room),
+        other => other,
+    });
     Some(
         div()
             .absolute()
             .inset_0()
+            .opacity(shown)
             .children(grip::stop_marks(room).into_iter().map(|m| {
                 let on = m.stop == target;
                 let left = view.middle_left()

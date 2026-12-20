@@ -988,17 +988,28 @@ impl Shared {
         let widest = (w - left - strip).max(0);
         let mode = nl::member_list_mode(
             w,
-            vg::shown_width(self.voice_stop, widest),
-            self.voice_stop == vg::Stop::Full || vg::forced_full(widest),
+            vg::shown_width(self.voice_stop, self.grip_room()),
+            self.voice_stop == vg::Stop::Full || vg::forced_full(widest) || self.dragged_past_chat(),
             if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
             self.left_fold.open(),
         );
-        let right = match mode {
+        (w - left - Self::members_width(mode)).max(0)
+    }
+
+    // The room at Full, where the members list is faces or gone: stops measured here stay put as the list folds.
+    pub fn grip_room(&self) -> i64 {
+        let w = self.window_width();
+        let mode = gryt_core::narrow_layout::member_list_mode(w, 0, true, 0, self.left_fold.open());
+        (w - self.middle_left() as i64 - Self::members_width(mode)).max(0)
+    }
+
+    fn members_width(mode: gryt_core::narrow_layout::MemberListMode) -> i64 {
+        use gryt_core::narrow_layout as nl;
+        match mode {
             nl::MemberListMode::Full => 16 + SIDEBAR_WIDTH as i64 + 16,
             nl::MemberListMode::Avatars => 16 + nl::AVATAR_COLUMN_WIDTH + 16,
-            nl::MemberListMode::None => strip,
-        };
-        (w - left - right).max(0)
+            nl::MemberListMode::None => 16 + side_fold::HOVER_PX as i64 + 16,
+        }
     }
 
     pub fn server_call(&self) -> Option<&str> {
@@ -1010,7 +1021,13 @@ impl Shared {
 
     pub fn voice_full(&self) -> bool {
         use gryt_core::voice_grip::{forced_full, Stop};
-        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
+        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()) || self.dragged_past_chat())
+    }
+
+    // Mid-drag, a width that leaves the chat under its floor already shows as Full.
+    fn dragged_past_chat(&self) -> bool {
+        use gryt_core::voice_grip::{Stop, MIN_CHAT_WIDTH};
+        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - MIN_CHAT_WIDTH)
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -4783,11 +4800,11 @@ impl Client {
     pub fn grip_dragged(&self, x: f32) {
         use gryt_core::voice_grip as grip;
         let mut st = self.shared.lock().expect("ui state");
-        let from = *st.grip_from.get_or_insert(x);
+        let Some(from) = st.grip_from else { return };
         if st.grip_target.is_none() && (x - from).abs() <= GRIP_DEADZONE {
             return;
         }
-        let room = st.voice_room();
+        let room = st.grip_room();
         let at = (x - st.middle_left() - 8.0).round() as i64;
         st.voice_stop = grip::Stop::At(grip::drag_width(at, room));
         st.grip_target = Some(grip::dragged_stop(at, room));
@@ -4801,10 +4818,14 @@ impl Client {
         }
     }
 
+    pub fn grip_held(&self, x: f32) {
+        self.shared.lock().expect("ui state").grip_from = Some(x);
+    }
+
     pub fn grip_step(&self, by: i64) {
         use gryt_core::voice_grip as grip;
         let mut st = self.shared.lock().expect("ui state");
-        let room = st.voice_room();
+        let room = st.grip_room();
         let marks = grip::stop_marks(room);
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
             st.voice_stop = next;
@@ -7476,7 +7497,7 @@ impl Client {
 
     pub fn cycle_voice_stop(&self) {
         let mut st = self.shared.lock().expect("ui state");
-        let room = st.voice_room();
+        let room = st.grip_room();
         st.voice_stop = gryt_core::voice_grip::next_stop(st.voice_stop, room);
     }
 
@@ -12428,7 +12449,7 @@ impl Render for Client {
         let voice_open = dm_call.filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden).or_else(|| view.server_call());
         let room = view.voice_room();
         let voice_full = view.voice_full();
-        let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, room) } as f32;
+        let width = if voice_full { room } else { gryt_core::voice_grip::shown_width(view.voice_stop, view.grip_room()).min(room) } as f32;
         let voice_panel = panel_motion::voice(voice_open, width)
             // Gryt springs the width and the gutter together and lets the content reflow.
             .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), width, voice_view::panel_height(), voice_view::GUTTER_WIDTH * (width / full.max(1.0)).min(1.0), cx).map(|p| voice_view::measured(panel_motion::voice_slot(p, width, full))));
@@ -12453,7 +12474,7 @@ impl Render for Client {
         }
         let grip = voice_panel
             .is_some()
-            .then(|| voice_grip::handle(&view));
+            .then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
         let chat = if view.tiny_list() {
             dm_space::column(&view, &self.dm_find, cx)
