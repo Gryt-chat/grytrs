@@ -131,6 +131,13 @@ pub struct AudioUdp {
 }
 
 impl AudioUdp {
+    // As @gryt/voice's parseUdp: a session above 0, a 32-byte base64 key, and host:port addresses.
+    fn checked(mut self) -> Option<Self> {
+        let key = self.key.len() == 44 && self.key.ends_with('=') && self.key.as_bytes()[..43].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/');
+        self.addrs.retain(|a| a.rsplit_once(':').is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())));
+        (self.session > 0 && key && !self.addrs.is_empty()).then_some(self)
+    }
+
     pub fn start_line(&self, period_frames: u32) -> String {
         let mut line = format!("start {} {} {} {}", self.session, self.key, period_frames, self.addrs.join(" "));
         if let Some(url) = &self.ws_url {
@@ -254,7 +261,7 @@ async fn handshake(url: &str, grant: &crate::protocol::VoiceGrant) -> Result<(Au
                     let ws_url = v.ws.then(|| ws_url(url, "video-ws", &v.ticket));
                     (v.udp.is_some() || ws_url.is_some()).then_some(VideoOffer { udp: v.udp, ws_url })
                 });
-                let mut udp = transport.udp.ok_or(Error::NoUdpOffer)?;
+                let mut udp = transport.udp.and_then(AudioUdp::checked).ok_or(Error::NoUdpOffer)?;
                 udp.ws_url = udp.ws.then(|| ws_url(url, "audio-ws", &transport.ticket));
                 return Ok((udp, SfuLink { stream, video, alone_seconds }));
             }
@@ -536,6 +543,17 @@ mod tests {
             assert!(matches!(joined, Err(Error::Connect(e)) if e.ends_with("timed out")));
             server.abort();
         });
+    }
+
+    #[test]
+    fn a_udp_offer_is_checked_like_parse_udp() {
+        let key = format!("{}=", "A".repeat(43));
+        let offer = |session: u32, key: &str, addrs: &[&str]| AudioUdp { addrs: addrs.iter().map(|a| a.to_string()).collect(), session, key: key.into(), ws: false, ws_url: None };
+        assert_eq!(offer(7, &key, &["h:1", "nope", "h:", "h:x", "[::1]:9"]).checked().unwrap().addrs, ["h:1", "[::1]:9"]);
+        assert!(offer(0, &key, &["h:1"]).checked().is_none());
+        assert!(offer(7, "short=", &["h:1"]).checked().is_none());
+        assert!(offer(7, &format!("{}=", "A".repeat(42) + "-"), &["h:1"]).checked().is_none());
+        assert!(offer(7, &key, &["nope"]).checked().is_none());
     }
 
     #[test]
