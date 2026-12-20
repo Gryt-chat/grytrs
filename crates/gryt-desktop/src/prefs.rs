@@ -18,7 +18,7 @@ pub fn set_user_volume(server_user_id: &str, percent: Option<u32>) {
     *USER_VOLUMES.lock().expect("user volumes") = crate::user_store_file::set_user_volume(server_user_id, percent);
 }
 
-fn switches() -> [(&'static AtomicBool, &'static str, bool); 10] {
+fn switches() -> [(&'static AtomicBool, &'static str, bool); 11] {
     [
         (&BLUR_PROFANITY, "blurProfanity", true),
         (&AUTO_LOAD_EMBEDS, "autoLoadEmbeds", false),
@@ -30,6 +30,7 @@ fn switches() -> [(&'static AtomicBool, &'static str, bool); 10] {
         (&MIC_SILENT_DISMISSED, "micSilentWarningDismissed", false),
         (&crate::appearance::GOOGLE_FONTS, "googleFontsEnabled", false),
         (&EXCLUSIVE_AUDIO, "exclusiveAudio", false),
+        (&crate::smiley_prefs::ON, "smileyConversion", true),
     ]
 }
 
@@ -39,6 +40,7 @@ pub fn load() {
         flag.store(store.get(key, default.into()).as_bool().unwrap_or(default), Ordering::Relaxed);
     }
     crate::emoji_pack::load(store.get("emojiStyle", "gryt".into()).as_str());
+    crate::smiley_prefs::load(&store);
     *USER_VOLUMES.lock().expect("user volumes") = gryt_core::user_store::user_volumes(&store);
     let theme = crate::local_store::theme();
     crate::message_style::load(&theme);
