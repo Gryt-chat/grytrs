@@ -65,7 +65,7 @@ fn duplicate_ports(profiles: &[Profile]) -> Option<Check> {
 
 fn squatted_ports(profiles: &[Profile]) -> Option<Check> {
     for p in profiles {
-        let Ok(res) = http::get(&format!("http://{}/health", p.address()), Duration::from_secs(1)) else { continue };
+        let Ok(res) = http::get(&p.health_url(), Duration::from_secs(1)) else { continue };
         if let Some(reason) = unhealthy(&res) {
             return Some(check(
                 "Server health",

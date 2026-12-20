@@ -71,6 +71,17 @@ impl Profile {
         }
     }
 
+    pub fn health_url(&self) -> String {
+        // Windows refuses to connect to a wildcard address; Go's net.Dial swaps in loopback, so do the same.
+        let host = match self.host.as_str() {
+            "0.0.0.0" => "127.0.0.1",
+            "::" => "::1",
+            other => other,
+        };
+        let shown = if host.contains(':') { format!("[{host}]") } else { host.to_string() };
+        format!("http://{shown}:{}/health", self.port)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err("server name is required".into());
@@ -343,6 +354,15 @@ mod tests {
     #[test]
     fn json_escapes_like_go() {
         assert_eq!(go_json(&"a<b>&"), "\"a\\u003cb\\u003e\\u0026\"");
+    }
+
+    #[test]
+    fn health_url_dials_loopback_for_wildcards() {
+        let at = |host: &str| Profile { host: host.into(), port: 5000, ..Default::default() }.health_url();
+        assert_eq!(at("0.0.0.0"), "http://127.0.0.1:5000/health");
+        assert_eq!(at("::"), "http://[::1]:5000/health");
+        assert_eq!(at("192.168.1.2"), "http://192.168.1.2:5000/health");
+        assert_eq!(at("fe80::1"), "http://[fe80::1]:5000/health");
     }
 
     #[test]

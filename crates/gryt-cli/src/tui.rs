@@ -120,7 +120,7 @@ fn spawn(tx: &Sender<Msg>, work: impl FnOnce() -> Msg + Send + 'static) {
 }
 
 fn health(profile: &Profile) -> State {
-    match http::get(&format!("http://{}/health", profile.address()), Duration::from_millis(900)) {
+    match http::get(&profile.health_url(), Duration::from_millis(900)) {
         Err(_) => State::Stopped,
         Ok(r) if (200..300).contains(&r.status) => State::Running,
         Ok(r) if crate::doctor::unhealthy(&r).is_some() => State::Unhealthy,
