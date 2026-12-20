@@ -863,7 +863,11 @@ pub struct Shared {
     pub emoji_skipped: Option<String>,
     pub emoji_editing: Option<String>,
     pub emoji_error: Option<String>,
-    pub emoji_confirm: Option<emoji_list::Confirm>,
+    pub emoji_selected: Vec<String>,
+    pub emoji_anchor: Option<String>,
+    pub emoji_selecting: bool,
+    pub emoji_doomed: Vec<String>,
+    pub emoji_doom: u64,
     pub poll_open: bool,
     pub poll: poll_dialog::Draft,
     pub card: Option<String>,
@@ -1527,15 +1531,10 @@ impl Client {
                             }
                         }
                         "drop" => {
-                            self.shared.lock().expect("ui state").emoji_confirm =
-                                Some(emoji_list::Confirm::One(rest.to_string()))
+                            self.shared.lock().expect("ui state").emoji_selected = rest.split(',').filter(|n| !n.is_empty()).map(str::to_string).collect();
+                            self.delete_picked_emoji(cx);
                         }
-                        "all" => {
-                            self.shared.lock().expect("ui state").emoji_confirm =
-                                Some(emoji_list::Confirm::All)
-                        }
-                        "yes" => self.run_emoji_confirm(cx),
-                        "no" => self.shared.lock().expect("ui state").emoji_confirm = None,
+                        "undo" => self.toast_action("emoji-undo", &toasts::Action::UndoEmojiDelete),
                         "edit" => self.start_renaming(rest, window, cx),
                         "pick" => {
                             let paths = rest
@@ -7871,6 +7870,7 @@ impl Client {
             }
             toasts::Action::RetryCamera => {}
             toasts::Action::Restart => crate::crash::relaunch(),
+            toasts::Action::UndoEmojiDelete => st.emoji_doomed.clear(),
         }
         toasts::dismiss(&mut st, id);
     }
@@ -8399,11 +8399,6 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    pub fn stop_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.clear_renaming(cx);
-        self.emoji_name.update(cx, |f, cx| f.clear(window, cx));
-    }
-
     pub fn clear_renaming(&mut self, cx: &mut Context<Self>) {
         let mut st = self.shared.lock().expect("ui state");
         st.emoji_editing = None;
@@ -8431,31 +8426,103 @@ impl Client {
             emoji_list::Rename::Send(to) => {
                 let url = format!("{base}/api/emojis/{}", custom_emoji::escape(from));
                 let body = serde_json::json!({ "name": to }).to_string();
-                let sent = emoji_list::Sent::Rename(from.to_string(), to);
+                let sent = emoji_list::Sent(from.to_string(), to);
                 self.emoji_request("PATCH", url, token, Some(body), base, sent, cx);
             }
         }
     }
 
-    pub fn run_emoji_confirm(&mut self, cx: &mut Context<Self>) {
-        let (about, base, token) = {
+    fn emoji_names(&self) -> Vec<String> {
+        let st = self.shared.lock().expect("ui state");
+        custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).filter(|n| !st.emoji_doomed.contains(n)).collect()
+    }
+
+    pub fn click_emoji(&mut self, name: &str, range: bool, toggle: bool) {
+        let order = self.emoji_names();
+        let mut st = self.shared.lock().expect("ui state");
+        let toggle = toggle || st.emoji_selecting || !st.emoji_selected.is_empty();
+        let st = &mut *st;
+        emoji_list::click(&mut st.emoji_selected, &mut st.emoji_anchor, &order, name, range, toggle);
+    }
+
+    pub fn select_all_emoji(&mut self) {
+        let all = self.emoji_names();
+        self.shared.lock().expect("ui state").emoji_selected = all;
+    }
+
+    pub fn clear_emoji_selection(&mut self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.emoji_selected.clear();
+        st.emoji_anchor = None;
+        st.emoji_selecting = false;
+    }
+
+    // Hidden at once, sent after the Undo toast runs out; a second delete sends the first right away.
+    pub fn delete_picked_emoji(&mut self, cx: &mut Context<Self>) {
+        self.send_doomed_emoji();
+        let doom = {
             let mut st = self.shared.lock().expect("ui state");
-            let about = st.emoji_confirm.take();
-            (about, st.http_base(), st.token.clone())
-        };
-        let (url, sent) = match about {
-            Some(emoji_list::Confirm::One(name)) => {
-                (format!("{base}/api/emojis/{}", custom_emoji::escape(&name)), emoji_list::Sent::One(name))
+            let picked = std::mem::take(&mut st.emoji_selected);
+            if picked.is_empty() {
+                return;
             }
-            Some(emoji_list::Confirm::All) => (format!("{base}/api/emojis/all"), emoji_list::Sent::All),
-            None => return,
+            st.emoji_anchor = None;
+            st.emoji_selecting = false;
+            let mut toast = toasts::line("emoji-undo", format!("Deleted {} emoji", picked.len()), toasts::Tone::Plain, now_ms());
+            toast.until = now_ms() + 5_000;
+            toast.action = Some(("Undo".into(), toasts::Action::UndoEmojiDelete));
+            toasts::push(&mut st, toast);
+            st.emoji_doomed = picked;
+            st.emoji_doom += 1;
+            st.emoji_doom
         };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.shared.lock().expect("ui state").emoji_doom == doom {
+                    this.send_doomed_emoji();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn send_doomed_emoji(&mut self) {
+        let (names, all, base, token) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let names = std::mem::take(&mut st.emoji_doomed);
+            let base = st.http_base();
+            let all = custom_emoji::cache().get(&base).iter().all(|c| names.contains(&c.name));
+            toasts::dismiss(&mut st, "emoji-undo");
+            (names, all, base, st.token.clone())
+        };
+        if names.is_empty() {
+            return;
+        }
         if token.is_empty() {
             let mut st = self.shared.lock().expect("ui state");
             toasts::push(&mut st, toasts::line("emoji", emoji_list::NOT_JOINED, toasts::Tone::Bad, now_ms()));
             return;
         }
-        self.emoji_request("DELETE", url, token, None, base, sent, cx);
+        let shared = self.shared.clone();
+        std::thread::spawn(move || {
+            let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+            let urls: Vec<String> = if all { vec![format!("{base}/api/emojis/all")] } else { names.iter().map(|n| format!("{base}/api/emojis/{}", custom_emoji::escape(n))).collect() };
+            let mut failed = None;
+            for url in urls {
+                match rt.block_on(gryt_core::http::send("DELETE", &url, 64 * 1024, Some(&token), None)) {
+                    Ok(r) if (200..300).contains(&r.status) => {}
+                    Ok(r) => failed = Some(emoji_list::refusal(r.status, &serde_json::from_slice(&r.body).unwrap_or(serde_json::Value::Null))),
+                    Err(_) => failed = Some("Failed to fetch".to_string()),
+                }
+            }
+            custom_emoji::cache().refresh(&base);
+            if let Some(why) = failed {
+                toasts::push(&mut shared.lock().expect("ui state"), toasts::line("emoji", why, toasts::Tone::Bad, now_ms()));
+            }
+            crate::wake();
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -8486,7 +8553,7 @@ impl Client {
                     let said: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or(serde_json::Value::Null);
                     if (200..300).contains(&r.status) {
                         custom_emoji::cache().refresh(&base);
-                        Ok(what.done(&said))
+                        Ok(what.done())
                     } else {
                         Err(emoji_list::refusal(r.status, &said))
                     }
@@ -8498,16 +8565,12 @@ impl Client {
         cx.spawn(async move |this, cx| {
             let Ok(answer) = wait.await else { return };
             let _ = this.update(cx, |this, cx| {
-                let renaming = matches!(sent, emoji_list::Sent::Rename(..));
                 match answer {
                     Ok(text) => {
                         toasts::push(&mut this.shared.lock().expect("ui state"), toasts::line("emoji", text, toasts::Tone::Good, now_ms()));
-                        if renaming {
-                            this.clear_renaming(cx);
-                        }
+                        this.clear_renaming(cx);
                     }
-                    Err(why) if renaming => this.shared.lock().expect("ui state").emoji_error = Some(why),
-                    Err(why) => toasts::push(&mut this.shared.lock().expect("ui state"), toasts::line("emoji", why, toasts::Tone::Bad, now_ms())),
+                    Err(why) => this.shared.lock().expect("ui state").emoji_error = Some(why),
                 }
                 cx.notify();
             });
@@ -12800,7 +12863,6 @@ impl Render for Client {
                 &self.create_tag,
                 cx,
             )),
-                "emoji_list_confirm" => pop("emoji_list_confirm", &view, |view| emoji_list::confirm(&view, cx)),
                 "embeds_dismiss_dialog" => pop("embeds_dismiss_dialog", &view, |view| embeds::dismiss_dialog(&view, cx)),
                 "mass_mention_confirm" => pop("mass_mention_confirm", &view, |view| composer::mass_confirm(&view, cx)),
                 "poll_dialog_dialog" => pop("poll_dialog_dialog", &view, |view| poll_dialog::dialog(

@@ -47,6 +47,7 @@ pub enum Action {
     NotMe { host: String, ask_id: String },
     ApproveDevice,
     Restart,
+    UndoEmojiDelete,
 }
 
 pub const DEFAULT_MS: i64 = 4_000;
