@@ -218,8 +218,8 @@ pub fn pane(
         );
     if !list.is_empty() {
         head = head.child(
-            ui::button("emoji-delete-all", Tone::Neutral, Size::XSmall)
-                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::TEXT))
+            ui::button("emoji-delete-all", Tone::Danger, Size::XSmall)
+                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::ON_DANGER))
                 .child(crate::ui::lift("Delete all"))
                 .on_release(
                     cx.listener(|this, _, _, cx| {

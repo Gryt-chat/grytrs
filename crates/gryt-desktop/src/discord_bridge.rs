@@ -399,7 +399,7 @@ fn unlink(s: &State, cx: &mut Context<Client>) -> AnyElement {
                 }),
             ))
     } else {
-        div().flex().child(ui::button("discord-unlink", ui::Tone::Ghost, ui::Size::Small).child("Unlink\u{2026}").on_release(
+        div().flex().child(ui::button("discord-unlink", ui::Tone::Danger, ui::Size::Small).child("Unlink\u{2026}").on_release(
             cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").discord.confirm_unlink = true;
                 cx.notify();

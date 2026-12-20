@@ -355,7 +355,7 @@ fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<
             .child(label)
             .children(state.reason.map(|r| div().text_color(rgb(t::MUTED)).child(format!("\u{b7} {r}"))))
             .children((!state.dead).then(|| {
-                ui::button(gpui::SharedString::from(format!("revoke-{member}")), ui::Tone::Ghost, ui::Size::XSmall)
+                ui::button(gpui::SharedString::from(format!("revoke-{member}")), ui::Tone::Danger, ui::Size::XSmall)
                     .child("Revoke")
                     .on_release(
                         cx.listener(move |this, _, _, cx| {
