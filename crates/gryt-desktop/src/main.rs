@@ -689,6 +689,7 @@ pub struct Shared {
     pub drag_handle: std::sync::Weak<Mutex<Shared>>,
     pub bubble_hover: Option<String>,
     pub capsule_card: bool,
+    pub capsule_hover: (bool, bool, u64),
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
@@ -4735,6 +4736,30 @@ impl Client {
     pub fn toggle_capsule_card(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.capsule_card = !st.capsule_card;
+    }
+
+    // Base UI's PreviewCard timing, which the TS capsule uses: open after 600 ms, close 300 ms after leaving both.
+    pub fn capsule_hover(&mut self, face: bool, on: bool, cx: &mut Context<Self>) {
+        let (turn, wait) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let h = &mut st.capsule_hover;
+            if face { h.0 = on } else { h.1 = on }
+            h.2 += 1;
+            let want = h.0 || h.1;
+            (h.2, if want && !st.capsule_card { 600 } else { 300 })
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(wait)).await;
+            let _ = this.update(cx, |this, cx| {
+                let mut st = this.shared.lock().expect("ui state");
+                if st.capsule_hover.2 == turn {
+                    st.capsule_card = st.capsule_hover.0 || st.capsule_hover.1;
+                    drop(st);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn back_to_call(&mut self) {
