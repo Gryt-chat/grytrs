@@ -229,7 +229,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.child(fullscreen_label(&name, &server, here.len(), shown))
                         } else {
-                            d.child(header(&name, here.len()))
+                            d.child(header(&name, here.len(), chat_button(view, open, &name, connected, cx)))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -251,6 +251,7 @@ pub fn panel(
 fn header(
     channel_name: &str,
     people: usize,
+    chat: Option<AnyElement>,
 ) -> AnyElement {
     div()
         .flex()
@@ -282,7 +283,49 @@ fn header(
                 .text_color(rgb(t::MUTED))
                 .child(gryt_core::voice_call::people_line(people)),
         )
+        .children(chat)
         .into_any_element()
+}
+
+static HIDDEN_FOR_CHAT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Too narrow for the call and the chat side by side: hides the call and shows the channel's own text chat.
+fn chat_button(view: &Shared, open: &str, name: &str, connected: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::voice_grip::{forced_full, Stop};
+    let text = view.channels.iter().any(|c| c.id == open && c.text_in_voice);
+    if !connected || !text || view.voice_stop == Stop::Full || !forced_full(view.voice_room()) {
+        return None;
+    }
+    let label = format!("{name}'s text chat");
+    let id = open.to_string();
+    Some(
+        ui::icon_button("voice-text-chat", ui::Tone::Neutral, ui::Size::XSmall)
+            .self_center()
+            .aria_label(label.clone())
+            .tooltip(ui::tip(label))
+            .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
+            .on_release(cx.listener(move |this, _, _, cx| {
+                this.open_channel(&id);
+                HIDDEN_FOR_CHAT.store(true, std::sync::atomic::Ordering::Relaxed);
+                this.set_voice_stop(Stop::Hidden);
+                cx.notify();
+            }))
+            .into_any_element(),
+    )
+}
+
+// Hidden for its chat because the window was too narrow, the call comes back when it widens.
+pub fn back_from_chat(view: &Shared) -> bool {
+    use gryt_core::voice_grip::{forced_full, Stop};
+    use std::sync::atomic::Ordering::Relaxed;
+    if !HIDDEN_FOR_CHAT.load(Relaxed) {
+        return false;
+    }
+    if view.in_voice.is_none() || view.voice_stop != Stop::Hidden {
+        HIDDEN_FOR_CHAT.store(false, Relaxed);
+        return false;
+    }
+    !forced_full(view.voice_room()) && HIDDEN_FOR_CHAT.swap(false, Relaxed)
 }
 
 fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1802,5 +1845,22 @@ mod tests {
         assert_eq!(in_channel(&roster, "other", None, "me"), ["b"]);
         assert_eq!(in_channel(&roster, "voice", Some("voice"), "me"), ["a", "me"]);
         assert_eq!(in_channel(&roster, "other", Some("voice"), "me"), ["b"]);
+    }
+
+    #[test]
+    fn a_call_hidden_for_its_chat_comes_back_once_the_window_widens() {
+        use gryt_core::voice_grip::Stop;
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut st = crate::Shared::default();
+        (st.in_voice, st.voice_stop, st.pretend_width) = (Some("voice".into()), Stop::Hidden, Some(700));
+        super::HIDDEN_FOR_CHAT.store(true, Relaxed);
+        assert!(!super::back_from_chat(&st));
+        st.pretend_width = Some(3000);
+        assert!(super::back_from_chat(&st));
+        assert!(!super::back_from_chat(&st));
+        super::HIDDEN_FOR_CHAT.store(true, Relaxed);
+        st.in_voice = None;
+        assert!(!super::back_from_chat(&st));
+        assert!(!super::HIDDEN_FOR_CHAT.load(Relaxed));
     }
 }
