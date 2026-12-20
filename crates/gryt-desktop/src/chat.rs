@@ -2740,6 +2740,10 @@ pub fn row(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let row = row_of(crate::text_select::Panel::Main, &view.messages, ix, view, actions, cx);
+    let row = match view.messages.get(ix).map(crate::chat_motion::entered) {
+        Some(a) if a < 1.0 => div().flex().flex_col().w_full().opacity(a).child(row).into_any_element(),
+        _ => row,
+    };
     if ix == 0 && view.loading_older {
         return div().flex().flex_col().w_full().child(loading_older_line()).child(row).into_any_element();
     }
