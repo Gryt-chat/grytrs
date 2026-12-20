@@ -6,6 +6,8 @@ the copy and the colours are that file's rather than a reading of a screenshot.
 
 Tick a row only once the Rust carries the source's own numbers.
 
+The `findings/` notes that rows below point to were porting notes for finished screens. They were removed, so read them in git history.
+
 Counted on 2026-11-09 against `origin/main`: the client is **138 socket
 components, 52 settings components, 35 top-level components, 14 webRTC
 components** and 385 other TypeScript files. This file lists all of them, so

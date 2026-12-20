@@ -116,11 +116,12 @@ cargo test --workspace
 | File | About |
 |---|---|
 | [PORT.md](docs/PORT.md) | Everything that's ported, and what isn't yet |
-| [PLAN.md](docs/PLAN.md) | Why there's a Rust client at all |
 | [CORE.md](docs/CORE.md) | What goes in `gryt-core`, `gryt-session` and the apps |
 | [MOBILE.md](docs/MOBILE.md) | The phone apps |
 | [MOTION.md](docs/MOTION.md) | Animations, transitions and drags |
 | [RENDER.md](docs/RENDER.md) | How the desktop redraws |
+| [GPUI-OR-RUNE.md](docs/GPUI-OR-RUNE.md) | Why the client stays on GPUI |
+| [VIDEO-CAPTURE.md](docs/VIDEO-CAPTURE.md) | Screen capture without WebRTC |
 | [SERVER.md](docs/SERVER.md), [SFU.md](docs/SFU.md), [PUSH.md](docs/PUSH.md), [REPORTS.md](docs/REPORTS.md), [IMAGE_WORKER.md](docs/IMAGE_WORKER.md), [CLI.md](docs/CLI.md) | The service ports |
 | [ADDONS.md](docs/ADDONS.md), [PLUGINS.md](docs/PLUGINS.md), [BRIDGE-VOICE.md](docs/BRIDGE-VOICE.md) | Add-ons, plugins and the Discord voice bridge |
 
