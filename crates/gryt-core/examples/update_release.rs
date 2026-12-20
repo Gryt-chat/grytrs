@@ -5,7 +5,7 @@ use std::path::Path;
 const USAGE: &str = "usage:
   update_release keygen <key file>
   update_release pubkey <key file>
-  update_release manifest <zip> <version> <mac|win|linux> <key file> <out dir>";
+  update_release manifest <zip> <version> <mac|win|linux|cli-<os>-<arch>> <key file> <out dir>";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,9 +44,10 @@ fn print_public(secret: &[u8; 32]) {
 
 fn manifest(zip: &Path, version: &str, platform: &str, key: &Path, out: &Path) -> Result<(), String> {
     let name = match platform {
-        "mac" => uc::MAC_MANIFEST,
-        "win" => uc::WIN_MANIFEST,
-        "linux" => uc::LINUX_MANIFEST,
+        "mac" => uc::MAC_MANIFEST.to_string(),
+        "win" => uc::WIN_MANIFEST.to_string(),
+        "linux" => uc::LINUX_MANIFEST.to_string(),
+        p if p.starts_with("cli-") => uc::cli_manifest(&p[4..]),
         _ => return Err(USAGE.to_string()),
     };
     let secret = read_key(key)?;
@@ -57,8 +58,8 @@ fn manifest(zip: &Path, version: &str, platform: &str, key: &Path, out: &Path) -
     let zip_name = zip.file_name().and_then(|n| n.to_str()).ok_or("the zip needs a plain file name")?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis() as i64;
     let yml = uc::write_manifest(version, zip_name, &bytes, &gryt_core::js::iso_string(now));
-    std::fs::write(out.join(name), &yml).map_err(|e| e.to_string())?;
-    std::fs::write(out.join(us::sig_name(name)), us::sign(yml.as_bytes(), &secret)).map_err(|e| e.to_string())?;
-    println!("{name} and {} for {zip_name}", us::sig_name(name));
+    std::fs::write(out.join(&name), &yml).map_err(|e| e.to_string())?;
+    std::fs::write(out.join(us::sig_name(&name)), us::sign(yml.as_bytes(), &secret)).map_err(|e| e.to_string())?;
+    println!("{name} and {} for {zip_name}", us::sig_name(&name));
     Ok(())
 }
