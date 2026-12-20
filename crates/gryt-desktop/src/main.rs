@@ -11241,6 +11241,17 @@ fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Clie
     vec![div().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).gap_4().children(banners).child(div().flex().flex_1().min_h(px(0.0)).when(!view.tiny(), |d| d.gap_4()).children(row)).into_any_element()]
 }
 
+thread_local!(static CHAT_HOLD: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) });
+
+fn chat_hold_width(holding: bool) -> f32 {
+    if !holding {
+        if let Some(b) = probe::bounds("thread-slot") {
+            CHAT_HOLD.set(f32::from(b.size.width));
+        }
+    }
+    CHAT_HOLD.get()
+}
+
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
@@ -11253,11 +11264,30 @@ fn members_pane_or_panel(
         None if view.panel == Panel::Messages => {
             dm_info::slot(view, cx)
         }
-        None if view.member_faces => {
-            let width = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
-            side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, face_strip(view, cx), now_ms(), cx)
+        None => {
+            let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
+            let k = call_motion::fade("member-faces", view.member_faces, 260.0, now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
+            let list = |cx: &mut Context<Client>| member_cache::wrap(view, members_pane(view, scroll, cx).into_any_element(), window_zoom, scroll, cx);
+            let (width, content) = if k >= 1.0 {
+                (faces_w, face_strip(view, cx))
+            } else if k <= 0.0 {
+                (SIDEBAR_WIDTH, list(cx))
+            } else {
+                // Mid-change the list keeps its own width and fades under the faces while the column narrows or widens.
+                let width = SIDEBAR_WIDTH + (faces_w - SIDEBAR_WIDTH) * k;
+                let both = div()
+                    .relative()
+                    .flex()
+                    .w(px(width))
+                    .h_full()
+                    .overflow_hidden()
+                    .child(div().flex().flex_none().w(px(SIDEBAR_WIDTH)).h_full().opacity(1.0 - k).child(list(cx)))
+                    .child(div().absolute().top_0().left_0().flex().w(px(faces_w)).h_full().opacity(k).child(face_strip(view, cx)))
+                    .into_any_element();
+                (width, both)
+            };
+            side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, content, now_ms(), cx)
         }
-        None => side_fold::wrap(side_fold::Side::Right, &view.right_fold, SIDEBAR_WIDTH, member_cache::wrap(view, members_pane(view, scroll, cx).into_any_element(), window_zoom, scroll, cx), now_ms(), cx),
     }
 }
 
@@ -12453,6 +12483,9 @@ impl Render for Client {
         let room = view.voice_room();
         let voice_full = view.voice_full();
         let past_chat = view.dragged_past_chat();
+        let chat_gone = (voice_full || past_chat) && view.voice_stop != gryt_core::voice_grip::Stop::Hidden && voice_open.is_some();
+        let chat_shown = call_motion::fade("chat-shown", !chat_gone, 220.0, now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
+        let chat_hold = chat_hold_width(chat_shown < 1.0);
         let width = match view.voice_stop {
             _ if voice_full => room,
             gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
@@ -12628,12 +12661,14 @@ impl Render for Client {
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
-                        .when((voice_full || past_chat) && voice_open.is_some(), |d| d.hidden())
+                        .when(chat_shown <= 0.0, |d| d.hidden())
+                        // Leaving or coming back, the chat keeps the width it had and is clipped and faded rather than reflowed.
+                        .when(chat_shown < 1.0, |d| d.overflow_hidden().opacity(chat_shown).mr(px(-16.0 * (1.0 - chat_shown))))
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
                         }))
-                        .child(chat)
+                        .child(if chat_shown < 1.0 { div().flex().flex_none().h_full().w(px(chat_hold)).child(chat).into_any_element() } else { chat })
                         .child(probe::probe("thread-slot"))
                         .child(
                             div()
