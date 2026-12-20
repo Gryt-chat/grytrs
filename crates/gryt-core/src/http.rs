@@ -382,7 +382,8 @@ where
         sent += chunk.len() as u64;
         watch.inspect(|w| w(sent, total));
     }
-    Ok(())
+    // rustls can hold the last records back until flushed, and the server then waits for a body that never ends.
+    within(IDLE, stream.flush()).await.map_err(|e| err(format!("sending the request: {e}")))
 }
 
 pub fn multipart(
