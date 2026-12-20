@@ -11,6 +11,41 @@ use crate::{icons, images, Client, Shared};
 
 pub const START_FIELDS: usize = 64;
 pub const CONCURRENCY: usize = 2;
+pub const FETCH_CAP: usize = 300;
+const PICK_H: f32 = 140.0;
+const RUN_H: f32 = 100.0;
+const GAP: f32 = 12.0;
+
+thread_local! {
+    static GRID: gpui::ScrollHandle = gpui::ScrollHandle::new();
+}
+
+pub fn scroll_to(y: f32) {
+    GRID.with(|g| g.set_offset(gpui::point(px(0.0), px(-y))));
+    crate::wake();
+}
+
+// Builds only the rows near the view: a full pack laid out every frame stalls the window and churns the image cache.
+fn visible_rows(rows: usize, stride: f32) -> (usize, usize) {
+    GRID.with(|g| {
+        let top = -f32::from(g.offset().y);
+        let height = f32::from(g.bounds().size.height).max(800.0);
+        let first = ((top / stride).floor() as usize).saturating_sub(2);
+        let last = (((top + height) / stride).ceil() as usize + 2).min(rows);
+        (first.min(last), last)
+    })
+}
+
+fn lazy_grid(items: Vec<usize>, cols: usize, tile_h: f32, mut tile: impl FnMut(usize) -> Option<AnyElement>) -> gpui::Div {
+    let stride = tile_h + GAP;
+    let rows = items.len().div_ceil(cols);
+    let (first, last) = visible_rows(rows, stride);
+    let shown = &items[(first * cols).min(items.len())..(last * cols).min(items.len())];
+    div()
+        .pt(px(first as f32 * stride))
+        .pb(px(rows.saturating_sub(last) as f32 * stride))
+        .child(div().grid().grid_cols(cols as u16).gap(px(GAP)).children(shown.iter().filter_map(|&at| tile(at))))
+}
 pub static IMPORTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +165,7 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
         .flex_col()
         .gap_2()
         .min_w_0()
+        .h(px(PICK_H))
         .p(px(10.0))
         .rounded(px(t::radius_field()))
         .border(px(1.5))
@@ -168,7 +204,7 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
                 })),
         )
         .child(div().min_w_0().overflow_hidden().child(field.clone()))
-        .children(note.map(|(text, colour)| line(&text, colour)))
+        .children(note.map(|(text, colour)| div().truncate().child(line(&text, colour))))
         .into_any_element()
 }
 
@@ -214,6 +250,7 @@ fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
     });
     div()
         .id(("emote-run", at as u64))
+        .h(px(RUN_H))
         .flex()
         .flex_col()
         .items_center()
@@ -386,7 +423,7 @@ pub fn dialog(
     if !view.import_open {
         return None;
     }
-    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").import_open = false);
+    crate::confirm_dialog::escape_closes(cx, |c, window, cx| c.close_import(window, cx));
     let rows = &view.import_emotes;
     let busy = view.importing;
     let fetching = view.import_fetching;
@@ -412,10 +449,7 @@ pub fn dialog(
             ui::icon_button("emote-import-close", Tone::Ghost, Size::XSmall)
                 .aria_label("Close")
                 .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-                .on_release(cx.listener(|this, _, _, cx| {
-                    this.shared.lock().expect("ui state").import_open = false;
-                    cx.notify();
-                })),
+                .on_release(cx.listener(|this, _, window, cx| this.close_import(window, cx))),
         );
 
     let link = div()
@@ -482,26 +516,15 @@ pub fn dialog(
             })
     });
 
-    let grid = div().id("emote-grid").flex_1().min_h(px(0.0)).overflow_y_scroll().map(|d| {
+    let grid = div().id("emote-grid").size_full().pr(px(14.0)).overflow_y_scroll().track_scroll(&GRID.with(|g| g.clone())).map(|d| {
         if rows.is_empty() {
             d.child(line(core::SOURCES, t::MUTED))
         } else if running {
-            d.child(
-                div()
-                    .grid()
-                    .grid_cols(8)
-                    .gap(px(12.0))
-                    .pt(px(6.0))
-                    .children((0..rows.len()).filter(|&at| in_run(rows, at)).map(|at| run_tile(at, &rows[at], now))),
-            )
+            let ids = (0..rows.len()).filter(|&at| in_run(rows, at)).collect();
+            d.child(lazy_grid(ids, 8, RUN_H, |at| Some(run_tile(at, &rows[at], now))).pt(px(6.0)))
         } else {
-            d.child(
-                div().grid().grid_cols(6).gap_3().children(
-                    matching(rows, &text)
-                        .into_iter()
-                        .filter_map(|(at, item)| fields.get(at).map(|field| pick_tile(at, item, field, cx))),
-                ),
-            )
+            let ids = matching(rows, &text).into_iter().map(|(at, _)| at).collect();
+            d.child(lazy_grid(ids, 6, PICK_H, |at| fields.get(at).map(|field| pick_tile(at, &rows[at], field, cx))))
         }
     });
 
@@ -597,8 +620,11 @@ pub fn dialog(
         .child(header)
         .child(link)
         .children(view.import_problem.as_deref().map(|p| line(p, t::DANGER_11)))
+        .children(view.import_note.as_deref().map(|p| line(p, t::MUTED)))
         .children(toolbar)
-        .child(grid)
+        .child(
+            div().relative().flex_1().min_h(px(0.0)).child(grid).children(GRID.with(|g| crate::ui::scrollbar("emote-grid-bar", g))),
+        )
         .child(footer);
 
     Some(crate::ui::scrim("emote-import-dialog").child(popup).into_any_element())
@@ -867,6 +893,16 @@ pub fn take_one(
 
     let url = format!("{base}/api/emojis/stage");
     let mut sent = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&body), Some(&watch)));
+    // Windows loses a refusal sent before the upload finished (os error 10054); a post with no file gets the same answer whole.
+    if sent.is_err() {
+        let empty = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n--{boundary}--\r\n");
+        let probe = gryt_core::http::Body { content_type: body.content_type, bytes: empty.as_bytes() };
+        if let Ok(r) = rt.block_on(gryt_core::http::send_watched("POST", &url, 64 * 1024, bearer, Some(&probe), None)) {
+            if !(r.status == 400 && String::from_utf8_lossy(&r.body).contains("file_required")) {
+                sent = Ok(r);
+            }
+        }
+    }
     // A dropped connection gets two more tries, a few seconds apart; an answer from the server is final.
     for wait in [2, 5] {
         if sent.is_ok() {

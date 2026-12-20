@@ -850,7 +850,9 @@ pub struct Shared {
     pub import_emotes: Vec<emote_import::Row>,
     pub import_title: Option<String>,
     pub import_problem: Option<String>,
+    pub import_note: Option<String>,
     pub import_fetching: bool,
+    pub import_fetch: u64,
     pub importing: bool,
     pub import_open: bool,
     pub pending_emojis: Vec<emoji_upload::Pending>,
@@ -3341,6 +3343,8 @@ impl Client {
                         "import" => self.import_emotes(cx),
                         "open" => self.shared.lock().expect("ui state").import_open = true,
                         "clear" => self.clear_import(window, cx),
+                        "close" => self.close_import(window, cx),
+                        "scroll" => emote_import::scroll_to(rest.trim().parse().unwrap_or(0.0)),
                         "filter" => {
                             let field = self.import_filter.clone();
                             field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
@@ -7957,19 +7961,26 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             st.import_fetching = true;
             st.import_problem = None;
+            st.import_note = None;
+            st.import_fetch += 1;
         }
+        let fetch = self.shared.lock().expect("ui state").import_fetch;
 
         let url = format!("{base}{}", listing.path);
         let source = listing.source;
         let fixed = listing.title;
-        let (done, wait) = tokio::sync::oneshot::channel::<Option<(Option<String>, Vec<gryt_core::emote_import::Emote>, Option<String>)>>();
+        type Listing = Option<(Option<String>, Vec<gryt_core::emote_import::Emote>, Option<String>)>;
+        let (done, wait) = tokio::sync::oneshot::channel::<(Listing, Option<Vec<String>>)>();
         std::thread::spawn(move || {
-            let _ = done.send(emote_import::fetch_listing(&url, &token, &base, source, fixed));
+            let existing = custom_emoji::fetch_names(&base);
+            let _ = done.send((emote_import::fetch_listing(&url, &token, &base, source, fixed), existing));
         });
         cx.spawn(async move |this, cx| {
-            let Ok(got) = wait.await else { return };
+            let Ok((got, existing)) = wait.await else { return };
             let _ = this.update(cx, |this, cx| {
-                this.take_listing(got, cx);
+                if this.shared.lock().expect("ui state").import_fetch == fetch {
+                    this.take_listing(got, existing, cx);
+                }
                 cx.notify();
             });
         })
@@ -7980,6 +7991,7 @@ impl Client {
     fn take_listing(
         &mut self,
         got: Option<(Option<String>, Vec<gryt_core::emote_import::Emote>, Option<String>)>,
+        existing: Option<Vec<String>>,
         cx: &mut Context<Self>,
     ) {
         use gryt_core::emote_import as core;
@@ -7990,13 +8002,25 @@ impl Client {
                 st.import_problem = Some("Could not read that listing.".into());
                 return;
             };
-            if let Some(problem) = problem {
-                st.import_problem = Some(problem);
-            }
+            st.import_note = problem;
             if emotes.is_empty() {
                 st.import_problem = Some("No emotes found on that link.".into());
                 return;
             }
+            let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
+            let fresh: Vec<_> = emotes.into_iter().filter(|e| !existing.contains(&core::sanitize_name(&e.code))).collect();
+            if fresh.is_empty() {
+                st.import_problem = Some("You already have every emote on that link.".into());
+                return;
+            }
+            if fresh.len() > emote_import::FETCH_CAP {
+                st.import_note = Some(format!(
+                    "Showing {} of the {} you don't have yet. Import these, then fetch again for the next ones.",
+                    emote_import::FETCH_CAP,
+                    fresh.len()
+                ));
+            }
+            let emotes: Vec<_> = fresh.into_iter().take(emote_import::FETCH_CAP).collect();
             let mut winners: Vec<(String, usize)> = Vec::new();
             for (at, e) in emotes.iter().enumerate() {
                 let name = core::sanitize_name(&e.code);
@@ -8026,12 +8050,6 @@ impl Client {
                 })
                 .collect();
             st.import_title = title;
-
-            let existing: Vec<String> = custom_emoji::cache()
-                .get(&st.http_base())
-                .into_iter()
-                .map(|c| c.name)
-                .collect();
             emote_import::settle(&mut st.import_emotes, &existing);
             st.import_emotes.iter().map(|r| r.name.clone()).collect::<Vec<_>>()
         };
@@ -8109,8 +8127,27 @@ impl Client {
             st.import_emotes.clear();
             st.import_title = None;
             st.import_problem = None;
+            st.import_note = None;
         }
         self.import_filter.update(cx, |f, cx| f.set_text_quietly("", cx));
+        cx.notify();
+    }
+
+    // Closing drops a listing that's loading or waiting to be picked from; an import that has started keeps going.
+    pub fn close_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keep = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.import_open = false;
+            if !st.importing {
+                st.import_fetch += 1;
+                st.import_fetching = false;
+            }
+            st.importing
+        };
+        if !keep {
+            self.clear_import(window, cx);
+            self.import_url.update(cx, |f, cx| f.set_text_quietly("", cx));
+        }
         cx.notify();
     }
 

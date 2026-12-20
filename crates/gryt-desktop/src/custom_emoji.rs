@@ -140,6 +140,14 @@ impl Emojis {
     }
 }
 
+// The server's names read now, not from the cache: right after an import the cache is empty until something asks again.
+pub fn fetch_names(base: &str) -> Option<Vec<String>> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let r = rt.block_on(gryt_core::http::get(&format!("{base}/api/emojis"), CAP)).ok().filter(|r| r.status == 200)?;
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&r.body).ok()?;
+    Some(rows.iter().filter_map(|row| Some(row.get("name")?.as_str()?.to_string())).collect())
+}
+
 pub fn valid_name(name: &str) -> bool {
     (2..=32).contains(&name.len())
         && name
