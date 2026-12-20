@@ -96,19 +96,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
     let fill = gpui::Rgba { a: k, ..rgb(t::ACCENT_3) };
     let people: Vec<AnyElement> = here
         .iter()
-        .map(|(seat, leaving)| {
-            let drawn = self::row(view, seat, channel, cx);
-            if !leaving {
-                return drawn;
-            }
-            let exit = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
-            div()
-                .w_full()
-                .overflow_hidden()
-                .child(drawn)
-                .with_animation(gpui::ElementId::Name(format!("seat-leave-{}", seat.client).into()), exit, |d, v| d.h(px(ROW_HEIGHT * (1.0 - v))).opacity(1.0 - v))
-                .into_any_element()
-        })
+        .map(|(seat, leaving)| self::row(view, seat, channel, *leaving, cx))
         .collect();
     div()
         .relative()
@@ -135,7 +123,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .into_any_element()
 }
 
-pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) -> AnyElement {
+pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, cx: &mut Context<Client>) -> AnyElement {
     let me = seat.user == view.me;
     let member = view.members.iter().find(|m| m.id == seat.user);
     let worn = member.and_then(|m| m.worn.clone());
@@ -200,7 +188,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                     .child(crate::ui::lift("AFK")),
             )
         });
-    let enter = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
+    let motion = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let icons = view.channel_icons();
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
@@ -291,8 +279,10 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         .children(live.filter(|_| card).zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(underlay, at)| {
             live_card(&seat.client, &seat.name, channel, underlay, at, cx)
         }))
-        .with_animation(gpui::ElementId::Name(format!("seat-{}", seat.client).into()), enter, |d, v| {
-            d.h(px(ROW_HEIGHT * v)).opacity(v)
+        // Same element either way: wrapping a leaving row would restart its entrance from zero.
+        .with_animation(gpui::ElementId::Name(format!("seat-{}-{leaving}", seat.client).into()), motion, move |d, v| {
+            let shown = if leaving { 1.0 - v } else { v };
+            d.h(px(ROW_HEIGHT * shown)).opacity(shown)
         })
         .into_any_element()
 }
