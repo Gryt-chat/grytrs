@@ -46,11 +46,26 @@ thread_local! {
     static TASKBAR: std::cell::OnceCell<Option<ITaskbarList3>> = const { std::cell::OnceCell::new() };
 }
 
+// Creating the taskbar object takes ~200 ms, so badges are set on a thread of their own, in order.
 pub fn badge(count: u32, _: &mut gpui::Window) {
-    let hwnd = HWND(crate::tray::main_window() as *mut _);
-    if hwnd.0.is_null() {
+    static WORKER: OnceLock<std::sync::mpsc::Sender<(usize, u32)>> = OnceLock::new();
+    let hwnd = crate::tray::main_window() as usize;
+    if hwnd == 0 {
         return;
     }
+    let worker = WORKER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, u32)>();
+        std::thread::spawn(move || {
+            while let Ok((hwnd, count)) = rx.recv() {
+                set_badge(HWND(hwnd as *mut _), count);
+            }
+        });
+        tx
+    });
+    let _ = worker.send((hwnd, count));
+}
+
+fn set_badge(hwnd: HWND, count: u32) {
     let flags = if count > 0 { FLASHW_TRAY | FLASHW_TIMERNOFG } else { FLASHW_STOP };
     let flash = FLASHWINFO { cbSize: std::mem::size_of::<FLASHWINFO>() as u32, hwnd, dwFlags: flags, uCount: 0, dwTimeout: 0 };
     unsafe {
