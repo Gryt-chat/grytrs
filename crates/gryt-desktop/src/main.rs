@@ -994,7 +994,28 @@ impl Shared {
             if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
             self.left_fold.open(),
         );
+        if mode == nl::MemberListMode::Full && let Some(k) = self.members_drag() {
+            return (w - left - 32 - (SIDEBAR_WIDTH + (nl::AVATAR_COLUMN_WIDTH as f32 - SIDEBAR_WIDTH) * k) as i64).max(0);
+        }
         (w - left - Self::members_width(mode)).max(0)
+    }
+
+    // Held grip: the list narrows to faces over the drag just before the chat's floor, so the chat holds still.
+    pub fn members_drag(&self) -> Option<f32> {
+        use gryt_core::{narrow_layout as nl, voice_grip as vg};
+        self.grip_target?;
+        let thread = if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 };
+        if nl::member_list_mode(self.window_width(), 0, false, thread, self.left_fold.open()) != nl::MemberListMode::Full {
+            return None;
+        }
+        let room = self.grip_room();
+        let shown = match self.voice_stop {
+            vg::Stop::Full => return Some(1.0),
+            stop => vg::shown_width(stop, room),
+        };
+        let span = SIDEBAR_WIDTH as i64 - nl::AVATAR_COLUMN_WIDTH;
+        let start = room - vg::MIN_CHAT_WIDTH - span;
+        Some(((shown - start) as f32 / span as f32).clamp(0.0, 1.0))
     }
 
     // The room at Full, where the members list is faces or gone: stops measured here stay put as the list folds.
@@ -11255,7 +11276,7 @@ fn members_pane_or_panel(
         }
         None => {
             let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
-            let k = call_motion::fade("member-faces", view.member_faces, 260.0, now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
+            let k = member_mix(view.members_drag(), view.member_faces);
             let list = |cx: &mut Context<Client>| member_cache::wrap(view, members_pane(view, scroll, cx).into_any_element(), window_zoom, scroll, cx);
             let (width, content) = if k >= 1.0 {
                 (faces_w, face_strip(view, cx))
@@ -11278,6 +11299,26 @@ fn members_pane_or_panel(
             side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, content, now_ms(), cx)
         }
     }
+}
+
+// Follows the grip while it's held; let go, and it eases the rest of the way to the stop's own list.
+fn member_mix(drag: Option<f32>, faces: bool) -> f32 {
+    thread_local!(static MIX: std::cell::Cell<Option<(f32, i64)>> = const { std::cell::Cell::new(None) });
+    let now = now_ms();
+    let target = if faces { 1.0 } else { 0.0 };
+    let k = match (drag, MIX.get()) {
+        (Some(d), _) => d,
+        (None, Some((was, at))) => {
+            let step = (now - at) as f32 / 260.0;
+            if was < target { (was + step).min(target) } else { (was - step).max(target) }
+        }
+        (None, None) => target,
+    };
+    MIX.set(Some((k, now)));
+    if drag.is_none() && k != target {
+        call_motion::keep_drawing(now);
+    }
+    k
 }
 
 fn effects_line(fx: &[f64; 9]) -> String {
