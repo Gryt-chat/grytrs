@@ -131,7 +131,7 @@ pub(crate) struct Verdict {
 
 #[derive(Default)]
 pub(crate) struct Limiter {
-    buckets: HashMap<String, VecDeque<i64>>,
+    buckets: HashMap<String, (i64, VecDeque<i64>)>,
     bans: HashMap<String, i64>,
     scores: HashMap<String, (f64, i64)>,
     swept: i64,
@@ -156,7 +156,7 @@ impl Limiter {
         }
         self.swept = now;
         self.bans.retain(|_, until| *until > now);
-        self.buckets.retain(|_, q| q.back().is_some_and(|t| *t >= now - 60_000));
+        self.buckets.retain(|_, (window, q)| q.back().is_some_and(|t| *t >= now - *window));
         self.scores.retain(|_, (score, at)| *score > 0.0 && now - *at <= 300_000);
     }
 
@@ -184,7 +184,8 @@ impl Limiter {
             }
             scored = Some(score + rule.score_per_action);
         }
-        let q = self.buckets.entry(k.clone()).or_default();
+        let (window, q) = self.buckets.entry(k.clone()).or_default();
+        *window = rule.window_ms;
         while q.front().is_some_and(|t| *t < now - rule.window_ms) {
             q.pop_front();
         }
@@ -316,6 +317,16 @@ mod tests {
         ("tenths of points", rule(1000, 60_000, 0.3, 10.0, 1500)),
         ("more than a point", rule(1000, 60_000, 2.0, 5.0, 1000)),
     ];
+
+    #[test]
+    fn a_long_window_outlives_the_sweep() {
+        let mut l = Limiter::default();
+        let hourly = rule(2, 3_600_000, 0.0, 0.0, 0);
+        let at = |i: i64| i * 120_000;
+        assert!(l.check("t", Some("u1"), None, &hourly, at(1)).allowed);
+        assert!(l.check("t", Some("u1"), None, &hourly, at(2)).allowed);
+        assert!(!l.check("t", Some("u1"), None, &hourly, at(3)).allowed);
+    }
 
     #[test]
     fn leaving_voice_is_never_limited() {
