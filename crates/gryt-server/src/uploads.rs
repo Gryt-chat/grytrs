@@ -178,8 +178,12 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
     if found.deleted {
         return json(StatusCode::GONE, json!({ "error": "file_deleted", "message": "This file was deleted." }));
     }
-    let meta = match out_of_quarantine(&state, &file_id, found).await {
-        Ok(Some(Some(m))) => m,
+    let thumb = q.get("thumb").cloned().flatten().as_deref() == Some("1");
+    // A chat file the worker couldn't convert is still offered, but only ever as a download.
+    let refused_chat = |db: &std::sync::Mutex<Connection>| file(&db.lock().unwrap(), &file_id).ok().flatten().filter(|r| !thumb && !r.deleted && r.s3_key.starts_with("quarantine/uploads/"));
+    let (meta, raw) = match out_of_quarantine(&state, &file_id, found).await {
+        Ok(Some(Some(m))) => (m, false),
+        Ok(Some(None)) if let Some(r) = refused_chat(db) => (r, true),
         Ok(waited) => {
             let mut r = match waited {
                 Some(None) => json(StatusCode::NOT_FOUND, json!({ "error": "media_refused", "message": "This file could not be processed." })),
@@ -190,7 +194,6 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
         }
         Err(e) => return json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "internal_error", "message": e.to_string() })),
     };
-    let thumb = q.get("thumb").cloned().flatten().as_deref() == Some("1");
     let thumb_key = meta.thumbnail_key.clone().filter(|k| thumb && !k.is_empty());
     let key = thumb_key.clone().unwrap_or(meta.s3_key.clone());
     let path = crate::storage::path(&state.cfg.data_dir, &key);
@@ -217,6 +220,7 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
         return missing(&key);
     }
     let content_type = match &thumb_key {
+        _ if raw => Some("application/octet-stream".to_string()),
         Some(k) => Some(lookup(k).unwrap_or("image/avif").to_string()),
         None => meta.mime.clone().filter(|m| !m.is_empty()),
     };
