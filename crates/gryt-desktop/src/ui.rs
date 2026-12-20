@@ -1454,6 +1454,35 @@ thread_local! {
     static POPUPS: std::cell::RefCell<std::collections::HashMap<&'static str, gpui::Bounds<gpui::Pixels>>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+thread_local! {
+    static STACK: std::cell::RefCell<(u64, std::collections::HashMap<&'static str, u64>)> = std::cell::RefCell::new((0, std::collections::HashMap::new()));
+}
+
+// Closed overlays first in list order, then open ones oldest to newest.
+pub fn stack_order(ids: &[&'static str]) -> Vec<&'static str> {
+    STACK.with(|s| {
+        let s = s.borrow();
+        let mut order = ids.to_vec();
+        order.sort_by_key(|id| s.1.get(id).copied().unwrap_or(0));
+        order
+    })
+}
+
+pub fn stack_seen(id: &'static str, open: bool) {
+    STACK.with(|s| {
+        let mut s = s.borrow_mut();
+        if !open {
+            s.1.remove(id);
+        } else if !s.1.contains_key(id) {
+            s.0 += 1;
+            let at = s.0;
+            s.1.insert(id, at);
+            // It was built at its list position this frame; draw again so it lands on top.
+            crate::wake();
+        }
+    })
+}
+
 pub fn scrims_begin() {
     SCRIMS.with(|s| s.borrow_mut().clear());
     LAYERS.with(|l| l.borrow_mut().clear());
@@ -1524,32 +1553,17 @@ pub fn over_nested(key: &'static str, below: usize, closing: Option<std::time::D
     if below == 0 || scrims_drawn() <= below {
         return overlay;
     }
-    let Some(popup) = SCRIMS.with(|s| s.borrow().get(below - 1).copied()).and_then(|id| POPUPS.with(|p| p.borrow().get(id).copied())) else {
-        return overlay;
-    };
     let now = crate::now_ms();
     let ease = |p: f32| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p);
     let k = match closing {
         None => crate::call_motion::tween(crate::call_motion::mounted(key, now), NESTED_MS, now, ease),
         Some(gone) => 1.0 - ease((gone.as_secs_f32() * 1000.0 / NESTED_MS).min(1.0)),
     };
-    let origin = crate::probe::bounds(key).map(|b| b.origin).unwrap_or_default();
-    let at = popup.origin - origin;
+    // The whole window, not just the dialog below: a blur clipped to its box leaves its edges sharp.
     div()
         .absolute()
         .inset_0()
-        .child(crate::probe::probe(key))
-        .child(
-            div()
-                .absolute()
-                .left(at.x)
-                .top(at.y)
-                .w(popup.size.width)
-                .h(popup.size.height)
-                .rounded(px(t::radius_surface()))
-                .bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.4 * k })
-                .backdrop_blur(px(t::backdrop_blur() * k)),
-        )
+        .child(div().absolute().inset_0().bg(gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: t::backdrop_opacity() * k }).backdrop_blur(px(t::backdrop_blur() * k)))
         .child(overlay)
         .into_any_element()
 }

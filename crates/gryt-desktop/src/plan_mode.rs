@@ -81,6 +81,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.plan_why {
         return None;
     }
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").plan_why = false);
     let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
     let label = |text: &'static str| div().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(text.to_uppercase());
     let steps = pm::steps(&view.plan_dates);
