@@ -140,6 +140,19 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(section("Devices"))
         .child(device_block(c, crate::call_devices::Menu::Mic, cx))
         .child(device_block(c, crate::call_devices::Menu::Speaker, cx))
+        .when(cfg!(windows), |d| {
+            d.child(crate::user_settings::toggle(
+                "exclusive-audio",
+                "Exclusive mode",
+                "Gryt keeps the mic and output you picked above to itself during calls. Delay can drop from 10 ms to 3 ms, and other apps can't use those devices in the meantime. Pick your headset's voice or chat output and leave game sound on another. A system default is never taken.",
+                crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed),
+                |c, on| {
+                    crate::prefs::set(&crate::prefs::EXCLUSIVE_AUDIO, on);
+                    c.engine.send(&format!("exclusive {}", on as u8));
+                },
+                cx,
+            ))
+        })
         .child(rule())
         .child(section("Input"))
         .child(slider_setting(
