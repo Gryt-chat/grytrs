@@ -553,7 +553,7 @@ mod tests {
                 let server = tokio::spawn(async move {
                     let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
                     ws.next().await;
-                    let udp = r#"{"audio_transport":{"udp":{"addrs":["h:1"],"session":1,"key":"k"}}}"#;
+                    let udp = r#"{"audio_transport":{"udp":{"addrs":["h:1"],"session":1,"key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}}"#;
                     ws.send(Message::Text(Envelope { event: events::ROOM_JOINED.into(), data: udp.into() }.encode().unwrap().into())).await.unwrap();
                     match code {
                         Some(code) => ws.close(Some(CloseFrame { code, reason: "".into() })).await.unwrap(),
