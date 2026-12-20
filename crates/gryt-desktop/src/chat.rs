@@ -4025,6 +4025,71 @@ fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
     gpui::Rgba { a, ..rgb(t::NEUTRAL_4) }
 }
 
+#[derive(Default)]
+struct Suggest {
+    scroll: gpui::ScrollHandle,
+    item: Option<usize>,
+    glide: Option<(f32, f32, i64)>,
+}
+
+thread_local! {
+    static SUGGEST: std::cell::RefCell<std::collections::HashMap<&'static str, Suggest>> = Default::default();
+}
+
+// The wheel glide's decay (UIScrollView's .fast, tau 0.0995 s), so following the highlight feels like a wheel notch.
+const SUGGEST_TAU_MS: f32 = 99.5;
+
+// The highlight only moves on arrow keys, so following it never pulls the list from under the mouse.
+fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
+    SUGGEST.with(|s| {
+        let mut s = s.borrow_mut();
+        let st = s.entry(key).or_default();
+        let scroll = st.scroll.clone();
+        let Some(item) = item else {
+            *st = Suggest { scroll: scroll.clone(), ..Default::default() };
+            scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            return scroll;
+        };
+        let now = crate::now_ms();
+        let at = f32::from(scroll.offset().y);
+        if st.item.replace(item) != Some(item) {
+            if let Some(row) = scroll.bounds_for_item(item) {
+                let mid = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y + b.size.height / 2.0);
+                let to = (at - (mid(row) - mid(scroll.bounds()))).clamp(-f32::from(scroll.max_offset().y), 0.0);
+                st.glide = Some((to, at, now));
+            }
+        }
+        if let Some((to, last, since)) = st.glide {
+            if (at - last).abs() > 0.5 {
+                st.glide = None;
+            } else {
+                let step = if gryt_core::spring::reduced() { 1.0 } else { 1.0 - (-((now - since) as f32) / SUGGEST_TAU_MS).exp() };
+                let y = if (to - at).abs() < 0.5 { to } else { at + (to - at) * step };
+                scroll.set_offset(gpui::point(scroll.offset().x, px(y)));
+                st.glide = (y != to).then_some((to, y, now));
+                crate::wake();
+            }
+        }
+        scroll
+    })
+}
+
+// Rows sit 4px inside the frame, so their radius is the frame's less 4 to stay concentric.
+fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
+    div()
+        .absolute()
+        .bottom_full()
+        .left_0()
+        .right_0()
+        .mb(px(4.0))
+        .rounded(px(t::radius_lg()))
+        .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
+        .shadow_lg()
+        .child(list.w_full().when(crate::ui::overflows(scroll), |l| l.pr(px(8.0 + crate::ui::SCROLLBAR + 4.0))))
+        .children(crate::ui::scrollbar_inset(bar, scroll, t::radius_lg()))
+        .into_any_element()
+}
+
 fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
@@ -4034,30 +4099,31 @@ fn mention_suggestions(
         let c = composer.read(cx);
         let (sigil, query) = match c.mention_query() {
             Some((sigil, query, _)) => (sigil, query),
-            None => return None,
+            None => {
+                suggest_scroll("mention-autocomplete", None);
+                return None;
+            }
         };
         (c.mentions(), c.highlighted(), sigil, query)
     };
     if hits.is_empty() {
+        suggest_scroll("mention-autocomplete", None);
         return None;
     }
+    let scroll = suggest_scroll("mention-autocomplete", Some(at + usize::from(query.is_empty())));
     let composer = composer.clone();
     let title = if sigil == '#' { "Channels" } else { "Members" };
 
-    Some(
+    Some(suggest_frame(
+        "mention-autocomplete-bar",
+        &scroll,
         div()
             .id("mention-autocomplete")
-            .absolute()
-            .bottom_full()
-            .left_0()
-            .right_0()
-            .mb(px(4.0))
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .rounded(px(t::radius_lg()))
-            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
-            .shadow_lg()
             .children(query.is_empty().then(|| {
                 div()
                     .pt_1()
@@ -4082,7 +4148,7 @@ fn mention_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::radius_md()))
+                    .rounded(px(t::radius_lg() - 4.0))
                     .cursor_pointer()
                     .bg(picked_bg(&format!("mention-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
@@ -4137,9 +4203,8 @@ fn mention_suggestions(
                             cx.notify();
                         }),
                     )
-            }))
-            .into_any_element(),
-    )
+            })),
+    ))
 }
 
 fn emoji_suggestions(
@@ -4151,24 +4216,22 @@ fn emoji_suggestions(
         (c.custom_suggestions(), c.suggestions(), c.highlighted())
     };
     if customs.is_empty() && hits.is_empty() {
+        suggest_scroll("emoji-autocomplete", None);
         return None;
     }
+    let scroll = suggest_scroll("emoji-autocomplete", Some(at));
     let offset = customs.len();
     let composer = composer.clone();
-    Some(
+    Some(suggest_frame(
+        "emoji-autocomplete-bar",
+        &scroll,
         div()
             .id("emoji-autocomplete")
-            .absolute()
-            .bottom_full()
-            .left_0()
-            .right_0()
-            .mb(px(4.0))
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .rounded(px(t::radius_lg()))
-            .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
-            .shadow_lg()
             .children(customs.iter().enumerate().map(|(ix, hit)| {
                 let composer = composer.clone();
                 let picture = images::cache().get(&hit.url);
@@ -4179,7 +4242,7 @@ fn emoji_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::radius_md()))
+                    .rounded(px(t::radius_lg() - 4.0))
                     .cursor_pointer()
                     .bg(picked_bg(&format!("custom-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
@@ -4234,7 +4297,7 @@ fn emoji_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::radius_md()))
+                    .rounded(px(t::radius_lg() - 4.0))
                     .cursor_pointer()
                     .bg(picked_bg(&format!("emoji-hit-{ix}"), ix == at))
                     .text_size(px(MD_BODY))
@@ -4264,9 +4327,8 @@ fn emoji_suggestions(
                             cx.notify();
                         }),
                     )
-            }))
-            .into_any_element(),
-    )
+            })),
+    ))
 }
 
 fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
