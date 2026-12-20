@@ -82,31 +82,27 @@ fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
     out
 }
 
-// How far the in-call card is pulled out from behind the channel row: 0 hidden, 1 down to the last seat.
+// In-call purple: holds while the seats fold into the row, then fades over the same time again.
 pub fn tint(channel: &str, in_call: bool) -> f32 {
-    crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
+    let k = crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, 2.0 * ENTER_MS as f32, crate::now_ms(), |x| x);
+    t::motion_ease_in_out((2.0 * k).min(1.0))
 }
 
-fn pulled(share: f32) -> gpui::Div {
-    div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).child(div().w_full().h(gpui::relative(share)).rounded(px(21.0)))
-}
-
-// Never shorter than the row: below that the card's edge would cut across it. A ratio, so the sidebar's scale cancels.
-fn floor_share(channel: &str) -> f32 {
-    let h = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.height));
-    h(format!("voice-card-head:{channel}")).zip(h(format!("voice-card:{channel}"))).filter(|(_, all)| *all > 0.0).map_or(0.0, |(head, all)| ((head + 2.0) / (all + 2.0)).min(1.0))
+fn edge(d: gpui::Div) -> gpui::Div {
+    d.absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0))
 }
 
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let here = with_leavers(channel, &seats(&view.roster, channel));
-    if here.is_empty() {
+    let shown = tint(channel, view.in_voice.as_deref() == Some(channel));
+    if here.is_empty() && shown <= 0.0 {
         return row;
     }
-    let k = tint(channel, view.in_voice.as_deref() == Some(channel));
-    let share = k.max(floor_share(channel));
+    let gap_at = here.iter().position(|(_, leaving)| !leaving).unwrap_or(0);
     let people: Vec<AnyElement> = here
         .iter()
-        .map(|(seat, leaving)| self::row(view, seat, channel, *leaving, cx))
+        .enumerate()
+        .map(|(n, (seat, leaving))| self::row(view, seat, channel, *leaving, if n == gap_at { 8.0 } else { 0.0 }, cx))
         .collect();
     div()
         .relative()
@@ -114,18 +110,16 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .when(k <= 0.0, |d| d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgba(t::ACCENT_A3))))
-        // Shorter than the row, the card sits wholly behind the row's own in-call fill.
-        .child(crate::probe::probe(format!("voice-card:{channel}")))
-        .when(k > 0.0, |d| d.child(pulled(share).bg(rgb(t::ACCENT_3))))
-        .child(div().relative().w_full().child(crate::probe::probe(format!("voice-card-head:{channel}"))).child(row))
+        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge(div()).border_1().border_color(rgba(t::ACCENT_A3))))
+        .when(shown > 0.0, |d| d.child(edge(div()).bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
+        .child(row)
         // The edge goes over the row, or the row's pill softens it at the top corners.
-        .when(k > 0.0, |d| d.child(pulled(share).border_1().border_color(rgb(t::ACCENT_6))))
-        .child(div().flex().flex_col().w_full().pt_2().children(people))
+        .when(shown > 0.0, |d| d.child(edge(div()).border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
+        .child(div().flex().flex_col().w_full().children(people))
         .into_any_element()
 }
 
-pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, cx: &mut Context<Client>) -> AnyElement {
+pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, cx: &mut Context<Client>) -> AnyElement {
     let me = seat.user == view.me;
     let member = view.members.iter().find(|m| m.id == seat.user);
     let worn = member.and_then(|m| m.worn.clone());
@@ -198,6 +192,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, cx: &mut Co
         .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
         .relative()
         .w_full()
+        .pt(px(gap))
         .overflow_hidden()
         .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
@@ -283,7 +278,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, cx: &mut Co
         }))
         // Same element either way: wrapping a leaving row would restart its entrance from zero.
         .with_animation(gpui::ElementId::Name(format!("seat-{}-{leaving}", seat.client).into()), motion, move |d, v| {
-            d.h(px(ROW_HEIGHT * if leaving { 1.0 - v } else { v }))
+            d.h(px((ROW_HEIGHT + gap) * if leaving { 1.0 - v } else { v }))
         })
         .into_any_element()
 }
