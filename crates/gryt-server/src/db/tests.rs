@@ -121,6 +121,7 @@ fn an_unknown_object_or_migration_is_refused() {
     conn.execute_batch("INSERT INTO schema_meta VALUES ('from_the_future', '1'); DROP TABLE dm_key_asks").unwrap();
     assert_eq!(schema_error(&dir), ["unknown migration from_the_future"]);
     let left: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'dm_key_asks'", [], |r| r.get(0)).unwrap();
+    conn.execute_batch("ANALYZE").unwrap();
     assert_eq!(left, 0, "a refused file is left as it was");
     conn.execute_batch("DELETE FROM schema_meta WHERE key = 'from_the_future'; INSERT INTO schema_meta VALUES ('default_channels_seeded', '1')").unwrap();
     open(&dir).expect("TS stamps this once it has seeded channels");
