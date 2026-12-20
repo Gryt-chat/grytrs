@@ -419,7 +419,7 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         if sig.status != 200 || !gryt_core::update_sign::verify(&r.body, &sig.body) {
             return Err(format!("the manifest for {version} isn't signed by Gryt"));
         }
-        let Some(manifest) = uc::parse_manifest(&String::from_utf8_lossy(&r.body)).filter(|m| m.version == version && bare_file_name(&m.url)) else {
+        let Some(manifest) = uc::parse_manifest(&String::from_utf8_lossy(&r.body), uc::PACKAGE).filter(|m| m.version == version && bare_file_name(&m.url)) else {
             return Err(format!("the manifest for {version} doesn't check out"));
         };
         let announced = |auto_download| Status::Announced { version: Some(version.clone()), reannounce: false, store_managed: false, auto_download, install_when_ready: false };
