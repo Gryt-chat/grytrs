@@ -168,7 +168,7 @@ pub fn parse_probe(stderr: &str) -> (Option<String>, Option<String>) {
     (video, audio)
 }
 
-pub fn chat_remux_args(audio: Option<&str>) -> Vec<String> {
+pub fn chat_remux_args(video: Option<&str>, audio: Option<&str>) -> Vec<String> {
     let audio_args = if audio.is_none_or(|a| a == "aac" || a == "mp3") {
         strs(&["-c:a", "copy"])
     } else {
@@ -177,6 +177,10 @@ pub fn chat_remux_args(audio: Option<&str>) -> Vec<String> {
     let mut a = input_args("error", &format!("{CODEC_WHITELIST},{CHAT_AUDIO_DECODERS},aac"));
     a.extend(strs(&STRIP));
     a.extend(strs(&["-c:v", "copy"]));
+    // SEI (NAL type 6) rides inside the copied stream, past -map_metadata, and can carry encoder or camera text.
+    if video == Some("h264") {
+        a.extend(strs(&["-bsf:v", "filter_units=remove_types=6"]));
+    }
     a.extend(audio_args);
     a.extend(strs(&FRAGMENTED_MP4));
     a
@@ -294,7 +298,7 @@ pub fn transcode_chat_video(input: &Path, t: &Tools, mode: ChatMode, max_output:
         }
         let (video, audio) = parse_probe(&p.stderr);
         if can_remux(video.as_deref()) {
-            args = chat_remux_args(audio.as_deref());
+            args = chat_remux_args(video.as_deref(), audio.as_deref());
         }
     }
     let cmd = frame_command(t, &args, TRANSCODE_MEMORY_BYTES, CHAT_TRANSCODE_TIMEOUT_MS).map_err(|m| fail(false, m))?;
@@ -309,7 +313,7 @@ mod tests {
 
     #[test]
     fn confines_the_input_before_it_is_opened() {
-        for args in [ffmpeg_args(1), transcode_args(true), chat_transcode_args(ChatMode::Small), chat_probe_args(), chat_remux_args(None)] {
+        for args in [ffmpeg_args(1), transcode_args(true), chat_transcode_args(ChatMode::Small), chat_probe_args(), chat_remux_args(None, None)] {
             let i = args.iter().position(|a| a == "-i").unwrap();
             assert_eq!(args[i + 1], "fd:");
             let before = &args[..i];
@@ -326,6 +330,8 @@ mod tests {
         assert_eq!(parse_probe(log), (Some("h264".into()), Some("opus".into())));
         assert_eq!(parse_probe("Stream #0:0 -> #0:0 (vp9, libvpx"), (None, None));
         assert!(can_remux(Some("av1")) && !can_remux(Some("hevc")) && !can_remux(None));
+        let bsf = |video| chat_remux_args(Some(video), None).windows(2).any(|w| w == ["-bsf:v", "filter_units=remove_types=6"]);
+        assert!(bsf("h264") && !bsf("vp9") && !bsf("av1"));
     }
 
     #[test]
