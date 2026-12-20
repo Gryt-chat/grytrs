@@ -1341,13 +1341,8 @@ impl ServerState {
     pub fn message_notice(&self, m: &Message, level: gryt_core::notification_prefs::Level, suppress_everyone: bool, viewing_this_server: bool, window_focused: bool) -> Option<MessageNotice> {
         let notify = {
             let roles = gryt_core::permissions::held_role_ids(&self.role, self.role_ids.as_deref());
-            let mentions_me = gryt_core::mentions::mentions_viewer(
-                m.body(),
-                m.text_fallback,
-                m.sender_id.as_deref(),
-                Some(self.me.as_str()),
-                Some((suppress_everyone, roles.as_slice())),
-            );
+            let nickname = self.members.iter().find(|r| r.id == self.me).map(|r| r.name.as_str());
+            let mentions_me = gryt_core::mentions::mentions_member(m.body(), m.sender_id.as_deref(), Some(self.me.as_str()), nickname, suppress_everyone, &roles);
             gryt_core::notification_prefs::should_notify(level, &gryt_core::notification_prefs::Arrival {
                 sender: m.sender_id.as_deref(),
                 me: (!self.me.is_empty()).then_some(self.me.as_str()),
