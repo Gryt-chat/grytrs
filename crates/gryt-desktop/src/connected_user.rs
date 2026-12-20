@@ -87,12 +87,23 @@ pub fn tint(channel: &str, in_call: bool) -> f32 {
     crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
 }
 
+fn pulled(share: f32) -> gpui::Div {
+    div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).child(div().w_full().h(gpui::relative(share)).rounded(px(21.0)))
+}
+
+// Never shorter than the row: below that the card's edge would cut across it. A ratio, so the sidebar's scale cancels.
+fn floor_share(channel: &str) -> f32 {
+    let h = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.height));
+    h(format!("voice-card-head:{channel}")).zip(h(format!("voice-card:{channel}"))).filter(|(_, all)| *all > 0.0).map_or(0.0, |(head, all)| ((head + 2.0) / (all + 2.0)).min(1.0))
+}
+
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let here = with_leavers(channel, &seats(&view.roster, channel));
     if here.is_empty() {
         return row;
     }
     let k = tint(channel, view.in_voice.as_deref() == Some(channel));
+    let share = k.max(floor_share(channel));
     let people: Vec<AnyElement> = here
         .iter()
         .map(|(seat, leaving)| self::row(view, seat, channel, *leaving, cx))
@@ -105,14 +116,11 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .w_full()
         .when(k <= 0.0, |d| d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgba(t::ACCENT_A3))))
         // Shorter than the row, the card sits wholly behind the row's own in-call fill.
-        .when(k > 0.0, |d| {
-            d.child(
-                div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).child(
-                    div().w_full().h(gpui::relative(k)).rounded(px(21.0)).border_1().border_color(rgb(t::ACCENT_6)).bg(rgb(t::ACCENT_3)),
-                ),
-            )
-        })
-        .child(row)
+        .child(crate::probe::probe(format!("voice-card:{channel}")))
+        .when(k > 0.0, |d| d.child(pulled(share).bg(rgb(t::ACCENT_3))))
+        .child(div().relative().w_full().child(crate::probe::probe(format!("voice-card-head:{channel}"))).child(row))
+        // The edge goes over the row, or the row's pill softens it at the top corners.
+        .when(k > 0.0, |d| d.child(pulled(share).border_1().border_color(rgb(t::ACCENT_6))))
         .child(div().flex().flex_col().w_full().pt_2().children(people))
         .into_any_element()
 }
