@@ -479,6 +479,7 @@ pub struct Session {
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
+    account_unreadable: bool,
     host: String,
     sid: Option<String>,
     contact_prefs: Option<crate::contact_prefs::Prefs>,
@@ -535,6 +536,7 @@ impl Session {
             silence_ms: 45_000,
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
+            account_unreadable: false,
         }
     }
 
@@ -564,6 +566,12 @@ impl Session {
 
     pub fn with_account(mut self, key: Identity, certificate: String, sub: String) -> Self {
         self.account = Some((key.with_subject(sub), certificate));
+        self
+    }
+
+    // Signed in, but the stored account couldn't be read: a server that takes accounts gets no guest answer (GRYT-10).
+    pub fn with_account_unreadable(mut self, unreadable: bool) -> Self {
+        self.account_unreadable = unreadable;
         self
     }
 
@@ -2364,6 +2372,10 @@ impl Session {
             Err(why) => return self.fail(why.into()),
         };
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
+        if takes_account && self.account.is_none() && self.account_unreadable {
+            let refusal = protocol::Refusal { error: Some("session_expired".into()), message: Some(ACCOUNT_UNREADABLE.into()), ..Default::default() };
+            return self.fail_with(ACCOUNT_UNREADABLE.into(), refusal);
+        }
         self.answered_as_guest = self.account.is_none() || !takes_account;
         let mut link = None;
         let (certificate, assertion) = match self.account.as_ref().filter(|_| takes_account) {
@@ -2446,6 +2458,8 @@ impl Session {
         vec![Action::Event(Event::Refused(why, refusal))]
     }
 }
+
+const ACCOUNT_UNREADABLE: &str = "Your saved sign-in couldn't be read. Sign in again to reconnect to this server.";
 
 // One heal per 10 s, as the web client: a server refusing every try must not get a loop.
 fn cooled(last: &mut i64, now: i64) -> bool {
@@ -3302,6 +3316,16 @@ mod tests {
         let Some(Action::Send(join)) = s.apply(Command::ResumeHere) else { panic!("a join") };
         assert!(join.starts_with(r#"42["server:join""#));
         assert!(sent(&s.on_frame(challenge))[0].starts_with(r#"42["server:verify""#));
+    }
+
+    #[test]
+    fn an_unreadable_account_fails_where_accounts_count_and_answers_locally_elsewhere() {
+        let mut s = session().with_account_unreadable(true);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::Refused(_, r))] if r.error.as_deref() == Some("session_expired")));
+        let mut s = session().with_account_unreadable(true);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","identityTiers":["local"]}]"#);
+        assert!(sent(&out)[0].starts_with(r#"42["server:verify""#));
     }
 
     #[test]

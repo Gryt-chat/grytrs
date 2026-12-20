@@ -14368,8 +14368,10 @@ impl gryt_session::connection::Host for Connection {
             let imported = seed_store::imported_keys().unwrap_or_default().into_iter().map(|k| (k.scope, k.identity.secret_bytes().to_vec()));
             session = session.with_seed(seed).with_imported(imported.collect());
         }
-        if let Some((key, certificate, sub)) = account::for_session() {
-            session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host));
+        match account::for_session() {
+            Ok(Some((key, certificate, sub))) => session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host)),
+            Ok(None) => {}
+            Err(_) => session = session.with_account_unreadable(true),
         }
         if std::mem::take(&mut shared.lock().expect("ui state").invite_spent) {
             self.invite = None;

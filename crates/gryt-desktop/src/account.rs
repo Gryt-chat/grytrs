@@ -48,6 +48,8 @@ fn now_secs() -> i64 {
 
 #[cfg(target_os = "macos")]
 const SERVICE: &str = "gryt-rs";
+#[cfg(target_os = "macos")]
+const NOT_FOUND: i32 = -25300;
 const ITEM: &str = "account";
 const PENDING_ITEM: &str = "account-pending";
 
@@ -78,7 +80,11 @@ fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
         return Ok(std::fs::read(p).ok());
     }
     #[cfg(target_os = "macos")]
-    return Ok(security_framework::passwords::get_generic_password(SERVICE, item).ok());
+    return match security_framework::passwords::get_generic_password(SERVICE, item) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.code() == NOT_FOUND => Ok(None),
+        Err(e) => Err(e.to_string()),
+    };
     #[cfg(target_os = "linux")]
     return crate::secret_service::load(item, &file_path(item).ok_or("no folder for it")?);
     #[cfg(windows)]
@@ -105,12 +111,16 @@ fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
 }
 
 pub fn stored() -> Option<Stored> {
+    read_stored().inspect_err(|e| eprintln!("account  {e}")).ok()?
+}
+
+// A read error isn't kept, so the next try asks the keychain again.
+fn read_stored() -> Result<Option<Stored>, String> {
     if let Some(s) = ACCOUNT.lock().unwrap().clone() {
-        return s;
+        return Ok(s);
     }
-    let read = read_raw(ITEM).inspect_err(|e| eprintln!("account  {e}")).ok()?;
-    let s = read.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v));
-    ACCOUNT.lock().unwrap().get_or_insert(s).clone()
+    let s = read_raw(ITEM)?.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v));
+    Ok(ACCOUNT.lock().unwrap().get_or_insert(s).clone())
 }
 
 fn save(s: Option<Stored>) -> Result<(), String> {
@@ -122,10 +132,11 @@ fn save(s: Option<Stored>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn for_session() -> Option<(Identity, String, String)> {
-    let s = stored()?;
-    let key = Identity::from_secret(&unhex(&s.key)?, gryt_core::identity::SELF_ISSUER).ok()?;
-    Some((key, s.certificate.token.clone(), s.certificate.sub.clone()))
+// Err when the keychain can't be read, so a join fails instead of going in as a guest (GRYT-10).
+pub fn for_session() -> Result<Option<(Identity, String, String)>, String> {
+    let Some(s) = read_stored()? else { return Ok(None) };
+    let key = unhex(&s.key).and_then(|k| Identity::from_secret(&k, gryt_core::identity::SELF_ISSUER).ok());
+    Ok(key.map(|key| (key, s.certificate.token.clone(), s.certificate.sub.clone())))
 }
 
 pub struct Profile {
@@ -495,7 +506,7 @@ pub fn renew(shared: Arc<Mutex<Shared>>) {
     let Some(s) = stored() else { return resume_pending(shared) };
     keep_fresh();
     crate::account_key::at_launch(shared.clone());
-    let Some((key, _, _)) = for_session() else { return };
+    let Ok(Some((key, _, _))) = for_session() else { return };
     if s.certificate.usable(&s.certificate.sub, key.public_jwk(), now_secs()) {
         return;
     }
