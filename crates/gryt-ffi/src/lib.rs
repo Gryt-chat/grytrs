@@ -825,7 +825,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 pairing::signed_in(&host, secure, s.access_token());
             }
             match &event {
-                Event::VoiceGranted(g) => voice::granted(&in_call, &events, &tx, g.clone()),
+                Event::VoiceGranted(g) => voice::granted(&in_call, &events, &st, &tx, g.clone()),
                 Event::VoiceDropped { .. } => {
                     voice::dropped(&in_call);
                     voice::sound(&events, "disconnect");
