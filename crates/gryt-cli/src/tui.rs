@@ -483,7 +483,7 @@ impl App {
             "ctrl+c" => return true,
             "esc" => (self.mode, self.err) = (Mode::Dashboard, String::new()),
             "shift+tab" => w.previous(),
-            "enter" if w.on_last_step() => match w.profile() {
+            "enter" if w.on_last_step() => match w.profile(&self.profiles) {
                 Err(e) => w.err = e,
                 Ok(p) => {
                     (self.busy, w.err) = (true, String::new());
