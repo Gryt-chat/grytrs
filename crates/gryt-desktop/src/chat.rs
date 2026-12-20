@@ -3996,48 +3996,53 @@ fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
     gpui::Rgba { a, ..rgb(t::NEUTRAL_4) }
 }
 
-thread_local! {
-    static SUGGEST: std::cell::RefCell<std::collections::HashMap<&'static str, (gpui::ScrollHandle, Option<usize>)>> = Default::default();
+#[derive(Default)]
+struct Suggest {
+    scroll: gpui::ScrollHandle,
+    item: Option<usize>,
+    glide: Option<(f32, f32, i64)>,
 }
+
+thread_local! {
+    static SUGGEST: std::cell::RefCell<std::collections::HashMap<&'static str, Suggest>> = Default::default();
+}
+
+// The wheel glide's decay (UIScrollView's .fast, tau 0.0995 s), so following the highlight feels like a wheel notch.
+const SUGGEST_TAU_MS: f32 = 99.5;
 
 // The highlight only moves on arrow keys, so following it never pulls the list from under the mouse.
 fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
     SUGGEST.with(|s| {
         let mut s = s.borrow_mut();
-        let (scroll, last) = s.entry(key).or_insert_with(|| (gpui::ScrollHandle::new(), None));
-        let scroll = scroll.clone();
-        match item {
-            None => {
-                *last = None;
-                scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+        let st = s.entry(key).or_default();
+        let scroll = st.scroll.clone();
+        let Some(item) = item else {
+            *st = Suggest { scroll: scroll.clone(), ..Default::default() };
+            scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            return scroll;
+        };
+        let now = crate::now_ms();
+        let at = f32::from(scroll.offset().y);
+        if st.item.replace(item) != Some(item) {
+            if let Some(row) = scroll.bounds_for_item(item) {
+                let mid = |b: gpui::Bounds<gpui::Pixels>| f32::from(b.origin.y + b.size.height / 2.0);
+                let to = (at - (mid(row) - mid(scroll.bounds()))).clamp(-f32::from(scroll.max_offset().y), 0.0);
+                st.glide = Some((to, at, now));
             }
-            Some(item) => {
-                crate::call_motion::step_scroll(key, &scroll);
-                if last.replace(item) != Some(item) {
-                    if let Some(row) = scroll.bounds_for_item(item) {
-                        crate::call_motion::scroll_centre(key, &scroll, row);
-                    }
-                }
+        }
+        if let Some((to, last, since)) = st.glide {
+            if (at - last).abs() > 0.5 {
+                st.glide = None;
+            } else {
+                let step = if gryt_core::spring::reduced() { 1.0 } else { 1.0 - (-((now - since) as f32) / SUGGEST_TAU_MS).exp() };
+                let y = if (to - at).abs() < 0.5 { to } else { at + (to - at) * step };
+                scroll.set_offset(gpui::point(scroll.offset().x, px(y)));
+                st.glide = (y != to).then_some((to, y, now));
+                crate::wake();
             }
         }
         scroll
     })
-}
-
-// Rows sit 4px inside the frame, so their radius is the frame's less 4 to stay concentric.
-fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
-    div()
-        .absolute()
-        .bottom_full()
-        .left_0()
-        .right_0()
-        .mb(px(4.0))
-        .rounded(px(t::radius_lg()))
-        .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
-        .shadow_lg()
-        .child(list.w_full().when(crate::ui::overflows(scroll), |l| l.pr(px(8.0 + crate::ui::SCROLLBAR + 4.0))))
-        .children(crate::ui::scrollbar_inset(bar, scroll, t::radius_lg()))
-        .into_any_element()
 }
 
 fn mention_suggestions(
