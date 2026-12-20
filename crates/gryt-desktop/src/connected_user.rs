@@ -93,8 +93,6 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         return row;
     }
     let k = tint(channel, view.in_voice.as_deref() == Some(channel));
-    let height = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.height));
-    let pulled = height(format!("voice-card-head:{channel}")).zip(height(format!("voice-card:{channel}"))).map(|(head, all)| head + (all - head) * k);
     let people: Vec<AnyElement> = here
         .iter()
         .map(|(seat, leaving)| self::row(view, seat, channel, *leaving, cx))
@@ -105,12 +103,16 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .child(crate::probe::probe(format!("voice-card:{channel}")))
-        .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgba(t::ACCENT_A3)))
-        .when_some(pulled.filter(|_| k > 0.0), |d, h| {
-            d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).h(px(h + 2.0)).rounded(px(21.0)).border_1().border_color(rgb(t::ACCENT_6)).bg(rgb(t::ACCENT_3)))
+        .when(k <= 0.0, |d| d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgba(t::ACCENT_A3))))
+        // Shorter than the row, the card sits wholly behind the row's own in-call fill.
+        .when(k > 0.0, |d| {
+            d.child(
+                div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).child(
+                    div().w_full().h(gpui::relative(k)).rounded(px(21.0)).border_1().border_color(rgb(t::ACCENT_6)).bg(rgb(t::ACCENT_3)),
+                ),
+            )
         })
-        .child(div().relative().w_full().child(crate::probe::probe(format!("voice-card-head:{channel}"))).child(row))
+        .child(row)
         .child(div().flex().flex_col().w_full().pt_2().children(people))
         .into_any_element()
 }
