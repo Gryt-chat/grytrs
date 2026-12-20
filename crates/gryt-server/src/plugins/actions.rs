@@ -57,7 +57,7 @@ fn act(state: &State, id: &str, action: &str, req: &Value) -> Result<(), String>
     let reason = req["reason"].as_str().map(|r| crate::js::slice(r, 500));
     let actor = format!("plugin:{id}");
     if action == "ban" {
-        let expires = req["durationMs"].as_f64().filter(|d| d.is_finite() && *d > 0.0).map(|d| crate::time::iso(crate::time::now_ms() + d as i64));
+        let expires = ban_expiry(&req["durationMs"], crate::time::now_ms())?;
         crate::moderation::ban(&db, &user.gryt_user_id, &actor, reason, expires.as_deref()).map_err(failed)?;
     }
     crate::moderation::evict(state, &db, target, &user.gryt_user_id, action, reason).map_err(failed)?;
@@ -67,6 +67,16 @@ fn act(state: &State, id: &str, action: &str, req: &Value) -> Result<(), String>
     crate::members::broadcast_member_list(state);
     println!("plugin {id} {action}ed {target}{}", reason.map(|r| format!(": {r}")).unwrap_or_default());
     Ok(())
+}
+
+// Past JavaScript's last date the TS host's toISOString throws, so a ban that long fails rather than wrapping into the past.
+fn ban_expiry(duration: &Value, now: i64) -> Result<Option<String>, String> {
+    let Some(d) = duration.as_f64().filter(|d| d.is_finite() && *d > 0.0) else { return Ok(None) };
+    let at = now as f64 + d;
+    if at > 8.64e15 {
+        return Err("that ban duration is too long".into());
+    }
+    Ok(Some(crate::time::iso(at as i64)))
 }
 
 fn delete(state: &State, id: &str, req: &Value) -> Result<(), String> {
@@ -97,4 +107,19 @@ fn delete(state: &State, id: &str, req: &Value) -> Result<(), String> {
     crate::moderation::audit(&db, Some(&format!("plugin:{id}")), "plugin:message:delete", Some(channel), Some(meta));
     println!("plugin {id} deleted message {message_id} in {channel}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ban_expiry;
+    use serde_json::json;
+
+    #[test]
+    fn a_ban_too_long_for_a_date_fails_instead_of_wrapping() {
+        assert_eq!(ban_expiry(&json!(60_000), 0).unwrap().as_deref(), Some("1970-01-01T00:01:00.000Z"));
+        assert_eq!(ban_expiry(&json!(null), 0).unwrap(), None);
+        assert_eq!(ban_expiry(&json!(-5), 0).unwrap(), None);
+        assert!(ban_expiry(&json!(9.0e18), 1_700_000_000_000).is_err());
+        assert!(ban_expiry(&json!(8.64e15), 1).is_err());
+    }
 }
