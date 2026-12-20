@@ -364,7 +364,7 @@ pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 const JUMP_MARK_MS: i64 = 5_000;
 const GRIP_DEADZONE: f32 = 8.0;
-const GRIP_SNAP: i64 = 16;
+const GRIP_SNAP: i64 = 32;
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
@@ -12563,6 +12563,14 @@ impl Render for Client {
                     cx.notify();
                 }),
             )
+            // The voice panel occludes, so a release over it reaches the root as one outside it.
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip_released();
+                    cx.notify();
+                }),
+            )
             .on_action(cx.listener(|_, _: &composer::Copy, _, cx| {
                 if let Some(text) = text_select::copied() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -12708,12 +12716,14 @@ impl Render for Client {
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
+                        // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
+                        .mr(px(-16.0))
                         .child(
                             div()
                                 .absolute()
                                 .top_0()
                                 .bottom_0()
-                                .right_0()
+                                .right(px(16.0))
                                 .left(px(chat_left))
                                 .flex()
                                 .opacity(1.0 - covered)
