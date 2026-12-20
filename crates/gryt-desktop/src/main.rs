@@ -10154,8 +10154,8 @@ fn sidebar_row(
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
-            .when(connected && !selected && !icons, |d| d.bg(rgb(t::ACCENT_3)).text_color(rgb(t::ACCENT_11)).rounded(px(20.0)))
-            .when(connected && !selected && icons, |d| d.bg(rgb(t::ACCENT_3)).text_color(rgb(t::ACCENT_11)))
+            .when(connected && !selected, |d| d.fills(rgb(t::ACCENT_3), rgb(t::ACCENT_4)).text(rgb(t::ACCENT_11), rgb(t::ACCENT_11)))
+            .when(connected && !selected && !icons, |d| d.rounded(px(20.0)))
             .child(
                 div().flex().flex_none().items_center().child(icons::icon(
                     if locked {

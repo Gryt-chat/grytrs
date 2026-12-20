@@ -40,6 +40,11 @@ impl Fade {
         self
     }
 
+    pub fn fills(mut self, rest: impl Into<Hsla>, hover: impl Into<Hsla>) -> Self {
+        self.fill = Some((Some(rest.into()), hover.into()));
+        self
+    }
+
     pub fn still(mut self, fill: impl Into<Hsla>, text: impl Into<Hsla>) -> Self {
         let (fill, text) = (fill.into(), text.into());
         self.fill = Some((Some(fill), fill));
