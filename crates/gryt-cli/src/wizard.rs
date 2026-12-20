@@ -318,13 +318,17 @@ impl Wizard {
         Err(err.into())
     }
 
-    pub fn profile(&self) -> Result<Profile, String> {
+    pub fn profile(&self, existing: &[Profile]) -> Result<Profile, String> {
         let value = |key: &str| self.fields.iter().find(|f| f.key == key).map(Field::value).unwrap_or_default();
         let mut p = Profile::new(&value("name"));
         p.extra_env.clear();
         if let Some(o) = &self.original {
             (p.id, p.created_at, p.storage_backend) = (o.id.clone(), o.created_at.clone(), o.storage_backend.clone());
             p.extra_env = o.extra_env.clone();
+            // A new JWT secret signs everybody out, so an edit keeps the server's own.
+            (p.jwt_secret, p.admin_token, p.admin_port) = (o.jwt_secret.clone(), o.admin_token.clone(), o.admin_port);
+        } else if let Some(taken) = existing.iter().find(|e| e.id == p.id) {
+            return Err(format!("server {} already exists. Choose a different name, or edit that one with e", config::go_quote(&taken.id)));
         }
         p.host = value("host");
         p.port = value("port").parse().unwrap_or(0);
@@ -392,4 +396,26 @@ pub fn progress_dots(step: usize, total: usize) -> String {
         return String::new();
     }
     ACCENT.render(&"●".repeat(step)) + &MUTED.render(&"○".repeat(total.saturating_sub(step)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_keeps_secrets_and_ports() {
+        let mut p = Profile::new("Alpha");
+        p.admin_port = 5123;
+        let edited = Wizard::from_profile(&p).profile(&[p.clone()]).unwrap();
+        assert_eq!((edited.jwt_secret, edited.admin_token, edited.admin_port), (p.jwt_secret, p.admin_token, 5123));
+    }
+
+    #[test]
+    fn creating_refuses_an_existing_id() {
+        let existing = Profile::new("My Server");
+        let mut w = Wizard::new(&[]);
+        w.fields[0].input.set("my server!");
+        assert!(w.profile(&[existing]).unwrap_err().contains("\"my-server\" already exists"));
+        assert!(w.profile(&[]).is_ok());
+    }
 }
