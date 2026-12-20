@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static BLUR_PROFANITY: AtomicBool = AtomicBool::new(true);
 pub static AUTO_LOAD_EMBEDS: AtomicBool = AtomicBool::new(false);
 pub static MIC_SILENT_DISMISSED: AtomicBool = AtomicBool::new(false);
+pub static EXCLUSIVE_AUDIO: AtomicBool = AtomicBool::new(false);
 static USER_VOLUMES: std::sync::Mutex<std::collections::BTreeMap<String, u32>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 pub fn user_volumes() -> std::collections::BTreeMap<String, u32> {
@@ -17,7 +18,7 @@ pub fn set_user_volume(server_user_id: &str, percent: Option<u32>) {
     *USER_VOLUMES.lock().expect("user volumes") = crate::user_store_file::set_user_volume(server_user_id, percent);
 }
 
-fn switches() -> [(&'static AtomicBool, &'static str, bool); 9] {
+fn switches() -> [(&'static AtomicBool, &'static str, bool); 10] {
     [
         (&BLUR_PROFANITY, "blurProfanity", true),
         (&AUTO_LOAD_EMBEDS, "autoLoadEmbeds", false),
@@ -28,6 +29,7 @@ fn switches() -> [(&'static AtomicBool, &'static str, bool); 9] {
         (&crate::add_server::OFFICIAL_HIDDEN, "officialServerHidden", false),
         (&MIC_SILENT_DISMISSED, "micSilentWarningDismissed", false),
         (&crate::appearance::GOOGLE_FONTS, "googleFontsEnabled", false),
+        (&EXCLUSIVE_AUDIO, "exclusiveAudio", false),
     ]
 }
 
