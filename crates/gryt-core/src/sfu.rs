@@ -158,8 +158,10 @@ pub fn url_from_grant(sfu_url: &str) -> String {
         sfu_url.replacen("https://", "wss://", 1)
     } else if sfu_url.starts_with("http://") {
         sfu_url.replacen("http://", "ws://", 1)
-    } else {
+    } else if crate::server_scheme::plain_first(sfu_url) {
         format!("ws://{sfu_url}")
+    } else {
+        format!("wss://{sfu_url}")
     }
 }
 
@@ -189,15 +191,23 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+// As @gryt/voice: the socket opening and room_joined together, or the join fails.
+const JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuLink), Error> {
+    join_within(grant, JOIN_TIMEOUT).await
+}
+
+async fn join_within(grant: &crate::protocol::VoiceGrant, limit: std::time::Duration) -> Result<(AudioUdp, SfuLink), Error> {
+    let url = url_from_grant(&grant.sfu_url);
+    tokio::time::timeout(limit, handshake(&url, grant)).await.map_err(|_| Error::Connect(format!("{url}: timed out")))?
+}
+
+async fn handshake(url: &str, grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuLink), Error> {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
 
-    let url = url_from_grant(&grant.sfu_url);
-    let (mut stream, _) = tokio::time::timeout(std::time::Duration::from_secs(10), tokio_tungstenite::connect_async(&url))
-        .await
-        .map_err(|_| Error::Connect(format!("{url}: timed out")))?
-        .map_err(|e| Error::Connect(format!("{url}: {e}")))?;
+    let (mut stream, _) = tokio_tungstenite::connect_async(url).await.map_err(|e| Error::Connect(format!("{url}: {e}")))?;
 
     let frame = Envelope::new(events::CLIENT_JOIN, &grant.join_token)
         .and_then(|e| e.encode())
@@ -221,11 +231,11 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
                 let alone_seconds = joined.alone_seconds();
                 let transport = joined.audio_transport.ok_or(Error::NoUdpOffer)?;
                 let video = transport.video.and_then(|v| {
-                    let ws_url = v.ws.then(|| ws_url(&url, "video-ws", &v.ticket));
+                    let ws_url = v.ws.then(|| ws_url(url, "video-ws", &v.ticket));
                     (v.udp.is_some() || ws_url.is_some()).then_some(VideoOffer { udp: v.udp, ws_url })
                 });
                 let mut udp = transport.udp.ok_or(Error::NoUdpOffer)?;
-                udp.ws_url = udp.ws.then(|| ws_url(&url, "audio-ws", &transport.ticket));
+                udp.ws_url = udp.ws.then(|| ws_url(url, "audio-ws", &transport.ticket));
                 return Ok((udp, SfuLink { stream, video, alone_seconds }));
             }
             events::ROOM_ERROR => {
@@ -455,6 +465,33 @@ mod tests {
         assert_eq!(ws_url("wss://sfu.example:5005/", "video-ws", "t"), "wss://sfu.example:5005/video-ws?ticket=t");
         assert_eq!(ws_url("ws://10.0.0.1:5005", "audio-ws", "t"), "ws://10.0.0.1:5005/audio-ws?ticket=t");
         assert_eq!(ws_url("wss://example/sfu?x=1", "video-ws", "t"), "wss://example/video-ws?ticket=t");
+    }
+
+    #[test]
+    fn a_bare_sfu_host_is_plain_only_on_this_machine_or_the_lan() {
+        assert_eq!(url_from_grant("127.0.0.1:5005"), "ws://127.0.0.1:5005");
+        assert_eq!(url_from_grant("10.0.0.5:5005"), "ws://10.0.0.5:5005");
+        assert_eq!(url_from_grant("box.local:5005"), "ws://box.local:5005");
+        assert_eq!(url_from_grant("sfu.example.com"), "wss://sfu.example.com");
+        assert_eq!(url_from_grant("ws://sfu.example.com"), "ws://sfu.example.com");
+        assert_eq!(url_from_grant("https://sfu.example.com"), "wss://sfu.example.com");
+    }
+
+    #[test]
+    fn a_silent_sfu_fails_the_join_instead_of_hanging() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = tcp.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let _ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+                std::future::pending::<()>().await
+            });
+            let grant = crate::protocol::VoiceGrant { room_id: "r".into(), join_token: ClientJoin::default(), sfu_url: format!("ws://{addr}"), sfu_urls: vec![] };
+            let joined = join_within(&grant, std::time::Duration::from_millis(300)).await;
+            assert!(matches!(joined, Err(Error::Connect(e)) if e.ends_with("timed out")));
+            server.abort();
+        });
     }
 
     #[test]
