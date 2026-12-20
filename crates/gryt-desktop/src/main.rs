@@ -9653,7 +9653,7 @@ impl Client {
     }
 
     fn apply_audio(&mut self) {
-        self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
+        self.effects = gryt_core::voice_effects::sent_values(&self.audio, self.esports_mode);
         self.engine.send(&effects_line(&self.effects));
         self.engine.send(denoise_line(self.rnnoise, self.esports_mode));
         user_store_file::save_audio(&self.audio);
@@ -13206,7 +13206,7 @@ fn capped_bitrate(user: i32, cap: Option<i64>) -> i64 {
 
 fn configure_engine(engine: &voice::Engine) {
     let (rnnoise, esports, output) = user_store_file::switches();
-    let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
+    let stored = effects_line(&gryt_core::voice_effects::sent_values(&user_store_file::audio(), esports));
     println!("voice    {stored}");
     engine.send(&stored);
     engine.send(denoise_line(rnnoise, esports));
@@ -15235,7 +15235,7 @@ fn main() {
                     import_names,
                     poll_question,
                     poll_options,
-                    effects: gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), user_store_file::switches().1)),
+                    effects: gryt_core::voice_effects::sent_values(&user_store_file::audio(), user_store_file::switches().1),
                     audio: user_store_file::audio(),
                     rnnoise: user_store_file::switches().0,
                     esports_mode: user_store_file::switches().1,
