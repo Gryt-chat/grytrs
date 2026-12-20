@@ -8047,6 +8047,7 @@ impl Client {
                     progress: 0,
                     last_error: None,
                     finished_at: 0,
+                    job: None,
                 })
                 .collect();
             st.import_title = title;
@@ -8178,6 +8179,7 @@ impl Client {
             row.status = emote_import::Status::Downloading;
             row.progress = 0;
             row.last_error = None;
+            row.job = None;
             let out = (
                 row.emote.file_url.clone(),
                 row.name.clone(),
@@ -8196,23 +8198,15 @@ impl Client {
                 &shared, at, &file_url, &name, &image_type, &base, &token,
             );
             let mut st = shared.lock().expect("ui state");
-            if let Some(row) = st.import_emotes.get_mut(at) {
-                row.status = if ok { emote_import::Status::Done } else { emote_import::Status::Error };
-                row.progress = 0;
-                row.finished_at = now_ms();
-            }
-            if ok {
-                emote_import::IMPORTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-            st.importing = emote_import::in_flight(&st.import_emotes) || emote_import::next_to_import(&st.import_emotes, false).is_some();
-            if !st.importing {
-                let n = emote_import::IMPORTED.swap(0, std::sync::atomic::Ordering::Relaxed);
-                if n > 0 && !st.import_open {
-                    toasts::push(&mut st, toasts::line("emote-batch", format!("Imported {n} emoji(s)!"), toasts::Tone::Good, now_ms()));
-                }
-            }
+            let queued = st.import_emotes.get(at).is_some_and(|r| r.job.is_some());
+            let status = match (ok, queued) {
+                (false, _) => emote_import::Status::Error,
+                (true, true) => emote_import::Status::Processing,
+                (true, false) => emote_import::Status::Done,
+            };
+            emote_import::resolve(&mut st, at, status);
             drop(st);
-            if ok {
+            if status == emote_import::Status::Done {
                 custom_emoji::cache().refresh(&base);
             }
             let _ = done.send(ok);
@@ -13553,7 +13547,10 @@ fn spawn_session(
                             add_fake_members(&mut st);
                             avatar_change::on_members(&st, &auto_tx);
                         }
-                        Event::EmojiQueue(q) => st.state.apply_emoji_queue(q),
+                        Event::EmojiQueue(q) => {
+                            emote_import::on_queue(&mut st, &q.jobs);
+                            st.state.apply_emoji_queue(q);
+                        }
                         Event::EmojisUpdated => {
                             custom_emoji::cache().refresh(&st.http_base());
                         }
