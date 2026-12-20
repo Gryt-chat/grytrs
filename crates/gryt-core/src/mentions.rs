@@ -177,6 +177,32 @@ pub fn mentions_viewer(text: &str, text_fallback: bool, sender: Option<&str>, vi
     person && mass.is_some_and(|(suppress, roles)| mass_mention_hits(text, suppress, roles))
 }
 
+// What a notification asks, as the server pings: the mention link, a mass or role mention, or a plain `@nickname`.
+pub fn mentions_member(text: &str, sender: Option<&str>, me: Option<&str>, nickname: Option<&str>, suppress_everyone: bool, role_ids: &[String]) -> bool {
+    let person = sender.is_some_and(|s| !s.is_empty() && s != "system" && !s.starts_with("webhook:"));
+    if !text.contains('@') || !person {
+        return false;
+    }
+    if me.is_some_and(|me| !me.is_empty() && text.contains(&format!("(mention:{me})"))) {
+        return true;
+    }
+    if mass_mention_hits(text, suppress_everyone, role_ids) {
+        return true;
+    }
+    let Some(nickname) = nickname.map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()) else { return false };
+    let lower = text.to_lowercase();
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    let needle = format!("@{nickname}");
+    let mut from = 0;
+    while let Some(at) = lower[from..].find(&needle).map(|n| from + n) {
+        if !word(lower[..at].chars().next_back()) && !word(lower[at + needle.len()..].chars().next()) {
+            return true;
+        }
+        from = at + 1;
+    }
+    false
+}
+
 fn plain_mention_tokens(text: &str, channel_name: &dyn Fn(&str, Option<&str>) -> Option<String>) -> String {
     let mut out = String::new();
     let mut cursor = 0;
@@ -317,6 +343,21 @@ pub fn plain_text(raw: &str, channel_name: &dyn Fn(&str, Option<&str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_at_nickname_names_a_member_as_the_server_pings() {
+        let me = |text: &str| mentions_member(text, Some("kari"), Some("u1"), Some(" Sivert "), false, &[]);
+        assert!(me("hey @sivert, look"));
+        assert!(me("@SIVERT"));
+        assert!(!me("mail sivert@example.com"));
+        assert!(!me("@sivertsen is someone else"));
+        assert!(!me("a@sivert"));
+        assert!(me("[@Sivert](mention:u1)"));
+        assert!(!me("[Sivert](mention:u1)"), "no @, as the web client");
+        assert!(me("[@all](mention:everyone)"));
+        assert!(!mentions_member("@sivert", Some("system"), Some("u1"), Some("sivert"), false, &[]));
+        assert!(!mentions_member("@sivert", Some("kari"), Some("u1"), None, false, &[]));
+    }
 
     fn none(_: &str, _: Option<&str>) -> Option<String> {
         None
