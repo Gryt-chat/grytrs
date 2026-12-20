@@ -8053,20 +8053,9 @@ impl Client {
             .iter()
             .map(|f| f.read(cx).text().to_string())
             .collect();
-        let filter = self.import_filter.read(cx).text().trim().to_string();
         let mut st = self.shared.lock().expect("ui state");
-        let shown: Vec<usize> = emote_import::matching(&st.import_emotes, &filter)
-            .into_iter()
-            .map(|(at, _)| at)
-            .collect();
-        for (slot, at) in shown.into_iter().enumerate() {
-            let Some(text) = texts.get(slot) else { break };
-            if let Some(row) = st.import_emotes.get_mut(at) {
-                row.name = text
-                    .chars()
-                    .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-            }
+        for (row, text) in st.import_emotes.iter_mut().zip(&texts) {
+            row.name = text.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
         }
         let existing: Vec<String> = custom_emoji::cache()
             .get(&st.http_base())
