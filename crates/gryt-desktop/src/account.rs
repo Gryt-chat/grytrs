@@ -32,6 +32,7 @@ impl Stored {
 }
 
 static ACCOUNT: Mutex<Option<Option<Stored>>> = Mutex::new(None);
+static UNREADABLE: Mutex<Option<String>> = Mutex::new(None);
 const WAIT: Duration = Duration::from_secs(10 * 60);
 
 fn hex(bytes: &[u8]) -> String {
@@ -111,15 +112,22 @@ fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
 }
 
 pub fn stored() -> Option<Stored> {
-    read_stored().inspect_err(|e| eprintln!("account  {e}")).ok()?
+    read_stored().ok()?
 }
 
-// A read error isn't kept, so the next try asks the keychain again.
+// A read error is kept until the next sign-in saves: stored() is polled every second, and each retry can pop a keychain prompt.
 fn read_stored() -> Result<Option<Stored>, String> {
     if let Some(s) = ACCOUNT.lock().unwrap().clone() {
         return Ok(s);
     }
-    let s = read_raw(ITEM)?.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v));
+    if let Some(e) = UNREADABLE.lock().unwrap().clone() {
+        return Err(e);
+    }
+    let raw = read_raw(ITEM).inspect_err(|e| {
+        eprintln!("account  {e}");
+        *UNREADABLE.lock().unwrap() = Some(e.clone());
+    })?;
+    let s = raw.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v));
     Ok(ACCOUNT.lock().unwrap().get_or_insert(s).clone())
 }
 
