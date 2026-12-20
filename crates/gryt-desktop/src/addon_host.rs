@@ -111,6 +111,22 @@ fn listen(ctx: &mut Ctx, sub: Sub) -> Result<usize, String> {
     Ok(n)
 }
 
+fn needs(sub: &Sub) -> Option<&'static str> {
+    match sub {
+        Sub::Topic(_) => Some("messaging"),
+        Sub::Processes => Some("processes"),
+        Sub::Media => Some("media"),
+        Sub::Event(_) | Sub::Timer => None,
+    }
+}
+
+// Taking a permission away also ends what the add-on subscribed to while it had it.
+fn drop_revoked(ctx: &mut Ctx) {
+    let granted = (ctx.grants)(&ctx.grant);
+    let declared = ctx.declared.clone();
+    ctx.subs.retain(|_, s| needs(s).map_or(true, |n| ad::addon_may(granted.as_deref(), n, &declared)));
+}
+
 fn queue(ctx: &mut Ctx, effect: Effect) -> Result<(), String> {
     if matches!(effect, Effect::Card(_)) {
         ctx.effects.retain(|e| !matches!(e, Effect::Card(_)));
@@ -339,6 +355,7 @@ impl Addon {
     }
 
     pub fn deliver(&mut self, event: &str, payload: &Value, want: impl Fn(&Sub) -> bool) -> Outcome {
+        drop_revoked(self.store.data_mut());
         let handlers: Vec<usize> = self.store.data().subs.iter().filter(|(_, s)| want(s)).map(|(n, _)| *n).collect();
         self.fan_out(event, payload, handlers)
     }
@@ -702,6 +719,17 @@ mod tests {
     }
 
     #[test]
+    fn revoking_a_permission_drops_its_subscriptions() {
+        let reqs = [r#"{"op":"messaging.subscribe","topic":"roster"}"#, r#"{"op":"processes.subscribe"}"#, r#"{"op":"on","event":"cleanup"}"#];
+        let (_, mut a) = run(&["messaging", "processes"], &["messaging", "processes"], &reqs);
+        assert_eq!(a.store.data().subs.len(), 3);
+        let only_processes = ad::grant_value(&["processes"]);
+        a.store.data_mut().grants = Arc::new(move |_| Some(only_processes.clone()));
+        a.deliver("processes", &json!([]), |s| *s == Sub::Processes);
+        assert_eq!(a.store.data().subs.values().collect::<Vec<_>>(), [&Sub::Processes, &Sub::Event("cleanup")]);
+    }
+
+    #[test]
     fn timers_have_a_floor_and_a_cap() {
         let mut reqs = vec![r#"{"op":"timer","ms":0}"#; MAX_TIMERS + 1];
         reqs.push(r#"{"op":"on","event":"cleanup"}"#);
@@ -753,7 +781,7 @@ mod tests {
 
     #[test]
     fn an_addon_over_its_share_of_time_is_stopped() {
-        let mut a = addon(&[], &[], BURN).unwrap();
+        let mut a = addon(&["processes"], &["processes"], BURN).unwrap();
         a.store.data_mut().subs = BTreeMap::from([(0, Sub::Processes)]);
         assert_eq!(a.deliver("processes", &json!([]), |s| *s == Sub::Processes), Outcome::Ok);
         a.share = Duration::from_micros(1);
