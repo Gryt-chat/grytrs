@@ -82,13 +82,18 @@ fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
     out
 }
 
+// How much of the in-call purple a channel shows, eased so leaving fades out with the seats.
+pub fn tint(channel: &str, in_call: bool) -> f32 {
+    crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
+}
+
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let here = with_leavers(channel, &seats(&view.roster, channel));
     if here.is_empty() {
         return row;
     }
-    let in_call = view.in_voice.as_deref() == Some(channel);
-    let edge = if in_call { rgb(t::ACCENT_6) } else { rgba(t::ACCENT_A3) };
+    let k = tint(channel, view.in_voice.as_deref() == Some(channel));
+    let fill = gpui::Rgba { a: k, ..rgb(t::ACCENT_3) };
     let people: Vec<AnyElement> = here
         .iter()
         .map(|(seat, leaving)| {
@@ -111,8 +116,11 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(edge))
-        .when(in_call, |d| d.child(div().absolute().top(px(18.0)).left_0().right_0().h(px(22.0)).bg(rgb(t::ACCENT_3))))
+        .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgba(t::ACCENT_A3)))
+        .when(k > 0.0, |d| {
+            d.child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(rgb(t::ACCENT_6)).opacity(k))
+                .child(div().absolute().top(px(18.0)).left_0().right_0().h(px(22.0)).bg(fill))
+        })
         .child(row)
         .child(
             div()
@@ -121,7 +129,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
                 .w_full()
                 .pt_2()
                 .rounded_b(px(18.0))
-                .when(in_call, |d| d.bg(rgb(t::ACCENT_3)))
+                .when(k > 0.0, |d| d.bg(fill))
                 .children(people),
         )
         .into_any_element()

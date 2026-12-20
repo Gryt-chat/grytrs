@@ -10182,6 +10182,7 @@ fn sidebar_row(
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
+            let tint = connected_user::tint(&c.id, connected);
             let locked = c.answers.locked(&c.kind);
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
@@ -10203,8 +10204,11 @@ fn sidebar_row(
             .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
-            .when(connected && !selected, |d| d.fills(rgb(t::ACCENT_3), rgb(t::ACCENT_4)).text(rgb(t::ACCENT_11), rgb(t::ACCENT_11)))
-            .when(connected && !selected && !icons, |d| d.rounded(px(20.0)))
+            .when(tint > 0.0 && !selected, |d| {
+                let text = rgb(t::mix(t::ACCENT_11, t::TEXT, tint));
+                d.fills(gpui::Rgba { a: tint, ..rgb(t::ACCENT_3) }, gpui::Rgba { a: tint, ..rgb(t::ACCENT_4) }).text(text, text)
+            })
+            .when(tint > 0.0 && !selected && !icons, |d| d.rounded(px(t::size("rowRadius", 8.0) + (20.0 - t::size("rowRadius", 8.0)) * tint)))
             .child(
                 div().flex().flex_none().items_center().child(icons::icon(
                     if locked {
