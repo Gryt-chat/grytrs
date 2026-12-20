@@ -381,6 +381,7 @@ struct Events(Arc<Mutex<Store>>);
 
 impl MlsEvents for Events {
     fn on_message(&mut self, m: Decrypted) {
+        let live = self.0.lock().expect("archive").pushed.remove(&(m.conversation_id.clone(), m.seq));
         let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { return };
         if let Content::ImportBundle { id, attachments } = content {
             self.open_bundle(m, id, attachments);
@@ -398,7 +399,6 @@ impl MlsEvents for Events {
         };
         let id = content.id().to_string();
         let mut s = self.0.lock().expect("archive");
-        let live = s.pushed.remove(&(m.conversation_id.clone(), m.seq));
         {
             let mut st = s.shared.lock().expect("ui state");
             let open = st.dm_open.as_deref() == Some(m.conversation_id.as_str()) && st.panel == crate::Panel::Messages;
