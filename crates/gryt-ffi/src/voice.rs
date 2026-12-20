@@ -85,6 +85,16 @@ fn engine(events: &Events, senders: &Senders) -> Option<Linked> {
     })
 }
 
+// As @gryt/voice's transportBitrate with no choice of the person's own: the most the engine sends, under the channel's cap.
+fn seat_bitrate(channel_max: Option<i64>) -> i64 {
+    const MAX: i64 = 510_000;
+    channel_max.filter(|&m| m > 0).map_or(MAX, |m| m.min(MAX))
+}
+
+fn voice_state(call: &Call) -> Command {
+    Command::VoiceState { muted: call.muted, deafened: call.deafened, afk: false }
+}
+
 fn levels(call: &Call) -> [String; 2] {
     [format!("sending {}", u8::from(!call.muted && !call.deafened && !call.quiet)), format!("output {}", if call.deafened { 0 } else { 1 })]
 }
@@ -135,8 +145,9 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
     None
 }
 
-pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<Command>, grant: VoiceGrant) {
+pub(crate) fn granted(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>, grant: VoiceGrant) {
     let mut c = call.lock().expect("call");
+    let channel_max = c.wanted.as_ref().and_then(|id| state.lock().expect("state").channels.iter().find(|ch| &ch.id == id).and_then(|ch| ch.max_bitrate));
     c.generation = c.generation.wrapping_add(1);
     c.asking = false;
     let Some(engine) = c.engine.clone() else { return };
@@ -148,12 +159,14 @@ pub(crate) fn granted(call: &Calls, events: &Events, commands: &UnboundedSender<
         tokio::spawn(async move {
             match gryt_core::sfu::join(&grant).await {
                 Ok((udp, link)) => {
+                    engine.command(&format!("bitrate {}", seat_bitrate(channel_max)));
                     engine.command(&udp.start_line(PERIOD_FRAMES));
                     let stream = format!("gryt-voice:{}", udp.session);
                     let _ = commands.send(Command::VoiceStream(stream.clone()));
                     let (senders, after) = {
                         let mut c = calls.lock().expect("call");
                         (c.retries, c.stream) = (0, Some(stream));
+                        let _ = commands.send(voice_state(&c));
                         (c.senders.clone(), levels(&c))
                     };
                     for line in after {
@@ -236,19 +249,20 @@ pub(crate) fn offline(call: &Calls) {
 
 // A live SFU link only needs the server told again (the server keys us by socket); otherwise ask for the seat.
 pub(crate) fn reconnected(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>) {
-    let (channel, live) = {
+    let (channel, live, said) = {
         let mut c = call.lock().expect("call");
         if c.online && c.asking { return; }
         c.generation = c.generation.wrapping_add(1);
         c.online = true;
         let live = c.stream.clone().filter(|_| c.sfu.as_ref().is_some_and(|s| !s.is_finished()));
         c.asking |= c.wanted.is_some() && live.is_none();
-        (c.wanted.clone(), live)
+        (c.wanted.clone(), live, voice_state(&c))
     };
     let Some(channel) = channel else { return };
     if let Some(stream) = live {
         let _ = commands.send(Command::VoiceJoined(true));
         let _ = commands.send(Command::VoiceStream(stream));
+        let _ = commands.send(said);
         return push(events, json!({ "type": "voice_resumed" }));
     }
     state.lock().expect("state").in_voice = Some(channel.clone());
@@ -425,9 +439,11 @@ mod tests {
         let _guard = rt.enter();
         let link = tokio::spawn(std::future::pending::<()>());
         (call.lock().unwrap().sfu, call.lock().unwrap().stream) = (Some(link.abort_handle()), Some("gryt-voice:7".into()));
+        call.lock().unwrap().muted = true;
         reconnected(&call, &events, &state, &tx);
         assert!(matches!(rx.try_recv(), Ok(Command::VoiceJoined(true))));
         assert!(matches!(rx.try_recv(), Ok(Command::VoiceStream(s)) if s == "gryt-voice:7"));
+        assert!(matches!(rx.try_recv(), Ok(Command::VoiceState { muted: true, deafened: false, .. })), "a fresh socket starts the server with no mute state");
         assert!(kinds(&events) == ["voice_resumed"] && state.lock().unwrap().in_voice.is_none());
     }
 
@@ -441,6 +457,14 @@ mod tests {
         refused(&call);
         reconnected(&call, &events, &state, &tx);
         assert!(call.lock().unwrap().wanted.is_none() && rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_seat_bitrate_is_the_engine_top_under_the_channel_cap() {
+        assert_eq!(seat_bitrate(None), 510_000);
+        assert_eq!(seat_bitrate(Some(0)), 510_000);
+        assert_eq!(seat_bitrate(Some(64_000)), 64_000);
+        assert_eq!(seat_bitrate(Some(8_000_000)), 510_000);
     }
 
     #[test]
