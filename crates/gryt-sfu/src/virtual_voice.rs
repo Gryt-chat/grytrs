@@ -70,7 +70,7 @@ pub fn join(sfu: &Arc<Sfu>, conn: &Conn, set: &mut Set, d: &Value) {
     let field = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default();
     let (room_id, user_id) = (field("room_id"), field("user_id"));
     let peer = peer_id(user_id);
-    if sfu.udp.is_none() || user_id.is_empty() || peer.len() > MAX_ID || !sfu.rooms.server_owns_room(field("server_id"), field("server_password"), room_id) {
+    if (sfu.udp.is_none() && sfu.wt.is_none()) || user_id.is_empty() || peer.len() > MAX_ID || !sfu.rooms.server_owns_room(field("server_id"), field("server_password"), room_id) {
         return;
     }
     let out: Box<dyn Out> = if d["listen"] == true {

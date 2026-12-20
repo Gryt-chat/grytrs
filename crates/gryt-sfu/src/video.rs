@@ -412,6 +412,19 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_viewer_takes_its_demand_with_it() {
+        let hub = Hub::new(VIDEO);
+        let a = Arc::new(Mutex::new(vec![]));
+        let sa = hub.join("r", "a", Box::new(Rec(a.clone())), None);
+        let vb = hub.join("r", "b", Box::new(Rec(Arc::default())), None);
+        hub.forward(&vb, &demand(sa.id, 1280, 720, 30, 10, 3), Instant::now());
+        let _vb2 = hub.join("r", "b", Box::new(Rec(Arc::default())), None);
+        let last = a.lock().unwrap().iter().rfind(|m| m[5] == DEMAND).cloned().unwrap();
+        assert_eq!(last[7..], [0; 13], "the old b still draws a's video");
+        assert!(sa.st.lock().unwrap().video.as_ref().is_none_or(|k| k.demands.is_empty() && k.codecs.is_empty()));
+    }
+
+    #[test]
     fn demands_reach_the_sender_summed() {
         let hub = Hub::new(VIDEO);
         let (a, b, c) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
