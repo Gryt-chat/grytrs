@@ -4045,6 +4045,22 @@ fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle 
     })
 }
 
+// Rows sit 4px inside the frame, so their radius is the frame's less 4 to stay concentric.
+fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
+    div()
+        .absolute()
+        .bottom_full()
+        .left_0()
+        .right_0()
+        .mb(px(4.0))
+        .rounded(px(t::radius_lg()))
+        .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
+        .shadow_lg()
+        .child(list.w_full().when(crate::ui::overflows(scroll), |l| l.pr(px(8.0 + crate::ui::SCROLLBAR + 4.0))))
+        .children(crate::ui::scrollbar_inset(bar, scroll, t::radius_lg()))
+        .into_any_element()
+}
+
 fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
