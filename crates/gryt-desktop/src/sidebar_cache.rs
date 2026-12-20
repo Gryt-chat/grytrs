@@ -63,7 +63,7 @@ mod tests {
     }
 
     fn inputs(row: &Row) -> Inputs<'_> {
-        Inputs { n: 0, row, channel: None, selected: false, unread: 0, thread_unread: 0, mentions: 0, muted: false, connected: false, collapsed: false, rollup: None, icons: false, width: 240.0 }
+        Inputs { n: 0, row, channel: None, selected: false, unread: 0, thread_unread: 0, mentions: 0, muted: false, connected: false, tint: 0.0, collapsed: false, rollup: None, icons: false, width: 240.0 }
     }
 
     #[test]
