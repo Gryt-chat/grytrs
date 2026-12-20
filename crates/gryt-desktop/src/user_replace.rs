@@ -196,13 +196,8 @@ fn combobox(
             })
             .collect();
         wrap = wrap.child(gpui::deferred(
-            div()
+            div().absolute().top_full().left_0().right_0().mt_1().child(crate::ui::with_bar(crate::select::key(format!("replace-list-{which}")), div()
                 .id(gpui::SharedString::from(format!("replace-list-{which}")))
-                .absolute()
-                .top_full()
-                .left_0()
-                .right_0()
-                .mt_1()
                 .flex()
                 .flex_col()
                 .max_h(px(220.0))
@@ -211,7 +206,7 @@ fn combobox(
                 .rounded(px(t::radius_md()))
                 .map(|d| crate::ui::glass_or(d, t::NEUTRAL_2, t::NEUTRAL_6))
                 .shadow_lg()
-                .children(rows),
+                .children(rows))),
         ));
     }
     wrap.into_any_element()

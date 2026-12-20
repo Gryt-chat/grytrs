@@ -210,10 +210,12 @@ fn list(
     let creating = picked == Some(ro::NEW_ROLE);
     let typed = name.read(cx).text().to_string();
     let focus = name.read(cx).focus_handle.clone();
-    div()
+    crate::ui::with_bar("role-list", div()
         .id("role-list")
         .flex()
         .flex_none()
+        .flex_1()
+        .min_h_0()
         .flex_col()
         .gap_2()
         .w(px(LIST))
@@ -268,7 +270,7 @@ fn list(
                         cx.notify();
                     }),
                 ),
-        )
+        )).flex_none()
         .into_any_element()
 }
 

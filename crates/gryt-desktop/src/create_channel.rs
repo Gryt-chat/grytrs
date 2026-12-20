@@ -196,13 +196,8 @@ fn sized_menu(
 
     if open {
         wrap = wrap.child(gpui::deferred(
-            div()
+            div().absolute().top_full().left_0().right_0().mt_1().child(crate::ui::with_bar(crate::select::key(format!("{id}-popup")), div()
                 .id(gpui::SharedString::from(format!("{id}-popup")))
-                .absolute()
-                .top_full()
-                .left_0()
-                .right_0()
-                .mt_1()
                 .flex()
                 .flex_col()
                 .max_h(px(384.0))
@@ -234,7 +229,7 @@ fn sized_menu(
                                 cx.notify();
                             }),
                         )
-                })),
+                })))),
         ));
     }
     wrap.into_any_element()

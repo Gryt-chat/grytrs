@@ -274,7 +274,7 @@ pub fn page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .child(grid(cells)),
             );
         }
-        field("Pattern", list.into_any_element())
+        field("Pattern", crate::ui::with_bar("look-patterns", list).into_any_element())
     });
 
     out.child(

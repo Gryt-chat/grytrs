@@ -134,11 +134,11 @@ fn pattern_grid(spec: &Spec, cx: &mut Context<Client>) -> AnyElement {
                 window.refresh();
             })
     });
-    div()
+    crate::ui::with_bar("icon-patterns", div()
         .id("icon-patterns")
         .max_h(px(200.0))
         .overflow_y_scroll()
-        .child(div().flex().flex_wrap().gap_0p5().children(cells))
+        .child(div().flex().flex_wrap().gap_0p5().children(cells)))
         .into_any_element()
 }
 

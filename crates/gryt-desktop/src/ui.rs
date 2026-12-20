@@ -1097,18 +1097,23 @@ fn bar(b: Bar) -> gpui::AnyElement {
 }
 
 pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
+    scrollbar_inset(id, handle, 0.0)
+}
+
+// GPUI clips to a square, so a bar against a rounded edge stays `inset` clear of the corners and 4px in from the side.
+pub fn scrollbar_inset(id: &'static str, handle: &gpui::ScrollHandle, inset: f32) -> Option<gpui::AnyElement> {
     if !overflows(handle) {
         return None;
     }
-    let view = f32::from(handle.bounds().size.height);
+    let view = f32::from(handle.bounds().size.height) - inset * 2.0;
     let max = f32::from(handle.max_offset().y);
     if view <= 0.0 {
         return None;
     }
     let owned = handle.clone();
-    Some(bar(Bar {
+    let shown = bar(Bar {
         id,
-        top: f32::from(handle.bounds().origin.y),
+        top: f32::from(handle.bounds().origin.y) + inset,
         view,
         max,
         scrolled: (-f32::from(handle.offset().y)).clamp(0.0, max),
@@ -1120,14 +1125,15 @@ pub fn scrollbar(id: &'static str, handle: &gpui::ScrollHandle) -> Option<gpui::
             let max = f32::from(owned.max_offset().y);
             owned.set_offset(gpui::point(owned.offset().x, px(-y.clamp(0.0, max))));
         }),
-    }))
+    });
+    Some(if inset > 0.0 { div().absolute().top(px(inset)).bottom(px(inset)).left_0().right(px(4.0)).child(shown).into_any_element() } else { shown })
 }
 
 // Wraps a scroll area so it shows the shared bar; the handle is kept per id, so callers hold no field for it.
 pub fn with_bar(id: &'static str, area: gpui::Stateful<gpui::Div>) -> gpui::Div {
     thread_local!(static HANDLES: std::cell::RefCell<std::collections::HashMap<&'static str, gpui::ScrollHandle>> = Default::default());
     let handle = HANDLES.with_borrow_mut(|m| m.entry(id).or_insert_with(gpui::ScrollHandle::new).clone());
-    div().relative().flex().flex_col().min_h_0().child(area.track_scroll(&handle)).children(scrollbar(id, &handle))
+    div().relative().flex().flex_col().min_h_0().child(area.track_scroll(&handle)).children(scrollbar_inset(id, &handle, t::radius_surface()))
 }
 
 // `end` keeps the track clear of something floating over the list's bottom.
