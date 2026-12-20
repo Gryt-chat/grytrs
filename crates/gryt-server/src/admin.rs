@@ -374,7 +374,7 @@ pub(crate) fn replace_identity(db: &Connection, sid: &str, new_gryt: &str) -> ru
         return Ok(Err("New identity already belongs to another user on this server."));
     }
     let tx = db.unchecked_transaction()?;
-    tx.execute("UPDATE users SET gryt_user_id = ? WHERE server_user_id = ?", [new_gryt, sid])?;
+    tx.execute("UPDATE users SET gryt_user_id = ?, token_version = token_version + 1 WHERE server_user_id = ?", [new_gryt, sid])?;
     carry_contacts(&tx, &old, new_gryt)?;
     tx.commit()?;
     let owner = crate::db::members::server_config(db)?.and_then(|c| c.owner_gryt_user_id);
