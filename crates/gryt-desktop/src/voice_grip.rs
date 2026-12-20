@@ -24,7 +24,8 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .w(px(0.0))
         .mx(px(-16.0))
         .flex_none()
-        .child(
+        // Deferred: the chat paints after this column and would cover the grip's right half.
+        .child(gpui::deferred(crate::fade::fill(
             div()
                 .id("voice-grip")
                 .absolute()
@@ -39,11 +40,12 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .w(px(22.0))
                 .h(px(56.0))
                 .rounded(px(11.0))
-                .bg(rgb(t::NEUTRAL_5))
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_7))
-                .when(dragging, |d| d.cursor_grabbing())
-                .when(!dragging, |d| d.cursor_grab())
+                // Windows has no grab cursor, so it gets its own left-right resize cursor.
+                .when(cfg!(windows), |d| d.cursor_ew_resize())
+                .when(!cfg!(windows) && dragging, |d| d.cursor_grabbing())
+                .when(!cfg!(windows) && !dragging, |d| d.cursor_grab())
                 .children((0..3).map(|_| {
                     div().size(px(4.0)).rounded(px(2.0)).bg(rgb(t::NEUTRAL_10))
                 }))
@@ -55,7 +57,10 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         cx.notify();
                     }),
                 ),
+            rgb(t::NEUTRAL_5),
+            rgb(t::NEUTRAL_6),
         )
+        .press(crate::press_scale::Scales { rest: 1.0, hover: 1.1, press: 0.92 })))
         .into_any_element()
 }
 
