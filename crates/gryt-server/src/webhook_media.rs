@@ -131,15 +131,16 @@ fn store_image(state: &State, db: &Connection, webhook: &str, bytes: &[u8], form
     Ok((id, quarantined))
 }
 
-fn store_avatar(state: &State, db: &Connection, webhook: &str, bytes: &[u8], format: &str) -> Result<String, String> {
+// `cut` is the avatar decoded here, or None when the worker clears it instead.
+fn store_avatar(state: &State, db: &Connection, webhook: &str, bytes: &[u8], format: &str, cut: Option<Result<crate::picture::Cut, String>>) -> Result<String, String> {
     let key = format!("avatar:{}", hex(&sha2::Sha256::digest(bytes)));
     if let Some(id) = known(db, webhook, &key).map_err(|e| e.to_string())? {
         return Ok(id);
     }
     let name = format!("webhook.{format}");
-    if !crate::upload_post::worker_clears() {
+    if let Some(cut) = cut {
         let (bx, by) = (crate::picture::AVATAR_BOX, format!("webhook:{webhook}"));
-        let cut = crate::picture::cut_avatar(bytes, &format!("image/{format}"), bx, "avatars", ICON_MAX as i64)?;
+        let cut = cut?;
         let id = crate::picture::save_avatar(state, db, cut, bx, "avatars", Some(&name), &by, "Webhook avatar", bytes)?;
         remember(db, webhook, &key, &id).map_err(|e| e.to_string())?;
         return Ok(id);
@@ -203,15 +204,26 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
             continue;
         }
         budget -= bytes.len();
-        let size = if crate::upload_post::worker_clears() {
-            (None, None)
-        } else {
-            match crate::image_check::validate(&bytes, true) {
-                Ok(c) => (Some(c.width as i64), Some(c.height as i64)),
-                Err(_) => {
-                    e.code = Some("invalid_image");
-                    continue;
+        let (worker, b, mime, avatar) = (crate::upload_post::worker_clears(), bytes.clone(), format!("image/{format}"), e.avatar);
+        // Off the async threads and outside the DB lock, so a decoder panic or a slow picture can't take the server with it.
+        let decoded = tokio::task::spawn_blocking(move || {
+            std::panic::catch_unwind(|| {
+                if worker {
+                    return Ok(((None, None), None));
                 }
+                let c = crate::image_check::validate(&b, true)?;
+                let cut = avatar.then(|| crate::picture::cut_avatar(&b, &mime, crate::picture::AVATAR_BOX, "avatars", ICON_MAX as i64));
+                Ok(((Some(c.width as i64), Some(c.height as i64)), cut))
+            })
+            .unwrap_or(Err("could not decode"))
+        })
+        .await
+        .unwrap_or(Err("could not decode"));
+        let (size, cut) = match decoded {
+            Ok(v) => v,
+            Err(_) => {
+                e.code = Some("invalid_image");
+                continue;
             }
         };
         let Some(db) = &state.db else { continue };
@@ -231,7 +243,7 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
             }
         }
         if e.avatar {
-            match store_avatar(state, &db, webhook, &bytes, format) {
+            match store_avatar(state, &db, webhook, &bytes, format, cut) {
                 Ok(id) => e.avatar_file_id = Some(id),
                 Err(err) => {
                     eprintln!("webhook media store failed {err}");
