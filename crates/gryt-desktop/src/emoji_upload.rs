@@ -402,7 +402,7 @@ pub fn pane(
                     .justify_end()
                     .gap_2()
                     .child(
-                        ui::button("emoji-clear", Tone::Neutral, Size::XSmall)
+                        ui::button("emoji-clear", Tone::Danger, Size::XSmall)
                             .map(|b| if busy { crate::ui::off(b) } else { b })
                             .child(crate::ui::lift("Clear all"))
                             .on_release(
