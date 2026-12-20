@@ -67,7 +67,27 @@ fn binding(server: &str, v4_only: bool, limit: Duration) -> Result<String, Strin
                 _ => {}
             }
         }
-        body = &body[(4 + len).div_ceil(4) * 4..];
+        body = body.get((4 + len).div_ceil(4) * 4..).unwrap_or_default();
     }
     Err("STUN response carried no mapped address".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpadded_last_attribute_is_not_a_panic() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let mut req = [0u8; 20];
+            let (_, from) = server.recv_from(&mut req).unwrap();
+            let mut reply = vec![0x01, 0x01, 0, 9];
+            reply.extend_from_slice(&req[4..20]);
+            reply.extend_from_slice(&[0x80, 0x22, 0, 5, b'a', b'b', b'c', b'd', b'e']);
+            server.send_to(&reply, from).unwrap();
+        });
+        assert_eq!(binding(&addr, true, Duration::from_secs(2)), Err("STUN response carried no mapped address".into()));
+    }
 }
