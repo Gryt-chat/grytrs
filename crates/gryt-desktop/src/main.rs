@@ -4080,7 +4080,9 @@ impl Client {
         } else if ids == self.listed_ids {
             self.messages.remeasure_items(0..len);
         } else {
-            self.messages.splice(0..was_len, len);
+            // A sent row swapped for the server's copy changes only the tail; remeasuring all of it zeroes every height for a frame.
+            let same = ids.iter().zip(&self.listed_ids).take_while(|(a, b)| a == b).count();
+            self.messages.splice(same..was_len, len - same);
         }
         self.listed = now;
         self.listed_ids = ids;
@@ -12253,7 +12255,6 @@ impl Render for Client {
             marker = None;
             chat_motion::stop_glide();
         }
-        chat_motion::note_rows(&view.messages);
         if view.appended > self.scrolled_at {
             let landed = view.appended - self.scrolled_at;
             self.scrolled_at = view.appended;
