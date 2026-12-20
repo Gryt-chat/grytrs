@@ -119,7 +119,7 @@ fn log_view(cx: &mut Context<Client>) -> AnyElement {
     let body = if log.is_empty() {
         muted(copy::LOG_EMPTY).into_any_element()
     } else {
-        div()
+        crate::ui::with_bar("rp-log", div()
             .id("rp-log")
             .flex()
             .flex_col()
@@ -134,7 +134,7 @@ fn log_view(cx: &mut Context<Client>) -> AnyElement {
                 let name = e.app_id.as_ref().map(|id| e.name.clone().unwrap_or_else(|| copy::unknown_app(id)));
                 let line = format!("{} {}{}", clock(e.at), name.map(|n| format!("{n} ")).unwrap_or_default(), e.text);
                 div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(line)
-            }))
+            })))
             .into_any_element()
     };
     div()
