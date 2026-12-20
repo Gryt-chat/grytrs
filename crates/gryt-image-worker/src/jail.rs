@@ -239,7 +239,10 @@ impl TempDir {
             let mut name = [0u8; 6];
             getrandom::fill(&mut name).map_err(|e| std::io::Error::other(e.to_string()))?;
             let p = std::env::temp_dir().join(format!("{prefix}{}", name.iter().map(|b| format!("{b:02x}")).collect::<String>()));
-            match std::fs::create_dir(&p) {
+            let mut dir = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+            match dir.create(&p) {
                 Ok(()) => return Ok(TempDir(p)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),

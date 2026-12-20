@@ -12,7 +12,7 @@ impl Store {
             eprintln!("S3 settings are set but ignored: uploads are read from and written to DATA_DIR.");
         }
         let bucket = std::env::var("S3_BUCKET").ok().filter(|b| !b.trim().is_empty()).unwrap_or_else(|| "gryt".into());
-        Store::new(Path::new(&std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".into())).join(bucket))
+        Store::new(Path::new(&std::env::var("DATA_DIR").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "./data".into())).join(bucket))
     }
 
     pub fn new(root: PathBuf) -> Store {
