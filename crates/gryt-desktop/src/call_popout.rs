@@ -109,6 +109,17 @@ pub(crate) fn keep_on_top(title: &str, on: bool) {
     });
 }
 
+#[cfg(windows)]
+fn keep_on_top_windows(window: &Window, on: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+    use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else { return };
+    // SAFETY: this window's own handle; only its z-order changes.
+    let _ = unsafe { SetWindowPos(HWND(h.hwnd.get() as *mut _), Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+}
+
 impl Render for Popout {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
@@ -141,10 +152,12 @@ impl Render for Popout {
             .occlude()
             .when(pinned, |d| d.bg(rgb(t::ACCENT_9)))
             .child(icons::icon(icons::PUSH_PIN_FILL, 13.0, if pinned { t::NEUTRAL_1 } else { t::NEUTRAL_11 }))
-            .on_release(cx.listener(|this, _, _, cx| {
+            .on_release(cx.listener(|this, _, _window, cx| {
                 this.pinned = !this.pinned;
                 #[cfg(target_os = "macos")]
                 keep_on_top(&this.title, this.pinned);
+                #[cfg(windows)]
+                keep_on_top_windows(_window, this.pinned);
                 cx.notify();
             }));
         let back = div()
