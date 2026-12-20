@@ -3,13 +3,12 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hyper::HeaderMap;
-use hyper::body::Incoming;
 use rand_core::{OsRng, RngCore};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 
 use crate::digest_mail::{FONT, MARK_CID, esc};
-use crate::http::{HttpError, Reset, State, client_ip, header, is_allowed_origin, obj, read_body};
+use crate::http::{Body, HttpError, Reset, State, client_ip, header, is_allowed_origin, obj, read_body};
 use crate::json::{self, Value, is_space};
 use crate::mail::Mail;
 use crate::time;
@@ -49,7 +48,7 @@ fn leave_list(db: &Connection, token_hash: &str) -> rusqlite::Result<bool> {
     Ok(db.execute("DELETE FROM waitlist WHERE token_hash = ?", [token_hash])? == 1)
 }
 
-pub async fn join(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
+pub async fn join(st: &Arc<State>, h: &HeaderMap, body: Body<'_>, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
     let cfg = &st.cfg;
     let (Some(_), Some(public_url)) = (&st.mailer, &cfg.public_url) else { return Ok(Err(HttpError::new(503, "waitlist_off", "The waitlist isn't open"))) };
     if !header(h, "origin").is_some_and(|o| is_allowed_origin(&o, &cfg.cors_origins)) {

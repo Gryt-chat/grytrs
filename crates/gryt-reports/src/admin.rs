@@ -1,10 +1,9 @@
 use hyper::HeaderMap;
 use hyper::Method;
-use hyper::body::Incoming;
 use rand_core::{OsRng, RngCore};
 use rusqlite::types::Value as Sql;
 
-use crate::http::{HttpError, Reset, State, header, obj, read_body};
+use crate::http::{Body, HttpError, Reset, State, header, obj, read_body};
 use crate::json::{self, Obj, Value};
 use crate::{db, oidc, pages, time};
 
@@ -298,7 +297,7 @@ fn denied_page(name: &str) -> String {
     include_str!("denied.html").replace("${esc(name)}", &esc(name))
 }
 
-pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, q: &[(String, String)], body: Incoming) -> Result<Answer, Reset> {
+pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, q: &[(String, String)], body: Body<'_>) -> Result<Answer, Reset> {
     let cfg = &st.cfg;
     let oidc = cfg.oidc.as_ref();
     if cfg.admin_token.is_none() && oidc.is_none() {
@@ -492,7 +491,7 @@ fn get(st: &State, path: &str, pathname: &str, q: &[(String, String)], actor: &A
     }
 }
 
-async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -> Result<Answer, Reset> {
+async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Body<'_>) -> Result<Answer, Reset> {
     let at = time::iso_now();
     let all: [&'static str; 3] = ["", "/api", "/plain"];
     let api = path.starts_with("/admin/api/");

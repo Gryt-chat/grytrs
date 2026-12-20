@@ -156,9 +156,11 @@ fn name_the_proxy(st: &State, peer: &str) {
     eprintln!("[reports] Believed a forwarding header from {peer}. If that is the proxy, set REPORTS_TRUSTED_PROXIES={peer} and it will stop being believed from anywhere else.");
 }
 
-pub(crate) async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Reset> {
+pub(crate) type Body<'a> = &'a mut Option<Incoming>;
+
+pub(crate) async fn read_body(slot: Body<'_>, max: usize) -> Result<Vec<u8>, Reset> {
     let mut out = Vec::new();
-    let mut body = body;
+    let Some(mut body) = slot.take() else { return Ok(out) };
     // Node's requestTimeout: the whole body within 300 s.
     let read = async {
         while let Some(frame) = body.frame().await {
@@ -176,8 +178,33 @@ pub(crate) async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Res
     Ok(out)
 }
 
+// Node reads and discards a body nobody consumed; hyper resets the connection instead, so the client sees a reset rather than the answer.
+fn drain(mut body: Incoming) {
+    tokio::spawn(async move {
+        let mut left = 32usize << 20;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while let Some(Ok(frame)) = body.frame().await {
+                left = left.saturating_sub(frame.data_ref().map_or(0, |d| d.len()));
+                if left == 0 {
+                    break;
+                }
+            }
+        })
+        .await;
+    });
+}
+
 async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<Res, Reset> {
     let (parts, body) = req.into_parts();
+    let mut body = Some(body);
+    let res = route(st, parts, &mut body, peer).await;
+    if let Some(b) = body.take() {
+        drain(b);
+    }
+    res
+}
+
+async fn route(st: Arc<State>, parts: hyper::http::request::Parts, body: Body<'_>, peer: String) -> Result<Res, Reset> {
     let h = &parts.headers;
     let host = raw_header(h, "host").unwrap_or("localhost".into());
     let target = parts.uri.to_string();
@@ -279,7 +306,7 @@ fn random_hex() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
+async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Body<'_>, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
     let cfg = &st.cfg;
     if header(h, "origin").is_some_and(|o| !is_allowed_origin(&o, &cfg.cors_origins)) {
         return Ok(Err(HttpError::new(403, "origin_not_allowed", "Not a place reports come from")));
@@ -357,7 +384,7 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
     })())
 }
 
-async fn take_unknown_apps(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
+async fn take_unknown_apps(st: &State, h: &HeaderMap, body: Body<'_>, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
     let cfg = &st.cfg;
     if let Err(e) = auth::check_app_key(header(h, "x-gryt-app").as_deref(), header(h, "x-gryt-app-key").as_deref(), &cfg.app_keys, cfg.allow_unkeyed) {
         return Ok(Err(e));
