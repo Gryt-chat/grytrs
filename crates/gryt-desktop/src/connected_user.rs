@@ -187,11 +187,12 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let icons = view.channel_icons();
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
-    div()
+    let seat_row = div()
         .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
         .relative()
         .w_full()
-        .pt(px(gap))
+        .h(px(ROW_HEIGHT))
+        .flex_none()
         .overflow_hidden()
         .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             let mut st = this.shared.lock().expect("ui state");
@@ -274,8 +275,15 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
         }))
         .children(live.filter(|_| card).zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(underlay, at)| {
             live_card(&seat.client, &seat.name, channel, underlay, at, cx)
-        }))
-        // Same element either way: wrapping a leaving row would restart its entrance from zero.
+        }));
+    // Same element either way: wrapping only a leaving row would restart its entrance from zero. Padding can't shrink, so the gap is a spacer.
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .child(div().h(px(gap)).flex_none())
+        .child(seat_row)
         .with_animation(gpui::ElementId::Name(format!("seat-{}-{leaving}", seat.client).into()), motion, move |d, v| {
             d.h(px((ROW_HEIGHT + gap) * if leaving { 1.0 - v } else { v }))
         })
