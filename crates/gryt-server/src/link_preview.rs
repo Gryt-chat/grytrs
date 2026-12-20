@@ -415,6 +415,9 @@ pub(crate) fn warm(state: &State, db: &rusqlite::Connection, p: &crate::auth::to
         if hot(&url).is_some() || crate::link_store::fetched_at(db, &url).is_some_and(|at| now - at < crate::link_store::STALE_MS) {
             continue;
         }
+        if !crate::rate::check_as(state, "http:outbound", Some(&p.server_user_id), None, &crate::api::OUTBOUND).allowed {
+            return;
+        }
         if WARMING.fetch_add(1, Ordering::Relaxed) >= WARM_QUEUE {
             WARMING.fetch_sub(1, Ordering::Relaxed);
             return;

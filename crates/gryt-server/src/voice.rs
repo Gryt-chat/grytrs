@@ -685,7 +685,7 @@ pub(crate) fn disconnect_member(state: &State, conn: &Conn, p: &Value) {
             refuse("Cannot disconnect yourself.".into());
             return Ok(());
         }
-        if st.rank <= crate::permissions::effective_standing(&db, target, None).rank {
+        if st.rank <= crate::permissions::rank_of(&db, target) {
             refuse("Cannot disconnect a user with an equal or higher role.".into());
             return Ok(());
         }
