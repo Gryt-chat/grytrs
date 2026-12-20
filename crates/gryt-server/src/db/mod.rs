@@ -77,7 +77,8 @@ fn describe(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     let rows: Vec<(String, String, String, Option<String>)> =
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
     let mut out = BTreeMap::new();
-    for (kind, name, table, sql) in rows {
+    // ANALYZE and PRAGMA optimize add sqlite_stat* tables; they're SQLite's, not part of the schema.
+    for (kind, name, table, sql) in rows.into_iter().filter(|r| !r.1.starts_with("sqlite_stat")) {
         let sql = sql.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "));
         let shape = match (kind.as_str(), sql) {
             ("table", Some(sql)) if !sql.starts_with("CREATE VIRTUAL TABLE") => {
