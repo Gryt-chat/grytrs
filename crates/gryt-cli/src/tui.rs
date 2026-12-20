@@ -610,7 +610,8 @@ impl App {
                 self.updating = true;
                 self.notice.clear();
                 self.err.clear();
-                spawn(&self.tx, || Msg::Applied(crate::update::apply_newest()));
+                let beta = self.store.preferences().is_beta();
+                spawn(&self.tx, move || Msg::Applied(crate::update::apply_newest(beta)));
             }
             "enter" if profile.is_some() => {
                 self.mode = Mode::Detail;
