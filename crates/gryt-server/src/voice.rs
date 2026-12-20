@@ -286,6 +286,14 @@ pub(crate) fn doctor(state: &State, conn: &Conn) {
     conn.emit("voice:doctor:granted", json!({ "room_id": room, "join_token": sfu.join_token(&room, &sid, &[CAP_SPEAK]), "sfu_url": url, "sfu_urls": urls, "timestamp": crate::time::now_ms() }));
 }
 
+// The configured voice channel counts as voice even when it isn't in the channels table, as fallback_channels shows it.
+fn is_voice_channel(db: &Connection, configured: Option<&str>, id: &str) -> rusqlite::Result<bool> {
+    if id == configured.unwrap_or("voice") {
+        return Ok(true);
+    }
+    Ok(crate::db::channels::list_channels(db)?.iter().any(|c| c.channel_id == id && c.kind == "voice"))
+}
+
 pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     let Some(room) = p.as_str().filter(|r| !r.is_empty()) else { return room_error(conn, "Invalid room ID".into()) };
     let c = client(state, conn);
@@ -306,6 +314,9 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
             }
             Ok(k) => k,
         };
+        if kind == "channel" && !is_voice_channel(&db, state.cfg.voice_channel_id.as_deref(), room)? {
+            return Ok(Some(json!({ "error": "not_voice", "message": "That channel doesn't have voice." })));
+        }
         let group = crate::db::messages::conversation_kind(&db, room)?.as_deref() == Some("group");
         if kind == "dm" && !group {
             let members = crate::dm::member_ids(&db, room)?;
@@ -1007,6 +1018,23 @@ pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
     }
     if forget && let Some(sid) = c.server_user_id.as_deref() {
         forget_stash(state, sid);
+    }
+}
+
+#[cfg(test)]
+mod room_kind_tests {
+    #[test]
+    fn only_voice_channels_and_the_configured_one_take_a_call() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        db.execute_batch("INSERT INTO channels (channel_id, name, type, position, created_at, updated_at) VALUES ('general', 'g', 'text', 0, '', ''), ('lounge', 'l', 'voice', 1, '', '');").unwrap();
+        let voice = |configured, id| super::is_voice_channel(&db, configured, id).unwrap();
+        assert!(voice(None, "lounge"));
+        assert!(!voice(None, "general"));
+        assert!(!voice(None, "missing"));
+        assert!(voice(None, "voice"), "the default legacy id, not in the table");
+        assert!(voice(Some("hangout"), "hangout"), "a configured legacy id, not in the table");
+        assert!(!voice(Some("hangout"), "voice"));
     }
 }
 
