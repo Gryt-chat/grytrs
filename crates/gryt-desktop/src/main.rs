@@ -364,7 +364,7 @@ pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 const JUMP_MARK_MS: i64 = 5_000;
 const GRIP_DEADZONE: f32 = 8.0;
-const GRIP_SNAP: i64 = 8;
+const GRIP_SNAP: i64 = 16;
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
@@ -990,7 +990,7 @@ impl Shared {
         let mode = nl::member_list_mode(
             w,
             vg::shown_width(self.voice_stop, self.grip_room()),
-            self.voice_stop == vg::Stop::Full || vg::forced_full(widest),
+            self.voice_stop == vg::Stop::Full || vg::forced_full(widest) || self.dragged_past_chat(),
             if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
             self.left_fold.open(),
         );
@@ -1023,6 +1023,12 @@ impl Shared {
     pub fn voice_full(&self) -> bool {
         use gryt_core::voice_grip::{forced_full, Stop};
         self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
+    }
+
+    // Mid-drag past the chat's floor: the chat steps aside and the members fold as at Full, while the panel follows the mouse.
+    pub fn dragged_past_chat(&self) -> bool {
+        use gryt_core::voice_grip::{Stop, MIN_CHAT_WIDTH};
+        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - MIN_CHAT_WIDTH)
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -12446,10 +12452,10 @@ impl Render for Client {
         let voice_open = dm_call.filter(|_| view.voice_stop != gryt_core::voice_grip::Stop::Hidden).or_else(|| view.server_call());
         let room = view.voice_room();
         let voice_full = view.voice_full();
+        let past_chat = view.dragged_past_chat();
         let width = match view.voice_stop {
             _ if voice_full => room,
-            // Mid-drag the panel goes where the mouse is, past the chat's floor too.
-            gryt_core::voice_grip::Stop::At(px) if view.grip_target.is_some() => (px + 16).min(room),
+            gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
             stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
         } as f32;
         let voice_panel = panel_motion::voice(voice_open, width)
@@ -12460,7 +12466,7 @@ impl Render for Client {
             let mode = gryt_core::narrow_layout::member_list_mode(
                 view.window_width(),
                 if shown { width as i64 } else { 0 },
-                shown && voice_full,
+                shown && (voice_full || past_chat),
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
                 view.left_fold.open(),
             );
@@ -12622,7 +12628,7 @@ impl Render for Client {
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
-                        .when(voice_full && voice_open.is_some(), |d| d.hidden())
+                        .when((voice_full || past_chat) && voice_open.is_some(), |d| d.hidden())
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));

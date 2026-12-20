@@ -13,7 +13,7 @@ impl Default for Stop {
 }
 
 pub const PRESET_1: i64 = 352;
-const MIN_CHAT_WIDTH: i64 = 200;
+pub const MIN_CHAT_WIDTH: i64 = 200;
 const MIN_CHAT_BESIDE_PRESET: i64 = 360;
 const SNAP_PX: i64 = 8;
 const GOLDEN: f64 = 0.618;
