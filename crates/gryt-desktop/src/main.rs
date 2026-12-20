@@ -3968,10 +3968,8 @@ impl Client {
 
     pub fn jump_to_message(&mut self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
-        let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
-            (Panel::Messages, Some(id), true) => st.dm_messages.get(id),
-            _ => None,
-        };
+        let group = group_dm::open_group(&st).is_some();
+        let dm = jump_rows(&st, group);
         let in_dm = dm.is_some();
         let Some(mut ix) = dm.unwrap_or(&st.messages).iter().filter(|m| !sent_by(&st.blocked, m)).position(|m| m.message_id == message_id) else {
             if in_dm || (st.exhausted && st.present.is_none()) {
@@ -3995,7 +3993,7 @@ impl Client {
             }
             return;
         };
-        if let Some(id) = st.dm_open.clone().filter(|_| in_dm) {
+        if let Some(id) = st.dm_open.clone().filter(|_| in_dm && !group) {
             let len = st.dm_messages.get(&id).map_or(0, Vec::len);
             let start = gryt_core::chat_view::archive_page(len, dm_shown_of(&st, &id)).0;
             if ix < start {
@@ -11091,6 +11089,13 @@ pub fn shown(mut s: Shared) -> Shared {
     s
 }
 
+// The rows a jump searches in an open DM: a group's server history, or the 1:1 archive. None outside DMs.
+fn jump_rows(st: &Shared, group: bool) -> Option<&[Message]> {
+    let (Panel::Messages, Some(id), true) = (st.panel, st.dm_open.as_ref(), st.mls.is_some()) else { return None };
+    let rows = if group { st.state.cache.get(id) } else { st.dm_messages.get(id) };
+    Some(rows.map_or(&[], Vec::as_slice))
+}
+
 pub fn sent_by(blocked: &[gryt_core::report_user::BlockedPerson], m: &Message) -> bool {
     m.sender_id.as_deref().is_some_and(|id| gryt_core::report_user::is_blocked(blocked, id))
 }
@@ -15515,6 +15520,29 @@ mod send_queue_tests {
         assert!(super::take_draft(&mut st, "c", Some("thread"), false, false).is_none());
         assert_eq!(super::take_draft(&mut st, "c", None, false, false).unwrap().text, "hi");
         assert!(st.returned_uploads.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod jump_tests {
+    use super::*;
+
+    fn row(id: &str) -> Message {
+        serde_json::from_value(serde_json::json!({ "conversation_id": "c", "message_id": id, "text": "hi" })).expect("a message")
+    }
+
+    #[test]
+    fn a_jump_in_a_group_dm_searches_the_group_not_the_channel() {
+        let (mls, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut st = Shared { panel: Panel::Messages, mls: Some(mls), ..Default::default() };
+        st.dm_open = Some("g".into());
+        st.state.messages = vec![row("channel")];
+        st.state.cache.insert("g".into(), vec![row("group")]);
+        let ids = |rows: Option<&[Message]>| rows.map(|r| r.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>());
+        assert_eq!(ids(jump_rows(&st, true)), Some(vec!["group".to_string()]));
+        assert_eq!(ids(jump_rows(&st, false)), Some(vec![]), "a 1:1 with no archive yet isn't the channel either");
+        st.panel = Panel::default();
+        assert_eq!(ids(jump_rows(&st, true)), None);
     }
 }
 
