@@ -9693,6 +9693,13 @@ impl Client {
     }
 
     pub fn join_voice(&mut self, channel_id: &str) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if let Some(left) = st.voice_wait_until.map(|until| until - now_ms()).filter(|left| *left > 0) {
+                toasts::push(&mut st, toasts::line("voice-wait", gryt_core::voice_lifecycle::join_wait_text(left), toasts::Tone::Bad, now_ms()));
+                return;
+            }
+        }
         if !Arc::ptr_eq(&self.call_server().0, &self.shared) {
             self.leave_voice();
         }
@@ -13617,6 +13624,13 @@ fn spawn_session(
                             let shown = st.state.apply_refused(&why, &refusal, awaiting, fatal);
                             if let Some(again) = shown.again {
                                 let _ = auto_tx.send(again);
+                            }
+                            if refusal.voice_room && refusal.rate_limited() {
+                                let until = now_ms() + refusal.join_wait_ms();
+                                st.voice_wait_until = Some(until);
+                                hang_up(&mut st, "too fast");
+                                toasts::push(&mut st, toasts::line("voice-wait", gryt_core::voice_lifecycle::join_wait_text(until - now_ms()), toasts::Tone::Bad, now_ms()));
+                                return true;
                             }
                             if refusal.voice_room && let Some(channel) = st.in_voice.clone() {
                                 if refusal.voice_retries() {

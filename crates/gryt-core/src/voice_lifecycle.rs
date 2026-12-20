@@ -66,6 +66,10 @@ pub const DROPPED: &str =
 pub const NEVER_REACHED: &str = "Could not reach the voice server after several attempts. \
 This network may not allow voice traffic through, which is common on mobile data.";
 
+pub fn join_wait_text(left_ms: i64) -> String {
+    format!("You're joining too fast. Try again in {}s.", ((left_ms.max(0) + 999) / 1000).max(1))
+}
+
 pub const NO_UDP: &str = "Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.";
 
 pub fn failure_message(
@@ -154,6 +158,12 @@ pub fn adopt_device(settings_loaded: bool, stored_id: Option<&str>) -> Adoption 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn join_wait_rounds_up_to_whole_seconds() {
+        assert_eq!(super::join_wait_text(2_100), "You're joining too fast. Try again in 3s.");
+        assert_eq!(super::join_wait_text(0), "You're joining too fast. Try again in 1s.");
+    }
+
     use super::*;
 
     #[test]

@@ -128,6 +128,7 @@ pub struct ServerState {
     pub text_mutes: gryt_core::text_mute::TextMutes,
     pub recent_toasts: gryt_core::chat_error::RecentToasts,
     pub rate_limited_until: Option<i64>,
+    pub voice_wait_until: Option<i64>,
     pub failed: bool,
     pub failure: Option<String>,
     pub failure_message: Option<String>,
