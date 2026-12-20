@@ -191,16 +191,17 @@ fn checkbox(on: bool, fill: u32) -> AnyElement {
         .into_any_element()
 }
 
-fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
+fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Composer>, replaces: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     let picture = images::cache().get(&item.emote.preview_url);
+    let old = replaces.filter(|_| item.selected && item.check.error.is_none()).and_then(|url| images::cache().get(url));
     let note = if !item.selected {
         None
     } else if let Some(error) = &item.check.error {
         Some((error.clone(), t::DANGER_11))
     } else {
-        item.check.warning.clone().map(|w| (w, t::WARNING_12))
+        item.check.warning.clone().or_else(|| old.is_some().then(|| "Replaces old".into())).map(|w| (w, t::WARNING_12))
     };
-    let warned = item.selected && item.check.error.is_none() && item.check.warning.is_some();
+    let warned = item.selected && item.check.error.is_none() && (item.check.warning.is_some() || old.is_some());
     let (border, fill, badge) = if warned {
         (t::WARNING_8, t::WARNING_3, t::WARNING_9)
     } else if item.selected {
@@ -244,6 +245,14 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::MUTED))
                         .child("GIF")
+                }))
+                .children(old.map(|image| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(gpui::img(image).size(px(28.0)).object_fit(gpui::ObjectFit::Contain).opacity(0.6))
+                        .child(icons::icon(icons::ARROW_RIGHT_BOLD, 14.0, t::WARNING_11))
                 }))
                 .children(picture.map(|image| gpui::img(image).size(px(52.0)).object_fit(gpui::ObjectFit::Contain)))
                 .on_release(cx.listener(move |this, _, window, cx| {
@@ -494,7 +503,7 @@ pub fn dialog(
                 .text_size(px(t::TEXT_LG))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Import from a link"),
+                .child(if view.import_local { "Upload emoji" } else { "Import from a link" }),
         )
         .child(
             ui::icon_button("emote-import-close", Tone::Ghost, Size::XSmall)
@@ -531,7 +540,7 @@ pub fn dialog(
                 if running {
                     d.child(chip(format!("{} picked", (0..n).filter(|&at| in_run(rows, at)).count()), PLAIN))
                 } else {
-                    d.child(chip(format!("{n} found"), PLAIN)).child(chip(format!("{picked} selected"), GOOD))
+                    d.child(chip(format!("{n} {}", if view.import_local { "files" } else { "found" }), PLAIN)).child(chip(format!("{picked} selected"), GOOD))
                 }
             })
             .child(div().flex_1())
@@ -575,7 +584,9 @@ pub fn dialog(
             d.child(div().pt(px(6.0)).child(lazy_grid(ids, 8, RUN_H, |at| Some(run_tile(at, &rows[at], now)))))
         } else {
             let ids = matching(rows, &text).into_iter().map(|(at, _)| at).collect();
-            d.child(lazy_grid(ids, 6, PICK_H, |at| fields.get(at).map(|field| pick_tile(at, &rows[at], field, cx))))
+            let current = crate::custom_emoji::cache().get(&view.http_base());
+            let replaces = |name: &str| current.iter().find(|c| c.name == name).map(|c| c.url.clone());
+            d.child(lazy_grid(ids, 6, PICK_H, |at| fields.get(at).map(|field| pick_tile(at, &rows[at], field, replaces(&rows[at].name).as_deref(), cx))))
         }
     });
 
@@ -630,7 +641,7 @@ pub fn dialog(
                         ui::button("emote-import", Tone::Primary, Size::Small)
                             .map(|b| if valid == 0 { crate::ui::off(b) } else { b })
                             .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::ON_ACCENT))
-                            .child(format!("Import {valid} emoji"))
+                            .child(format!("{} {valid} emoji", if view.import_local { "Upload" } else { "Import" }))
                             .on_release(cx.listener(move |this, _, _, cx| {
                                 if valid > 0 {
                                     this.import_emotes(cx);
@@ -669,7 +680,7 @@ pub fn dialog(
         .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(header)
-        .child(link)
+        .when(!view.import_local, |d| d.child(link))
         .children(view.import_problem.as_deref().map(|p| line(p, t::DANGER_11)))
         .children(view.import_note.as_deref().map(|p| line(p, t::MUTED)))
         .children(toolbar)
@@ -900,7 +911,11 @@ pub fn take_one(
             row.progress = pct.min(100);
         }
     };
-    let got = rt.block_on(gryt_core::http::get_downloading(file_url, 8 * 1024 * 1024, bearer, &reading));
+    let got = if images::local_allowed(file_url) {
+        std::fs::read(file_url).map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body }).map_err(|e| e.to_string())
+    } else {
+        rt.block_on(gryt_core::http::get_downloading(file_url, 8 * 1024 * 1024, bearer, &reading)).map_err(|e| e.to_string())
+    };
     let (bytes, mime) = match got {
         Ok(r) if (200..300).contains(&r.status) => {
             let mime = if r.content_type.is_empty() {
