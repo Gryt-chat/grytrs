@@ -181,6 +181,12 @@ fn line_with_post(id: &str, line: &str, post: Option<&str>) -> AnyElement {
         .into_any_element()
 }
 
+fn thanks(sponsor: Option<&str>) -> Option<gpui::Div> {
+    let (text, name) = wn::thanks(sponsor.filter(|s| !s.trim().is_empty())?.trim());
+    let bold = gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() };
+    Some(div().text_size(px(14.4)).line_height(px(14.4 * 1.52)).text_color(rgb(t::TEXT)).child(gpui::StyledText::new(text).with_highlights(vec![(name, bold)])))
+}
+
 fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
     let changes = r.changes.clone().unwrap_or_default();
     if changes.is_empty() {
@@ -189,7 +195,8 @@ fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
             .pt(px(11.0))
             .border_t_1()
             .border_color(rgb(t::BORDER))
-            .child(line_with_post(&r.version, &r.line, r.post.as_deref()));
+            .child(line_with_post(&r.version, &r.line, r.post.as_deref()))
+            .children(thanks(r.sponsor.as_deref()));
     }
     let column = chip_column(&changes);
     let security: Vec<Change> = changes.iter().filter(|c| c.kind == "security").cloned().collect();
@@ -204,6 +211,7 @@ fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
                 .child(line_with_post(&r.version, &r.line, r.post.as_deref())),
         );
     }
+    body = body.children(thanks(r.sponsor.as_deref()));
     if !security.is_empty() {
         body = body.child(
             area(

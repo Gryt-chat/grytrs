@@ -27,6 +27,8 @@ pub struct Release {
     pub post: Option<String>,
     #[serde(default)]
     pub image: Option<String>,
+    #[serde(default)]
+    pub sponsor: Option<String>,
 }
 
 impl Release {
@@ -142,6 +144,13 @@ mod tests {
 
     fn versions(list: &[Release]) -> Vec<&str> {
         list.iter().map(|r| r.version.as_str()).collect()
+    }
+
+    #[test]
+    fn thanks_bolds_only_the_name() {
+        let (text, name) = thanks("Mira");
+        assert_eq!(text, "Thanks to Mira for sponsoring this release.");
+        assert_eq!(&text[name], "Mira");
     }
 
     #[test]
@@ -301,6 +310,12 @@ pub fn foot_link(several: bool, newest: &str, changelog_href: Option<&str>) -> (
 }
 
 pub const READ_POST: &str = "Read the post";
+
+// The thank-you line and the byte range of the sponsor's name, which is set bold.
+pub fn thanks(sponsor: &str) -> (String, std::ops::Range<usize>) {
+    let start = "Thanks to ".len();
+    (format!("Thanks to {sponsor} for sponsoring this release."), start..start + sponsor.len())
+}
 pub const DONE: &str = "Done";
 pub const SECURITY: &str = "Security";
 pub const NOT_YET: &str = "Not on this server yet";
