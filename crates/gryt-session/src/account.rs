@@ -58,7 +58,24 @@ pub fn load(store: &dyn Storage) -> Option<Account> {
     })
 }
 
+static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn writes() -> std::sync::MutexGuard<'static, ()> {
+    WRITES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub fn save(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
+    let _held = writes();
+    write(store, account)
+}
+
+// Written only while the stored sign-in is still the one `started` from, so a sign-out or new sign-in during a request stands.
+fn save_if_current(store: &dyn Storage, started: &str, account: Option<&Account>) -> bool {
+    let _held = writes();
+    load(store).is_some_and(|a| a.tokens.refresh_token == started) && write(store, account).is_ok()
+}
+
+fn write(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
     let Some(a) = account else { return store.delete(KEY) };
     let v = json!({ "tokens": a.tokens, "key": hex(&a.key), "certificate": a.certificate, "issuer": a.at.issuer, "identity_service": a.at.identity_service, "device": a.at.device, "device_type": a.at.device_type });
     store.put(KEY, v.to_string().as_bytes())
@@ -136,21 +153,23 @@ async fn refresh(tokens: &Tokens, token_url: &str) -> Result<Tokens, RefreshFail
 pub async fn fresh(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Account> {
     let mut a = load(store)?;
     if oidc::needs_refresh(&a.tokens, now_ms()) {
+        let started = a.tokens.refresh_token.clone();
         match refresh(&a.tokens, &oidc::token_url(&a.at.issuer)).await {
             Ok(tokens) => a.tokens = tokens,
-            Err(RefreshFailure::Rejected) => {
-                let _ = save(store, None);
-                return None;
-            }
+            Err(RefreshFailure::Rejected) => return if save_if_current(store, &started, None) { None } else { load(store) },
             Err(RefreshFailure::Unavailable) => return Some(a),
         }
-        let _ = save(store, Some(&a));
+        if !save_if_current(store, &started, Some(&a)) {
+            return load(store);
+        }
     }
     let held = Identity::from_secret(&a.key, SELF_ISSUER).ok()?;
     if !a.certificate.usable(&a.certificate.sub, held.public_jwk(), now_ms() / 1000) {
         if let Ok(renewed) = certify(a.at.clone(), a.tokens.clone(), seed).await {
+            if !save_if_current(store, &a.tokens.refresh_token, Some(&renewed)) {
+                return load(store);
+            }
             a = renewed;
-            let _ = save(store, Some(&a));
         }
     }
     Some(a)
@@ -257,5 +276,50 @@ mod tests {
         assert!(fresh(&store, &seed).await.is_none());
         served.join().unwrap();
         assert_eq!(status(&store)["signed_in"], false);
+    }
+
+    #[tokio::test]
+    async fn a_sign_out_or_new_sign_in_during_a_refresh_stands() {
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let tokens = Tokens { access_token: jwt(json!({ "sub": "u1" })), refresh_token: "r1".into(), id_token: String::new(), expires_at_ms: now_ms() - 1 };
+        let (origin, served) = serve(|r| {
+            let sent: Value = serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap();
+            (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 864_000, "jwk": sent["jwk"] })) }).to_string())
+        });
+        let at = Where { issuer: origin.clone(), identity_service: origin, ..Where::new("Phone", "iPhone") };
+        let account = certify(at, tokens, &seed).await.unwrap();
+        served.join().unwrap();
+
+        let store = std::sync::Arc::new(Memory::default());
+        save(&*store, Some(&account)).unwrap();
+        let (origin, served) = serve({
+            let store = store.clone();
+            move |_| {
+                save(&*store, None).unwrap();
+                (200, json!({ "access_token": jwt(json!({ "sub": "u1" })), "refresh_token": "r2", "expires_in": 300 }).to_string())
+            }
+        });
+        let mut stale = account.clone();
+        stale.at.issuer = origin;
+        save(&*store, Some(&stale)).unwrap();
+        assert!(fresh(&*store, &seed).await.is_none());
+        served.join().unwrap();
+        assert!(load(&*store).is_none(), "signed out stays signed out");
+
+        let (origin, served) = serve({
+            let store = store.clone();
+            let mut newer = account.clone();
+            newer.tokens.refresh_token = "r9".into();
+            newer.tokens.expires_at_ms = now_ms() + 600_000;
+            move |_| {
+                save(&*store, Some(&newer)).unwrap();
+                (400, json!({ "error": "invalid_grant" }).to_string())
+            }
+        });
+        stale.at.issuer = origin;
+        save(&*store, Some(&stale)).unwrap();
+        assert_eq!(fresh(&*store, &seed).await.unwrap().tokens.refresh_token, "r9");
+        served.join().unwrap();
+        assert_eq!(load(&*store).unwrap().tokens.refresh_token, "r9", "the new sign-in stays");
     }
 }
