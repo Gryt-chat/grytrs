@@ -3,7 +3,7 @@
 # reads permission prompts from. Usage: scripts/bundle-mac.sh <gryt-voice> [identity] [out dir] [profile]
 # With a provisioning profile for chat.gryt.rs.mac the app may read Gryt's seed from iCloud Keychain.
 # With NOTARY_KEY (an App Store Connect .p8), NOTARY_KEY_ID and NOTARY_ISSUER set, a Developer ID
-# build is notarized and stapled, and a zip to hand out is left next to it.
+# build is notarized and stapled, with a DMG to install from and a zip for the updater next to it.
 set -eu
 voice=${1:?path to a built gryt-voice}
 identity=${2:-}
@@ -120,5 +120,18 @@ if [ -n "${NOTARY_KEY:-}" ]; then
   rm -f "$zip"
   ditto -c -k --keepParent "$app" "$zip"
   echo "$zip"
+  # The DMG is what people install from, like the Electron app's: drag GrytRS into Applications.
+  dmg="$out/GrytRS-$version-mac-arm64.dmg"
+  stage=$(mktemp -d)/GrytRS
+  mkdir -p "$stage"
+  ditto "$app" "$stage/GrytRS.app"
+  ln -s /Applications "$stage/Applications"
+  rm -f "$dmg"
+  # hdiutil now and then fails with "Resource busy" on CI runners; a second try goes through.
+  hdiutil create -volname GrytRS -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" || { sleep 10; hdiutil create -volname GrytRS -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"; }
+  sign -s "$identity" "$dmg"
+  xcrun notarytool submit "$dmg" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
+  xcrun stapler staple "$dmg"
+  echo "$dmg"
 fi
 echo "$app"
