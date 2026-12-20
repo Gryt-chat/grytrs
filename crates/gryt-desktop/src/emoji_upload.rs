@@ -310,9 +310,6 @@ fn row(
 
 pub struct Fields<'a> {
     pub names: &'a [gpui::Entity<crate::composer::Composer>],
-    pub import_url: &'a gpui::Entity<crate::composer::Composer>,
-    pub import_filter: &'a gpui::Entity<crate::composer::Composer>,
-    pub import_names: &'a [gpui::Entity<crate::composer::Composer>],
     pub rename: &'a gpui::Entity<crate::composer::Composer>,
 }
 
@@ -324,13 +321,7 @@ pub fn tab(view: &Shared, fields: &Fields<'_>, cx: &mut Context<Client>) -> AnyE
         .gap_4()
         .child(pane(view, fields.names, cx))
         .children(queue(view))
-        .child(crate::emote_import::pane(
-            view,
-            fields.import_url,
-            fields.import_filter,
-            fields.import_names,
-            cx,
-        ))
+        .child(crate::emote_import::pane(view, cx))
         .child(crate::emoji_list::pane(view, fields.rename, cx))
         .into_any_element()
 }

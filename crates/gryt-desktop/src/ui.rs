@@ -85,7 +85,7 @@ fn tone_colours(tone: Tone) -> (Option<u32>, u32) {
     }
 }
 
-const WHITE_8: u32 = 0xffffff14;
+pub const WHITE_8: u32 = 0xffffff14;
 
 fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
     match tone {

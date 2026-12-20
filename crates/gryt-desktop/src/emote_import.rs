@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, AnyElement, Context};
+use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
@@ -19,6 +19,7 @@ pub enum Status {
     Downloading,
     Uploading,
     Processing,
+    Done,
     Error,
 }
 
@@ -31,6 +32,7 @@ pub struct Row {
     pub status: Status,
     pub progress: u8,
     pub last_error: Option<String>,
+    pub finished_at: i64,
 }
 
 pub fn settle(rows: &mut [Row], existing: &[String]) {
@@ -56,7 +58,7 @@ fn wanted(rows: &[Row], at: usize) -> bool {
 }
 
 pub fn importable(rows: &[Row]) -> usize {
-    (0..rows.len()).filter(|&at| wanted(rows, at)).count()
+    (0..rows.len()).filter(|&at| wanted(rows, at) && rows[at].status != Status::Done).count()
 }
 
 pub fn next_to_import(rows: &[Row], retry: bool) -> Option<usize> {
@@ -65,6 +67,26 @@ pub fn next_to_import(rows: &[Row], retry: bool) -> Option<usize> {
 
 pub fn in_flight(rows: &[Row]) -> bool {
     rows.iter().any(|r| matches!(r.status, Status::Downloading | Status::Uploading | Status::Processing))
+}
+
+// Once an import has started, the grid shows only what it's taking.
+pub fn started(rows: &[Row]) -> bool {
+    rows.iter().any(|r| r.status != Status::Idle)
+}
+
+fn in_run(rows: &[Row], at: usize) -> bool {
+    rows[at].status != Status::Idle || wanted(rows, at)
+}
+
+pub fn short_reason(why: &str) -> &str {
+    let w = why.to_lowercase();
+    if w.contains("failed to fetch") {
+        "Couldn't download"
+    } else if w.contains("staging failed") || w.contains("connection") || w.contains("os error") {
+        "Connection closed"
+    } else {
+        why.split(':').next().unwrap_or(why)
+    }
 }
 
 pub fn matching<'a>(rows: &'a [Row], filter: &str) -> Vec<(usize, &'a Row)> {
@@ -80,148 +102,157 @@ pub fn matching<'a>(rows: &'a [Row], filter: &str) -> Vec<(usize, &'a Row)> {
         .collect()
 }
 
-fn checkbox(at: usize, on: bool, blocked: bool, cx: &mut Context<Client>) -> AnyElement {
+fn checkbox(on: bool) -> AnyElement {
     div()
-        .id(("emote-pick", at as u64))
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
         .size(px(20.0))
         .rounded(px(t::radius_sm()))
-        .when(!on, |d| {
-            d.border_1()
-                .border_color(rgb(t::BORDER))
-                .bg(rgb(t::SURFACE_RAISED))
-        })
+        .when(!on, |d| d.border(px(1.5)).border_color(rgb(t::NEUTRAL_9)))
         .when(on, |d| d.bg(rgb(t::ACCENT_9)))
-        .when(!blocked, |d| d.cursor_pointer())
         .children(on.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
-        .on_release(
-            cx.listener(move |this, _, window, cx| {
-                if !blocked {
-                    this.toggle_emote(at, window, cx);
-                }
-                cx.notify();
-            }),
-        )
         .into_any_element()
 }
 
-fn row(
-    at: usize,
-    item: &Row,
-    field: &gpui::Entity<crate::composer::Composer>,
-    busy: bool,
-    cx: &mut Context<Client>,
-) -> AnyElement {
-    let working = matches!(
-        item.status,
-        Status::Downloading | Status::Uploading | Status::Processing
-    );
+fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
     let picture = images::cache().get(&item.emote.preview_url);
-
-    let mut preview = div()
-        .relative()
-        .flex_none()
-        .size(px(32.0))
-        .rounded(px(t::radius_sm()))
+    let note = if !item.selected {
+        None
+    } else if let Some(error) = &item.check.error {
+        Some((error.clone(), t::DANGER_11))
+    } else {
+        item.check.warning.clone().map(|w| (w, t::WARNING_11))
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .min_w_0()
+        .p(px(10.0))
+        .rounded(px(t::radius_field()))
+        .border(px(1.5))
+        .border_color(rgb(if item.selected { t::ACCENT_9 } else { t::NEUTRAL_5 }))
+        .bg(rgb(if item.selected { t::ACCENT_3 } else { t::NEUTRAL_3 }))
         .overflow_hidden()
-        .bg(rgb(t::NEUTRAL_3))
-        .children(picture.map(|image| {
-            gpui::img(image)
-                .size(px(32.0))
-                .object_fit(gpui::ObjectFit::Contain)
-                .when(working, |d| d.opacity(0.45))
-        }));
-
-    if working {
-        let (label, width) = match item.status {
-            Status::Downloading => (format!("DL {}%", item.progress), item.progress),
-            Status::Processing => ("PROC".to_string(), 100),
-            _ => (format!("{}%", item.progress), item.progress),
-        };
-        preview = preview.child(
+        .when(!item.selected, |d| d.opacity(0.5))
+        .child(
             div()
-                .absolute()
-                .inset_0()
+                .id(("emote-pick", at as u64))
+                .relative()
                 .flex()
-                .items_end()
-                .child(
+                .items_center()
+                .justify_center()
+                .h(px(64.0))
+                .cursor_pointer()
+                .child(div().absolute().top_0().left_0().child(checkbox(item.selected)))
+                .children(item.emote.animated.then(|| {
                     div()
                         .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .top_0()
+                        .right_0()
+                        .px(px(6.0))
+                        .rounded(px(t::radius_control()))
+                        .bg(rgb(t::NEUTRAL_6))
                         .text_size(px(10.0))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(0xffffff))
-                        .child(label),
-                )
-                .child(
-                    div().w_full().h(px(7.0)).rounded_b(px(t::radius_sm())).bg(rgba(0x00000059)).child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(f32::from(width) / 100.0))
-                            .rounded_bl(px(t::radius_sm()))
-                            .bg(rgb(t::ACCENT_9)),
-                    ),
-                ),
-        );
-    }
+                        .text_color(rgb(t::MUTED))
+                        .child("GIF")
+                }))
+                .children(picture.map(|image| gpui::img(image).size(px(52.0)).object_fit(gpui::ObjectFit::Contain)))
+                .on_release(cx.listener(move |this, _, window, cx| {
+                    this.toggle_emote(at, window, cx);
+                    cx.notify();
+                })),
+        )
+        .child(div().min_w_0().overflow_hidden().child(field.clone()))
+        .children(note.map(|(text, colour)| line(&text, colour)))
+        .into_any_element()
+}
 
-    let mut box_ = div()
+fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
+    let calm = gryt_core::spring::reduced();
+    let working = matches!(item.status, Status::Downloading | Status::Uploading | Status::Processing);
+    let failed = item.status == Status::Error;
+    let waiting = item.status == Status::Idle;
+    let why = item.last_error.clone().filter(|_| failed);
+    let caption = why.as_deref().map(short_reason).unwrap_or(&item.name).to_string();
+    let picture = images::cache().get(&item.emote.preview_url).map(|image| {
+        gpui::img(image)
+            .size_full()
+            .object_fit(gpui::ObjectFit::Contain)
+            .when(waiting, |i| i.opacity(0.22).grayscale(true))
+            .when(failed, |i| i.opacity(0.45).grayscale(true))
+    });
+    let base = div().size(px(56.0)).flex().items_center().justify_center().children(picture);
+    let picture: AnyElement = if working && !calm {
+        base.with_animation(
+            ("emote-pulse", at as u64),
+            gpui::Animation::new(std::time::Duration::from_millis(900)).repeat(),
+            |d, v| d.size(px(56.0 * (0.84 + 0.24 * (0.5 - 0.5 * (v * std::f32::consts::TAU).cos())))),
+        )
+        .into_any_element()
+    } else {
+        base.into_any_element()
+    };
+    let cover = (item.status == Status::Done && !calm && now - item.finished_at < 1000).then(|| {
+        div()
+            .absolute()
+            .size(px(56.0))
+            .rounded(px(t::radius_sm()))
+            .bg(rgb(0xffffff))
+            .with_animation(
+                ("emote-cover", at as u64),
+                gpui::Animation::new(std::time::Duration::from_millis(650)),
+                |d, v| d.opacity(if v < 0.25 { 1.0 } else { 1.0 - (v - 0.25) / 0.75 }),
+            )
+    });
+    div()
+        .id(("emote-run", at as u64))
         .flex()
         .flex_col()
-        .gap_1()
-        .flex_1()
-        .min_w(px(0.0))
+        .items_center()
+        .gap(px(6.0))
+        .min_w_0()
+        .when_some(why, |d, why| d.tooltip(ui::tip(why)))
         .child(
             div()
+                .relative()
                 .flex()
                 .items_center()
-                .gap_1()
-                .child(div().flex_1().min_w(px(0.0)).child(field.clone()))
-                .children((item.emote.code != item.name).then(|| {
+                .justify_center()
+                .size(px(76.0))
+                .child(picture)
+                .children(cover)
+                .children(failed.then(|| {
                     div()
-                        .flex_none()
-                        .max_w(px(100.0))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::MUTED))
-                        .child(item.emote.code.clone())
+                        .absolute()
+                        .right(px(2.0))
+                        .bottom(px(2.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(20.0))
+                        .rounded(px(999.0))
+                        .bg(rgb(t::DANGER_9))
+                        .text_size(px(13.0))
+                        .font_family(t::font_body_bold())
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(t::NEUTRAL_1))
+                        .child("!")
                 })),
-        );
-
-    if item.selected {
-        if let Some(error) = &item.check.error {
-            box_ = box_.child(line(error, t::DANGER_11));
-        } else if let Some(warning) = &item.check.warning {
-            box_ = box_.child(line(warning, t::TEXT));
-        }
-        if let (Status::Error, Some(why)) = (item.status, &item.last_error) {
-            box_ = box_.child(line(why, t::DANGER_11));
-        }
-    }
-
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .py_1()
-        .px_2()
-        .rounded(px(t::radius_sm()))
-        .border_1()
-        .border_color(rgba(t::NEUTRAL_A4))
-        .when(!item.selected, |d| d.opacity(0.5))
-        .child(checkbox(at, item.selected, busy, cx))
-        .child(preview)
-        .child(box_)
-        .children(item.emote.animated.then(|| chip("GIF", true)))
+        )
+        .child(
+            div()
+                .max_w_full()
+                .truncate()
+                .text_size(px(11.0))
+                .font_family(t::font_mono())
+                .text_color(rgb(if failed { t::DANGER_11 } else if waiting { t::NEUTRAL_9 } else { t::MUTED }))
+                .child(caption),
+        )
         .into_any_element()
 }
 
@@ -234,12 +265,7 @@ fn line(text: &str, colour: u32) -> AnyElement {
         .into_any_element()
 }
 
-fn chip(text: impl Into<String>, primary: bool) -> AnyElement {
-    let (border, fill, ink) = if primary {
-        (t::ACCENT_6, t::ACCENT_3, t::ACCENT_11)
-    } else {
-        (t::BORDER, t::SURFACE_RAISED, t::TEXT)
-    };
+fn chip(text: impl Into<String>, (border, fill, ink): (u32, u32, u32)) -> AnyElement {
     div()
         .flex_none()
         .px_3()
@@ -256,25 +282,47 @@ fn chip(text: impl Into<String>, primary: bool) -> AnyElement {
         .into_any_element()
 }
 
-pub fn pane(
-    view: &Shared,
-    url: &gpui::Entity<crate::composer::Composer>,
-    filter: &gpui::Entity<crate::composer::Composer>,
-    fields: &[gpui::Entity<crate::composer::Composer>],
+const PLAIN: (u32, u32, u32) = (t::BORDER, t::SURFACE_RAISED, t::TEXT);
+const GOOD: (u32, u32, u32) = (t::SUCCESS_6, t::SUCCESS_3, t::SUCCESS_11);
+
+// The two finish buttons take the success and warning colours, which ui::Tone doesn't have.
+fn pill(
+    id: &'static str,
+    (border, fill, ink): (u32, u32, u32),
+    label: String,
+    on: impl Fn(&mut Client, &mut gpui::Window, &mut Context<Client>) + 'static,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let rows = view.import_emotes.clone();
-    let busy = view.importing;
-    let fetching = view.import_fetching;
-    let empty = url.read(cx).text().trim().is_empty();
-    let picked = rows.iter().filter(|r| r.selected).count();
-    let valid = importable(&rows);
-    let text = filter.read(cx).text().trim().to_string();
-    let shown = matching(&rows, &text);
-
-    let mut box_ = div()
+    let base = div()
+        .id(id)
+        .role(gpui::Role::Button)
         .flex()
-        .flex_col()
+        .items_center()
+        .min_h(px(Size::Small.min_h()))
+        .px(px(Size::Small.px()))
+        .rounded(px(t::radius_control()))
+        .border_1()
+        .border_color(rgb(border))
+        .bg(rgb(fill))
+        .text_size(px(Size::Small.text()))
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(ink))
+        .cursor_pointer()
+        .child(label);
+    crate::fade::over(base, rgba(ui::WHITE_8), None)
+        .on_release(cx.listener(move |this, _, window, cx| {
+            on(this, window, cx);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
         .gap_3()
         .p_3()
         .rounded(px(t::radius_sm()))
@@ -282,190 +330,257 @@ pub fn pane(
         .border_color(rgba(t::NEUTRAL_A5))
         .child(
             div()
-                .text_size(px(t::TEXT_SM))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .font_family(t::font_body_semibold())
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(t::TEXT))
+                        .child("Import from a link"),
+                )
+                .child(line(core::SOURCES, t::MUTED)),
+        )
+        .child(
+            ui::button("emote-import-open", Tone::Neutral, Size::XSmall)
+                .child(crate::ui::lift(if view.importing { "Importing..." } else { "Import..." }))
+                .on_release(cx.listener(|this, _, _, cx| {
+                    this.shared.lock().expect("ui state").import_open = true;
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+pub fn dialog(
+    view: &Shared,
+    url: &gpui::Entity<crate::composer::Composer>,
+    filter: &gpui::Entity<crate::composer::Composer>,
+    fields: &[gpui::Entity<crate::composer::Composer>],
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    if !view.import_open {
+        return None;
+    }
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").import_open = false);
+    let rows = &view.import_emotes;
+    let busy = view.importing;
+    let fetching = view.import_fetching;
+    let empty = url.read(cx).text().trim().is_empty();
+    let running = started(rows);
+    let picked = rows.iter().filter(|r| r.selected).count();
+    let valid = importable(rows);
+    let text = filter.read(cx).text().trim().to_string();
+    let now = crate::now_ms();
+
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(
+            div()
+                .text_size(px(t::TEXT_LG))
                 .font_family(t::font_body_semibold())
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(rgb(t::TEXT))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child("Import from a link"),
         )
         .child(
-            div()
-                .mt(px(-6.0))
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::MUTED))
-                .child(gryt_core::emote_import::SOURCES),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().min_w(px(0.0)).child(url.clone()))
-                .child(
-                    ui::button("emote-fetch", Tone::Neutral, Size::XSmall)
-                        .map(|b| if fetching || busy || empty { crate::ui::off(b) } else { b })
-                        .child(if fetching { "Fetching..." } else { "Fetch" })
-                        .on_release(
-                            cx.listener(move |this, _, window, cx| {
-                                if !fetching && !busy && !empty {
-                                    this.fetch_emotes(window, cx);
-                                }
-                                cx.notify();
-                            }),
-                        ),
-                ),
+            ui::icon_button("emote-import-close", Tone::Ghost, Size::XSmall)
+                .aria_label("Close")
+                .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
+                .on_release(cx.listener(|this, _, _, cx| {
+                    this.shared.lock().expect("ui state").import_open = false;
+                    cx.notify();
+                })),
         );
 
-    if let Some(problem) = &view.import_problem {
-        box_ = box_.child(line(problem, t::DANGER_11));
-    }
+    let link = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(div().flex_1().min_w(px(0.0)).child(url.clone()))
+        .child(
+            ui::button("emote-fetch", Tone::Neutral, Size::Small)
+                .map(|b| if fetching || busy || empty { crate::ui::off(b) } else { b })
+                .child(if fetching { "Fetching..." } else { "Fetch" })
+                .on_release(cx.listener(move |this, _, window, cx| {
+                    if !fetching && !busy && !empty {
+                        this.fetch_emotes(window, cx);
+                    }
+                    cx.notify();
+                })),
+        );
 
-    if !rows.is_empty() {
+    let toolbar = (!rows.is_empty()).then(|| {
         let n = rows.len();
-        box_ = box_.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(view.import_title.clone().map(|title| line(&title, t::MUTED)))
+            .map(|d| {
+                if running {
+                    d.child(chip(format!("{} picked", (0..n).filter(|&at| in_run(rows, at)).count()), PLAIN))
+                } else {
+                    d.child(chip(format!("{n} found"), PLAIN)).child(chip(format!("{picked} selected"), GOOD))
+                }
+            })
+            .child(div().flex_1())
+            .when(!running && n > 10, |d| {
+                d.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .children(view.import_title.clone().map(|title| {
-                            div()
-                                .text_size(px(t::TEXT_XS))
-                                .text_color(rgb(t::MUTED))
-                                .child(title)
-                        }))
-                        .child(chip(
-                            format!("{n} emote{}", if n == 1 { "" } else { "s" }),
-                            false,
-                        ))
+                        .relative()
+                        .w(px(180.0))
+                        .child(filter.clone())
                         .child(
                             div()
-                                .flex_none()
-                                .px_3()
-                                .py_1()
-                                .rounded(px(t::radius_control()))
-                                .border_1()
-                                .border_color(rgb(t::SUCCESS_6))
-                                .bg(rgb(t::SUCCESS_3))
-                                .text_size(px(t::TEXT_XS))
-                                .font_family(t::font_body_semibold())
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(rgb(t::SUCCESS_11))
-                                .child(format!("{picked} selected")),
+                                .absolute()
+                                .left(px(12.0))
+                                .top_0()
+                                .bottom_0()
+                                .flex()
+                                .items_center()
+                                .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED)),
                         ),
                 )
+            })
+            .when(!running, |d| {
+                d.child(
+                    ui::button("emote-all", Tone::Ghost, Size::XSmall)
+                        .child(crate::ui::lift("Select all"))
+                        .on_release(cx.listener(|this, _, window, cx| this.toggle_all_emotes(true, window, cx))),
+                )
                 .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(
-                            ui::button("emote-all", Tone::Ghost, Size::XSmall)
-                                .map(|b| if busy { crate::ui::off(b) } else { b })
-                                .child(crate::ui::lift("Select all"))
-                                .on_release(
-                                    cx.listener(move |this, _, window, cx| {
-                                        if !busy {
-                                            this.toggle_all_emotes(true, window, cx);
-                                        }
-                                        cx.notify();
-                                    }),
-                                ),
-                        )
-                        .child(
-                            ui::button("emote-none", Tone::Ghost, Size::XSmall)
-                                .map(|b| if busy { crate::ui::off(b) } else { b })
-                                .child(crate::ui::lift("Deselect all"))
-                                .on_release(
-                                    cx.listener(move |this, _, window, cx| {
-                                        if !busy {
-                                            this.toggle_all_emotes(false, window, cx);
-                                        }
-                                        cx.notify();
-                                    }),
-                                ),
-                        ),
+                    ui::button("emote-none", Tone::Ghost, Size::XSmall)
+                        .child(crate::ui::lift("Select none"))
+                        .on_release(cx.listener(|this, _, window, cx| this.toggle_all_emotes(false, window, cx))),
+                )
+            })
+    });
+
+    let grid = div().id("emote-grid").flex_1().min_h(px(0.0)).overflow_y_scroll().map(|d| {
+        if rows.is_empty() {
+            d.child(line(core::SOURCES, t::MUTED))
+        } else if running {
+            d.child(
+                div()
+                    .grid()
+                    .grid_cols(8)
+                    .gap(px(12.0))
+                    .pt(px(6.0))
+                    .children((0..rows.len()).filter(|&at| in_run(rows, at)).map(|at| run_tile(at, &rows[at], now))),
+            )
+        } else {
+            d.child(
+                div().grid().grid_cols(6).gap_3().children(
+                    matching(rows, &text)
+                        .into_iter()
+                        .filter_map(|(at, item)| fields.get(at).map(|field| pick_tile(at, item, field, cx))),
                 ),
-        );
-
-        if n > 10 {
-            box_ = box_.child(
-                div()
-                    .relative()
-                    .child(filter.clone())
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(12.0))
-                            .top_0()
-                            .bottom_0()
-                            .flex()
-                            .items_center()
-                            .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 14.0, t::MUTED)),
-                    ),
-            );
+            )
         }
+    });
 
-        box_ = box_
-            .child(
+    let total = (0..rows.len()).filter(|&at| in_run(rows, at)).count();
+    let done = rows.iter().filter(|r| r.status == Status::Done).count();
+    let failed = rows.iter().filter(|r| r.status == Status::Error).count();
+    let finished = running && !busy;
+    let summary = match (finished, failed) {
+        (true, 0) => format!("{done} imported"),
+        (true, f) => format!("{done} imported \u{b7} {f} failed"),
+        (false, 0) => format!("{done} of {total} imported"),
+        (false, f) => format!("{done} of {total} imported \u{b7} {f} failed"),
+    };
+    let share = (done + failed) as f32 / total.max(1) as f32;
+
+    let footer = div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .pt(px(14.0))
+        .border_t_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .when(running, |d| {
+            d.child(
                 div()
-                    .id("emote-rows")
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .max_h(px(400.0))
-                    .overflow_y_scroll()
-                    .children(shown.iter().filter_map(|(at, item)| fields.get(*at).map(|field| row(*at, item, field, busy, cx)))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
+                    .gap(px(6.0))
+                    .w(px(260.0))
+                    .child(div().text_size(px(t::TEXT_SM)).child(summary))
                     .child(
-                        ui::button("emote-clear", Tone::Neutral, Size::XSmall)
-                            .map(|b| if busy { crate::ui::off(b) } else { b })
-                            .child(icons::icon(icons::X_BOLD, 14.0, t::TEXT))
-                            .child(crate::ui::lift("Clear"))
-                            .on_release(
-                                cx.listener(move |this, _, window, cx| {
-                                    if !busy {
-                                        this.clear_import(window, cx);
-                                    }
-                                    cx.notify();
-                                }),
-                            ),
+                        div().h(px(6.0)).rounded(px(999.0)).bg(rgb(t::NEUTRAL_6)).overflow_hidden().child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(share))
+                                .rounded(px(999.0))
+                                .bg(rgb(if finished && failed == 0 { t::SUCCESS_9 } else { t::ACCENT_9 })),
+                        ),
+                    ),
+            )
+        })
+        .child(div().flex_1())
+        .map(|d| {
+            if !running {
+                d.when(!rows.is_empty(), |d| {
+                    d.child(
+                        ui::button("emote-cancel", Tone::Neutral, Size::Small)
+                            .child(crate::ui::lift("Cancel"))
+                            .on_release(cx.listener(|this, _, window, cx| this.finish_import(window, cx))),
                     )
                     .child(
-                        ui::button("emote-import", Tone::Primary, Size::XSmall)
-                            .map(|b| if busy || valid == 0 { crate::ui::off(b) } else { b })
-                            .child(icons::icon(
-                                icons::DOWNLOAD_SIMPLE_FILL,
-                                14.0,
-                                t::ON_ACCENT,
-                            ))
-                            .child(if busy {
-                                "Importing...".to_string()
-                            } else {
-                                format!("Import {valid} emoji{}", if valid == 1 { "" } else { "s" })
-                            })
-                            .on_release(
-                                cx.listener(move |this, _, _, cx| {
-                                    if !busy && valid > 0 {
-                                        this.import_emotes(cx);
-                                    }
-                                    cx.notify();
-                                }),
-                            ),
-                    ),
-            );
-    }
+                        ui::button("emote-import", Tone::Primary, Size::Small)
+                            .map(|b| if valid == 0 { crate::ui::off(b) } else { b })
+                            .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::ON_ACCENT))
+                            .child(format!("Import {valid} emoji"))
+                            .on_release(cx.listener(move |this, _, _, cx| {
+                                if valid > 0 {
+                                    this.import_emotes(cx);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                })
+            } else if busy {
+                d.child(ui::button("emote-busy", Tone::Primary, Size::Small).map(crate::ui::off).child("Importing..."))
+            } else {
+                d.when(failed > 0, |d| {
+                    d.child(pill(
+                        "emote-retry",
+                        (t::WARNING_8, t::WARNING_2, t::WARNING_11),
+                        format!("Retry {failed} failed"),
+                        |c, _, cx| c.import_emotes(cx),
+                        cx,
+                    ))
+                })
+                .child(pill("emote-done", (t::SUCCESS_9, t::SUCCESS_9, t::NEUTRAL_1), "Done".into(), |c, w, cx| c.finish_import(w, cx), cx))
+            }
+        });
 
-    box_.into_any_element()
+    let popup = div()
+        .id("emote-import-popup")
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .w(px(820.0))
+        .max_w_full()
+        .h(gpui::relative(0.86))
+        .max_h(px(820.0))
+        .p(px(20.0))
+        .rounded(px(t::radius_surface()))
+        .map(crate::ui::glass)
+        .text_color(rgb(t::TEXT))
+        .child(header)
+        .child(link)
+        .children(view.import_problem.as_deref().map(|p| line(p, t::DANGER_11)))
+        .children(toolbar)
+        .child(grid)
+        .child(footer);
+
+    Some(crate::ui::scrim("emote-import-dialog").child(popup).into_any_element())
 }
 
 #[cfg(test)]
@@ -492,6 +607,7 @@ mod tests {
             status: Status::Idle,
             progress: 0,
             last_error: None,
+            finished_at: 0,
         }
     }
 
@@ -535,6 +651,23 @@ mod tests {
         assert_eq!(importable(&rows), 1);
         rows[0].selected = false;
         assert_eq!(importable(&rows), 0);
+    }
+
+    #[test]
+    fn a_done_row_leaves_the_count_and_the_queue() {
+        let mut rows = vec![row_for("cat", true), row_for("dog", true)];
+        rows[0].status = Status::Done;
+        assert_eq!(importable(&rows), 1);
+        assert_eq!(next_to_import(&rows, true), Some(1));
+        assert!(started(&rows));
+        assert!(in_run(&rows, 0), "a finished one stays in the grid");
+    }
+
+    #[test]
+    fn a_failure_gets_a_short_reason() {
+        assert_eq!(short_reason("Staging failed: An existing connection was forcibly closed by the remote host. (os error 10054)"), "Connection closed");
+        assert_eq!(short_reason("Failed to fetch emote file (404)"), "Couldn't download");
+        assert_eq!(short_reason("Over 5 MB"), "Over 5 MB");
     }
 
     #[test]
@@ -711,7 +844,6 @@ pub fn take_one(
     }
     match sent {
         Ok(r) if (200..300).contains(&r.status) => {
-            crate::emoji_upload::say(shared, name, format!(":{name}: queued for processing."), crate::toasts::Tone::Good);
             true
         }
         Ok(r) => {
@@ -728,9 +860,7 @@ pub fn take_one(
 fn fail(shared: &std::sync::Arc<std::sync::Mutex<Shared>>, at: usize, why: String) {
     eprintln!("emote    {why}");
     let mut st = shared.lock().expect("ui state");
-    let Some(row) = st.import_emotes.get_mut(at) else { return };
-    let name = row.name.clone();
-    row.last_error = Some(why.clone());
-    drop(st);
-    crate::emoji_upload::say(shared, &name, format!(":{name}: \u{2014} {why}"), crate::toasts::Tone::Bad);
+    if let Some(row) = st.import_emotes.get_mut(at) {
+        row.last_error = Some(why);
+    }
 }
