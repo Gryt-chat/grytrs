@@ -1007,7 +1007,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
         )
         .children((!access).then(|| access_banner(cx)))
         .child(
-            div()
+            crate::ui::with_bar("share-grid", div()
                 .id("share-grid")
                 .mt_3()
                 .max_h(px(474.0))
@@ -1024,7 +1024,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(t::MUTED))
                         .child(if any { format!("No {noun} found") } else { "Looking for windows\u{2026}".to_string() })
-                })),
+                }))),
         )
         .child(
             div()
@@ -1199,7 +1199,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                     }))
                 }))
                 .child(
-                    div()
+                    crate::ui::with_bar("share-audio-apps", div()
                         .id("share-audio-apps")
                         .flex()
                         .flex_col()
@@ -1207,7 +1207,7 @@ pub fn audio_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
                         .max_h(px(260.0))
                         .overflow_y_scroll()
                         .children(apps)
-                        .children(none.then(|| div().p_3().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("No open windows found"))),
+                        .children(none.then(|| div().p_3().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("No open windows found")))),
                 ),
         )
         .child(div().flex().justify_end().child(ui::button("share-audio-done", ui::Tone::Primary, ui::Size::Small).child("Done").on_release(
