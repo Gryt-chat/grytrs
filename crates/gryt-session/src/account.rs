@@ -139,6 +139,9 @@ pub async fn certify(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES]) -> Resu
     if certificate.sub != sub {
         return Err("The certificate named another account.".into());
     }
+    if (certificate.x.as_str(), certificate.y.as_str()) != (key.public_jwk().x.as_str(), key.public_jwk().y.as_str()) {
+        return Err("The certificate is for a different key.".into());
+    }
     Ok(Account { tokens, key: key.secret_bytes(), certificate, at })
 }
 
@@ -239,6 +242,18 @@ mod tests {
     fn certificate_for(request: &str) -> (u16, String) {
         let sent: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
         (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 86_400, "jwk": sent["jwk"] })) }).to_string())
+    }
+
+    #[tokio::test]
+    async fn a_certificate_for_another_key_is_refused() {
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let tokens = Tokens { access_token: jwt(json!({ "sub": "u1" })), refresh_token: "r1".into(), id_token: String::new(), expires_at_ms: now_ms() + 600_000 };
+        let k = Identity::generate();
+        let other = json!({ "kty": "EC", "crv": "P-256", "x": k.public_jwk().x, "y": k.public_jwk().y });
+        let (origin, served) = serve(move |_| (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 86_400, "jwk": other })) }).to_string()));
+        let at = Where { issuer: origin.clone(), identity_service: origin, ..Where::new("phone", "iPhone") };
+        assert_eq!(certify(at, tokens, &seed).await.unwrap_err(), "The certificate is for a different key.");
+        served.join().unwrap();
     }
 
     #[tokio::test]
