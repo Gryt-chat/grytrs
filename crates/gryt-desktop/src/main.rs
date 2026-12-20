@@ -14481,9 +14481,19 @@ fn main() {
     #[cfg(windows)]
     if args.link.is_none() && std::env::var_os(crash::RESTARTED).is_none() && updater::install_root().is_some() {
         let at_login = std::env::args().any(|a| a == login_item::AUTO_START_ARG);
-        if if at_login { links::hand_over("") } else { links::show_running() } {
-            println!("link     GrytRS is already running on this profile");
-            return;
+        // Holding the pipe is the lock, so two copies started at once can't both get past this.
+        if !links::claim() {
+            let handed = (0..10).any(|_| {
+                let ok = if at_login { links::hand_over("") } else { links::show_running() };
+                if !ok {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                ok
+            });
+            if handed {
+                println!("link     GrytRS is already running on this profile");
+                return;
+            }
         }
     }
     if args.hosts.is_empty() {
