@@ -431,7 +431,7 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
         crate::send::announce_conversation(state, db, conversation_id, &everyone);
         if added {
             let by = members::user_by_server_id(db, me)?.map_or("Somebody".to_string(), |u| u.nickname);
-            let text = format!("[@{by}](mention:{me}) added [@{}](mention:{target})", user.nickname);
+            let text = format!("[@{}](mention:{me}) added [@{}](mention:{target})", crate::system_messages::label(&by), crate::system_messages::label(&user.nickname));
             post_system_message(state, db, conversation_id, &everyone, &text);
         }
         Ok(())
