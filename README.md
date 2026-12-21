@@ -42,6 +42,7 @@ The app side:
 | `gryt-ffi` | The bridge to the phones. `apple/` is SwiftUI and `android/` is Compose, both over this. |
 | `gryt-voice-engine` | Links Gryt's native voice engine. |
 | `gryt-helper` | A small helper process for game detection and Discord Rich Presence. |
+| `gryt-launcher` | `GrytRS.exe`, the Windows install's entry point, setup and uninstaller. |
 | `gryt-addon`, `gryt-plugin` | Client add-ons and server plugins. |
 
 Ports of Gryt's services:
@@ -57,6 +58,10 @@ Ports of Gryt's services:
 | `gryt-quicbench` | A benchmark of QUIC against Gryt's sealed UDP |
 
 Voice and video go over Gryt's own sealed UDP, not WebRTC. [TRANSPORT.md](docs/TRANSPORT.md) has why, and [QUIC-BENCH.md](docs/QUIC-BENCH.md) has the numbers that ruled out QUIC.
+
+## Downloads
+
+Releases are on [GitHub](https://github.com/Gryt-chat/grytrs/releases). Windows has an installer (`-setup.exe`) and a portable zip. macOS on Apple silicon has a DMG, and Linux has an AppImage and a portable tar.gz. All three update themselves.
 
 ## Dependencies
 
