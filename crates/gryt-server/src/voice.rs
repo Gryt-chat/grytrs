@@ -210,6 +210,10 @@ pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
     let sid = c.server_user_id.clone().unwrap_or_default();
     let sfu = state.sfu.get();
     if joining && !sid.is_empty() {
+        // A seat needs a granted room, or a stash from a socket that dropped mid-call: the phone re-sends its stream before asking again.
+        if c.voice.voice_channel_id.is_empty() && !state.stash.lock().unwrap().contains_key(&sid) {
+            return;
+        }
         let other = {
             let clients = state.clients.lock().unwrap();
             let mut others: Vec<(&String, &Client)> = clients.iter().filter(|(id, o)| **id != conn.id && o.server_user_id.as_deref() == Some(sid.as_str()) && o.voice.has_joined_channel).collect();
@@ -1069,6 +1073,35 @@ mod peer_tests {
         state.clients.lock().unwrap().get_mut("a").unwrap().voice = Default::default();
         super::on_peer_joined(&state, &room("lounge"), "ua");
         assert_eq!(kicked(), [room("lounge|ua")], "a peer kicked from voice got back in");
+    }
+
+    #[test]
+    fn a_stream_takes_a_seat_only_with_a_grant_or_a_held_call() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let (sfu, _rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu.clone());
+        let user = |id: &str, room: &str| {
+            let mut c = Client { server_user_id: Some("ua".into()), ..Default::default() };
+            c.voice.voice_channel_id = room.into();
+            state.clients.lock().unwrap().insert(id.into(), c);
+            crate::socket::Conn::test(id)
+        };
+        let a = user("a", "");
+        super::stream_set(&state, &a, &json!("s1"));
+        assert!(sfu.tracked("ua").is_none() && state.clients.lock().unwrap()["a"].voice.stream_id.is_empty(), "a socket with no grant took a seat");
+
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.voice_channel_id = "lounge".into();
+        super::stream_set(&state, &a, &json!("s1"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s1".into()));
+
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.has_joined_channel = true;
+        let gone = state.clients.lock().unwrap().remove("a").unwrap();
+        assert!(super::socket_gone(&state, &a, &gone));
+        sfu.untrack("ua");
+        let b = user("b", "");
+        super::stream_set(&state, &b, &json!("s1"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s1".into()), "the reconnected socket lost its seat");
+        assert_eq!(state.clients.lock().unwrap()["b"].voice.stream_id, "s1");
     }
 
     #[test]
