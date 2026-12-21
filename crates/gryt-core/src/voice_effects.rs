@@ -53,3 +53,21 @@ pub fn effect_values(e: &Effects) -> [f64; 9] {
     let b = |on: bool| if on { 1.0 } else { 0.0 };
     [e.volume, e.gate_threshold, e.gate_release_ms, e.gate_smoothing, b(e.auto_gain), e.auto_gain_target_db, b(e.compressor), e.compressor_amount, b(e.limiter)]
 }
+
+// Web zeroes the gate while eSports is on and puts the saved one back after; here the stored gate is never touched.
+pub fn sent_values(a: &Audio, esports: bool) -> [f64; 9] {
+    let gate = if esports { 0.0 } else { a.noise_gate };
+    effect_values(&transport_effects(&Audio { noise_gate: gate, ..*a }, esports))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn esports_sends_no_gate_and_leaves_the_saved_one() {
+        let a = Audio { noise_gate: 50.0, ..DEFAULTS };
+        assert_eq!(sent_values(&a, true)[1], 0.0);
+        assert_eq!(sent_values(&a, false), effect_values(&transport_effects(&a, false)));
+    }
+}
