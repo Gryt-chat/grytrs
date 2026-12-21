@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -82,19 +82,20 @@ fn read_answer(input: &mut impl Read) -> std::io::Result<Option<Rgba>> {
     Ok(Some(Rgba { width, height, pixels }))
 }
 
-struct Worker {
-    child: Child,
-    stdin: ChildStdin,
-    answers: Receiver<std::io::Result<Option<Rgba>>>,
+pub(crate) struct Worker<T> {
+    pub(crate) child: Child,
+    pub(crate) stdin: ChildStdin,
+    pub(crate) answers: Receiver<std::io::Result<T>>,
 }
 
-impl Worker {
-    fn spawn(mut cmd: Command) -> std::io::Result<Self> {
+impl<T: Send + 'static> Worker<T> {
+    // A full channel stops the reader thread, so an unread child blocks on its own stdout.
+    pub(crate) fn spawn(mut cmd: Command, read: fn(&mut ChildStdout) -> std::io::Result<T>) -> std::io::Result<Self> {
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
         let (stdin, mut stdout) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
-        let (tx, answers) = std::sync::mpsc::channel();
+        let (tx, answers) = std::sync::mpsc::sync_channel(2);
         std::thread::spawn(move || loop {
-            let got = read_answer(&mut stdout);
+            let got = read(&mut stdout);
             let end = got.is_err();
             if tx.send(got).is_err() || end {
                 break;
@@ -102,7 +103,9 @@ impl Worker {
         });
         Ok(Worker { child, stdin, answers })
     }
+}
 
+impl Worker<Option<Rgba>> {
     // Err when the child died, closed its pipe or ran past the timeout; the caller drops it, which kills it.
     fn decode(&mut self, bytes: &[u8], timeout: Duration) -> Result<Option<Rgba>, ()> {
         let sent = self.stdin.write_all(&(bytes.len() as u32).to_le_bytes()).and_then(|_| self.stdin.write_all(bytes)).and_then(|_| self.stdin.flush());
@@ -111,24 +114,24 @@ impl Worker {
     }
 }
 
-impl Drop for Worker {
+impl<T> Drop for Worker<T> {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
-fn own_command() -> Option<Command> {
+pub(crate) fn own_command(flag: &str) -> Option<Command> {
     let mut cmd = Command::new(std::env::current_exe().ok()?);
-    cmd.arg(FLAG);
+    cmd.arg(flag);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     Some(cmd)
 }
 
-static IDLE: Mutex<Vec<(Worker, Instant)>> = Mutex::new(Vec::new());
+static IDLE: Mutex<Vec<(Worker<Option<Rgba>>, Instant)>> = Mutex::new(Vec::new());
 
-fn take_idle() -> Option<Worker> {
+fn take_idle() -> Option<Worker<Option<Rgba>>> {
     let mut idle = IDLE.lock().expect("picture workers");
     idle.retain(|(_, at)| at.elapsed() < REUSE_IDLE);
     idle.pop().map(|(w, _)| w)
@@ -145,7 +148,7 @@ pub fn decode(bytes: &[u8]) -> Option<Rgba> {
     let idle = take_idle();
     let mut worker = match idle {
         Some(w) => w,
-        None => Worker::spawn(own_command()?).map_err(|e| eprintln!("image    decoder: {e}")).ok()?,
+        None => Worker::spawn(own_command(FLAG)?, read_answer).map_err(|e| eprintln!("image    decoder: {e}")).ok()?,
     };
     match worker.decode(bytes, TIMEOUT) {
         Ok(got) => {
@@ -204,11 +207,11 @@ mod tests {
             c.args(["-c", script]);
             c
         };
-        let mut crashing = Worker::spawn(sh("head -c 1 >/dev/null; kill -9 $$")).unwrap();
+        let mut crashing = Worker::spawn(sh("head -c 1 >/dev/null; kill -9 $$"), read_answer).unwrap();
         assert!(crashing.decode(&png(2, 2), TIMEOUT).is_err());
 
         let started = std::time::Instant::now();
-        let mut hanging = Worker::spawn(sh("exec sleep 30")).unwrap();
+        let mut hanging = Worker::spawn(sh("exec sleep 30"), read_answer).unwrap();
         assert!(hanging.decode(&png(2, 2), Duration::from_millis(200)).is_err());
         let pid = hanging.child.id();
         drop(hanging);
@@ -222,7 +225,7 @@ mod tests {
         let spawn = || {
             let mut c = Command::new("sh");
             c.args(["-c", "exec sleep 30"]);
-            Worker::spawn(c).unwrap()
+            Worker::spawn(c, read_answer).unwrap()
         };
         let (stale, fresh) = (spawn(), spawn());
         let (stale_pid, fresh_pid) = (stale.child.id(), fresh.child.id());
