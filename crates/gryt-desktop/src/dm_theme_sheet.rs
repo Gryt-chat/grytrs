@@ -67,7 +67,7 @@ pub fn close() {
     let theme = p.draft.as_ref().and_then(|d| serde_json::to_value(d).ok());
     let store = crate::dm_feeds::store();
     if let Some(mut c) = store.for_host(&p.host).into_iter().find(|c| c.conversation_id == p.conversation_id) {
-        c.theme = theme.clone();
+        c.theme = Some(theme.clone().unwrap_or_default());
         store.apply_opened(&p.host, c);
     }
     let _ = p.commands.send(Command::SetDmTheme { conversation_id: p.conversation_id, theme });

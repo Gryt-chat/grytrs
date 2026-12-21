@@ -126,7 +126,7 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                                 cx,
                             )
                         }))
-                        .child(crate::dm_theme_sheet::row(c, cx)),
+                        .children(c.theme.is_some().then(|| crate::dm_theme_sheet::row(c, cx))),
                 )
                 .children(crate::discord_import::card(view, cx))
                 .children(pinned(view, cx))

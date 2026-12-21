@@ -21,7 +21,8 @@ pub struct Conversation {
     pub name: Option<String>,
     #[serde(default)]
     pub icon_file_id: Option<String>,
-    #[serde(default)]
+    // None on a server without themes, which leaves the key out; Some(Null) is the default look.
+    #[serde(default, deserialize_with = "present")]
     pub theme: Option<serde_json::Value>,
     #[serde(default)]
     pub created_at: String,
@@ -31,6 +32,10 @@ pub struct Conversation {
     pub members: Vec<Participant>,
     #[serde(default)]
     pub other: Option<Participant>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
 }
 
 impl Conversation {
@@ -241,6 +246,13 @@ mod tests {
         assert_eq!(conversation_title(&group), "Kari and Jon");
         group.members.extend([who("u3", "Lise"), who("u4", "Per")]);
         assert_eq!(conversation_title(&group), "Kari, Jon and 2 more");
+    }
+
+    #[test]
+    fn a_null_theme_is_told_apart_from_a_server_without_themes() {
+        let read = |v| serde_json::from_value::<Conversation>(v).unwrap().theme;
+        assert_eq!(read(serde_json::json!({ "conversation_id": "c1" })), None);
+        assert_eq!(read(serde_json::json!({ "conversation_id": "c1", "theme": null })), Some(serde_json::Value::Null));
     }
 
     #[test]
