@@ -1,3 +1,5 @@
+use gryt_core::js::is_space;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandOptions {
     pub description: Option<String>,
@@ -14,16 +16,16 @@ pub fn parse_command(text: &str, prefix: &str) -> Option<ParsedCommand> {
     if prefix.is_empty() {
         return None;
     }
-    let body = text.strip_prefix(prefix)?.trim();
-    let name_end = body.find(char::is_whitespace).unwrap_or(body.len());
+    let body = text.strip_prefix(prefix)?.trim_matches(is_space);
+    let name_end = body.find(is_space).unwrap_or(body.len());
     if name_end == 0 {
         return None;
     }
-    Some(ParsedCommand { name: body[..name_end].to_lowercase(), rest: body[name_end..].trim().to_string() })
+    Some(ParsedCommand { name: body[..name_end].to_lowercase(), rest: body[name_end..].trim_matches(is_space).to_string() })
 }
 
 pub fn split_args(rest: &str) -> Vec<String> {
-    rest.split_whitespace().map(String::from).collect()
+    rest.split(is_space).filter(|s| !s.is_empty()).map(String::from).collect()
 }
 
 pub fn build_help_text<'a>(
@@ -90,6 +92,7 @@ mod tests {
     fn splitting_drops_the_empties() {
         assert_eq!(split_args("  a   b  "), ["a", "b"]);
         assert!(split_args("").is_empty());
+        assert_eq!(split_args("a\u{feff}b\u{85}c"), ["a", "b\u{85}c"]);
     }
 
     fn listing() -> Vec<(&'static str, CommandOptions)> {

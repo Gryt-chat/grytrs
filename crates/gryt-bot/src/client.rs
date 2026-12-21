@@ -185,6 +185,12 @@ struct Inner {
 #[derive(Clone)]
 pub struct GrytBot(Arc<Inner>);
 
+// socket.io-client's randomizationFactor of 0.5, so bots dropped together don't reconnect together.
+fn jittered(delay: Duration) -> Duration {
+    let r = rand_core::RngCore::next_u32(&mut rand_core::OsRng) as f64 / u32::MAX as f64;
+    delay.mul_f64(0.5 + r)
+}
+
 fn ws_target(host: &str, secure: Option<bool>) -> (String, bool) {
     let trimmed = host.trim_end_matches('/');
     if let Some(rest) = trimmed.strip_prefix("https://") {
@@ -647,7 +653,7 @@ impl GrytBot {
                 return;
             }
             tokio::select! {
-                _ = tokio::time::sleep(delay) => {}
+                _ = tokio::time::sleep(jittered(delay)) => {}
                 _ = self.0.stop.notified() => return,
             }
             delay = (delay * 2).min(Duration::from_secs(30));
@@ -664,6 +670,7 @@ impl GrytBot {
         self.state().out = Some(out);
         let mut connected = false;
         let far = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+        let (mut heard, mut silence) = (Instant::now(), Duration::from_secs(45));
 
         loop {
             let (refresh_at, rejoin_at) = {
@@ -672,6 +679,7 @@ impl GrytBot {
             };
             tokio::select! {
                 frame = read.next() => {
+                    heard = Instant::now();
                     let text = match frame {
                         Some(Ok(Frame::Text(t))) => t,
                         Some(Ok(Frame::Ping(p))) => { let _ = write.send(Frame::Pong(p)).await; continue; }
@@ -680,7 +688,10 @@ impl GrytBot {
                         Some(Ok(_)) => continue,
                     };
                     match socketio::decode(&text) {
-                        Ok(Packet::Open(_)) => { let _ = write.send(Frame::Text(socketio::encode_connect().into())).await; }
+                        Ok(Packet::Open(h)) => {
+                            if h.ping_interval_ms > 0 { silence = Duration::from_millis(h.ping_interval_ms + h.ping_timeout_ms); }
+                            let _ = write.send(Frame::Text(socketio::encode_connect().into())).await;
+                        }
                         Ok(Packet::Ping) => { let _ = write.send(Frame::Text(socketio::encode_pong().into())).await; }
                         Ok(Packet::Connect(_)) => { connected = true; self.join(); }
                         Ok(Packet::Disconnect) => return (connected, "io server disconnect"),
@@ -699,6 +710,7 @@ impl GrytBot {
                     let _ = write.close().await;
                     return (connected, "io client disconnect");
                 }
+                _ = sleep_until(heard + silence) => return (connected, "ping timeout"),
                 _ = sleep_until(refresh_at.unwrap_or(far)), if refresh_at.is_some() => {
                     let token = { let mut s = self.state(); s.refresh_at = None; s.refresh_token.clone() };
                     self.emit_raw("token:refresh", json!({ "refreshToken": token }));
@@ -985,5 +997,29 @@ mod tests {
         assert!(request.starts_with("POST /api/uploads/avatar HTTP/1.1"));
         assert!(request.to_lowercase().contains("authorization: bearer tok"));
         assert!(request.contains("filename=\"a.png\"") && request.contains("PNGDATA"));
+    }
+
+    #[test]
+    fn reconnect_delay_stays_within_half_either_side() {
+        for _ in 0..200 {
+            let d = jittered(Duration::from_secs(10));
+            assert!(d >= Duration::from_secs(5) && d <= Duration::from_secs(15));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_server_times_out_after_interval_plus_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await.unwrap();
+            ws.send(Frame::Text(r#"0{"sid":"a","pingInterval":100,"pingTimeout":50}"#.into())).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        });
+        let bot = GrytBot::new(GrytBotOptions { host: format!("127.0.0.1:{port}"), secure: Some(false), ..GrytBotOptions::default() });
+        let at = std::time::Instant::now();
+        let ended = tokio::time::timeout(Duration::from_secs(5), bot.connection()).await.unwrap();
+        assert_eq!(ended, (false, "ping timeout"));
+        assert!(at.elapsed() >= Duration::from_millis(150));
     }
 }
