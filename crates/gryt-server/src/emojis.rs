@@ -35,7 +35,7 @@ fn list(state: &State) -> Res {
     }
 }
 
-fn image(state: &State, name: &str) -> Res {
+async fn image(state: &State, name: &str) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let key: Option<String> = match db.lock().unwrap().query_row("SELECT s3_key FROM emojis WHERE name = ?", [name], |r| r.get(0)) {
         Ok(k) => Some(k),
@@ -43,7 +43,7 @@ fn image(state: &State, name: &str) -> Res {
         Err(e) => return failed(e),
     };
     let Some(key) = key else { return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })) };
-    let Ok(body) = std::fs::read(crate::storage::path(&state.cfg.data_dir, &key)) else { return crate::uploads::missing(&key) };
+    let Ok(body) = tokio::fs::read(crate::storage::path(&state.cfg.data_dir, &key)).await else { return crate::uploads::missing(&key) };
     let lower = key.to_lowercase();
     let ty = match &lower[lower.rfind('.').map_or(0, |i| i + 1)..] {
         "avif" => "image/avif",
@@ -373,7 +373,7 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
     }
     match (get, &parts.method, segments.as_slice()) {
         (true, _, []) => return list(state),
-        (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name),
+        (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name).await,
         (true, _, [ext]) if ext.eq_ignore_ascii_case("external") => return crate::external_emoji::get(state, parts.uri.query(), &host, ip).await,
         (_, &Method::PATCH, [_]) | (_, &Method::DELETE, [_]) => {}
         _ => return cannot(),
