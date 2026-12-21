@@ -1,7 +1,7 @@
 pub(crate) mod cdn;
 pub(crate) mod content;
 mod folder;
-mod route;
+pub(crate) mod route;
 pub(crate) mod rows;
 pub(crate) mod run;
 pub(crate) mod store;
