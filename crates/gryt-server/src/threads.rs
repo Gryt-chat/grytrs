@@ -107,6 +107,10 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
             conn.emit("thread:error", refusal);
             return Ok(());
         }
+        if crate::send::voice_text(&db, conversation_id)? == Some(false) {
+            conn.emit("thread:error", crate::send::VOICE_TEXT_OFF.into());
+            return Ok(());
+        }
         let Some(thread) = msgs::thread(&db, thread_id)?.filter(|t| t.conversation_id == conversation_id) else {
             conn.emit("thread:error", not_found());
             return Ok(());

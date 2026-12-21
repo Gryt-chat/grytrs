@@ -66,7 +66,7 @@ pub fn asked(shared: Arc<Mutex<Shared>>, ask_id: String, ticket: String) {
                 close: false,
                 second: Some((at::APPROVE.into(), toasts::Action::ApproveDevice)),
                 place: None,
-                icon: None,
+                icon: Some(if at::is_phone(&device) { crate::icons::DEVICE_MOBILE_FILL } else { crate::icons::MONITOR_FILL }),
             },
         );
         drop(st);

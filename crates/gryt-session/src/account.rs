@@ -44,7 +44,11 @@ fn unhex(s: &str) -> Option<[u8; 32]> {
 }
 
 pub fn load(store: &dyn Storage) -> Option<Account> {
-    let v: Value = serde_json::from_slice(&store.get(KEY).ok()??).ok()?;
+    parse(&store.get(KEY).ok()??)
+}
+
+fn parse(bytes: &[u8]) -> Option<Account> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
     Some(Account {
         tokens: serde_json::from_value(v["tokens"].clone()).ok()?,
         key: unhex(v["key"].as_str()?)?,
@@ -81,9 +85,10 @@ fn write(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
     store.put(KEY, v.to_string().as_bytes())
 }
 
-pub fn for_session(store: &dyn Storage) -> Option<(Identity, String, String)> {
-    let a = load(store)?;
-    Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))
+// Err when the store can't be read (a locked keychain), so a join fails instead of going in as a guest; damaged data reads as signed out, as on the web.
+pub fn for_session(store: &dyn Storage) -> Result<Option<(Identity, String, String)>, String> {
+    let Some(bytes) = store.get(KEY)? else { return Ok(None) };
+    Ok(parse(&bytes).and_then(|a| Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))))
 }
 
 pub fn for_link(store: &dyn Storage) -> Option<gryt_core::pairing_envelope::Account> {
@@ -120,24 +125,33 @@ pub async fn exchange(at: &Where, query: &str, pkce: &Pkce) -> Result<Tokens, St
 }
 
 pub async fn certify(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES]) -> Result<Account, String> {
-    let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE)?;
-    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
+    certify_or_ticket(at, tokens, seed).await.map_err(|(e, _)| e)
+}
+
+// A refusal for approval carries the identity service's ticket, for `device:approve:ask`.
+pub async fn certify_or_ticket(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES]) -> Result<Account, (String, Option<String>)> {
+    let message = |e: String| (e, None);
+    let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE).map_err(message)?;
+    let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or_else(|| message("The sign-in gave no account id.".into()))?;
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_ms() / 1000);
     let sealed = gryt_core::device_name::seal(seed, &at.device);
     let body = account_cert::request_body(key.public_jwk(), &proof, &sealed, &at.device_type).to_string();
     let url = account_cert::certificate_url(&at.identity_service);
-    let r = http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&Body::json(body.as_bytes()))).await.map_err(|e| e.0)?;
+    let r = http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&Body::json(body.as_bytes()))).await.map_err(|e| message(e.0))?;
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status == 403 && answer["error"] == "approval_required" {
-        return Err(APPROVAL.into());
+        return Err((APPROVAL.into(), answer["ticket"].as_str().map(str::to_string)));
     }
     if !(200..300).contains(&r.status) {
-        return Err(format!("The identity service said no ({}).", r.status));
+        return Err(message(format!("The identity service said no ({}).", r.status)));
     }
-    let certificate = Certificate::from_response(&answer)?;
+    let certificate = Certificate::from_response(&answer).map_err(message)?;
     if certificate.sub != sub {
-        return Err("The certificate named another account.".into());
+        return Err(message("The certificate named another account.".into()));
+    }
+    if (certificate.x.as_str(), certificate.y.as_str()) != (key.public_jwk().x.as_str(), key.public_jwk().y.as_str()) {
+        return Err(message("The certificate is for a different key.".into()));
     }
     Ok(Account { tokens, key: key.secret_bytes(), certificate, at })
 }
@@ -214,6 +228,35 @@ mod tests {
         }
     }
 
+    struct Locked;
+
+    impl Storage for Locked {
+        fn get(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            Err("locked".into())
+        }
+        fn put(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Err("locked".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("locked".into())
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            Err("locked".into())
+        }
+        fn put_seed(&self, _: &[u8; SEED_BYTES]) -> Result<(), String> {
+            Err("locked".into())
+        }
+    }
+
+    #[test]
+    fn an_unreadable_store_is_an_error_and_damaged_data_is_signed_out() {
+        assert!(for_session(&Locked).is_err());
+        let store = Memory::default();
+        assert!(matches!(for_session(&store), Ok(None)));
+        store.put(KEY, b"{not json").unwrap();
+        assert!(matches!(for_session(&store), Ok(None)));
+    }
+
     fn jwt(claims: Value) -> String {
         format!("e30.{}.sig", gryt_core::identity::b64url(claims.to_string().as_bytes()))
     }
@@ -242,15 +285,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_certificate_for_another_key_is_refused() {
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let tokens = Tokens { access_token: jwt(json!({ "sub": "u1" })), refresh_token: "r1".into(), id_token: String::new(), expires_at_ms: now_ms() + 600_000 };
+        let k = Identity::generate();
+        let other = json!({ "kty": "EC", "crv": "P-256", "x": k.public_jwk().x, "y": k.public_jwk().y });
+        let (origin, served) = serve(move |_| (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 86_400, "jwk": other })) }).to_string()));
+        let at = Where { issuer: origin.clone(), identity_service: origin, ..Where::new("phone", "iPhone") };
+        assert_eq!(certify(at, tokens, &seed).await.unwrap_err(), "The certificate is for a different key.");
+        served.join().unwrap();
+    }
+
+    #[tokio::test]
     async fn signing_in_keeps_a_certificate_and_a_refused_refresh_signs_out() {
         let store = Memory::default();
         let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
         let access = jwt(json!({ "sub": "u1" }));
         let tokens = Tokens { access_token: access.clone(), refresh_token: "r1".into(), id_token: jwt(json!({ "email": "a@example.com" })), expires_at_ms: now_ms() + 600_000 };
 
-        let (origin, served) = serve(|_| (403, json!({ "error": "approval_required" }).to_string()));
+        let (origin, served) = serve(|_| (403, json!({ "error": "approval_required", "ticket": "t.k.s" }).to_string()));
         let at = |origin: String| Where { issuer: origin.clone(), identity_service: origin, ..Where::new("Ada's phone", "iPhone") };
-        assert_eq!(certify(at(origin), tokens.clone(), &seed).await.unwrap_err(), APPROVAL);
+        assert_eq!(certify_or_ticket(at(origin), tokens.clone(), &seed).await.unwrap_err(), (APPROVAL.into(), Some("t.k.s".into())));
         served.join().unwrap();
 
         let (origin, served) = serve(certificate_for);
@@ -260,7 +315,7 @@ mod tests {
         assert!(!request.contains("Ada's phone"), "the device name goes sealed");
         save(&store, Some(&account)).unwrap();
 
-        let (key, certificate, sub) = for_session(&store).unwrap();
+        let (key, certificate, sub) = for_session(&store).unwrap().unwrap();
         assert_eq!((certificate.as_str(), sub.as_str()), (account.certificate.token.as_str(), "u1"));
         assert_eq!(key.public_jwk().x, account.certificate.x);
         assert_eq!(status(&store)["email"], "a@example.com");

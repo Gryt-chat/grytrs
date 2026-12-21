@@ -246,8 +246,9 @@ impl Manager {
             .into_iter()
             .flatten()
             .filter_map(|id| s.rooms.get(id).map(|r| (id, r)))
-            .filter(|(_, r)| !r.peers.is_empty())
-            .map(|(id, r)| json!({ "room_id": id, "user_ids": r.peers.iter().map(|(_, p)| p.user_id.clone()).collect::<Vec<_>>() }))
+            .map(|(id, r)| (id, r.peers.iter().map(|(_, p)| p.user_id.clone()).filter(|u| !u.is_empty()).collect::<Vec<_>>()))
+            .filter(|(_, users)| !users.is_empty())
+            .map(|(id, users)| json!({ "room_id": id, "user_ids": users }))
             .collect();
         json!({ "rooms": rooms })
     }
@@ -378,6 +379,17 @@ mod tests {
         assert_eq!(last().1, Default::default(), "a member who left is still withheld from");
     }
 
+
+    #[test]
+    fn sync_leaves_out_peers_with_no_user_id() {
+        let m = super::Manager::new(false, None);
+        m.register_server("s", "secret", "s_r").unwrap();
+        m.register_server("s", "secret", "s_q").unwrap();
+        for (room, client, user) in [("s_r", "ca", "ua"), ("s_r", "cb", ""), ("s_q", "cc", "")] {
+            m.add_peer(room, client, user, crate::conn::Conn::detached(client), Default::default()).unwrap();
+        }
+        assert_eq!(m.sync_rooms("s"), serde_json::json!({ "rooms": [{ "room_id": "s_r", "user_ids": ["ua"] }] }));
+    }
 
     #[test]
     fn call_rooms_are_dm_calls() {

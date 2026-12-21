@@ -35,7 +35,7 @@ RUN cd svtav1 \
  && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF \
       -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/opt/svtav1 -DCMAKE_INSTALL_LIBDIR=lib \
  && cmake --build build && cmake --install build
-# The same configure line as the Node worker's image.
+# The Node worker's configure line, plus h264_metadata only so filter_units can read H.264.
 RUN cd ffmpeg \
  && PKG_CONFIG_PATH=/opt/dav1d/lib/pkgconfig:/opt/svtav1/lib/pkgconfig ./configure \
       --enable-pic --pkg-config-flags=--static --extra-ldexeflags=-static-pie \
@@ -50,6 +50,7 @@ RUN cd ffmpeg \
       --enable-parser=h264,hevc,vp8,vp9,av1,aac,mpegaudio,opus,vorbis,flac \
       --enable-encoder=png,libsvtav1,aac --enable-muxer=image2pipe,mp4 \
       --enable-filter=scale,fps,crop,setsar,format,aresample,aformat,anull \
+      --enable-bsf=filter_units,h264_metadata \
  && make -j"$(nproc)" ffmpeg \
  && mkdir /out && strip -o /out/ffmpeg ffmpeg
 RUN gcc -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -static-pie \

@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 pub fn normalize_host(input: &str) -> String {
-    let mut h = input.trim();
+    let mut h = crate::js::trim(input);
     for scheme in ["wss://", "ws://", "https://", "http://"] {
         if h.len() >= scheme.len() && h[..scheme.len()].eq_ignore_ascii_case(scheme) {
             h = &h[scheme.len()..];
@@ -9,11 +9,11 @@ pub fn normalize_host(input: &str) -> String {
         }
     }
     let h = h.split('/').next().unwrap_or_default();
-    h.chars().filter(|c| !c.is_whitespace()).collect()
+    h.chars().filter(|&c| !crate::js::is_space(c)).collect()
 }
 
 pub fn normalize_code(input: &str) -> String {
-    input.trim().chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase()
+    crate::js::trim(input).chars().filter(|&c| !crate::js::is_space(c)).collect::<String>().to_lowercase()
 }
 
 pub fn encode_uri_component(s: &str) -> String {
@@ -587,6 +587,12 @@ pub const UNREACHABLE_FIX_MS: i64 = 10_000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codes_and_hosts_drop_javascript_whitespace() {
+        assert_eq!(normalize_code("\u{feff}AB c\u{85}"), "abc\u{85}");
+        assert_eq!(normalize_host("\u{feff}https://chat.example/x"), "chat.example");
+    }
     use serde_json::json;
 
     fn server(port: u16, detected: &[&str], typed: &[&str]) -> AdvertisedServer {

@@ -131,6 +131,13 @@ pub struct AudioUdp {
 }
 
 impl AudioUdp {
+    // As @gryt/voice's parseUdp: a session above 0, a 32-byte base64 key, and host:port addresses.
+    fn checked(mut self) -> Option<Self> {
+        let key = self.key.len() == 44 && self.key.ends_with('=') && self.key.as_bytes()[..43].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/');
+        self.addrs.retain(|a| a.rsplit_once(':').is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())));
+        (self.session > 0 && key && !self.addrs.is_empty()).then_some(self)
+    }
+
     pub fn start_line(&self, period_frames: u32) -> String {
         let mut line = format!("start {} {} {} {}", self.session, self.key, period_frames, self.addrs.join(" "));
         if let Some(url) = &self.ws_url {
@@ -227,7 +234,7 @@ async fn handshake(url: &str, grant: &crate::protocol::VoiceGrant) -> Result<(Au
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
 
-    let (mut stream, _) = tokio_tungstenite::connect_async(url).await.map_err(|e| Error::Connect(format!("{url}: {e}")))?;
+    let (mut stream, _) = crate::tls::ws_connect(url, false).await.map_err(|e| Error::Connect(format!("{url}: {e}")))?;
 
     let frame = Envelope::new(events::CLIENT_JOIN, &grant.join_token)
         .and_then(|e| e.encode())
@@ -254,7 +261,7 @@ async fn handshake(url: &str, grant: &crate::protocol::VoiceGrant) -> Result<(Au
                     let ws_url = v.ws.then(|| ws_url(url, "video-ws", &v.ticket));
                     (v.udp.is_some() || ws_url.is_some()).then_some(VideoOffer { udp: v.udp, ws_url })
                 });
-                let mut udp = transport.udp.ok_or(Error::NoUdpOffer)?;
+                let mut udp = transport.udp.and_then(AudioUdp::checked).ok_or(Error::NoUdpOffer)?;
                 udp.ws_url = udp.ws.then(|| ws_url(url, "audio-ws", &transport.ticket));
                 return Ok((udp, SfuLink { stream, video, alone_seconds }));
             }
@@ -341,33 +348,36 @@ impl SfuLink {
         on_video: impl FnMut(std::collections::HashMap<u64, String>),
     ) {
         let (_keep, mut still_here) = tokio::sync::mpsc::unbounded_channel();
-        self.keep_alive_answering(on_senders, on_video, &mut still_here).await;
+        let _ = self.keep_alive_answering(on_senders, on_video, &mut still_here).await;
     }
 
+    // True when the SFU ended it with a clean 1000 (a kick, the alone timeout): as @gryt/voice, that isn't a drop to recover from.
     pub async fn keep_alive_answering(
         mut self,
         mut on_senders: impl FnMut(std::collections::HashMap<u64, String>),
         mut on_video: impl FnMut(std::collections::HashMap<u64, String>),
         still_here: &mut tokio::sync::mpsc::UnboundedReceiver<()>,
-    ) {
+    ) -> bool {
         use futures_util::{SinkExt, StreamExt};
-        use tokio_tungstenite::tungstenite::Message;
+        use tokio_tungstenite::tungstenite::{protocol::frame::coding::CloseCode, Message};
+        let mut clean = false;
         loop {
             let msg = tokio::select! {
                 msg = self.stream.next() => msg,
                 Some(()) = still_here.recv() => {
                     let Ok(frame) = Envelope::bare(events::STILL_HERE).encode() else { continue };
                     if self.stream.send(Message::Text(frame.into())).await.is_err() {
-                        return;
+                        return clean;
                     }
                     continue;
                 }
             };
-            let Some(Ok(msg)) = msg else { return };
+            let Some(Ok(msg)) = msg else { return clean };
             match msg {
+                Message::Close(frame) => clean = frame.is_some_and(|f| f.code == CloseCode::Normal),
                 Message::Ping(p) => {
                     if self.stream.send(Message::Pong(p)).await.is_err() {
-                        return;
+                        return clean;
                     }
                 }
                 Message::Text(text) => {
@@ -536,6 +546,47 @@ mod tests {
             assert!(matches!(joined, Err(Error::Connect(e)) if e.ends_with("timed out")));
             server.abort();
         });
+    }
+
+    #[test]
+    fn a_udp_offer_is_checked_like_parse_udp() {
+        let key = format!("{}=", "A".repeat(43));
+        let offer = |session: u32, key: &str, addrs: &[&str]| AudioUdp { addrs: addrs.iter().map(|a| a.to_string()).collect(), session, key: key.into(), ws: false, ws_url: None };
+        assert_eq!(offer(7, &key, &["h:1", "nope", "h:", "h:x", "[::1]:9"]).checked().unwrap().addrs, ["h:1", "[::1]:9"]);
+        assert!(offer(0, &key, &["h:1"]).checked().is_none());
+        assert!(offer(7, "short=", &["h:1"]).checked().is_none());
+        assert!(offer(7, &format!("{}=", "A".repeat(42) + "-"), &["h:1"]).checked().is_none());
+        assert!(offer(7, &key, &["nope"]).checked().is_none());
+    }
+
+    #[test]
+    fn a_clean_close_is_told_apart_from_a_drop() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::{protocol::{frame::coding::CloseCode, CloseFrame}, Message};
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        for code in [Some(CloseCode::Normal), Some(CloseCode::Away), None] {
+            let clean = rt.block_on(async {
+                let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = tcp.local_addr().unwrap();
+                let server = tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+                    ws.next().await;
+                    let udp = r#"{"audio_transport":{"udp":{"addrs":["h:1"],"session":1,"key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}}}"#;
+                    ws.send(Message::Text(Envelope { event: events::ROOM_JOINED.into(), data: udp.into() }.encode().unwrap().into())).await.unwrap();
+                    match code {
+                        Some(code) => ws.close(Some(CloseFrame { code, reason: "".into() })).await.unwrap(),
+                        None => drop(ws),
+                    }
+                });
+                let grant = crate::protocol::VoiceGrant { room_id: "r".into(), join_token: ClientJoin::default(), sfu_url: format!("ws://{addr}"), sfu_urls: vec![] };
+                let (_, link) = join_within(&grant, std::time::Duration::from_secs(5)).await.unwrap();
+                let (_keep, mut still_here) = tokio::sync::mpsc::unbounded_channel();
+                let clean = link.keep_alive_answering(|_| {}, |_| {}, &mut still_here).await;
+                server.await.unwrap();
+                clean
+            });
+            assert_eq!(clean, code == Some(CloseCode::Normal), "{code:?}");
+        }
     }
 
     #[test]
