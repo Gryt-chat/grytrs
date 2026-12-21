@@ -10,6 +10,7 @@ pub static IN_FLIGHT: AtomicI64 = AtomicI64::new(0);
 pub static SCRAPES: AtomicU64 = AtomicU64::new(0);
 pub static TRACKS: AtomicI64 = AtomicI64::new(0);
 pub static TRACKS_REFUSED: AtomicU64 = AtomicU64::new(0);
+pub static UDP_SEND_DROPPED: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]
 pub struct Bytes {
@@ -62,6 +63,7 @@ pub fn render() -> String {
     family(&mut out, "gryt_sfu_rooms_active", "Number of active rooms", "gauge", &[(String::new(), gauge(&ROOMS))]);
     family(&mut out, "gryt_sfu_tracks_active", "Number of active media tracks being forwarded", "gauge", &[(String::new(), gauge(&TRACKS))]);
     family(&mut out, "gryt_sfu_tracks_refused_total", "Media tracks refused because the client token did not grant the capability", "counter", &[(String::new(), TRACKS_REFUSED.load(Relaxed))]);
+    family(&mut out, "gryt_sfu_udp_send_dropped_total", "Sealed UDP datagrams the socket refused, most often with its send buffer full", "counter", &[(String::new(), UDP_SEND_DROPPED.load(Relaxed))]);
     family(&mut out, "gryt_sfu_websocket_connections_active", "Number of active WebSocket connections", "gauge", &[(String::new(), gauge(&WEBSOCKETS))]);
     family(&mut out, "gryt_sfu_websocket_ping_timeouts_total", "WebSocket connections closed because the peer stopped answering pings", "counter", &[(String::new(), PING_TIMEOUTS.load(Relaxed))]);
     family(&mut out, "promhttp_metric_handler_requests_in_flight", "Current number of scrapes being served.", "gauge", &[(String::new(), gauge(&IN_FLIGHT))]);

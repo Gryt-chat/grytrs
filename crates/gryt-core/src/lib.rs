@@ -189,6 +189,7 @@ pub mod terms;
 pub mod text_edit;
 pub mod text_mute;
 pub mod theme;
+pub mod tls;
 pub mod token_refresh;
 pub mod tour;
 pub mod guide_owl;

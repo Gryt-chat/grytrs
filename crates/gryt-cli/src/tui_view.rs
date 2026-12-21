@@ -166,7 +166,8 @@ impl App {
     fn view_logs(&self) -> String {
         let header = self.header(&MUTED.render("LOGS"));
         let footer = self.footer("esc back");
-        let content = if self.logs.trim().is_empty() { "No log output yet." } else { &self.logs };
+        let logs = lip::strip_controls(&self.logs);
+        let content = if logs.trim().is_empty() { "No log output yet." } else { &logs };
         let lines: Vec<&str> = content.split('\n').collect();
         let max_lines = 4.max(self.height as isize - 7) as usize;
         let lines = &lines[lines.len().saturating_sub(max_lines)..];

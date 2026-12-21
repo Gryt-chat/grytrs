@@ -39,6 +39,8 @@ impl Feeds {
 
     pub fn forget_host(&self, host: &str) {
         self.held.lock().expect("dm directory").forget_host(host);
+        self.clear_previews(host);
+        self.names.lock().expect("dm names").remove(host);
     }
 
     pub fn set_dms_off(&self, host: &str, off: bool) {
@@ -103,6 +105,9 @@ impl Feeds {
     }
 
     pub fn apply_opened(&self, host: &str, c: Conversation) {
+        if c.conversation_id.is_empty() {
+            return;
+        }
         let mut held = self.for_host(host);
         match held
             .iter()
@@ -146,6 +151,20 @@ mod tests {
         assert_eq!(store().for_host(host)[0].name.as_deref(), Some("two"));
         store().apply_left(host, "a");
         assert_eq!(ids(host), vec!["b"]);
+        store().apply_opened(host, dm("", "nameless"));
+        assert_eq!(ids(host), vec!["b"]);
+    }
+
+    #[test]
+    fn forgetting_a_host_drops_its_previews_and_name() {
+        let host = "forget.test";
+        store().apply_list(host, vec![dm("a", "one")], None);
+        store().set_preview(format!("{host}/a"), "hi".into());
+        store().set_name(host, "Forget");
+        store().forget_host(host);
+        assert!(ids(host).is_empty());
+        assert_eq!(store().preview(&format!("{host}/a")), None);
+        assert_eq!(store().name(host), host);
     }
 
     #[test]

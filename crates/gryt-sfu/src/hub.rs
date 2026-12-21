@@ -145,8 +145,11 @@ impl Hub {
         self.admits.get().is_none_or(|f| f(room_id, peer_id))
     }
 
-    // Checked again after the insert: the peer's signalling may end between a ticket's redeem and this join.
+    // Checked before, so a refused join replaces and announces nobody, and after, for signalling that ends in between.
     pub fn join_checked(&self, room_id: &str, peer_id: &str, out: Box<dyn Out>, close: Option<Box<dyn Fn() + Send + Sync>>) -> Option<Arc<Member>> {
+        if !self.admitted(room_id, peer_id) {
+            return None;
+        }
         let m = self.join(room_id, peer_id, out, close);
         if self.admitted(room_id, peer_id) {
             return Some(m);
@@ -223,6 +226,10 @@ impl Hub {
 
     pub fn senders(&self, room_id: &str) -> HashMap<String, u32> {
         self.state.lock().unwrap().rooms.get(room_id).map(|r| r.iter().map(|(p, m)| (p.clone(), m.id)).collect()).unwrap_or_default()
+    }
+
+    pub fn holds(&self, peer_id: &str) -> bool {
+        self.state.lock().unwrap().rooms.values().any(|r| r.contains_key(peer_id))
     }
 
     pub fn active_tracks(&self, now: Instant, within: Duration) -> usize {
@@ -312,26 +319,24 @@ impl Hub {
             }
             return;
         }
-        if self.kind.controls && b[2] & crate::video::AUDIO_TRACK == 0 && !m.is_virtual && self.held_to_ceiling(m, b[2], b.len(), now) {
-            return;
-        }
-        let s = self.state.lock().unwrap();
         let allowed = {
             let mut st = m.st.lock().unwrap();
             st.refused.remove(&track);
-            let allowed = match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
+            match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
                 Some(PROBE_PING) => st.pings.allow(now, PING_RATE, PING_RATE),
                 Some(_) => st.pongs.allow(now, PONG_RATE, PONG_RATE),
                 None => st.rate.allow(now, self.kind.rate, self.kind.burst),
-            };
-            if allowed {
-                st.tracks.insert(track, now);
             }
-            allowed
         };
         if !allowed {
             return;
         }
+        // After the rate limit, so pieces it drops don't count toward the ceiling.
+        if self.kind.controls && b[2] & crate::video::AUDIO_TRACK == 0 && !m.is_virtual && self.held_to_ceiling(m, b[2], b.len(), now) {
+            return;
+        }
+        let s = self.state.lock().unwrap();
+        m.st.lock().unwrap().tracks.insert(track, now);
         let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && !(o.is_virtual && m.is_virtual) && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
         let mut out = Vec::with_capacity(SENDER_BYTES + b.len());
         out.extend_from_slice(&m.id.to_be_bytes());
@@ -567,6 +572,21 @@ mod tests {
         let _md = audio.join("r", "deaf", Box::new(Rec(deaf.clone())), None);
         audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         assert_eq!((b.lock().unwrap().len(), deaf.lock().unwrap().len()), (1, 0));
+    }
+
+    #[test]
+    fn a_refused_join_announces_and_replaces_nobody() {
+        let hub = Hub::new(AUDIO);
+        let changes = Arc::new(Mutex::new(0));
+        let c = changes.clone();
+        let _ = hub.changed.set(Box::new(move |_| *c.lock().unwrap() += 1));
+        let _ = hub.admits.set(Box::new(|_, peer| peer != "gone"));
+        let closed = Arc::new(Mutex::new(false));
+        let c = closed.clone();
+        hub.join("r", "gone", Box::new(Rec(Arc::default())), Some(Box::new(move || *c.lock().unwrap() = true)));
+        *changes.lock().unwrap() = 0;
+        assert!(hub.join_checked("r", "gone", Box::new(Rec(Arc::default())), None).is_none());
+        assert_eq!((*changes.lock().unwrap(), *closed.lock().unwrap()), (0, false), "a refused join told the room or closed the live session");
     }
 
     #[test]

@@ -255,3 +255,13 @@ mod members_tests {
         assert_eq!(refresh_token(&db, "nope").unwrap(), None);
     }
 }
+
+#[test]
+fn a_thread_root_delete_finds_the_files_its_replies_attached() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    for (id, thread, files) in [("m1", Some("t1"), Some(r#"["a","b"]"#)), ("m2", Some("t1"), None), ("m3", Some("t2"), Some(r#"["c"]"#)), ("m4", None, Some(r#"["d"]"#))] {
+        db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, attachments, thread_id, created_at) VALUES ('c', ?, 's', 'x', ?, ?, '2026-01-01T00:00:00.000Z')", rusqlite::params![id, files, thread]).unwrap();
+    }
+    assert_eq!(messages::thread_reply_files(&db, "t1").unwrap(), ["a", "b"]);
+}

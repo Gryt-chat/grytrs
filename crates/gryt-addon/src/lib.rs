@@ -1,4 +1,5 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 
 pub use serde_json::{self, Value, json};
 
@@ -58,14 +59,33 @@ pub mod log {
 type Handler = Box<dyn FnMut(Value) -> Result<(), String>>;
 
 thread_local! {
-    static HANDLERS: RefCell<Vec<Box<Handler>>> = RefCell::new(Vec::new());
+    static HANDLERS: RefCell<BTreeMap<usize, Box<Handler>>> = const { RefCell::new(BTreeMap::new()) };
+    static NEXT: Cell<usize> = const { Cell::new(0) };
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn subscribe(req: Value, handler: Handler) -> Result<(), String> {
     call(&req)?;
-    HANDLERS.with(|h| h.borrow_mut().push(Box::new(handler)));
+    register(handler);
     Ok(())
+}
+
+// Numbered as the host numbers them: one per subscription it accepted, in order.
+fn register(handler: Handler) -> usize {
+    let n = NEXT.get();
+    NEXT.set(n + 1);
+    HANDLERS.with(|h| h.borrow_mut().insert(n, Box::new(handler)));
+    n
+}
+
+// A timer fires once and the host frees its number, so its closure goes too.
+fn deliver(n: usize, event: &str, payload: Value) -> Result<(), String> {
+    if event == "timer" {
+        let mut handler = HANDLERS.with(|h| h.borrow_mut().remove(&n)).ok_or(format!("no handler {n}"))?;
+        return handler(payload);
+    }
+    let handler = HANDLERS.with(|h| h.borrow_mut().get_mut(&n).map(|b| &mut **b as *mut Handler)).ok_or(format!("no handler {n}"))?;
+    unsafe { (*handler)(payload) }
 }
 
 pub fn on(event: &str, handler: impl FnMut(Value) -> Result<(), String> + 'static) -> Result<(), String> {
@@ -179,11 +199,7 @@ pub fn __deliver(ptr: u32, len: u32) -> u64 {
     let bytes = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as usize as *mut u8, len as usize)) };
     let Ok(delivery) = serde_json::from_slice::<Value>(&bytes) else { return fail("Gryt sent a delivery that is not JSON".into()) };
     let n = delivery["handler"].as_u64().unwrap_or(u64::MAX) as usize;
-    let Some(handler) = HANDLERS.with(|h| h.borrow_mut().get_mut(n).map(|b| &mut **b as *mut Handler)) else {
-        return fail(format!("no handler {n}"));
-    };
-    let result = unsafe { (*handler)(delivery["payload"].clone()) };
-    result.err().map_or(0, fail)
+    deliver(n, delivery["event"].as_str().unwrap_or_default(), delivery["payload"].clone()).err().map_or(0, fail)
 }
 
 #[macro_export]
@@ -202,4 +218,23 @@ macro_rules! export {
             $crate::__deliver(ptr, len)
         }
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fired_timer_drops_its_closure_and_an_event_handler_stays() {
+        let kept = std::rc::Rc::new(());
+        let held = kept.clone();
+        let timer = register(Box::new(move |_| { let _ = &held; Ok(()) }));
+        let event = register(Box::new(|_| Ok(())));
+        assert_eq!(std::rc::Rc::strong_count(&kept), 2);
+        deliver(timer, "timer", Value::Null).unwrap();
+        assert_eq!(std::rc::Rc::strong_count(&kept), 1);
+        assert_eq!(deliver(timer, "timer", Value::Null), Err(format!("no handler {timer}")));
+        deliver(event, "processes", Value::Null).unwrap();
+        deliver(event, "processes", Value::Null).unwrap();
+    }
 }
