@@ -53,6 +53,7 @@ fn split(url: &str) -> Result<Parts<'_>, Error> {
         ),
         _ => (authority, if secure { 443 } else { 80 }),
     };
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
     Ok(Parts { secure, host, port, authority, path })
 }
 
@@ -191,7 +192,7 @@ pub async fn get_following_watched(url: &str, cap: usize, reading: Option<Watche
         };
         match (r.status, &r.location) {
             (301 | 302 | 303 | 307 | 308, Some(next)) => {
-                let next = if next.starts_with('/') { format!("{}{next}", origin(&url)) } else { next.clone() };
+                let next = resolve(&url, next);
                 if !next.starts_with("https://") && origin(&next) != origin(&url) {
                     return Err(err("a redirect left https"));
                 }
@@ -201,6 +202,25 @@ pub async fn get_following_watched(url: &str, cap: usize, reading: Option<Watche
         }
     }
     Err(err("too many redirects"))
+}
+
+// A Location as a browser reads it: absolute, scheme-relative, root-relative, or relative to the current path.
+fn resolve(base: &str, next: &str) -> String {
+    if next.split(['/', '?', '#']).next().is_some_and(|s| s.ends_with(':')) {
+        return next.to_string();
+    }
+    if let Some(rest) = next.strip_prefix("//") {
+        return format!("{}//{rest}", &base[..base.find("://").map_or(0, |i| i + 1)]);
+    }
+    if next.starts_with('/') {
+        return format!("{}{next}", origin(base));
+    }
+    let path = base.split(['?', '#']).next().unwrap_or(base);
+    if next.starts_with('?') {
+        return format!("{path}{next}");
+    }
+    let dir = if path.len() > origin(base).len() { &path[..path.rfind('/').map_or(path.len(), |i| i + 1)] } else { path };
+    format!("{dir}{}{next}", if dir.ends_with('/') { "" } else { "/" })
 }
 
 fn origin(url: &str) -> &str {
@@ -485,6 +505,25 @@ fn complete(raw: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn locations_resolve_as_a_browser_would() {
+        let base = "https://a.example/dl/v1/file?x=1";
+        assert_eq!(super::resolve(base, "https://b.example/f"), "https://b.example/f");
+        assert_eq!(super::resolve(base, "//cdn.example/f"), "https://cdn.example/f");
+        assert_eq!(super::resolve(base, "/root"), "https://a.example/root");
+        assert_eq!(super::resolve(base, "/login?next=https://b.example/"), "https://a.example/login?next=https://b.example/");
+        assert_eq!(super::resolve(base, "other"), "https://a.example/dl/v1/other");
+        assert_eq!(super::resolve("https://a.example", "f"), "https://a.example/f");
+        assert_eq!(super::resolve(base, "?y=2"), "https://a.example/dl/v1/file?y=2");
+    }
+
+    #[test]
+    fn an_ipv6_literal_connects_without_its_brackets() {
+        let p = super::split("http://[::1]:5000/x").unwrap();
+        assert_eq!((p.host, p.port, p.authority), ("::1", 5000, "[::1]:5000"));
+        assert_eq!(super::split("https://[::1]/").unwrap().port, 443);
+    }
+
     #[test]
     fn origin_is_scheme_host_and_port() {
         assert_eq!(super::origin("https://github.com/Gryt-chat/gryt/releases"), "https://github.com");
