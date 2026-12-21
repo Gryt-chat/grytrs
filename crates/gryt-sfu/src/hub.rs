@@ -312,26 +312,24 @@ impl Hub {
             }
             return;
         }
-        if self.kind.controls && b[2] & crate::video::AUDIO_TRACK == 0 && !m.is_virtual && self.held_to_ceiling(m, b[2], b.len(), now) {
-            return;
-        }
-        let s = self.state.lock().unwrap();
         let allowed = {
             let mut st = m.st.lock().unwrap();
             st.refused.remove(&track);
-            let allowed = match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
+            match (!self.kind.controls && b[1] & PROBE_FLAG != 0).then(|| b[AUDIO_HEADER]) {
                 Some(PROBE_PING) => st.pings.allow(now, PING_RATE, PING_RATE),
                 Some(_) => st.pongs.allow(now, PONG_RATE, PONG_RATE),
                 None => st.rate.allow(now, self.kind.rate, self.kind.burst),
-            };
-            if allowed {
-                st.tracks.insert(track, now);
             }
-            allowed
         };
         if !allowed {
             return;
         }
+        // After the rate limit, so pieces it drops don't count toward the ceiling.
+        if self.kind.controls && b[2] & crate::video::AUDIO_TRACK == 0 && !m.is_virtual && self.held_to_ceiling(m, b[2], b.len(), now) {
+            return;
+        }
+        let s = self.state.lock().unwrap();
+        m.st.lock().unwrap().tracks.insert(track, now);
         let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && !(o.is_virtual && m.is_virtual) && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
         let mut out = Vec::with_capacity(SENDER_BYTES + b.len());
         out.extend_from_slice(&m.id.to_be_bytes());
