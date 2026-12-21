@@ -44,7 +44,11 @@ fn unhex(s: &str) -> Option<[u8; 32]> {
 }
 
 pub fn load(store: &dyn Storage) -> Option<Account> {
-    let v: Value = serde_json::from_slice(&store.get(KEY).ok()??).ok()?;
+    parse(&store.get(KEY).ok()??)
+}
+
+fn parse(bytes: &[u8]) -> Option<Account> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
     Some(Account {
         tokens: serde_json::from_value(v["tokens"].clone()).ok()?,
         key: unhex(v["key"].as_str()?)?,
@@ -81,9 +85,10 @@ fn write(store: &dyn Storage, account: Option<&Account>) -> Result<(), String> {
     store.put(KEY, v.to_string().as_bytes())
 }
 
-pub fn for_session(store: &dyn Storage) -> Option<(Identity, String, String)> {
-    let a = load(store)?;
-    Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))
+// Err when the store can't be read (a locked keychain), so a join fails instead of going in as a guest; damaged data reads as signed out, as on the web.
+pub fn for_session(store: &dyn Storage) -> Result<Option<(Identity, String, String)>, String> {
+    let Some(bytes) = store.get(KEY)? else { return Ok(None) };
+    Ok(parse(&bytes).and_then(|a| Some((Identity::from_secret(&a.key, SELF_ISSUER).ok()?, a.certificate.token, a.certificate.sub))))
 }
 
 pub fn for_link(store: &dyn Storage) -> Option<gryt_core::pairing_envelope::Account> {
@@ -214,6 +219,35 @@ mod tests {
         }
     }
 
+    struct Locked;
+
+    impl Storage for Locked {
+        fn get(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            Err("locked".into())
+        }
+        fn put(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Err("locked".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("locked".into())
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            Err("locked".into())
+        }
+        fn put_seed(&self, _: &[u8; SEED_BYTES]) -> Result<(), String> {
+            Err("locked".into())
+        }
+    }
+
+    #[test]
+    fn an_unreadable_store_is_an_error_and_damaged_data_is_signed_out() {
+        assert!(for_session(&Locked).is_err());
+        let store = Memory::default();
+        assert!(matches!(for_session(&store), Ok(None)));
+        store.put(KEY, b"{not json").unwrap();
+        assert!(matches!(for_session(&store), Ok(None)));
+    }
+
     fn jwt(claims: Value) -> String {
         format!("e30.{}.sig", gryt_core::identity::b64url(claims.to_string().as_bytes()))
     }
@@ -260,7 +294,7 @@ mod tests {
         assert!(!request.contains("Ada's phone"), "the device name goes sealed");
         save(&store, Some(&account)).unwrap();
 
-        let (key, certificate, sub) = for_session(&store).unwrap();
+        let (key, certificate, sub) = for_session(&store).unwrap().unwrap();
         assert_eq!((certificate.as_str(), sub.as_str()), (account.certificate.token.as_str(), "u1"));
         assert_eq!(key.public_jwk().x, account.certificate.x);
         assert_eq!(status(&store)["email"], "a@example.com");
