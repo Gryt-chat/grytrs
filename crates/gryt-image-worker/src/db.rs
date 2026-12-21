@@ -33,9 +33,10 @@ fn iso_now() -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000)
 }
 
-pub fn queued_job_ids(db: &Connection, limit: usize) -> rusqlite::Result<Vec<String>> {
-    let mut q = db.prepare("SELECT job_id, created_at FROM image_jobs WHERE status = 'queued' OR (status = 'processing' AND julianday(updated_at) < julianday('now', '-1 hour')) ORDER BY status DESC, created_at ASC LIMIT ?")?;
-    q.query_map([limit.clamp(1, 200) as i64], |r| r.get(0))?.collect()
+// Each job comes with whether it is a video, so the worker can keep a slot free for pictures.
+pub fn queued_jobs(db: &Connection, limit: usize) -> rusqlite::Result<Vec<(String, bool)>> {
+    let mut q = db.prepare("SELECT job_id, created_at, raw_content_type LIKE 'video/%' FROM image_jobs WHERE status = 'queued' OR (status = 'processing' AND julianday(updated_at) < julianday('now', '-1 hour')) ORDER BY status DESC, created_at ASC LIMIT ?")?;
+    q.query_map([limit.clamp(1, 200) as i64], |r| Ok((r.get(0)?, r.get::<_, Option<bool>>(2)?.unwrap_or(false))))?.collect()
 }
 
 pub fn claim(db: &Connection, job_id: &str) -> rusqlite::Result<Option<Job>> {
@@ -123,10 +124,12 @@ fn only_one_worker_claims_a_job_and_stale_processing_can_resume() {
         INSERT INTO image_jobs VALUES ('job', 'queued', '', '', 'file', 'key', 'image/png', 3);").unwrap();
     assert_eq!(claim(&db, "job").unwrap().unwrap().file_id, "file");
     assert!(claim(&db, "job").unwrap().is_none());
-    assert!(queued_job_ids(&db, 1).unwrap().is_empty());
+    assert!(queued_jobs(&db, 1).unwrap().is_empty());
     db.execute_batch("UPDATE image_jobs SET updated_at = datetime('now', '-2 hours')").unwrap();
-    assert_eq!(queued_job_ids(&db, 1).unwrap(), ["job"]);
+    assert_eq!(queued_jobs(&db, 1).unwrap(), [("job".to_string(), false)]);
     assert!(claim(&db, "job").unwrap().is_some());
     db.execute_batch("UPDATE image_jobs SET status = 'done', updated_at = datetime('now', '-2 hours')").unwrap();
     assert!(claim(&db, "job").unwrap().is_none());
+    db.execute_batch("INSERT INTO image_jobs VALUES ('clip', 'queued', '', '', 'file', 'key', 'Video/MP4', 3);").unwrap();
+    assert_eq!(queued_jobs(&db, 5).unwrap(), [("clip".to_string(), true)]);
 }
