@@ -156,6 +156,7 @@ impl Config {
     pub fn load_jwt_secret(&mut self) -> Result<(), String> {
         if self.jwt_secret.is_empty() {
             self.jwt_secret = stored_secret(&self.data_dir)?;
+            self.member_secret = self.jwt_secret.clone();
         }
         Ok(())
     }
@@ -297,6 +298,7 @@ mod tests {
         let mut first = cfg(&[("DATA_DIR", &data)]);
         first.load_jwt_secret().unwrap();
         assert_eq!(first.jwt_secret.len(), 64);
+        assert_eq!(first.member_secret, first.jwt_secret);
         let mut again = cfg(&[("DATA_DIR", &data)]);
         again.load_jwt_secret().unwrap();
         assert_eq!(again.jwt_secret, first.jwt_secret);
