@@ -175,6 +175,25 @@ fn shrink(w: u32, h: u32, bgra: Vec<u8>) -> (u32, u32, Vec<u8>) {
 
 #[cfg(target_os = "macos")]
 use crate::avplayer::{Player as Engine, Status as EngineStatus};
+#[cfg(target_os = "linux")]
+use crate::mpv_player::{Player as Engine, Status as EngineStatus};
+#[cfg(windows)]
+use crate::mf_player::{Player as Engine, Status as EngineStatus};
+
+#[cfg(target_os = "macos")]
+fn open_engine(source: &str, video: bool) -> Option<Engine> {
+    if video { Engine::open_bgra(source) } else { Engine::open(source, false) }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_engine(source: &str, video: bool) -> Option<Engine> {
+    Engine::open(source, video)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pump(wait: Duration) {
+    std::thread::sleep(wait);
+}
 
 #[cfg(target_os = "macos")]
 fn pump(wait: Duration) {
@@ -190,7 +209,6 @@ fn pump(wait: Duration) {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn state_of(p: &Engine) -> State {
     let status = match p.status() {
         EngineStatus::Loading => Status::Loading,
@@ -201,11 +219,9 @@ fn state_of(p: &Engine) -> State {
 }
 
 // The child: one open message, then commands until stdin closes; frames and state go up at a capped rate.
-#[cfg(target_os = "macos")]
 fn run(mut input: impl Read + Send + 'static, out: &mut impl Write) {
     let Some((source, video)) = read_open(&mut input) else { return };
-    let engine = if video { Engine::open_bgra(&source) } else { Engine::open(&source, false) };
-    let Some(engine) = engine else {
+    let Some(engine) = open_engine(&source, video) else {
         let _ = write_up(out, &Up::State(State { status: Status::Failed, ..LOADING }));
         return;
     };
@@ -254,7 +270,6 @@ fn run(mut input: impl Read + Send + 'static, out: &mut impl Write) {
 }
 
 pub fn serve() -> ! {
-    #[cfg(target_os = "macos")]
     run(std::io::stdin(), &mut std::io::BufWriter::new(std::io::stdout().lock()));
     std::process::exit(0);
 }
