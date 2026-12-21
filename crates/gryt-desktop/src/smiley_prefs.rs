@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use crate::{theme as t, ui, Client};
 
-static ON: AtomicBool = AtomicBool::new(true);
+pub static ON: AtomicBool = AtomicBool::new(true);
 static DISABLED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 const ACCENT_A3: u32 = 0x968aff24;
@@ -22,7 +22,16 @@ pub fn convert(text: &str) -> String {
 }
 
 pub fn set_on(on: bool) {
-    ON.store(on, Ordering::Relaxed);
+    crate::prefs::set(&ON, on);
+}
+
+pub fn load(store: &gryt_core::user_store::UserStore) {
+    let off = store.get("disabledSmileys", serde_json::json!([]));
+    *DISABLED.lock().expect("smileys") = off.as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+}
+
+fn save(off: &[String]) {
+    crate::user_store_file::set("disabledSmileys", serde_json::json!(off));
 }
 
 fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -54,6 +63,7 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
                         }
                         None => off.push(code.to_string()),
                     }
+                    save(&off);
                     cx.notify();
                 }),
             )
@@ -86,12 +96,15 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
             .child(ui::button("smileys-all-on", ui::Tone::Neutral, ui::Size::XSmall).child(sm::ENABLE_ALL).on_release(
                 cx.listener(|_, _, _, cx| {
                     DISABLED.lock().expect("smileys").clear();
+                    save(&[]);
                     cx.notify();
                 }),
             ))
             .child(ui::button("smileys-all-off", ui::Tone::Neutral, ui::Size::XSmall).child(sm::DISABLE_ALL).on_release(
                 cx.listener(|_, _, _, cx| {
-                    *DISABLED.lock().expect("smileys") = sm::CATEGORIES.iter().flat_map(|(_, c)| c.iter().map(|s| s.to_string())).collect();
+                    let all: Vec<String> = sm::CATEGORIES.iter().flat_map(|(_, c)| c.iter().map(|s| s.to_string())).collect();
+                    save(&all);
+                    *DISABLED.lock().expect("smileys") = all;
                     cx.notify();
                 }),
             ));
