@@ -170,7 +170,7 @@ pub fn mentions_viewer(text: &str, text_fallback: bool, sender: Option<&str>, vi
     if text.is_empty() || text_fallback {
         return false;
     }
-    if text.contains(&format!("mention:{viewer}")) {
+    if text.contains(&format!("(mention:{viewer})")) {
         return true;
     }
     let person = sender.is_some_and(|s| !s.is_empty() && s != "system" && !s.starts_with("webhook:"));
@@ -357,6 +357,13 @@ mod tests {
         assert!(me("[@all](mention:everyone)"));
         assert!(!mentions_member("@sivert", Some("system"), Some("u1"), Some("sivert"), false, &[]));
         assert!(!mentions_member("@sivert", Some("kari"), Some("u1"), None, false, &[]));
+    }
+
+    #[test]
+    fn a_longer_id_is_not_the_viewer() {
+        let me = |text: &str| mentions_viewer(text, false, Some("kari"), Some("u1"), None);
+        assert!(me("hi [@Sivert](mention:u1)"));
+        assert!(!me("hi [@Kari](mention:u12)"));
     }
 
     fn none(_: &str, _: Option<&str>) -> Option<String> {
