@@ -266,6 +266,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn escape_before_a_multibyte_char_is_not_a_panic() {
+        assert_eq!(width("a\x1bé b"), 3);
+        assert_eq!(wrap("\x1bé\x1b", 4), "\x1bé\x1b");
+    }
+
+    #[test]
     fn matches_lipgloss() {
         assert_eq!(MUTED.render(""), "\x1b[90m\x1b[m");
         assert_eq!(MUTED.render("a\n\nb"), "\x1b[90ma\x1b[m\n\x1b[90m\x1b[m \n\x1b[90mb\x1b[m");
@@ -280,11 +286,5 @@ mod tests {
         assert_eq!(block("ab", 5, 0), "ab   ");
         assert_eq!(block("ab    cd   ", 5, 0), "ab   \ncd   ");
         assert_eq!(block("   abcdefg", 5, 0), "     \nabcde\nfg   ");
-    }
-
-    #[test]
-    fn escape_before_a_multibyte_char_is_not_a_panic() {
-        assert_eq!(width("a\x1bé b"), 3);
-        assert_eq!(wrap("\x1bé\x1b", 4), "\x1bé\x1b");
     }
 }
