@@ -4876,12 +4876,9 @@ pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<
 }
 
 fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    use gryt_core::mls_notice::{self as mn, Action, Lost};
+    use gryt_core::mls_notice::{self as mn, Action};
     let id = view.dm_open.as_ref().filter(|_| view.panel == crate::Panel::Messages && view.mls.is_some())?;
-    let mut problems = view.dm_problems.get(id).cloned().unwrap_or_default();
-    if view.dm_device_removed {
-        problems.lost = Some(Lost::DeviceRemoved);
-    }
+    let problems = view.dm_problems_of(id);
     let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
     let other = dm_peer(view);
     let key_changed = other.as_ref().and_then(|o| view.key_states.get(o)).is_some_and(|k| matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }));

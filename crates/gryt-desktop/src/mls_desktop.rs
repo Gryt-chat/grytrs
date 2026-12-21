@@ -796,9 +796,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Some(d) = driver.as_mut().filter(|_| !unlinked) {
                         d.note_held();
                         d.retry_unattributed();
-                        if let Err(e) = d.start().await {
+                        let started = d.start().await;
+                        if let Err(e) = &started {
                             eprintln!("mls      start: {e}");
                         }
+                        shared.lock().expect("ui state").state.dm_too_many_devices = started.is_err_and(|e| e.error == "too_many_devices");
                         check_own_devices(d, &shared, &scope).await;
                         crate::pairing_run::note_device(&shared.lock().expect("ui state").host, d.device_id());
                         if let (Some(p), Some(s)) = (&people, &store) {
