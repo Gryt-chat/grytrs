@@ -4,7 +4,7 @@ fn escape_len(s: &[u8]) -> usize {
     match s.get(1) {
         Some(b'[') => s[2..].iter().position(|b| (0x40..=0x7e).contains(b)).map_or(s.len(), |i| i + 3),
         Some(b']') => s[2..].iter().position(|&b| b == 7).map_or(s.len(), |i| i + 3),
-        Some(_) => 2,
+        Some(&b) => 1 + (b.leading_ones() as usize).max(1),
         None => 1,
     }
 }
@@ -264,6 +264,12 @@ pub fn truncate(text: &str, w: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_before_a_multibyte_char_is_not_a_panic() {
+        assert_eq!(width("a\x1bé b"), 3);
+        assert_eq!(wrap("\x1bé\x1b", 4), "\x1bé\x1b");
+    }
 
     #[test]
     fn matches_lipgloss() {
