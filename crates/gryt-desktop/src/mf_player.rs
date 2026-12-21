@@ -7,7 +7,6 @@ use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::core::{BSTR, Interface, Result, implement};
@@ -25,12 +24,12 @@ struct Gpu {
     manager: IMFDXGIDeviceManager,
 }
 
-// SAFETY: the device is multithread-protected, and the context is only used under CHAINS' lock.
+// SAFETY: the device is multithread-protected, and the context is only used under CONTEXT's lock.
 unsafe impl Send for Gpu {}
 unsafe impl Sync for Gpu {}
 
 static GPU: OnceLock<Option<Gpu>> = OnceLock::new();
-static CHAINS: Mutex<Option<HashMap<u64, ((u32, u32), IDXGISwapChain1)>>> = Mutex::new(None);
+static CONTEXT: Mutex<()> = Mutex::new(());
 
 fn gpu() -> Option<&'static Gpu> {
     GPU.get_or_init(|| {
@@ -78,9 +77,7 @@ impl IMFMediaEngineNotify_Impl for Notify_Impl {
 pub struct Player {
     engine: IMFMediaEngine,
     failed: Arc<AtomicBool>,
-    id: Option<u64>,
     last: Cell<Option<i64>>,
-    shown: Cell<bool>,
     pending: RefCell<Option<String>>,
 }
 
@@ -110,8 +107,7 @@ impl Player {
             let flags = if video { 0 } else { MF_MEDIA_ENGINE_AUDIOONLY.0 as u32 };
             let factory: IMFMediaEngineClassFactory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_ALL)?;
             let engine = factory.CreateInstance(flags, &attributes)?;
-            let id = gpu.map(|_| UNDERLAY | (hashed(source) >> 2));
-            let player = Player { engine, failed, id, last: Cell::new(None), shown: Cell::new(false), pending: RefCell::new(Some(source.to_string())) };
+            let player = Player { engine, failed, last: Cell::new(None), pending: RefCell::new(Some(source.to_string())) };
             player.settle();
             Ok(player)
         }
@@ -208,52 +204,13 @@ impl Player {
         self.last.replace(Some(pts)) != Some(pts)
     }
 
-    pub fn frame(&self) -> Option<gpui::SurfaceSource> {
-        self.settle();
-        let (id, gpu, (w, h)) = (self.id?, gpu()?, self.native()?);
-        let tile = crate::video_presenter::tile_size(id).unwrap_or((w, h));
-        let fresh = self.fresh();
-        let mut chains = CHAINS.lock().unwrap();
-        let chains = chains.get_or_insert_with(Default::default);
-        let resized = match chains.get_mut(&id) {
-            Some((size, swap)) if *size != tile => {
-                unsafe {
-                    gpu.context.ClearState();
-                    gpu.context.Flush();
-                    swap.ResizeBuffers(0, tile.0, tile.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0)).ok()?;
-                }
-                *size = tile;
-                true
-            }
-            Some(_) => false,
-            None => {
-                let swap = chain(gpu, tile).inspect_err(|e| eprintln!("media    swap chain: {e}")).ok()?;
-                gpui_windows::register_underlay(id, swap.cast().ok()?);
-                chains.insert(id, (tile, swap));
-                true
-            }
-        };
-        if fresh || resized || !self.shown.get() {
-            let swap = &chains[&id].1;
-            let fit = crate::video_presenter::fit((w, h), tile);
-            let black = MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 };
-            unsafe {
-                let back: ID3D11Texture2D = swap.GetBuffer(0).ok()?;
-                self.engine.TransferVideoFrame(&back, None, &fit, Some(&black)).ok()?;
-                swap.Present(0, DXGI_PRESENT(0)).ok().ok()?;
-            }
-            self.shown.set(true);
-        }
-        Some(gpui::SurfaceSource::Underlay(id))
-    }
-
     pub fn frame_bgra(&self) -> Option<(u32, u32, Vec<u8>)> {
         self.settle();
         let (gpu, (w, h)) = (gpu()?, self.native()?);
         if !self.fresh() {
             return None;
         }
-        let _held = CHAINS.lock().unwrap();
+        let _held = CONTEXT.lock().unwrap();
         unsafe {
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: w,
@@ -292,15 +249,6 @@ impl Player {
         let (w, h) = self.size()?;
         Some((w as u32, h as u32))
     }
-}
-
-const UNDERLAY: u64 = 1 << 63;
-
-fn hashed(source: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    source.hash(&mut h);
-    h.finish()
 }
 
 static SNIFFED: Mutex<Option<HashMap<String, Option<bool>>>> = Mutex::new(None);
@@ -353,26 +301,6 @@ fn url_of(source: &str) -> String {
         source.to_string()
     } else {
         format!("file:///{}", source.replace('\\', "/").replace(' ', "%20"))
-    }
-}
-
-fn chain(gpu: &Gpu, (w, h): (u32, u32)) -> Result<IDXGISwapChain1> {
-    unsafe {
-        let dxgi: IDXGIDevice = gpu.device.cast()?;
-        let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
-        let desc = DXGI_SWAP_CHAIN_DESC1 {
-            Width: w,
-            Height: h,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            BufferCount: 2,
-            Scaling: DXGI_SCALING_STRETCH,
-            SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
-            AlphaMode: DXGI_ALPHA_MODE_IGNORE,
-            ..Default::default()
-        };
-        factory.CreateSwapChainForComposition(&gpu.device, &desc, None)
     }
 }
 

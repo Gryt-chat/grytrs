@@ -479,6 +479,9 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
     }
     run(state, conn, "Could not add them", |db| {
         let Some(a) = auth(state, db, conn, p, &["send_direct_messages", "create_groups"])? else { return Ok(()) };
+        if dms_off(db, conn) {
+            return Ok(());
+        }
         let (me, conversation_id, target) = (a.server_user_id.as_str(), p["conversationId"].as_str().unwrap(), p["targetServerUserId"].as_str().unwrap());
         let members_now = member_ids(db, conversation_id)?;
         let Some(k) = kind(db, conversation_id)?.filter(|_| members_now.iter().any(|m| m == me)) else {
@@ -514,7 +517,7 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
         crate::send::announce_conversation(state, db, conversation_id, &everyone);
         if added {
             let by = members::user_by_server_id(db, me)?.map_or("Somebody".to_string(), |u| u.nickname);
-            let text = format!("[@{by}](mention:{me}) added [@{}](mention:{target})", user.nickname);
+            let text = format!("[@{}](mention:{me}) added [@{}](mention:{target})", crate::system_messages::label(&by), crate::system_messages::label(&user.nickname));
             post_system_message(state, db, conversation_id, &everyone, &text);
         }
         Ok(())
@@ -564,7 +567,7 @@ pub(crate) fn group_leave(state: &State, conn: &Conn, p: &Value) {
 }
 
 pub(crate) fn group_update(state: &State, conn: &Conn, p: &Value) {
-    if !has_str(p, &["accessToken", "conversationId"]) {
+    if !has_str(p, &["accessToken", "conversationId"]) || p.get("name").is_some_and(|n| !n.is_string() && !n.is_null()) {
         return err(conn, "invalid_payload", "Invalid payload");
     }
     run(state, conn, "Could not update the group", |db| {

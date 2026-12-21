@@ -172,7 +172,10 @@ pub fn sync(c: &mut Client) {
             }
             Effect::Card(card) => crate::rich_presence::set_addon_card(&id, card.and_then(|c| ad::addon_card(&id, &c, crate::rich_presence::now_ms()))),
             Effect::Media(on) => crate::now_playing::want(on),
-            Effect::Stopped(name) => c.toast_bad("addon-stopped", &format!("{name} was turned off because it used too much processing time.")),
+            Effect::Stopped(name) => {
+                turn_off(&id);
+                c.toast_bad("addon-stopped", &format!("{name} was turned off because it used too much processing time."));
+            }
         }
     }
 }
@@ -181,6 +184,11 @@ pub fn media(playing: Value) {
     if let Some(h) = HOST.lock().expect("addons").as_ref() {
         let _ = h.commands.send(Command::Media(playing));
     }
+}
+
+fn turn_off(id: &str) {
+    crate::local_store::set_item(&format!("addons.enabled.{id}"), "false".into());
+    reconcile();
 }
 
 pub fn debug(rest: &str) -> Value {
@@ -194,6 +202,13 @@ pub fn debug(rest: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_addon_stopped_for_its_budget_stays_off() {
+        crate::local_store::set_item("addons.enabled.slow", "true".into());
+        turn_off("slow");
+        assert!(!crate::addons_page::enabled("slow"));
+    }
 
     #[test]
     fn only_the_latest_status_goes_out_and_sends_are_rate_limited() {

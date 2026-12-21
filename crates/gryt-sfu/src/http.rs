@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use crate::config::Config;
 use crate::signal::Sfu;
 
-fn upgrade<F, Fut>(mut req: Request<Incoming>, config: Option<WebSocketConfig>, then: F) -> Option<Res>
+pub(crate) fn upgrade<F, Fut>(mut req: Request<Incoming>, config: Option<WebSocketConfig>, then: F) -> Option<Res>
 where
     F: FnOnce(crate::conn::Stream) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send,
@@ -598,8 +598,9 @@ mod tests {
         assert!(audio.join_checked("other", "ca", out(), None).is_none(), "a ticket's room has to match the peer's");
         sfu.rooms.remove_peer("s_r", "ca");
         assert!(!audio.admitted("s_r", "ca") && !video.admitted("s_r", "ca"));
+        let before = video.senders("s_r");
         assert!(video.join_checked("s_r", "ca", out(), None).is_none());
-        assert!(video.senders("s_r").is_empty(), "a refused join left a member behind");
+        assert_eq!(video.senders("s_r"), before, "a refused join left a member behind or replaced one");
         assert!(audio.senders("stranger").is_empty() && audio.senders("other").is_empty());
     }
 

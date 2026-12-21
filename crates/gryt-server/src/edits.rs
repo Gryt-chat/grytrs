@@ -72,6 +72,10 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "Failed to add reaction", |db| {
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        if let Some(refusal) = crate::send::voice_write_refusal(state, db, &sid, &conversation_id)? {
+            conn.emit("chat:error", refusal.into());
+            return Ok(());
+        }
         if !permissions::may_in_channel(db, &conversation_id, Some(&sid), "add_reactions", Some(&gryt)) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to react here.", "permission": "add_reactions" }));
             return Ok(());
@@ -157,8 +161,12 @@ pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id:
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     ))?;
     if let Some((thread_id, conv, root_id)) = root {
+        let reply_files = msgs::thread_reply_files(db, &thread_id)?;
         db.execute("DELETE FROM messages WHERE thread_id = ?", [&thread_id])?;
         db.execute("DELETE FROM threads WHERE thread_id = ?", [&thread_id])?;
+        if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &reply_files) {
+            eprintln!("attachment cleanup after thread delete failed {e}");
+        }
         for r in &to {
             r.emit("thread:deleted", json!({ "conversation_id": conv, "thread_id": thread_id, "root_message_id": root_id }));
         }
@@ -229,6 +237,10 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 return Ok(());
             }
         };
+        if let Some(refusal) = crate::send::voice_write_refusal(state, db, sid, &conversation_id)? {
+            conn.emit("chat:error", refusal.into());
+            return Ok(());
+        }
         let Some(message) = msgs::message_by_id(db, &conversation_id, &message_id)? else {
             conn.emit("chat:error", "Message not found".into());
             return Ok(());
@@ -239,6 +251,11 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         }
         if message.contains_key("poll") {
             conn.emit("chat:error", json!({ "error": "poll_not_editable", "message": "Polls can't be edited." }));
+            return Ok(());
+        }
+        // The edit text is plaintext, so storing it beside a sealed message's ciphertext would leak the new version.
+        if crate::js::truthy(message.get("sealed")) {
+            conn.emit("chat:error", json!({ "error": "sealed_not_editable", "message": "Encrypted messages can't be edited." }));
             return Ok(());
         }
         if !permissions::may_in_channel(db, &conversation_id, Some(sid), "edit_own_messages", Some(gryt)) {
@@ -347,6 +364,10 @@ pub(crate) fn vote(state: &State, conn: &Conn, p: &Value) {
         let now = crate::time::now_ms();
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, now)? else { return Ok(()) };
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        if let Some(refusal) = crate::send::voice_write_refusal(state, db, &sid, &conversation_id)? {
+            conn.emit("chat:error", refusal.into());
+            return Ok(());
+        }
         if !permissions::may_in_channel(db, &conversation_id, Some(&sid), "add_reactions", Some(&gryt)) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to vote here.", "permission": "add_reactions" }));
             return Ok(());
@@ -449,6 +470,10 @@ pub(crate) fn pins(state: &State, conn: &Conn, p: &Value) {
     let result = (|| -> rusqlite::Result<()> {
         if let Err(refusal) = crate::chat::conversation_access(&db, conversation_id, &sid)? {
             conn.emit("chat:error", refusal);
+            return Ok(());
+        }
+        if crate::send::voice_text(&db, conversation_id)? == Some(false) {
+            conn.emit("chat:error", crate::send::VOICE_TEXT_OFF.into());
             return Ok(());
         }
         let hidden = msgs::blocked_server_ids_for(&db, &sid)?;
