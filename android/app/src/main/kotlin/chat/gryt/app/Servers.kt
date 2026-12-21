@@ -632,6 +632,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         }
     }
 
+    private fun lost(gaveUp: Boolean) {
+        online = false
+        if (gaveUp) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
+        if (gaveUp) ringing?.let {
+            ringing = null
+            onRingEnded(it.conversationId, null)
+        }
+        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, UNREACHABLE)
+    }
+
     private fun apply(event: JSONObject) {
         when (event.optString("type")) {
             "event_overflow" -> {
@@ -792,15 +802,8 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (changed) onChannels()
             }
             "members" -> members = event.getJSONArray("members").objects().map { Member(it.getString("id"), it.getString("name"), it.optString("presence"), it.text("picture"), it.text("color"), it.text("color_light"), it.text("banner"), it.text("tag"), it.text("banner_video"), it.text("voice_channel")) }
-            "dropped" -> {
-                online = false
-                if (event.optBoolean("gave_up")) callFailed("Lost the connection to the server.") else if (call?.phase == CallPhase.Connected) call = call?.copy(phase = CallPhase.Connecting)
-                if (event.optBoolean("gave_up")) ringing?.let {
-                    ringing = null
-                    onRingEnded(it.conversationId, null)
-                }
-                if (status != ConnectionStatus.Ready || event.optBoolean("gave_up")) status = ConnectionStatus.Error(null, UNREACHABLE)
-            }
+            "dropped" -> lost(event.optBoolean("gave_up"))
+            "crashed" -> lost(true)
             "refused" -> if (!event.optBoolean("fatal") && status == ConnectionStatus.Ready) {
                 dmWanted = null
                 refusals++
