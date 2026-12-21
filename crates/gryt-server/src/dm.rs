@@ -226,9 +226,44 @@ fn set_icon(db: &Connection, conversation_id: &str, file_id: Option<&str>) -> ru
     db.execute("UPDATE conversations SET icon_file_id = ? WHERE conversation_id = ? AND kind = 'group'", rusqlite::params![file_id, conversation_id]).map(drop)
 }
 
-const MAX_THEME_LEN: usize = 512;
-// gryt-core's dm_theme::KEYS: a stored theme carries nothing past its colours.
-const THEME_KEYS: [&str; 4] = ["id", "sent", "received", "background"];
+// gryt-core's dm_theme::MAX_BYTES, in UTF-16 units like the TS server's JSON.stringify(..).length.
+const MAX_THEME_LEN: usize = 1024;
+// gryt-core's dm_theme::KEYS: a stored theme carries nothing past its colours and pattern.
+const THEME_KEYS: [&str; 5] = ["id", "sent", "received", "background", "pattern"];
+// The card's ranges, as in member_card.
+const PATTERN_INTS: [(&str, i64, i64); 5] = [("scale", 50, 300), ("rotate", 0, 359), ("opacity", 3, 40), ("stroke", 40, 300), ("seed", 0, 65535)];
+const PATTERN_FADES: [&str; 6] = ["none", "top", "bottom", "left", "right", "radial"];
+
+fn theme_id(v: &Value, max: usize) -> Option<&str> {
+    v.as_str().filter(|id| (1..=max).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+}
+
+// The card's emoji rule, plus one code point past ASCII: a server's custom emoji means nothing in a DM.
+fn theme_emoji(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| (1..=96).contains(&s.chars().count()) && s.chars().all(|c| (c as u32) > 0x1f && ((c as u32) < 0x7f || (c as u32) > 0x9f)) && s.chars().any(|c| (c as u32) > 0x7f))
+}
+
+// Every field that's there has to be valid; the client drops a pattern id it can't draw.
+fn theme_pattern(v: &Value) -> Option<Value> {
+    let mut out = serde_json::Map::new();
+    out.insert("id".into(), json!(theme_id(v.as_object()?.get("id")?, 32)?));
+    for (k, x) in v.as_object()? {
+        let value = match k.as_str() {
+            "id" => continue,
+            "fade" => json!(x.as_str().filter(|f| PATTERN_FADES.contains(f))?),
+            "ink" => json!(theme_colour(x)?),
+            "icon" => json!(theme_id(x, 48)?),
+            "emoji" => json!(theme_emoji(x)?),
+            _ => {
+                let &(_, min, max) = PATTERN_INTS.iter().find(|(name, ..)| name == k)?;
+                let n = x.as_f64().filter(|n| n.fract() == 0.0 && *n >= min as f64 && *n <= max as f64)?;
+                json!(n as i64)
+            }
+        };
+        out.insert(k.clone(), value);
+    }
+    Some(Value::Object(out))
+}
 
 fn theme_colour(v: &Value) -> Option<String> {
     v.as_str().filter(|s| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())).map(str::to_ascii_lowercase)
@@ -247,9 +282,13 @@ pub(crate) fn read_theme(v: &Value) -> Option<Value> {
     if serde_json::to_string(v).ok()?.encode_utf16().count() > MAX_THEME_LEN || v.as_object()?.keys().any(|k| !THEME_KEYS.contains(&k.as_str())) {
         return None;
     }
-    let id = v["id"].as_str().filter(|id| (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))?;
+    let id = theme_id(&v["id"], 32)?;
     let background = if v["background"]["kind"] == "none" { json!({ "kind": "none" }) } else { theme_fill(&v["background"])? };
-    Some(json!({ "id": id, "sent": theme_fill(&v["sent"])?, "received": theme_colour(&v["received"])?, "background": background }))
+    let mut theme = json!({ "id": id, "sent": theme_fill(&v["sent"])?, "received": theme_colour(&v["received"])?, "background": background });
+    if let Some(p) = v.get("pattern") {
+        theme["pattern"] = theme_pattern(p)?;
+    }
+    Some(theme)
 }
 
 fn stored_theme(raw: &str) -> Option<Value> {

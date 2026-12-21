@@ -351,7 +351,18 @@
     "kind": "none"
    }
   },
-  "output": null
+  "output": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  }
  },
  {
   "input": {
@@ -430,6 +441,1191 @@
  },
  {
   "input": 42,
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "none",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "none",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "emoji": "🦉"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "emoji": "🦉"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "1️⃣"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "1️⃣"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "nope",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "nope",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 49,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 301,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 360,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 1.5,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 2,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 41,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 39,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 301,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": -1,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65536,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": "100",
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": true,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "up",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": 1,
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "red",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#abc",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "Heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "party"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": ""
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉\n"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "Waves",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": 3,
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉",
+    "extra": 1
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": null
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": "waves-1"
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": []
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "scale": 100
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8",
+    "pad": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#ffffff",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "solid",
+    "color": "#1d4ed8",
+    "pad": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   },
+   "pattern": {
+    "id": "waves-1",
+    "scale": 300,
+    "rotate": 359,
+    "opacity": 40,
+    "fade": "radial",
+    "ink": "#FFFFFF",
+    "stroke": 40,
+    "seed": 65535,
+    "icon": "heart",
+    "emoji": "🦉"
+   }
+  },
   "output": null
  }
 ]
