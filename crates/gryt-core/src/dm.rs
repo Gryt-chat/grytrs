@@ -22,6 +22,8 @@ pub struct Conversation {
     #[serde(default)]
     pub icon_file_id: Option<String>,
     #[serde(default)]
+    pub theme: Option<serde_json::Value>,
+    #[serde(default)]
     pub created_at: String,
     #[serde(default)]
     pub last_message_at: Option<String>,
