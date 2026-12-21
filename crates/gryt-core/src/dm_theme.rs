@@ -1,7 +1,10 @@
 // A conversation's look; no theme is "Default". Mirrors @gryt/core's conversations/theme.ts, which makes the fixtures.
+use std::sync::OnceLock;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::card_patterns_data::TILES;
 use crate::theme::oklch::contrast;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +29,30 @@ pub struct Look {
     pub background: Background,
 }
 
+// A card pattern behind the messages: the card's fields without the p, the same in both modes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Pattern {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotate: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
+}
+
 // What the server stores, the same in both modes; a preset's colours are a fallback for a client without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DmTheme {
@@ -33,12 +60,19 @@ pub struct DmTheme {
     pub sent: Fill,
     pub received: String,
     pub background: Background,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Pattern>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preset {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Pattern>,
     pub light: Look,
     pub dark: Look,
 }
@@ -51,36 +85,40 @@ pub enum Mode {
 }
 
 // The only keys a stored theme has: the server refuses others and the parser keeps no others.
-pub const KEYS: [&str; 4] = ["id", "sent", "received", "background"];
+pub const KEYS: [&str; 5] = ["id", "sent", "received", "background", "pattern"];
+pub const PATTERN_KEYS: [&str; 10] = ["id", "scale", "rotate", "opacity", "fade", "ink", "stroke", "seed", "icon", "emoji"];
+pub const PATTERN_FADES: [&str; 6] = ["none", "top", "bottom", "left", "right", "radial"];
+// The card's ranges; opacity is percent and the card's 40 is the most a pattern gets.
+pub const SCALE: (i64, i64) = (50, 300);
+pub const ROTATE: (i64, i64) = (0, 359);
+pub const OPACITY: (i64, i64) = (3, 40);
+pub const STROKE: (i64, i64) = (40, 300);
+pub const SEED: (i64, i64) = (0, 65535);
+// The whole stored theme as JSON, in UTF-16 units like JSON.stringify(..).length; servers refuse more.
+pub const MAX_BYTES: usize = 1024;
+// The card's drawn patterns that need no member; every cardPatterns.json tile is allowed too.
+pub const DRAWN_PATTERNS: [&str; 6] = ["dots", "contours", "weave", "gryt-faces", "icon", "emoji"];
 // The only app tokens a theme may override; text, status colours, fonts and sizes stay the app's.
 pub const TOKENS: [&str; 5] = ["accent", "onAccent", "bg", "surface", "surfaceRaised"];
 
 pub const MIN_CONTRAST: f64 = 4.5;
 
-pub fn presets() -> Vec<Preset> {
-    let solid = |color: &str| Fill::Solid { color: color.into() };
-    let gradient = |from: &str, to: &str| Fill::Gradient { from: from.into(), to: to.into() };
-    let bg_solid = |color: &str| Background::Solid { color: color.into() };
-    let bg_gradient = |from: &str, to: &str| Background::Gradient { from: from.into(), to: to.into() };
-    let look = |sent, received: &str, background| Look { sent, received: received.into(), background };
-    let p = |id, name, light, dark| Preset { id, name, light, dark };
-    vec![
-        p("ocean", "Ocean", look(gradient("#1d4ed8", "#0369a1"), "#dbeafe", bg_gradient("#eff6ff", "#e0f2fe")), look(gradient("#1d4ed8", "#0369a1"), "#1e3a5f", bg_gradient("#0b1e3d", "#0c3b52"))),
-        p("sunset", "Sunset", look(gradient("#c2410c", "#be185d"), "#ffedd5", bg_gradient("#fff7ed", "#fdf2f8")), look(gradient("#c2410c", "#be185d"), "#4a2418", bg_gradient("#3b0d1f", "#4a1d0b"))),
-        p("forest", "Forest", look(gradient("#15803d", "#0f766e"), "#dcfce7", bg_solid("#f0fdf4")), look(gradient("#15803d", "#0f766e"), "#163a26", bg_solid("#0b2117"))),
-        p("lavender", "Lavender", look(gradient("#6d28d9", "#7e22ce"), "#ede9fe", bg_gradient("#f5f3ff", "#faf5ff")), look(gradient("#6d28d9", "#7e22ce"), "#2e1f4d", bg_gradient("#1e1033", "#2a1240"))),
-        p("mono", "Mono", look(solid("#262626"), "#e5e5e5", Background::None), look(solid("#525252"), "#262626", Background::None)),
-        p("midnight", "Midnight", look(solid("#4338ca"), "#e0e7ff", bg_solid("#eef2ff")), look(solid("#4338ca"), "#1e293b", bg_solid("#020617"))),
-        p("candy", "Candy", look(gradient("#be185d", "#9333ea"), "#fce7f3", bg_gradient("#fdf2f8", "#faf5ff")), look(gradient("#be185d", "#9333ea"), "#4a1a38", bg_gradient("#3d0a2a", "#2a0b3d"))),
-    ]
+// Generated from @gryt/core's themePresets.ts by scripts/dm-theme-fixtures.ts.
+pub fn presets() -> &'static [Preset] {
+    static PRESETS: OnceLock<Vec<Preset>> = OnceLock::new();
+    PRESETS.get_or_init(|| serde_json::from_str(include_str!("../data/dm_theme_presets.json")).expect("the preset data"))
 }
 
-pub fn preset(id: &str) -> Option<Preset> {
-    presets().into_iter().find(|p| p.id == id)
+pub fn preset(id: &str) -> Option<&'static Preset> {
+    presets().iter().find(|p| p.id == id)
 }
 
 pub fn of_preset(p: &Preset) -> DmTheme {
-    DmTheme { id: p.id.into(), sent: p.dark.sent.clone(), received: p.dark.received.clone(), background: p.dark.background.clone() }
+    DmTheme { id: p.id.clone(), sent: p.dark.sent.clone(), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone() }
+}
+
+pub fn pattern_ids() -> impl Iterator<Item = &'static str> {
+    DRAWN_PATTERNS.into_iter().chain(TILES.iter().map(|t| t.0))
 }
 
 fn stops(fill: &Fill) -> Vec<&str> {
@@ -112,6 +150,46 @@ fn fill(v: &Value) -> Option<Fill> {
     }
 }
 
+// JSON's 100.0 is an integer to JS, so read it as a float that has no fraction.
+fn int(v: &Value, (min, max): (i64, i64)) -> Option<i64> {
+    let n = v.as_f64()?;
+    (n.fract() == 0.0 && n >= min as f64 && n <= max as f64).then_some(n as i64)
+}
+
+fn icon(v: &Value) -> Option<String> {
+    let s = v.as_str()?;
+    (!s.is_empty() && s.len() <= 48 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')).then(|| s.into())
+}
+
+// The card's emoji rule, plus one code point past ASCII so a server's custom emoji id is dropped.
+fn emoji(v: &Value) -> Option<String> {
+    let s = v.as_str()?;
+    let n = s.chars().count();
+    let printable = s.chars().all(|c| (c as u32) > 0x1f && ((c as u32) < 0x7f || (c as u32) > 0x9f));
+    ((1..=96).contains(&n) && printable && s.chars().any(|c| (c as u32) > 0x7f)).then(|| s.into())
+}
+
+// An id this version can't draw means no pattern; a field out of the card's range is dropped.
+fn pattern(v: &Value) -> Option<Pattern> {
+    let id = v.as_object()?.get("id")?.as_str()?;
+    if !pattern_ids().any(|p| p == id) {
+        return None;
+    }
+    let fade = v["fade"].as_str().filter(|f| PATTERN_FADES.contains(f)).map(String::from);
+    Some(Pattern {
+        id: id.into(),
+        scale: int(&v["scale"], SCALE),
+        rotate: int(&v["rotate"], ROTATE),
+        opacity: int(&v["opacity"], OPACITY),
+        fade,
+        ink: colour(&v["ink"]),
+        stroke: int(&v["stroke"], STROKE),
+        seed: int(&v["seed"], SEED),
+        icon: icon(&v["icon"]),
+        emoji: emoji(&v["emoji"]),
+    })
+}
+
 // A theme from someone else's client, or None when it can't be drawn readably. An unknown background kind draws as none.
 pub fn parse(v: &Value) -> Option<DmTheme> {
     let id = v.as_object()?.get("id")?.as_str()?;
@@ -128,7 +206,7 @@ pub fn parse(v: &Value) -> Option<DmTheme> {
         Some(Fill::Gradient { from, to }) => Background::Gradient { from, to },
         None => Background::None,
     };
-    Some(DmTheme { id: id.into(), sent, received, background })
+    Some(DmTheme { id: id.into(), sent, received, background, pattern: pattern(&v["pattern"]) })
 }
 
 fn ink(mode: Mode) -> &'static str {
@@ -164,7 +242,7 @@ fn fit_background(bg: &Background, mode: Mode) -> Background {
 // The look for the app's current mode: a preset's own variant, or a custom theme fitted to the mode.
 pub fn look(theme: &DmTheme, mode: Mode) -> Look {
     if let Some(p) = preset(&theme.id) {
-        return if mode == Mode::Dark { p.dark } else { p.light };
+        return if mode == Mode::Dark { p.dark.clone() } else { p.light.clone() };
     }
     let received = fit(&theme.received, mode).unwrap_or_else(|| theme.received.clone());
     Look { sent: theme.sent.clone(), received, background: fit_background(&theme.background, mode) }
@@ -181,8 +259,37 @@ pub fn tokens(theme: &DmTheme, mode: Mode) -> Vec<(&'static str, String)> {
         Background::Solid { color } => (color.clone(), color),
         Background::Gradient { from, to } => (from, to),
     };
-    out.extend([("bg", bg), ("surface", surface.clone()), ("surfaceRaised", surface)]);
+    let raised = if mode == Mode::Dark { mix(&surface, "#ffffff", 0.06) } else { mix(&surface, "#000000", 0.04) };
+    out.extend([("bg", bg), ("surface", surface), ("surfaceRaised", raised)]);
     out
+}
+
+// b over a at t in gamma-encoded sRGB, the way a browser composites, rounded to #rrggbb.
+fn mix(a: &str, b: &str, t: f64) -> String {
+    let ch = |hex: &str, i: usize| f64::from(u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0)) / 255.0;
+    [1, 3, 5].iter().fold("#".to_string(), |s, &i| format!("{s}{:02x}", ((ch(a, i) + (ch(b, i) - ch(a, i)) * t) * 255.0).round() as u8))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Backdrop {
+    pub color: String,
+    pub alpha: f64,
+}
+
+// The pill behind bare text on the chat background (names, times, dividers, system lines) while a pattern is on.
+pub fn backdrop(surface: &str, mode: Mode) -> Backdrop {
+    Backdrop { color: mix(surface, if mode == Mode::Dark { "#000000" } else { "#ffffff" }, 0.4), alpha: 0.85 }
+}
+
+// Strongest pattern alpha (0 to 1) up to wanted and 40% where muted text on the pill over a full stroke reads 4.5:1.
+pub fn pattern_alpha(surface: &str, ink: &str, muted: &str, mode: Mode, wanted: f64) -> f64 {
+    let pill = backdrop(surface, mode);
+    let fits = |a: f64| contrast(&mix(&mix(surface, ink, a), &pill.color, pill.alpha), muted) >= MIN_CONTRAST;
+    let mut a = wanted.min(OPACITY.1 as f64 / 100.0).max(0.0);
+    while a > 0.0 && !fits(a) {
+        a = (a - 0.005).max(0.0);
+    }
+    a
 }
 
 #[cfg(test)]
@@ -193,7 +300,7 @@ mod tests {
     #[test]
     fn every_preset_is_readable_in_both_modes_and_round_trips() {
         for p in presets() {
-            let stored = of_preset(&p);
+            let stored = of_preset(p);
             assert_eq!(parse(&serde_json::to_value(&stored).unwrap()), Some(stored.clone()), "{}", p.name);
             for (mode, l) in [(Mode::Light, &p.light), (Mode::Dark, &p.dark)] {
                 assert_eq!(&look(&stored, mode), l);
@@ -203,7 +310,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(preset("sunset").map(|p| p.name), Some("Sunset"));
+        assert_eq!(preset("sunset").map(|p| p.name.as_str()), Some("Sunset"));
+        assert_eq!(presets().len(), 58);
         assert!(preset("default").is_none());
     }
 
@@ -212,5 +320,27 @@ mod tests {
         let t = json!({ "id": "custom", "sent": { "kind": "gradient", "from": "#000000", "to": "#ffffff" }, "received": "#dbeafe", "background": { "kind": "none" } });
         assert_eq!(parse(&t), None);
         assert_eq!(text(&Fill::Solid { color: "#fef08a".into() }), "#000000");
+    }
+
+    #[test]
+    fn muted_text_reads_on_every_preset_and_patterns_get_their_strength() {
+        for p in presets() {
+            for (mode, muted) in [(Mode::Light, "#5b5d65"), (Mode::Dark, "#888888")] {
+                let t = tokens(&of_preset(p), mode);
+                for (_, c) in t.iter().skip(2) {
+                    assert!(contrast(c, muted) >= MIN_CONTRAST, "{} {c}", p.id);
+                }
+                if let (Some(pat), Some((_, surface))) = (&p.pattern, t.get(3)) {
+                    let wanted = pat.opacity.unwrap_or(0) as f64 / 100.0;
+                    assert_eq!(pattern_alpha(surface, ink(mode), muted, mode, wanted), wanted, "{}", p.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_whole_number_float_is_an_integer_like_in_js() {
+        let t = json!({ "id": "custom", "sent": { "kind": "solid", "color": "#1d4ed8" }, "received": "#dbeafe", "background": { "kind": "none" }, "pattern": { "id": "waves-1", "scale": 120.0, "rotate": 1.5 } });
+        assert_eq!(parse(&t).and_then(|t| t.pattern), Some(Pattern { id: "waves-1".into(), scale: Some(120), ..Default::default() }));
     }
 }
