@@ -578,6 +578,12 @@ fn jump_gone(st: &mut Shared) {
     toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
 }
 
+// chat:error carries no request id, so any refusal ends a page that's still out, channel or group.
+fn fetch_refused(st: &mut Shared) {
+    group_dm::fetch_refused(&st.host);
+    (st.loading_older, st.loading_newer) = (false, false);
+}
+
 pub(crate) fn leave_window(st: &mut Shared) {
     if let Some((run, exhausted)) = st.present.take() {
         st.messages = run;
@@ -14123,7 +14129,7 @@ fn spawn_session(
                         Event::ChatError(error, nonce) => {
                             st.state.pins_refused();
                             if nonce.is_none() {
-                                group_dm::fetch_refused(&st.host);
+                                fetch_refused(&mut st);
                             }
                             let now = now_ms();
                             let host = st.host.clone();
@@ -15621,6 +15627,19 @@ mod jump_tests {
         assert_eq!(ids(jump_rows(&st, false)), Some(vec![]), "a 1:1 with no archive yet isn't the channel either");
         st.panel = Panel::default();
         assert_eq!(ids(jump_rows(&st, true)), None);
+    }
+}
+
+#[cfg(test)]
+mod fetch_refused_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_page_lets_scrolling_ask_again() {
+        let mut st = Shared::default();
+        (st.loading_older, st.loading_newer) = (true, true);
+        fetch_refused(&mut st);
+        assert!(!st.loading_older && !st.loading_newer);
     }
 }
 
