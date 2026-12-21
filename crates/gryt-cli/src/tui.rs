@@ -133,7 +133,7 @@ fn shared_is_up() -> bool {
 }
 
 fn combined(args: &[String]) -> Result<String, String> {
-    let out = std::process::Command::new("docker").args(args).output().map_err(|e| e.to_string())?;
+    let out = docker::output(std::process::Command::new("docker").args(args)).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).trim().to_string();
     if out.status.success() { Ok(text) } else { Err(text) }
 }
@@ -196,7 +196,7 @@ impl App {
 
     fn load_statuses(&self) {
         let profiles = self.profiles.clone();
-        spawn(&self.tx, move || {
+        spawn(&self.tx, move || docker::within(Duration::from_secs(4), || {
             let mut s = Statuses::default();
             for p in &profiles {
                 s.states.insert(p.id.clone(), health(p));
@@ -211,7 +211,7 @@ impl App {
             }
             s.shared_up = shared_is_up();
             Msg::Statuses(s)
-        });
+        }));
     }
 
     fn start_work(&mut self, key: String) {
@@ -233,7 +233,7 @@ impl App {
                 Err(e) => Msg::Done { message: String::new(), err: Some(e), key: key.clone() },
             };
             let dir = store.server_dir(&profile.id);
-            let result = docker::available().and_then(|()| match action {
+            let result = docker::within(Duration::from_secs(90), || docker::available().and_then(|()| match action {
                 "start" => {
                     store.settle_all_storage()?;
                     let profile = match store.settle_storage(profile.clone()) {
@@ -248,7 +248,7 @@ impl App {
                 }
                 "stop" => docker::compose(&dir, &["down"]),
                 _ => docker::compose(&dir, &["restart"]),
-            });
+            }));
             done(result)
         });
     }
@@ -259,11 +259,13 @@ impl App {
         let store = self.store.clone();
         spawn(&self.tx, move || {
             let dir = store.shared_dir();
-            let result = if start {
-                store.write_shared_compose().and_then(|()| docker::compose(&dir, &["up", "--detach", "--remove-orphans"]))
-            } else {
-                docker::compose(&dir, &["down"])
-            };
+            let result = docker::within(Duration::from_secs(90), || {
+                if start {
+                    store.write_shared_compose().and_then(|()| docker::compose(&dir, &["up", "--detach", "--remove-orphans"]))
+                } else {
+                    docker::compose(&dir, &["down"])
+                }
+            });
             let message = if start {
                 "Started the shared services".to_string()
             } else {
@@ -375,7 +377,7 @@ impl App {
             if let Some(p) = self.selected_profile() {
                 self.refreshing = true;
                 let store = self.store.clone();
-                spawn(&self.tx, move || Msg::Followed(server_logs(&store, &p).unwrap_or_default()));
+                spawn(&self.tx, move || Msg::Followed(docker::within(Duration::from_secs(8), || server_logs(&store, &p)).unwrap_or_default()));
             }
             return LOG_INTERVAL;
         }
@@ -463,7 +465,7 @@ impl App {
             if !running || files() == before {
                 return Msg::Done { message: format!("Saved {}", profile.name), err: None, key: String::new() };
             }
-            match docker::compose(&dir, &["up", "--detach", "--remove-orphans"]) {
+            match docker::within(Duration::from_secs(90), || docker::compose(&dir, &["up", "--detach", "--remove-orphans"])) {
                 Err(e) => failed(format!("saved, but applying it failed: {e}")),
                 Ok(()) => Msg::Done {
                     message: format!("Saved {} and restarted it to apply the change", profile.name),
@@ -588,14 +590,14 @@ impl App {
                     (self.notice, self.err, self.mode) = (format!("Logs · {}", e.label), String::new(), Mode::Logs);
                     let (name, label) = (e.container, e.label);
                     let tail = ["logs", "--tail", "120", name].map(String::from);
-                    spawn(&self.tx, move || match combined(&tail) {
+                    spawn(&self.tx, move || match docker::within(Duration::from_secs(8), || combined(&tail)) {
                         Ok(content) => Msg::Logs { profile: name.into(), content, err: None },
                         Err(e) => Msg::Logs { profile: label.into(), content: String::new(), err: Some(format!("docker logs {name}: {e}")) },
                     });
                 } else if let Some(p) = profile {
                     let store = self.store.clone();
                     spawn(&self.tx, move || {
-                        let result = docker::available().and_then(|()| server_logs(&store, &p));
+                        let result = docker::within(Duration::from_secs(12), || docker::available().and_then(|()| server_logs(&store, &p)));
                         match result {
                             Ok(content) => Msg::Logs { profile: p.name, content, err: None },
                             Err(e) => Msg::Logs { profile: p.name, content: String::new(), err: Some(e) },
