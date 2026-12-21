@@ -47,7 +47,8 @@ fn manifest(zip: &Path, version: &str, platform: &str, key: &Path, out: &Path) -
         "mac" => uc::MAC_MANIFEST.to_string(),
         "win" => uc::WIN_MANIFEST.to_string(),
         "linux" => uc::LINUX_MANIFEST.to_string(),
-        p if p.starts_with("cli-") => uc::cli_manifest(&p[4..]),
+        // gryt update in gryt-cli reads latest-cli-<os>-<arch>-rs.yml from the release.
+        p if p.starts_with("cli-") => format!("latest-{p}-rs.yml"),
         _ => return Err(USAGE.to_string()),
     };
     let secret = read_key(key)?;
