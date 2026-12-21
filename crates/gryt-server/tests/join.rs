@@ -194,6 +194,20 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
 }
 
 #[tokio::test]
+async fn server_discoverable_false_hides_a_server_whose_database_says_discoverable() {
+    let dir = scratch();
+    gryt_server::db::members::seed_server_config(&gryt_server::db::open(&dir).unwrap(), 0, None, None, true).unwrap();
+    let (_ws, addr, _) = serve(&[("SERVER_DISCOVERABLE", "false")], Some(&dir)).await;
+    let flag: i64 = gryt_server::db::open(&dir).unwrap().query_row("SELECT discoverable FROM server_config", [], |r| r.get(0)).unwrap();
+    assert_eq!(flag, 1);
+    let mut s = tokio::net::TcpStream::connect(&addr).await.unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut s, format!("GET /info HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+    let mut out = String::new();
+    tokio::io::AsyncReadExt::read_to_string(&mut s, &mut out).await.unwrap();
+    assert!(out.starts_with("HTTP/1.1 404"), "{out}");
+}
+
+#[tokio::test]
 async fn an_invite_link_says_who_sent_it_even_on_a_hidden_server() {
     let dir = scratch();
     let (_ws, addr, _) = serve(&[], Some(&dir)).await;

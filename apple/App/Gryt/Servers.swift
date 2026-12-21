@@ -489,6 +489,16 @@ final class ServerConnection {
         if was.conversation, was.muted != muted { onMuted(was.channelId, muted) }
     }
 
+    private func lost(gaveUp: Bool) {
+        online = false
+        if gaveUp { callFailed("Lost the connection to the server.") } else if call?.phase == .connected { call?.phase = .connecting }
+        if gaveUp, let r = ringing {
+            ringing = nil
+            onRingEnded(r.conversationId, nil)
+        }
+        if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
+    }
+
     private func callFailed(_ message: String) {
         guard let failed = call else { return }
         try? session?.send(.voiceLeave)
@@ -663,13 +673,9 @@ final class ServerConnection {
         case let .chatError(message?):
             onChatError(message)
         case let .dropped(_, _, gaveUp):
-            online = false
-            if gaveUp { callFailed("Lost the connection to the server.") } else if call?.phase == .connected { call?.phase = .connecting }
-            if gaveUp, let r = ringing {
-                ringing = nil
-                onRingEnded(r.conversationId, nil)
-            }
-            if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
+            lost(gaveUp: gaveUp)
+        case .crashed:
+            lost(gaveUp: true)
         case let .refused(message, _, false, voice) where status == .ready:
             dmWanted = nil
             refusals += 1

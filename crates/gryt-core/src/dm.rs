@@ -40,22 +40,19 @@ impl Conversation {
 }
 
 pub fn conversation_title(c: &Conversation) -> String {
+    let other = c.other.as_ref().or(c.members.first()).map(|o| o.nickname.as_str()).filter(|n| !n.is_empty());
+    if !c.is_group() {
+        return other.unwrap_or("Someone").to_string();
+    }
     if let Some(name) = c.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         return name.to_string();
     }
-    let names: Vec<&str> = c
-        .members
-        .iter()
-        .map(|m| m.nickname.as_str())
-        .filter(|n| !n.is_empty())
-        .collect();
-    if !names.is_empty() {
-        return names.join(", ");
+    let names: Vec<&str> = c.members.iter().map(|m| m.nickname.as_str()).filter(|n| !n.is_empty()).collect();
+    match names.len() {
+        0 => "Group".into(),
+        1 | 2 => names.join(" and "),
+        n => format!("{} and {} more", names[..2].join(", "), n - 2),
     }
-    if let Some(other) = c.other.as_ref().filter(|o| !o.nickname.is_empty()) {
-        return other.nickname.clone();
-    }
-    if c.is_group() { "Group".into() } else { "Someone".into() }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,11 +233,13 @@ mod tests {
         let mut group = dm("g1", None);
         group.kind = "group".into();
         group.members = vec![who("u1", "Kari"), who("u2", "Jon")];
-        assert_eq!(conversation_title(&group), "Kari, Jon");
+        assert_eq!(conversation_title(&group), "Kari and Jon");
         group.name = Some("Build log".into());
         assert_eq!(conversation_title(&group), "Build log");
         group.name = Some("   ".into());
-        assert_eq!(conversation_title(&group), "Kari, Jon");
+        assert_eq!(conversation_title(&group), "Kari and Jon");
+        group.members.extend([who("u3", "Lise"), who("u4", "Per")]);
+        assert_eq!(conversation_title(&group), "Kari, Jon and 2 more");
     }
 
     #[test]

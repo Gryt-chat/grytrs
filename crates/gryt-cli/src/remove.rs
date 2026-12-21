@@ -60,6 +60,10 @@ fn run(out: &mut dyn Write, store: &Store, id: &str, yes: bool) -> Result<(Strin
     let Some(profile) = crate::start::find(profiles, id) else {
         return Err(Some(format!("server {} not found. Run gryt list to see the servers on this machine", go_quote(id))));
     };
+    if profile.id.is_empty() {
+        // server_dir("") is the servers folder itself, which holds every other server too.
+        return Err(Some(format!("{} has no server id in its profile.json, so nothing was removed", go_quote(&profile.name))));
+    }
     let dir = store.server_dir(&profile.id);
     let shared = store.shared_dir();
 
@@ -119,7 +123,8 @@ fn remove_all(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(failed(e)),
-        Ok(m) if !m.is_dir() => return fs::remove_file(path).map_err(failed),
+        // A directory junction or symlink on Windows only goes with remove_dir.
+        Ok(m) if !m.is_dir() => return fs::remove_file(path).or_else(|e| if m.is_symlink() { fs::remove_dir(path) } else { Err(e) }).map_err(failed),
         Ok(_) => {}
     }
     let mut first = None;
@@ -150,4 +155,26 @@ fn delete_folder(dir: &Path, image: &str) -> Result<(), String> {
         }
     }
     remove_all(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_without_an_id_never_resolves_to_the_servers_folder() {
+        let root = std::env::temp_dir().join(format!("gryt-remove-noid-{}", std::process::id()));
+        let store = Store { root: root.clone() };
+        for (dir, id) in [("a", ""), ("b", "b")] {
+            fs::create_dir_all(root.join("servers").join(dir)).unwrap();
+            let profile = format!(
+                r#"{{"id":"{id}","name":"{dir}","host":"0.0.0.0","port":5000,"security":"balanced","storageBackend":"filesystem","jwtSecret":"j","adminToken":"t","adminPort":5090}}"#
+            );
+            fs::write(root.join("servers").join(dir).join("profile.json"), profile).unwrap();
+        }
+        let err = run(&mut std::io::sink(), &store, "", true).unwrap_err().unwrap_or_default();
+        assert!(err.contains("has no server id"), "{err}");
+        assert!(root.join("servers/b/profile.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

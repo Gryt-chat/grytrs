@@ -46,6 +46,10 @@ pub fn paused_text(owner: bool, d: &Dates) -> String {
     d.deleted_at.map_or_else(|| "Renew it to open it again.".into(), |at| format!("Deleted on {} unless you renew.", day(at)))
 }
 
+pub fn plan_line(mode: Option<&str>, owner: bool, server: &str) -> Option<String> {
+    (mode == Some("read_only")).then(|| if owner { "Read-only".into() } else { format!("{server} is read-only for now") })
+}
+
 pub fn refusal_text(mode: &str) -> &'static str {
     if mode == "paused" {
         "This server is paused, so that didn't go through."
@@ -109,6 +113,9 @@ mod tests {
         assert_eq!(banner(Some("active"), false, &d, now), None);
         assert_eq!(banner(Some("read_only"), true, &d, now).unwrap().1, "Server pauses in 10 days");
         assert_eq!(banner(Some("read_only"), false, &d, now).unwrap().0, "Read-only");
+        assert_eq!(plan_line(Some("read_only"), true, "Bokhylla").as_deref(), Some("Read-only"));
+        assert_eq!(plan_line(Some("read_only"), false, "Bokhylla").as_deref(), Some("Bokhylla is read-only for now"));
+        assert_eq!(plan_line(Some("active"), false, "Bokhylla"), None);
         assert_eq!(banner(Some("paused"), true, &d, now), None);
         assert_eq!(paused_text(false, &d), "The owner needs to renew it.");
         assert_eq!(paused_text(true, &Dates { deleted_at: Some(now), ..Default::default() }), "Deleted on 27 Nov unless you renew.");

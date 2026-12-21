@@ -1,70 +1,108 @@
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use gryt_core::update_check::{self as uc, Manifest};
 
 use crate::http::{self, status_text};
-use crate::updater::{github_json, newer};
 
 const LIMIT: Duration = Duration::from_secs(120);
 const BINARY_CAP: usize = 128 << 20;
-// goreleaser ships Windows as a .zip and everything else as a .tar.gz.
+// scripts/bundle-cli.sh packs Windows as a .zip and everything else as a .tar.gz.
 const ARCHIVE: &str = if cfg!(windows) { ".zip" } else { ".tar.gz" };
 const BINARY: &str = if cfg!(windows) { "gryt.exe" } else { "gryt" };
 
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-    browser_download_url: String,
+pub struct Release {
+    tag: String,
+    base: String,
+    manifest: Manifest,
 }
 
-#[derive(Deserialize)]
-struct Release {
-    #[serde(default)]
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    assets: Vec<Asset>,
+pub enum Lookup {
+    UpToDate,
+    NoBuild(String),
+    Found(Release),
 }
 
-fn latest(beta: bool, limit: Duration) -> Result<Release, String> {
-    if !beta {
-        let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", limit)?;
-        return serde_json::from_slice(&body).map_err(|e| e.to_string());
+fn get(url: &str, cap: usize, limit: Duration) -> Result<http::Response, String> {
+    http::block_on(limit, gryt_core::http::get_following(url, cap))
+}
+
+fn latest(feed: &str, current: &str, beta: bool, limit: Duration) -> Result<Lookup, String> {
+    if gryt_core::semver::valid(current).is_none() {
+        return Ok(Lookup::UpToDate);
     }
-    let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases?per_page=10", limit)?;
-    let list: Vec<Release> = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    list.into_iter().find(|r| !r.draft).ok_or_else(|| "no installable release found".into())
+    let atom = get(&uc::atom_url(feed), 2 << 20, limit)?;
+    if atom.status != 200 {
+        return Err(format!("github returned {}", status_text(atom.status)));
+    }
+    let tags = uc::atom_tags(&String::from_utf8_lossy(&atom.body));
+    let floor = gryt_core::update_feed::version_to_beat(current, beta, false);
+    // Leaving beta only takes the newest stable, as the app does, rather than walking back to an old one.
+    let tries = if floor == "0.0.0" { 1 } else { usize::MAX };
+    let name = cli_manifest();
+    let mut newest = None;
+    for (tag, version) in gryt_core::update_feed::newer_release_tags(&tags, &floor, beta).into_iter().take(tries) {
+        newest.get_or_insert_with(|| tag.clone());
+        let base = uc::download_base(feed, &tag);
+        let yml = get(&format!("{base}{name}"), 64 << 10, limit)?;
+        if yml.status != 200 {
+            continue;
+        }
+        let sig = get(&format!("{base}{}", gryt_core::update_sign::sig_name(&name)), 64 << 10, limit)?;
+        if sig.status != 200 || !gryt_core::update_sign::verify(&yml.body, &sig.body) {
+            return Err(format!("the CLI manifest for {tag} isn't signed by Gryt"));
+        }
+        let manifest = uc::parse_manifest(&String::from_utf8_lossy(&yml.body), ARCHIVE)
+            .filter(|m| m.version == version && !m.url.contains(['/', '\\']))
+            .ok_or_else(|| format!("the CLI manifest for {tag} doesn't check out"))?;
+        return Ok(Lookup::Found(Release { tag, base, manifest }));
+    }
+    Ok(newest.map_or(Lookup::UpToDate, Lookup::NoBuild))
 }
 
-pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
-    latest(beta, limit).map(|r| r.tag_name)
+// scripts/bundle-cli.sh publishes this beside each release's app builds.
+fn cli_manifest() -> String {
+    format!("latest-cli-{}-rs.yml", platform_name())
 }
 
-pub fn apply_newest(beta: bool) -> Result<String, String> {
-    let release = latest(beta, LIMIT)?;
-    apply(&release, &self_path()?)?;
-    Ok(release.tag_name)
+fn no_build(tag: &str) -> String {
+    format!("{tag} has no gryt CLI build for {}, so this binary stays as it is", platform_name())
+}
+
+pub fn check_channel(current: &str, beta: bool, limit: Duration) -> Result<Option<String>, String> {
+    Ok(match latest(uc::FEED, current, beta, limit)? {
+        Lookup::Found(r) => Some(r.tag),
+        _ => None,
+    })
+}
+
+pub fn apply_newest(current: &str, beta: bool) -> Result<String, String> {
+    match latest(uc::FEED, current, beta, LIMIT)? {
+        Lookup::Found(r) => apply(&r, &self_path()?).map(|()| r.tag),
+        Lookup::NoBuild(tag) => Err(no_build(&tag)),
+        Lookup::UpToDate => Err(format!("gryt {current} is the newest release")),
+    }
 }
 
 pub fn run_cli(version: &str, beta: bool, args: &[String]) -> i32 {
     let check_only = args.first().is_some_and(|a| a == "--check" || a == "check");
-    let release = match latest(beta, LIMIT) {
-        Ok(r) => r,
+    let release = match latest(uc::FEED, version, beta, LIMIT) {
+        Ok(Lookup::Found(r)) => r,
+        Ok(Lookup::UpToDate) => {
+            println!("gryt {version} is the newest release.");
+            return 0;
+        }
+        Ok(Lookup::NoBuild(tag)) => {
+            eprintln!("gryt: {}", no_build(&tag));
+            return 1;
+        }
         Err(e) => {
-            eprintln!("gryt: could not reach the releases API: {e}");
+            eprintln!("gryt: could not check for a newer release: {e}");
             return 1;
         }
     };
-    let tag = &release.tag_name;
-    if !newer(version, tag) {
-        println!("gryt {version} is the newest release.");
-        return 0;
-    }
+    let tag = &release.tag;
     if check_only {
         println!("{tag} is available. You have {version}. Run: gryt update");
         return 0;
@@ -73,8 +111,6 @@ pub fn run_cli(version: &str, beta: bool, args: &[String]) -> i32 {
     println!("Updating {version} to {tag}");
     if let Err(e) = apply(&release, &path) {
         eprintln!("gryt: {e}");
-        eprintln!("If the binary is somewhere you cannot write, re-run the installer instead:");
-        eprintln!("  curl -fsSL https://get.gryt.chat | sh");
         return 1;
     }
     println!("Updated to {tag}");
@@ -86,7 +122,7 @@ fn self_path() -> Result<PathBuf, String> {
     Ok(std::fs::canonicalize(&me).unwrap_or(me))
 }
 
-fn platform() -> (&'static str, &'static str) {
+fn platform_name() -> String {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
         other => other,
@@ -96,32 +132,19 @@ fn platform() -> (&'static str, &'static str) {
         "aarch64" => "arm64",
         other => other,
     };
-    (os, arch)
-}
-
-fn download(url: &str) -> Result<Vec<u8>, String> {
-    let res = http::block_on(LIMIT, gryt_core::http::get_following(url, BINARY_CAP))?;
-    if res.status != 200 {
-        return Err(format!("downloading {url}: {}", status_text(res.status)));
-    }
-    Ok(res.body)
+    format!("{os}-{arch}")
 }
 
 fn apply(release: &Release, path: &Path) -> Result<(), String> {
-    let (os, arch) = platform();
-    let assets: BTreeMap<&str, &str> =
-        release.assets.iter().map(|a| (a.name.as_str(), a.browser_download_url.as_str())).collect();
-    let Some((name, url)) = assets.iter().find(|(n, _)| {
-        let lower = n.to_lowercase();
-        lower.ends_with(ARCHIVE) && lower.contains(os) && lower.contains(arch)
-    }) else {
-        return Err(format!("{} has no {os}/{arch} build", release.tag_name));
-    };
-    let archive = download(url)?;
-    if let Some(sums) = assets.get("checksums.txt") {
-        verify(&download(sums)?, name, &archive)?;
+    let url = format!("{}{}", release.base, release.manifest.url);
+    let res = get(&url, BINARY_CAP, LIMIT)?;
+    if res.status != 200 {
+        return Err(format!("downloading {url}: {}", status_text(res.status)));
     }
-    let binary = if ARCHIVE == ".zip" { extract_zip(&archive)? } else { extract(&archive)? };
+    if !uc::matches(&release.manifest, &res.body) {
+        return Err(format!("the download for {} didn't match its signed manifest", release.tag));
+    }
+    let binary = if ARCHIVE == ".zip" { extract_zip(&res.body)? } else { extract(&res.body)? };
 
     let dir = path.parent().unwrap_or(Path::new("."));
     let temp = dir.join(format!(".gryt-update-{}", std::process::id()));
@@ -156,21 +179,6 @@ fn replace_windows(path: &Path, temp: &Path) -> Result<(), String> {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn old_path(path: &Path) -> std::path::PathBuf {
     path.with_extension(if cfg!(windows) { "exe.old" } else { "old" })
-}
-
-fn verify(sums: &[u8], name: &str, archive: &[u8]) -> Result<(), String> {
-    let actual: String = Sha256::digest(archive).iter().map(|b| format!("{b:02x}")).collect();
-    for line in String::from_utf8_lossy(sums).split('\n') {
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.len() != 2 || fields[1].trim_start_matches('*') != name {
-            continue;
-        }
-        if fields[0] != actual {
-            return Err(format!("checksum mismatch for {name}"));
-        }
-        return Ok(());
-    }
-    Err(format!("{name} is not listed in checksums.txt"))
 }
 
 fn extract(archive: &[u8]) -> Result<Vec<u8>, String> {
@@ -255,6 +263,67 @@ mod tests {
         h
     }
 
+    fn serve(routes: Vec<(String, Vec<u8>)>) -> String {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let feed = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = head.split_whitespace().nth(1).unwrap_or_default();
+                let (status, body) = routes.iter().find(|(p, _)| p == path).map_or((404, Vec::new()), |(_, b)| (200, b.clone()));
+                let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(&body);
+            }
+        });
+        feed
+    }
+
+    fn atom(tags: &[&str]) -> (String, Vec<u8>) {
+        let links: String = tags.iter().map(|t| format!("<link href=\"https://github.com/Gryt-chat/grytrs/releases/tag/{t}\"/>")).collect();
+        ("/releases.atom".into(), links.into_bytes())
+    }
+
+    const QUICK: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_release_without_a_cli_build_is_refused() {
+        let feed = serve(vec![atom(&["v9.0.0", "v8.0.0"])]);
+        assert!(matches!(latest(&feed, "1.0.0", false, QUICK), Ok(Lookup::NoBuild(t)) if t == "v9.0.0"));
+    }
+
+    #[test]
+    fn nothing_newer_is_up_to_date() {
+        let feed = serve(vec![atom(&["v1.0.0", "v1.1.0-beta.1"])]);
+        assert!(matches!(latest(&feed, "1.0.0", false, QUICK), Ok(Lookup::UpToDate)));
+        assert!(matches!(latest(&feed, "dev", false, QUICK), Ok(Lookup::UpToDate)));
+    }
+
+    #[test]
+    fn an_unsigned_manifest_is_refused() {
+        let name = format!("/releases/download/v9.0.0/{}", cli_manifest());
+        let yml = uc::write_manifest("9.0.0", &format!("gryt-cli-9.0.0{ARCHIVE}"), b"x", "2026-12-21T00:00:00.000Z");
+        let feed = serve(vec![atom(&["v9.0.0"]), (name.clone(), yml.into_bytes()), (format!("{name}.sig"), b"AAAA".to_vec())]);
+        assert!(matches!(latest(&feed, "1.0.0", false, QUICK), Err(e) if e.contains("isn't signed")));
+    }
+
+    #[test]
+    fn a_download_that_doesnt_match_its_manifest_is_not_installed() {
+        let archive = format!("gryt{ARCHIVE}");
+        let feed = serve(vec![(format!("/releases/download/v9.0.0/{archive}"), b"tampered".to_vec())]);
+        let manifest = uc::parse_manifest(&uc::write_manifest("9.0.0", &archive, b"original", "2026-12-21T00:00:00.000Z"), ARCHIVE).unwrap();
+        let release = Release { tag: "v9.0.0".into(), base: format!("{feed}/releases/download/v9.0.0/"), manifest };
+        let dir = std::env::temp_dir().join(format!("gryt-mismatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(BINARY);
+        std::fs::write(&path, b"old").unwrap();
+        assert!(matches!(apply(&release, &path), Err(e) if e.contains("didn't match")));
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn failed_replacement_restores_the_original() {
         let dir = std::env::temp_dir().join(format!("gryt-replace-{}", std::process::id()));
@@ -293,14 +362,6 @@ mod tests {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         std::io::Write::write_all(&mut gz, &tar).unwrap();
         assert_eq!(extract(&gz.finish().unwrap()).unwrap(), b"\x7fELF");
-    }
-
-    #[test]
-    fn checksums() {
-        let sum: String = Sha256::digest(b"x").iter().map(|b| format!("{b:02x}")).collect();
-        assert!(verify(format!("{sum}  a.tar.gz\n").as_bytes(), "a.tar.gz", b"x").is_ok());
-        assert_eq!(verify(b"00  a.tar.gz", "a.tar.gz", b"x").unwrap_err(), "checksum mismatch for a.tar.gz");
-        assert_eq!(verify(b"", "a.tar.gz", b"x").unwrap_err(), "a.tar.gz is not listed in checksums.txt");
     }
 
     fn zip_of(entries: &[(&str, u16, &[u8], usize)]) -> Vec<u8> {

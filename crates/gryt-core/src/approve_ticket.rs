@@ -58,6 +58,12 @@ pub fn prompt_title(device_type: &str) -> String {
     format!("{article} {device_type} wants to be approved")
 }
 
+// The prompt's icon: a phone for these, a monitor for the rest, as approvePromptToast.tsx.
+pub fn is_phone(device_type: &str) -> bool {
+    let t = device_type.to_lowercase();
+    ["phone", "android", "ipad"].iter().any(|w| t.contains(w))
+}
+
 pub const PROMPT_BODY: &str = "Signed in to your account just now. Only approve it if it\u{2019}s in front of you: you\u{2019}ll type the code it shows.";
 pub const NOT_ME: &str = "Not me";
 pub const APPROVE: &str = "Approve";
@@ -115,6 +121,8 @@ mod tests {
     fn the_prompt_reads_like_gryts() {
         assert_eq!(prompt_title("iPhone"), "An iPhone wants to be approved");
         assert_eq!(prompt_title("Mac"), "A Mac wants to be approved");
+        assert!(is_phone("iPhone") && is_phone("Android phone") && is_phone("iPad"));
+        assert!(!is_phone("Mac") && !is_phone("Windows PC"));
         assert_eq!(keys_from(br#"{"keys":[{"kid":"a"}]}"#).len(), 1);
         assert!(keys_from(b"nope").is_empty());
         assert_eq!(jwks_url("https://id.example/"), "https://id.example/.well-known/jwks.json");

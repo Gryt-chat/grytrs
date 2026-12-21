@@ -28,7 +28,7 @@ pub enum Job {
     AskCopy { conversation_id: String, name: String },
     Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
     Diagnose { conversation_id: String, path: String },
-    MarkCompared { peer: String, name: String },
+    MarkCompared { peer: String, name: String, thumbprint: String, dm_public_key: String },
     ShareHistory { conversation_id: String, to: String, name: String },
     RequestAdd { conversation_id: String },
     RetryArchive,
@@ -232,12 +232,29 @@ pub(crate) fn new_id() -> String {
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
+fn mark_compared(pins: &mut gryt_core::peer_pins::Pins, scope: &str, peer: &str, decision: Option<&gryt_core::peer_pins::Decision>, shown: (&str, &str), now: i64) -> (bool, bool) {
+    use gryt_core::peer_pins::{self as pp, Decision};
+    if decision.and_then(crate::compare_codes::shown_key).is_none_or(|(t, d)| (t.as_str(), d.as_str()) != shown) {
+        return (false, false);
+    }
+    let changed = if let Some(Decision::Changed { verified, .. }) = decision {
+        pp::pin_peer_key(pins, scope, peer, verified, now);
+        true
+    } else {
+        false
+    };
+    let marked = pp::get(pins, scope, peer).cloned().is_some_and(|pin| pp::mark_compared(pins, scope, peer, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), now));
+    (changed, marked)
+}
+
 struct Store {
     archive: Archive,
     held: Vec<(String, Content, i64)>,
     failed_sends: Vec<(String, Content, i64, String)>,
     resume: Vec<(String, Content, i64)>,
     unsaved: Vec<(String, String, Option<String>, Content, i64)>,
+    // Log entries that came as a push, so a catch-up after a reconnect counts without notifying.
+    pushed: std::collections::HashSet<(String, u64)>,
     failed: bool,
     seed: [u8; 32],
     scope: String,
@@ -379,6 +396,7 @@ struct Events(Arc<Mutex<Store>>);
 
 impl MlsEvents for Events {
     fn on_message(&mut self, m: Decrypted) {
+        let live = self.0.lock().expect("archive").pushed.remove(&(m.conversation_id.clone(), m.seq));
         let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { return };
         if let Content::ImportBundle { id, attachments } = content {
             self.open_bundle(m, id, attachments);
@@ -406,7 +424,7 @@ impl MlsEvents for Events {
         s.show(&m.conversation_id);
         let shared = s.shared.clone();
         drop(s);
-        if let Some((text, files)) = arrived {
+        if let Some((text, files)) = arrived.filter(|_| live) {
             notify_dm(&shared, &m.conversation_id, &m.sender_server_user_id, &text, files);
         }
     }
@@ -704,7 +722,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             .iter()
                             .map(|o| (o.conversation_id.clone(), Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }, o.at))
                             .collect();
-                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unsaved: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), failed_sends: Vec::new(), resume, unsaved: Vec::new(), pushed: Default::default(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -778,9 +796,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Some(d) = driver.as_mut().filter(|_| !unlinked) {
                         d.note_held();
                         d.retry_unattributed();
-                        if let Err(e) = d.start().await {
+                        let started = d.start().await;
+                        if let Err(e) = &started {
                             eprintln!("mls      start: {e}");
                         }
+                        shared.lock().expect("ui state").state.dm_too_many_devices = started.is_err_and(|e| e.error == "too_many_devices");
                         check_own_devices(d, &shared, &scope).await;
                         crate::pairing_run::note_device(&shared.lock().expect("ui state").host, d.device_id());
                         if let (Some(p), Some(s)) = (&people, &store) {
@@ -851,7 +871,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let v = p.data.first().cloned().unwrap_or_default();
                     let r = match p.name.as_str() {
                         "mls:message" => match LogEntry::read(&v, &p.binary) {
-                            Some(e) => d.handle_message(e).await.map_err(|e| e.to_string()),
+                            Some(e) => {
+                                if let (true, Some(s)) = (e.kind == "application", &store) {
+                                    s.lock().expect("archive").pushed.insert((e.conversation_id.clone(), e.seq));
+                                }
+                                d.handle_message(e).await.map_err(|e| e.to_string())
+                            }
                             None => Ok(()),
                         },
                         "mls:welcome" => match WelcomeDelivery::read(&v, &p.binary) {
@@ -1043,9 +1068,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let _ = done.send(spoke);
                 }
                 Job::Opened { conversation_id } => {
+                    let mls = shared.lock().expect("ui state").mls_capable;
                     if let (Some(d), Some(p)) = (driver.as_mut(), &people)
                         && let Some([a, b]) = conversations.get(&conversation_id).map(Vec::as_slice)
-                        && let Ok(mode) = d.mode_for(&conversation_id, if *a == p.me { b } else { a }, true).await
+                        && let Ok(mode) = d.mode_for(&conversation_id, if *a == p.me { b } else { a }, mls).await
                     {
                         let mut st = shared.lock().expect("ui state");
                         let sealed_v1 = matches!(mode, SealingMode::SealedV1(_));
@@ -1084,19 +1110,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let sent = share_history(d, s, &conversation_id, &to).await;
                     send_toast(&shared, Some((&gryt_core::mls_notice::sent_copy_text(&name, sent), crate::toasts::Tone::Good)));
                 }
-                Job::MarkCompared { peer, name } => {
+                Job::MarkCompared { peer, name, thumbprint, dm_public_key } => {
                     let Some(p) = &people else { continue };
                     let decision = key_states.get(&peer).map(|k| k.decision.clone());
                     let mut pins = PEER_PINS.lock().expect("peer pins");
-                    let changed = if let Some(gryt_core::peer_pins::Decision::Changed { verified, .. }) = &decision {
-                        gryt_core::peer_pins::pin_peer_key(&mut pins, &p.scope, &peer, verified, now_ms());
-                        true
-                    } else {
-                        false
-                    };
-                    let marked = gryt_core::peer_pins::get(&pins, &p.scope, &peer).cloned().is_some_and(|pin| {
-                        gryt_core::peer_pins::mark_compared(&mut pins, &p.scope, &peer, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), now_ms())
-                    });
+                    let (changed, marked) = mark_compared(&mut pins, &p.scope, &peer, decision.as_ref(), (&thumbprint, &dm_public_key), now_ms());
                     key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &members, Some(&p.me), now_ms());
                     save_pins(&pins);
                     drop(pins);
@@ -1237,6 +1255,21 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4, "no temp file is left behind");
     }
 
+    #[test]
+    fn they_match_pins_only_the_key_that_was_shown() {
+        use gryt_core::peer_pins::{self as pp, Decision};
+        let v = |k: u8| gryt_core::dm_binding::Verified { dm_public_key: [k; 32], identity_thumbprint: format!("t{k}"), scope: "s".into(), signed_at: 0.0, proven: false, prev: None };
+        let mut pins = pp::Pins::new();
+        let pin = pp::pin_peer_key(&mut pins, "s", "u2", &v(1), 1);
+        let old = crate::compare_codes::shown_key(&Decision::Known { verified: v(1), pin: pin.clone() }).unwrap();
+        let now = Decision::Changed { verified: v(2), pin, changed_identity: true, changed_key: true };
+        assert_eq!(super::mark_compared(&mut pins, "s", "u2", Some(&now), (&old.0, &old.1), 2), (false, false));
+        assert_eq!(pp::get(&pins, "s", "u2").map(|p| (p.thumbprint.as_str(), p.compared_at)), Some(("t1", None)));
+        let new = crate::compare_codes::shown_key(&now).unwrap();
+        assert_eq!(super::mark_compared(&mut pins, "s", "u2", Some(&now), (&new.0, &new.1), 3), (true, true));
+        assert_eq!(pp::get(&pins, "s", "u2").map(|p| (p.thumbprint.as_str(), p.compared_at)), Some(("t2", Some(3))));
+    }
+
 
     #[test]
     fn a_restore_clears_every_removed_marker_and_nothing_else() {
@@ -1280,7 +1313,7 @@ mod tests {
     #[test]
     fn a_send_that_gave_up_says_why_and_gives_its_text_back() {
         let shared = std::sync::Arc::new(std::sync::Mutex::new(crate::Shared::default()));
-        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
+        let mut s = super::Store { archive: Default::default(), held: vec![], failed_sends: vec![], resume: vec![], unsaved: vec![], pushed: Default::default(), failed: false, seed: [0; 32], scope: "t".into(), shared: shared.clone() };
         let c = super::message("hei".into(), None);
         let id = c.id().to_string();
         s.fail("dm_1", c.clone(), "offline");
