@@ -81,7 +81,8 @@ pub fn env_settings(p: &Profile, shared: Option<&SharedSecrets>) -> Vec<EnvSetti
     s.push(restart("IMAGE_WORKER_URL", format!("http://gryt-{}-image-worker:8080", p.id)));
     for (key, value) in &p.extra_env {
         let upper = key.to_uppercase();
-        let sensitive = ["SECRET", "PASSWORD", "ACCESS_KEY"].iter().any(|w| upper.contains(w));
+        let sensitive = ["SECRET", "PASSWORD", "ACCESS_KEY"].iter().any(|w| upper.contains(w))
+            || upper.split('_').any(|part| part == "TOKEN" || part == "KEY");
         s.push(EnvSetting { sensitive, ..restart(key, value) });
     }
     s
@@ -126,5 +127,15 @@ mod tests {
         let tail: Vec<_> = s.iter().rev().take(2).map(|e| (e.key.as_str(), e.sensitive)).collect();
         assert_eq!(tail, [("Z_PASSWORD", true), ("A", false)]);
         assert!(s.iter().any(|e| e.key == "S3_BUCKET" && e.value == "gryt"));
+    }
+
+    #[test]
+    fn tokens_and_keys_are_sensitive() {
+        let mut p = Profile { id: "a".into(), ..Default::default() };
+        for key in ["GRYT_ADMIN_TOKEN", "API_KEY", "PRIVATE_KEY", "KEYCLOAK_URL", "MONKEY", "TOKENIZER"] {
+            p.extra_env.insert(key.into(), "x".into());
+        }
+        let shown: Vec<_> = env_settings(&p, None).into_iter().filter(|e| e.sensitive).map(|e| e.key).collect();
+        assert_eq!(shown, ["JWT_SECRET", "API_KEY", "GRYT_ADMIN_TOKEN", "PRIVATE_KEY"]);
     }
 }

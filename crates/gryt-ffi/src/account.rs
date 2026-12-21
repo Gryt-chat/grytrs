@@ -1,13 +1,50 @@
 use std::sync::{Arc, Mutex};
 
 use gryt_core::oidc::Pkce;
+use gryt_core::session::Command;
 use gryt_session::account::{self, Where};
 use gryt_session::storage::{seed_or_create, Storage};
 use serde_json::{json, Value};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{push, Events, HostStorage};
 
 static PENDING: Mutex<Option<(Pkce, Where)>> = Mutex::new(None);
+static SHOWN: Mutex<Option<gryt_core::approve_ticket::Shown>> = Mutex::new(None);
+
+// Another device of this account asks to be approved; shown only once the ticket checks out, as on the desktop.
+pub fn asked(store: Arc<HostStorage>, events: &Events, ask_id: String, ticket: String) {
+    use gryt_core::approve_ticket as at;
+    let events = events.clone();
+    run("approve-ask", async move {
+        let Some(a) = account::load(&*store) else { return };
+        let Ok(r) = gryt_core::http::get(&at::jwks_url(&a.at.identity_service), 64 * 1024).await else { return };
+        if !(200..300).contains(&r.status) {
+            return;
+        }
+        let keys = at::keys_from(&r.body);
+        let device = at::check(&ticket, &a.certificate.sub, gryt_core::pairing_relay::now_ms(), &keys, SHOWN.lock().expect("shown").get_or_insert_with(Default::default));
+        let Some(device) = device else { return };
+        let ask = json!({ "type": "approve_ask", "ask_id": ask_id, "title": at::prompt_title(&device), "body": at::PROMPT_BODY, "approve": at::APPROVE, "not_me": at::NOT_ME, "not_me_title": at::NOT_ME_TITLE, "not_me_body": at::NOT_ME_BODY });
+        push(&events, ask);
+    });
+}
+
+static SESSIONS: Mutex<Vec<UnboundedSender<Command>>> = Mutex::new(Vec::new());
+
+pub fn listen(commands: UnboundedSender<Command>) {
+    SESSIONS.lock().expect("sessions").push(commands);
+}
+
+// As the desktop does: every connected server relays the ask to the account's signed-in devices.
+async fn certify(at: Where, tokens: gryt_core::oidc::Tokens, seed: &[u8; 32]) -> Result<account::Account, String> {
+    account::certify_or_ticket(at, tokens, seed).await.map_err(|(message, ticket)| {
+        if let Some(ticket) = ticket {
+            SESSIONS.lock().expect("sessions").retain(|s| s.send(Command::ApproveAsk(ticket.clone())).is_ok());
+        }
+        message
+    })
+}
 
 pub fn device_type(platform: &str) -> &str {
     match platform {
@@ -54,7 +91,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
                 let signed_in = async {
                     let tokens = account::exchange(&at, &query, &pkce).await?;
                     let seed = seed_or_create(&*store)?.bytes;
-                    account::save(&*store, Some(&account::certify(at, tokens, &seed).await?))?;
+                    account::save(&*store, Some(&certify(at, tokens, &seed).await?))?;
                     gryt_session::mls_dm::note_account_sign_in(&*store, gryt_core::pairing_relay::now_ms())
                 };
                 match signed_in.await {
@@ -87,7 +124,7 @@ pub fn adopt(store: &dyn Storage, tokens: &gryt_core::pairing_new_device::Tokens
     let seed = seed_or_create(store)?.bytes;
     // The pairing callback already runs inside a runtime, so the certificate request gets a thread of its own.
     let certified = std::thread::scope(|s| {
-        s.spawn(|| tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?.block_on(account::certify(at, tokens, &seed)))
+        s.spawn(|| tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?.block_on(certify(at, tokens, &seed)))
             .join()
             .map_err(|_| "the certificate request crashed".to_string())?
     })?;

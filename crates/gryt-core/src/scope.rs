@@ -100,7 +100,7 @@ pub fn set_payload(choice: &Choice, rules: &[Rule]) -> serde_json::Value {
 pub fn options(templates: &[(String, Option<String>)]) -> Vec<(String, String)> {
     let mut out = vec![("Everyone".to_string(), EVERYONE_VALUE.to_string())];
     for (id, name) in templates {
-        if let Some(name) = name {
+        if let Some(name) = name.as_ref().filter(|n| !n.is_empty()) {
             out.push((name.clone(), id.clone()));
         }
     }
@@ -179,7 +179,7 @@ pub fn describe_folder_rules(rules: &[Rule], role_names: &[(String, String)]) ->
 }
 
 pub fn folder_phrase(name: Option<&str>) -> String {
-    match name {
+    match name.filter(|n| !n.is_empty()) {
         Some(name) => format!("the {name} folder"),
         None => "its folder".to_string(),
     }
@@ -190,7 +190,7 @@ pub fn folder_follow_note(name: Option<&str>) -> String {
 }
 
 pub fn follow_folder_label(name: Option<&str>) -> String {
-    match name {
+    match name.filter(|n| !n.is_empty()) {
         Some(name) => format!("Follow the {name} folder"),
         None => "Follow folder".to_string(),
     }
@@ -324,6 +324,7 @@ mod tests {
         let out = options(&[
             ("t1".into(), Some("Staff only".into())),
             ("t2".into(), None),
+            ("t3".into(), Some(String::new())),
         ]);
         let values: Vec<&str> = out.iter().map(|(_, v)| v.as_str()).collect();
         assert_eq!(values, ["everyone", "t1", "custom"]);
@@ -397,6 +398,8 @@ mod tests {
     fn an_unnamed_folder_is_its_folder() {
         assert_eq!(folder_phrase(Some("Games")), "the Games folder");
         assert_eq!(folder_phrase(None), "its folder");
+        assert_eq!(folder_phrase(Some("")), "its folder");
+        assert_eq!(follow_folder_label(Some("")), "Follow folder");
         assert_eq!(
             folder_follow_note(Some("Games")),
             "Has its own permissions instead of the Games folder's."

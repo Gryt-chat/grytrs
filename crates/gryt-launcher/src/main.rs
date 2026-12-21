@@ -115,6 +115,7 @@ mod win {
     const PUBLISHER: &str = "Gryt Chat";
     const SITE: &str = "https://gryt.chat";
     const LINK: &str = "GrytRS.lnk";
+    const REMOVE_ENV: &str = "GRYT_RS_REMOVE_DIR";
 
     type Hwnd = *mut core::ffi::c_void;
 
@@ -553,9 +554,14 @@ mod win {
             }
         }
         reg(&["delete", UNINSTALL, "/f"]);
-        // The running launcher can't delete itself, so a hidden shell removes the folder once it has exited.
-        let line = format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", root.display());
-        Command::new(system32("cmd.exe")).raw_arg(line).creation_flags(NO_WINDOW).spawn().map(drop).map_err(|e| e.to_string())
+        // A hidden cmd removes the folder once this exits; the path goes in by env so cmd expands it once and a % stays literal.
+        Command::new(system32("cmd.exe"))
+            .env(REMOVE_ENV, &root)
+            .raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"%{REMOVE_ENV}%\""))
+            .creation_flags(NO_WINDOW)
+            .spawn()
+            .map(drop)
+            .map_err(|e| e.to_string())
     }
 
     fn make_setup(args: &[OsString]) -> Result<(), String> {

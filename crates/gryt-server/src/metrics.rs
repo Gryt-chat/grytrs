@@ -63,11 +63,11 @@ fn matches(pattern: &str, path: &str) -> bool {
 
 pub(crate) fn label(method: &Method, path: &str, how: Option<&Counted>) -> String {
     if let Some(Counted::Within(mount)) = how {
-        let rest = &path[mount.len().min(path.len())..];
-        return if rest.is_empty() { "/".into() } else { rest.to_string() };
+        return (*mount).to_string();
     }
     let m = if *method == Method::HEAD { "GET" } else { method.as_str() };
-    ROUTES.iter().find(|(rm, p)| *rm == m && matches(p, path)).map_or_else(|| path.to_string(), |(_, p)| (*p).to_string())
+    // Never the raw path: it can hold a webhook token.
+    ROUTES.iter().find(|(rm, p)| *rm == m && matches(p, path)).map_or("unmatched", |(_, p)| p).to_string()
 }
 
 struct Series {
@@ -200,10 +200,13 @@ mod tests {
         assert_eq!(l(Method::GET, "/api/emojis/img/nope"), "/api/emojis/img/:name");
         assert_eq!(l(Method::DELETE, "/API/emojis/all/"), "/api/emojis/all");
         assert_eq!(l(Method::HEAD, "/api/uploads/files/abc"), "/api/uploads/files/:fileId");
-        assert_eq!(l(Method::GET, "/api/messages/a/b"), "/api/messages/a/b");
-        assert_eq!(l(Method::GET, "/nope/x"), "/nope/x");
+        assert_eq!(l(Method::GET, "/api/messages/a/b"), "unmatched");
+        assert_eq!(l(Method::GET, "/nope/x"), "unmatched");
+        assert_eq!(l(Method::POST, "/api/webhooks/hook/secret"), "/api/webhooks/:webhookId/:token");
+        assert_eq!(l(Method::GET, "/api/webhooks/hook/secret"), "unmatched");
+        assert_eq!(l(Method::POST, "/api/webhooks/hook/secret/extra"), "unmatched");
         assert_eq!((l(Method::GET, "/api/emojis"), l(Method::POST, "/api/uploads/")), ("/api/emojis/".into(), "/api/uploads/".into()));
-        assert_eq!(super::label(&Method::GET, "/api/imports/discord/folders", Some(&super::Counted::Within("/api/imports/discord"))), "/folders");
-        assert_eq!(super::label(&Method::GET, "/api/members", Some(&super::Counted::Within("/api/members"))), "/");
+        assert_eq!(super::label(&Method::GET, "/api/imports/discord/folders", Some(&super::Counted::Within("/api/imports/discord"))), "/api/imports/discord");
+        assert_eq!(super::label(&Method::GET, "/api/members", Some(&super::Counted::Within("/api/members"))), "/api/members");
     }
 }

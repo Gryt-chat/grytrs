@@ -133,7 +133,7 @@ fn shared_is_up() -> bool {
 }
 
 fn combined(args: &[String]) -> Result<String, String> {
-    let out = std::process::Command::new("docker").args(args).output().map_err(|e| e.to_string())?;
+    let out = docker::output(std::process::Command::new("docker").args(args)).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).trim().to_string();
     if out.status.success() { Ok(text) } else { Err(text) }
 }
@@ -183,10 +183,7 @@ impl App {
     pub fn init(&self) {
         self.load_profiles();
         let (current, beta) = (self.version.clone(), self.store.preferences().is_beta());
-        spawn(&self.tx, move || match crate::update::check_channel(beta, Duration::from_secs(6)) {
-            Ok(tag) if updater::newer(&current, &tag) => Msg::UpdateFound(tag),
-            _ => Msg::UpdateFound(String::new()),
-        });
+        spawn(&self.tx, move || Msg::UpdateFound(crate::update::check_channel(&current, beta, Duration::from_secs(6)).ok().flatten().unwrap_or_default()));
         spawn(&self.tx, move || {
             Msg::ServerLatest(updater::latest_server_release(beta, Duration::from_secs(6)).unwrap_or_default())
         });
@@ -199,7 +196,7 @@ impl App {
 
     fn load_statuses(&self) {
         let profiles = self.profiles.clone();
-        spawn(&self.tx, move || {
+        spawn(&self.tx, move || docker::within(Duration::from_secs(4), || {
             let mut s = Statuses::default();
             for p in &profiles {
                 s.states.insert(p.id.clone(), health(p));
@@ -214,7 +211,7 @@ impl App {
             }
             s.shared_up = shared_is_up();
             Msg::Statuses(s)
-        });
+        }));
     }
 
     fn start_work(&mut self, key: String) {
@@ -236,7 +233,7 @@ impl App {
                 Err(e) => Msg::Done { message: String::new(), err: Some(e), key: key.clone() },
             };
             let dir = store.server_dir(&profile.id);
-            let result = docker::available().and_then(|()| match action {
+            let result = docker::within(Duration::from_secs(90), || docker::available().and_then(|()| match action {
                 "start" => {
                     store.settle_all_storage()?;
                     let profile = match store.settle_storage(profile.clone()) {
@@ -251,7 +248,7 @@ impl App {
                 }
                 "stop" => docker::compose(&dir, &["down"]),
                 _ => docker::compose(&dir, &["restart"]),
-            });
+            }));
             done(result)
         });
     }
@@ -262,11 +259,13 @@ impl App {
         let store = self.store.clone();
         spawn(&self.tx, move || {
             let dir = store.shared_dir();
-            let result = if start {
-                store.write_shared_compose().and_then(|()| docker::compose(&dir, &["up", "--detach", "--remove-orphans"]))
-            } else {
-                docker::compose(&dir, &["down"])
-            };
+            let result = docker::within(Duration::from_secs(90), || {
+                if start {
+                    store.write_shared_compose().and_then(|()| docker::compose(&dir, &["up", "--detach", "--remove-orphans"]))
+                } else {
+                    docker::compose(&dir, &["down"])
+                }
+            });
             let message = if start {
                 "Started the shared services".to_string()
             } else {
@@ -378,7 +377,7 @@ impl App {
             if let Some(p) = self.selected_profile() {
                 self.refreshing = true;
                 let store = self.store.clone();
-                spawn(&self.tx, move || Msg::Followed(server_logs(&store, &p).unwrap_or_default()));
+                spawn(&self.tx, move || Msg::Followed(docker::within(Duration::from_secs(8), || server_logs(&store, &p)).unwrap_or_default()));
             }
             return LOG_INTERVAL;
         }
@@ -466,7 +465,7 @@ impl App {
             if !running || files() == before {
                 return Msg::Done { message: format!("Saved {}", profile.name), err: None, key: String::new() };
             }
-            match docker::compose(&dir, &["up", "--detach", "--remove-orphans"]) {
+            match docker::within(Duration::from_secs(90), || docker::compose(&dir, &["up", "--detach", "--remove-orphans"])) {
                 Err(e) => failed(format!("saved, but applying it failed: {e}")),
                 Ok(()) => Msg::Done {
                     message: format!("Saved {} and restarted it to apply the change", profile.name),
@@ -591,14 +590,14 @@ impl App {
                     (self.notice, self.err, self.mode) = (format!("Logs · {}", e.label), String::new(), Mode::Logs);
                     let (name, label) = (e.container, e.label);
                     let tail = ["logs", "--tail", "120", name].map(String::from);
-                    spawn(&self.tx, move || match combined(&tail) {
+                    spawn(&self.tx, move || match docker::within(Duration::from_secs(8), || combined(&tail)) {
                         Ok(content) => Msg::Logs { profile: name.into(), content, err: None },
                         Err(e) => Msg::Logs { profile: label.into(), content: String::new(), err: Some(format!("docker logs {name}: {e}")) },
                     });
                 } else if let Some(p) = profile {
                     let store = self.store.clone();
                     spawn(&self.tx, move || {
-                        let result = docker::available().and_then(|()| server_logs(&store, &p));
+                        let result = docker::within(Duration::from_secs(12), || docker::available().and_then(|()| server_logs(&store, &p)));
                         match result {
                             Ok(content) => Msg::Logs { profile: p.name, content, err: None },
                             Err(e) => Msg::Logs { profile: p.name, content: String::new(), err: Some(e) },
@@ -610,8 +609,8 @@ impl App {
                 self.updating = true;
                 self.notice.clear();
                 self.err.clear();
-                let beta = self.store.preferences().is_beta();
-                spawn(&self.tx, move || Msg::Applied(crate::update::apply_newest(beta)));
+                let (current, beta) = (self.version.clone(), self.store.preferences().is_beta());
+                spawn(&self.tx, move || Msg::Applied(crate::update::apply_newest(&current, beta)));
             }
             "enter" if profile.is_some() => {
                 self.mode = Mode::Detail;
@@ -660,6 +659,16 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
     let (tx, rx): (Sender<Msg>, Receiver<Msg>) = channel();
     let mut app = App::new(store, version, tx);
     let mut out = std::io::stdout();
+    let main = std::thread::current().id();
+    let previous = std::panic::take_hook();
+    // A panic on the UI thread would otherwise leave the shell raw and on the alternate screen.
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().id() == main {
+            let _ = execute!(std::io::stdout(), cursor::Show, terminal::LeaveAlternateScreen);
+            let _ = terminal::disable_raw_mode();
+        }
+        previous(info);
+    }));
     terminal::enable_raw_mode().map_err(|e| e.to_string())?;
     let _ = execute!(out, terminal::EnterAlternateScreen, cursor::Hide, terminal::SetTitle("Gryt server manager"));
     if let Ok((w, h)) = terminal::size() {
