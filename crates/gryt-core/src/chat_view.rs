@@ -13,6 +13,7 @@ pub fn connection_line(reconnecting: bool, unreachable: bool, name: &str) -> Opt
 
 pub struct Placeholder<'a> {
     pub offline_line: Option<&'a str>,
+    pub plan_line: Option<&'a str>,
     pub voice_text_hidden: bool,
     pub may_read: bool,
     pub may_send: bool,
@@ -23,7 +24,7 @@ pub struct Placeholder<'a> {
 }
 
 pub fn placeholder_for(s: &Placeholder) -> String {
-    if let Some(line) = s.offline_line {
+    if let Some(line) = s.offline_line.or(s.plan_line) {
         return line.to_string();
     }
     if s.voice_text_hidden {
@@ -53,7 +54,7 @@ pub fn voice_text_hidden(is_call_channel: bool, connected: bool, text_in_voice: 
 }
 
 pub fn editor_disabled(s: &Placeholder, mls_held: bool) -> bool {
-    s.offline_line.is_some() || s.voice_text_hidden || !s.may_send || !s.may_read || mls_held
+    s.offline_line.is_some() || s.plan_line.is_some() || s.voice_text_hidden || !s.may_send || !s.may_read || mls_held
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +84,7 @@ mod tests {
     fn base() -> Placeholder<'static> {
         Placeholder {
             offline_line: None,
+            plan_line: None,
             voice_text_hidden: false,
             may_read: true,
             may_send: true,
@@ -98,6 +100,7 @@ mod tests {
         assert!(!editor_disabled(&base(), false));
         assert!(!editor_disabled(&Placeholder { wait_seconds: 5, ..base() }, false));
         assert!(editor_disabled(&Placeholder { offline_line: Some("Reconnecting"), ..base() }, false));
+        assert!(editor_disabled(&Placeholder { plan_line: Some("Read-only"), ..base() }, false));
         assert!(editor_disabled(&Placeholder { voice_text_hidden: true, ..base() }, false));
         assert!(editor_disabled(&Placeholder { may_read: false, ..base() }, false));
         assert!(editor_disabled(&Placeholder { may_send: false, ..base() }, false));
@@ -127,6 +130,7 @@ mod tests {
     fn why_you_cannot_post_wins_in_order() {
         let off = Placeholder { offline_line: Some("Can\u{2019}t reach Bokhylla"), may_send: false, ..base() };
         assert_eq!(placeholder_for(&off), "Can\u{2019}t reach Bokhylla");
+        assert_eq!(placeholder_for(&Placeholder { plan_line: Some("Bokhylla is read-only for now"), may_send: false, ..base() }), "Bokhylla is read-only for now");
         assert_eq!(placeholder_for(&Placeholder { may_read: false, may_send: false, ..base() }), "This channel is not readable with your role.");
         assert_eq!(placeholder_for(&Placeholder { may_send: false, ..base() }), READ_ONLY_LINE);
         assert_eq!(placeholder_for(&Placeholder { wait_seconds: 3, ..base() }), "Please wait 3 seconds...");
