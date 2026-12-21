@@ -455,7 +455,7 @@ fn weighted(line: &markdown::Line, heavy: bool) -> Vec<(std::ops::Range<usize>, 
 }
 
 // Compact's time and name in mini mode, at the start of the first line so the text wraps back under them, as the web's float does.
-fn led(line: &markdown::Line, time: &str, name: &str, colour: u32) -> markdown::Line {
+fn led(line: &markdown::Line, time: &str, name: &str, colour: u32, member: Option<&str>) -> markdown::Line {
     let lead = format!("{time} {name} ");
     let n = lead.len();
     let name_at = time.len() + 1..time.len() + 1 + name.len();
@@ -474,7 +474,7 @@ fn led(line: &markdown::Line, time: &str, name: &str, colour: u32) -> markdown::
         (name_at.end..n, style(t::TEXT_SM, colour, 4.0)),
     ];
     out.highlights.extend(line.highlights.iter().map(|(r, h)| (shift(r), *h)));
-    out.links = line.links.iter().map(|(r, l)| (shift(r), l.clone())).collect();
+    out.links = member.map(|id| (name_at.clone(), format!("mention:{id}"))).into_iter().chain(line.links.iter().map(|(r, l)| (shift(r), l.clone()))).collect();
     out.faces = std::iter::once((name_at.clone(), t::font_body_bold())).chain(line.faces.iter().map(|(r, f)| (shift(r), *f))).collect();
     out.weights = std::iter::once((name_at, true, false)).chain(line.weights.iter().map(|(r, b, i)| (shift(r), *b, *i))).collect();
     out.pills = line.pills.iter().map(|(r, c)| (shift(r), *c)).collect();
@@ -514,7 +514,7 @@ fn line_element_at(
         );
     let layout = text.layout().clone();
     let element = line_text(id, line, text, message, actions);
-    let element = if line.pills.is_empty() && line.emoji.is_empty() {
+    let element = if line.pills.is_empty() && line.emoji.is_empty() && !line.links.iter().any(|(_, href)| href.starts_with("mention:")) {
         element
     } else {
         let anchors = line.links.iter().filter(|(_, href)| href.starts_with("mention:")).map(|(r, _)| (r.clone(), pill_key(message, id, r.start))).collect();
@@ -3115,6 +3115,7 @@ fn row_inner(
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let mini = compact && !system && view.tiny();
     let lead_time = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
+    let lead_member = m.sender_id.as_deref().filter(|id| view.members.iter().any(|r| r.id == *id));
     let mut lead_inline = false;
     let sealed_note = m.sealed.as_ref().and_then(|_| gryt_core::sealed_message::placeholder(m.sealed_state.unwrap_or(gryt_core::sealed_message::SealedState::Opening)));
     let lines: Vec<AnyElement> = if let Some(note) = sealed_note {
@@ -3141,7 +3142,7 @@ fn row_inner(
                     .line_height(leading())
                     .text_color(ink);
                 if i == 0 && lead_inline {
-                    let first = led(&markdown::Line { text: line.to_string(), ..Default::default() }, &lead_time, m.who(), name_colour);
+                    let first = led(&markdown::Line { text: line.to_string(), ..Default::default() }, &lead_time, m.who(), name_colour, lead_member);
                     row.child(line_element_at(ix as u64, &first, None, &m.message_id, actions, 1.0)).into_any_element()
                 } else {
                     row.child(crate::ui::lift(line.to_string())).into_any_element()
@@ -3155,7 +3156,7 @@ fn row_inner(
             blocks.iter_mut().for_each(|b| imessage::restyle(&mut b.line, mine));
         }
         if let Some(first) = blocks.first_mut().filter(|b| mini && !m.sender_is_bot && b.kind == markdown::Kind::Body) {
-            first.line = led(&first.line, &lead_time, m.who(), name_colour);
+            first.line = led(&first.line, &lead_time, m.who(), name_colour, lead_member);
             lead_inline = true;
         }
         let em = body_px(system);
@@ -5224,5 +5225,20 @@ mod pill_tests {
         let (top, height) = pill_band(0.0, 22.0, 16.0);
         assert!((height - 16.752).abs() < 1e-3);
         assert!((top - ((22.0 - 16.752) / 2.0 + 16.0 * crate::theme::TEXT_LIFT_EM)).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::led;
+    use crate::markdown::Line;
+
+    #[test]
+    fn the_mini_mode_name_links_to_a_member_and_the_body_links_move_after_it() {
+        let body = Line { text: "see x".into(), links: vec![(4..5, "https://a.test".into())], ..Default::default() };
+        let out = led(&body, "9:41", "Kari", 0, Some("u1"));
+        assert_eq!(out.text, "9:41 Kari see x");
+        assert_eq!(out.links, vec![(5..9, "mention:u1".to_string()), (14..15, "https://a.test".to_string())]);
+        assert_eq!(led(&body, "9:41", "Kari", 0, None).links, vec![(14..15, "https://a.test".to_string())]);
     }
 }
