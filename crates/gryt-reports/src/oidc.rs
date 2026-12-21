@@ -303,20 +303,12 @@ impl Runtime {
         let header = json::into_obj(parse_strict(&jose_b64(head).ok_or_else(HttpError::internal)?).ok_or_else(HttpError::internal)?).ok_or_else(HttpError::internal)?;
         let Some(Value::Str(alg)) = header.get("alg").filter(|_| header.get("crit").is_none()) else { return Err(HttpError::internal()) };
         let alg = json::utf8(alg);
-        let params = rsa_params(&alg).ok_or_else(HttpError::internal)?;
+        kty_for(&alg).ok_or_else(HttpError::internal)?;
         let key = self.pick_key(&endpoints.jwks, &alg, header.get("kid")).await?;
         let signature = jose_b64(sig).ok_or_else(HttpError::internal)?;
-        let component = |k: &str| -> Option<Vec<u8>> {
-            let Some(Value::Str(s)) = key.get(k) else { return None };
-            let raw = jose_b64(&json::utf8(s))?;
-            let start = raw.iter().position(|&b| b != 0)?;
-            Some(raw[start..].to_vec())
-        };
-        let (Some(n), Some(e)) = (component("n"), component("e")) else { return Err(HttpError::internal()) };
-        if key.get("d").is_some() {
+        if key.get("d").is_some() || !signature_ok(&alg, &key, format!("{head}.{body}").as_bytes(), &signature) {
             return Err(HttpError::internal());
         }
-        signature::RsaPublicKeyComponents { n, e }.verify(params, format!("{head}.{body}").as_bytes(), &signature).map_err(internal)?;
 
         let payload = json::into_obj(parse_strict(&jose_b64(body).ok_or_else(HttpError::internal)?).ok_or_else(HttpError::internal)?).ok_or_else(HttpError::internal)?;
         let aud_ok = match payload.get("aud") {
@@ -341,6 +333,36 @@ impl Runtime {
     }
 }
 
+fn kty_for(alg: &str) -> Option<&'static str> {
+    match alg.get(..2) {
+        Some("RS" | "PS") => Some("RSA"),
+        Some("ES") => Some("EC"),
+        _ => None,
+    }
+}
+
+fn signature_ok(alg: &str, key: &Obj, message: &[u8], sig: &[u8]) -> bool {
+    let raw = |k: &str| match key.get(k) {
+        Some(Value::Str(s)) => jose_b64(&json::utf8(s)),
+        _ => None,
+    };
+    let (ec, size): (&signature::EcdsaVerificationAlgorithm, usize) = match alg {
+        "ES256" => (&signature::ECDSA_P256_SHA256_FIXED, 32),
+        "ES384" => (&signature::ECDSA_P384_SHA384_FIXED, 48),
+        _ => {
+            let Some(params) = rsa_params(alg) else { return false };
+            let unpadded = |k: &str| raw(k).and_then(|r| Some(r[r.iter().position(|&b| b != 0)?..].to_vec()));
+            let (Some(n), Some(e)) = (unpadded("n"), unpadded("e")) else { return false };
+            return signature::RsaPublicKeyComponents { n, e }.verify(params, message, sig).is_ok();
+        }
+    };
+    let (Some(x), Some(y)) = (raw("x"), raw("y")) else { return false };
+    if x.len() != size || y.len() != size {
+        return false;
+    }
+    signature::UnparsedPublicKey::new(ec, [&[4u8][..], &x, &y].concat()).verify(message, sig).is_ok()
+}
+
 fn rsa_params(alg: &str) -> Option<&'static signature::RsaParameters> {
     Some(match alg {
         "RS256" => &signature::RSA_PKCS1_2048_8192_SHA256,
@@ -360,13 +382,19 @@ fn usable(jwk: &Obj, alg: &str, kid: Option<&Value>) -> bool {
         Some(Value::Arr(ops)) => ops.iter().all(|o| matches!(o, Value::Str(_))) && ops.iter().enumerate().all(|(i, o)| ops.iter().position(|p| p == o) == Some(i)) && ops.iter().any(|o| is_str(Some(o), "verify")),
         Some(_) => false,
     };
+    // As jose: a header kid or a jwk alg/use that isn't a string is ignored rather than refused.
     let kid_ok = match kid {
-        None => true,
-        Some(k) => matches!(k, Value::Str(_)) && jwk.get("kid") == Some(k),
+        Some(k @ Value::Str(_)) => jwk.get("kid") == Some(k),
+        _ => true,
     };
-    let alg_ok = jwk.get("alg").is_none_or(|a| is_str(Some(a), alg));
-    let use_ok = jwk.get("use").is_none_or(|u| is_str(Some(u), "sig"));
-    ext_ok && ops_ok && is_str(jwk.get("kty"), "RSA") && kid_ok && alg_ok && use_ok
+    let alg_ok = !matches!(jwk.get("alg"), Some(Value::Str(_))) || is_str(jwk.get("alg"), alg);
+    let use_ok = !matches!(jwk.get("use"), Some(Value::Str(_))) || is_str(jwk.get("use"), "sig");
+    let crv_ok = match alg {
+        "ES256" => is_str(jwk.get("crv"), "P-256"),
+        "ES384" => is_str(jwk.get("crv"), "P-384"),
+        _ => true,
+    };
+    ext_ok && ops_ok && kty_for(alg).is_some_and(|kty| is_str(jwk.get("kty"), kty)) && kid_ok && alg_ok && use_ok && crv_ok
 }
 
 #[cfg(test)]
@@ -402,5 +430,37 @@ mod tests {
         set_param(&mut u, "state", "new one");
         set_param(&mut u, "y", "a&b");
         assert_eq!(u.as_str(), "https://a.example/p?x=1&state=new+one&y=a%26b#f");
+    }
+
+    fn ec_jwk(sk: &p256::ecdsa::SigningKey) -> Obj {
+        let point = sk.verifying_key().to_encoded_point(false);
+        let mut o = Obj::default();
+        for (k, v) in [("kty", "EC".to_string()), ("crv", "P-256".into()), ("x", B64.encode(point.x().unwrap())), ("y", B64.encode(point.y().unwrap()))] {
+            o.set(json::u(k), json::s(&v));
+        }
+        o
+    }
+
+    #[test]
+    fn an_es256_signature_verifies_against_its_jwk() {
+        use p256::ecdsa::signature::Signer;
+        let sk = p256::ecdsa::SigningKey::random(&mut OsRng);
+        let sig: p256::ecdsa::Signature = sk.sign(b"head.body");
+        let jwk = ec_jwk(&sk);
+        assert!(usable(&jwk, "ES256", None));
+        assert!(!usable(&jwk, "ES384", None) && !usable(&jwk, "RS256", None));
+        assert!(signature_ok("ES256", &jwk, b"head.body", &sig.to_bytes()));
+        assert!(!signature_ok("ES256", &jwk, b"head.bodx", &sig.to_bytes()));
+        assert!(!signature_ok("ES384", &jwk, b"head.body", &sig.to_bytes()));
+    }
+
+    #[test]
+    fn non_string_kid_alg_and_use_are_ignored_as_jose_does() {
+        let mut jwk = ec_jwk(&p256::ecdsa::SigningKey::random(&mut OsRng));
+        jwk.set(json::u("alg"), Value::Num(1.0));
+        jwk.set(json::u("use"), Value::Null);
+        assert!(usable(&jwk, "ES256", Some(&Value::Num(3.0))));
+        jwk.set(json::u("use"), json::s("enc"));
+        assert!(!usable(&jwk, "ES256", None));
     }
 }

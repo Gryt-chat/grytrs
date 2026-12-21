@@ -109,9 +109,10 @@ impl Model {
 
     async fn anthropic(&self, system: &str, prompt: &JsStr, schema: &Value) -> Result<JsStr, ModelError> {
         let key = crate::config::trimmed("ANTHROPIC_API_KEY");
-        let Some(key) = key else {
+        let bearer = crate::config::trimmed("ANTHROPIC_AUTH_TOKEN").map(|t| format!("Bearer {t}"));
+        if key.is_none() && bearer.is_none() {
             return Err(fail("Could not resolve authentication method. Expected either apiKey or authToken to be set. Or for one of the \"X-Api-Key\" or \"Authorization\" headers to be explicitly omitted"));
-        };
+        }
         let base = crate::config::trimmed("ANTHROPIC_BASE_URL").unwrap_or("https://api.anthropic.com".into());
         let url = format!("{}/v1/messages", base.strip_suffix('/').unwrap_or(&base));
         let body = crate::http::obj(&[
@@ -122,7 +123,9 @@ impl Model {
             ("output_config", crate::http::obj(&[("effort", json::s("low")), ("format", crate::http::obj(&[("type", json::s("json_schema")), ("schema", schema.clone())]))])),
         ]);
         let text = json::stringify(&body);
-        let headers = [("x-api-key", key.as_str()), ("anthropic-version", "2023-06-01")];
+        let mut headers = vec![("anthropic-version", "2023-06-01")];
+        headers.extend(key.as_deref().map(|k| ("x-api-key", k)));
+        headers.extend(bearer.as_deref().map(|b| ("authorization", b)));
         let mut attempt = 0;
         let res = loop {
             let sent = tokio::time::timeout(Duration::from_secs(600), http::send_patient("POST", &url, CAP, &http::Body::json(text.as_bytes()), &headers)).await;

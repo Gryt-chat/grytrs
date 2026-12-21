@@ -194,9 +194,31 @@ fn to_report(crash: bool, s: &Value, crash_log: Option<&JsStr>, st: &State) -> R
     })
 }
 
+// Follows a redirect as fetch does: the bearer only goes back to the API's own origin, and only https may leave it.
+fn next_hop(current: &str, location: &str, api: &str) -> Result<(String, bool), String> {
+    let next = url::Url::parse(current).and_then(|u| u.join(location)).map_err(|e| e.to_string())?;
+    let home = url::Url::parse(api).map(|u| u.origin()).map_err(|e| e.to_string())?;
+    let same = next.origin() == home;
+    if !same && next.scheme() != "https" {
+        return Err("a redirect left https".into());
+    }
+    Ok((next.into(), same))
+}
+
+async fn follow(asc: &AscConfig, token: &str, path: &str) -> Result<http::Response, String> {
+    let (mut url, mut bearer) = (format!("{}{path}", asc.api), true);
+    for _ in 0..5 {
+        let res = http::get_with(&url, CAP, bearer.then_some(token)).await.map_err(|e| e.to_string())?;
+        match (res.status, &res.location) {
+            (301 | 302 | 303 | 307 | 308, Some(location)) => (url, bearer) = next_hop(&url, location, &asc.api)?,
+            _ => return Ok(res),
+        }
+    }
+    Err("too many redirects".into())
+}
+
 async fn fetch(asc: &AscConfig, token: &str, path: &str) -> Result<Value, String> {
-    let url = format!("{}{path}", asc.api);
-    let res = tokio::time::timeout(Duration::from_secs(300), http::get_with(&url, CAP, Some(token))).await.map_err(|_| "timed out".to_string())?.map_err(|e| e.to_string())?;
+    let res = tokio::time::timeout(Duration::from_secs(300), follow(asc, token, path)).await.map_err(|_| "timed out".to_string())??;
     if !(200..300).contains(&res.status) {
         return Err(format!("{path} answered {}", res.status));
     }
@@ -289,4 +311,18 @@ pub fn start(st: &Arc<State>) {
             poll(&st, time::now_ms()).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redirects_keep_the_bearer_only_on_the_api_origin() {
+        let api = "https://api.example";
+        assert_eq!(next_hop("https://api.example/v1/a", "/v1/b", api).unwrap(), ("https://api.example/v1/b".into(), true));
+        assert_eq!(next_hop("https://api.example/v1/a", "https://cdn.example/log", api).unwrap(), ("https://cdn.example/log".into(), false));
+        assert!(next_hop("https://api.example/v1/a", "http://cdn.example/log", api).is_err());
+        assert_eq!(next_hop("http://127.0.0.1:9/asc/a", "/asc/b", "http://127.0.0.1:9/asc").unwrap().1, true);
+    }
 }
