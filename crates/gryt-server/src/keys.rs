@@ -113,6 +113,11 @@ pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>
             Some(Value::String(b)) if b.len() <= MAX_BINDING_BYTES && compact_jwt(b) => Some(b.as_str()),
             _ => return,
         };
+        // A clear would let the next identity skip the handover, so only the owner's dm-key reset does it.
+        if binding.is_none() && user.dm_key_binding.as_deref().is_some_and(|b| !b.is_empty()) {
+            reply(json!({ "ok": false, "error": "clear_refused", "message": "A device can't withdraw your DM key here. The server owner can reset it." }));
+            return;
+        }
         if binding.is_some_and(|b| !dm_binding_fits_member(b, &sid)) {
             reply(json!({ "ok": false, "error": "wrong_member", "message": "That DM key binding was signed for a different member." }));
             return;
@@ -298,6 +303,53 @@ mod tests {
         assert!(!super::compact_jwt("a.b"));
         assert!(!super::compact_jwt("a..c"));
         assert!(!super::compact_jwt("a.b.c="));
+    }
+
+    #[test]
+    fn clearing_the_dm_key_does_not_skip_the_handover() {
+        use gryt_core::{account_cert, dm_binding, seed};
+        use serde_json::json;
+        let dir = std::env::temp_dir().join(format!("gryt-dm-clear-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut cfg = crate::Config::from_map(&Default::default());
+        cfg.data_dir = dir.clone();
+        let state = crate::http::State::new(cfg, Some(crate::db::open(&dir).unwrap()));
+        let scope = "srv:clear";
+        let seed_of = |n: u8| (n..n + 32).collect::<Vec<u8>>();
+        let account = seed::local_identity(&seed_of(90), account_cert::PROOF_SCOPE).unwrap();
+        state.db.as_ref().unwrap().lock().unwrap().execute(
+            "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen, account_key) VALUES ('g1', 'u1', 'Kari', '', '', ?)",
+            [account.public_jwk().thumbprint()],
+        ).unwrap();
+        state.clients.lock().unwrap().insert("c".into(), crate::http::Client { server_user_id: Some("u1".into()), ..Default::default() });
+        let conn = crate::socket::Conn::test("c");
+        let binding = |n: u8| {
+            let s = seed_of(n);
+            dm_binding::sign_proven(&seed::local_identity(&s, scope).unwrap(), &seed::dm_key_pair(&s, scope).unwrap(), scope, "u1", None, 1).unwrap()
+        };
+        let stored = || state.db.as_ref().unwrap().lock().unwrap().query_row("SELECT dm_key_binding FROM users WHERE server_user_id = 'u1'", [], |r| r.get::<_, Option<String>>(0)).unwrap();
+        let publish = |p: serde_json::Value| {
+            *state.limiter.lock().unwrap() = Default::default();
+            super::dm_publish(&state, &conn, &p, None);
+        };
+        let (a, b, c) = (binding(1), binding(40), binding(140));
+
+        publish(json!({ "binding": a }));
+        assert_eq!(stored().as_deref(), Some(a.as_str()));
+        publish(json!({ "binding": null }));
+        assert_eq!(stored().as_deref(), Some(a.as_str()), "a device withdrew the DM key");
+        publish(json!({ "binding": b, "replace": true }));
+        assert_eq!(stored().as_deref(), Some(a.as_str()), "another identity got in without the account key");
+
+        let now = crate::time::now_ms() / 1000;
+        publish(json!({ "binding": b, "replace": true, "account": account_cert::account_key_proof(&account, &b, now) }));
+        assert_eq!(stored().as_deref(), Some(b.as_str()), "a handover with the account key was refused");
+
+        state.db.as_ref().unwrap().lock().unwrap().execute("UPDATE users SET dm_key_binding = NULL WHERE server_user_id = 'u1'", []).unwrap();
+        publish(json!({ "binding": c }));
+        assert_eq!(stored().as_deref(), Some(c.as_str()), "the first key after an owner reset was refused");
+        drop(state);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
