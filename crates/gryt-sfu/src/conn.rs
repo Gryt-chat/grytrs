@@ -148,12 +148,14 @@ pub fn open(ws: Stream, id: String, ping: Duration, pong_timeout: Duration) -> (
                 msg = out.recv() => match msg {
                     Some(Out::Text(t)) => {
                         if !matches!(tokio::time::timeout(WRITE_TIMEOUT, sink.send(Message::text(t))).await, Ok(Ok(()))) {
+                            told.notify_one();
                             return;
                         }
                     }
                     Some(Out::Binary(b)) => {
                         queued.fetch_sub(1, Relaxed);
                         if !matches!(tokio::time::timeout(WRITE_TIMEOUT, sink.send(Message::binary(b))).await, Ok(Ok(()))) {
+                            told.notify_one();
                             return;
                         }
                     }
@@ -186,4 +188,38 @@ pub fn finish(conn: &Conn, reader: &Reader, ended: &Ended) {
     }
     let (code, reason) = ended.frame();
     let _ = conn.tx.send(Out::Close(code, reason.into()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_timeout_ends_the_read_side_too() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let svc = hyper::service::service_fn(move |req| {
+                let tx = tx.clone();
+                async move {
+                    let res = crate::http::upgrade(req, None, move |ws| async move {
+                        let _ = tx.lock().unwrap().take().map(|t| t.send(ws));
+                    });
+                    Ok::<_, std::convert::Infallible>(res.unwrap())
+                }
+            });
+            let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), svc).with_upgrades().await;
+        });
+        // The client never reads, so the server's writes back up until one times out.
+        let (_client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}")).await.unwrap();
+        let (conn, mut reader, _writer) = open(rx.await.unwrap(), "c".into(), Duration::ZERO, Duration::ZERO);
+        for _ in 0..64 {
+            conn.send_binary(vec![0; 1 << 20]);
+        }
+        let read = tokio::time::timeout(Duration::from_secs(600), reader.next()).await;
+        assert!(matches!(read, Ok(Read::Failed)) && reader.done, "the reader outlived a writer that gave up");
+    }
 }

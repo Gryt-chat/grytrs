@@ -326,6 +326,31 @@ mod tests {
         assert_eq!(*sent.lock().unwrap(), [keyframe_request(ma.id, 1).to_vec()], "no keyframe asked for when the pause ended");
     }
 
+    #[test]
+    fn pieces_the_rate_limit_drops_do_not_count_toward_the_ceiling() {
+        let hub = Hub::new(VIDEO);
+        let _ = hub.ceiling_bps.set(Box::new(|_, _| 125_000));
+        let got = Arc::new(Mutex::new(vec![]));
+        let ma = hub.join("r", "a", Box::new(Rec(Arc::default())), None);
+        let _mb = hub.join("r", "b", Box::new(Rec(got.clone())), None);
+        let mut big = vec![2, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+        big.resize(HEADER + MAX_PIECE, 0xaa);
+        let mut sound = piece(0, 0, 0);
+        sound[2] = 0x81;
+        let start = Instant::now();
+        // The sound uses up the rate, so the video is dropped there before it can run over its ceiling.
+        for i in 0..600 {
+            let at = start + Duration::from_millis(10 * i);
+            for _ in 0..400 {
+                hub.forward(&ma, &sound, at);
+            }
+            hub.forward(&ma, &big, at);
+        }
+        got.lock().unwrap().clear();
+        hub.forward(&ma, &big, start + Duration::from_millis(6100));
+        assert_eq!(got.lock().unwrap().len(), 1, "the track was paused for pieces that never went out");
+    }
+
     fn piece(frame: u16, piece: u16, layer: u8) -> Vec<u8> {
         let mut b = vec![2, 0, 1, 0, 0, 0, 0, 0, 0, 2, layer, 0, 0, 0, 0, 0, 0xaa];
         b[4..6].copy_from_slice(&frame.to_be_bytes());
