@@ -14,6 +14,12 @@ const SHOW: &str = "gryt-rs:show";
 const QUIT: &str = "gryt-rs:quit";
 static WAITING: Mutex<Vec<DeepLink>> = Mutex::new(Vec::new());
 
+#[cfg(unix)]
+type Listener = UnixListener;
+#[cfg(windows)]
+type Listener = std::sync::Arc<dyn gryt_helper::duplex::Claimed>;
+static CLAIMED: Mutex<Option<Listener>> = Mutex::new(None);
+
 // One lock per profile, as Electron's single-instance lock is per profile, so a second profile never takes the first one's links.
 fn profile_hash() -> u64 {
     let profile = crate::local_store::config_base().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -80,13 +86,14 @@ impl Read for PipeRead {
     }
 }
 
-// A socket file left by a copy that crashed answers nothing, so it's removed and bound again.
+// The lock decides which copy owns the socket; a socket file left by a copy that crashed is removed and bound again.
 #[cfg(unix)]
 fn bind() -> Option<UnixListener> {
+    static LOCK: Mutex<Option<std::fs::File>> = Mutex::new(None);
     let path = socket()?;
-    if UnixStream::connect(&path).is_ok() {
-        return None;
-    }
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
+    lock.try_lock().ok()?;
+    *LOCK.lock().expect("socket lock") = Some(lock);
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path).ok()?;
     std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).ok()?;
@@ -110,8 +117,19 @@ pub fn hand_over(url: &str) -> bool {
     sent
 }
 
+// Takes this profile's pipe now, which only one copy can hold; false means another copy has it.
+#[cfg(windows)]
+pub fn claim() -> bool {
+    let mut claimed = CLAIMED.lock().expect("claimed");
+    if claimed.is_none() {
+        *claimed = bind();
+    }
+    claimed.is_some()
+}
+
 pub fn listen() {
-    let Some(listener) = bind() else { return };
+    let claimed = CLAIMED.lock().expect("claimed").take();
+    let Some(listener) = claimed.or_else(bind) else { return };
     std::thread::spawn(move || {
         #[cfg(unix)]
         let streams = listener.incoming().flatten();
@@ -263,5 +281,16 @@ mod tests {
         assert!(entry.contains(r#"Exec="/opt/My Apps/50%% \\"gryt\\"\\\\\\$x" %U"#), "{entry}");
         assert!(entry.contains("MimeType=x-scheme-handler/gryt;"));
         assert!(super::desktop_entry("/opt/gryt/gryt-desktop").contains("Exec=/opt/gryt/gryt-desktop %U"));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod lock_tests {
+    #[test]
+    fn only_one_copy_binds_the_profile_socket() {
+        let first = super::bind();
+        assert!(first.is_some());
+        assert!(super::bind().is_none(), "a second bind while the first holds the lock");
+        let _ = std::fs::remove_file(super::socket().unwrap());
     }
 }
