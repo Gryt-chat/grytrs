@@ -145,7 +145,10 @@ impl Browser {
         for raw in pending {
             match raw {
                 Raw::Added { name, regtype, domain } => self.resolve(name, &regtype, &domain),
-                Raw::Removed(name) => out.push(Event::Gone(name)),
+                Raw::Removed(name) => {
+                    self.finish(|r| r.name() == name);
+                    out.push(Event::Gone(name));
+                }
                 Raw::Resolved { name, host, port, txt, local } => {
                     self.finish(|r| r.name() == name);
                     out.extend(found(name, host, port, &txt, local).map(Event::Found));
