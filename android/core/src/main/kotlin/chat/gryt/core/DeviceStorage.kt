@@ -7,6 +7,7 @@ import android.util.AtomicFile
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,20 +18,29 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
 
     constructor(directory: File, seed: ByteArray) : this(directory, File(directory, "unused-seed"), "", seed.copyOf())
 
-    private fun file(key: ByteArray) = AtomicFile(File(directory, String(key)))
+    private fun file(key: ByteArray) = AtomicFile(File(directory, fileName(key)))
 
-    @Suppress("unused")
-    private fun get(key: ByteArray): ByteArray? = synchronized(LOCK) { file(key).readOrNull() }
+    private fun legacy(key: ByteArray) = legacyFile(directory, key)?.let(::AtomicFile)
 
+    // A file still under the key's old name moves to the hashed one the first time it's read.
     @Suppress("unused")
-    private fun put(key: ByteArray, value: ByteArray): Unit = synchronized(LOCK) {
+    private fun get(key: ByteArray): ByteArray? = synchronized(LOCK) {
         val file = file(key)
-        file.baseFile.parentFile!!.mkdirs()
-        write(file, value)
+        file.readOrNull() ?: legacy(key)?.let { old -> old.readOrNull()?.also { write(file, it); old.delete() } }
     }
 
     @Suppress("unused")
-    private fun delete(key: ByteArray): Unit = synchronized(LOCK) { file(key).delete() }
+    private fun put(key: ByteArray, value: ByteArray): Unit = synchronized(LOCK) {
+        directory.mkdirs()
+        write(file(key), value)
+        legacy(key)?.delete()
+    }
+
+    @Suppress("unused")
+    private fun delete(key: ByteArray): Unit = synchronized(LOCK) {
+        file(key).delete()
+        legacy(key)?.delete()
+    }
 
     @Suppress("unused")
     private fun seed(): ByteArray? = synchronized(LOCK) {
@@ -88,5 +98,19 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
         val LOCK = Any()
 
         fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+    }
+}
+
+// The file name is a hash of the key, so no key can name a path outside the directory.
+internal fun fileName(key: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(key).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
+private val HASHED = Regex("[0-9a-f]{64}(\\.bak|\\.new)?")
+
+// The file a key was kept in before it was hashed: a regular file inside directory that isn't another key's hashed file.
+internal fun legacyFile(directory: File, key: ByteArray): File? {
+    val root = directory.canonicalFile
+    return File(root, String(key)).canonicalFile.takeIf {
+        it.path.startsWith(root.path + File.separator) && it.isFile && !(it.parentFile == root && HASHED.matches(it.name))
     }
 }

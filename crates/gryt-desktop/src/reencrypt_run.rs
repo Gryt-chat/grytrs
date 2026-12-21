@@ -37,10 +37,7 @@ fn target(shared: &Arc<Mutex<Shared>>) -> Option<Target> {
     let conversation_id = st.dm_open.clone().filter(|_| st.panel == crate::Panel::Messages && crate::shown_host() == st.host)?;
     let peer = crate::chat::dm_peer(&st)?;
     let mls = st.mls.clone()?;
-    let mut problems = st.dm_problems.get(&conversation_id).cloned().unwrap_or_default();
-    if st.dm_device_removed {
-        problems.lost = Some(gryt_core::mls_notice::Lost::DeviceRemoved);
-    }
+    let problems = st.dm_problems_of(&conversation_id);
     let key = st.key_states.get(&peer);
     let key_changed = key.is_some_and(|k| {
         matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }) || matches!(k.person_key, gryt_core::peer_pins::PersonDecision::Changed { .. })
