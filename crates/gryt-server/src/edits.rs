@@ -157,8 +157,12 @@ pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id:
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     ))?;
     if let Some((thread_id, conv, root_id)) = root {
+        let reply_files = msgs::thread_reply_files(db, &thread_id)?;
         db.execute("DELETE FROM messages WHERE thread_id = ?", [&thread_id])?;
         db.execute("DELETE FROM threads WHERE thread_id = ?", [&thread_id])?;
+        if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &reply_files) {
+            eprintln!("attachment cleanup after thread delete failed {e}");
+        }
         for r in &to {
             r.emit("thread:deleted", json!({ "conversation_id": conv, "thread_id": thread_id, "root_message_id": root_id }));
         }
@@ -239,6 +243,11 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         }
         if message.contains_key("poll") {
             conn.emit("chat:error", json!({ "error": "poll_not_editable", "message": "Polls can't be edited." }));
+            return Ok(());
+        }
+        // The edit text is plaintext, so storing it beside a sealed message's ciphertext would leak the new version.
+        if crate::js::truthy(message.get("sealed")) {
+            conn.emit("chat:error", json!({ "error": "sealed_not_editable", "message": "Encrypted messages can't be edited." }));
             return Ok(());
         }
         if !permissions::may_in_channel(db, &conversation_id, Some(sid), "edit_own_messages", Some(gryt)) {

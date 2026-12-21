@@ -337,6 +337,11 @@ pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(
     Ok((deleted, files))
 }
 
+pub fn thread_reply_files(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<String>> {
+    let raw: Vec<String> = db.prepare("SELECT attachments FROM messages WHERE thread_id = ? AND attachments IS NOT NULL")?.query_map([thread_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(raw.iter().filter_map(|a| serde_json::from_str::<Vec<String>>(a).ok()).flatten().collect())
+}
+
 pub fn referenced_by_messages(db: &Connection) -> rusqlite::Result<std::collections::HashSet<String>> {
     let mut ids = std::collections::HashSet::new();
     for raw in db.prepare("SELECT attachments FROM messages WHERE attachments IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))? {

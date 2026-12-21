@@ -25,10 +25,7 @@ pub(crate) fn js_number(v: &Value) -> f64 {
     match v {
         Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
         Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::String(s) => match crate::js::trim(s) {
-            "" => 0.0,
-            t => t.parse::<f64>().ok().filter(|_| !t.contains(['_', 'i', 'n', 'N', 'I'])).unwrap_or(f64::NAN),
-        },
+        Value::String(s) => crate::js::number(s),
         Value::Array(a) if a.is_empty() => 0.0,
         _ => f64::NAN,
     }
