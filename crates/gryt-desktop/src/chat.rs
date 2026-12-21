@@ -4969,8 +4969,10 @@ fn set_placeholder(
     let may_read = view.may_here("read_messages");
     let dm = open_dm_title(view);
     let channel_name = dm.clone().or_else(|| channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned()));
+    let plan = gryt_core::plan_mode::plan_line(view.plan_mode.as_deref(), crate::plan_mode::owner(view), &name).filter(|_| dm.is_none());
     let state = gryt_core::chat_view::Placeholder {
         offline_line: offline.as_deref(),
+        plan_line: plan.as_deref(),
         voice_text_hidden: voice_text_hidden(view),
         may_read,
         may_send,
