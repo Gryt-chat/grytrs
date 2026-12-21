@@ -78,16 +78,23 @@ pub fn apply(cx: &mut App) {
         return;
     }
     let set = BINDINGS.lock().expect("hotkeys").clone();
-    let mut extra = Vec::new();
-    for (i, combo) in set.iter().enumerate().take(PTT) {
-        let Some(keys) = hk::gpui_keystroke(combo).map(intern) else { continue };
-        extra.push(match i {
-            0 => KeyBinding::new(keys, crate::ToggleMute, None),
-            1 => KeyBinding::new(keys, crate::ToggleDeafen, None),
-            _ => KeyBinding::new(keys, crate::Disconnect, None),
-        });
-    }
-    cx.bind_keys(extra);
+    cx.bind_keys(window_bindings(&set));
+}
+
+// Off in the composer, as the global hook is, so the key types there instead.
+const NOT_TYPING: Option<&str> = Some("!GrytComposer");
+
+fn window_bindings(set: &[String]) -> Vec<KeyBinding> {
+    let keys = set.iter().take(PTT).map(|combo| hk::gpui_keystroke(combo).map(intern));
+    keys.enumerate()
+        .filter_map(|(i, keys)| {
+            Some(match i {
+                0 => KeyBinding::new(keys?, crate::ToggleMute, NOT_TYPING),
+                1 => KeyBinding::new(keys?, crate::ToggleDeafen, NOT_TYPING),
+                _ => KeyBinding::new(keys?, crate::Disconnect, NOT_TYPING),
+            })
+        })
+        .collect()
 }
 
 pub fn set(i: usize, combo: String, cx: &mut App) {
@@ -129,4 +136,21 @@ pub fn intercept(cx: &mut App) {
         window.refresh();
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{KeyContext, Keymap, Keystroke};
+
+    #[test]
+    fn window_hotkeys_stay_out_of_the_composer() {
+        let set = ["KeyM", "KeyD", "F9"].map(String::from);
+        let keymap = Keymap::new(super::window_bindings(&set));
+        let stack = |names: &[&str]| names.iter().map(|n| KeyContext::parse(n).unwrap()).collect::<Vec<_>>();
+        let found = |key: &'static str, names: &[&str]| keymap.bindings_for_input(&[Keystroke::parse(key).unwrap()], &stack(names)).0.len();
+        assert_eq!(found("m", &["Gryt"]), 1);
+        assert_eq!(found("f9", &["Gryt"]), 1);
+        assert_eq!(found("m", &["Gryt", "GrytComposer"]), 0);
+        assert_eq!(found("f9", &["Gryt", "GrytComposer"]), 0);
+    }
 }
