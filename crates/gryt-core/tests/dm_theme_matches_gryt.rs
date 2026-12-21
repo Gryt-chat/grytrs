@@ -1,4 +1,4 @@
-use gryt_core::dm_theme::{backdrop, look, parse, pattern_alpha, text, tokens, DmTheme, Fill, Mode};
+use gryt_core::dm_theme::{backdrop, look, parse, pattern_alpha, pattern_ink, text, tokens, DmTheme, Fill, Mode, Pattern};
 use serde_json::{json, Value};
 
 #[test]
@@ -24,5 +24,10 @@ fn dm_themes_match_gryt() {
         assert_eq!(serde_json::to_value(backdrop(surface, mode)).unwrap(), c["backdrop"], "{c}");
         let a = pattern_alpha(surface, ink, muted, mode, c["wanted"].as_f64().unwrap());
         assert!((a - c["alpha"].as_f64().unwrap()).abs() < 1e-9, "{c} gave {a}");
+    }
+    for c in f["ink"].as_array().unwrap() {
+        let pattern: Option<Pattern> = serde_json::from_value(c["pattern"].clone()).unwrap();
+        let mode: Mode = serde_json::from_value(c["mode"].clone()).unwrap();
+        assert_eq!(pattern_ink(pattern.as_ref(), mode), c["ink"].as_str().unwrap(), "{c}");
     }
 }

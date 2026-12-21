@@ -49,7 +49,7 @@ const customs = [
 
 const ramp = Array.from({ length: 24 }, (_, i) => [`#${hex(i * 3).repeat(3)}`, `#${hex(255 - i * 5).repeat(3)}`]).flat();
 const surfaces = [...greys, ...hues, ...ramp, ...t.DM_THEME_PRESETS.flatMap((p: { light: { background: object }; dark: { background: object } }) => [p.light, p.dark].flatMap((l) => Object.values(l.background).slice(1)))];
-const out = {
+const out: Record<string, unknown[]> = {
   text: fills.map((fill) => ({ fill, text: t.dmThemeText(fill) })),
   parse: inputs.map((input) => ({ input: input === undefined ? null : input, output: t.parseDmTheme(input) })),
   look: [...stored, ...customs].flatMap((theme) => ["light", "dark"].map((mode) => ({ theme, mode, look: t.dmThemeLook(theme, mode), tokens: t.dmThemeTokens(theme, mode) }))),
@@ -58,6 +58,7 @@ const out = {
     return { surface, ink, muted, mode, wanted, backdrop: t.dmThemeBackdrop(surface, mode), alpha: t.dmThemePatternAlpha(surface, ink, muted, mode, wanted) };
   }))),
 };
+out.ink = [undefined, ...colours].flatMap((ink) => ["light", "dark"].map((mode) => ({ pattern: ink ? { id: "waves-1", ink } : null, mode, ink: t.dmThemePatternInk(ink ? { id: "waves-1", ink } : undefined, mode) })));
 writeFileSync(new URL("../crates/gryt-core/data/dm_theme_presets.json", import.meta.url), JSON.stringify(t.DM_THEME_PRESETS) + "\n");
 writeFileSync(new URL("../crates/gryt-core/tests/dm_theme_fixtures.json", import.meta.url), JSON.stringify(out) + "\n");
-console.log(`${t.DM_THEME_PRESETS.length} presets, ${out.text.length} fills, ${out.parse.length} themes, ${out.pattern.length} pattern cases`);
+console.log(`${t.DM_THEME_PRESETS.length} presets, ${out.text.length} fills, ${out.parse.length} themes, ${out.pattern.length} pattern cases, ${out.ink.length} inks`);

@@ -228,6 +228,17 @@ fn fit(color: &str, mode: Mode) -> Option<String> {
     (contrast(&flipped, ink(mode)) >= MIN_CONTRAST).then_some(flipped)
 }
 
+// No ink is white in dark and black in light; a picked one is mirrored until it reads on the mode's background, or falls back.
+pub fn pattern_ink(pattern: Option<&Pattern>, mode: Mode) -> String {
+    let paper = if mode == Mode::Dark { "#000000" } else { "#ffffff" };
+    let Some(picked) = pattern.and_then(|p| p.ink.as_deref()) else { return ink(mode).into() };
+    if contrast(picked, paper) >= MIN_CONTRAST {
+        return picked.into();
+    }
+    let flipped = flip_lightness(picked);
+    if contrast(&flipped, paper) >= MIN_CONTRAST { flipped } else { ink(mode).into() }
+}
+
 fn fit_background(bg: &Background, mode: Mode) -> Background {
     match bg {
         Background::None => Background::None,
