@@ -72,6 +72,7 @@ pub struct Worker {
     db: Mutex<Connection>,
     store: Store,
     in_flight: AtomicUsize,
+    videos: AtomicUsize,
     processed: AtomicUsize,
     errors: AtomicUsize,
     coloured: AtomicUsize,
@@ -103,6 +104,7 @@ impl Worker {
             db,
             store,
             in_flight: AtomicUsize::new(0),
+            videos: AtomicUsize::new(0),
             processed: AtomicUsize::new(0),
             errors: AtomicUsize::new(0),
             coloured: AtomicUsize::new(0),
@@ -142,6 +144,7 @@ impl Worker {
             self.errors.fetch_add(1, Ordering::Relaxed);
             if self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(GAVE_UP)))).is_ok() {
                 forget_tries(&self.cfg.data_dir, &tries);
+                self.drop_refused(&job.raw_s3_key);
             }
             return;
         }
@@ -176,11 +179,21 @@ impl Worker {
         if let Err(msg) = result {
             eprintln!("[ImageWorker] Job {job_id} failed: {msg}");
             self.errors.fetch_add(1, Ordering::Relaxed);
-            if let Err(e) = self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(&msg)))) {
-                eprintln!("Failed to update job status {e}");
+            match self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(&msg)))) {
+                Ok(_) => self.drop_refused(&job.raw_s3_key),
+                Err(e) => eprintln!("Failed to update job status {e}"),
             }
         }
         forget_tries(&self.cfg.data_dir, &tries);
+    }
+
+    // A refused chat file is still offered as a download, so only the other uses' originals go.
+    fn drop_refused(&self, raw_key: &str) {
+        if raw_key.starts_with("quarantine/") && !raw_key.starts_with("quarantine/uploads/")
+            && let Err(e) = self.store.delete(raw_key)
+        {
+            eprintln!("[ImageWorker] Could not delete refused {raw_key} {e}");
+        }
     }
 
     fn quarantine_job(&self, job_id: &str, file_id: &str, raw_key: &str, raw_bytes: i64, u: Use) -> Result<(), String> {
@@ -231,7 +244,7 @@ impl Worker {
         }
         let dir = jail::TempDir::new(if mode.is_some() { "gryt-chat-video-" } else { "gryt-video-" }).map_err(|e| e.to_string())?;
         let input = dir.0.join("input");
-        self.store.copy_to(raw_key, &input)?;
+        self.store.copy_to(raw_key, &input, cap)?;
         let out = match mode {
             Some(m) => video::transcode_chat_video(&input, &self.tools, m, cap),
             None => video::transcode_video(&input, folder == "banners", &self.tools),
@@ -282,7 +295,8 @@ impl Worker {
         }
         let dir = jail::TempDir::new("gryt-poster-").map_err(|e| e.to_string())?;
         let input = dir.0.join("input");
-        self.store.copy_to(raw_key, &input)?;
+        let cap = MAX_QUARANTINE_BYTES.max(usize::try_from(self.db(db::upload_max_bytes)?).unwrap_or(0).saturating_add(16 * 1024 * 1024));
+        self.store.copy_to(raw_key, &input, cap)?;
         let frame = match video::grab_frame(&input, &self.tools) {
             Ok(f) => f,
             Err(f) => return Ok(Err(f)),
@@ -294,19 +308,22 @@ impl Worker {
     }
 
     pub fn tick(self: &Arc<Self>) {
-        let cap = self.cfg.concurrency;
-        if self.in_flight.load(Ordering::Relaxed) >= cap {
+        let (cap, running) = (self.cfg.concurrency, self.in_flight.load(Ordering::Relaxed));
+        if running >= cap {
             return;
         }
-        let Ok(ids) = self.db(|d| db::queued_job_ids(d, cap - self.in_flight.load(Ordering::Relaxed))) else { return };
-        for id in ids {
-            if self.in_flight.load(Ordering::Relaxed) >= cap {
-                break;
-            }
+        let Ok(queued) = self.db(|d| db::queued_jobs(d, QUEUE_LOOKAHEAD)) else { return };
+        for (id, video) in pick(queued, cap, running, self.videos.load(Ordering::Relaxed)) {
             self.in_flight.fetch_add(1, Ordering::Relaxed);
+            if video {
+                self.videos.fetch_add(1, Ordering::Relaxed);
+            }
             let me = self.clone();
             std::thread::spawn(move || {
                 me.run_one(&id);
+                if video {
+                    me.videos.fetch_sub(1, Ordering::Relaxed);
+                }
                 me.in_flight.fetch_sub(1, Ordering::Relaxed);
             });
         }
@@ -487,6 +504,25 @@ impl Worker {
     }
 }
 
+const QUEUE_LOOKAHEAD: usize = 50;
+
+// A chat video can transcode for ten minutes, so with two slots or more videos never take the last one.
+fn pick(queued: Vec<(String, bool)>, cap: usize, running: usize, videos: usize) -> Vec<(String, bool)> {
+    let video_cap = cap.saturating_sub(1).max(1);
+    let (mut free, mut videos) = (cap.saturating_sub(running), videos);
+    queued
+        .into_iter()
+        .filter(|(_, video)| {
+            if free == 0 || (*video && videos >= video_cap) {
+                return false;
+            }
+            free -= 1;
+            videos += usize::from(*video);
+            true
+        })
+        .collect()
+}
+
 struct JobLock(#[allow(dead_code)] std::fs::File, PathBuf);
 
 impl Drop for JobLock {
@@ -546,6 +582,34 @@ fn a_job_that_keeps_killing_the_worker_is_given_up() {
 }
 
 #[test]
+fn a_refused_original_is_deleted_unless_it_is_a_chat_file() {
+    let dir = std::env::temp_dir().join(format!("gryt-refused-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::new(dir.join("gryt"));
+    for key in ["quarantine/avatars/a", "quarantine/uploads/b"] {
+        store.put(key, b"not a picture", "image/png").unwrap();
+    }
+    let d = db::open(&dir).unwrap();
+    d.execute_batch(
+        "CREATE TABLE image_jobs (job_id TEXT PRIMARY KEY, file_id TEXT, status TEXT, raw_s3_key TEXT, raw_content_type TEXT, raw_bytes INTEGER, error_message TEXT, created_at TEXT, updated_at TEXT);
+         INSERT INTO image_jobs VALUES ('ja', 'a', 'queued', 'quarantine/avatars/a', 'image/png', 13, NULL, '1', '1'), ('jb', 'b', 'queued', 'quarantine/uploads/b', 'image/png', 13, NULL, '2', '2');",
+    )
+    .unwrap();
+    drop(d);
+    let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: None, backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: true, allow_unjailed: false, image_jail: None };
+    let w = Worker::new(cfg, Store::new(dir.join("gryt"))).unwrap();
+    w.run_one("ja");
+    w.run_one("jb");
+    let errors: i64 = w.db(|d| d.query_row("SELECT COUNT(*) FROM image_jobs WHERE status = 'error'", [], |r| r.get(0))).unwrap();
+    assert_eq!(errors, 2);
+    assert!(store.get("quarantine/avatars/a", 64).is_err());
+    assert!(!dir.join("gryt/quarantine/avatars/a.meta").exists());
+    assert_eq!(store.get("quarantine/uploads/b", 64).unwrap(), b"not a picture");
+    drop(w);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn idle_connections_do_not_lock_out_the_health_poll() {
     let dir = std::env::temp_dir().join(format!("gryt-health-{}", std::process::id()));
     let cfg = Config { data_dir: dir.clone(), concurrency: 1, poll_ms: 1000, health_port: 0, health_host: Some("127.0.0.1".into()), backfill_ms: 5000, backfill_batch: 1, version: "t".into(), production: false, allow_unjailed: false, image_jail: None };
@@ -559,6 +623,19 @@ fn idle_connections_do_not_lock_out_the_health_poll() {
     let _ = poll.read_to_string(&mut answer);
     assert!(answer.contains("\"status\":\"ok\""), "{answer:?}");
     drop(idle);
+}
+
+#[test]
+fn videos_leave_a_slot_for_pictures() {
+    let q = |jobs: &[(&str, bool)]| jobs.iter().map(|(id, v)| (id.to_string(), *v)).collect::<Vec<_>>();
+    let ids = |picked: Vec<(String, bool)>| picked.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    let queue = q(&[("v1", true), ("v2", true), ("v3", true), ("p1", false), ("p2", false)]);
+    assert_eq!(ids(pick(queue.clone(), 2, 0, 0)), ["v1", "p1"]);
+    assert_eq!(ids(pick(queue.clone(), 2, 1, 1)), ["p1"]);
+    assert_eq!(ids(pick(queue.clone(), 3, 0, 0)), ["v1", "v2", "p1"]);
+    assert_eq!(ids(pick(queue.clone(), 1, 0, 0)), ["v1"]);
+    assert!(pick(queue, 2, 2, 1).is_empty());
+    assert_eq!(ids(pick(q(&[("p1", false), ("p2", false), ("p3", false)]), 2, 0, 0)), ["p1", "p2"]);
 }
 
 #[test]

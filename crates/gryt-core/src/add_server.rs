@@ -95,7 +95,7 @@ fn parse_link(raw: &str) -> Option<ServerInput> {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     if parts.first() == Some(&"invite") {
         if let Some(code) = parts.get(1) {
-            return Some(ServerInput { host: DEFAULT_LEGACY_HOST.into(), code: normalize_code(&decode(code)) });
+            return Some(ServerInput { host: DEFAULT_LEGACY_HOST.into(), code: normalize_code(code) });
         }
     }
     (!host.is_empty()).then_some(ServerInput { host, code: String::new() })
@@ -199,6 +199,11 @@ pub fn members_line(members: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_legacy_invite_path_is_not_percent_decoded() {
+        assert_eq!(parse_link("https://gryt.chat/invite/ab%63").map(|i| i.code), Some("ab%63".into()));
+    }
     use crate::invite_dialog::Info;
 
     fn p(s: &str) -> (String, String) {

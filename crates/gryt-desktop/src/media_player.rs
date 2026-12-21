@@ -8,12 +8,7 @@ use crate::ui::Release;
 use gryt_core::protocol::Attachment;
 use gryt_core::video_player::{self as vp, State};
 
-#[cfg(target_os = "macos")]
-use crate::avplayer::{Player, Status};
-#[cfg(windows)]
-use crate::mf_player::{Player, Status};
-#[cfg(target_os = "linux")]
-use crate::mpv_player::{Player, Status};
+use crate::media_worker::{Player, Status};
 use crate::theme::{rgb, rgba};
 use crate::{icons, now_ms, theme as t, ui, Client};
 
@@ -191,7 +186,6 @@ pub use crate::mpv_player::available;
 #[cfg(not(target_os = "linux"))]
 pub fn available() -> bool { true }
 
-#[cfg(target_os = "linux")]
 fn picture_of(frame: std::sync::Arc<gpui::RenderImage>, radius: f32) -> AnyElement {
     gpui::img(gpui::ImageSource::Render(frame)).object_fit(gpui::ObjectFit::Contain).size_full().rounded(px(radius)).into_any_element()
 }
@@ -203,9 +197,6 @@ struct Seen {
     buffered: f64,
     shown: bool,
     silent: bool,
-    #[cfg(not(target_os = "linux"))]
-    frame: Option<gpui::SurfaceSource>,
-    #[cfg(target_os = "linux")]
     frame: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
@@ -236,9 +227,6 @@ fn look(id: &str) -> Seen {
             buffered: m.player.as_ref().map_or(0.0, Player::buffered_end),
             shown,
             silent: m.muted || level() == 0,
-            #[cfg(not(target_os = "linux"))]
-            frame: m.player.as_ref().and_then(surface),
-            #[cfg(target_os = "linux")]
             frame: {
                 m.seen = FRAME.load(Ordering::Relaxed);
                 if let Some(pixels) = m.player.as_ref().and_then(Player::frame_bgra)
@@ -250,29 +238,6 @@ fn look(id: &str) -> Seen {
             },
         }
     })
-}
-
-#[cfg(target_os = "macos")]
-fn surface(p: &Player) -> Option<gpui::SurfaceSource> {
-    p.frame().map(gpui::SurfaceSource::Surface)
-}
-
-#[cfg(windows)]
-fn surface(p: &Player) -> Option<gpui::SurfaceSource> {
-    p.frame()
-}
-
-#[cfg(target_os = "macos")]
-fn picture_of(f: gpui::SurfaceSource, radius: f32) -> AnyElement {
-    gpui::surface(f).size_full().rounded(px(radius)).into_any_element()
-}
-
-#[cfg(windows)]
-fn picture_of(f: gpui::SurfaceSource, radius: f32) -> AnyElement {
-    match f {
-        gpui::SurfaceSource::Underlay(id) => crate::video_presenter::video_tile(id, radius).into_any_element(),
-        f => gpui::surface(f).size_full().rounded(px(radius)).into_any_element(),
-    }
 }
 
 fn with(id: &str, f: impl FnOnce(&mut Media)) {

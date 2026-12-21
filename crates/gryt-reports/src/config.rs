@@ -177,12 +177,31 @@ fn asc() -> Option<AscConfig> {
         key_path: trimmed("REPORTS_ASC_KEY_PATH")?,
         app_id: trimmed("REPORTS_ASC_APP_ID")?,
         poll_minutes: int("REPORTS_ASC_POLL_MINUTES", 15, 5, 1440),
-        api: trimmed("REPORTS_ASC_API_URL").unwrap_or("https://api.appstoreconnect.apple.com".into()),
+        api: asc_api(trimmed("REPORTS_ASC_API_URL"))?,
     })
 }
 
+// The signed ASC token goes wherever this points, so plain http is only for a stand-in on this machine.
+fn asc_api(set: Option<String>) -> Option<String> {
+    let Some(api) = set else { return Some("https://api.appstoreconnect.apple.com".into()) };
+    let local = url::Url::parse(&api).ok().is_some_and(|u| {
+        u.scheme() == "http"
+            && match u.host() {
+                Some(url::Host::Domain(d)) => d == "localhost",
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                None => false,
+            }
+    });
+    if api.starts_with("https://") || local {
+        return Some(api);
+    }
+    eprintln!("[config] REPORTS_ASC_API_URL must be https, or http on loopback. TestFlight polling is off.");
+    None
+}
+
 fn triage() -> TriageConfig {
-    let key = trimmed("ANTHROPIC_API_KEY");
+    let key = trimmed("ANTHROPIC_API_KEY").or_else(|| trimmed("ANTHROPIC_AUTH_TOKEN"));
     let ollama_url = trimmed("REPORTS_OLLAMA_URL").unwrap_or_default();
     let provider = trimmed("REPORTS_TRIAGE_PROVIDER").unwrap_or(if ollama_url.is_empty() { "anthropic" } else { "ollama" }.into());
     let configured = if provider == "ollama" { !ollama_url.is_empty() } else { key.is_some() };
@@ -262,5 +281,21 @@ impl Config {
             oidc,
             started_at: crate::time::now_ms(),
         })
+    }
+}
+
+#[cfg(test)]
+mod asc_api_tests {
+    use super::asc_api;
+
+    #[test]
+    fn the_asc_url_is_https_or_loopback_http() {
+        assert_eq!(asc_api(None).as_deref(), Some("https://api.appstoreconnect.apple.com"));
+        for ok in ["https://asc.example", "http://127.0.0.1:9/asc", "http://[::1]:9", "http://localhost:9"] {
+            assert_eq!(asc_api(Some(ok.into())).as_deref(), Some(ok));
+        }
+        for bad in ["http://asc.example", "http://asc.example.localhost.attacker.example", "ftp://127.0.0.1"] {
+            assert!(asc_api(Some(bad.into())).is_none(), "{bad}");
+        }
     }
 }

@@ -190,7 +190,7 @@ fn leaving_beta() -> bool {
 
 fn installable(advertised: &str, bundled: Option<&str>, running: &str, leaving_beta: bool) -> bool {
     let stable = gryt_core::semver::prerelease(advertised).is_none();
-    bundled == Some(advertised) && (gryt_core::semver::gt(advertised, running) || leaving_beta && stable)
+    gryt_core::semver::parse(advertised).is_some() && bundled == Some(advertised) && (gryt_core::semver::gt(advertised, running) || leaving_beta && stable)
 }
 
 #[cfg(target_os = "macos")]
@@ -231,6 +231,16 @@ fn links_stay_inside(root: &Path, dir: &Path) -> bool {
             }
         })
     })
+}
+
+// A download staged and never put in place stays in temp, a whole app each, so a new launch clears them.
+#[cfg(target_os = "macos")]
+fn sweep_staged(temp: &Path) {
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("grytrs-update-") && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn fresh_dir(prefix: &str) -> std::io::Result<PathBuf> {
@@ -462,6 +472,7 @@ pub fn start() {
         if !signed_by_gryt(&app) {
             return;
         }
+        sweep_staged(&std::env::temp_dir());
     }
     #[cfg(windows)]
     {
@@ -671,6 +682,20 @@ mod tests {
     use super::*;
 
     #[cfg(target_os = "macos")]
+    #[test]
+    fn a_new_launch_clears_staged_downloads_only() {
+        let temp = scratch("sweep");
+        std::fs::create_dir_all(temp.join("grytrs-update-1.2.0-ab/unpacked/GrytRS.app")).unwrap();
+        std::fs::create_dir(temp.join("other")).unwrap();
+        std::fs::write(temp.join("grytrs-update-note"), b"x").unwrap();
+        sweep_staged(&temp);
+        let mut left: Vec<_> = std::fs::read_dir(&temp).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["grytrs-update-note", "other"]);
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[cfg(target_os = "macos")]
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("grytrs-updater-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -696,6 +721,7 @@ mod tests {
         assert!(installable("1.14.0", Some("1.14.0"), "1.15.0-beta.4", true));
         assert!(!installable("1.14.0-beta.2", Some("1.14.0-beta.2"), "1.15.0-beta.4", true));
         assert!(!installable("1.14.0", Some("1.13.0"), "1.15.0-beta.4", true));
+        assert!(!installable("latest", Some("latest"), "1.15.0-beta.4", true), "not a version isn't stable");
     }
 
     #[cfg(windows)]
