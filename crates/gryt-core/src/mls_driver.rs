@@ -1072,7 +1072,12 @@ impl Driver {
                 Err(e) if e.error == "no_group" => {
                     let group_id = Self::on(d, conversation_id, |d| d.group_record(conversation_id).map(|g| g.group_id.clone()).unwrap_or_default());
                     if let Err(e) = Self::call_in(d, "mls:group:create", json!({ "conversationId": conversation_id, "groupId": group_id }), vec![]).await {
-                        Self::on(d, conversation_id, |d| d.drop_group(conversation_id, Some(group)));
+                        // A copy that has read the log was registered, so the server's word alone doesn't remove it.
+                        Self::on(d, conversation_id, |d| {
+                            if d.group_record(conversation_id).is_some_and(|g| g.cursor == 0) {
+                                d.drop_group(conversation_id, Some(group));
+                            }
+                        });
                         return Err(e.into());
                     }
                 }
@@ -1258,12 +1263,13 @@ impl Driver {
 
     async fn rebuild(&mut self, conversation_id: &str) -> bool {
         let mine = self.device_id().to_string();
-        let Ok(got) = self.call("mls:groupinfo:get", json!({ "conversationId": conversation_id, "deviceId": mine }), vec![]).await else { return false };
+        // With no GroupInfo (a group from before there was one) the server decides from dates.
+        let got = self.call("mls:groupinfo:get", json!({ "conversationId": conversation_id, "deviceId": mine }), vec![]).await.ok();
         let Ok(listed) = self.call("mls:devices", json!({ "conversationId": conversation_id }), vec![]).await else { return false };
         let Ok(log) = self.call("mls:log:fetch", json!({ "conversationId": conversation_id, "after": 0, "limit": 1 }), vec![]).await else { return false };
         let Some(old_group_id) = log.body["group"]["groupId"].as_str().map(String::from) else { return false };
-        let Some(info) = bytes_of(&got.body["groupInfo"], &got.binary) else { return false };
-        let in_group = self.mls.group_info_device_ids(info).unwrap_or_default();
+        let info = got.as_ref().and_then(|g| bytes_of(&g.body["groupInfo"], &g.binary));
+        let in_group = info.map(|info| self.mls.group_info_device_ids(info).unwrap_or_default()).unwrap_or_default();
         let listed_ids: Vec<&str> = listed.body["devices"].as_array().into_iter().flatten().filter_map(|d| d["deviceId"].as_str()).collect();
         if in_group.iter().any(|id| listed_ids.contains(&id.as_str())) || self.group_record(conversation_id).is_some() {
             return self.group_record(conversation_id).is_some();
@@ -1957,5 +1963,71 @@ mod sender_from_leaf {
         p.d.drop_group("d", Some(&mut group));
         assert!(matches!(p.d.join_from(&w), Joined::NotOurs));
         assert!(p.d.records.groups.get("d").is_none());
+    }
+}
+
+#[cfg(test)]
+mod lost_groups {
+    use super::*;
+
+    const SCOPE: &str = "srv:lost";
+
+    struct Everyone;
+    impl MlsPins for Everyone {
+        fn person_of(&self, _: &str, _: &[u8; 32]) -> Option<String> {
+            Some("someone".into())
+        }
+        fn seen_on_mls(&self, _: &str) -> bool {
+            false
+        }
+        fn mark_seen_on_mls(&self, _: &str) {}
+    }
+    struct NoEvents;
+    impl MlsEvents for NoEvents {
+        fn on_message(&mut self, _: Decrypted) {}
+    }
+
+    // Answers each call by name and keeps the names it was asked, in order.
+    fn driver(answer: fn(&str) -> Value) -> (Driver, Arc<Mutex<Vec<String>>>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                log.lock().unwrap().push(r.name.clone());
+                let _ = r.reply.send(crate::transport::Reply { data: vec![answer(&r.name)], binary: vec![] });
+            }
+        });
+        let d = Driver::open(None, std::array::from_fn(|i| i as u8 + 3), SCOPE, "laptop", "me", Wire::new(tx), Arc::new(Everyone), Box::new(NoEvents), Box::new(|_| {})).unwrap();
+        (d, asked)
+    }
+
+    #[tokio::test]
+    async fn a_group_from_before_groupinfo_is_rebuilt_when_the_server_has_none() {
+        let (mut d, asked) = driver(|name| match name {
+            "mls:groupinfo:get" => json!({ "ok": false, "error": "no_group_info", "message": "None." }),
+            "mls:devices" => json!({ "ok": true, "devices": [] }),
+            "mls:log:fetch" => json!({ "ok": true, "group": { "groupId": "aa" }, "entries": [] }),
+            _ => json!({ "ok": true }),
+        });
+        assert!(d.rebuild("c").await);
+        assert!(d.group_record("c").is_some());
+        assert!(asked.lock().unwrap().contains(&"mls:group:replace".to_string()));
+    }
+
+    #[tokio::test]
+    async fn no_group_from_the_server_keeps_a_copy_that_has_read_the_log() {
+        let (mut d, _) = driver(|name| match name {
+            "mls:commit" => json!({ "ok": false, "error": "no_group", "message": "None." }),
+            _ => json!({ "ok": false, "error": "group_exists", "message": "Taken." }),
+        });
+        d.trust("c");
+        let mut group = d.mls.create_group(None).unwrap();
+        d.records.groups.insert("c".into(), GroupRecord { group_id: hex(group.group_id().as_slice()), cursor: 5, joined_epoch: 0, pending_commit: None });
+        let other = Mls::new(MlsDevice::create(&std::array::from_fn::<u8, 32, _>(|i| i as u8 + 4), SCOPE, "phone", now_s()).unwrap(), SCOPE, |_| true);
+        let kp = other.key_package(now_s()).unwrap().0;
+        let r = d.commit_with_retry("c", &mut group, |d, g| d.mls.add(g, std::slice::from_ref(&kp), now_s()).ok()).await;
+        assert!(r.is_err());
+        assert!(d.group_record("c").is_some());
     }
 }
