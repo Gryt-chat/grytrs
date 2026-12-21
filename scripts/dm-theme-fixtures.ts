@@ -28,12 +28,18 @@ const odd = [
   { ...base, background: { kind: "picture", file: "f1" } }, { ...base, background: { kind: "solid", color: "#zzzzzz" } }, { ...base, background: { kind: "gradient", from: "#000000", to: "#FFFFFF" } },
   { ...base, background: null }, { id: base.id, sent: base.sent, received: base.received }, { ...base, extra: true },
 ];
-const inputs = [...t.DM_THEME_PRESETS.map(({ name: _, ...theme }: { name: string }) => theme), ...odd, ...fills.map((sent) => ({ ...base, sent }))];
+const stored = t.DM_THEME_PRESETS.map(t.dmThemeOfPreset);
+const inputs = [...stored, ...odd, ...fills.map((sent) => ({ ...base, sent }))];
+const customs = [
+  ...colours.map((c) => ({ ...base, received: c, background: { kind: "solid", color: c } })),
+  ...colours.slice(0, 12).flatMap((from) => colours.slice(10).map((to) => ({ ...base, background: { kind: "gradient", from, to } }))),
+];
 
 const out = {
   presets: t.DM_THEME_PRESETS,
   text: fills.map((fill) => ({ fill, text: t.dmThemeText(fill) })),
   parse: inputs.map((input) => ({ input: input === undefined ? null : input, output: t.parseDmTheme(input) })),
+  look: [...stored, ...customs].flatMap((theme) => ["light", "dark"].map((mode) => ({ theme, mode, look: t.dmThemeLook(theme, mode), tokens: t.dmThemeTokens(theme, mode) }))),
 };
 writeFileSync(new URL("../crates/gryt-core/tests/dm_theme_fixtures.json", import.meta.url), JSON.stringify(out) + "\n");
 console.log(`${out.text.length} fills, ${out.parse.length} themes`);

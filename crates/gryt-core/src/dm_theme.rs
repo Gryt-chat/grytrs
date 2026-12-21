@@ -20,6 +20,14 @@ pub enum Background {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    pub sent: Fill,
+    pub received: String,
+    pub background: Background,
+}
+
+// What the server stores, the same in both modes; a preset's colours are a fallback for a client without it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DmTheme {
     pub id: String,
     pub sent: Fill,
@@ -27,11 +35,25 @@ pub struct DmTheme {
     pub background: Background,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Preset {
+    pub id: &'static str,
     pub name: &'static str,
-    pub theme: DmTheme,
+    pub light: Look,
+    pub dark: Look,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Light,
+    Dark,
+}
+
+// The only keys a stored theme has: the server refuses others and the parser keeps no others.
+pub const KEYS: [&str; 4] = ["id", "sent", "received", "background"];
+// The only app tokens a theme may override; text, status colours, fonts and sizes stay the app's.
+pub const TOKENS: [&str; 5] = ["accent", "onAccent", "bg", "surface", "surfaceRaised"];
 
 pub const MIN_CONTRAST: f64 = 4.5;
 
@@ -40,20 +62,25 @@ pub fn presets() -> Vec<Preset> {
     let gradient = |from: &str, to: &str| Fill::Gradient { from: from.into(), to: to.into() };
     let bg_solid = |color: &str| Background::Solid { color: color.into() };
     let bg_gradient = |from: &str, to: &str| Background::Gradient { from: from.into(), to: to.into() };
-    let p = |id: &str, name, sent, received: &str, background| Preset { name, theme: DmTheme { id: id.into(), sent, received: received.into(), background } };
+    let look = |sent, received: &str, background| Look { sent, received: received.into(), background };
+    let p = |id, name, light, dark| Preset { id, name, light, dark };
     vec![
-        p("ocean", "Ocean", gradient("#1d4ed8", "#0369a1"), "#dbeafe", bg_gradient("#0b1e3d", "#0c3b52")),
-        p("sunset", "Sunset", gradient("#c2410c", "#be185d"), "#ffedd5", bg_gradient("#3b0d1f", "#4a1d0b")),
-        p("forest", "Forest", gradient("#15803d", "#0f766e"), "#dcfce7", bg_solid("#0b2117")),
-        p("lavender", "Lavender", gradient("#6d28d9", "#7e22ce"), "#ede9fe", bg_gradient("#1e1033", "#2a1240")),
-        p("mono", "Mono", solid("#262626"), "#e5e5e5", Background::None),
-        p("midnight", "Midnight", solid("#4338ca"), "#1e293b", bg_solid("#020617")),
-        p("candy", "Candy", gradient("#be185d", "#9333ea"), "#fce7f3", bg_gradient("#3d0a2a", "#2a0b3d")),
+        p("ocean", "Ocean", look(gradient("#1d4ed8", "#0369a1"), "#dbeafe", bg_gradient("#eff6ff", "#e0f2fe")), look(gradient("#1d4ed8", "#0369a1"), "#1e3a5f", bg_gradient("#0b1e3d", "#0c3b52"))),
+        p("sunset", "Sunset", look(gradient("#c2410c", "#be185d"), "#ffedd5", bg_gradient("#fff7ed", "#fdf2f8")), look(gradient("#c2410c", "#be185d"), "#4a2418", bg_gradient("#3b0d1f", "#4a1d0b"))),
+        p("forest", "Forest", look(gradient("#15803d", "#0f766e"), "#dcfce7", bg_solid("#f0fdf4")), look(gradient("#15803d", "#0f766e"), "#163a26", bg_solid("#0b2117"))),
+        p("lavender", "Lavender", look(gradient("#6d28d9", "#7e22ce"), "#ede9fe", bg_gradient("#f5f3ff", "#faf5ff")), look(gradient("#6d28d9", "#7e22ce"), "#2e1f4d", bg_gradient("#1e1033", "#2a1240"))),
+        p("mono", "Mono", look(solid("#262626"), "#e5e5e5", Background::None), look(solid("#525252"), "#262626", Background::None)),
+        p("midnight", "Midnight", look(solid("#4338ca"), "#e0e7ff", bg_solid("#eef2ff")), look(solid("#4338ca"), "#1e293b", bg_solid("#020617"))),
+        p("candy", "Candy", look(gradient("#be185d", "#9333ea"), "#fce7f3", bg_gradient("#fdf2f8", "#faf5ff")), look(gradient("#be185d", "#9333ea"), "#4a1a38", bg_gradient("#3d0a2a", "#2a0b3d"))),
     ]
 }
 
 pub fn preset(id: &str) -> Option<Preset> {
-    presets().into_iter().find(|p| p.theme.id == id)
+    presets().into_iter().find(|p| p.id == id)
+}
+
+pub fn of_preset(p: &Preset) -> DmTheme {
+    DmTheme { id: p.id.into(), sent: p.dark.sent.clone(), received: p.dark.received.clone(), background: p.dark.background.clone() }
 }
 
 fn stops(fill: &Fill) -> Vec<&str> {
@@ -104,15 +131,77 @@ pub fn parse(v: &Value) -> Option<DmTheme> {
     Some(DmTheme { id: id.into(), sent, received, background })
 }
 
+fn ink(mode: Mode) -> &'static str {
+    if mode == Mode::Dark { "#ffffff" } else { "#000000" }
+}
+
+fn flip_lightness(hex: &str) -> String {
+    let c: Vec<f64> = [1, 3, 5].iter().map(|&i| f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0)) / 255.0).collect();
+    let shift = 1.0 - c.iter().cloned().fold(f64::MIN, f64::max) - c.iter().cloned().fold(f64::MAX, f64::min);
+    c.iter().fold("#".to_string(), |s, v| format!("{s}{:02x}", ((v + shift).clamp(0.0, 1.0) * 255.0).round() as u8))
+}
+
+// A custom colour picked in the other mode: lightness mirrored until the mode's text reads on it, or None.
+fn fit(color: &str, mode: Mode) -> Option<String> {
+    if contrast(color, ink(mode)) >= MIN_CONTRAST {
+        return Some(color.into());
+    }
+    let flipped = flip_lightness(color);
+    (contrast(&flipped, ink(mode)) >= MIN_CONTRAST).then_some(flipped)
+}
+
+fn fit_background(bg: &Background, mode: Mode) -> Background {
+    match bg {
+        Background::None => Background::None,
+        Background::Solid { color } => fit(color, mode).map_or(Background::None, |color| Background::Solid { color }),
+        Background::Gradient { from, to } => match (fit(from, mode), fit(to, mode)) {
+            (Some(from), Some(to)) => Background::Gradient { from, to },
+            _ => Background::None,
+        },
+    }
+}
+
+// The look for the app's current mode: a preset's own variant, or a custom theme fitted to the mode.
+pub fn look(theme: &DmTheme, mode: Mode) -> Look {
+    if let Some(p) = preset(&theme.id) {
+        return if mode == Mode::Dark { p.dark } else { p.light };
+    }
+    let received = fit(&theme.received, mode).unwrap_or_else(|| theme.received.clone());
+    Look { sent: theme.sent.clone(), received, background: fit_background(&theme.background, mode) }
+}
+
+// The app tokens to lay over the app theme while the conversation is open, in TOKENS order and nothing else.
+pub fn tokens(theme: &DmTheme, mode: Mode) -> Vec<(&'static str, String)> {
+    let l = look(theme, mode);
+    let accent = stops(&l.sent)[0].to_string();
+    let on_accent = text(&Fill::Solid { color: accent.clone() }).to_string();
+    let mut out = vec![("accent", accent), ("onAccent", on_accent)];
+    let (bg, surface) = match l.background {
+        Background::None => return out,
+        Background::Solid { color } => (color.clone(), color),
+        Background::Gradient { from, to } => (from, to),
+    };
+    out.extend([("bg", bg), ("surface", surface.clone()), ("surfaceRaised", surface)]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn every_preset_is_readable_and_round_trips() {
+    fn every_preset_is_readable_in_both_modes_and_round_trips() {
         for p in presets() {
-            assert_eq!(parse(&serde_json::to_value(&p.theme).unwrap()), Some(p.theme.clone()), "{}", p.name);
+            let stored = of_preset(&p);
+            assert_eq!(parse(&serde_json::to_value(&stored).unwrap()), Some(stored.clone()), "{}", p.name);
+            for (mode, l) in [(Mode::Light, &p.light), (Mode::Dark, &p.dark)] {
+                assert_eq!(&look(&stored, mode), l);
+                assert!(worst(&l.sent, text(&l.sent)) >= MIN_CONTRAST, "{} sent", p.name);
+                if let Background::Solid { color: c } | Background::Gradient { from: c, .. } = &l.background {
+                    assert!(contrast(c, ink(mode)) >= MIN_CONTRAST, "{} background", p.name);
+                }
+            }
         }
         assert_eq!(preset("sunset").map(|p| p.name), Some("Sunset"));
         assert!(preset("default").is_none());
