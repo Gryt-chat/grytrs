@@ -7,7 +7,8 @@ import { pathToFileURL } from "node:url";
 
 const dir = process.argv[2];
 if (!dir) throw new Error("usage: node scripts/dm-theme-fixtures.ts <path to a Gryt-chat/core checkout>");
-const t = await import(pathToFileURL(join(dir, "src/conversations/theme.ts")).href);
+const load = (file: string) => import(pathToFileURL(join(dir, "src/conversations", file)).href);
+const t = { ...(await load("theme.ts")), ...(await load("themePresets.ts")), ...(await load("themePatterns.ts")) };
 
 const hex = (n: number) => n.toString(16).padStart(2, "0");
 const greys = Array.from({ length: 16 }, (_, i) => `#${hex(i * 17).repeat(3)}`);
