@@ -111,7 +111,7 @@ pub(crate) fn camera(state: &State, conn: &Conn, p: &Value) {
         Value::Bool(b) => *b,
         _ => crate::js::truthy(p.get("enabled")),
     };
-    let stream = if p.is_object() { p.get("streamId").filter(|v| crate::js::truthy(Some(v))).map(crate::js::string).unwrap_or_default() } else { String::new() };
+    let stream = stream_id_or_empty(p.get("streamId"));
     if enabled && refused_as_unidentified(conn, c.as_ref()) {
         return;
     }
@@ -129,11 +129,20 @@ pub(crate) fn camera(state: &State, conn: &Conn, p: &Value) {
     crate::members::sync_all_clients(state);
 }
 
+fn short_id(s: &str) -> bool {
+    crate::js::len(s) <= MAX_ID_LENGTH
+}
+
+// A stream id from a client, or "" when it isn't a string or is over the cap, as TS's streamIdOrEmpty.
+fn stream_id_or_empty(v: Option<&Value>) -> String {
+    v.and_then(Value::as_str).filter(|s| short_id(s)).map(String::from).unwrap_or_default()
+}
+
 fn screen_shares(p: &Value) -> Vec<Value> {
     let Some(o) = p.as_object() else { return Vec::new() };
     let single = [json!({ "videoStreamId": o.get("videoStreamId"), "audioStreamId": o.get("audioStreamId") })];
     let raw: &[Value] = o.get("shares").and_then(Value::as_array).map_or(&single, |a| a.as_slice());
-    let id = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty() && crate::js::len(s) <= MAX_ID_LENGTH).map(String::from);
+    let id = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty() && short_id(s)).map(String::from);
     raw.iter()
         .take(MAX_SCREEN_SHARES)
         .filter_map(Value::as_object)
@@ -151,7 +160,7 @@ fn screen_shares(p: &Value) -> Vec<Value> {
 pub(crate) fn screen(state: &State, conn: &Conn, p: &Value) {
     let c = client(state, conn);
     let enabled = if p.is_object() { crate::js::truthy(p.get("enabled")) } else { crate::js::truthy(Some(p)) };
-    let field = |k: &str| if p.is_object() { p.get(k).filter(|v| crate::js::truthy(Some(v))).map(crate::js::string).unwrap_or_default() } else { String::new() };
+    let field = |k: &str| stream_id_or_empty(p.get(k));
     let (video, audio) = (field("videoStreamId"), field("audioStreamId"));
     if enabled && refused_as_unidentified(conn, c.as_ref()) {
         return;
@@ -205,7 +214,7 @@ pub(crate) fn framing(state: &State, conn: &Conn, p: &Value) {
 
 pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = client(state, conn) else { return };
-    let Some(stream) = p.as_str() else { return };
+    let Some(stream) = p.as_str().filter(|s| short_id(s)) else { return };
     let joining = !stream.is_empty();
     let sid = c.server_user_id.clone().unwrap_or_default();
     let sfu = state.sfu.get();
@@ -1027,6 +1036,13 @@ mod peer_tests {
 
     fn connected(state: &State, id: &str) -> bool {
         state.clients.lock().unwrap()[id].voice.is_connected_to_voice
+    }
+
+    #[test]
+    fn a_stream_id_is_a_string_under_the_cap_or_nothing() {
+        let id = |v: serde_json::Value| super::stream_id_or_empty(Some(&v));
+        assert_eq!(id(json!("x".repeat(128))), "x".repeat(128));
+        assert_eq!([id(json!("x".repeat(129))), id(json!(42)), id(json!(true)), super::stream_id_or_empty(None)], ["", "", "", ""], "a number used to come through as text");
     }
 
     #[test]
