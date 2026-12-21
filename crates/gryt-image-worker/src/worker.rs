@@ -250,9 +250,10 @@ impl Worker {
             None => video::transcode_video(&input, folder == "banners", &self.tools),
         }
         .map_err(|f| f.reason)?;
+        let poster = jail::poster_in_jail(&out.frame, self.cfg.image_jail.as_deref(), self.cfg.allow_unjailed).map_err(|f| f.reason)?;
         let (key, thumb_key) = (format!("{folder}/{file_id}.mp4"), format!("thumbnails/{file_id}.jpg"));
         self.store.put(&key, &out.video, "video/mp4")?;
-        self.store.put(&thumb_key, &out.poster, "image/jpeg")?;
+        self.store.put(&thumb_key, &poster, "image/jpeg")?;
         let updates = [("s3_key", s(&key)), ("mime", s("video/mp4")), ("size", n(out.video.len() as i64)), ("width", n(out.width)), ("height", n(out.height)), ("thumbnail_key", s(&thumb_key))];
         self.db(|d| db::update_file(d, file_id, &updates))?;
         self.db(|d| db::set_job_status(d, job_id, "done", None))?;
@@ -301,7 +302,10 @@ impl Worker {
             Ok(f) => f,
             Err(f) => return Ok(Err(f)),
         };
-        let poster = video::poster_from_frame(&frame)?;
+        let poster = match jail::poster_in_jail(&frame, self.cfg.image_jail.as_deref(), self.cfg.allow_unjailed) {
+            Ok(p) => p,
+            Err(f) => return Ok(Err(f)),
+        };
         let key = format!("thumbnails/{file_id}.jpg");
         self.store.put(&key, &poster, "image/jpeg")?;
         Ok(Ok(key))
