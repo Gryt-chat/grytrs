@@ -229,6 +229,7 @@ mod encrypted_since;
 mod not_encrypted;
 mod dm_info;
 mod dm_theme_sheet;
+mod dm_pattern;
 mod dm_list;
 mod dm_menu;
 mod drag_list;

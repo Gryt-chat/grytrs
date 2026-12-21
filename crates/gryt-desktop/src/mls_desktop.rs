@@ -333,6 +333,12 @@ impl Store {
                 .ok()
             }))
             .collect();
+        let mut lines = lines;
+        // The server's own lines (a theme change) come in plain, outside the archive.
+        for line in st.state.cache.get(conversation_id).into_iter().flatten().filter(|m| m.is_system_line()).cloned().collect::<Vec<_>>() {
+            let at = lines.iter().position(|m| m.created_at_ms() > line.created_at_ms()).unwrap_or(lines.len());
+            lines.insert(at, line);
+        }
         if let Some(last) = self.archive.messages(conversation_id).last() {
             let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
             let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));

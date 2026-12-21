@@ -1551,7 +1551,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child(div().flex().flex_col().min_w(px(0.0)).children(text))
+                .child(crate::dm_pattern::pill_on(div().flex().flex_col().min_w(px(0.0)).children(text)))
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
@@ -2955,6 +2955,15 @@ fn note_divider(icon: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+// A system line that opens with your own mention reads "You changed the theme".
+fn you_first(body: &str, me: &str) -> String {
+    let tail = format!("](mention:{me})");
+    match body.find(&tail).filter(|_| body.starts_with("[@") && !me.is_empty()) {
+        Some(at) if !body[..at].contains(']') => format!("You{}", &body[at + tail.len()..]),
+        _ => body.to_string(),
+    }
+}
+
 fn date_separator(label: &str) -> AnyElement {
     labelled_divider(label, t::BORDER, t::MUTED)
 }
@@ -2972,7 +2981,7 @@ fn labelled_divider(label: &str, line: u32, ink: u32) -> AnyElement {
         .child(crate::probe::probe(format!("date-sep:{label}")))
         .child(rule())
         .child(
-            div()
+            crate::dm_pattern::pill_on(div())
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(16.0))
@@ -3054,14 +3063,16 @@ fn row_inner(
     let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let apple = t::cupertino();
-    let ink = match (apple, system) {
-        (true, true) => imessage::secondary().into(),
-        (true, false) => imessage::ink(mine),
-        (false, true) => rgb(t::NEUTRAL_11),
-        (false, false) => rgb(t::NEUTRAL_12),
-    };
     let look = crate::message_style::style();
     let (compact, bubbles) = (look == gryt_core::message_style::Style::Compact, look == gryt_core::message_style::Style::Bubbles);
+    let dm_bubble = crate::appearance::dm_look().filter(|_| bubbles && !system).map(|l| if mine { l.sent } else { gryt_core::dm_theme::Fill::Solid { color: l.received } });
+    let ink = match (apple, system, &dm_bubble) {
+        (true, true, _) => imessage::secondary().into(),
+        (true, false, _) => imessage::ink(mine),
+        (false, true, _) => rgb(t::NEUTRAL_11),
+        (false, false, Some(f)) => crate::dm_theme_sheet::colour(gryt_core::dm_theme::text(f)),
+        (false, false, None) => rgb(t::NEUTRAL_12),
+    };
     let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
@@ -3079,6 +3090,7 @@ fn row_inner(
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
     };
     let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
+    let marked = if system { you_first(&marked, &view.me) } else { marked };
     let seen: Vec<(String, String)> = view
         .channels
         .iter()
@@ -3363,7 +3375,7 @@ fn row_inner(
             d.max_w(px(680.0))
                 .p(px(10.0))
                 .rounded(px(t::radius_md() + 10.0))
-                .bg(rgb(if held { bubble_lit } else { bubble_rest }))
+                .bg(dm_bubble.as_ref().map_or_else(|| rgb(if held { bubble_lit } else { bubble_rest }).into(), crate::dm_theme_sheet::paint))
         })
         .when(!bubbles, |d| {
             d.max_w_full()
@@ -5070,11 +5082,13 @@ pub fn pane(
                 .into_any_element()
         } else if empty {
             div()
+                .relative()
                 .flex()
                 .flex_1()
                 .items_center()
                 .justify_center()
                 .pb_4()
+                .children(crate::dm_pattern::behind_messages())
                 .child(
                     div()
                         .flex()
@@ -5104,6 +5118,7 @@ pub fn pane(
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
+                .children(crate::dm_pattern::behind_messages())
                 .child(
                     gpui::list(
                         list,
@@ -5224,5 +5239,15 @@ mod pill_tests {
         let (top, height) = pill_band(0.0, 22.0, 16.0);
         assert!((height - 16.752).abs() < 1e-3);
         assert!((top - ((22.0 - 16.752) / 2.0 + 16.0 * crate::theme::TEXT_LIFT_EM)).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod you_first_tests {
+    #[test]
+    fn only_a_leading_mention_of_me_becomes_you() {
+        assert_eq!(super::you_first("[@Mira](mention:u1) changed the theme", "u1"), "You changed the theme");
+        assert_eq!(super::you_first("[@Kari](mention:u2) changed the theme", "u1"), "[@Kari](mention:u2) changed the theme");
+        assert_eq!(super::you_first("[@Kari](mention:u2) added [@Mira](mention:u1)", "u1"), "[@Kari](mention:u2) added [@Mira](mention:u1)");
     }
 }
