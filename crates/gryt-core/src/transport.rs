@@ -91,7 +91,7 @@ pub async fn run_with_mls(
     mut on_event: impl FnMut(&Session, Event) -> bool,
 ) -> Result<(), Error> {
     let url = socketio::url(host, secure);
-    let (stream, _) = tokio::time::timeout(std::time::Duration::from_secs(10), tokio_tungstenite::connect_async(&url))
+    let (stream, _) = tokio::time::timeout(std::time::Duration::from_secs(10), crate::tls::ws_connect(&url, false))
         .await
         .map_err(|_| Error::Connect("timed out".into()))?
         .map_err(|e| Error::Connect(e.to_string()))?;

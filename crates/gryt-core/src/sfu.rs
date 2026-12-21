@@ -227,7 +227,7 @@ async fn handshake(url: &str, grant: &crate::protocol::VoiceGrant) -> Result<(Au
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
 
-    let (mut stream, _) = tokio_tungstenite::connect_async(url).await.map_err(|e| Error::Connect(format!("{url}: {e}")))?;
+    let (mut stream, _) = crate::tls::ws_connect(url, false).await.map_err(|e| Error::Connect(format!("{url}: {e}")))?;
 
     let frame = Envelope::new(events::CLIENT_JOIN, &grant.join_token)
         .and_then(|e| e.encode())
