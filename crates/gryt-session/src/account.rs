@@ -151,7 +151,7 @@ pub async fn certify_or_ticket(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES
         return Err(message("The certificate named another account.".into()));
     }
     if (certificate.x.as_str(), certificate.y.as_str()) != (key.public_jwk().x.as_str(), key.public_jwk().y.as_str()) {
-        return Err("The certificate is for a different key.".into());
+        return Err(message("The certificate is for a different key.".into()));
     }
     Ok(Account { tokens, key: key.secret_bytes(), certificate, at })
 }
