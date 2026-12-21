@@ -4,7 +4,7 @@ fn escape_len(s: &[u8]) -> usize {
     match s.get(1) {
         Some(b'[') => s[2..].iter().position(|b| (0x40..=0x7e).contains(b)).map_or(s.len(), |i| i + 3),
         Some(b']') => s[2..].iter().position(|&b| b == 7).map_or(s.len(), |i| i + 3),
-        Some(_) => 2,
+        Some(&b) => 1 + (b.leading_ones() as usize).max(1),
         None => 1,
     }
 }
@@ -249,6 +249,41 @@ fn ansi_wrap(s: &str, limit: usize) -> String {
     w.buf
 }
 
+// Drops escape sequences and control characters (keeps \n and \t) so logs can't drive the terminal.
+pub fn strip_controls(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        let introducer = match (c, it.peek()) {
+            ('\x1b', Some('[' | ']')) => it.next(),
+            ('\x1b', Some('\x30'..='\x7e')) => {
+                it.next();
+                continue;
+            }
+            ('\u{9b}' | '\u{9d}', _) => Some(if c == '\u{9b}' { '[' } else { ']' }),
+            ('\n' | '\t', _) => {
+                out.push(c);
+                continue;
+            }
+            (c, _) if c.is_control() => continue,
+            (c, _) => {
+                out.push(c);
+                continue;
+            }
+        };
+        if introducer == Some('[') {
+            it.by_ref().find(|n| ('\x40'..='\x7e').contains(n));
+            continue;
+        }
+        while let Some(n) = it.next() {
+            if n == '\x07' || n == '\u{9c}' || (n == '\x1b' && it.next_if_eq(&'\\').is_some()) {
+                break;
+            }
+        }
+    }
+    out
+}
+
 pub fn pad(text: &str, w: usize) -> String {
     format!("{text}{} ", " ".repeat(w.saturating_sub(width(text))))
 }
@@ -266,6 +301,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn escape_before_a_multibyte_char_is_not_a_panic() {
+        assert_eq!(width("a\x1bé b"), 3);
+        assert_eq!(wrap("\x1bé\x1b", 4), "\x1bé\x1b");
+    }
+
+    #[test]
     fn matches_lipgloss() {
         assert_eq!(MUTED.render(""), "\x1b[90m\x1b[m");
         assert_eq!(MUTED.render("a\n\nb"), "\x1b[90ma\x1b[m\n\x1b[90m\x1b[m \n\x1b[90mb\x1b[m");
@@ -280,5 +321,11 @@ mod tests {
         assert_eq!(block("ab", 5, 0), "ab   ");
         assert_eq!(block("ab    cd   ", 5, 0), "ab   \ncd   ");
         assert_eq!(block("   abcdefg", 5, 0), "     \nabcde\nfg   ");
+    }
+
+    #[test]
+    fn strips_terminal_controls() {
+        let raw = "a\x1b[31mred\x1b[m\x1b]0;title\x07b\x1b]52;c;eA==\x1b\\c\r\x1bé\u{9b}2Jd\te\nf\x08";
+        assert_eq!(strip_controls(raw), "aredbcéd\te\nf");
     }
 }

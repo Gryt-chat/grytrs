@@ -195,6 +195,11 @@ pub fn panel(
     hide_cursor_when_idle(hidden);
     let shown = crate::call_motion::fade("voice-chrome", !hidden, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     let popout = in_popout();
+    let text_chat = connected
+        && !popout
+        && !view.voice_sheet
+        && view.channels.iter().any(|c| c.id == open && c.text_in_voice)
+        && gryt_core::voice_grip::forced_full(view.voice_room());
 
     let body = if here.is_empty() && connected {
         crate::skeletons::voice_view()
@@ -229,7 +234,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.child(fullscreen_label(&name, &server, here.len(), shown))
                         } else {
-                            d.child(header(&name, here.len()))
+                            d.child(header(&name, here.len(), text_chat.then(|| text_chat_button(&name, open, cx))))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -248,10 +253,7 @@ pub fn panel(
     )
 }
 
-fn header(
-    channel_name: &str,
-    people: usize,
-) -> AnyElement {
+fn header(channel_name: &str, people: usize, text_chat: Option<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -282,6 +284,30 @@ fn header(
                 .text_color(rgb(t::MUTED))
                 .child(gryt_core::voice_call::people_line(people)),
         )
+        .children(text_chat.map(|b| div().self_center().child(b)))
+        .into_any_element()
+}
+
+// The call fills the middle, so this hides it and opens the voice channel's own chat.
+fn text_chat_button(channel_name: &str, channel_id: &str, cx: &mut Context<Client>) -> AnyElement {
+    let label = format!("{}'s text chat", crate::emoji::shortcodes(channel_name));
+    let id = channel_id.to_string();
+    ui::icon_button("voice-text-chat", ui::Tone::Neutral, ui::Size::XSmall)
+        .aria_label(label.clone())
+        .tooltip(ui::tip(label))
+        .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 16.0, t::TEXT))
+        .on_release(cx.listener(move |this, _, _, cx| {
+            let switch = {
+                let mut st = this.shared.lock().expect("ui state");
+                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+                st.hidden_for_chat = true;
+                st.open.as_deref() != Some(id.as_str())
+            };
+            if switch {
+                this.open_channel(&id);
+            }
+            cx.notify();
+        }))
         .into_any_element()
 }
 
@@ -990,21 +1016,21 @@ fn grid(
     let box_h = if popout { height } else { (height - CHROME_ABOVE).max(0.0) };
     let (usable_w, area_h, padding, controls) =
         voice_layout::grid_area(if popout { width } else { width - 24.0 }, box_h, popout);
-    let large = view.tile_layout == TileLayout::Large;
+    let large = crate::tile_picker::layout() == TileLayout::Large;
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
     let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
 
     if let Some(f) = focused_item(view, here, shares) {
         return focused(view, here, shares, f, padding, controls, cx);
     }
-    if view.tile_layout == TileLayout::Bento {
+    if crate::tile_picker::layout() == TileLayout::Bento {
         return bento(view, here, shares, &slots, usable_w, area_h, padding, controls, cx);
     }
     if !shares.is_empty() && usable_w > 0.0 && area_h > 0.0 {
         return share_grid(view, here, shares, usable_w, area_h, padding, controls, large, cx);
     }
 
-    if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && view.two_person == TwoPerson::Hero {
+    if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && crate::tile_picker::two() == TwoPerson::Hero {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
 
@@ -1802,5 +1828,30 @@ mod tests {
         assert_eq!(in_channel(&roster, "other", None, "me"), ["b"]);
         assert_eq!(in_channel(&roster, "voice", Some("voice"), "me"), ["a", "me"]);
         assert_eq!(in_channel(&roster, "other", Some("voice"), "me"), ["b"]);
+    }
+
+    #[test]
+    fn the_call_hidden_for_its_chat_stays_hidden_while_narrow_and_returns_when_wide() {
+        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        let mut st = crate::Shared { real_width: Some(900), voice_stop: Stop::At(PRESET_1), ..Default::default() };
+        st.in_voice = Some("v".into());
+        assert!(forced_full(st.voice_room()), "narrow enough that the call fills the middle");
+        st.voice_stop = Stop::Hidden;
+        st.hidden_for_chat = true;
+        assert!(!st.restore_hidden_for_chat());
+        assert_eq!(st.voice_stop, Stop::Hidden);
+        st.real_width = Some(2400);
+        assert!(st.restore_hidden_for_chat());
+        assert_eq!(st.voice_stop, Stop::At(PRESET_1));
+        assert!(!st.hidden_for_chat);
+    }
+
+    #[test]
+    fn hiding_the_call_another_way_drops_the_restore() {
+        use gryt_core::voice_grip::Stop;
+        let mut st = crate::Shared { real_width: Some(2400), voice_stop: Stop::Hidden, hidden_for_chat: true, ..Default::default() };
+        assert!(!st.restore_hidden_for_chat());
+        assert_eq!(st.voice_stop, Stop::Hidden);
+        assert!(!st.hidden_for_chat);
     }
 }

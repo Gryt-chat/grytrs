@@ -45,7 +45,7 @@ fn webrtc_audio_wanted(sfu: &Sfu, room_id: &str, senders: &std::collections::Has
 }
 
 fn room_changed(sfu: &Sfu, room_id: &str) {
-    if sfu.udp.is_some() {
+    if sfu.wt.is_some() {
         webrtc_audio_wanted(sfu, room_id, &sfu.audio.senders(room_id));
     }
 }

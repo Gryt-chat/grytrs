@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use crate::channel::{self, Link};
 
-pub const LABEL: &str = "chat.gryt.helper";
+// The Electron app registers chat.gryt.helper through SMAppService, so this one needs its own label.
+pub const LABEL: &str = "chat.gryt.rs.helper";
+const OLD_LABEL: &str = "chat.gryt.helper";
 pub const AGENTS_DIR_ENV: &str = "GRYT_RS_LAUNCH_AGENTS_DIR";
 
 fn home() -> PathBuf {
@@ -42,12 +44,21 @@ pub fn autostart_entry(binary: &Path) -> String {
 }
 
 fn entry_path() -> PathBuf {
+    entry_for(LABEL)
+}
+
+fn entry_for(label: &str) -> PathBuf {
     if cfg!(target_os = "macos") {
         let dir = std::env::var_os(AGENTS_DIR_ENV).filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join("Library/LaunchAgents"));
-        return dir.join(format!("{LABEL}.plist"));
+        return dir.join(format!("{label}.plist"));
     }
     let config = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
-    config.join(format!("autostart/{LABEL}.desktop"))
+    config.join(format!("autostart/{label}.desktop"))
+}
+
+// Only the file goes: booting out the old label could stop the Electron app's helper.
+fn forget_old_entry() {
+    let _ = std::fs::remove_file(entry_for(OLD_LABEL));
 }
 
 fn launchctl(args: &[&str]) {
@@ -77,10 +88,11 @@ fn domain() -> String {
 }
 
 pub fn is_registered() -> bool {
-    entry_path().exists()
+    entry_path().exists() || entry_for(OLD_LABEL).exists()
 }
 
 pub fn register(binary: &Path) -> io::Result<()> {
+    forget_old_entry();
     let path = entry_path();
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
     let text = if cfg!(target_os = "macos") { launch_agent(binary) } else { autostart_entry(binary) };
@@ -94,6 +106,7 @@ pub fn register(binary: &Path) -> io::Result<()> {
 }
 
 pub fn unregister() -> io::Result<()> {
+    forget_old_entry();
     if cfg!(target_os = "macos") {
         launchctl(&["bootout", &format!("{}/{LABEL}", domain())]);
     }
@@ -133,9 +146,9 @@ mod tests {
 
     #[test]
     fn a_login_item_turned_off_shows_in_the_disabled_list() {
-        let off = "disabled services = {\n\t\"chat.gryt.helper\" => disabled\n\t\"other\" => enabled\n}";
+        let off = "disabled services = {\n\t\"chat.gryt.rs.helper\" => disabled\n\t\"chat.gryt.helper\" => enabled\n}";
         assert!(disabled_in(off));
-        assert!(!disabled_in("disabled services = {\n\t\"chat.gryt.helper\" => enabled\n}"));
+        assert!(!disabled_in("disabled services = {\n\t\"chat.gryt.rs.helper\" => enabled\n\t\"chat.gryt.helper\" => disabled\n}"));
         assert!(!disabled_in(""));
     }
 

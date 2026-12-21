@@ -7,7 +7,7 @@ use tokio::sync::OnceCell;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::{header, StatusCode};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{accept_hdr_async, connect_async};
+use tokio_tungstenite::accept_hdr_async;
 
 static PENDING: Mutex<Option<(String, String)>> = Mutex::new(None);
 static PORT: OnceCell<u16> = OnceCell::const_new();
@@ -54,7 +54,7 @@ async fn bridge(tcp: tokio::net::TcpStream) {
     };
     let Ok(Ok(near)) = tokio::time::timeout(HANDSHAKE, accept_hdr_async(tcp, check)).await else { return };
     let Some(target) = target else { return };
-    let Ok(Ok((far, _))) = tokio::time::timeout(HANDSHAKE, connect_async(target)).await else { return };
+    let Ok(Ok((far, _))) = tokio::time::timeout(HANDSHAKE, crate::tls::ws_connect(target, false)).await else { return };
     let ((mut to_near, mut from_near), (mut to_far, mut from_far)) = (near.split(), far.split());
     loop {
         let sent = tokio::select! {
@@ -78,6 +78,7 @@ async fn pass<S: futures_util::Sink<Message> + Unpin>(message: Option<Result<Mes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio_tungstenite::connect_async;
 
     #[tokio::test]
     async fn only_the_engine_gets_through_once_and_packets_cross_both_ways() {
