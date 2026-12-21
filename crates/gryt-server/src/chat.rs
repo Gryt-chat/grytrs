@@ -253,6 +253,10 @@ fn history(state: &State, db: &Connection, conversation_id: &str, sid: &str, pay
     if let Err(refusal) = conversation_access(db, conversation_id, sid)? {
         return Ok(Err(refusal));
     }
+    // Not gated on being in the call: both clients fetch when the channel opens, before their voice join lands.
+    if crate::send::voice_text(db, conversation_id)? == Some(false) {
+        return Ok(Err(crate::send::VOICE_TEXT_OFF.into()));
+    }
     let limit = payload.get("limit").and_then(Value::as_f64).map_or(50, |l| l.floor().clamp(1.0, 100.0) as i64);
     let date = |k: &str| payload.get(k).and_then(Value::as_str).and_then(crate::time::parse_iso).map(crate::time::iso);
     let (before, after) = (date("before"), date("after"));

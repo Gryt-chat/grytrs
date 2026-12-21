@@ -75,6 +75,11 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
         }
         Ok(Ok(_)) => {}
     }
+    match crate::send::voice_text(&db, &id) {
+        Err(e) => return failed(e),
+        Ok(Some(false)) => return json(StatusCode::FORBIDDEN, &json!({ "error": "text_disabled", "message": crate::send::VOICE_TEXT_OFF })),
+        Ok(_) => {}
+    }
     let before = match before {
         Some(None) => return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": "Invalid time value" })),
         Some(Some(ms)) => Some(crate::time::iso(ms)),

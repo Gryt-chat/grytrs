@@ -87,8 +87,29 @@ pub(crate) fn with_sender(mut m: Message, user: Option<&members::User>) -> Messa
     m
 }
 
+// None for anything but a voice channel, else whether its text chat is on.
+pub(crate) fn voice_text(db: &Connection, channel_id: &str) -> rusqlite::Result<Option<bool>> {
+    Ok(crate::db::channels::list_channels(db)?.into_iter().find(|c| c.channel_id == channel_id && c.kind == "voice").map(|c| c.text_in_voice))
+}
+
+pub(crate) fn in_call(clients: &std::collections::HashMap<String, crate::http::Client>, sid: &str, channel_id: &str) -> bool {
+    clients.values().any(|c| c.server_user_id.as_deref() == Some(sid) && c.voice.has_joined_channel && c.voice.voice_channel_id == channel_id)
+}
+
+pub(crate) const VOICE_TEXT_OFF: &str = "Text chat is disabled in this voice channel";
+
+// Why this person can't react, vote or edit in a voice channel's text, or None when they can.
+pub(crate) fn voice_write_refusal(state: &State, db: &Connection, sid: &str, channel_id: &str) -> rusqlite::Result<Option<&'static str>> {
+    Ok(match voice_text(db, channel_id)? {
+        None => None,
+        Some(false) => Some(VOICE_TEXT_OFF),
+        Some(true) => (!in_call(&state.clients.lock().unwrap(), sid, channel_id)).then_some("You must be connected to this voice channel"),
+    })
+}
+
 pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
     let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
+    let voice = voice_text(db, channel_id)?.is_some();
     let gated = permissions::scoped_channel_ids(db).is_none_or(|s| s.contains(channel_id));
     let clients = state.clients.lock().unwrap();
     let mut view: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
@@ -101,6 +122,9 @@ pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &st
             continue;
         }
         let sid = c.server_user_id.clone().unwrap_or_default();
+        if voice && !in_call(&clients, &sid, channel_id) {
+            continue;
+        }
         if gated {
             let ok = *view.entry(sid.clone()).or_insert_with(|| permissions::visible_channel_ids(db, Some(&sid), c.gryt_user_id.as_deref()).contains(channel_id));
             if !ok {
@@ -292,6 +316,16 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     if members::user_by_server_id(db, sid)?.is_none_or(|u| u.gryt_user_id != gryt) {
         refuse("Identity verification failed".into());
         return Ok(());
+    }
+    if let Some(text_on) = voice_text(db, conversation_id)? {
+        if !text_on {
+            refuse("Text chat is disabled in this voice channel".into());
+            return Ok(());
+        }
+        if !in_call(&state.clients.lock().unwrap(), sid, conversation_id) {
+            refuse("You must be connected to this voice channel to send messages".into());
+            return Ok(());
+        }
     }
 
     let text = payload.get("text").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
@@ -653,5 +687,32 @@ mod tests {
     fn nonce_ids_are_the_uuid_package_s_v5() {
         assert_eq!(super::message_id_for_nonce("user_1", "general", "n-1"), "1277ff84-104e-5e0f-8c28-dd1e87a1c230");
         assert_eq!(super::message_id_for_nonce("u", "dm_é", "😀"), "e3d1047b-a0d5-58e5-a891-a11a39d83e9d");
+    }
+
+    #[test]
+    fn voice_channel_text_belongs_to_whoever_is_in_the_call() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        db.execute_batch("INSERT INTO channels (channel_id, name, type, position, text_in_voice, created_at, updated_at) VALUES ('general', 'g', 'text', 0, 1, '', ''), ('lounge', 'l', 'voice', 1, 1, '', ''), ('quiet', 'q', 'voice', 2, 0, '', '');").unwrap();
+        let text = |id| super::voice_text(&db, id).unwrap();
+        assert_eq!((text("general"), text("lounge"), text("quiet"), text("dm_x")), (None, Some(true), Some(false), None));
+
+        let mut clients = std::collections::HashMap::new();
+        let mut c = crate::http::Client { server_user_id: Some("ua".into()), ..Default::default() };
+        (c.voice.has_joined_channel, c.voice.voice_channel_id) = (true, "lounge".into());
+        clients.insert("a".to_string(), c);
+        clients.insert("a2".to_string(), crate::http::Client { server_user_id: Some("ua".into()), ..Default::default() });
+        clients.insert("b".to_string(), crate::http::Client { server_user_id: Some("ub".into()), ..Default::default() });
+        assert!(super::in_call(&clients, "ua", "lounge"), "a second device of someone in the call counts");
+        assert!(!super::in_call(&clients, "ua", "quiet"));
+        assert!(!super::in_call(&clients, "ub", "lounge"));
+
+        let state = crate::http::State::new(crate::Config::from_map(&Default::default()), None);
+        *state.clients.lock().unwrap() = clients;
+        let refusal = |sid, id| super::voice_write_refusal(&state, &db, sid, id).unwrap();
+        assert_eq!(refusal("ua", "lounge"), None);
+        assert_eq!(refusal("ub", "lounge"), Some("You must be connected to this voice channel"), "a reaction from outside the call");
+        assert_eq!(refusal("ua", "quiet"), Some(super::VOICE_TEXT_OFF));
+        assert_eq!((refusal("ub", "general"), refusal("ub", "dm_x")), (None, None));
     }
 }
