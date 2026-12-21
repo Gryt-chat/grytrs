@@ -128,10 +128,16 @@ pub fn go_quote(value: &str) -> String {
             '\t' => out += "\\t",
             '\x0b' => out += "\\v",
             c if (c as u32) < 0x20 || c as u32 == 0x7f => out += &format!("\\x{:02x}", c as u32),
+            c if !go_printable(c) => out += &format!("\\u{:04x}", c as u32),
             c => out.push(c),
         }
     }
     out + "\""
+}
+
+// The common non-printing characters strconv.Quote escapes: C1 controls, non-ASCII spaces, separators and format marks.
+fn go_printable(c: char) -> bool {
+    !matches!(c, '\u{80}'..='\u{a0}' | '\u{ad}' | '\u{1680}' | '\u{2000}'..='\u{200f}' | '\u{2028}'..='\u{202f}' | '\u{205f}'..='\u{206f}' | '\u{3000}' | '\u{feff}')
 }
 
 pub fn slug(value: &str) -> String {
@@ -301,13 +307,22 @@ pub fn mkdir_private(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
+// Writes a fresh 0600 file beside the target and renames it over, so a crash never leaves half a profile.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = path.with_file_name(format!(".{name}.{}-{seq}.tmp", std::process::id()));
     let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(data)
+    let result = options.open(&temp).and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all())).and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 pub fn ports_in_use(profiles: &[Profile]) -> Vec<i64> {
@@ -349,6 +364,7 @@ mod tests {
     #[test]
     fn quotes_like_strconv() {
         assert_eq!(go_quote("a\"b\\c\n\x01ø"), "\"a\\\"b\\\\c\\n\\x01ø\"");
+        assert_eq!(go_quote("a\u{2028}b\u{feff}\u{a0}\u{85}"), "\"a\\u2028b\\ufeff\\u00a0\\u0085\"");
     }
 
     #[test]
@@ -369,5 +385,36 @@ mod tests {
     fn timestamp_shape() {
         let t = now_rfc3339();
         assert!(t.ends_with('Z') && t.len() >= 20 && &t[4..5] == "-" && &t[10..11] == "T", "{t}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_swaps_the_file_in_whole() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!("gryt-cli-atomic-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("profile.json");
+        fs::write(&path, "old").unwrap();
+        let mut reader = fs::File::open(&path).unwrap();
+        write_private(&path, b"new").unwrap();
+        let mut seen = String::new();
+        reader.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "old", "a reader saw the file rewritten in place");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "a temp file was left behind");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_tightens_an_existing_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("gryt-cli-private-{}", std::process::id()));
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, b"new").unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let _ = fs::remove_file(&path);
     }
 }

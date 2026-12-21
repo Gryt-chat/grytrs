@@ -48,6 +48,8 @@ openmls_rust_crypto = "0.6"
 openmls_traits = "0.6"
 # WHATWG URL parsing for status-card links, as `new URL` reads them. Already built for gpui.
 url = "2.5"
+# Page charsets for link previews, as TextDecoder reads them. Already in the tree through xim-ctext.
+encoding_rs = "0.8.44"
 
 # The mDNS socket: reuse of port 5353 and the multicast options. Already in the tree through tokio.
 socket2 = { version = "0.6", features = ["all"] }

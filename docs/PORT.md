@@ -47,7 +47,7 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 5. **Voice and video.** Done on macOS (2026-11-25), and the camera's rate
    control on Windows (#934). 4K at 240 fps stays open: neither machine's
    encoder reaches it end to end. Sound was first heard through the port on macOS on 2026-11-24.
-6. **Services.** The server and the SFU, after the client.
+6. **Services.** The server and the SFU, after the client. Both are done and ship as Docker images, along with the image worker.
 
 Server administration, and identity and onboarding have no open rows.
 Channels and threads have none.
@@ -3543,7 +3543,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       settings and open the bug report dialog on that kind. Show me around
       closes settings and starts the tour. Checked the page with
       `usersettings about`.
-      Blocked in part. The version is 0.1.0, the port's own. The Updates
+      Blocked in part. The version is the crate's own, read from `CARGO_PKG_VERSION`. The Updates
       page beside it is `updates_page.rs`, with the updater below.
 - [x] `developerSettings`, in `developer.rs`, as Settings > Developer.
       Gryt shows it in a dev build, and this port is one. It has the Dev
@@ -3616,13 +3616,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `semver` 7.7.4 and Gryt's own file ran under node and gave 56
       versions, 1225 comparisons, 144 feed choices, 18 tag lists, 10 header
       sets and 5 messages. The Rust matches all of them. On macOS GrytRS
-      updates itself (`updater.rs`, GRYT-2283): 10 s after launch and every
-      10 minutes it reads Gryt-chat/grytrs's `releases.atom`, takes the newest
+      updates itself (`updater.rs`, GRYT-2283): 10 s after launch, every
+      10 minutes and when the window gets focus (at most every five minutes) it reads Gryt-chat/grytrs's `releases.atom`, takes the newest
       tag with a `latest-mac-rs.yml`, downloads its zip, checks the sha512
       and that the unpacked app is signed by Gryt's team, and swaps it in
       once nobody's in a call and the window is behind something. The app
       restarts in under a second, and "Gryt updated to vX" with What's new
-      shows when the window is next looked at. `GRYT_RS_UPDATE_FEED` points
+      shows when the window is next looked at. A downloaded update that
+      hasn't been swapped in goes in when you quit (`apply_on_quit`). The Mac
+      app installs from a DMG, and the zip is only for the updater. An app
+      that isn't in Applications can't update, and the update bar says so. `GRYT_RS_UPDATE_FEED` points
       it at a stand-in, in any build; `scripts/update-manifest.sh` writes the manifest and its
       `.sig`. Only a manifest signed with a key in `update_sign::KEYS` is installed.
       The restart comes back to the same window frame (windowed, maximized
@@ -3652,7 +3655,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `GrytRS.exe` beside one `app-<version>` folder per version and a
       `current` file naming the one to start. An update unpacks next to the
       running version, switches `current` and restarts through the
-      launcher. A version that fails to stay up for 20 s twice is rolled
+      launcher, and an update replaces the launcher too. A version that fails to stay up for 20 s twice is rolled
       back on the next start and skipped by later checks. Shortcuts,
       `gryt://`, Start with Windows and the toast activator point at the
       launcher. Checked against a loopback feed in a scratch profile: setup
@@ -4701,8 +4704,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Services
 
-The server and the SFU are next after the client (decided 2026-11-18, see
-`PLAN.md`). The rest are listed so the shape of a full Rust Gryt is written down.
+The server and the SFU came after the client (decided 2026-11-18). The rest are listed so the shape of a full Rust Gryt is written down.
 
 - [x] `packages/server`: ported, 0 diffs in `scripts/server-parity` (`SERVER.md`).
 - [x] `packages/sfu`: ported, 0 diffs against the Go SFU (`SFU.md`). WebRTC is not ported, since the own transports replace it.

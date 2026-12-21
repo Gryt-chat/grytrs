@@ -58,6 +58,10 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Clocked<S> {
 }
 
 fn idle_cutoff(now: i64, idle_days: u64) -> i64 {
+    // IDLE_DAYS=0 means never prune; as a cutoff it would forget every device.
+    if idle_days == 0 {
+        return i64::MIN;
+    }
     now.saturating_sub(i64::try_from(idle_days).unwrap_or(i64::MAX).saturating_mul(DAY))
 }
 
@@ -148,6 +152,7 @@ mod tests {
     #[test]
     fn a_huge_idle_days_prunes_nothing() {
         assert_eq!(super::idle_cutoff(1_000, 1), 1_000 - 86_400_000);
+        assert_eq!(super::idle_cutoff(1_000, 0), i64::MIN);
         assert_eq!(super::idle_cutoff(1_000, 1_000_000_000_000), 1_000 - i64::MAX);
         assert_eq!(super::idle_cutoff(i64::MIN + 5, u64::MAX), i64::MIN);
     }

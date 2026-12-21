@@ -186,6 +186,12 @@ pub struct Conn {
 }
 
 impl Conn {
+    #[cfg(test)]
+    pub(crate) fn test(id: &str) -> Conn {
+        let (out, _) = mpsc::channel(64);
+        Conn { id: id.into(), host: None, user_agent: None, seq: 0, connected_at: 0, ip: String::new(), own_address: false, out, slow: Default::default() }
+    }
+
     fn push(&self, frame: Option<Frame>) {
         if let Err(mpsc::error::TrySendError::Full(_)) = self.out.try_send(frame) {
             self.slow.notify_one();
