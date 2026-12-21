@@ -230,8 +230,12 @@ pub fn grab_frame(input: &Path, t: &Tools) -> Result<Vec<u8>, Fail> {
     Err(fail(true, "no video frame could be decoded"))
 }
 
+// ffmpeg's answer is decoded outside the jail, so only the PNG it was asked for reaches a decoder.
 pub fn poster_from_frame(frame: &[u8]) -> Result<Vec<u8>, String> {
-    let s = decode::still(frame, decode::format(frame)?, false)?;
+    if decode::format(frame)? != ImageFormat::Png {
+        return Err("ffmpeg's frame wasn't a PNG".into());
+    }
+    let s = decode::still(frame, ImageFormat::Png, false)?;
     let img = pixels::fit(s.img, POSTER_WIDTH, None, true, true);
     let rgb = image::DynamicImage::ImageRgba8(img).into_rgb8();
     let mut out = Vec::new();
@@ -351,5 +355,8 @@ mod tests {
         let jpeg = poster_from_frame(&png).unwrap();
         assert_eq!(image::GenericImageView::dimensions(&image::load_from_memory(&jpeg).unwrap()), (320, 180));
         assert!(poster_from_frame(b"not a picture").is_err());
+        let mut gif = Vec::new();
+        image::RgbImage::new(64, 36).write_to(&mut Cursor::new(&mut gif), ImageFormat::Gif).unwrap();
+        assert_eq!(poster_from_frame(&gif).unwrap_err(), "ffmpeg's frame wasn't a PNG");
     }
 }
