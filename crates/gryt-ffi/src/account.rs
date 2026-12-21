@@ -10,6 +10,26 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::{push, Events, HostStorage};
 
 static PENDING: Mutex<Option<(Pkce, Where)>> = Mutex::new(None);
+static SHOWN: Mutex<Option<gryt_core::approve_ticket::Shown>> = Mutex::new(None);
+
+// Another device of this account asks to be approved; shown only once the ticket checks out, as on the desktop.
+pub fn asked(store: Arc<HostStorage>, events: &Events, ask_id: String, ticket: String) {
+    use gryt_core::approve_ticket as at;
+    let events = events.clone();
+    run("approve-ask", async move {
+        let Some(a) = account::load(&*store) else { return };
+        let Ok(r) = gryt_core::http::get(&at::jwks_url(&a.at.identity_service), 64 * 1024).await else { return };
+        if !(200..300).contains(&r.status) {
+            return;
+        }
+        let keys = at::keys_from(&r.body);
+        let device = at::check(&ticket, &a.certificate.sub, gryt_core::pairing_relay::now_ms(), &keys, SHOWN.lock().expect("shown").get_or_insert_with(Default::default));
+        let Some(device) = device else { return };
+        let ask = json!({ "type": "approve_ask", "ask_id": ask_id, "title": at::prompt_title(&device), "body": at::PROMPT_BODY, "approve": at::APPROVE, "not_me": at::NOT_ME, "not_me_title": at::NOT_ME_TITLE, "not_me_body": at::NOT_ME_BODY });
+        push(&events, ask);
+    });
+}
+
 static SESSIONS: Mutex<Vec<UnboundedSender<Command>>> = Mutex::new(Vec::new());
 
 pub fn listen(commands: UnboundedSender<Command>) {
