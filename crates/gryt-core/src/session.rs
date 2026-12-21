@@ -476,10 +476,10 @@ pub struct Session {
     info: Option<protocol::ServerInfo>,
     sfu_hosts: Vec<String>,
     silence_ms: u64,
+    account_unreadable: bool,
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
-    account_unreadable: bool,
     host: String,
     sid: Option<String>,
     contact_prefs: Option<crate::contact_prefs::Prefs>,
@@ -533,10 +533,10 @@ impl Session {
             info: None,
             sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
+            account_unreadable: false,
             silence_ms: 45_000,
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
-            account_unreadable: false,
         }
     }
 
