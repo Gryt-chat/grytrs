@@ -5,12 +5,57 @@ use gryt_core::bento_layout as bento;
 
 use gryt_core::voice_layout::{compute_grid_layout, GRID_GAP, PIP_HEIGHT, PIP_INSET, PIP_WIDTH};
 use crate::voice_view::{TileLayout, TwoPerson};
-use crate::{theme as t, Client, Shared};
+use crate::{theme as t, Client};
 
 const REFERENCE: (f32, f32) = (880.0, 495.0);
 const SAMPLE_COUNT: usize = 9;
 const SWATCH: (f32, f32) = (132.0, 74.0);
 const ACCENT_A3: u32 = 0x968aff24;
+
+static CHOICE: std::sync::Mutex<(TileLayout, TwoPerson)> = std::sync::Mutex::new((TileLayout::Bento, TwoPerson::Hero));
+
+pub fn layout() -> TileLayout {
+    CHOICE.lock().expect("tile layout").0
+}
+
+pub fn two() -> TwoPerson {
+    CHOICE.lock().expect("tile layout").1
+}
+
+pub fn layout_from(key: &str) -> TileLayout {
+    match key {
+        "meet" => TileLayout::Meet,
+        "large" => TileLayout::Large,
+        _ => TileLayout::Bento,
+    }
+}
+
+fn layout_key(l: TileLayout) -> &'static str {
+    match l {
+        TileLayout::Bento => "bento",
+        TileLayout::Meet => "meet",
+        TileLayout::Large => "large",
+    }
+}
+
+pub fn show_layout(l: TileLayout) {
+    CHOICE.lock().expect("tile layout").0 = l;
+}
+
+fn set_layout(l: TileLayout) {
+    show_layout(l);
+    crate::user_store_file::set("voiceTileLayout", layout_key(l).into());
+}
+
+fn set_two(two: TwoPerson) {
+    CHOICE.lock().expect("tile layout").1 = two;
+    crate::user_store_file::set("voiceTwoPersonLayout", if two == TwoPerson::Equal { "equal" } else { "hero" }.into());
+}
+
+pub fn load(store: &gryt_core::user_store::UserStore) {
+    let two = if store.get("voiceTwoPersonLayout", "hero".into()).as_str() == Some("equal") { TwoPerson::Equal } else { TwoPerson::Hero };
+    *CHOICE.lock().expect("tile layout") = (layout_from(store.get("voiceTileLayout", "bento".into()).as_str().unwrap_or("bento")), two);
+}
 
 const OPTIONS: &[(TileLayout, &str, &str)] = &[
     (TileLayout::Bento, "Fill the view", "No empty space. Screens and cameras get the most room."),
@@ -112,17 +157,17 @@ fn choice(id: &'static str, selected: bool, swatch: gpui::Div, label: &'static s
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_center().child(hint))
 }
 
-fn two_picker(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let large = view.tile_layout == TileLayout::Large;
+fn two_picker(cx: &mut Context<Client>) -> AnyElement {
+    let large = layout() == TileLayout::Large;
     div()
         .flex()
         .flex_wrap()
         .gap_3()
         .children(TWO_OPTIONS.iter().map(|(two, label, hint)| {
             let two = *two;
-            choice(label, view.two_person == two, two_swatch(two, large), label, hint).on_release(
-                cx.listener(move |this, _, _, cx| {
-                    this.shared.lock().expect("ui state").two_person = two;
+            choice(label, self::two() == two, two_swatch(two, large), label, hint).on_release(
+                cx.listener(move |_, _, _, cx| {
+                    set_two(two);
                     cx.notify();
                 }),
             )
@@ -139,8 +184,8 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
             let layout = *layout;
             let swatch = if layout == TileLayout::Bento { bento_swatch() } else { grid_swatch(layout == TileLayout::Large) };
             choice(label, current == layout, swatch, label, hint).on_release(
-                cx.listener(move |this, _, _, cx| {
-                    this.shared.lock().expect("ui state").tile_layout = layout;
+                cx.listener(move |_, _, _, cx| {
+                    set_layout(layout);
                     cx.notify();
                 }),
             )
@@ -148,14 +193,14 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
+pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
     let esports = c.esports_mode;
-    let two = (view.tile_layout != TileLayout::Bento).then(|| {
+    let two = (layout() != TileLayout::Bento).then(|| {
         group(
             "Two people",
             "With exactly two of you in a channel and nobody sharing a screen. One large and one small is what a video call usually does; same size is better when you are both doing something rather than talking to each other.",
         )
-        .child(two_picker(view, cx))
+        .child(two_picker(cx))
     });
     div()
         .flex()
@@ -196,7 +241,7 @@ pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str
         .child(group(
             "Tile layout",
             "How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.",
-        ).child(picker(view.tile_layout, cx)))
+        ).child(picker(layout(), cx)))
         .children(two)
         .into_any_element()
 }
