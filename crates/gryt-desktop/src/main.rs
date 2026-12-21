@@ -228,6 +228,7 @@ mod hidden_dms;
 mod encrypted_since;
 mod not_encrypted;
 mod dm_info;
+mod dm_theme_sheet;
 mod dm_list;
 mod dm_menu;
 mod drag_list;
@@ -11069,7 +11070,7 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> 
 pub fn shown(mut s: Shared) -> Shared {
     let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
-    appearance::set_dm_theme(dm_theme.and_then(|c| gryt_core::dm_theme::parse(c.theme.as_ref()?)));
+    appearance::set_dm_theme(dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored)));
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         if let Some(c) = group_dm::group(&s.host, &id) {
             (s.dm_seal, s.dm_blocked) = group_dm::shown(&group_dm::decision(&s, &c));

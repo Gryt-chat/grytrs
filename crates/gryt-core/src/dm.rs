@@ -174,6 +174,7 @@ pub fn same_list(a: &[Conversation], b: &[Conversation]) -> bool {
             x.conversation_id == y.conversation_id
                 && last_activity(x) == last_activity(y)
                 && face(x) == face(y)
+                && x.theme == y.theme
         })
 }
 
@@ -241,6 +242,14 @@ mod tests {
         assert_eq!(conversation_title(&group), "Build log");
         group.name = Some("   ".into());
         assert_eq!(conversation_title(&group), "Kari, Jon");
+    }
+
+    #[test]
+    fn a_new_theme_alone_changes_the_list() {
+        let mut themed = dm("c1", None);
+        themed.theme = Some(serde_json::json!({ "id": "mono" }));
+        assert!(same_list(&[dm("c1", None)], &[dm("c1", None)]));
+        assert!(!same_list(&[dm("c1", None)], &[themed]));
     }
 
     #[test]
