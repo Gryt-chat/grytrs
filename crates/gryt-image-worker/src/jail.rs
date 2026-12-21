@@ -15,6 +15,7 @@ use crate::reencode::{Reencoded, Use, reencode};
 const JAIL_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const JAIL_TIMEOUT_MS: u64 = 60_000;
 const MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
+const MAX_POSTER_BYTES: usize = 4 * 1024 * 1024;
 pub const JAIL_FAILED: i32 = 125;
 
 pub fn pack(out: &Reencoded) -> Vec<u8> {
@@ -83,7 +84,10 @@ pub fn entry(_use_arg: Option<&str>) -> i32 {
 #[cfg(unix)]
 pub fn entry(use_arg: Option<&str>) -> i32 {
     let run = || -> Result<Vec<u8>, String> {
-        let u = use_arg.and_then(Use::parse).ok_or("unknown use")?;
+        let u = match use_arg {
+            Some("poster") => None,
+            arg => Some(arg.and_then(Use::parse).ok_or("unknown use")?),
+        };
         // SAFETY: only reads the descriptor table.
         if unsafe { libc::fcntl(3, libc::F_GETFD) } == -1 {
             return Err("no input on fd 3".into());
@@ -92,7 +96,10 @@ pub fn entry(use_arg: Option<&str>) -> i32 {
         // SAFETY: the jail hands the upload over as fd 3, and nothing else in this process owns it.
         let input = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(3) };
         input.take(crate::reencode::MAX_QUARANTINE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        Ok(pack(&reencode(&bytes, u)?))
+        match u {
+            Some(u) => Ok(pack(&reencode(&bytes, u)?)),
+            None => crate::video::poster_from_frame(&bytes),
+        }
     };
     match run() {
         Ok(b) if std::io::stdout().write_all(&b).and_then(|_| std::io::stdout().flush()).is_ok() => 0,
@@ -204,6 +211,27 @@ pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjail
         return std::panic::catch_unwind(|| reencode(bytes, u)).unwrap_or_else(|_| Err("The upload could not be decoded".into()));
     };
     let client = find_executable("ffjail").filter(|_| Path::new(socket).exists()).ok_or("The image jail isn't running, so the upload stays in quarantine")?;
+    unpack(&in_jail(&client, socket, bytes, u.name(), MAX_ANSWER_BYTES)?)
+}
+
+// ffmpeg's frame is as untrusted as the video it came from, so the poster is made in the image jail too.
+pub fn poster_in_jail(frame: &[u8], socket: Option<&str>, allow_unjailed: bool) -> Result<Vec<u8>, crate::video::Fail> {
+    let fail = |refused, reason: String| crate::video::Fail { refused, reason };
+    let Some(socket) = socket.filter(|s| !s.is_empty()) else {
+        if !allow_unjailed {
+            return Err(fail(false, "no image jail to make the poster in".into()));
+        }
+        return std::panic::catch_unwind(|| crate::video::poster_from_frame(frame)).unwrap_or_else(|_| Err("The frame could not be decoded".into())).map_err(|e| fail(true, e));
+    };
+    let client = find_executable("ffjail").filter(|_| Path::new(socket).exists()).ok_or_else(|| fail(false, "the image jail isn't running".into()))?;
+    let jpeg = in_jail(&client, socket, frame, "poster", MAX_POSTER_BYTES).map_err(|e| fail(true, e))?;
+    if !jpeg.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Err(fail(true, "Bad poster from the image jail".into()));
+    }
+    Ok(jpeg)
+}
+
+fn in_jail(client: &Path, socket: &str, bytes: &[u8], what: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let dir = TempDir::new("gryt-reencode-").map_err(|e| e.to_string())?;
     let input = dir.0.join("input");
     {
@@ -214,8 +242,8 @@ pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjail
         let mut f = o.open(&input).map_err(|e| e.to_string())?;
         f.write_all(bytes).map_err(|e| e.to_string())?;
     }
-    let argv: Vec<String> = ["run", socket, &JAIL_MEMORY_BYTES.to_string(), &JAIL_TIMEOUT_MS.to_string(), "--", "reencode", u.name()].iter().map(|s| s.to_string()).collect();
-    let r = run(&client, &argv, &input, Duration::from_millis(JAIL_TIMEOUT_MS + 5_000), MAX_ANSWER_BYTES).map_err(|e| e.to_string())?;
+    let argv: Vec<String> = ["run", socket, &JAIL_MEMORY_BYTES.to_string(), &JAIL_TIMEOUT_MS.to_string(), "--", "reencode", what].iter().map(|s| s.to_string()).collect();
+    let r = run(client, &argv, &input, Duration::from_millis(JAIL_TIMEOUT_MS + 5_000), max_bytes).map_err(|e| e.to_string())?;
     if r.timed_out {
         return Err("The image jail ran out of time".into());
     }
@@ -228,7 +256,7 @@ pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjail
     if r.code != Some(0) {
         return Err("The upload could not be decoded".into());
     }
-    unpack(&r.stdout)
+    Ok(r.stdout)
 }
 
 pub struct TempDir(pub PathBuf);
