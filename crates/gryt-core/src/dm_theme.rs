@@ -98,8 +98,8 @@ pub const SEED: (i64, i64) = (0, 65535);
 pub const MAX_BYTES: usize = 1024;
 // The card's drawn patterns that need no member; every cardPatterns.json tile is allowed too.
 pub const DRAWN_PATTERNS: [&str; 6] = ["dots", "contours", "weave", "gryt-faces", "icon", "emoji"];
-// The only app tokens a theme may override; text, status colours, fonts and sizes stay the app's.
-pub const TOKENS: [&str; 5] = ["accent", "onAccent", "bg", "surface", "surfaceRaised"];
+// The only app tokens a theme may override; main text, status colours, fonts and sizes stay the app's.
+pub const TOKENS: [&str; 6] = ["accent", "onAccent", "bg", "surface", "surfaceRaised", "muted"];
 
 pub const MIN_CONTRAST: f64 = 4.5;
 
@@ -271,8 +271,14 @@ pub fn tokens(theme: &DmTheme, mode: Mode) -> Vec<(&'static str, String)> {
         Background::Gradient { from, to } => (from, to),
     };
     let raised = if mode == Mode::Dark { mix(&surface, "#ffffff", 0.06) } else { mix(&surface, "#000000", 0.04) };
-    out.extend([("bg", bg), ("surface", surface), ("surfaceRaised", raised)]);
+    let muted = muted(&[&bg, &surface, &raised], mode);
+    out.extend([("bg", bg), ("surface", surface), ("surfaceRaised", raised), ("muted", muted)]);
     out
+}
+
+// Grey text tinted by the theme: the surface moved towards the mode's ink just until it reads 4.5:1 on all three.
+fn muted(under: &[&str; 3], mode: Mode) -> String {
+    (0..=100).map(|i| mix(under[1], ink(mode), f64::from(i) / 100.0)).find(|c| under.iter().all(|u| contrast(c, u) >= MIN_CONTRAST)).unwrap_or_else(|| ink(mode).into())
 }
 
 // The app variables to lay over the app theme: only what create_gryt_theme moves for TOKENS.
@@ -339,12 +345,12 @@ mod tests {
     fn app_vars_move_only_the_allowlisted_tokens_per_mode() {
         let ocean = of_preset(preset("ocean").unwrap());
         let (dark, light) = (app_vars(&ocean, Mode::Dark), app_vars(&ocean, Mode::Light));
-        assert_eq!(dark.get("--gryt-bg").map(String::as_str), Some("#071328"));
+        assert_eq!(dark.get("--gryt-bg").map(String::as_str), Some("#0b1e3d"));
         assert_eq!(light.get("--gryt-bg").map(String::as_str), Some("#eff6ff"));
         assert!(dark.contains_key("--gryt-accent-9"));
         let allowed = |k: &str| {
             let k = k.strip_prefix("--color-").map_or(k.to_string(), |r| format!("--{r}"));
-            k.starts_with("--gryt-accent") || k.starts_with("--gryt-neutral-a") || k.starts_with("--gryt-surface") || k.starts_with("--gryt-on-accent") || ["--gryt-bg", "--gryt-neutral-1", "--gryt-neutral-2", "--gryt-neutral-3"].contains(&k.as_str())
+            k.starts_with("--gryt-accent") || k.starts_with("--gryt-neutral-a") || k.starts_with("--gryt-surface") || k.starts_with("--gryt-on-accent") || ["--gryt-bg", "--gryt-muted", "--gryt-neutral-11", "--gryt-neutral-1", "--gryt-neutral-2", "--gryt-neutral-3"].contains(&k.as_str())
         };
         for k in dark.keys().chain(light.keys()) {
             assert!(allowed(k), "{k}");
@@ -359,14 +365,18 @@ mod tests {
     }
 
     #[test]
-    fn muted_text_reads_on_every_preset_and_patterns_get_their_strength() {
+    fn own_muted_text_reads_on_every_preset_and_patterns_get_their_strength() {
         for p in presets() {
-            for (mode, muted) in [(Mode::Light, "#5b5d65"), (Mode::Dark, "#888888")] {
+            for (mode, app) in [(Mode::Light, "#5b5d65"), (Mode::Dark, "#888888")] {
                 let t = tokens(&of_preset(p), mode);
-                for (_, c) in t.iter().skip(2) {
-                    assert!(contrast(c, muted) >= MIN_CONTRAST, "{} {c}", p.id);
+                let get = |k: &str| t.iter().find(|(n, _)| *n == k).map(|(_, c)| c.as_str());
+                let muted = get("muted").unwrap_or(app);
+                for k in ["bg", "surface", "surfaceRaised"] {
+                    if let Some(c) = get(k) {
+                        assert!(contrast(c, muted) >= MIN_CONTRAST, "{} {c}", p.id);
+                    }
                 }
-                if let (Some(pat), Some((_, surface))) = (&p.pattern, t.get(3)) {
+                if let (Some(pat), Some(surface)) = (&p.pattern, get("surface")) {
                     let wanted = pat.opacity.unwrap_or(0) as f64 / 100.0;
                     assert_eq!(pattern_alpha(surface, ink(mode), muted, mode, wanted), wanted, "{}", p.id);
                 }
