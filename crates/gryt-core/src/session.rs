@@ -480,6 +480,7 @@ pub struct Session {
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
+    mls_capable: bool,
     host: String,
     sid: Option<String>,
     contact_prefs: Option<crate::contact_prefs::Prefs>,
@@ -537,6 +538,7 @@ impl Session {
             silence_ms: 45_000,
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
+            mls_capable: false,
         }
     }
 
@@ -681,6 +683,11 @@ impl Session {
     pub fn identity_scope(&self) -> String {
         let origin = self.pins.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&self.host));
         crate::seed::identity_scope_for(&self.host, origin.as_deref())
+    }
+
+    // `server:info.mls` with version 1 and suite 1, as the web client's readMlsCapability.
+    pub fn mls_capable(&self) -> bool {
+        self.mls_capable
     }
 
     pub fn info(&self) -> Option<&protocol::ServerInfo> {
@@ -2015,6 +2022,7 @@ impl Session {
             events::SERVER_INFO => {
                 let policy = first.get("joinPolicy").and_then(Value::as_str).filter(|p| matches!(*p, "invite" | "request" | "open"));
                 let reports = first.get("mls").map(|m| m.get("reports") == Some(&Value::Bool(true)));
+                self.mls_capable = first.get("mls").is_some_and(|m| m["version"] == 1 && m["ciphersuites"].as_array().is_some_and(|c| c.iter().any(|x| x == 1)));
                 policy.map(|p| Event::JoinPolicy(p.to_string())).into_iter().chain(reports.map(Event::MlsReports)).map(Action::Event).collect()
             }
             events::READ_LIST => {
@@ -2996,6 +3004,11 @@ mod tests {
         assert!(events(&s.on_frame(r#"42["server:info",{"name":"Home"}]"#)).is_empty());
         assert_eq!(events(&s.on_frame(r#"42["server:info",{"mls":{"version":1,"reports":true}}]"#)), vec![Event::MlsReports(true)]);
         assert_eq!(events(&s.on_frame(r#"42["server:info",{"mls":null}]"#)), vec![Event::MlsReports(false)]);
+        assert!(!s.mls_capable());
+        s.on_frame(r#"42["server:info",{"mls":{"version":1,"ciphersuites":[1]}}]"#);
+        assert!(s.mls_capable());
+        s.on_frame(r#"42["server:info",{"mls":{"version":2,"ciphersuites":[1]}}]"#);
+        assert!(!s.mls_capable());
     }
 
     #[test]
