@@ -772,7 +772,7 @@ fn send_refusal(db: &Connection, auth: &TokenPayload, standing: &Standing, conve
 
 fn write_placeholder(state: &State, db: &Connection, me: &str, members: &[String], conversation_id: &str, seq: i64, created_at: &str) -> rusqlite::Result<()> {
     let Some(sender) = crate::db::members::user_by_server_id(db, me)? else { return Ok(()) };
-    let text = format!("[@{}](mention:{me}) sent an end-to-end encrypted message. Update Gryt to read it.", sender.nickname);
+    let text = format!("[@{}](mention:{me}) sent an end-to-end encrypted message. Update Gryt to read it.", crate::system_messages::label(&sender.nickname));
     let message_id = crate::db::members::random_uuid();
     db.execute(
         "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, ?, ?, NULL, ?)",
