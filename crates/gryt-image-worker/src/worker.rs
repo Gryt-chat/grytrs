@@ -231,7 +231,7 @@ impl Worker {
         }
         let dir = jail::TempDir::new(if mode.is_some() { "gryt-chat-video-" } else { "gryt-video-" }).map_err(|e| e.to_string())?;
         let input = dir.0.join("input");
-        self.store.copy_to(raw_key, &input)?;
+        self.store.copy_to(raw_key, &input, cap)?;
         let out = match mode {
             Some(m) => video::transcode_chat_video(&input, &self.tools, m, cap),
             None => video::transcode_video(&input, folder == "banners", &self.tools),
@@ -282,7 +282,8 @@ impl Worker {
         }
         let dir = jail::TempDir::new("gryt-poster-").map_err(|e| e.to_string())?;
         let input = dir.0.join("input");
-        self.store.copy_to(raw_key, &input)?;
+        let cap = MAX_QUARANTINE_BYTES.max(usize::try_from(self.db(db::upload_max_bytes)?).unwrap_or(0).saturating_add(16 * 1024 * 1024));
+        self.store.copy_to(raw_key, &input, cap)?;
         let frame = match video::grab_frame(&input, &self.tools) {
             Ok(f) => f,
             Err(f) => return Ok(Err(f)),

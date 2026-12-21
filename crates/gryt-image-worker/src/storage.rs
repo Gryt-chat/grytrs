@@ -37,10 +37,16 @@ impl Store {
         Ok(b)
     }
 
-    pub fn copy_to(&self, key: &str, dest: &Path) -> Result<(), String> {
-        let mut from = std::fs::File::open(self.path(key)?).map_err(|_| format!("Object not found: {key}"))?;
+    pub fn copy_to(&self, key: &str, dest: &Path, cap: usize) -> Result<(), String> {
+        let from = std::fs::File::open(self.path(key)?).map_err(|_| format!("Object not found: {key}"))?;
         let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(dest).map_err(|e| e.to_string())?;
-        std::io::copy(&mut from, &mut to).map(|_| ()).map_err(|e| e.to_string())
+        let copied = std::io::copy(&mut from.take(cap as u64 + 1), &mut to).map_err(|e| e.to_string())?;
+        if copied > cap as u64 {
+            drop(to);
+            let _ = std::fs::remove_file(dest);
+            return Err("File is too large to process".into());
+        }
+        Ok(())
     }
 
     pub fn put(&self, key: &str, body: &[u8], mime: &str) -> Result<(), String> {
@@ -70,6 +76,19 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_copy_stops_at_the_cap_whatever_the_job_row_says() {
+        let dir = std::env::temp_dir().join(format!("gryt-copy-cap-{}", std::process::id()));
+        let s = super::Store::new(dir.join("gryt"));
+        s.put("uploads/v", &[7u8; 100], "video/mp4").unwrap();
+        let (fits, over) = (dir.join("fits"), dir.join("over"));
+        s.copy_to("uploads/v", &fits, 100).unwrap();
+        assert_eq!(std::fs::metadata(&fits).unwrap().len(), 100);
+        assert_eq!(s.copy_to("uploads/v", &over, 99).unwrap_err(), "File is too large to process");
+        assert!(!over.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn refuses_keys_outside_the_folder() {
         let s = super::Store::new("/nonexistent".into());
