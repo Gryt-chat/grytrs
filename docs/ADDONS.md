@@ -10,7 +10,8 @@ two can be the same.
 ## What stays the same as TS
 
 - **The folder and the manifest.** One folder per addon in the addons folder,
-  with a `manifest.json` checked the way `addonManager.ts` checks it. The
+  with a `manifest.json` (or `addon.json`, the older name both clients still
+  read) checked the way `addonManager.ts` checks it. The
   Addons page already lists them, and stores the switches and grants under
   Gryt's `addons.enabled.` and `addons.capabilities.` keys. For a plugin,
   `main` names the `.wasm` file. A `main` that isn't wasm passes the manifest
@@ -26,6 +27,8 @@ two can be the same.
 - **Panels.** `ui.panel` goes through the same `read_panel` the server-plugin
   panels already use: a title and rows of text, stripped of control and bidi
   characters and cut to the same lengths.
+- **Updates.** An addon with a `repository` gets "Check for updates" on the
+  Addons page, which looks at its GitHub releases and links to a newer one.
 - **Stopping.** Turning an addon off delivers `cleanup`, then drops the
   instance whether or not the handler finished. Its panel and its activity
   card go with it, as `stopPlugin` does. The status line stays unless the
@@ -133,15 +136,13 @@ These are the review points, and the numbers match PLUGINS.md:
 - **Promises and timers.** Calls here answer straight away instead of
   resolving later. `timer` covers the polling the TS examples do with
   `setTimeout`.
-- **Themes.** A theme addon is CSS, and the Rust client has no stylesheet to
-  put it in. Those are listed and can be switched on, but they don't change
-  anything yet. Mapping a theme onto Gryt's tokens is GRYT-2452.
 - **`requiresReloadOnDisable`.** There's nothing to reload, since the instance
   is dropped. It's read and ignored.
 - **Media.** `media.current` answers null until the Rust client reads the
   system's media controls, which it doesn't yet.
-- **Updates.** `checkAddonUpdates` isn't ported, so the Addons page doesn't
-  offer one.
+- **Themes.** The Rust client has no stylesheet, so a theme addon's CSS only
+  counts for its `--gryt-*` custom properties. Those recolour the window, and
+  everything else in the file is ignored.
 
 ## The pieces, in PRs
 

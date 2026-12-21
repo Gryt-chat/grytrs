@@ -63,8 +63,9 @@ unsafe impl Send for Listener {}
 
 impl Listener {
     fn deliver(&self, event: &Value) {
-        let json = CString::new(event.to_string()).expect("no NUL in JSON");
-        (self.callback)(self.user_data, json.as_ptr());
+        if let Ok(json) = CString::new(event.to_string()) {
+            (self.callback)(self.user_data, json.as_ptr());
+        }
     }
 }
 
@@ -137,23 +138,23 @@ fn done(what: &str, status: c_int) -> Result<(), String> {
     if status == 0 { Ok(()) } else { Err(format!("the app's storage couldn't {what} ({status})")) }
 }
 
-fn c_key(key: &str) -> CString {
-    CString::new(key).expect("keys have no NUL")
+fn c_key(key: &str) -> Result<CString, String> {
+    CString::new(key).map_err(|_| format!("the storage key {key:?} has a NUL byte"))
 }
 
 impl Storage for HostStorage {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
         self.with(|c| {
             let mut out = GrytValue(None);
-            done("read", (c.get)(c.ctx, c_key(key).as_ptr(), &mut out))?;
+            done("read", (c.get)(c.ctx, c_key(key)?.as_ptr(), &mut out))?;
             Ok(out.0)
         })
     }
     fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
-        self.with(|c| done("save", (c.put)(c.ctx, c_key(key).as_ptr(), value.as_ptr(), value.len())))
+        self.with(|c| done("save", (c.put)(c.ctx, c_key(key)?.as_ptr(), value.as_ptr(), value.len())))
     }
     fn delete(&self, key: &str) -> Result<(), String> {
-        self.with(|c| done("delete", (c.delete)(c.ctx, c_key(key).as_ptr())))
+        self.with(|c| done("delete", (c.delete)(c.ctx, c_key(key)?.as_ptr())))
     }
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
         self.with(|c| {
@@ -734,8 +735,10 @@ impl connection::Host for Phone {
         if let Some(note) = &self.note {
             session = session.with_note(note);
         }
-        if let Some((key, certificate, sub)) = self.store.as_deref().and_then(|s| gryt_session::account::for_session(s)) {
-            session = session.with_account(key, certificate, sub);
+        match self.store.as_deref().map(|s| gryt_session::account::for_session(s)) {
+            Some(Ok(Some((key, certificate, sub)))) => session = session.with_account(key, certificate, sub),
+            Some(Err(_)) => session = session.with_account_unreadable(true),
+            _ => {}
         }
         match self.seed {
             Some(seed) if !self.scope_fixed => session.with_seed(seed).with_imported(self.imported.clone()),
@@ -753,6 +756,7 @@ impl connection::Host for Phone {
 
 fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage>>) -> Link {
     let (commands, mut rx) = unbounded_channel();
+    account::listen(commands.clone());
     let closing = phone.closing.clone();
     let nudge = Arc::new(Notify::new());
     let state = Arc::new(Mutex::new(ServerState::default()));
@@ -795,7 +799,8 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let emoji_list = emojis.clone();
     let token = upload.clone();
     let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
-    std::thread::spawn(move || {
+    let (stop, guarded_state, told_failure) = (closing.clone(), state.clone(), events.clone());
+    std::thread::spawn(move || guarded(&stop, &guarded_state, &told_failure, move || {
         let (_idle_tx, mut idle) = unbounded_channel();
         let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
         // shortcut: renewed once per connect, so a certificate that lapses mid-connection waits for the next one.
@@ -872,8 +877,17 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             }
             !at.refused
         }));
-    });
+    }));
     Link { commands, closing, nudge, state, mls: mls_inputs, host: phone_host, call, upload, files: opener, emojis, dm_reactions }
+}
+
+// A panic on the connection thread ends the session with a crashed event, and the state stays usable for the app's commands.
+fn guarded(closing: &AtomicBool, state: &Mutex<ServerState>, events: &Events, body: impl FnOnce()) {
+    let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) else { return };
+    closing.store(true, Ordering::SeqCst);
+    state.clear_poison();
+    let why = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
+    push(events, json!({ "type": "crashed", "error": why }));
 }
 
 fn channels_json(st: &ServerState) -> Value {
@@ -1045,7 +1059,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let gone = st.apply_history(ms, &page, history::PAGE as usize);
             let open_at = history::open_at(st, asked, &page, gone);
             let messages: Vec<Value> = st.messages.iter().map(|m| message_json(st, m, &url)).collect();
-            Some(json!({ "type": "history", "conversation_id": page.conversation_id, "messages": messages, "has_older": !st.exhausted, "detached": st.present.is_some(), "open_at": open_at }))
+            Some(json!({ "type": "history", "conversation_id": page.conversation_id, "messages": messages, "has_older": !st.exhausted, "has_more": !st.exhausted, "detached": st.present.is_some(), "open_at": open_at }))
         }
         Event::Refused(why, refusal) => {
             let fatal = s.state() == State::Failed;
@@ -1342,8 +1356,8 @@ pub extern "C" fn gryt_value_set(out: *mut GrytValue, bytes: *const u8, len: usi
 pub extern "C" fn gryt_session_send_json(session: *mut GrytSession, command_json: *const c_char) -> c_int {
     // SAFETY: a pointer from gryt_session_new that hasn't been freed, or NULL.
     let (Some(session), Some(command)) = (unsafe { session.as_ref() }, parse(command_json)) else { return -1 };
-    session.handle(command);
-    0
+    // A panic can't unwind out of extern "C": uncaught, it would abort the whole app.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.handle(command))).map_or(-1, |()| 0)
 }
 
 #[unsafe(no_mangle)]
@@ -1351,7 +1365,7 @@ pub extern "C" fn gryt_session_poll_event_json(session: *mut GrytSession) -> *mu
     // SAFETY: as in gryt_session_send_json.
     let Some(session) = (unsafe { session.as_ref() }) else { return std::ptr::null_mut() };
     match session.events.lock().expect("event queue").queue.pop_front() {
-        Some(event) => CString::new(event.to_string()).expect("no NUL in JSON").into_raw(),
+        Some(event) => CString::new(event.to_string()).map_or(std::ptr::null_mut(), CString::into_raw),
         None => std::ptr::null_mut(),
     }
 }
@@ -1405,6 +1419,21 @@ pub extern "C" fn gryt_session_free(session: *mut GrytSession) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_that_panics_is_refused_rather_than_aborting() {
+        let config = CString::new("{}").unwrap();
+        let session = gryt_session_new(config.as_ptr(), std::ptr::null());
+        // SAFETY: the session was just made and is freed below.
+        let held = unsafe { &*session };
+        let _ = std::thread::scope(|s| s.spawn(|| {
+            let _link = held.link.lock().unwrap();
+            panic!("poison the link");
+        }).join());
+        let ping = CString::new(r#"{"type":"ping"}"#).unwrap();
+        assert_eq!(gryt_session_send_json(session, ping.as_ptr()), -1);
+        gryt_session_free(session);
+    }
 
     #[test]
     fn the_typing_line_reads_like_the_phone_app() {
@@ -1578,6 +1607,33 @@ mod tests {
     extern "C" fn counted(_: *mut c_void, _: *const c_char, _: *mut GrytValue) -> c_int {
         GETS_AFTER_FREE.fetch_add(1, Ordering::SeqCst);
         0
+    }
+
+    #[test]
+    fn a_key_with_a_nul_byte_is_an_error_not_a_panic() {
+        let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(nothing), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) };
+        let s = gryt_session_new(c"{}".as_ptr(), &storage);
+        let kept = unsafe { &*s }.storage.clone().unwrap();
+        assert!(kept.get("a\0b").is_err());
+        assert!(kept.put("a\0b", b"x").is_err());
+        assert!(kept.delete("a\0b").is_err());
+        assert!(kept.get("profile").is_ok());
+        gryt_session_free(s);
+    }
+
+    #[test]
+    fn a_panic_on_the_connection_thread_ends_the_session_and_leaves_state_usable() {
+        let (closing, state, events) = (AtomicBool::new(false), Mutex::new(ServerState::default()), Events::default());
+        guarded(&closing, &state, &events, || {
+            let _st = state.lock().unwrap();
+            panic!("boom");
+        });
+        assert!(closing.load(Ordering::SeqCst));
+        assert!(state.lock().is_ok());
+        let e = events.lock().unwrap().queue.pop_front().unwrap();
+        assert_eq!(e, json!({ "type": "crashed", "error": "boom" }));
+        guarded(&closing, &state, &events, || {});
+        assert!(events.lock().unwrap().queue.is_empty());
     }
 
     #[test]

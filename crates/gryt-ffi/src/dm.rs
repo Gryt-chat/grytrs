@@ -46,6 +46,8 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
             }
             _ => {}
         }
+        // The React Native phone keeps an import from its dm_change; the native apps reload on dm_imported.
+        let imported = match &e { DmEvent::Message { conversation_id, content: Content::Import { .. }, .. } => Some(conversation_id.clone()), _ => None };
         let mut st = state.lock().expect("state");
         let notices = notices(&mut st, &host, &e, &mut limit);
         let mut event = match track(&kept, &st.me, &e) {
@@ -58,6 +60,9 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         drop(st);
         push(&events, event);
         notices.into_iter().for_each(|n| push(&events, n));
+        if let Some(conversation_id) = imported {
+            push(&events, json!({ "type": "dm_imported", "conversation_id": conversation_id }));
+        }
     }));
     Mls { inputs, reactions, requests, pushes }
 }
@@ -187,7 +192,7 @@ fn with_reactions(st: &ServerState, reactions: &Reactions, event: &mut Value) {
 
 pub fn forward(inputs: &UnboundedSender<Input>, s: &Session, event: &Event) {
     let input = match event {
-        Event::Ready => Input::Ready { scope: s.identity_scope(), me: s.server_user_id().unwrap_or_default() },
+        Event::Ready => Input::Ready { scope: s.identity_scope(), me: s.server_user_id().unwrap_or_default(), mls: s.mls_capable() },
         Event::Members(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) => Input::Session(event.clone()),
         _ => return,
     };
@@ -363,7 +368,7 @@ fn event_json(e: DmEvent) -> Value {
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at), "reply_to": o.reply_to })).collect();
             json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
         }
-        DmEvent::Message { conversation_id, content: Content::Import { .. }, .. } | DmEvent::Imported { conversation_id } => json!({ "type": "dm_imported", "conversation_id": conversation_id }),
+        DmEvent::Imported { conversation_id } => json!({ "type": "dm_imported", "conversation_id": conversation_id }),
         DmEvent::Message { conversation_id, seq, sender, device, at, content, live } => {
             let wire: Value = serde_json::from_slice(&dm_archive::encode(&content)).unwrap_or_default();
             let kind = if matches!(content, Content::Message { .. }) { "dm_message" } else { "dm_change" };
@@ -483,6 +488,14 @@ mod tests {
         let messages = archive.conversations.get("c").cloned().unwrap_or_default();
         let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![] });
         assert_eq!((&h["messages"][0]["text"], &h["messages"][0]["edited"]), (&json!("new"), &json!(true)));
+    }
+
+    #[test]
+    fn an_import_that_arrives_carries_its_entries() {
+        let content = Content::Import { id: "i1".into(), entries: vec![] };
+        let e = event_json(DmEvent::Message { conversation_id: "c".into(), seq: 4, sender: "u".into(), device: "d".into(), at: 0, content, live: true });
+        assert_eq!((&e["type"], &e["content"]["type"], &e["content"]["id"]), (&json!("dm_change"), &json!("import"), &json!("i1")));
+        assert!(e["content"]["entries"].is_array());
     }
 
     #[test]

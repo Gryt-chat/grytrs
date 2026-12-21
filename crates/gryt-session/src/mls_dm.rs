@@ -17,7 +17,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage};
 
 pub enum Input {
-    Ready { scope: String, me: String },
+    Ready { scope: String, me: String, mls: bool },
     Session(Event),
     Send { conversation_id: String, content: Content },
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
@@ -120,6 +120,7 @@ struct Running {
     archive_damaged: bool,
     removed: Arc<AtomicBool>,
     started: bool,
+    server_has_mls: bool,
     waiting: Vec<(Flight, Outboxed, Content)>,
     resume: Vec<Outboxed>,
     // Some when the account's key here isn't this seed's; true if this device registered before that rule.
@@ -293,7 +294,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
             }
             input = inputs.recv() => match input {
                 None => return,
-                Some(Input::Ready { scope, me }) => {
+                Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
                         for kind in ["archive", "state"] {
                             let _ = store.delete(&key(&scope, kind));
@@ -317,6 +318,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         }
                     }
                     let r = running.as_mut().expect("opened above");
+                    r.server_has_mls = mls;
                     let _ = commands.send(Command::ListDirectMessages);
                     if let Some(registered) = r.other_identity {
                         out(DmEvent::OtherIdentity { registered });
@@ -497,8 +499,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                 }
                 Some(Input::Mode { conversation_id, peer }) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::Mode { conversation_id, peer, mode: "refused", reason: Some("not_ready") }); continue };
-                    let started = r.started || r.other_identity.is_some();
-                    let (mode, reason) = match r.driver.mode_for(&conversation_id, &peer, started).await {
+                    let (mode, reason) = match r.driver.mode_for(&conversation_id, &peer, r.server_has_mls).await {
                         Ok(SealingMode::Mls) => ("mls", None),
                         Ok(SealingMode::SealedV1(why)) => ("sealed_v1", Some(why)),
                         Ok(SealingMode::Refused(why)) => ("refused", Some(why)),
@@ -641,7 +642,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -713,4 +714,91 @@ fn not_ready() -> (String, String) {
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Memory(Mutex<HashMap<String, Vec<u8>>>);
+    impl Storage for Memory {
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.0.lock().unwrap().get(key).cloned())
+        }
+        fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
+            self.0.lock().unwrap().insert(key.into(), value.to_vec());
+            Ok(())
+        }
+        fn delete(&self, key: &str) -> Result<(), String> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+        fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
+            Ok(None)
+        }
+        fn put_seed(&self, _: &[u8; SEED_BYTES]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    // The keys publish, then every other call gets `answer`; the peer is listed on MLS.
+    async fn mode_after_ready(answer: fn(&str) -> Value, ready: bool) -> DmEvent {
+        let (tx, mut rx) = unbounded_channel::<gryt_core::transport::Request>();
+        tokio::spawn(async move {
+            while let Some(r) = rx.recv().await {
+                let body = match r.name.as_str() {
+                    "dm:key:publish" | "mls:person:publish" => json!({ "ok": true }),
+                    name => answer(name),
+                };
+                let _ = r.reply.send(gryt_core::transport::Reply { data: vec![body], binary: vec![] });
+            }
+        });
+        let (inputs, input_rx) = unbounded_channel();
+        let (commands, _keep) = unbounded_channel();
+        let (_pushes_tx, pushes) = unbounded_channel();
+        let (events, mut event_rx) = unbounded_channel();
+        let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 9);
+        tokio::spawn(run(seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
+            let _ = events.send(e);
+        }));
+        if ready {
+            inputs.send(Input::Ready { scope: "srv:mode".into(), me: "me".into(), mls: true }).unwrap();
+        }
+        inputs.send(Input::Mode { conversation_id: "c1".into(), peer: "them".into() }).unwrap();
+        loop {
+            let e = tokio::time::timeout(std::time::Duration::from_secs(10), event_rx.recv()).await.expect("an answer").expect("open");
+            if matches!(e, DmEvent::Mode { .. }) {
+                return e;
+            }
+        }
+    }
+
+    fn refused(error: &str) -> Value {
+        json!({ "ok": false, "error": error, "message": "No." })
+    }
+
+    fn mode(mode: &'static str, reason: &'static str) -> DmEvent {
+        DmEvent::Mode { conversation_id: "c1".into(), peer: "them".into(), mode, reason: Some(reason) }
+    }
+
+    #[tokio::test]
+    async fn before_start_the_answer_is_not_ready() {
+        assert_eq!(mode_after_ready(|_| refused("offline"), false).await, mode("refused", "not_ready"));
+    }
+
+    #[tokio::test]
+    async fn a_start_that_failed_offline_never_says_the_server_has_no_mls() {
+        assert_eq!(mode_after_ready(|_| refused("offline"), true).await, mode("refused", "offline"));
+    }
+
+    #[tokio::test]
+    async fn a_start_refused_for_too_many_devices_asks_the_server_about_the_peer() {
+        let answer = |name: &str| match name {
+            "mls:sync" => json!({ "ok": true, "registered": false, "keyPackages": { "count": 0, "lastResort": false }, "welcomes": [] }),
+            "mls:devices" => json!({ "ok": true, "devices": [{ "serverUserId": "them", "deviceId": "d1" }] }),
+            _ => refused("too_many_devices"),
+        };
+        assert_eq!(mode_after_ready(answer, true).await, mode("refused", "no_own_device"));
+    }
 }

@@ -111,7 +111,7 @@ pub(crate) fn camera(state: &State, conn: &Conn, p: &Value) {
         Value::Bool(b) => *b,
         _ => crate::js::truthy(p.get("enabled")),
     };
-    let stream = if p.is_object() { p.get("streamId").filter(|v| crate::js::truthy(Some(v))).map(crate::js::string).unwrap_or_default() } else { String::new() };
+    let stream = stream_id_or_empty(p.get("streamId"));
     if enabled && refused_as_unidentified(conn, c.as_ref()) {
         return;
     }
@@ -129,11 +129,20 @@ pub(crate) fn camera(state: &State, conn: &Conn, p: &Value) {
     crate::members::sync_all_clients(state);
 }
 
+fn short_id(s: &str) -> bool {
+    crate::js::len(s) <= MAX_ID_LENGTH
+}
+
+// A stream id from a client, or "" when it isn't a string or is over the cap, as TS's streamIdOrEmpty.
+fn stream_id_or_empty(v: Option<&Value>) -> String {
+    v.and_then(Value::as_str).filter(|s| short_id(s)).map(String::from).unwrap_or_default()
+}
+
 fn screen_shares(p: &Value) -> Vec<Value> {
     let Some(o) = p.as_object() else { return Vec::new() };
     let single = [json!({ "videoStreamId": o.get("videoStreamId"), "audioStreamId": o.get("audioStreamId") })];
     let raw: &[Value] = o.get("shares").and_then(Value::as_array).map_or(&single, |a| a.as_slice());
-    let id = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty() && crate::js::len(s) <= MAX_ID_LENGTH).map(String::from);
+    let id = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty() && short_id(s)).map(String::from);
     raw.iter()
         .take(MAX_SCREEN_SHARES)
         .filter_map(Value::as_object)
@@ -151,7 +160,7 @@ fn screen_shares(p: &Value) -> Vec<Value> {
 pub(crate) fn screen(state: &State, conn: &Conn, p: &Value) {
     let c = client(state, conn);
     let enabled = if p.is_object() { crate::js::truthy(p.get("enabled")) } else { crate::js::truthy(Some(p)) };
-    let field = |k: &str| if p.is_object() { p.get(k).filter(|v| crate::js::truthy(Some(v))).map(crate::js::string).unwrap_or_default() } else { String::new() };
+    let field = |k: &str| stream_id_or_empty(p.get(k));
     let (video, audio) = (field("videoStreamId"), field("audioStreamId"));
     if enabled && refused_as_unidentified(conn, c.as_ref()) {
         return;
@@ -205,11 +214,15 @@ pub(crate) fn framing(state: &State, conn: &Conn, p: &Value) {
 
 pub(crate) fn stream_set(state: &State, conn: &Conn, p: &Value) {
     let Some(c) = client(state, conn) else { return };
-    let Some(stream) = p.as_str() else { return };
+    let Some(stream) = p.as_str().filter(|s| short_id(s)) else { return };
     let joining = !stream.is_empty();
     let sid = c.server_user_id.clone().unwrap_or_default();
     let sfu = state.sfu.get();
     if joining && !sid.is_empty() {
+        // A seat needs a granted room, or a stash from a socket that dropped mid-call: the phone re-sends its stream before asking again.
+        if c.voice.voice_channel_id.is_empty() && !state.stash.lock().unwrap().contains_key(&sid) {
+            return;
+        }
         let other = {
             let clients = state.clients.lock().unwrap();
             let mut others: Vec<(&String, &Client)> = clients.iter().filter(|(id, o)| **id != conn.id && o.server_user_id.as_deref() == Some(sid.as_str()) && o.voice.has_joined_channel).collect();
@@ -286,6 +299,14 @@ pub(crate) fn doctor(state: &State, conn: &Conn) {
     conn.emit("voice:doctor:granted", json!({ "room_id": room, "join_token": sfu.join_token(&room, &sid, &[CAP_SPEAK]), "sfu_url": url, "sfu_urls": urls, "timestamp": crate::time::now_ms() }));
 }
 
+// The configured voice channel counts as voice even when it isn't in the channels table, as fallback_channels shows it.
+fn is_voice_channel(db: &Connection, configured: Option<&str>, id: &str) -> rusqlite::Result<bool> {
+    if id == configured.unwrap_or("voice") {
+        return Ok(true);
+    }
+    Ok(crate::db::channels::list_channels(db)?.iter().any(|c| c.channel_id == id && c.kind == "voice"))
+}
+
 pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
     let Some(room) = p.as_str().filter(|r| !r.is_empty()) else { return room_error(conn, "Invalid room ID".into()) };
     let c = client(state, conn);
@@ -306,6 +327,9 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
             }
             Ok(k) => k,
         };
+        if kind == "channel" && !is_voice_channel(&db, state.cfg.voice_channel_id.as_deref(), room)? {
+            return Ok(Some(json!({ "error": "not_voice", "message": "That channel doesn't have voice." })));
+        }
         let group = crate::db::messages::conversation_kind(&db, room)?.as_deref() == Some("group");
         if kind == "dm" && !group {
             let members = crate::dm::member_ids(&db, room)?;
@@ -1011,6 +1035,23 @@ pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
 }
 
 #[cfg(test)]
+mod room_kind_tests {
+    #[test]
+    fn only_voice_channels_and_the_configured_one_take_a_call() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        db.execute_batch("INSERT INTO channels (channel_id, name, type, position, created_at, updated_at) VALUES ('general', 'g', 'text', 0, '', ''), ('lounge', 'l', 'voice', 1, '', '');").unwrap();
+        let voice = |configured, id| super::is_voice_channel(&db, configured, id).unwrap();
+        assert!(voice(None, "lounge"));
+        assert!(!voice(None, "general"));
+        assert!(!voice(None, "missing"));
+        assert!(voice(None, "voice"), "the default legacy id, not in the table");
+        assert!(voice(Some("hangout"), "hangout"), "a configured legacy id, not in the table");
+        assert!(!voice(Some("hangout"), "voice"));
+    }
+}
+
+#[cfg(test)]
 mod peer_tests {
     use crate::http::{Client, State};
     use serde_json::json;
@@ -1023,6 +1064,13 @@ mod peer_tests {
 
     fn connected(state: &State, id: &str) -> bool {
         state.clients.lock().unwrap()[id].voice.is_connected_to_voice
+    }
+
+    #[test]
+    fn a_stream_id_is_a_string_under_the_cap_or_nothing() {
+        let id = |v: serde_json::Value| super::stream_id_or_empty(Some(&v));
+        assert_eq!(id(json!("x".repeat(128))), "x".repeat(128));
+        assert_eq!([id(json!("x".repeat(129))), id(json!(42)), id(json!(true)), super::stream_id_or_empty(None)], ["", "", "", ""], "a number used to come through as text");
     }
 
     #[test]
@@ -1069,6 +1117,35 @@ mod peer_tests {
         state.clients.lock().unwrap().get_mut("a").unwrap().voice = Default::default();
         super::on_peer_joined(&state, &room("lounge"), "ua");
         assert_eq!(kicked(), [room("lounge|ua")], "a peer kicked from voice got back in");
+    }
+
+    #[test]
+    fn a_stream_takes_a_seat_only_with_a_grant_or_a_held_call() {
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let (sfu, _rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu.clone());
+        let user = |id: &str, room: &str| {
+            let mut c = Client { server_user_id: Some("ua".into()), ..Default::default() };
+            c.voice.voice_channel_id = room.into();
+            state.clients.lock().unwrap().insert(id.into(), c);
+            crate::socket::Conn::test(id)
+        };
+        let a = user("a", "");
+        super::stream_set(&state, &a, &json!("s1"));
+        assert!(sfu.tracked("ua").is_none() && state.clients.lock().unwrap()["a"].voice.stream_id.is_empty(), "a socket with no grant took a seat");
+
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.voice_channel_id = "lounge".into();
+        super::stream_set(&state, &a, &json!("s1"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s1".into()));
+
+        state.clients.lock().unwrap().get_mut("a").unwrap().voice.has_joined_channel = true;
+        let gone = state.clients.lock().unwrap().remove("a").unwrap();
+        assert!(super::socket_gone(&state, &a, &gone));
+        sfu.untrack("ua");
+        let b = user("b", "");
+        super::stream_set(&state, &b, &json!("s1"));
+        assert_eq!(sfu.tracked("ua").map(|t| t.room_id), Some("ua:s1".into()), "the reconnected socket lost its seat");
+        assert_eq!(state.clients.lock().unwrap()["b"].voice.stream_id, "s1");
     }
 
     #[test]
