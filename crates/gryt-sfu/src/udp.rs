@@ -86,7 +86,12 @@ impl Session {
             (l.next(), l.member.clone())
         };
         match counter {
-            Some(counter) => drop(self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr)),
+            Some(counter) => {
+                // Go's write waits for room in the send buffer; this one can't wait, so it drops and counts.
+                if self.sock.try_send_to(&seal::seal(&self.key, FROM_SFU, self.id, counter, &b[..clear], &b[clear..]), addr).is_err() {
+                    crate::metrics::UDP_SEND_DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             None => {
                 member.into_iter().for_each(|m| self.hub.end(&m));
                 if let Some(f) = self.spent.get() {
@@ -490,6 +495,18 @@ mod tests {
         assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.2:6".parse().unwrap()), "followed audio whose address had expired");
         udp.follow(&session(1), "10.0.0.1:9".parse().unwrap(), &none, now);
         assert_eq!(session(1).live.lock().unwrap().addr, Some("10.0.0.1:9".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn a_datagram_the_socket_refuses_is_counted() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen("127.0.0.1", 0, vec!["127.0.0.1".into()]).unwrap();
+        let o = udp.offer(&hub, "a", "room");
+        let s = udp.sessions.lock().unwrap()[&(o["session"].as_u64().unwrap() as u32)].clone();
+        let dropped = || crate::metrics::UDP_SEND_DROPPED.load(std::sync::atomic::Ordering::Relaxed);
+        let before = dropped();
+        s.send_to("[::1]:40008".parse().unwrap(), &[0; 13]);
+        assert!(dropped() > before, "an IPv6 send from an IPv4 socket failed without being counted");
     }
 
     #[tokio::test]
