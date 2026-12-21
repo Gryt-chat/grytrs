@@ -183,10 +183,7 @@ impl App {
     pub fn init(&self) {
         self.load_profiles();
         let (current, beta) = (self.version.clone(), self.store.preferences().is_beta());
-        spawn(&self.tx, move || match crate::update::check_channel(beta, Duration::from_secs(6)) {
-            Ok(tag) if updater::newer(&current, &tag) => Msg::UpdateFound(tag),
-            _ => Msg::UpdateFound(String::new()),
-        });
+        spawn(&self.tx, move || Msg::UpdateFound(crate::update::check_channel(&current, beta, Duration::from_secs(6)).ok().flatten().unwrap_or_default()));
         spawn(&self.tx, move || {
             Msg::ServerLatest(updater::latest_server_release(beta, Duration::from_secs(6)).unwrap_or_default())
         });
@@ -610,8 +607,8 @@ impl App {
                 self.updating = true;
                 self.notice.clear();
                 self.err.clear();
-                let beta = self.store.preferences().is_beta();
-                spawn(&self.tx, move || Msg::Applied(crate::update::apply_newest(beta)));
+                let (current, beta) = (self.version.clone(), self.store.preferences().is_beta());
+                spawn(&self.tx, move || Msg::Applied(crate::update::apply_newest(&current, beta)));
             }
             "enter" if profile.is_some() => {
                 self.mode = Mode::Detail;

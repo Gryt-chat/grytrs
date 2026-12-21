@@ -18,9 +18,8 @@ dirs = "6"
 # HTTP for the health checks, the release checks and the management API, over gryt-core's client.
 gryt-core = { path = "../gryt-core" }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "time"] }
-# gryt update: unpack the release .tar.gz or .zip and check it against checksums.txt.
+# gryt update: unpack the release .tar.gz or .zip.
 flate2 = "1"
-sha2 = "0.10"
 # Cell widths for the manager's columns, as lipgloss measures them.
 unicode-width = "0.2"
 # The manager's raw mode, keys and alternate screen. Approved as a new dependency on 2026-11-27.
