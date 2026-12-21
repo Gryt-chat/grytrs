@@ -749,6 +749,7 @@ impl connection::Host for Phone {
 
 fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage>>) -> Link {
     let (commands, mut rx) = unbounded_channel();
+    account::listen(commands.clone());
     let closing = phone.closing.clone();
     let nudge = Arc::new(Notify::new());
     let state = Arc::new(Mutex::new(ServerState::default()));
