@@ -30,7 +30,7 @@ void gryt_value_set(GrytValue *out, const uint8_t *bytes, size_t len);
    saved and a connect without a secret uses a new identity. The struct is copied. Free with gryt_session_free. */
 GrytSession *gryt_session_new(const char *config_json, const GrytStorage *storage);
 
-/* 0 when queued, -1 when the command isn't JSON. What it did comes back as events. */
+/* 0 when queued, -1 when the command isn't JSON or handling it failed. What it did comes back as events. */
 int gryt_session_send_json(GrytSession *session, const char *command_json);
 
 /* The next event as JSON, or NULL when there's none. Free it with gryt_string_free. */
