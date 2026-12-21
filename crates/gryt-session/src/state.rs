@@ -57,6 +57,8 @@ pub struct ServerState {
     pub dm_messages: HashMap<String, Vec<Message>>,
     pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
     pub dm_device_removed: bool,
+    // The server refused to register this device: the account is at its device limit.
+    pub dm_too_many_devices: bool,
     pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
     pub members: Vec<MemberRow>,
     pub me: String,
@@ -719,6 +721,17 @@ impl ServerState {
             Some(id) => change(self.dm_problems.entry(id.into()).or_default()),
             None => self.dm_device_removed = true,
         }
+    }
+
+    pub fn dm_problems_of(&self, conversation_id: &str) -> gryt_core::mls_notice::Problems {
+        use gryt_core::mls_notice::Lost;
+        let mut p = self.dm_problems.get(conversation_id).cloned().unwrap_or_default();
+        if self.dm_device_removed {
+            p.lost = Some(Lost::DeviceRemoved);
+        } else if self.dm_too_many_devices && p.lost.is_none() {
+            p.lost = Some(Lost::TooManyDevices);
+        }
+        p
     }
 
     pub fn apply_members(&mut self, ms: Vec<Member>) {
@@ -2058,6 +2071,17 @@ mod tests {
         assert!(!st.dm_device_removed);
         st.apply_dm_problem(None, |_| unreachable!());
         assert!(st.dm_device_removed);
+    }
+
+    #[test]
+    fn a_device_limit_shows_on_every_dm_unless_another_loss_is_already_there() {
+        use gryt_core::mls_notice::Lost;
+        let mut st = ServerState { dm_too_many_devices: true, ..Default::default() };
+        st.apply_dm_problem(Some("gapped"), |p| p.lost = Some(Lost::Gap));
+        assert_eq!(st.dm_problems_of("quiet").lost, Some(Lost::TooManyDevices));
+        assert_eq!(st.dm_problems_of("gapped").lost, Some(Lost::Gap));
+        st.dm_device_removed = true;
+        assert_eq!(st.dm_problems_of("quiet").lost, Some(Lost::DeviceRemoved));
     }
 
     #[test]

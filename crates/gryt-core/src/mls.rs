@@ -15,6 +15,7 @@ pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_
 pub const KEY_PACKAGE_LIFETIME: u64 = 30 * 24 * 60 * 60;
 pub const KEY_PACKAGE_BACKDATE: u64 = 60 * 60;
 pub const OLD_WELCOME: &str = "That Welcome is for an older epoch of a group this device was in.";
+pub const GROUP_HELD: &str = "This device already holds that group.";
 
 pub struct MlsDevice {
     key: SigningKey,
@@ -317,7 +318,10 @@ impl Mls {
         let MlsMessageBodyIn::Welcome(welcome) = unwire(welcome)? else {
             return Err("That isn't a Welcome.".into());
         };
-        let staged = StagedWelcome::new_from_welcome(&self.provider, &Self::join_config(), welcome, None).map_err(|e| e.to_string())?;
+        let staged = StagedWelcome::new_from_welcome(&self.provider, &Self::join_config(), welcome, None).map_err(|e| match e {
+            WelcomeError::GroupAlreadyExists => GROUP_HELD.to_string(),
+            e => e.to_string(),
+        })?;
         let context = staged.group_context();
         if context.ciphersuite() != CIPHERSUITE {
             return Err("That group isn't suite 1.".into());
@@ -551,7 +555,7 @@ mod tests {
         let first = a.add(&mut ga, &[kp.bytes], now()).unwrap().welcome.unwrap();
         a.merge(&mut ga).unwrap();
         let mut gb = b.join(&first).unwrap();
-        assert!(b.join(&first).is_err());
+        assert_eq!(b.join(&first).err().unwrap(), GROUP_HELD);
 
         let commit = a.remove(&mut ga, &[b.device.device_id.clone()]).unwrap().commit;
         a.merge(&mut ga).unwrap();

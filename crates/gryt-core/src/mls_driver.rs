@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::device_certificate::DeviceCertificate;
-use crate::mls::{Commit, Mls, MlsDevice, Processed, OLD_WELCOME};
+use crate::mls::{Commit, Mls, MlsDevice, Processed, GROUP_HELD, OLD_WELCOME};
 use crate::socketio::{bytes_of, placeholder};
 use crate::transport::Request;
 use crate::dm_archive::{self, Content};
@@ -742,7 +742,7 @@ impl Driver {
         self.trust(&conversation_id);
         let mut group = match self.mls.join_newer(&w.data, |id| self.records.left_epochs.get(&hex(id)).copied()) {
             Ok(group) => group,
-            Err(e) if e == OLD_WELCOME => return Joined::NotOurs,
+            Err(e) if e == OLD_WELCOME || e == GROUP_HELD => return Joined::NotOurs,
             Err(_) => return Joined::Retry,
         };
         let people: HashSet<Option<String>> = self.people_in(&conversation_id, &group).into_iter().collect();
@@ -769,6 +769,7 @@ impl Driver {
         }
         self.call("mls:welcome:ack", json!({ "deviceId": self.device_id(), "welcomeIds": [w.welcome_id] }), vec![]).await?;
         let Joined::Joined { last_resort } = joined else { return Ok(Some(false)) };
+        self.reconciled.remove(&conversation_id);
         self.unjoinable.remove(&conversation_id);
         self.left.remove(&conversation_id);
         self.events.on_joined(&conversation_id, &w.group_id);
