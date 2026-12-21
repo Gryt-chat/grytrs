@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod call_bubbles;
+mod picture_worker;
 mod call_motion;
 mod fade;
 mod dms_later;
@@ -14477,6 +14478,9 @@ impl gryt_session::connection::Host for Connection {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(picture_worker::FLAG) {
+        picture_worker::serve();
+    }
     // The Windows setup runs this once it has unpacked, before anything else starts.
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref() == Some("--install-shortcuts") {
