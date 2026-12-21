@@ -60,6 +60,11 @@ struct Backlog {
     queue: Mutex<(Waiting, bool)>,
 }
 
+// macOS answers a full UDP buffer with ENOBUFS, not WouldBlock, and tokio won't wait on that one.
+fn full(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::WouldBlock || (cfg!(target_os = "macos") && e.raw_os_error() == Some(55))
+}
+
 fn dropped() {
     crate::metrics::UDP_SEND_DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
@@ -75,7 +80,7 @@ impl Backlog {
         if !*draining {
             match self.sock.try_send_to(&datagram, addr) {
                 Ok(_) => return,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) if full(&e) => {}
                 Err(_) => return dropped(),
             }
         }
@@ -103,8 +108,16 @@ impl Backlog {
             }) else {
                 return;
             };
-            if self.sock.send_to(&datagram, addr).await.is_err() {
-                dropped();
+            let mut tries = 0;
+            loop {
+                match self.sock.send_to(&datagram, addr).await {
+                    Err(e) if full(&e) && tries < 50 => {
+                        tries += 1;
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    Err(_) => break dropped(),
+                    Ok(_) => break,
+                }
             }
         }
     }
@@ -567,6 +580,13 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(dropped() > before, "an IPv6 send from an IPv4 socket failed without being counted");
+    }
+
+    #[test]
+    fn a_full_buffer_is_would_block_everywhere_and_enobufs_on_macos() {
+        assert!(full(&std::io::ErrorKind::WouldBlock.into()));
+        assert_eq!(full(&std::io::Error::from_raw_os_error(55)), cfg!(target_os = "macos"));
+        assert!(!full(&std::io::ErrorKind::AddrNotAvailable.into()));
     }
 
     #[tokio::test]
