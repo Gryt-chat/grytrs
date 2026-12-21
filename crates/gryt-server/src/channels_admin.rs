@@ -478,9 +478,9 @@ fn may_set_rules(db: &Connection, conn: &Conn, st: &Standing, old_scope: Option<
         return Ok(true);
     }
     let key = |role: &str, perm: &str, allow: bool| (crate::js::slice(crate::js::trim(role), 64).to_string(), perm.to_string(), allow);
-    let old: HashSet<RuleKey> =
+    let old: Vec<RuleKey> =
         old_scope.and_then(|s| channels::all_permission_rules(db).ok()?.remove(s)).unwrap_or_default().iter().map(|r| key(&r.role_id, &r.permission, r.allow)).collect();
-    let new: HashSet<RuleKey> = payload_rules(p)?
+    let new: Vec<RuleKey> = payload_rules(p)?
         .iter()
         .filter(|(_, perm, effect)| crate::permissions::CHANNEL_PERMISSIONS.contains(&perm.as_str()) && (effect == "allow" || effect == "deny"))
         .map(|(role, perm, effect)| key(role, perm, effect == "allow"))
@@ -497,8 +497,9 @@ fn may_set_rules(db: &Connection, conn: &Conn, st: &Standing, old_scope: Option<
 
 type RuleKey = (String, String, bool);
 
-fn rules_refusal(old: &HashSet<RuleKey>, new: &HashSet<RuleKey>, rank: impl Fn(&str) -> Option<i64>, st: &Standing) -> Option<&'static str> {
-    for (role, perm, allow) in new.symmetric_difference(old) {
+// Added rules in payload order, then dropped ones, as TS walks them, so the same edit always gives the same refusal.
+fn rules_refusal(old: &[RuleKey], new: &[RuleKey], rank: impl Fn(&str) -> Option<i64>, st: &Standing) -> Option<&'static str> {
+    for (role, perm, allow) in new.iter().filter(|k| !old.contains(k)).chain(old.iter().filter(|k| !new.contains(k))) {
         if rank(role).is_some_and(|r| r >= st.rank) {
             return Some("Cannot change channel rules for a role at or above your own.");
         }
@@ -768,8 +769,6 @@ pub(crate) fn folder_scope_set(state: &State, conn: &Conn, p: &Value) {
 
 #[cfg(test)]
 mod rule_tests {
-    use std::collections::HashSet;
-
     use super::{RuleKey, rules_refusal};
     use crate::permissions::Standing;
 
@@ -786,12 +785,15 @@ mod rule_tests {
             _ => None,
         };
         let st = Standing { role_id: "mod".into(), role_ids: vec!["mod".into()], rank: 50, permissions: vec!["read_messages", "send_messages"], is_owner: false };
-        let set = |rules: &[RuleKey]| rules.iter().cloned().collect::<HashSet<_>>();
+        let set = |rules: &[RuleKey]| rules.to_vec();
         let kept = set(&[rule("admin", "read_messages", false)]);
         assert_eq!(rules_refusal(&kept, &set(&[rule("admin", "read_messages", false), rule("member", "send_messages", true)]), rank, &st), None);
         assert!(rules_refusal(&kept, &set(&[]), rank, &st).is_some());
         assert!(rules_refusal(&set(&[]), &set(&[rule("mod", "send_messages", true)]), rank, &st).is_some());
         assert!(rules_refusal(&set(&[]), &set(&[rule("member", "manage_messages", true)]), rank, &st).is_some());
         assert_eq!(rules_refusal(&set(&[]), &set(&[rule("member", "manage_messages", false)]), rank, &st), None);
+        let (perm, high) = (rule("member", "manage_messages", true), rule("mod", "send_messages", true));
+        assert_eq!(rules_refusal(&[], &[perm.clone(), high.clone()], rank, &st), Some("Cannot allow a permission you do not have."));
+        assert_eq!(rules_refusal(&[], &[high, perm], rank, &st), Some("Cannot change channel rules for a role at or above your own."));
     }
 }

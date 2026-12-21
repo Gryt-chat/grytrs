@@ -83,13 +83,13 @@ pub(crate) fn decide(state: &State, conn: &Conn, p: &Value) {
         return fail(conn, "invalid_payload", "grytUserId and decision are required.");
     };
     let Some(db) = &state.db else { return };
-    let done = (|| -> rusqlite::Result<bool> {
+    let done = (|| -> rusqlite::Result<Option<Value>> {
         let db = db.lock().unwrap();
-        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_join_requests"))? else { return Ok(false) };
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_join_requests"))? else { return Ok(None) };
         let gryt = crate::js::trim(gryt);
         if get(&db, gryt)?.is_none() {
             fail(conn, "join_request_missing", "No such join request.");
-            return Ok(false);
+            return Ok(None);
         }
         db.execute(
             "UPDATE join_requests SET status = ?, decided_at = ?, decided_by_server_user_id = ? WHERE gryt_user_id = ?",
@@ -98,12 +98,14 @@ pub(crate) fn decide(state: &State, conn: &Conn, p: &Value) {
         let decided = get(&db, gryt)?.expect("just written");
         let action = if decision == "approved" { "join_request_approve" } else { "join_request_deny" };
         audit(&db, Some(&auth.server_user_id), action, Some(&decided.gryt_user_id), Some(json!({ "nickname": decided.nickname })));
-        conn.emit("server:joinRequest:decided", json!({ "serverId": state.cfg.server_id, "grytUserId": decided.gryt_user_id, "decision": decision }));
-        Ok(true)
+        Ok(Some(json!({ "serverId": state.cfg.server_id, "grytUserId": decided.gryt_user_id, "decision": decision })))
     })();
     match done {
-        Ok(true) => crate::details::broadcast_ui_update(state),
-        Ok(false) => {}
+        Ok(Some(decided)) => {
+            crate::details::broadcast_ui_update(state);
+            conn.emit("server:joinRequest:decided", decided);
+        }
+        Ok(None) => {}
         Err(e) => {
             eprintln!("server:joinRequests:decide failed {e}");
             fail(conn, "join_request_decide_failed", "Failed to decide join request.");

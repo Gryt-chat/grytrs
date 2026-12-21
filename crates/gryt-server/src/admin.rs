@@ -18,12 +18,9 @@ fn expiry(v: Option<&Value>, cap: f64, now: i64) -> Option<i64> {
     (minutes.is_finite() && minutes > 0.0).then(|| now + (minutes.min(cap) * 60_000.0) as i64)
 }
 
-fn reason_of(p: &Value) -> rusqlite::Result<Option<&str>> {
-    match p.get("reason") {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(r)) => Ok(Some(r)),
-        Some(_) => Err(rusqlite::Error::InvalidQuery),
-    }
+// A reason that isn't text is dropped rather than failing the kick or ban, as TS goes ahead with it.
+fn reason_of(p: &Value) -> Option<&str> {
+    p.get("reason").and_then(Value::as_str)
 }
 
 fn finish(state: &State, conn: &Conn, done: rusqlite::Result<bool>, event: &str, error: &str, message: &str) {
@@ -57,7 +54,7 @@ pub(crate) fn kick(state: &State, conn: &Conn, p: &Value) {
             fail(conn, "not_found", "Could not resolve user to kick.");
             return Ok(false);
         };
-        crate::moderation::evict(state, &db, target, &gryt, "kick", reason_of(p)?)?;
+        crate::moderation::evict(state, &db, target, &gryt, "kick", reason_of(p))?;
         audit(&db, Some(&auth.server_user_id), "kick", Some(target), Some(json!({ "reason": p.get("reason").unwrap_or(&Value::Null) })));
         conn.emit("server:kick:success", json!({ "targetServerUserId": target }));
         Ok(true)
@@ -147,7 +144,7 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
             fail(conn, "not_found", "Could not resolve user for ban.");
             return Ok(false);
         };
-        let reason = reason_of(p)?;
+        let reason = reason_of(p);
         let expires = expiry(p.get("expiresInMinutes"), MAX_BAN_MINUTES, crate::time::now_ms()).map(crate::time::iso);
         crate::moderation::ban(&db, &gryt, me, reason, expires.as_deref())?;
         crate::moderation::evict(state, &db, target, &gryt, "ban", reason)?;
