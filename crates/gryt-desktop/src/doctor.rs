@@ -51,7 +51,7 @@ async fn probe(url: &str) -> Probe {
 async fn upgrade(url: &str) -> Result<u64, String> {
     let at = std::time::Instant::now();
     let wait = std::time::Duration::from_millis(PROBE_TIMEOUT_MS);
-    match tokio::time::timeout(wait, tokio_tungstenite::connect_async(url)).await {
+    match tokio::time::timeout(wait, gryt_core::tls::ws_connect(url, false)).await {
         Err(_) => Err("timed out".into()),
         Ok(Err(e)) => Err(e.to_string()),
         Ok(Ok((stream, _))) => {

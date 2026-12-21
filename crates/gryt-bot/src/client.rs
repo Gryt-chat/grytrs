@@ -656,7 +656,7 @@ impl GrytBot {
 
     async fn connection(&self) -> (bool, &'static str) {
         let (host, secure) = ws_target(&self.0.host, self.0.options.secure);
-        let Ok((stream, _)) = tokio_tungstenite::connect_async(socketio::url(&host, secure)).await else {
+        let Ok((stream, _)) = gryt_core::tls::ws_connect(socketio::url(&host, secure), false).await else {
             return (false, "transport error");
         };
         let (mut write, mut read) = stream.split();

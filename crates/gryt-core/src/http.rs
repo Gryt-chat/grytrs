@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -175,17 +174,6 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
     Ok(Response { status, content_type, retry_after, location, body })
 }
 
-fn tls_config() -> Arc<rustls::ClientConfig> {
-    let roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    Arc::new(
-        rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    )
-}
-
 pub async fn get(url: &str, cap: usize) -> Result<Response, Error> {
     get_with(url, cap, None).await
 }
@@ -307,7 +295,7 @@ async fn send_once(
     let mut raw = Vec::new();
     if parts.secure {
         let name = rustls::pki_types::ServerName::try_from(parts.host.to_string()).map_err(err)?;
-        let mut stream = within(CONNECT, tokio_rustls::TlsConnector::from(tls_config()).connect(name, socket)).await?;
+        let mut stream = within(CONNECT, tokio_rustls::TlsConnector::from(crate::tls::client_config()).connect(name, socket)).await?;
         exchange(&mut stream, &head, body, watch, &mut raw, cap, reading, idle).await?;
     } else {
         let mut stream = socket;
