@@ -42,6 +42,7 @@ pub fn load() {
     crate::emoji_pack::load(store.get("emojiStyle", "gryt".into()).as_str());
     crate::smiley_prefs::load(&store);
     *USER_VOLUMES.lock().expect("user volumes") = gryt_core::user_store::user_volumes(&store);
+    crate::tile_picker::load(&store);
     let theme = crate::local_store::theme();
     crate::message_style::load(&theme);
     crate::display::load(&theme);

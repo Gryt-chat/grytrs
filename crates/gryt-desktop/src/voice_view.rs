@@ -1016,21 +1016,21 @@ fn grid(
     let box_h = if popout { height } else { (height - CHROME_ABOVE).max(0.0) };
     let (usable_w, area_h, padding, controls) =
         voice_layout::grid_area(if popout { width } else { width - 24.0 }, box_h, popout);
-    let large = view.tile_layout == TileLayout::Large;
+    let large = crate::tile_picker::layout() == TileLayout::Large;
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
     let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
 
     if let Some(f) = focused_item(view, here, shares) {
         return focused(view, here, shares, f, padding, controls, cx);
     }
-    if view.tile_layout == TileLayout::Bento {
+    if crate::tile_picker::layout() == TileLayout::Bento {
         return bento(view, here, shares, &slots, usable_w, area_h, padding, controls, cx);
     }
     if !shares.is_empty() && usable_w > 0.0 && area_h > 0.0 {
         return share_grid(view, here, shares, usable_w, area_h, padding, controls, large, cx);
     }
 
-    if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && view.two_person == TwoPerson::Hero {
+    if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && crate::tile_picker::two() == TwoPerson::Hero {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
 
