@@ -112,7 +112,7 @@ fn with_reactions(st: &ServerState, reactions: &Reactions, event: &mut Value) {
 
 pub fn forward(inputs: &UnboundedSender<Input>, s: &Session, event: &Event) {
     let input = match event {
-        Event::Ready => Input::Ready { scope: s.identity_scope(), me: s.server_user_id().unwrap_or_default() },
+        Event::Ready => Input::Ready { scope: s.identity_scope(), me: s.server_user_id().unwrap_or_default(), mls: s.mls_capable() },
         Event::Members(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) => Input::Session(event.clone()),
         _ => return,
     };
