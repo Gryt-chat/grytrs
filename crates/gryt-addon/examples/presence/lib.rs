@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 use gryt_addon::{Value, after, json, log, messaging, on, processes, set_activity, ui};
 
@@ -11,7 +10,8 @@ struct State {
     game: Option<String>,
     stopped: bool,
     greeted: Vec<String>,
-    rosters: BTreeMap<String, Vec<(String, String)>>,
+    // In the order hosts first sent one, as the TS example's Map keeps them.
+    rosters: Vec<(String, Vec<(String, String)>)>,
 }
 
 thread_local! {
@@ -44,7 +44,9 @@ fn sync(changed: bool) -> Result<(), String> {
         let dropped = STATE.with(|s| {
             let mut s = s.borrow_mut();
             s.greeted.retain(|h| *h != host);
-            s.rosters.remove(&host).is_some()
+            let had = s.rosters.len();
+            s.rosters.retain(|(h, _)| *h != host);
+            s.rosters.len() != had
         });
         if dropped {
             let _ = draw();
@@ -87,7 +89,13 @@ fn activate() -> Result<(), String> {
     let _ = messaging::on("roster", |m| {
         let Some(list) = m.data.as_array() else { return Ok(()) };
         let entries = list.iter().filter_map(|e| Some((e["who"].as_str()?.to_string(), e["game"].as_str()?.to_string()))).collect();
-        STATE.with(|s| s.borrow_mut().rosters.insert(m.host, entries));
+        STATE.with(|s| {
+            let rosters = &mut s.borrow_mut().rosters;
+            match rosters.iter_mut().find(|(h, _)| *h == m.host) {
+                Some((_, held)) => *held = entries,
+                None => rosters.push((m.host, entries)),
+            }
+        });
         draw()
     });
     on("cleanup", |_| {
