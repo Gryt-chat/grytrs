@@ -1,0 +1,435 @@
+[
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "solid",
+    "color": "#262626"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "solid",
+    "color": "#020617"
+   }
+  },
+  "output": {
+   "id": "ocean",
+   "sent": {
+    "kind": "solid",
+    "color": "#262626"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "solid",
+    "color": "#020617"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b1e3d",
+    "to": "#0C3B52"
+   }
+  },
+  "output": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b1e3d",
+    "to": "#0c3b52"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   },
+   "extra": {
+    "nested": [
+     1,
+     2,
+     3
+    ]
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "custom",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": {
+   "id": "custom",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "Custom",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "blue",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe0",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "pattern",
+    "color": "#1d4ed8"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": "#1d4ed8",
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "picture",
+    "file": "f1"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE"
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE",
+   "background": null
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1"
+   },
+   "received": "#DBEAFE"
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1",
+    "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": null
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1",
+    "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1D4ED8",
+    "to": "#0369a1",
+    "pad": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   },
+   "received": "#DBEAFE",
+   "background": {
+    "kind": "none"
+   }
+  },
+  "output": {
+   "id": "ocean",
+   "sent": {
+    "kind": "gradient",
+    "from": "#1d4ed8",
+    "to": "#0369a1"
+   },
+   "received": "#dbeafe",
+   "background": {
+    "kind": "none"
+   }
+  }
+ },
+ {
+  "input": [
+   {
+    "id": "ocean",
+    "sent": {
+     "kind": "gradient",
+     "from": "#1D4ED8",
+     "to": "#0369a1"
+    },
+    "received": "#DBEAFE",
+    "background": {
+     "kind": "none"
+    }
+   }
+  ],
+  "output": null
+ },
+ {
+  "input": "ocean",
+  "output": null
+ },
+ {
+  "input": 42,
+  "output": null
+ }
+]

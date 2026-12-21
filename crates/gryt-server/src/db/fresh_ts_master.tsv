@@ -50,7 +50,7 @@ table	threads	threads	CREATE TABLE threads (\n      thread_id TEXT PRIMARY KEY,\
 index	sqlite_autoindex_threads_1	threads	
 index	idx_threads_root	threads	CREATE UNIQUE INDEX idx_threads_root ON threads(root_message_id)
 index	idx_threads_conv	threads	CREATE INDEX idx_threads_conv ON threads(conversation_id, last_message_at)
-table	conversations	conversations	CREATE TABLE conversations (\n      conversation_id TEXT PRIMARY KEY,\n      kind TEXT NOT NULL DEFAULT 'dm',\n      name TEXT,\n      icon_file_id TEXT,\n      created_by_server_user_id TEXT,\n      created_at TEXT NOT NULL,\n      last_message_at TEXT\n    )
+table	conversations	conversations	CREATE TABLE conversations (\n      conversation_id TEXT PRIMARY KEY,\n      kind TEXT NOT NULL DEFAULT 'dm',\n      name TEXT,\n      icon_file_id TEXT,\n      theme TEXT,\n      created_by_server_user_id TEXT,\n      created_at TEXT NOT NULL,\n      last_message_at TEXT\n    )
 index	sqlite_autoindex_conversations_1	conversations	
 table	conversation_members	conversation_members	CREATE TABLE conversation_members (\n      conversation_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      hidden_at TEXT,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (conversation_id, server_user_id)\n    )
 index	sqlite_autoindex_conversation_members_1	conversation_members	

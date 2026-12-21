@@ -80,13 +80,13 @@ pub fn may_message(db: &Connection, sender: &str, recipient: &str) -> rusqlite::
     }
 }
 
-type Row = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
+type Row = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>);
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
-    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
 }
 
-fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kind, name, icon, created, last): Row) -> rusqlite::Result<Option<Value>> {
+fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kind, name, icon, theme, created, last): Row) -> rusqlite::Result<Option<Value>> {
     let group = kind.as_deref() == Some("group");
     let mut stmt = db.prepare("SELECT server_user_id FROM conversation_members WHERE conversation_id = ? AND server_user_id != ?")?;
     let others: Vec<String> = stmt.query_map([conversation_id, server_user_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -109,6 +109,7 @@ fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kin
         "kind": if group { "group" } else { "dm" },
         "name": if group { name } else { None },
         "icon_file_id": if group { icon } else { None },
+        "theme": theme.as_deref().and_then(stored_theme),
         "created_at": reiso(created).unwrap_or_else(|| crate::time::iso(0)),
         "last_message_at": reiso(last),
         "members": members_out.clone(),
@@ -116,7 +117,7 @@ fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, (kin
     })))
 }
 
-const COLUMNS: &str = "c.kind, c.name, c.icon_file_id, c.created_at, c.last_message_at";
+const COLUMNS: &str = "c.kind, c.name, c.icon_file_id, c.theme, c.created_at, c.last_message_at";
 const LISTED: &str = "(c.kind != 'dm' OR c.last_message_at IS NOT NULL OR c.created_by_server_user_id = ?)";
 
 pub fn view_in_list(db: &Connection, server_user_id: &str, conversation_id: &str) -> rusqlite::Result<Option<Value>> {
@@ -138,7 +139,7 @@ fn views(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Value>> 
     );
     let rows: Vec<(String, Row)> = db
         .prepare(&sql)?
-        .query_map([server_user_id, server_user_id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))))?
+        .query_map([server_user_id, server_user_id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))))?
         .collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::new();
     for (id, r) in rows {
@@ -223,6 +224,40 @@ fn set_name(db: &Connection, conversation_id: &str, name: Option<&str>) -> rusql
 
 fn set_icon(db: &Connection, conversation_id: &str, file_id: Option<&str>) -> rusqlite::Result<()> {
     db.execute("UPDATE conversations SET icon_file_id = ? WHERE conversation_id = ? AND kind = 'group'", rusqlite::params![file_id, conversation_id]).map(drop)
+}
+
+const MAX_THEME_LEN: usize = 512;
+// gryt-core's dm_theme::KEYS: a stored theme carries nothing past its colours.
+const THEME_KEYS: [&str; 4] = ["id", "sent", "received", "background"];
+
+fn theme_colour(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())).map(str::to_ascii_lowercase)
+}
+
+fn theme_fill(v: &Value) -> Option<Value> {
+    match v.get("kind")?.as_str()? {
+        "solid" => Some(json!({ "kind": "solid", "color": theme_colour(&v["color"])? })),
+        "gradient" => Some(json!({ "kind": "gradient", "from": theme_colour(&v["from"])?, "to": theme_colour(&v["to"])? })),
+        _ => None,
+    }
+}
+
+// Shape only, as the TS server's utils/dmTheme: clients check contrast with gryt-core's dm_theme.
+pub(crate) fn read_theme(v: &Value) -> Option<Value> {
+    if serde_json::to_string(v).ok()?.encode_utf16().count() > MAX_THEME_LEN || v.as_object()?.keys().any(|k| !THEME_KEYS.contains(&k.as_str())) {
+        return None;
+    }
+    let id = v["id"].as_str().filter(|id| (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))?;
+    let background = if v["background"]["kind"] == "none" { json!({ "kind": "none" }) } else { theme_fill(&v["background"])? };
+    Some(json!({ "id": id, "sent": theme_fill(&v["sent"])?, "received": theme_colour(&v["received"])?, "background": background }))
+}
+
+fn stored_theme(raw: &str) -> Option<Value> {
+    read_theme(&serde_json::from_str(raw).ok()?)
+}
+
+fn set_theme(db: &Connection, conversation_id: &str, theme: Option<&str>) -> rusqlite::Result<()> {
+    db.execute("UPDATE conversations SET theme = ? WHERE conversation_id = ?", rusqlite::params![theme, conversation_id]).map(drop)
 }
 
 fn icon_refused(db: &Connection, conn: &Conn, p: &Value, auth: &TokenPayload) -> bool {
@@ -503,6 +538,37 @@ pub(crate) fn group_update(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
+pub(crate) fn theme_set(state: &State, conn: &Conn, p: &Value) {
+    if !has_str(p, &["accessToken", "conversationId"]) || p.get("theme").is_none() {
+        return err(conn, "invalid_payload", "Invalid payload");
+    }
+    let theme = match &p["theme"] {
+        Value::Null => None,
+        t => match read_theme(t) {
+            Some(t) => Some(t.to_string()),
+            None => return err(conn, "invalid_theme", "That theme can't be used"),
+        },
+    };
+    run(state, conn, "Could not change the theme", |db| {
+        let Some(a) = auth(state, db, conn, p, &["send_direct_messages"])? else { return Ok(()) };
+        let (me, conversation_id) = (a.server_user_id.as_str(), p["conversationId"].as_str().unwrap());
+        let members = member_ids(db, conversation_id)?;
+        let Some(k) = kind(db, conversation_id)?.filter(|_| members.iter().any(|m| m == me)) else {
+            err(conn, "not_found", "No such conversation");
+            return Ok(());
+        };
+        if let Some(peer) = members.iter().find(|m| *m != me).filter(|_| k == "dm")
+            && !may_message(db, me, peer)?
+        {
+            err(conn, "contact_refused", MESSAGES_REFUSED);
+            return Ok(());
+        }
+        set_theme(db, conversation_id, theme.as_deref())?;
+        crate::send::announce_conversation(state, db, conversation_id, &members);
+        Ok(())
+    });
+}
+
 pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -568,5 +634,34 @@ mod tests {
         assert!(!super::is_conversation_id("chan_dm_x"));
         assert!(!super::is_conversation_id("dm"));
         assert!(!super::is_conversation_id("general"));
+    }
+
+    #[test]
+    fn a_theme_is_checked_and_normalised_as_the_ts_server_does() {
+        let corpus: Vec<serde_json::Value> = serde_json::from_str(include_str!("dm_theme_corpus.json")).unwrap();
+        for case in corpus {
+            assert_eq!(super::read_theme(&case["input"]).unwrap_or_default(), case["output"], "{}", case["input"]);
+        }
+    }
+
+    #[test]
+    fn a_stored_theme_rides_in_both_members_views() {
+        let dir = std::env::temp_dir().join(format!("gryt-dm-theme-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        db.execute_batch(
+            "INSERT INTO conversations (conversation_id, kind, created_at) VALUES ('dm_x', 'dm', '2026-01-01T00:00:00.000Z');
+             INSERT INTO conversation_members (conversation_id, server_user_id, created_at) VALUES ('dm_x', 'u1', ''), ('dm_x', 'u2', '');",
+        )
+        .unwrap();
+        assert_eq!(super::view_for(&db, "u2", "dm_x").unwrap().unwrap()["theme"], serde_json::Value::Null);
+        let theme = super::read_theme(&serde_json::json!({ "id": "mono", "sent": { "kind": "solid", "color": "#262626" }, "received": "#E5E5E5", "background": { "kind": "none" } })).unwrap();
+        super::set_theme(&db, "dm_x", Some(&theme.to_string())).unwrap();
+        for me in ["u1", "u2"] {
+            assert_eq!(super::view_for(&db, me, "dm_x").unwrap().unwrap()["theme"], theme);
+        }
+        super::set_theme(&db, "dm_x", Some("{not json")).unwrap();
+        assert_eq!(super::view_for(&db, "u1", "dm_x").unwrap().unwrap()["theme"], serde_json::Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

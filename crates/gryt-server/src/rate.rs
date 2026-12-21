@@ -85,7 +85,7 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "chat:react" => ("chat:react", &REACT, Emit("chat:error")),
         "poll:vote" => ("poll:vote", &REACT, Emit("chat:error")),
         "chat:delete" => ("chat:delete", &DELETE, Emit("chat:error")),
-        "dm:open" | "dm:group:create" => (event, &DM_OPEN, Emit("dm:error")),
+        "dm:open" | "dm:group:create" | "dm:theme:set" => (event, &DM_OPEN, Emit("dm:error")),
         "dm:list" => (event, &DM_LIST, Emit("dm:error")),
         "friend:request" => (event, &FRIEND_REQUEST, Friend),
         "friend:accept" | "friend:decline" | "friend:cancel" | "friend:remove" => ("friend:answer", &FRIEND_ANSWER, Friend),
