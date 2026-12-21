@@ -727,8 +727,10 @@ impl connection::Host for Phone {
         if let Some(note) = &self.note {
             session = session.with_note(note);
         }
-        if let Some((key, certificate, sub)) = self.store.as_deref().and_then(|s| gryt_session::account::for_session(s)) {
-            session = session.with_account(key, certificate, sub);
+        match self.store.as_deref().map(|s| gryt_session::account::for_session(s)) {
+            Some(Ok(Some((key, certificate, sub)))) => session = session.with_account(key, certificate, sub),
+            Some(Err(_)) => session = session.with_account_unreadable(true),
+            _ => {}
         }
         match self.seed {
             Some(seed) if !self.scope_fixed => session.with_seed(seed).with_imported(self.imported.clone()),
