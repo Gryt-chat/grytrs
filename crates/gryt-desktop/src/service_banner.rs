@@ -6,6 +6,7 @@ use gryt_core::service_status::{self as ss, Banner, Glyph, Tone};
 use gryt_core::update_toast::{self as ut, Phase};
 
 pub const HEIGHT: f32 = t::ICON_XS + 8.0 + 1.0;
+const TRAFFIC_LIGHTS_WIDTH: f32 = 76.0;
 
 const DISMISSED_KEY: &str = "serviceStatusDismissed";
 
@@ -91,6 +92,8 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .justify_center()
             .gap_2()
             .px_3()
+            // The flush Cupertino window draws the native traffic lights over this strip's left end.
+            .when(cfg!(target_os = "macos") && crate::titlebar::flush(), |d| d.pl(px(TRAFFIC_LIGHTS_WIDTH)))
             .py_1()
             .bg(rgba(with_alpha(nine, 0x1a)))
             .border_b_1()

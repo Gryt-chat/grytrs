@@ -4058,10 +4058,15 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pb_3()
             .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
             .child(lead.when(crate::ui::over_picture(), |d| d.px_3().py(px(5.0)).rounded_full().map(crate::ui::bar_glass)))
-            .child(div().flex_1().min_w(px(0.0)))
+            .child(div().flex_1().min_w(px(0.0)).self_stretch().when(crate::titlebar::flush(), window_drag))
             .child(buttons)
             .into_any_element(),
     }
+}
+
+// The flush Cupertino window has no title bar, so the header's empty stretch moves the window like the sidebar's top strip.
+fn window_drag(d: gpui::Div) -> gpui::Div {
+    d.on_mouse_down(gpui::MouseButton::Left, |e, window, _| if e.click_count == 2 { window.zoom_window() } else { window.start_window_move() })
 }
 
 static MORE_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
