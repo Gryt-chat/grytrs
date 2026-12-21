@@ -621,7 +621,7 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
             .and_then(|t| crate::auth::tokens::verify_access_token(t, &cfg.jwt_secret, now, true))
             .is_some_and(|p| p.server_host == host.unwrap_or("unknown") && p.token_version == row.token_version)
     });
-    if row.as_ref().is_some_and(|r| !r.discoverable) && !member {
+    if (!cfg.discoverable || row.as_ref().is_some_and(|r| !r.discoverable)) && !member {
         return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" }));
     }
     let pick = |db_value: Option<&String>, env: &Option<String>, default: &str| {

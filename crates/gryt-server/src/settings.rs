@@ -43,7 +43,7 @@ fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Re
         ("systemChannelId", text("system_channel_id")?.into()),
         ("lanOpen", (int("lan_open")? == Some(1)).into()),
         ("joinPolicy", pick(text("join_policy")?, &JOIN_POLICIES, true, "invite").into()),
-        ("discoverable", not_zero("discoverable")?.into()),
+        ("discoverable", (state.cfg.discoverable && not_zero("discoverable")?).into()),
         ("spamFilter", not_zero("spam_filter")?.into()),
         ("spamSensitivity", pick(text("spam_sensitivity")?, &SPAM_SENSITIVITIES, false, "normal").into()),
         ("videoProfiles", not_zero("video_profiles")?.into()),
@@ -248,6 +248,23 @@ pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn server_discoverable_false_reports_off_whatever_the_database_says() {
+        let dir = std::env::temp_dir().join(format!("gryt-settings-discoverable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (env, want) in [("false", false), ("true", true)] {
+            let db = crate::db::open(&dir).unwrap();
+            crate::db::members::seed_server_config(&db, 0, None, None, true).unwrap();
+            super::apply(&db, &serde_json::json!({ "discoverable": true }), None, "client").unwrap();
+            let mut cfg = crate::Config::from_map(&[("SERVER_DISCOVERABLE".to_string(), env.to_string())].into());
+            cfg.data_dir = dir.clone();
+            let state = crate::http::State::new(cfg, Some(db));
+            let view = super::read_view(&state, &state.db.as_ref().unwrap().lock().unwrap(), true).unwrap().unwrap();
+            assert_eq!(view["discoverable"], want, "SERVER_DISCOVERABLE={env}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_icon_keys_the_server_makes_are_taken() {
         assert!(super::icon_key("server-icons/chat.example.com/0b8f4c3e-5d2a-4c1b-9e7f-1a2b3c4d5e6f.avif"));
