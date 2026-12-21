@@ -77,14 +77,6 @@ impl Store {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn refuses_keys_outside_the_folder() {
-        let s = super::Store::new("/nonexistent".into());
-        for k in ["../gryt.db", "/etc/passwd", "a/../../b", ""] {
-            assert!(s.get(k, 10).unwrap_err().starts_with("Bad object key"), "{k}");
-        }
-    }
-
-    #[test]
     fn a_copy_stops_at_the_cap_whatever_the_job_row_says() {
         let dir = std::env::temp_dir().join(format!("gryt-copy-cap-{}", std::process::id()));
         let s = super::Store::new(dir.join("gryt"));
@@ -95,5 +87,13 @@ mod tests {
         assert_eq!(s.copy_to("uploads/v", &over, 99).unwrap_err(), "File is too large to process");
         assert!(!over.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn refuses_keys_outside_the_folder() {
+        let s = super::Store::new("/nonexistent".into());
+        for k in ["../gryt.db", "/etc/passwd", "a/../../b", ""] {
+            assert!(s.get(k, 10).unwrap_err().starts_with("Bad object key"), "{k}");
+        }
     }
 }
