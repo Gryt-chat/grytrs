@@ -12669,9 +12669,8 @@ impl Render for Client {
                 window.request_animation_frame();
             }
         }
-        let grip = voice_panel
-            .is_some()
-            .then(|| voice_grip::handle(&view, cx));
+        // The grip is deferred, so it would paint over any open menu or dialog.
+        let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
         let chat = if view.tiny_list() {
             dm_space::column(&view, &self.dm_find, cx)

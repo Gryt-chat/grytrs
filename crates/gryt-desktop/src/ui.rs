@@ -1469,6 +1469,10 @@ pub fn stack_order(ids: &[&'static str]) -> Vec<&'static str> {
     })
 }
 
+pub fn stack_open() -> bool {
+    STACK.with(|s| !s.borrow().1.is_empty())
+}
+
 pub fn stack_seen(id: &'static str, open: bool) {
     STACK.with(|s| {
         let mut s = s.borrow_mut();

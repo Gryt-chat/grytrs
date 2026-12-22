@@ -3395,6 +3395,8 @@ fn row_inner(
             let bar_id = probe_id.clone();
             div()
                 .id(("msg-bar", ix))
+                // The bar overhangs the row above; without this that row counts as hovered too and takes the bar away.
+                .block_mouse_except_scroll()
                 .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
                 .absolute()
                 .when(wide, |d| d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)))
