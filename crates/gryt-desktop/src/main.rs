@@ -8155,7 +8155,9 @@ impl Client {
             }
             let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
             let local = st.import_local;
-            let fresh: Vec<_> = emotes.into_iter().filter(|e| local || !existing.contains(&core::sanitize_name(&e.code))).collect();
+            // One emote was asked for by name, so a clash renames it rather than hiding it.
+            let single = emotes.len() == 1;
+            let fresh: Vec<_> = emotes.into_iter().filter(|e| local || single || !existing.contains(&core::sanitize_name(&e.code))).collect();
             if fresh.is_empty() {
                 st.import_problem = Some("You already have every emote on that link.".into());
                 return;
@@ -8186,7 +8188,7 @@ impl Client {
                 .iter()
                 .enumerate()
                 .map(|(at, e)| emote_import::Row {
-                    name: core::sanitize_name(&e.code),
+                    name: if single && !local { core::free_name(&core::sanitize_name(&e.code), &existing) } else { core::sanitize_name(&e.code) },
                     emote: e.clone(),
                     selected: winners.iter().any(|(_, w)| *w == at),
                     check: Default::default(),
@@ -8203,7 +8205,9 @@ impl Client {
         };
         while self.import_names.len() < names.len() {
             let target = self.target.clone();
-            self.import_names.push(cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode")));
+            let field = cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"));
+            self._overview_blur.push(cx.observe(&field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
+            self.import_names.push(field);
         }
         self.sync_import_fields(&names, cx);
         self.import_url.update(cx, |f, cx| f.set_text_quietly("", cx));
@@ -8215,6 +8219,11 @@ impl Client {
             let name = name.clone();
             field.update(cx, |f, cx| f.set_text_quietly(name, cx));
         }
+    }
+
+    fn import_name_typed(&mut self, cx: &mut Context<Self>) {
+        self.read_import_fields(cx);
+        cx.notify();
     }
 
     fn read_import_fields(&mut self, cx: &mut Context<Self>) {
@@ -15221,6 +15230,9 @@ fn main() {
                     _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
                 }
                 _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
+                for field in &import_names {
+                    _overview_blur.push(cx.observe(field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
+                }
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
