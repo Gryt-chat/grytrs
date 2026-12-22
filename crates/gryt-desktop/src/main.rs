@@ -11108,6 +11108,7 @@ pub fn shown(mut s: Shared) -> Shared {
             (s.loading_older, s.exhausted) = group_dm::older(&s.host, &id);
             s.dm_group = true;
             s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
+            s.messages.retain(|m| m.mls_placeholder.is_none());
         } else {
             let all = mls_desktop::with_server_lines(s.dm_messages.get(&id).map(Vec::as_slice).unwrap_or_default(), s.state.cache.get(&id).map(Vec::as_slice).unwrap_or_default());
             let all = all.as_slice();
