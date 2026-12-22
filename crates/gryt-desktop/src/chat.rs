@@ -1129,7 +1129,7 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
                 .text_size(px(14.0 * k))
                 .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
                 .when(can_react, |d| d.cursor_pointer())
-                .child(crate::emoji_pack::picture(&src, 16.0 * k, cx).unwrap_or_else(|| div().child(src.clone()).into_any_element()))
+                .child(reaction_face(&src, 16.0 * k, view, cx).unwrap_or_else(|| div().child(src.clone()).into_any_element()))
                 .child(div().child(r.amount.to_string()))
                 .when(can_react, |d| d.on_release(
                     cx.listener(move |this, _, _, cx| {
@@ -1142,6 +1142,15 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
         }));
     let full = crate::probe::bounds(&probe).map_or(32.0, |b| f32::from(b.size.height));
     Some(if room != 1.0 { div().h(px(full * room.max(0.0))).overflow_hidden().child(row).into_any_element() } else { row.into_any_element() })
+}
+
+fn reaction_face(src: &str, size: f32, view: &Shared, cx: &mut gpui::App) -> Option<AnyElement> {
+    crate::emoji_pack::picture(src, size, cx).or_else(|| {
+        let name = src.strip_prefix(':')?.strip_suffix(':')?;
+        let custom = crate::custom_emoji::cache().get(&view.http_base()).into_iter().find(|c| c.name == name)?;
+        let image = emoji_picture(&custom.url, cx)?;
+        Some(gpui::img(image).flex_none().size(px(size)).object_fit(gpui::ObjectFit::Contain).into_any_element())
+    })
 }
 
 #[derive(Clone)]
