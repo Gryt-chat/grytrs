@@ -351,3 +351,13 @@ mod tests {
         assert_eq!(data_url_bytes("data:audio/mpeg,plain"), None);
     }
 }
+
+#[cfg(test)]
+mod first_arrival_tests {
+    #[test]
+    fn a_message_notifies_once_per_server() {
+        assert!(super::first_arrival("a.test", "m-once-1"));
+        assert!(!super::first_arrival("a.test", "m-once-1"));
+        assert!(super::first_arrival("b.test", "m-once-1"));
+    }
+}
