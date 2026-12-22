@@ -10870,7 +10870,7 @@ fn start_call_stats(cx: &mut Context<Client>) {
                 if voice.is_none() {
                     reported_at = None;
                 }
-                call_stats::tick(voice.is_some(), voice.flatten(), away::focused());
+                call_stats::tick(voice.is_some(), voice.flatten(), away::focused(), client.rnnoise && !client.esports_mode);
             });
             if alive.is_err() {
                 break;
