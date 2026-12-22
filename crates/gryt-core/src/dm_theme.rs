@@ -291,7 +291,7 @@ pub fn app_vars(theme: &DmTheme, mode: Mode) -> std::collections::BTreeMap<Strin
 }
 
 // b over a at t in gamma-encoded sRGB, the way a browser composites, rounded to #rrggbb.
-fn mix(a: &str, b: &str, t: f64) -> String {
+pub fn mix(a: &str, b: &str, t: f64) -> String {
     let ch = |hex: &str, i: usize| f64::from(u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0)) / 255.0;
     [1, 3, 5].iter().fold("#".to_string(), |s, &i| format!("{s}{:02x}", ((ch(a, i) + (ch(b, i) - ch(a, i)) * t) * 255.0).round() as u8))
 }

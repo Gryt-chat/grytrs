@@ -232,6 +232,7 @@ mod not_encrypted;
 mod dm_info;
 mod dm_theme_sheet;
 mod dm_pattern;
+mod dm_theme_custom;
 mod dm_list;
 mod dm_menu;
 mod drag_list;
@@ -13068,6 +13069,10 @@ impl Render for Client {
                 "card_page_dialog" => {
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("card_page_dialog", &view, |_view| card_page::dialog(self, h, cx))
+            },
+                "dm_theme_custom" => {
+                let h = f32::from(window.viewport_size().height) - titlebar::height();
+                pop("dm_theme_custom", &view, |_view| dm_theme_custom::dialog(h, cx))
             },
                 "owl_designer_dialog" => pop("owl_designer_dialog", &view, |_view| owl_designer::dialog(self, cx)),
                 "user_settings_identity_confirm" => pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)),
