@@ -7,9 +7,27 @@ use serde_json::{Value, json};
 use super::{folder, run, store};
 use crate::http::{Res, State, json};
 
+pub(crate) fn owner(state: &State, db: &rusqlite::Connection, auth: Option<&str>, host: Option<&str>) -> Result<String, Res> {
+    let p = crate::api::bearer(state, db, auth, host.unwrap_or("unknown"))?;
+    if p.server_user_id.is_empty() {
+        return Err(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));
+    }
+    if !crate::permissions::effective_standing(db, &p.server_user_id, Some(&p.gryt_user_id)).is_owner {
+        return Err(json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "Only the server's owner can import from Discord." })));
+    }
+    Ok(p.server_user_id)
+}
+
 pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
-    let (parts, body) = req.into_parts();
     let segments: Vec<String> = rest.trim_matches('/').split('/').filter(|s| !s.is_empty()).map(crate::http::percent_decode).collect();
+    let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
+    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
+    let guard = |r: Res| crate::metrics::mark(r, crate::metrics::Counted::Within("/api/imports/discord"));
+    let owner = match owner(state, &db.lock().unwrap(), header("authorization"), header("host")) {
+        Ok(sid) => sid,
+        Err(res) => return crate::upload_post::unread(req, guard(res)),
+    };
+    let (parts, body) = req.into_parts();
     let payload = if !matches!(parts.method, Method::GET | Method::HEAD) {
         match crate::json_body::read(&parts.headers, body, 2 * 1024 * 1024).await {
             Ok(v) => v,
@@ -17,23 +35,6 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
         }
     } else {
         Value::Null
-    };
-    let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
-    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
-    let guard = |r: Res| crate::metrics::mark(r, crate::metrics::Counted::Within("/api/imports/discord"));
-    let owner = {
-        let db = db.lock().unwrap();
-        let p = match crate::api::bearer(state, &db, header("authorization"), header("host").unwrap_or("unknown")) {
-            Ok(p) => p,
-            Err(res) => return guard(res),
-        };
-        if p.server_user_id.is_empty() {
-            return guard(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));
-        }
-        if !crate::permissions::effective_standing(&db, &p.server_user_id, Some(&p.gryt_user_id)).is_owner {
-            return guard(json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "Only the server's owner can import from Discord." })));
-        }
-        p.server_user_id
     };
     let failed = |e: rusqlite::Error| {
         eprintln!("[DiscordImport] {e}");

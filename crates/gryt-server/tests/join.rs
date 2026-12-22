@@ -498,3 +498,41 @@ async fn a_cached_first_page_follows_every_change() {
     act(&mut ws, "chat:delete", at(&id), "chat:deleted").await;
     assert_eq!(find(&first_page(&mut ws).await, &id), None, "delete");
 }
+
+async fn http(addr: &str, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Value) {
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+    let head = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    tokio::io::AsyncWriteExt::write_all(&mut s, head.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    tokio::io::AsyncReadExt::read_to_string(&mut s, &mut out).await.unwrap();
+    let status = out.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, serde_json::from_str(out.split("\r\n\r\n").nth(1).unwrap_or("null")).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn refused_requests_are_answered_before_their_body_is_read() {
+    let dir = scratch();
+    let (mut ws, addr, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("JWT_SECRET", "s")], Some(&dir)).await;
+    let (_, owner) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    gryt_server::db::open(&dir).unwrap().execute_batch("UPDATE server_config SET join_policy = 'open'").unwrap();
+    let mut other = open(&url).await;
+    let (event, member) = join_as(&mut other, &gryt_core::identity::Identity::generate(), "Nils").await;
+    assert_eq!(event, "server:joined", "{member}");
+    let (owner, member) = (owner["accessToken"].as_str().unwrap(), member["accessToken"].as_str().unwrap());
+
+    for path in ["/api/discord/link", "/api/discord/bridge/x", "/api/imports/discord", "/api/emojis/owl"] {
+        let method = if path.starts_with("/api/emojis") { "PATCH" } else { "POST" };
+        assert_eq!(http(&addr, method, path, None, "{nope").await.0, 401, "{path}");
+    }
+    for path in ["/api/discord/bridge/x", "/api/imports/discord"] {
+        assert_eq!(http(&addr, "POST", path, Some(member), "{nope").await.0, 403, "{path}");
+    }
+    assert_eq!(http(&addr, "POST", "/api/discord/link", Some(member), "{nope").await.0, 400);
+    assert_eq!(http(&addr, "POST", "/api/imports/discord", Some(owner), "{nope").await.0, 400);
+
+    let same = r#"{"name":"owl"}"#;
+    assert_eq!(http(&addr, "PATCH", "/api/emojis/owl", Some(member), same).await.0, 403);
+    assert_eq!(http(&addr, "PATCH", "/api/emojis/owl", Some(owner), same).await.1["error"], "not_found");
+}

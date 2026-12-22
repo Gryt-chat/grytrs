@@ -380,10 +380,13 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
     }
     let name = segments[0].clone();
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
-    let p = match crate::api::bearer(state, &db.lock().unwrap(), header("authorization").as_deref(), &host) {
-        Ok(p) => p,
-        Err(res) => return res,
+    let allowed = {
+        let db = db.lock().unwrap();
+        crate::api::bearer(state, &db, header("authorization").as_deref(), &host).and_then(|p| crate::api::may(&db, &p, "manage_emojis"))
     };
+    if let Err(res) = allowed {
+        return crate::upload_post::unread(Request::from_parts(parts, body), res);
+    }
     if parts.method == Method::PATCH {
         let body = match crate::json_body::read(&parts.headers, body, 100 * 1024).await {
             Ok(v) => v,
@@ -393,17 +396,12 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
         if new.is_empty() || !valid_name(&new) {
             return json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_name", "message": "Name must be 2-32 letters (case-sensitive), numbers, or underscores." }));
         }
-        if new == name {
-            return json(StatusCode::OK, &json!({ "ok": true, "name": new }));
-        }
         let db = db.lock().unwrap();
-        if let Err(res) = crate::api::may(&db, &p, "manage_emojis") {
-            return res;
-        }
         let exists = |n: &str| db.query_row("SELECT 1 FROM emojis WHERE name = ?", [n], |_| Ok(())).map(|()| true).or_else(|e| if matches!(e, rusqlite::Error::QueryReturnedNoRows) { Ok(false) } else { Err(e) });
         match (exists(&name), exists(&new)) {
             (Err(e), _) | (_, Err(e)) => return failed(e),
             (Ok(false), _) => return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": format!("Emoji :{name}: not found.") })),
+            _ if new == name => return json(StatusCode::OK, &json!({ "ok": true, "name": new })),
             (Ok(true), Ok(true)) => return json(StatusCode::CONFLICT, &json!({ "error": "emoji_exists", "message": format!("\":{new}:\" already exists.") })),
             (Ok(true), Ok(false)) => {}
         }
@@ -421,9 +419,6 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
         return json(StatusCode::OK, &json!({ "ok": true, "name": new }));
     }
     let db_lock = db.lock().unwrap();
-    if let Err(res) = crate::api::may(&db_lock, &p, "manage_emojis") {
-        return res;
-    }
     let rows: Vec<(String, String)> = {
         let sql = if name == "all" { "SELECT name, s3_key FROM emojis" } else { "SELECT name, s3_key FROM emojis WHERE name = ?1" };
         let found = db_lock.prepare(sql).and_then(|mut st| {
