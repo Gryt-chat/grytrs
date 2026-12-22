@@ -10,7 +10,7 @@ pub struct Audio {
 }
 
 pub const DEFAULTS: Audio = Audio {
-    volume: 50.0,
+    volume: 100.0,
     noise_gate: 50.0,
     noise_gate_release_ms: 200.0,
     auto_gain: true,
