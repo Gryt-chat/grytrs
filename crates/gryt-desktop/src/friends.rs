@@ -75,11 +75,11 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .gap(px(14.0))
                 .children((!shown_incoming.is_empty()).then(|| {
-                    inset_group(shown_incoming.iter().map(|r| inset_row(r, true, cx)).collect(), None)
+                    inset_group(shown_incoming.iter().map(|r| inset_row(view, r, true, cx)).collect(), None)
                 }))
                 .children((!shown_unconfirmed.is_empty()).then(|| {
                     inset_group(
-                        shown_unconfirmed.iter().map(|r| inset_row(r, false, cx)).collect(),
+                        shown_unconfirmed.iter().map(|r| inset_row(view, r, false, cx)).collect(),
                         Some(fl::UNCONFIRMED_LINE),
                     )
                 })),
@@ -90,13 +90,13 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .children(
                 shown_incoming
                     .iter()
-                    .map(|r| request(r, fl::WANTS_LINE, true, cx))
+                    .map(|r| request(view, r, fl::WANTS_LINE, true, cx))
                     .collect::<Vec<_>>(),
             )
             .children(
                 shown_unconfirmed
                     .iter()
-                    .map(|r| request(r, fl::UNCONFIRMED_LINE, false, cx))
+                    .map(|r| request(view, r, fl::UNCONFIRMED_LINE, false, cx))
                     .collect::<Vec<_>>(),
             );
     }
@@ -171,6 +171,30 @@ fn face(view: &Shared, r: &Row) -> AnyElement {
     face_at(view, r, FACE)
 }
 
+// The friend list carries no pictures, so this borrows one from the member list or a DM with them.
+fn picture(view: &Shared, r: &Row) -> Option<std::sync::Arc<gpui::Image>> {
+    if view.host == r.host {
+        let worn = view.worn_of(&r.server_user_id);
+        return crate::owls::designed_for(&r.name, worn)
+            .or_else(|| view.avatar_url(&r.server_user_id).and_then(|url| images::cache().get(&url)));
+    }
+    let other = crate::dm_feeds::store()
+        .for_host(&r.host)
+        .into_iter()
+        .filter_map(|c| c.other)
+        .find(|o| o.server_user_id == r.server_user_id);
+    let (file, worn) = other.map(|o| (o.avatar_file_id, o.avatar_worn)).unwrap_or_default();
+    crate::owls::designed_for(&r.name, worn.as_deref())
+        .or_else(|| file.as_deref().and_then(|f| crate::file_url_on(view, &r.host, f, true)).and_then(|url| images::cache().get(&url)))
+}
+
+fn server_mark(host: &str, server_name: &str) -> AnyElement {
+    match crate::server_icon_for(host) {
+        Some(icon) => img(icon).flex_none().size(px(14.0)).rounded(px(5.0)).into_any_element(),
+        None => div().flex_none().size(px(14.0)).rounded(px(5.0)).bg(rgb(t::tile_colour(server_name))).into_any_element(),
+    }
+}
+
 fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
     let presence = (view.host == r.host)
         .then(|| {
@@ -180,10 +204,7 @@ fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
                 .map(|m| m.presence.clone())
         })
         .flatten();
-    let worn = (view.host == r.host).then(|| view.worn_of(&r.server_user_id)).flatten();
-    let disc = match crate::owls::designed_for(&r.name, worn)
-        .or_else(|| view.avatar_url(&r.server_user_id).and_then(|url| images::cache().get(&url)))
-    {
+    let disc = match picture(view, r) {
         Some(image) => img(image)
             .flex_none()
             .size(px(side))
@@ -254,20 +275,14 @@ fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
                         .gap(px(6.0))
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(
-                            div()
-                                .flex_none()
-                                .size(px(14.0))
-                                .rounded(px(5.0))
-                                .bg(rgb(t::tile_colour(server_name))),
-                        )
+                        .child(server_mark(&r.host, server_name))
                         .child(server_name.to_string()),
                 ),
         )
         .into_any_element()
 }
 
-fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyElement {
+fn request(view: &Shared, r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyElement {
     let server_name = crate::dm_feeds::store().name(&r.host);
     let indent = px(44.0);
 
@@ -279,7 +294,7 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
         .rounded(px(t::radius_lg()))
         .px(px(10.0))
         .py_2()
-        .child(who_for_request(r, &server_name, cx))
+        .child(who_for_request(view, r, &server_name, cx))
         .child(
             div()
                 .pl(indent)
@@ -378,7 +393,7 @@ fn inset_group(rows: Vec<AnyElement>, footer: Option<&str>) -> AnyElement {
         .into_any_element()
 }
 
-fn inset_row(r: &Row, asking: bool, cx: &mut Context<Client>) -> AnyElement {
+fn inset_row(view: &Shared, r: &Row, asking: bool, cx: &mut Context<Client>) -> AnyElement {
     let server_name = crate::dm_feeds::store().name(&r.host);
     let (host, id) = (r.host.clone(), r.server_user_id.clone());
     let line = |size: f32, height: f32| {
@@ -402,7 +417,7 @@ fn inset_row(r: &Row, asking: bool, cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .gap(px(10.0))
                 .cursor_pointer()
-                .child(disc(r, INSET_FACE))
+                .child(face_at(view, r, INSET_FACE))
                 .child(
                     div()
                         .flex()
@@ -513,21 +528,7 @@ fn inset_friend(
         .into_any_element()
 }
 
-fn disc(r: &Row, side: f32) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_none()
-        .size(px(side))
-        .rounded(px(side / 2.0))
-        .bg(rgb(t::tile_colour(&r.server_user_id)))
-        .text_size(px(side * 0.4))
-        .text_color(rgb(t::ON_ACCENT))
-        .child(crate::ui::owl_fill(&r.name))
-}
-
-fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyElement {
+fn who_for_request(view: &Shared, r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyElement {
     let (host, id) = (r.host.clone(), r.server_user_id.clone());
     div()
         .id(gpui::SharedString::from(format!("friend-who-{}", r.server_user_id)))
@@ -540,7 +541,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
         .rounded(px(t::radius_md()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
-        .child(disc(r, FACE))
+        .child(face_at(view, r, FACE))
         .child(
             div()
                 .flex()
@@ -563,13 +564,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
                         .gap(px(6.0))
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(
-                            div()
-                                .flex_none()
-                                .size(px(14.0))
-                                .rounded(px(5.0))
-                                .bg(rgb(t::tile_colour(server_name))),
-                        )
+                        .child(server_mark(&r.host, server_name))
                         .child(server_name.to_string()),
                 ),
         )
