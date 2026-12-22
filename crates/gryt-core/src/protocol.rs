@@ -253,6 +253,8 @@ pub struct ServerInfo {
     #[serde(default)]
     pub polls: bool,
     #[serde(default)]
+    pub external_emojis: bool,
+    #[serde(default)]
     pub discord_bridge: bool,
     #[serde(default)]
     pub discord_offer: bool,

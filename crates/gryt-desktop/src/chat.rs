@@ -1148,13 +1148,14 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
 enum Cell {
     Glyph(&'static crate::emoji::Emoji),
     Custom(crate::custom_emoji::Custom),
+    Foreign(crate::custom_emoji::Custom),
 }
 
 impl Cell {
     fn src(&self) -> String {
         match self {
             Cell::Glyph(e) => e.emoji.to_string(),
-            Cell::Custom(c) => format!(":{}:", c.name),
+            Cell::Custom(c) | Cell::Foreign(c) => format!(":{}:", c.name),
         }
     }
 }
@@ -1169,12 +1170,16 @@ fn emoji_cell(
     let src = item.src();
     let on = message.to_string();
     let picture = match item {
-        Cell::Custom(c) => images::cache().get(&c.url),
+        Cell::Custom(c) | Cell::Foreign(c) => images::cache().get(&c.url),
         Cell::Glyph(_) => None,
     };
     let glyph = match item {
         Cell::Glyph(e) => Some(e.emoji),
-        Cell::Custom(_) => None,
+        Cell::Custom(_) | Cell::Foreign(_) => None,
+    };
+    let foreign = match item {
+        Cell::Foreign(c) => Some(c.clone()),
+        _ => None,
     };
     div()
         .id(("emoji", n as u64))
@@ -1203,7 +1208,10 @@ fn emoji_cell(
                     this.card_edit.draft.card_style.p_emoji = Some(id);
                 } else if on == COMPOSER_EMOJI {
                     let text = format!("{src} ");
-                    this.composer.update(cx, |c, cx| c.insert_at_caret(&text, window, cx));
+                    match &foreign {
+                        Some(custom) => this.composer.update(cx, |c, cx| c.insert_custom(custom, window, cx)),
+                        None => this.composer.update(cx, |c, cx| c.insert_at_caret(&text, window, cx)),
+                    }
                 } else {
                     this.react(&on, &src);
                 }
@@ -1262,6 +1270,7 @@ fn picker(
     let id = message_id.to_string();
     let card = message_id == CARD_EMOJI;
     let customs = crate::custom_emoji::cache().get(&view.http_base());
+    let foreign = if message_id == COMPOSER_EMOJI { view.foreign_emojis() } else { Vec::new() };
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
     let sections: Vec<(&str, &str, Vec<Cell>)> = if searching {
@@ -1269,6 +1278,7 @@ fn picker(
             .into_iter()
             .cloned()
             .map(Cell::Custom)
+            .chain(foreign.iter().flat_map(|(_, list)| crate::custom_emoji::filter(list, &query).into_iter().cloned().map(Cell::Foreign)))
             .chain(crate::emoji::search(&query, 0).into_iter().map(Cell::Glyph))
             .collect();
         vec![("Search results", icons::SPARKLE_BOLD, hits)]
@@ -1276,6 +1286,9 @@ fn picker(
         let mut all = Vec::new();
         if !customs.is_empty() {
             all.push(("This server", icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
+        }
+        for (name, list) in &foreign {
+            all.push((name.as_str(), icons::HARD_DRIVES_FILL, list.iter().cloned().map(Cell::Foreign).collect()));
         }
         let recent = crate::reactions::recent(&view.host, 16)
             .iter()
@@ -3111,6 +3124,7 @@ fn row_inner(
         gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref())
     };
     let server_base = view.http_base();
+    let proxy = |src: &str| view.external_emoji_url(src);
     let ctx = markdown::Ctx {
         me: &view.me,
         host: &view.host,
@@ -3122,6 +3136,7 @@ fn row_inner(
         roles: &roles,
         held: &held_roles,
         dm,
+        external: Some(&proxy),
     };
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });

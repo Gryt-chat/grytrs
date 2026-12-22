@@ -95,11 +95,12 @@ pub struct Ctx<'a> {
     pub roles: &'a [(String, String, Option<u32>)],
     pub held: &'a [String],
     pub dm: bool,
+    pub external: Option<&'a dyn Fn(&str) -> Option<String>>,
 }
 
 impl Default for Ctx<'_> {
     fn default() -> Self {
-        Ctx { me: "", host: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[], held: &[], dm: false }
+        Ctx { me: "", host: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[], roles: &[], held: &[], dm: false, external: None }
     }
 }
 
@@ -407,8 +408,11 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                     use gryt_core::md_image::{is_emoji_alt, is_local};
                     let local = !src.is_empty() && is_local(src, ctx.server_base);
                     if is_emoji_alt(alt) {
+                        let proxied = ctx.external.filter(|_| !local && gryt_core::md_image::is_gryt_emoji_url(src)).and_then(|f| f(src));
                         if local {
                             out.emoji(src.to_string(), marks);
+                        } else if let Some(url) = proxied {
+                            out.emoji(url, marks);
                         } else {
                             out.push(alt, marks, None);
                         }
@@ -862,5 +866,16 @@ three")), [0.0, 0.0, 1.5]);
         assert!(b[0].line.emoji.is_empty());
         assert_eq!(b[0].line.text, ":zork:");
         assert!(!is_plain("a :zork: b"));
+    }
+
+    #[test]
+    fn another_servers_emoji_draws_through_the_proxy_when_this_server_allows_it() {
+        let proxy = |src: &str| Some(format!("https://chat.example/api/emojis/external?src={src}"));
+        let ctx = Ctx { server_base: "https://chat.example", external: Some(&proxy), ..Ctx::default() };
+        let src = "https://other.example/api/emojis/img/kek";
+        let b = parse_with(&format!("![:kek:]({src})"), &ctx);
+        assert_eq!(b[0].line.emoji, vec![(0..10, format!("https://chat.example/api/emojis/external?src={src}"))]);
+        let b = parse_with("![:kek:](https://other.example/a.png)", &ctx);
+        assert_eq!(b[0].line.text, ":kek:");
     }
 }

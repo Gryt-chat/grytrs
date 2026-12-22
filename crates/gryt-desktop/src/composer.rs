@@ -732,20 +732,45 @@ impl Composer {
     fn put_emoji(&mut self, range: Range<usize>, custom: &crate::custom_emoji::Custom, tail: &str) -> usize {
         let start = range.start;
         self.splice(range, &format!("{}{tail}", Self::EMOJI_GAP));
-        let dataset = std::collections::BTreeMap::from([("emoji".to_string(), custom.name.clone()), ("emojiUrl".to_string(), custom.url.clone())]);
+        let mut dataset = std::collections::BTreeMap::from([("emoji".to_string(), custom.name.clone()), ("emojiUrl".to_string(), custom.url.clone())]);
+        if !gryt_core::md_image::is_local(&custom.url, &self.base()) {
+            dataset.insert("emojiSrc".to_string(), custom.url.clone());
+        }
         let pill = gryt_core::edit_mentions::EditorPill { dataset, text: Self::EMOJI_GAP.to_string() };
         self.pills.push((start..start + Self::EMOJI_GAP.len(), pill));
         self.pills.sort_by_key(|(r, _)| r.start);
         start + Self::EMOJI_GAP.len() + tail.len()
     }
 
+    fn base(&self) -> String {
+        let target = self.target.lock().expect("active target");
+        let st = target.shared.lock().expect("ui state");
+        st.http_base()
+    }
+
     fn customs(&self) -> Vec<crate::custom_emoji::Custom> {
-        let base = {
+        let others = {
             let target = self.target.lock().expect("active target");
             let st = target.shared.lock().expect("ui state");
-            st.http_base()
+            st.foreign_emojis()
         };
-        crate::custom_emoji::cache().get(&base)
+        let mut all = crate::custom_emoji::cache().get(&self.base());
+        for custom in others.into_iter().flat_map(|(_, list)| list) {
+            if !all.iter().any(|c| c.name == custom.name) {
+                all.push(custom);
+            }
+        }
+        all
+    }
+
+    pub fn insert_custom(&mut self, custom: &crate::custom_emoji::Custom, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.cursor();
+        self.checkpoint();
+        let to = self.put_emoji(at..at, custom, " ");
+        self.selected_range = to..to;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
     }
 
     fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
