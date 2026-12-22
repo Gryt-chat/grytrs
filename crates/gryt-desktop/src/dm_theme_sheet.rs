@@ -40,6 +40,10 @@ pub fn open(c: &Client, host: &str, conversation: &Conversation) {
     *PICKING.lock().expect("dm theme picking") = Some(Picking { host: host.into(), conversation_id: conversation.conversation_id.clone(), commands: c.commands.clone(), opened_with: theme.clone(), draft: theme });
 }
 
+pub fn picking() -> bool {
+    PICKING.lock().expect("dm theme picking").is_some()
+}
+
 pub fn is_open(conversation_id: &str) -> bool {
     PICKING.lock().expect("dm theme picking").as_ref().is_some_and(|p| p.conversation_id == conversation_id)
 }
@@ -63,7 +67,7 @@ pub fn close() {
     let theme = p.draft.as_ref().and_then(|d| serde_json::to_value(d).ok());
     let store = crate::dm_feeds::store();
     if let Some(mut c) = store.for_host(&p.host).into_iter().find(|c| c.conversation_id == p.conversation_id) {
-        c.theme = theme.clone();
+        c.theme = Some(theme.clone().unwrap_or_default());
         store.apply_opened(&p.host, c);
     }
     let _ = p.commands.send(Command::SetDmTheme { conversation_id: p.conversation_id, theme });
@@ -232,6 +236,31 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
         .into_any_element()
 }
 
+fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
+    let look = custom.as_ref().map(|d| dt::look(d, mode()));
+    let inner = match custom.clone() {
+        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d) }, true, base, light, cx),
+        None => div()
+            .flex()
+            .flex_col()
+            .gap(px(5.0))
+            .min_w(px(0.0))
+            .child(div().flex().items_center().justify_center().h(px(58.0)).rounded(px(12.0)).border_1().border_dashed().border_color(rgb(t::MUTED)).child(icons::icon(icons::PLUS, 18.0, t::MUTED)))
+            .child(div().text_size(px(t::TEXT_XS)).text_center().child(CUSTOM))
+            .into_any_element(),
+    };
+    div()
+        .id("dm-theme-custom")
+        .cursor_pointer()
+        .child(inner)
+        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            cx.stop_propagation();
+            crate::dm_theme_custom::open(draft().as_ref(), who.clone());
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
 fn section(kicker: Option<&str>, title: Option<&str>, tiles: Vec<AnyElement>) -> AnyElement {
     let label = |s: &str| div().text_size(px(13.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(s.to_string());
     let rows: Vec<AnyElement> = {
@@ -264,7 +293,7 @@ fn section(kicker: Option<&str>, title: Option<&str>, tiles: Vec<AnyElement>) ->
         .into_any_element()
 }
 
-pub fn sheet(cx: &mut Context<Client>) -> AnyElement {
+pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
     let current = draft();
     let current_key = current.as_ref().map_or("default".to_string(), |d| if dt::preset(&d.id).is_some() { d.id.clone() } else { "custom".into() });
     let dark = crate::appearance::is_dark();
@@ -272,8 +301,11 @@ pub fn sheet(cx: &mut Context<Client>) -> AnyElement {
     let of_preset = |p: &dt::Preset| Tile { key: p.id.clone(), name: p.name.clone(), look: Some(if dark { p.dark.clone() } else { p.light.clone() }), theme: Some(dt::of_preset(p)) };
     let make = |tiles: Vec<Tile>, cx: &mut Context<Client>| -> Vec<AnyElement> { tiles.into_iter().map(|x| { let on = x.key == current_key; tile(x, on, &base, !dark, cx) }).collect() };
     let yours = vec![Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None }];
+    let custom = current.clone().filter(|d| dt::preset(&d.id).is_none());
     let group = |g: &str, col: Option<&str>| dt::presets().iter().filter(|p| p.group == g && (col.is_none() || p.collection.as_deref() == col)).map(of_preset).collect::<Vec<_>>();
-    let mut sections = vec![section(None, None, make(yours, cx)), section(None, Some(COLOURS), make(group("colours", None), cx)), section(None, Some(PATTERNS), make(group("patterns", None), cx))];
+    let mut first = make(yours, cx);
+    first.push(custom_tile(custom, title, &base, !dark, cx));
+    let mut sections = vec![section(None, None, first), section(None, Some(COLOURS), make(group("colours", None), cx)), section(None, Some(PATTERNS), make(group("patterns", None), cx))];
     for (i, col) in COLLECTIONS.iter().enumerate() {
         sections.push(section((i == 0).then_some(APP_THEMES), Some(col), make(group("app", Some(col)), cx)));
     }

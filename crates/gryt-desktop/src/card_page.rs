@@ -972,7 +972,7 @@ fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card
         .into_any_element()
 }
 
-fn range(id: &'static str, label: &'static str, (min, max, step): (u32, u32, u32), value: u32, unit: &'static str, set: impl Fn(&mut Client, u32) + Clone + 'static, cx: &mut Context<Client>) -> AnyElement {
+pub(crate) fn range(id: &'static str, label: &'static str, (min, max, step): (u32, u32, u32), value: u32, unit: &'static str, set: impl Fn(&mut Client, u32) + Clone + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .flex_wrap()

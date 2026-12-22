@@ -67,7 +67,7 @@ fn aside() -> gpui::Stateful<gpui::Div> {
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
     if crate::dm_theme_sheet::is_open(&c.conversation_id) {
         let back = |_: &mut Client| crate::dm_theme_sheet::close();
-        return aside().gap_3().p_2().child(crate::dm_theme_sheet::header(crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(cx)).into_any_element();
+        return aside().gap_3().p_2().child(crate::dm_theme_sheet::header(crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(gryt_core::dm::conversation_title(c), cx)).into_any_element();
     }
     let who = c.other.clone().unwrap_or_default();
     let member = view.members.iter().find(|m| m.id == who.server_user_id).cloned();
@@ -126,7 +126,7 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                                 cx,
                             )
                         }))
-                        .child(crate::dm_theme_sheet::row(c, cx)),
+                        .children(c.theme.is_some().then(|| crate::dm_theme_sheet::row(c, cx))),
                 )
                 .children(crate::discord_import::card(view, cx))
                 .children(pinned(view, cx))
