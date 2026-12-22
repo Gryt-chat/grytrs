@@ -13284,7 +13284,7 @@ fn configure_engine(engine: &voice::Engine) {
     engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
     let (mic, speaker) = user_store_file::devices();
     #[cfg(windows)]
-    engine.send(&format!("exclusive {}", crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed) as u8));
+    engine.send(&format!("exclusive {}", crate::prefs::exclusive_mask()));
     engine.send(&format!("mic {mic}"));
     engine.send(&format!("speaker {speaker}"));
 }
