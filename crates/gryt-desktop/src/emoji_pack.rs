@@ -85,6 +85,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_missing_emoji_cross_is_in_the_pack() {
+        assert!(in_pack("\u{274c}"));
+    }
+
+    #[test]
     fn finds_toned_joined_keycap_and_flag_emoji() {
         assert_eq!(at_start("😊 hi").map(|(n, _)| n), Some("😊".len()));
         assert_eq!(at_start("👋🏽!").map(|(n, _)| n), Some("👋🏽".len()));
