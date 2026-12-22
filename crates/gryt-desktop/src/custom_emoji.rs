@@ -126,6 +126,10 @@ impl Emojis {
         self.asked.lock().expect("emojis").remove(base);
     }
 
+    pub fn loaded(&self, base: &str) -> bool {
+        self.held.lock().expect("emojis").contains_key(base)
+    }
+
     pub fn get(&self, base: &str) -> Vec<Custom> {
         if let Some(list) = self.held.lock().expect("emojis").get(base) {
             return list.clone();

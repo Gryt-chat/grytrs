@@ -1147,10 +1147,30 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
 fn reaction_face(src: &str, size: f32, view: &Shared, cx: &mut gpui::App) -> Option<AnyElement> {
     crate::emoji_pack::picture(src, size, cx).or_else(|| {
         let name = src.strip_prefix(':')?.strip_suffix(':')?;
-        let custom = crate::custom_emoji::cache().get(&view.http_base()).into_iter().find(|c| c.name == name)?;
-        let image = emoji_picture(&custom.url, cx)?;
-        Some(gpui::img(image).flex_none().size(px(size)).object_fit(gpui::ObjectFit::Contain).into_any_element())
+        let (base, cache) = (view.http_base(), crate::custom_emoji::cache());
+        let gap = || div().flex_none().size(px(size)).into_any_element();
+        let Some(custom) = cache.get(&base).into_iter().find(|c| c.name == name) else {
+            return Some(if cache.loaded(&base) { missing_emoji(name, size, cx) } else { gap() });
+        };
+        Some(match emoji_picture(&custom.url, cx) {
+            Some(image) => gpui::img(image).flex_none().size(px(size)).object_fit(gpui::ObjectFit::Contain).into_any_element(),
+            None => gap(),
+        })
     })
+}
+
+pub(crate) fn missing_emoji(name: &str, size: f32, cx: &mut gpui::App) -> AnyElement {
+    let cross = crate::emoji_pack::picture("\u{274c}", size * 0.75, cx);
+    div()
+        .id(gpui::SharedString::from(format!("missing-emoji-{name}")))
+        .flex_none()
+        .size(px(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(crate::ui::tip(format!(":{name}:")))
+        .children(cross)
+        .into_any_element()
 }
 
 #[derive(Clone)]
