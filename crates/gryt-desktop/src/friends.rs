@@ -189,10 +189,8 @@ fn picture(view: &Shared, r: &Row) -> Option<std::sync::Arc<gpui::Image>> {
 }
 
 fn server_mark(host: &str, server_name: &str) -> AnyElement {
-    match crate::server_icon_for(host) {
-        Some(icon) => img(icon).flex_none().size(px(14.0)).rounded(px(5.0)).into_any_element(),
-        None => div().flex_none().size(px(14.0)).rounded(px(5.0)).bg(rgb(t::tile_colour(server_name))).into_any_element(),
-    }
+    let icon = crate::server_icon_for(host).unwrap_or_else(|| crate::owls::for_server(server_name));
+    img(icon).flex_none().size(px(14.0)).rounded(px(5.0)).into_any_element()
 }
 
 fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
