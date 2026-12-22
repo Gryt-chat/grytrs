@@ -8155,7 +8155,7 @@ impl Client {
             }
             let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
             let local = st.import_local;
-            // One emote was asked for by name, so a clash renames it rather than hiding it.
+            // One emote was asked for by name, so a clash shows it unticked, to replace or skip, rather than hiding it.
             let single = emotes.len() == 1;
             let fresh: Vec<_> = emotes.into_iter().filter(|e| local || single || !existing.contains(&core::sanitize_name(&e.code))).collect();
             if fresh.is_empty() {
@@ -8188,9 +8188,9 @@ impl Client {
                 .iter()
                 .enumerate()
                 .map(|(at, e)| emote_import::Row {
-                    name: if single && !local { core::free_name(&core::sanitize_name(&e.code), &existing) } else { core::sanitize_name(&e.code) },
+                    name: core::sanitize_name(&e.code),
                     emote: e.clone(),
-                    selected: winners.iter().any(|(_, w)| *w == at),
+                    selected: winners.iter().any(|(_, w)| *w == at) && (local || !existing.contains(&core::sanitize_name(&e.code))),
                     check: Default::default(),
                     status: emote_import::Status::Idle,
                     progress: 0,
