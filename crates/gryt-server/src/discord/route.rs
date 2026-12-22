@@ -54,6 +54,12 @@ fn bad(code: &str, message: Option<&str>) -> Res {
 }
 
 pub(crate) async fn link(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
+    let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
+    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
+    let p = match crate::api::bearer(state, &db.lock().unwrap(), header("authorization"), header("host").unwrap_or("unknown")) {
+        Ok(p) => p,
+        Err(res) => return crate::upload_post::unread(req, crate::metrics::mark(res, crate::metrics::Counted::Within("/api/discord/link"))),
+    };
     let (parts, body) = req.into_parts();
     let payload = if matches!(parts.method, Method::GET | Method::HEAD) {
         Value::Null
@@ -62,12 +68,6 @@ pub(crate) async fn link(state: &Arc<State>, req: Request<Incoming>, rest: &str)
             Ok(v) => v,
             Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Not),
         }
-    };
-    let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
-    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
-    let p = match crate::api::bearer(state, &db.lock().unwrap(), header("authorization"), header("host").unwrap_or("unknown")) {
-        Ok(p) => p,
-        Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Within("/api/discord/link")),
     };
     if !(parts.method == Method::POST && rest.trim_end_matches('/').is_empty()) {
         return crate::http::cannot(&parts.method, &format!("/api/discord/link{rest}"));
@@ -200,6 +200,14 @@ pub(crate) async fn people_route(state: &Arc<State>, req: Request<Incoming>, res
 }
 
 pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
+    let guard = |r: Res| crate::metrics::mark(r, crate::metrics::Counted::Within("/api/discord/bridge"));
+    let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
+    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
+    let actor = crate::discord_import::route::owner(state, &db.lock().unwrap(), header("authorization"), header("host"));
+    let actor = match actor {
+        Ok(sid) => sid,
+        Err(res) => return crate::upload_post::unread(req, guard(res)),
+    };
     let (parts, body) = req.into_parts();
     let payload = if matches!(parts.method, Method::GET | Method::HEAD) {
         Value::Null
@@ -208,23 +216,6 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
             Ok(v) => v,
             Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Not),
         }
-    };
-    let guard = |r: Res| crate::metrics::mark(r, crate::metrics::Counted::Within("/api/discord/bridge"));
-    let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
-    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
-    let actor = {
-        let db = db.lock().unwrap();
-        let p = match crate::api::bearer(state, &db, header("authorization"), header("host").unwrap_or("unknown")) {
-            Ok(p) => p,
-            Err(res) => return guard(res),
-        };
-        if p.server_user_id.is_empty() {
-            return guard(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));
-        }
-        if !crate::permissions::effective_standing(&db, &p.server_user_id, Some(&p.gryt_user_id)).is_owner {
-            return guard(json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "Only the server's owner can import from Discord." })));
-        }
-        p.server_user_id
     };
     let failed = |e: rusqlite::Error| {
         eprintln!("[DiscordBridge] {e}");
