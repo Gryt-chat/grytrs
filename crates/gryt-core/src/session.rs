@@ -402,6 +402,7 @@ pub enum Command {
     DoctorRoom,
     VoiceJoined(bool),
     VoiceStream(String),
+    PeerConnected(String),
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
     Presence { activity: String, rich: Option<serde_json::Value> },
@@ -893,6 +894,7 @@ impl Session {
                 &[json!(joined)],
             ))),
             Command::VoiceStream(id) => Some(Action::Send(socketio::encode_event(events::VOICE_STREAM_SET, &[json!(id)]))),
+            Command::PeerConnected(id) => Some(Action::Send(socketio::encode_event(events::VOICE_PEER_CONNECTED, &[json!(id)]))),
             Command::VoiceState { muted, deafened, afk } => {
                 Some(Action::Send(socketio::encode_event(
                     events::VOICE_STATE_UPDATE,
@@ -2964,6 +2966,8 @@ mod tests {
     fn the_voice_stream_is_announced_as_a_bare_id() {
         let Some(Action::Send(frame)) = session().apply(Command::VoiceStream("gryt-voice:7".into())) else { panic!("a frame") };
         assert_eq!(frame, r#"42["voice:stream:set","gryt-voice:7"]"#);
+        let Some(Action::Send(frame)) = session().apply(Command::PeerConnected("gryt-voice:7".into())) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["voice:peer:connected","gryt-voice:7"]"#);
     }
 
     #[test]

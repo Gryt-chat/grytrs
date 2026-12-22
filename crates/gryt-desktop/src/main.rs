@@ -1200,7 +1200,7 @@ struct SessionArgs {
     secure: bool,
     nickname: String,
     secret: Option<String>,
-    voice_grants: Option<UnboundedSender<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>>,
+    voice_grants: Option<UnboundedSender<Granted>>,
 }
 
 struct Client {
@@ -13339,10 +13339,16 @@ fn announce_seat(server: &UnboundedSender<Command>, shared: &Arc<Mutex<Shared>>,
     }
 }
 
-fn spawn_voice_joiner(
-    mut grants: tokio::sync::mpsc::UnboundedReceiver<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>,
-    shared: Arc<Mutex<Shared>>,
-) {
+// The call's own server comes with its grant: the joiner serves every server.
+type Granted = (gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command, Arc<Mutex<Shared>>);
+
+fn report_connected(st: &Shared, server: &UnboundedSender<Command>) {
+    for stream in gryt_core::voice_seats::unreported(&st.roster, |u| st.voice_senders.values().any(|s| s == u)) {
+        let _ = server.send(Command::PeerConnected(stream));
+    }
+}
+
+fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
     let (here_tx, mut still_here) = tokio::sync::mpsc::unbounded_channel();
@@ -13354,7 +13360,7 @@ fn spawn_voice_joiner(
             .expect("runtime");
         rt.block_on(async move {
             let mut next = grants.recv().await;
-            while let Some((grant, server, joined)) = next.take() {
+            while let Some((grant, server, joined, shared)) = next.take() {
                 while leaves.try_recv().is_ok() {}
                 let attempt = tokio::select! {
                     r = gryt_core::sfu::join(&grant) => r,
@@ -13393,6 +13399,7 @@ fn spawn_voice_joiner(
                                 st.voice_senders = senders;
                                 st.senders_seen += 1;
                                 rehold_roster(&mut st);
+                                report_connected(&st, &server);
                             },
                             video_receive::set_senders,
                             &mut still_here,
@@ -13409,7 +13416,7 @@ fn spawn_voice_joiner(
                                 _ = leaves.recv() => break false,
                                 g = grants.recv() => match g {
                                     // A server socket blip re-grants the same room while the media never dropped.
-                                    Some((again, server, joined)) if again.room_id == grant.room_id => {
+                                    Some((again, server, joined, _)) if again.room_id == grant.room_id => {
                                         println!("engine   kept session {} through a rejoin", udp.session);
                                         let mut st = shared.lock().expect("ui state");
                                         st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
@@ -13606,7 +13613,7 @@ fn spawn_session(
     key: Option<String>,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    voice_grants: Option<UnboundedSender<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>>,
+    voice_grants: Option<UnboundedSender<Granted>>,
     auto_voice: Option<String>,
     auto_tx: UnboundedSender<Command>,
 ) {
@@ -14079,6 +14086,7 @@ fn spawn_session(
                         Event::Roster(roster) => {
                             st.state.raw_roster = roster;
                             rehold_roster(&mut st);
+                            report_connected(&st, &auto_tx);
                         }
                         Event::CallIncoming(r) => {
                             let title = dm_feeds::store()
@@ -14363,7 +14371,7 @@ fn spawn_session(
                             match voice_grants.as_ref() {
                                 Some(tx) => {
                                     st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
-                                    let _ = tx.send((g, auto_tx.clone(), joined));
+                                    let _ = tx.send((g, auto_tx.clone(), joined, shared.clone()));
                                 }
                                 None => {
                                     let _ = auto_tx.send(joined);
@@ -14658,7 +14666,7 @@ fn main() {
     }
     embedded_server::auto_start_if_needed();
     if real_voice {
-        spawn_voice_joiner(grant_rx, shared.clone());
+        spawn_voice_joiner(grant_rx);
     }
 
     let app = application().with_assets(icons::Assets);
