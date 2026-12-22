@@ -263,7 +263,7 @@ pub const EXTERNAL_EMOJI: &str = "Emoji from other servers";
 pub const EXTERNAL_EMOJI_SWITCH: &str =
     "Let members use custom emoji from their other servers";
 pub const EXTERNAL_EMOJI_NOTE: &str =
-    "Each one loads from the server it belongs to, so that server sees who reads it, and this server can\u{2019}t check what the picture shows.";
+    "Each one loads through this server, so the server it\u{2019}s from never sees who reads it. This server can\u{2019}t check what the picture shows.";
 
 pub const LINK_HISTORY: &str = "Linking a new device";
 pub const LINK_HISTORY_SWITCH: &str = "Carry members\u{2019} old messages to a device they link";

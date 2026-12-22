@@ -924,6 +924,7 @@ pub struct Shared {
     pub senders_seen: u64,
     pub to_present: bool,
     pub rail_servers: Vec<(String, String)>,
+    pub emoji_servers: Vec<(String, String)>,
     pub force_remove: bool,
     pub closing: bool,
     pub muted: bool,
@@ -974,6 +975,20 @@ impl Shared {
     pub fn may_mention_everyone(&self) -> bool {
         let dm = self.panel == Panel::Messages && self.dm_open.is_some() && self.mls.is_some();
         !dm && gryt_core::permissions::knows(&self.catalogue, "mention_everyone") && self.may_here("mention_everyone")
+    }
+
+    pub fn foreign_emojis(&self) -> Vec<(String, Vec<custom_emoji::Custom>)> {
+        if !self.external_emojis || !self.may_here("use_external_emojis") {
+            return Vec::new();
+        }
+        self.emoji_servers.iter().map(|(base, name)| (name.clone(), custom_emoji::cache().get(base))).filter(|(_, list)| !list.is_empty()).collect()
+    }
+
+    pub fn external_emoji_url(&self, src: &str) -> Option<String> {
+        if !self.external_emojis || self.file_access.is_none() || self.host.is_empty() {
+            return None;
+        }
+        Some(self.file_access.external_emoji_url(&self.host, self.secure, src, now_ms()))
     }
 
     pub fn may_in_call(&self, permission: &str) -> bool {
@@ -12491,9 +12506,13 @@ impl Render for Client {
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         {
             let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();
+            let others: Vec<(String, String)> = self.servers.iter().zip(&items).filter(|(s, _)| s.host != view.host).map(|(s, i)| (s.shared.lock().expect("ui state").http_base(), i.name.clone())).collect();
             let mut st = self.shared.lock().expect("ui state");
             if st.rail_servers != rail {
                 st.rail_servers = rail;
+            }
+            if st.emoji_servers != others {
+                st.emoji_servers = others;
             }
         }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);

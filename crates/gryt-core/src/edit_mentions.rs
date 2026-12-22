@@ -126,7 +126,10 @@ pub fn reserialize_edit_segments(segments: &[Segment]) -> String {
         } else if let Some(id) = get("mentionId") {
             out.push_str(&format!("[{name}](mention:{id})"));
         } else if let Some(emoji) = get("emoji") {
-            out.push_str(&format!(":{emoji}:"));
+            match get("emojiSrc") {
+                Some(src) => out.push_str(&format!("![:{emoji}:]({src})")),
+                None => out.push_str(&format!(":{emoji}:")),
+            }
         }
     }
     out
@@ -141,5 +144,13 @@ mod tests {
         let pill = EditorPill { dataset: BTreeMap::from([("emoji".to_string(), "grytowl".to_string())]), text: "\u{a0}".repeat(5) };
         let segments = [Segment::Text("hi ".into()), Segment::Pill(pill), Segment::Text(" there".into())];
         assert_eq!(reserialize_edit_segments(&segments), "hi :grytowl: there");
+    }
+
+    #[test]
+    fn another_servers_emoji_goes_out_with_its_picture() {
+        let src = "https://other.example/api/emojis/img/kek";
+        let dataset = BTreeMap::from([("emoji".to_string(), "kek".to_string()), ("emojiSrc".to_string(), src.to_string())]);
+        let segments = [Segment::Pill(EditorPill { dataset, text: "\u{a0}".repeat(5) })];
+        assert_eq!(reserialize_edit_segments(&segments), format!("![:kek:]({src})"));
     }
 }

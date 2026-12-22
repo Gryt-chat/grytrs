@@ -77,6 +77,13 @@ impl Access {
         format!("{scheme}://{host}/api/uploads/files/{}{sep}{query}", escape(file_id))
     }
 
+    pub fn external_emoji_url(&self, host: &str, secure: bool, src: &str, now_ms: i64) -> String {
+        let scheme = if secure { "https" } else { "http" };
+        let query = self.params(&format!("external-emoji:{src}"), false, now_ms);
+        let sep = if query.is_empty() { "" } else { "&" };
+        format!("{scheme}://{host}/api/emojis/external?src={}{sep}{query}", escape(src))
+    }
+
     pub fn preview_image_url(
         &self,
         host: &str,
@@ -93,7 +100,7 @@ impl Access {
 
 pub fn cache_key(url: &str) -> String {
     let Some((path, query)) = url.split_once('?') else { return url.to_string() };
-    if !path.contains("/api/uploads/files/") && !path.contains("/api/link-preview/image/") {
+    if !["/api/uploads/files/", "/api/link-preview/image/", "/api/emojis/external"].iter().any(|p| path.contains(p)) {
         return url.to_string();
     }
     let kept: Vec<&str> = query.split('&').filter(|p| !matches!(p.split('=').next(), Some("u" | "k" | "e" | "s" | "t"))).collect();
@@ -206,6 +213,11 @@ mod tests {
         assert_eq!(cache_key(&now), "https://h/api/uploads/files/f1?thumb=1");
         assert_eq!(cache_key(&now), cache_key(&later));
         assert_ne!(cache_key(&now), cache_key(&a.url("h", true, "f1", false, 0)));
+        let src = "https://o/api/emojis/img/kek";
+        let (now, later) = (a.external_emoji_url("h", true, src, 0), a.external_emoji_url("h", true, src, 600_000));
+        assert_ne!(now, later);
+        assert_eq!(cache_key(&now), "https://h/api/emojis/external?src=https%3A%2F%2Fo%2Fapi%2Femojis%2Fimg%2Fkek");
+        assert_eq!(cache_key(&now), cache_key(&later));
         let card = a.preview_image_url("h", true, "p1", 0);
         assert_eq!(cache_key(&card), "https://h/api/link-preview/image/p1");
         assert_eq!(cache_key("https://h/api/uploads/files/f1?t=tok"), "https://h/api/uploads/files/f1");
