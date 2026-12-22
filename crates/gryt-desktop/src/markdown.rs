@@ -413,6 +413,8 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                             out.emoji(src.to_string(), marks);
                         } else if let Some(url) = proxied {
                             out.emoji(url, marks);
+                        } else if gryt_core::md_image::is_gryt_emoji_url(src) {
+                            out.emoji(format!("{}\u{274c}", crate::emoji_pack::PREFIX), marks);
                         } else {
                             out.push(alt, marks, None);
                         }
@@ -877,5 +879,13 @@ three")), [0.0, 0.0, 1.5]);
         assert_eq!(b[0].line.emoji, vec![(0..10, format!("https://chat.example/api/emojis/external?src={src}"))]);
         let b = parse_with("![:kek:](https://other.example/a.png)", &ctx);
         assert_eq!(b[0].line.text, ":kek:");
+    }
+
+    #[test]
+    fn another_servers_emoji_is_a_red_cross_when_this_server_does_not_proxy_it() {
+        let ctx = Ctx { server_base: "https://chat.example", ..Ctx::default() };
+        let b = parse_with("hi ![:kek:](https://other.example/api/emojis/img/kek)", &ctx);
+        assert_eq!(b[0].line.emoji.iter().map(|(_, url)| url.as_str()).collect::<Vec<_>>(), ["gryt-emoji:\u{274c}"]);
+        assert!(!b[0].line.text.contains(":kek:"));
     }
 }
