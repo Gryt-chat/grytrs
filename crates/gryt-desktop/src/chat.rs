@@ -4758,7 +4758,8 @@ fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'st
     let (label, first) = ghost.with(|g| g.hold(now, v))?;
     let first = first.map(|(id, name)| {
         let worn = view.members.iter().find(|m| m.id == id).and_then(|m| m.worn.clone());
-        crate::ui::avatar_for(&name, worn.as_deref(), None, 16.0).flex_none()
+        let picture = view.avatar_url(&id).and_then(|url| images::cache().get(&url));
+        crate::ui::avatar_for(&name, worn.as_deref(), picture, 16.0).flex_none()
     });
     let full = crate::probe::bounds(key).map_or(22.0, |b| f32::from(b.size.height));
     let line = div()

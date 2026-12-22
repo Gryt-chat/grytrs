@@ -882,6 +882,9 @@ impl Composer {
     }
 
     fn typing_target(&self) -> Option<(String, Option<String>)> {
+        if self.role != Role::Composer {
+            return None;
+        }
         let target = self.target.lock().expect("active target");
         let st = target.shared.lock().expect("ui state");
         if self.thread {
