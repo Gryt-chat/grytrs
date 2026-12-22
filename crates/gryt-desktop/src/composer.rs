@@ -196,6 +196,7 @@ pub struct Composer {
     marked_range: Option<Range<usize>>,
     last_layout: Option<Laid>,
     scroll_y: Pixels,
+    scroll_x: Pixels,
     wheeled: Option<(usize, usize)>,
     grow: Option<crate::transition::Transition>,
     left_at: Option<std::time::Instant>,
@@ -447,6 +448,7 @@ impl Composer {
             min_rows: 0,
             height: None,
             scroll_y: px(0.0),
+            scroll_x: px(0.0),
             wheeled: None,
             grow: None,
             left_at: None,
@@ -1641,7 +1643,7 @@ impl Composer {
         let bounds = self.last_bounds?;
         let laid = self.last_layout.as_ref().filter(|l| l.text == self.content)?;
         let local = position - bounds.origin;
-        Some(laid.index_at(gpui::point(local.x.max(px(0.0)), local.y.max(px(0.0)) + self.scroll_y)))
+        Some(laid.index_at(gpui::point(local.x.max(px(0.0)) + self.scroll_x, local.y.max(px(0.0)) + self.scroll_y)))
     }
 
     fn mouse_down(&mut self, e: &gpui::MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1952,8 +1954,8 @@ impl EntityInputHandler for Composer {
         let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
         let top = bounds.top() - self.scroll_y;
         Some(Bounds::from_corners(
-            point(bounds.left() + a.x, top + a.y),
-            point(bounds.left() + b.x, top + b.y + laid.line_height),
+            point(bounds.left() + a.x - self.scroll_x, top + a.y),
+            point(bounds.left() + b.x - self.scroll_x, top + b.y + laid.line_height),
         ))
     }
 
@@ -1977,7 +1979,7 @@ impl EntityInputHandler for Composer {
     ) -> Option<usize> {
         let local = self.last_bounds?.localize(&point)?;
         let laid = self.last_layout.as_ref().filter(|l| l.text == self.content)?;
-        Some(self.offset_to_utf16(laid.index_at(gpui::point(local.x, local.y + self.scroll_y))))
+        Some(self.offset_to_utf16(laid.index_at(gpui::point(local.x + self.scroll_x, local.y + self.scroll_y))))
     }
 }
 
@@ -2055,6 +2057,7 @@ struct Prepaint {
     selection: Vec<PaintQuad>,
     pills: Vec<Range<usize>>,
     scroll: Pixels,
+    scroll_x: Pixels,
     fade: bool,
     emoji: Vec<(Range<usize>, String)>,
 }
@@ -2209,7 +2212,14 @@ impl Element for Line {
         }
         let fade = composer.fold && laid.height() > line_height + px(0.5);
         let scroll = if composer.fold { px(0.0) } else { scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0)) };
-        let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x, bounds.top() + p.y - scroll);
+        let scroll_x = if wrap.is_some() || composer.fold {
+            px(0.0)
+        } else {
+            let (room_x, end) = (bounds.size.width - px(2.0), laid.point_for(composer.content.len()).x);
+            let x = composer.scroll_x.max(caret.x - room_x).min(caret.x);
+            x.min((end - room_x).max(px(0.0))).max(px(0.0))
+        };
+        let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x - scroll_x, bounds.top() + p.y - scroll);
 
         let highlight = t::selection();
         let (selection, cursor) = if selected.is_empty() {
@@ -2227,7 +2237,7 @@ impl Element for Line {
             (quads, None)
         };
 
-        Prepaint { laid, cursor, selection, pills, scroll, fade, emoji }
+        Prepaint { laid, cursor, selection, pills, scroll, scroll_x, fade, emoji }
     }
 
     fn paint(
@@ -2251,6 +2261,7 @@ impl Element for Line {
         );
         let line_height = window.line_height();
         let scroll = prepaint.scroll;
+        let scroll_x = prepaint.scroll_x;
         let multiline = self.composer.read(cx).multiline();
         let laid = std::mem::replace(&mut prepaint.laid, Laid { text: SharedString::default(), rows: Vec::new(), line_height });
         let lift = optical_lift(&laid, window);
@@ -2265,14 +2276,14 @@ impl Element for Line {
                 if a.y != b.y {
                     continue;
                 }
-                let pill = Bounds::new(point(bounds.origin.x + a.x - px(2.0), bounds.origin.y + a.y - scroll - lift), gpui::size(b.x - a.x + px(4.0), line_height));
+                let pill = Bounds::new(point(bounds.origin.x + a.x - scroll_x - px(2.0), bounds.origin.y + a.y - scroll - lift), gpui::size(b.x - a.x + px(4.0), line_height));
                 window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::radius_sm())));
             }
             for quad in selection {
                 window.paint_quad(quad);
             }
             for (_, line, y) in &laid.rows {
-                line.paint(point(bounds.origin.x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
+                line.paint(point(bounds.origin.x - scroll_x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
                     .expect("painting a shaped line");
             }
             for (range, url) in &emoji {
@@ -2281,7 +2292,7 @@ impl Element for Line {
                 let side = font * 1.4;
                 let dims = picture.size(0);
                 let wide = side * dims.width.0 as f32 / (dims.height.0 as f32).max(1.0);
-                let x = f32::from(bounds.origin.x + (a.x + b.x) / 2.0) - wide / 2.0;
+                let x = f32::from(bounds.origin.x - scroll_x + (a.x + b.x) / 2.0) - wide / 2.0;
                 let top = bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0;
                 let at = Bounds::new(point(px(x), top), size(px(wide), px(side)));
                 let _ = window.paint_image(at, at, gpui::Corners::default(), picture, 0, false);
@@ -2295,7 +2306,9 @@ impl Element for Line {
         if multiline {
             window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| draw(window, cx));
         } else {
-            draw(window, cx);
+            // Clipped sideways only, so tall glyphs and emoji still spill over the line.
+            let sides = Bounds::from_corners(point(bounds.left(), bounds.top() - line_height), point(bounds.right() + px(2.0), bounds.bottom() + line_height));
+            window.with_content_mask(Some(gpui::ContentMask { bounds: sides }), |window| draw(window, cx));
         }
         if prepaint.fade {
             // Gryt's mask: opaque to 60% of the padded box, clear at its bottom edge.
@@ -2326,6 +2339,7 @@ impl Element for Line {
         self.composer.update(cx, |composer, _| {
             composer.last_layout = Some(laid);
             composer.scroll_y = scroll;
+            composer.scroll_x = scroll_x;
             composer.last_bounds = Some(bounds);
         });
     }
