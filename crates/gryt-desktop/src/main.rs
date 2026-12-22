@@ -11746,6 +11746,22 @@ pub fn file_url_on(view: &Shared, host: &str, file_id: &str, thumb: bool) -> Opt
     (!access.is_none() && !file_id.is_empty()).then(|| access.url(host, *secure, file_id, thumb, now_ms()))
 }
 
+static SERVER_LOOKS: Mutex<Option<std::collections::HashMap<String, (bool, Option<String>)>>> = Mutex::new(None);
+
+fn remember_server_look(host: &str, secure: bool, icon_url: Option<&str>) {
+    let mut held = SERVER_LOOKS.lock().expect("server looks");
+    let held = held.get_or_insert_with(std::collections::HashMap::new);
+    if held.get(host).is_none_or(|(s, i)| *s != secure || i.as_deref() != icon_url) {
+        held.insert(host.to_string(), (secure, icon_url.map(str::to_string)));
+    }
+}
+
+// For views that only know a host, like the friends list in DMs.
+pub fn server_icon_for(host: &str) -> Option<Arc<gpui::Image>> {
+    let (secure, icon) = SERVER_LOOKS.lock().expect("server looks").as_ref()?.get(host)?.clone();
+    server_icon_image(host, secure, icon.as_deref())
+}
+
 pub fn server_icon_image(host: &str, secure: bool, icon_url: Option<&str>) -> Option<Arc<gpui::Image>> {
     let v = gryt_core::invites::encode_uri_component(icon_url?);
     images::cache().get(&format!("{}://{host}/icon?v={v}", if secure { "https" } else { "http" }))
@@ -12443,6 +12459,7 @@ impl Render for Client {
             .map(|s| {
                 let st = s.shared.lock().expect("ui state");
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
+                remember_server_look(&s.host, st.secure, st.server_icon.as_deref());
                 RailItem {
                     icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
                     video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()),
