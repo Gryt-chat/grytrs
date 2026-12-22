@@ -97,7 +97,7 @@ fn opens_directly(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn system_open(path: &Path, reveal: bool) -> Command {
+pub(crate) fn system_open(path: &Path, reveal: bool) -> Command {
     let mut c = Command::new("open");
     if reveal {
         c.arg("-R");
@@ -107,7 +107,7 @@ fn system_open(path: &Path, reveal: bool) -> Command {
 }
 
 #[cfg(windows)]
-fn system_open(path: &Path, reveal: bool) -> Command {
+pub(crate) fn system_open(path: &Path, reveal: bool) -> Command {
     use std::os::windows::process::CommandExt;
     let mut c = Command::new("explorer");
     if reveal {
@@ -119,7 +119,7 @@ fn system_open(path: &Path, reveal: bool) -> Command {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn system_open(path: &Path, reveal: bool) -> Command {
+pub(crate) fn system_open(path: &Path, reveal: bool) -> Command {
     let mut c = Command::new("xdg-open");
     c.arg(if reveal { path.parent().unwrap_or(path) } else { path });
     c
@@ -154,7 +154,8 @@ fn temp_name(name: Option<&str>) -> String {
         name => name.to_string(),
     };
     let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let numbered = stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| ('1'..='9').contains(&c));
+    let port = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")).map(|n| n.chars().collect::<Vec<_>>());
+    let numbered = port.is_some_and(|n| matches!(n[..], ['1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}']));
     let name = if numbered || ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) { format!("_{name}") } else { name };
     if name.len() <= MAX_NAME {
         return name;
@@ -218,7 +219,7 @@ mod tests {
         assert_eq!(temp_name(Some("photo\u{202e}gnp.exe")), "photognp.exe");
         assert_eq!(temp_name(Some("a\u{200f}b\u{2066}c\u{2069}.txt")), "abc.txt");
         assert_eq!(temp_name(Some("a,b.pdf")), "a_b.pdf");
-        for reserved in ["CON", "con.txt", "Nul .pdf", "COM1.log", "lpt9"] {
+        for reserved in ["CON", "con.txt", "Nul .pdf", "COM1.log", "lpt9", "com\u{b9}.txt", "LPT\u{b3}"] {
             assert_eq!(temp_name(Some(reserved)), format!("_{reserved}"));
         }
         assert_eq!(temp_name(Some("COM0.txt")), "COM0.txt");

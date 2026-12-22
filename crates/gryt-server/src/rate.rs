@@ -36,6 +36,7 @@ pub(crate) const TYPING: Rule = rule(30, 10_000, 0.2, 6.0, 1_500);
 pub(crate) const LIST: Rule = rule(20, 30_000, 0.5, 8.0, 2_000);
 pub(crate) const SEEN: Rule = rule(60, 60_000, 0.3, 10.0, 1_500);
 const DM_OPEN: Rule = rule(10, 60_000, 1.0, 10.0, 3_000);
+const DM_GROUP: Rule = rule(20, 60_000, 1.0, 10.0, 3_000);
 const DM_LIST: Rule = rule(20, 60_000, 0.3, 8.0, 2_000);
 pub(crate) const DM_HISTORY_ASK: Rule = rule(6, 60_000, 1.0, 6.0, 10_000);
 const FRIEND_REQUEST: Rule = rule(20, 600_000, 1.0, 8.0, 15_000);
@@ -85,7 +86,9 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "chat:react" => ("chat:react", &REACT, Emit("chat:error")),
         "poll:vote" => ("poll:vote", &REACT, Emit("chat:error")),
         "chat:delete" => ("chat:delete", &DELETE, Emit("chat:error")),
-        "dm:open" | "dm:group:create" => (event, &DM_OPEN, Emit("dm:error")),
+        "dm:open" | "dm:group:create" | "dm:theme:set" => (event, &DM_OPEN, Emit("dm:error")),
+        // Each add or rename goes out to every member. Leaving isn't limited: a second leave needs a new add.
+        "dm:group:add" | "dm:group:update" => (event, &DM_GROUP, Emit("dm:error")),
         "dm:list" => (event, &DM_LIST, Emit("dm:error")),
         "friend:request" => (event, &FRIEND_REQUEST, Friend),
         "friend:accept" | "friend:decline" | "friend:cancel" | "friend:remove" => ("friend:answer", &FRIEND_ANSWER, Friend),
@@ -333,6 +336,14 @@ mod tests {
         assert!(unlimited("voice:channel:joined", &json!(false)));
         assert!(!unlimited("voice:channel:joined", &json!(true)));
         assert!(first_line("voice:channel:joined").is_some());
+    }
+
+    #[test]
+    fn group_adds_and_renames_are_limited_but_leaving_is_not() {
+        let mut l = Limiter::default();
+        let (_, rule, _) = first_line("dm:group:update").unwrap();
+        assert!(first_line("dm:group:add").is_some() && first_line("dm:group:leave").is_none());
+        assert_eq!((0..30).filter(|_| l.check("dm:group:update", Some("u1"), None, rule, 1_000).allowed).count(), 10);
     }
 
     fn refuse(l: &mut Limiter, rule: &Rule, extra: usize, now: i64) -> i64 {

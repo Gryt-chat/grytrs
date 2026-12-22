@@ -35,7 +35,7 @@ fn list(state: &State) -> Res {
     }
 }
 
-fn image(state: &State, name: &str) -> Res {
+async fn image(state: &State, name: &str) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let key: Option<String> = match db.lock().unwrap().query_row("SELECT s3_key FROM emojis WHERE name = ?", [name], |r| r.get(0)) {
         Ok(k) => Some(k),
@@ -43,7 +43,7 @@ fn image(state: &State, name: &str) -> Res {
         Err(e) => return failed(e),
     };
     let Some(key) = key else { return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })) };
-    let Ok(body) = std::fs::read(crate::storage::path(&state.cfg.data_dir, &key)) else { return crate::uploads::missing(&key) };
+    let Ok(body) = tokio::fs::read(crate::storage::path(&state.cfg.data_dir, &key)).await else { return crate::uploads::missing(&key) };
     let lower = key.to_lowercase();
     let ty = match &lower[lower.rfind('.').map_or(0, |i| i + 1)..] {
         "avif" => "image/avif",
@@ -373,17 +373,20 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
     }
     match (get, &parts.method, segments.as_slice()) {
         (true, _, []) => return list(state),
-        (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name),
+        (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name).await,
         (true, _, [ext]) if ext.eq_ignore_ascii_case("external") => return crate::external_emoji::get(state, parts.uri.query(), &host, ip).await,
         (_, &Method::PATCH, [_]) | (_, &Method::DELETE, [_]) => {}
         _ => return cannot(),
     }
     let name = segments[0].clone();
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
-    let p = match crate::api::bearer(state, &db.lock().unwrap(), header("authorization").as_deref(), &host) {
-        Ok(p) => p,
-        Err(res) => return res,
+    let allowed = {
+        let db = db.lock().unwrap();
+        crate::api::bearer(state, &db, header("authorization").as_deref(), &host).and_then(|p| crate::api::may(&db, &p, "manage_emojis"))
     };
+    if let Err(res) = allowed {
+        return crate::upload_post::unread(Request::from_parts(parts, body), res);
+    }
     if parts.method == Method::PATCH {
         let body = match crate::json_body::read(&parts.headers, body, 100 * 1024).await {
             Ok(v) => v,
@@ -393,17 +396,12 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
         if new.is_empty() || !valid_name(&new) {
             return json(StatusCode::BAD_REQUEST, &json!({ "error": "invalid_name", "message": "Name must be 2-32 letters (case-sensitive), numbers, or underscores." }));
         }
-        if new == name {
-            return json(StatusCode::OK, &json!({ "ok": true, "name": new }));
-        }
         let db = db.lock().unwrap();
-        if let Err(res) = crate::api::may(&db, &p, "manage_emojis") {
-            return res;
-        }
         let exists = |n: &str| db.query_row("SELECT 1 FROM emojis WHERE name = ?", [n], |_| Ok(())).map(|()| true).or_else(|e| if matches!(e, rusqlite::Error::QueryReturnedNoRows) { Ok(false) } else { Err(e) });
         match (exists(&name), exists(&new)) {
             (Err(e), _) | (_, Err(e)) => return failed(e),
             (Ok(false), _) => return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": format!("Emoji :{name}: not found.") })),
+            _ if new == name => return json(StatusCode::OK, &json!({ "ok": true, "name": new })),
             (Ok(true), Ok(true)) => return json(StatusCode::CONFLICT, &json!({ "error": "emoji_exists", "message": format!("\":{new}:\" already exists.") })),
             (Ok(true), Ok(false)) => {}
         }
@@ -421,9 +419,6 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
         return json(StatusCode::OK, &json!({ "ok": true, "name": new }));
     }
     let db_lock = db.lock().unwrap();
-    if let Err(res) = crate::api::may(&db_lock, &p, "manage_emojis") {
-        return res;
-    }
     let rows: Vec<(String, String)> = {
         let sql = if name == "all" { "SELECT name, s3_key FROM emojis" } else { "SELECT name, s3_key FROM emojis WHERE name = ?1" };
         let found = db_lock.prepare(sql).and_then(|mut st| {

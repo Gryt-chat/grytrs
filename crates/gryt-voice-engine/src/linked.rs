@@ -1,6 +1,7 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -87,8 +88,10 @@ struct Inner {
 
 pub struct Engine {
     inner: Arc<Inner>,
-    reporter: Option<JoinHandle<()>>,
+    reporter: Option<(JoinHandle<()>, Mutex<Receiver<()>>)>,
 }
+
+const REPORTER_WAIT: Duration = Duration::from_secs(1);
 
 fn int<T: std::str::FromStr + Default>(s: &str) -> T {
     s.trim().parse().unwrap_or_default()
@@ -318,13 +321,15 @@ impl Engine {
         };
         let inner = Arc::new(Inner { state: Mutex::new(state), output: Mutex::new(Output { emit: Some(Box::new(on_line)), pending: Default::default() }), quit: AtomicBool::new(false) });
         let looping = inner.clone();
+        let (gone, gone_rx) = std::sync::mpsc::channel::<()>();
         let reporter = std::thread::spawn(move || {
+            let _gone = gone;
             while !looping.quit.load(Ordering::Relaxed) {
                 looping.update(|state, out| out.extend(state.report()));
                 std::thread::sleep(Duration::from_millis(50));
             }
         });
-        Some(Self { inner, reporter: Some(reporter) })
+        Some(Self { inner, reporter: Some((reporter, Mutex::new(gone_rx))) })
     }
 
     pub fn command(&self, line: &str) {
@@ -335,7 +340,10 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.inner.quit.store(true, Ordering::Relaxed);
-        if let Some(r) = self.reporter.take().filter(|r| r.thread().id() != std::thread::current().id()) {
+        // A callback that never returns would hold the join forever, so the reporter is left to finish on its own.
+        if let Some((r, gone)) = self.reporter.take().filter(|(r, _)| r.thread().id() != std::thread::current().id())
+            && gone.into_inner().unwrap().recv_timeout(REPORTER_WAIT) == Err(RecvTimeoutError::Disconnected)
+        {
             let _ = r.join();
         }
         self.inner.state.lock().unwrap().stop();
@@ -381,6 +389,22 @@ mod tests {
         engine.command("devices");
         let lines: Vec<_> = rx.try_iter().collect();
         assert_eq!(lines, ["device capture Test tone", "device playback Test sink", "devices 2", "share 0"]);
+    }
+
+    #[test]
+    fn a_callback_that_never_returns_does_not_hold_up_drop() {
+        let (tx, rx) = channel::<()>();
+        let engine = Engine::new(move |_| {
+            let _ = tx.send(());
+            std::thread::sleep(Duration::from_secs(30));
+        })
+        .unwrap();
+        engine.command("mic tone:440");
+        engine.command("monitor 1");
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let t = std::time::Instant::now();
+        drop(engine);
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
     }
 
     #[test]

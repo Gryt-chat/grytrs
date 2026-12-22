@@ -44,7 +44,7 @@ pub(crate) fn list() -> Vec<Addon> {
         .flatten()
         .filter_map(|entry| {
             let dir = entry.path();
-            let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+            let text = ["manifest.json", "addon.json"].iter().map(|f| dir.join(f)).find(|p| p.exists()).and_then(|p| std::fs::read_to_string(p).ok())?;
             let mut manifest: Value = serde_json::from_str(&text).ok()?;
             let folder = entry.file_name().to_str()?.to_string();
             if !ad::is_valid_manifest(&manifest) {

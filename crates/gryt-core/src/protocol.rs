@@ -121,6 +121,7 @@ pub mod events {
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const DM_GROUP_ADD: &str = "dm:group:add";
     pub const DM_GROUP_LEAVE: &str = "dm:group:leave";
+    pub const DM_THEME_SET: &str = "dm:theme:set";
     pub const FRIEND_LIST: &str = "friend:list";
     pub const CONTACT_PREFS_SET: &str = "contact:prefs:set";
     pub const FRIEND_REQUEST: &str = "friend:request";
@@ -133,6 +134,7 @@ pub mod events {
     pub const VOICE_KICKED: &str = "voice:kicked";
     pub const VOICE_ERROR: &str = "voice:error";
     pub const VOICE_STREAM_SET: &str = "voice:stream:set";
+    pub const VOICE_PEER_CONNECTED: &str = "voice:peer:connected";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
     pub const VOICE_LATENCY_REPORT: &str = "voice:latency:report";
 
@@ -250,6 +252,8 @@ pub struct ServerInfo {
     pub video_profiles: bool,
     #[serde(default)]
     pub polls: bool,
+    #[serde(default)]
+    pub external_emojis: bool,
     #[serde(default)]
     pub discord_bridge: bool,
     #[serde(default)]
@@ -764,6 +768,11 @@ impl Attachment {
 impl Message {
     pub fn is_system_line(&self) -> bool {
         self.is_system || self.sender_id.as_deref() == Some("system")
+    }
+
+    // A DM theme change only shows in the DM: no unread, no badge, no sound.
+    pub fn is_theme_line(&self) -> bool {
+        self.is_system_line() && [") changed the theme", ") removed the theme"].iter().any(|end| self.body().ends_with(end))
     }
 
     pub fn who(&self) -> &str {

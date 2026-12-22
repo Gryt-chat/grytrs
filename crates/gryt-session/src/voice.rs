@@ -17,6 +17,7 @@ pub struct Report {
     pub raw_db: Option<f32>,
     pub gate_level: Option<f32>,
     pub spectrum: Vec<u8>,
+    pub device_ms: Option<(f32, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +76,7 @@ pub fn parse(line: &str) -> Option<Line> {
             Some(("c", v)) => r.concealed = pairs(v),
             Some(("w", v)) => r.raw_db = v.parse().ok(),
             Some(("g", v)) => r.gate_level = v.parse().ok(),
+            Some(("d", v)) => r.device_ms = v.split_once(':').and_then(|(mic, out)| Some((mic.parse().ok()?, out.parse().ok()?))),
             Some(("f", v)) => r.spectrum = (0..v.len() / 2).filter_map(|i| u8::from_str_radix(v.get(2 * i..2 * i + 2)?, 16).ok()).collect(),
             _ => {}
         }
@@ -218,6 +220,11 @@ mod tests {
         assert_eq!(r.speaking, vec![7]);
         assert_eq!(r.rtt[&9], 41.0);
         assert_eq!(r.concealed[&7], 12.0);
+        assert_eq!(r.device_ms, None);
+        let Some(Line::Report(r)) = parse("r 2 -31.5 1 l= b= s= t= w=-30.0 g=0.5 c= d=10.0:5.3") else {
+            panic!("not a report");
+        };
+        assert_eq!(r.device_ms, Some((10.0, 5.3)));
     }
 
     #[test]

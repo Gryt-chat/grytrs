@@ -437,8 +437,10 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
     let mut session = gryt_core::session::Session::new(identity, nickname, host).with_note(note).with_pins(crate::pins_store::shared());
     if let Some(seed) = seed {
         session = session.with_seed(seed);
-        if let Some((key, certificate, sub)) = crate::account::for_session() {
-            session = session.with_account(key, certificate, sub).with_claim_link(crate::guest_claim::signs_link(host));
+        match crate::account::for_session() {
+            Ok(Some((key, certificate, sub))) => session = session.with_account(key, certificate, sub).with_claim_link(crate::guest_claim::signs_link(host)),
+            Ok(None) => {}
+            Err(_) => session = session.with_account_unreadable(true),
         }
     }
     if let Some(code) = code {
@@ -462,7 +464,7 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: 
             Event::Refused(_, r) => {
                 let error = r.error.as_deref().or(r.code.as_deref()).unwrap_or("unknown");
                 let mut refused = a::describe_join_error(error, r.message.as_deref());
-                if refused.0 == a::Refused::AccountRequired && crate::account::for_session().is_some() {
+                if refused.0 == a::Refused::AccountRequired && matches!(crate::account::for_session(), Ok(Some(_))) {
                     refused.1 = "This server didn't accept your Gryt account. Sign in again from the menu at the bottom left, then try again.".into();
                 }
                 outcome = Some(Err(refused));

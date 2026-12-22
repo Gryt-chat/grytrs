@@ -36,6 +36,17 @@ pub fn seats(roster: &crate::held_presence::Roster, channel: &str) -> Vec<Seat> 
         .collect()
 }
 
+// The server marks a seat connected only when an app in the call reports its stream, and WebRTC did that before.
+pub fn unreported(roster: &crate::held_presence::Roster, carried: impl Fn(&str) -> bool) -> Vec<String> {
+    let text = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    roster
+        .iter()
+        .filter(|(_, c)| c.get("isConnectedToVoice").and_then(Value::as_bool) != Some(true))
+        .filter(|(_, c)| text(c, "serverUserId").is_some_and(|u| carried(&u)))
+        .filter_map(|(_, c)| text(c, "streamID"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,6 +63,13 @@ mod tests {
         assert_eq!(here.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Druid", "Echo"]);
         assert!(here[0].muted && !here[0].afk && here[0].shares == 0 && !here[0].connecting);
         assert!(here[1].afk && here[1].shares == 2 && here[1].connecting);
+    }
+
+    #[test]
+    fn only_carried_seats_still_connecting_are_reported() {
+        let seat = |user: &str, stream: &str, up: bool| (user.to_string(), json!({ "serverUserId": user, "streamID": stream, "isConnectedToVoice": up }));
+        let roster = vec![seat("a", "s-a", false), seat("b", "s-b", true), seat("c", "", false), seat("d", "s-d", false)];
+        assert_eq!(unreported(&roster, |u| u != "d"), ["s-a"]);
     }
 
     #[test]

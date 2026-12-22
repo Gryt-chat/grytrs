@@ -268,6 +268,11 @@ pub fn row_layers(row: &crate::Row, key: &str, open: bool, radius: f32) -> Vec<A
     .collect()
 }
 
+fn voice_channel_name<'a>(channels: impl IntoIterator<Item = (&'a str, &'a str)>, presence: &str, voice: Option<&str>) -> Option<&'a str> {
+    let id = voice.filter(|_| presence == "in_voice")?;
+    channels.into_iter().find(|(c, _)| *c == id).map(|(_, name)| name)
+}
+
 fn presence(status: &str) -> (&'static str, Option<u32>) {
     match status {
         "in_voice" => ("In Voice", Some(t::ACCENT)),
@@ -715,7 +720,15 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                         .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0)))
                         .children((row.tier == "bot").then(|| crate::chat::bot_tag("card-bot-tag", text, true))),
                 )
-                .child(div().text_size(px(12.5)).text_color(if whole { text } else { dot.map(rgb).unwrap_or(muted) }).child(crate::ui::lift(label))),
+                .child(
+                    div()
+                        .flex()
+                        .text_size(px(12.5))
+                        .child(div().text_color(if whole { text } else { dot.map(rgb).unwrap_or(muted) }).child(crate::ui::lift(label)))
+                        .children(voice_channel_name(view.channels.iter().map(|c| (c.id.as_str(), c.name.as_str())), &row.presence, row.voice.as_deref()).map(|name| {
+                            div().text_color(muted).child(crate::ui::lift(format!(" \u{b7} {name}")))
+                        })),
+                ),
         );
 
     let banner_h = if short { 96.0 } else { 164.0 };
@@ -1004,6 +1017,15 @@ pub(crate) fn card_video(url: &str, still: Option<std::sync::Arc<gpui::Image>>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_names_the_voice_channel() {
+        let channels = [("c1", "General"), ("v1", "Lounge")];
+        assert_eq!(voice_channel_name(channels, "in_voice", Some("v1")), Some("Lounge"));
+        assert_eq!(voice_channel_name(channels, "in_voice", Some("gone")), None);
+        assert_eq!(voice_channel_name(channels, "online", Some("v1")), None);
+        assert_eq!(voice_channel_name(channels, "in_voice", None), None);
+    }
 
     #[test]
     fn dusk_keeps_its_middle_stop() {

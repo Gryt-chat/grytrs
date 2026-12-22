@@ -3,6 +3,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod call_bubbles;
+mod picture_worker;
+mod media_worker;
 mod call_motion;
 mod fade;
 mod dms_later;
@@ -228,6 +230,9 @@ mod hidden_dms;
 mod encrypted_since;
 mod not_encrypted;
 mod dm_info;
+mod dm_theme_sheet;
+mod dm_pattern;
+mod dm_theme_custom;
 mod dm_list;
 mod dm_menu;
 mod drag_list;
@@ -578,6 +583,24 @@ fn jump_gone(st: &mut Shared) {
     toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
 }
 
+// Toasts and the "said no" dialog are app-wide in Gryt, whichever server relayed them.
+fn take_app_wide(from: &mut Shared) -> (Vec<toasts::Toast>, bool) {
+    (std::mem::take(&mut from.toasts), std::mem::take(&mut from.pairing.denied))
+}
+
+fn show_app_wide(to: &mut Shared, (moved, denied): (Vec<toasts::Toast>, bool)) {
+    for toast in moved {
+        toasts::push(to, toast);
+    }
+    to.pairing.denied |= denied;
+}
+
+// chat:error carries no request id, so any refusal ends a page that's still out, channel or group.
+fn fetch_refused(st: &mut Shared) {
+    group_dm::fetch_refused(&st.host);
+    (st.loading_older, st.loading_newer) = (false, false);
+}
+
 pub(crate) fn leave_window(st: &mut Shared) {
     if let Some((run, exhausted)) = st.present.take() {
         st.messages = run;
@@ -641,6 +664,7 @@ pub struct Shared {
     pub dm_info_shut: bool,
     pub dm_full_card: bool,
     pub info_before_call: Option<bool>,
+    pub hidden_for_chat: bool,
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
     pub dm_archive_failed: bool,
@@ -694,8 +718,6 @@ pub struct Shared {
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
-    pub tile_layout: voice_view::TileLayout,
-    pub two_person: voice_view::TwoPerson,
     pub dm_query: String,
     pub dm_friends_tab: bool,
     pub dm_hidden_expanded: bool,
@@ -808,6 +830,7 @@ pub struct Shared {
     pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
     pub dm_group: bool,
     pub mls_reports: bool,
+    pub mls_capable: bool,
     pub dm_shown: std::collections::HashMap<String, usize>,
     pub group_plaintext: Option<group_dm::Held>,
     pub leaving_group: Option<(String, String)>,
@@ -901,6 +924,7 @@ pub struct Shared {
     pub senders_seen: u64,
     pub to_present: bool,
     pub rail_servers: Vec<(String, String)>,
+    pub emoji_servers: Vec<(String, String)>,
     pub force_remove: bool,
     pub closing: bool,
     pub muted: bool,
@@ -951,6 +975,20 @@ impl Shared {
     pub fn may_mention_everyone(&self) -> bool {
         let dm = self.panel == Panel::Messages && self.dm_open.is_some() && self.mls.is_some();
         !dm && gryt_core::permissions::knows(&self.catalogue, "mention_everyone") && self.may_here("mention_everyone")
+    }
+
+    pub fn foreign_emojis(&self) -> Vec<(String, Vec<custom_emoji::Custom>)> {
+        if !self.external_emojis || !self.may_here("use_external_emojis") {
+            return Vec::new();
+        }
+        self.emoji_servers.iter().map(|(base, name)| (name.clone(), custom_emoji::cache().get(base))).filter(|(_, list)| !list.is_empty()).collect()
+    }
+
+    pub fn external_emoji_url(&self, src: &str) -> Option<String> {
+        if !self.external_emojis || self.file_access.is_none() || self.host.is_empty() {
+            return None;
+        }
+        Some(self.file_access.external_emoji_url(&self.host, self.secure, src, now_ms()))
     }
 
     pub fn may_in_call(&self, permission: &str) -> bool {
@@ -1046,6 +1084,20 @@ impl Shared {
         let open = self.open.as_deref().filter(voice);
         let call = self.in_voice.as_deref().filter(voice).filter(|_| self.panel != Panel::Messages);
         open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
+    }
+
+    // Hidden for its chat because the window was too narrow, the call comes back when it widens.
+    pub fn restore_hidden_for_chat(&mut self) -> bool {
+        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        if self.voice_stop != Stop::Hidden || self.in_voice.is_none() {
+            self.hidden_for_chat = false;
+        }
+        if !self.hidden_for_chat || forced_full(self.voice_room()) {
+            return false;
+        }
+        self.hidden_for_chat = false;
+        self.voice_stop = Stop::At(PRESET_1);
+        true
     }
 
     pub fn voice_full(&self) -> bool {
@@ -1163,7 +1215,7 @@ struct SessionArgs {
     secure: bool,
     nickname: String,
     secret: Option<String>,
-    voice_grants: Option<UnboundedSender<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>>,
+    voice_grants: Option<UnboundedSender<Granted>>,
 }
 
 struct Client {
@@ -3010,14 +3062,7 @@ impl Client {
                         });
                     }
                 }
-                R::Tiles(which) => {
-                    let mut st = self.shared.lock().expect("ui state");
-                    st.tile_layout = match which.trim() {
-                        "meet" => voice_view::TileLayout::Meet,
-                        "large" => voice_view::TileLayout::Large,
-                        _ => voice_view::TileLayout::Bento,
-                    };
-                }
+                R::Tiles(which) => tile_picker::show_layout(tile_picker::layout_from(which.trim())),
                 R::Alone(rest) => {
                     *SFU_ALONE_SECONDS.lock().expect("alone") = rest.trim().parse().ok();
                     let mut st = self.shared.lock().expect("ui state");
@@ -3614,12 +3659,9 @@ impl Client {
 
     fn tick(&mut self) {
         for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
-            let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
-            if !moved.is_empty() {
-                let mut st = self.shared.lock().expect("ui state");
-                for toast in moved {
-                    toasts::push(&mut st, toast);
-                }
+            let carried = take_app_wide(&mut server.shared.lock().expect("ui state"));
+            if !carried.0.is_empty() || carried.1 {
+                show_app_wide(&mut self.shared.lock().expect("ui state"), carried);
             }
         }
         let opened = {
@@ -3842,6 +3884,8 @@ impl Client {
             }
             call_stats::note_rtt(&r.rtt);
             call_stats::note_worst(&r.rtt, &r.buffered);
+            call_stats::note_concealed(&r.concealed);
+            call_stats::note_devices(r.device_ms);
             rtt = Some(r.rtt.clone());
             levels = Some(r.levels.clone());
             mine = Some(if r.mic_speaking { unit(r.mic_db) } else { 0.0 });
@@ -3968,10 +4012,8 @@ impl Client {
 
     pub fn jump_to_message(&mut self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
-        let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
-            (Panel::Messages, Some(id), true) => st.dm_messages.get(id),
-            _ => None,
-        };
+        let group = group_dm::open_group(&st).is_some();
+        let dm = jump_rows(&st, group);
         let in_dm = dm.is_some();
         let Some(mut ix) = dm.unwrap_or(&st.messages).iter().filter(|m| !sent_by(&st.blocked, m)).position(|m| m.message_id == message_id) else {
             if in_dm || (st.exhausted && st.present.is_none()) {
@@ -3995,7 +4037,7 @@ impl Client {
             }
             return;
         };
-        if let Some(id) = st.dm_open.clone().filter(|_| in_dm) {
+        if let Some(id) = st.dm_open.clone().filter(|_| in_dm && !group) {
             let len = st.dm_messages.get(&id).map_or(0, Vec::len);
             let start = gryt_core::chat_view::archive_page(len, dm_shown_of(&st, &id)).0;
             if ix < start {
@@ -4774,7 +4816,11 @@ impl Client {
         match kind {
             "reply" => self.reply_to(message_id, window, cx),
             "react" => self.toggle_picker(message_id, window, cx),
-            _ => self.set_voice_stop(gryt_core::voice_grip::Stop::Hidden),
+            _ => {
+                let mut st = self.shared.lock().expect("ui state");
+                st.hidden_for_chat = st.voice_stop != gryt_core::voice_grip::Stop::Hidden && gryt_core::voice_grip::forced_full(st.voice_room());
+                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+            }
         }
     }
 
@@ -7515,10 +7561,8 @@ impl Client {
         let _ = self.commands.send(Command::FetchPins {
             conversation_id: conversation_id.to_string(),
         });
-        let host = self.shared.lock().expect("ui state").host.clone();
-        if group_dm::group(&host, conversation_id).is_some() {
-            let _ = self.commands.send(Command::FetchHistory { conversation_id: conversation_id.to_string(), limit: PAGE });
-        }
+        // A 1:1 needs it too: the server's own lines (theme changes) aren't in the local archive.
+        let _ = self.commands.send(Command::FetchHistory { conversation_id: conversation_id.to_string(), limit: PAGE });
     }
 
     pub fn set_fake_dms(&self, on: bool) {
@@ -8126,7 +8170,9 @@ impl Client {
             }
             let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
             let local = st.import_local;
-            let fresh: Vec<_> = emotes.into_iter().filter(|e| local || !existing.contains(&core::sanitize_name(&e.code))).collect();
+            // One emote was asked for by name, so a clash shows it unticked, to replace or skip, rather than hiding it.
+            let single = emotes.len() == 1;
+            let fresh: Vec<_> = emotes.into_iter().filter(|e| local || single || !existing.contains(&core::sanitize_name(&e.code))).collect();
             if fresh.is_empty() {
                 st.import_problem = Some("You already have every emote on that link.".into());
                 return;
@@ -8159,7 +8205,7 @@ impl Client {
                 .map(|(at, e)| emote_import::Row {
                     name: core::sanitize_name(&e.code),
                     emote: e.clone(),
-                    selected: winners.iter().any(|(_, w)| *w == at),
+                    selected: winners.iter().any(|(_, w)| *w == at) && (local || !existing.contains(&core::sanitize_name(&e.code))),
                     check: Default::default(),
                     status: emote_import::Status::Idle,
                     progress: 0,
@@ -8174,7 +8220,9 @@ impl Client {
         };
         while self.import_names.len() < names.len() {
             let target = self.target.clone();
-            self.import_names.push(cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode")));
+            let field = cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"));
+            self._overview_blur.push(cx.observe(&field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
+            self.import_names.push(field);
         }
         self.sync_import_fields(&names, cx);
         self.import_url.update(cx, |f, cx| f.set_text_quietly("", cx));
@@ -8186,6 +8234,11 @@ impl Client {
             let name = name.clone();
             field.update(cx, |f, cx| f.set_text_quietly(name, cx));
         }
+    }
+
+    fn import_name_typed(&mut self, cx: &mut Context<Self>) {
+        self.read_import_fields(cx);
+        cx.notify();
     }
 
     fn read_import_fields(&mut self, cx: &mut Context<Self>) {
@@ -9514,6 +9567,10 @@ impl Client {
     }
 
     fn discard_failed(&self, message_id: &str) {
+        // A group DM goes through the plain send queue, so its failed row is ours to drop.
+        if let Some(nonce) = message_id.strip_prefix("pending-") {
+            return drop_failed_send(&mut self.shared.lock().expect("ui state"), nonce);
+        }
         let Some((conversation_id, mls)) = self.dm_shown() else { return };
         let _ = mls.send(mls_desktop::Job::Discard { conversation_id, id: message_id.to_string() });
     }
@@ -9653,7 +9710,7 @@ impl Client {
     }
 
     fn apply_audio(&mut self) {
-        self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
+        self.effects = gryt_core::voice_effects::sent_values(&self.audio, self.esports_mode);
         self.engine.send(&effects_line(&self.effects));
         self.engine.send(denoise_line(self.rnnoise, self.esports_mode));
         user_store_file::save_audio(&self.audio);
@@ -10838,7 +10895,7 @@ fn start_call_stats(cx: &mut Context<Client>) {
                 if voice.is_none() {
                     reported_at = None;
                 }
-                call_stats::tick(voice.is_some(), voice.flatten(), away::focused());
+                call_stats::tick(voice.is_some(), voice.flatten(), away::focused(), client.rnnoise && !client.esports_mode);
             });
             if alive.is_err() {
                 break;
@@ -11067,6 +11124,9 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> 
 }
 
 pub fn shown(mut s: Shared) -> Shared {
+    let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
+    let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
+    appearance::set_dm_theme(dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored)));
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         if let Some(c) = group_dm::group(&s.host, &id) {
             (s.dm_seal, s.dm_blocked) = group_dm::shown(&group_dm::decision(&s, &c));
@@ -11074,8 +11134,10 @@ pub fn shown(mut s: Shared) -> Shared {
             (s.loading_older, s.exhausted) = group_dm::older(&s.host, &id);
             s.dm_group = true;
             s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
+            s.messages.retain(|m| m.mls_placeholder.is_none());
         } else {
-            let all = s.dm_messages.get(&id).map(Vec::as_slice).unwrap_or_default();
+            let all = mls_desktop::with_server_lines(s.dm_messages.get(&id).map(Vec::as_slice).unwrap_or_default(), s.state.cache.get(&id).map(Vec::as_slice).unwrap_or_default());
+            let all = all.as_slice();
             let (start, exhausted) = gryt_core::chat_view::archive_page(all.len(), dm_shown_of(&s, &id));
             s.messages = all[start..].to_vec();
             (s.loading_older, s.exhausted) = (false, exhausted);
@@ -11089,6 +11151,13 @@ pub fn shown(mut s: Shared) -> Shared {
         s.blocked = blocked;
     }
     s
+}
+
+// The rows a jump searches in an open DM: a group's server history, or the 1:1 archive. None outside DMs.
+fn jump_rows(st: &Shared, group: bool) -> Option<&[Message]> {
+    let (Panel::Messages, Some(id), true) = (st.panel, st.dm_open.as_ref(), st.mls.is_some()) else { return None };
+    let rows = if group { st.state.cache.get(id) } else { st.dm_messages.get(id) };
+    Some(rows.map_or(&[], Vec::as_slice))
 }
 
 pub fn sent_by(blocked: &[gryt_core::report_user::BlockedPerson], m: &Message) -> bool {
@@ -11700,6 +11769,22 @@ pub fn file_url_on(view: &Shared, host: &str, file_id: &str, thumb: bool) -> Opt
     let held = FILE_ACCESS.lock().expect("file access");
     let (secure, access) = held.as_ref()?.get(host)?;
     (!access.is_none() && !file_id.is_empty()).then(|| access.url(host, *secure, file_id, thumb, now_ms()))
+}
+
+static SERVER_LOOKS: Mutex<Option<std::collections::HashMap<String, (bool, Option<String>)>>> = Mutex::new(None);
+
+fn remember_server_look(host: &str, secure: bool, icon_url: Option<&str>) {
+    let mut held = SERVER_LOOKS.lock().expect("server looks");
+    let held = held.get_or_insert_with(std::collections::HashMap::new);
+    if held.get(host).is_none_or(|(s, i)| *s != secure || i.as_deref() != icon_url) {
+        held.insert(host.to_string(), (secure, icon_url.map(str::to_string)));
+    }
+}
+
+// For views that only know a host, like the friends list in DMs.
+pub fn server_icon_for(host: &str) -> Option<Arc<gpui::Image>> {
+    let (secure, icon) = SERVER_LOOKS.lock().expect("server looks").as_ref()?.get(host)?.clone();
+    server_icon_image(host, secure, icon.as_deref())
 }
 
 pub fn server_icon_image(host: &str, secure: bool, icon_url: Option<&str>) -> Option<Arc<gpui::Image>> {
@@ -12399,6 +12484,7 @@ impl Render for Client {
             .map(|s| {
                 let st = s.shared.lock().expect("ui state");
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
+                remember_server_look(&s.host, st.secure, st.server_icon.as_deref());
                 RailItem {
                     icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
                     video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()),
@@ -12420,9 +12506,13 @@ impl Render for Client {
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         {
             let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();
+            let others: Vec<(String, String)> = self.servers.iter().zip(&items).filter(|(s, _)| s.host != view.host).map(|(s, i)| (s.shared.lock().expect("ui state").http_base(), i.name.clone())).collect();
             let mut st = self.shared.lock().expect("ui state");
             if st.rail_servers != rail {
                 st.rail_servers = rail;
+            }
+            if st.emoji_servers != others {
+                st.emoji_servers = others;
             }
         }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
@@ -12554,6 +12644,9 @@ impl Render for Client {
                 }
                 _ => {}
             }
+            if st.restore_hidden_for_chat() {
+                window.request_animation_frame();
+            }
         }
         if view.voice_fullscreen {
             let size = window.viewport_size();
@@ -12624,9 +12717,8 @@ impl Render for Client {
                 window.request_animation_frame();
             }
         }
-        let grip = voice_panel
-            .is_some()
-            .then(|| voice_grip::handle(&view, cx));
+        // The grip is deferred, so it would paint over any open menu or dialog.
+        let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
         let chat = if view.tiny_list() {
             dm_space::column(&view, &self.dm_find, cx)
@@ -13025,6 +13117,10 @@ impl Render for Client {
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("card_page_dialog", &view, |_view| card_page::dialog(self, h, cx))
             },
+                "dm_theme_custom" => {
+                let h = f32::from(window.viewport_size().height) - titlebar::height();
+                pop("dm_theme_custom", &view, |_view| dm_theme_custom::dialog(h, cx))
+            },
                 "owl_designer_dialog" => pop("owl_designer_dialog", &view, |_view| owl_designer::dialog(self, cx)),
                 "user_settings_identity_confirm" => pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)),
                 "user_settings_own_device_confirm" => user_settings::own_device_confirm(self, cx),
@@ -13206,7 +13302,7 @@ fn capped_bitrate(user: i32, cap: Option<i64>) -> i64 {
 
 fn configure_engine(engine: &voice::Engine) {
     let (rnnoise, esports, output) = user_store_file::switches();
-    let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
+    let stored = effects_line(&gryt_core::voice_effects::sent_values(&user_store_file::audio(), esports));
     println!("voice    {stored}");
     engine.send(&stored);
     engine.send(denoise_line(rnnoise, esports));
@@ -13216,7 +13312,7 @@ fn configure_engine(engine: &voice::Engine) {
     engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
     let (mic, speaker) = user_store_file::devices();
     #[cfg(windows)]
-    engine.send(&format!("exclusive {}", crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed) as u8));
+    engine.send(&format!("exclusive {}", crate::prefs::exclusive_mask()));
     engine.send(&format!("mic {mic}"));
     engine.send(&format!("speaker {speaker}"));
 }
@@ -13291,10 +13387,16 @@ fn announce_seat(server: &UnboundedSender<Command>, shared: &Arc<Mutex<Shared>>,
     }
 }
 
-fn spawn_voice_joiner(
-    mut grants: tokio::sync::mpsc::UnboundedReceiver<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>,
-    shared: Arc<Mutex<Shared>>,
-) {
+// The call's own server comes with its grant: the joiner serves every server.
+type Granted = (gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command, Arc<Mutex<Shared>>);
+
+fn report_connected(st: &Shared, server: &UnboundedSender<Command>) {
+    for stream in gryt_core::voice_seats::unreported(&st.roster, |u| st.voice_senders.values().any(|s| s == u)) {
+        let _ = server.send(Command::PeerConnected(stream));
+    }
+}
+
+fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
     let _ = SFU_LEAVE.set(leave_tx);
     let (here_tx, mut still_here) = tokio::sync::mpsc::unbounded_channel();
@@ -13306,7 +13408,7 @@ fn spawn_voice_joiner(
             .expect("runtime");
         rt.block_on(async move {
             let mut next = grants.recv().await;
-            while let Some((grant, server, joined)) = next.take() {
+            while let Some((grant, server, joined, shared)) = next.take() {
                 while leaves.try_recv().is_ok() {}
                 let attempt = tokio::select! {
                     r = gryt_core::sfu::join(&grant) => r,
@@ -13345,6 +13447,7 @@ fn spawn_voice_joiner(
                                 st.voice_senders = senders;
                                 st.senders_seen += 1;
                                 rehold_roster(&mut st);
+                                report_connected(&st, &server);
                             },
                             video_receive::set_senders,
                             &mut still_here,
@@ -13352,16 +13455,16 @@ fn spawn_voice_joiner(
                         tokio::pin!(held);
                         let replaced = loop {
                             tokio::select! {
-                                _ = &mut held => {
+                                clean = &mut held => {
                                     shared.lock().expect("ui state").status = "voice signalling closed".into();
-                                    SFU_DROPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    SFU_DROPPED.fetch_or(!clean, std::sync::atomic::Ordering::Relaxed);
                                     wake();
                                     break false;
                                 }
                                 _ = leaves.recv() => break false,
                                 g = grants.recv() => match g {
                                     // A server socket blip re-grants the same room while the media never dropped.
-                                    Some((again, server, joined)) if again.room_id == grant.room_id => {
+                                    Some((again, server, joined, _)) if again.room_id == grant.room_id => {
                                         println!("engine   kept session {} through a rejoin", udp.session);
                                         let mut st = shared.lock().expect("ui state");
                                         st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
@@ -13495,6 +13598,17 @@ fn send_echoed(st: &mut Shared, commands: &UnboundedSender<Command>, nonce: &str
     pump_sends(st, commands);
 }
 
+fn drop_failed_send(st: &mut Shared, nonce: &str) {
+    st.failed_sends.remove(nonce);
+    st.pending_files.remove(nonce);
+    let id = format!("pending-{nonce}");
+    for list in st.state.lists_mut() {
+        list.retain(|r| r.message_id != id);
+    }
+    st.revision += 1;
+    wake();
+}
+
 fn give_back(st: &mut Shared, nonce: String, send: Command) {
     if let Command::Send { conversation_id, text, thread_id, reply_to, .. } = send {
         let files = st.pending_files.remove(&nonce).unwrap_or_default();
@@ -13547,7 +13661,7 @@ fn spawn_session(
     key: Option<String>,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
-    voice_grants: Option<UnboundedSender<(gryt_core::protocol::VoiceGrant, UnboundedSender<Command>, Command)>>,
+    voice_grants: Option<UnboundedSender<Granted>>,
     auto_voice: Option<String>,
     auto_tx: UnboundedSender<Command>,
 ) {
@@ -13684,6 +13798,7 @@ fn spawn_session(
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
+                            st.mls_capable = s.mls_capable();
                             st.hidden = hidden_dms::load(&st.host, &st.me);
                             st.contact.self_id = Some(st.me.clone()).filter(|m| !m.is_empty());
                             st.contact.host = st.host.clone();
@@ -13828,7 +13943,7 @@ fn spawn_session(
                             let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
                             let suppress = crate::notify_prefs::suppress_everyone(&st.host);
                             let viewing = shown_host() == st.host;
-                            if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()) {
+                            if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()).filter(|_| sounds::first_arrival(&st.host, &m.message_id)) {
                                 sounds::message_arrived();
                                 os_notify::arrived(os_notify::Note {
                                     title: note.title,
@@ -14019,6 +14134,7 @@ fn spawn_session(
                         Event::Roster(roster) => {
                             st.state.raw_roster = roster;
                             rehold_roster(&mut st);
+                            report_connected(&st, &auto_tx);
                         }
                         Event::CallIncoming(r) => {
                             let title = dm_feeds::store()
@@ -14079,7 +14195,7 @@ fn spawn_session(
                         Event::ChatError(error, nonce) => {
                             st.state.pins_refused();
                             if nonce.is_none() {
-                                group_dm::fetch_refused(&st.host);
+                                fetch_refused(&mut st);
                             }
                             let now = now_ms();
                             let host = st.host.clone();
@@ -14165,7 +14281,10 @@ fn spawn_session(
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
-                        Event::MlsReports(taken) => st.mls_reports = taken,
+                        Event::MlsReports(taken) => {
+                            st.mls_reports = taken;
+                            st.mls_capable = s.mls_capable();
+                        }
                         Event::UserReportSubmitted(id) => {
                             if let Some(text) = st.state.apply_user_report_answer(&id, false) {
                                 let line = toasts::line("report-user", text, toasts::Tone::Good, now_ms());
@@ -14300,7 +14419,7 @@ fn spawn_session(
                             match voice_grants.as_ref() {
                                 Some(tx) => {
                                     st.voice_deadline = Some(now_ms() + gryt_core::voice_lifecycle::CONNECT_TIMEOUT_MS);
-                                    let _ = tx.send((g, auto_tx.clone(), joined));
+                                    let _ = tx.send((g, auto_tx.clone(), joined, shared.clone()));
                                 }
                                 None => {
                                     let _ = auto_tx.send(joined);
@@ -14368,8 +14487,10 @@ impl gryt_session::connection::Host for Connection {
             let imported = seed_store::imported_keys().unwrap_or_default().into_iter().map(|k| (k.scope, k.identity.secret_bytes().to_vec()));
             session = session.with_seed(seed).with_imported(imported.collect());
         }
-        if let Some((key, certificate, sub)) = account::for_session() {
-            session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host));
+        match account::for_session() {
+            Ok(Some((key, certificate, sub))) => session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(host)),
+            Ok(None) => {}
+            Err(_) => session = session.with_account_unreadable(true),
         }
         if std::mem::take(&mut shared.lock().expect("ui state").invite_spent) {
             self.invite = None;
@@ -14431,6 +14552,12 @@ impl gryt_session::connection::Host for Connection {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(picture_worker::FLAG) {
+        picture_worker::serve();
+    }
+    if std::env::args().nth(1).as_deref() == Some(media_worker::FLAG) {
+        media_worker::serve();
+    }
     // The Windows setup runs this once it has unpacked, before anything else starts.
     #[cfg(windows)]
     if std::env::args().nth(1).as_deref() == Some("--install-shortcuts") {
@@ -14481,9 +14608,19 @@ fn main() {
     #[cfg(windows)]
     if args.link.is_none() && std::env::var_os(crash::RESTARTED).is_none() && updater::install_root().is_some() {
         let at_login = std::env::args().any(|a| a == login_item::AUTO_START_ARG);
-        if if at_login { links::hand_over("") } else { links::show_running() } {
-            println!("link     GrytRS is already running on this profile");
-            return;
+        // Holding the pipe is the lock, so two copies started at once can't both get past this.
+        if !links::claim() {
+            let handed = (0..10).any(|_| {
+                let ok = if at_login { links::hand_over("") } else { links::show_running() };
+                if !ok {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+                ok
+            });
+            if handed {
+                println!("link     GrytRS is already running on this profile");
+                return;
+            }
         }
     }
     if args.hosts.is_empty() {
@@ -14577,7 +14714,7 @@ fn main() {
     }
     embedded_server::auto_start_if_needed();
     if real_voice {
-        spawn_voice_joiner(grant_rx, shared.clone());
+        spawn_voice_joiner(grant_rx);
     }
 
     let app = application().with_assets(icons::Assets);
@@ -15112,6 +15249,9 @@ fn main() {
                     _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
                 }
                 _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
+                for field in &import_names {
+                    _overview_blur.push(cx.observe(field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
+                }
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
@@ -15235,7 +15375,7 @@ fn main() {
                     import_names,
                     poll_question,
                     poll_options,
-                    effects: gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), user_store_file::switches().1)),
+                    effects: gryt_core::voice_effects::sent_values(&user_store_file::audio(), user_store_file::switches().1),
                     audio: user_store_file::audio(),
                     rnnoise: user_store_file::switches().0,
                     esports_mode: user_store_file::switches().1,
@@ -15515,6 +15655,82 @@ mod send_queue_tests {
         assert!(super::take_draft(&mut st, "c", Some("thread"), false, false).is_none());
         assert_eq!(super::take_draft(&mut st, "c", None, false, false).unwrap().text, "hi");
         assert!(st.returned_uploads.is_empty());
+    }
+
+    #[test]
+    fn deleting_a_failed_group_send_drops_its_row() {
+        let state = gryt_session::state::ServerState { open: Some("c".into()), me: "u1".into(), ..Default::default() };
+        let shared = Arc::new(Mutex::new(Shared { state, ..Default::default() }));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        send_chat(&shared, &tx, Command::Send { thread_id: None, conversation_id: "c".into(), text: "hi".into(), reply_to: None, attachments: vec![] });
+        let mut st = shared.lock().unwrap();
+        let row = st.messages.remove(0);
+        st.state.cache.insert("group".into(), vec![row]);
+        st.sends.restored();
+        pump_sends(&mut st, &tx);
+        let Ok(Command::Nonced { nonce, .. }) = rx.try_recv() else { panic!("a nonced send") };
+        for _ in 0..2 {
+            if let Some(gryt_core::send_queue::Step::Fail(n, send)) = st.sends.refused(Some(nonce.as_str()), &serde_json::json!({ "error": "x" }), 0.0) {
+                give_back(&mut st, n, send);
+            }
+        }
+        mark_sends(&mut st);
+        assert!(st.state.cache["group"][0].failed);
+        super::drop_failed_send(&mut st, &nonce);
+        assert!(st.state.cache["group"].is_empty());
+        assert!(!st.failed_sends.contains(&nonce));
+    }
+}
+
+#[cfg(test)]
+mod jump_tests {
+    use super::*;
+
+    fn row(id: &str) -> Message {
+        serde_json::from_value(serde_json::json!({ "conversation_id": "c", "message_id": id, "text": "hi" })).expect("a message")
+    }
+
+    #[test]
+    fn a_jump_in_a_group_dm_searches_the_group_not_the_channel() {
+        let (mls, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut st = Shared { panel: Panel::Messages, mls: Some(mls), ..Default::default() };
+        st.dm_open = Some("g".into());
+        st.state.messages = vec![row("channel")];
+        st.state.cache.insert("g".into(), vec![row("group")]);
+        let ids = |rows: Option<&[Message]>| rows.map(|r| r.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>());
+        assert_eq!(ids(jump_rows(&st, true)), Some(vec!["group".to_string()]));
+        assert_eq!(ids(jump_rows(&st, false)), Some(vec![]), "a 1:1 with no archive yet isn't the channel either");
+        st.panel = Panel::default();
+        assert_eq!(ids(jump_rows(&st, true)), None);
+    }
+}
+
+#[cfg(test)]
+mod fetch_refused_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_page_lets_scrolling_ask_again() {
+        let mut st = Shared::default();
+        (st.loading_older, st.loading_newer) = (true, true);
+        fetch_refused(&mut st);
+        assert!(!st.loading_older && !st.loading_newer);
+    }
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::*;
+
+    #[test]
+    fn a_background_servers_toast_and_denial_reach_the_active_one() {
+        let (mut from, mut to) = (Shared::default(), Shared::default());
+        toasts::push(&mut from, toasts::line("approve-ask-Mac", "A Mac wants to be approved", toasts::Tone::Plain, now_ms()));
+        from.pairing.denied = true;
+        show_app_wide(&mut to, take_app_wide(&mut from));
+        assert!(from.toasts.is_empty() && !from.pairing.denied);
+        assert_eq!(to.toasts.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["approve-ask-Mac"]);
+        assert!(to.pairing.denied);
     }
 }
 

@@ -57,6 +57,8 @@ pub struct ServerState {
     pub dm_messages: HashMap<String, Vec<Message>>,
     pub dm_problems: HashMap<String, gryt_core::mls_notice::Problems>,
     pub dm_device_removed: bool,
+    // The server refused to register this device: the account is at its device limit.
+    pub dm_too_many_devices: bool,
     pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
     pub members: Vec<MemberRow>,
     pub me: String,
@@ -73,6 +75,7 @@ pub struct ServerState {
     pub upload_max_bytes: Option<f64>,
     pub takes_video: bool,
     pub polls: bool,
+    pub external_emojis: bool,
     pub discord_bridge: bool,
     pub discord_offer: bool,
     pub discord_live: bool,
@@ -339,6 +342,7 @@ impl ServerState {
         }
         self.is_owner = info.is_owner;
         self.polls = info.polls;
+        self.external_emojis = info.external_emojis;
         self.plugins = gryt_core::server_plugins::announced(&info.plugins);
     }
 
@@ -550,7 +554,7 @@ impl ServerState {
         let open = self.open.as_deref() == Some(m.conversation_id.as_str());
         let mine = !self.me.is_empty() && m.sender_id.as_deref() == Some(self.me.as_str());
         let viewing = open && !self.hidden;
-        if !viewing && !mine && m.mls_placeholder.is_none() {
+        if !viewing && !mine && m.mls_placeholder.is_none() && !m.is_theme_line() {
             self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
             *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
         }
@@ -719,6 +723,17 @@ impl ServerState {
             Some(id) => change(self.dm_problems.entry(id.into()).or_default()),
             None => self.dm_device_removed = true,
         }
+    }
+
+    pub fn dm_problems_of(&self, conversation_id: &str) -> gryt_core::mls_notice::Problems {
+        use gryt_core::mls_notice::Lost;
+        let mut p = self.dm_problems.get(conversation_id).cloned().unwrap_or_default();
+        if self.dm_device_removed {
+            p.lost = Some(Lost::DeviceRemoved);
+        } else if self.dm_too_many_devices && p.lost.is_none() {
+            p.lost = Some(Lost::TooManyDevices);
+        }
+        p
     }
 
     pub fn apply_members(&mut self, ms: Vec<Member>) {
@@ -1352,7 +1367,7 @@ impl ServerState {
                 mentions_me,
             })
         };
-        if !notify || m.mls_placeholder.is_some() {
+        if !notify || m.mls_placeholder.is_some() || m.is_theme_line() {
             return None;
         }
         let channel = |id: &str, _: Option<&str>| self.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
@@ -2051,6 +2066,32 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_change_shows_in_the_dm_without_unread_or_a_notice() {
+        use gryt_core::notification_prefs::Level;
+        let mut st = ServerState { me: "me".into(), open: Some("dm_1".into()), ..Default::default() };
+        let line = |to: &str, id: &str, sender: &str, text: &str| {
+            let mut m = msg(to, id);
+            m.sender_id = Some(sender.into());
+            m.text = Some(text.into());
+            m
+        };
+        let noticed = |st: &ServerState, m: &Message| st.message_notice(m, Level::All, false, false, false).is_some();
+        for (id, text) in [("1", "[@Kari](mention:kari) changed the theme"), ("2", "[@Kari](mention:kari) removed the theme")] {
+            let m = line("dm_2", id, "system", text);
+            assert!(!noticed(&st, &m));
+            st.apply_message(m);
+        }
+        assert!(!st.unread.contains_key("dm_2") && !st.first_unread.contains_key("dm_2"));
+        assert!(st.apply_message(line("dm_1", "3", "system", "[@Kari](mention:kari) changed the theme")).0, "it still shows");
+        for (id, sender, text) in [("4", "kari", "[@Kari](mention:kari) changed the theme"), ("5", "system", "[@Kari](mention:kari) added [@Mira](mention:mira)")] {
+            let m = line("dm_2", id, sender, text);
+            assert!(noticed(&st, &m));
+            st.apply_message(m);
+        }
+        assert_eq!(st.unread["dm_2"], 2);
+    }
+
+    #[test]
     fn a_dm_problem_lands_on_its_dm_and_none_removes_the_device() {
         let mut st = ServerState::default();
         st.apply_dm_problem(Some("d"), |p| p.undecryptable += 2);
@@ -2058,6 +2099,17 @@ mod tests {
         assert!(!st.dm_device_removed);
         st.apply_dm_problem(None, |_| unreachable!());
         assert!(st.dm_device_removed);
+    }
+
+    #[test]
+    fn a_device_limit_shows_on_every_dm_unless_another_loss_is_already_there() {
+        use gryt_core::mls_notice::Lost;
+        let mut st = ServerState { dm_too_many_devices: true, ..Default::default() };
+        st.apply_dm_problem(Some("gapped"), |p| p.lost = Some(Lost::Gap));
+        assert_eq!(st.dm_problems_of("quiet").lost, Some(Lost::TooManyDevices));
+        assert_eq!(st.dm_problems_of("gapped").lost, Some(Lost::Gap));
+        st.dm_device_removed = true;
+        assert_eq!(st.dm_problems_of("quiet").lost, Some(Lost::DeviceRemoved));
     }
 
     #[test]

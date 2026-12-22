@@ -1351,6 +1351,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case error(String)
     case connecting
     case dropped(error: String, misses: Int, gaveUp: Bool)
+    case crashed(error: String)
     case ready(server: String, me: String?)
     case channels([Channel], may: [String], pollRoles: [PollRole]?)
     case quickReactions([String])
@@ -1486,6 +1487,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 misses: try c.decode(Int.self, forKey: .misses),
                 gaveUp: try c.decode(Bool.self, forKey: .gaveUp)
             )
+        case "crashed": self = .crashed(error: try c.decode(String.self, forKey: .error))
         case "ready": self = .ready(server: try c.decode(String.self, forKey: .server), me: try c.decodeIfPresent(String.self, forKey: .me))
         case "quick_reactions": self = .quickReactions(try c.decode([String].self, forKey: .list))
         case "custom_emojis": self = .customEmojis(try c.decode([CustomEmoji].self, forKey: .items))

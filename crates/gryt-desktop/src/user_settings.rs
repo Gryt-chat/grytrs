@@ -382,7 +382,10 @@ fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 }))),
         );
     }
-    page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+    page.child(toggle("dm-themes", us::DM_THEMES, us::DM_THEMES_TEXT, crate::prefs::get(&crate::prefs::SHOW_DM_THEMES), |_, on| {
+        crate::prefs::set(&crate::prefs::SHOW_DM_THEMES, on);
+    }, cx))
+        .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(crate::smiley_prefs::section(group, cx))
         .into_any_element()
 }
@@ -1467,7 +1470,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("profile", Some("profile") | None) => return crate::profile::page(c, cx),
         ("profile", Some("card")) => return crate::card_page::page(c, cx),
         ("sound-video", Some("audio")) => return crate::audio_settings::page(c, cx),
-        ("sound-video", Some("voice")) => return crate::tile_picker::page(view, c, group, cx),
+        ("sound-video", Some("voice")) => return crate::tile_picker::page(c, group, cx),
         ("sound-video", Some("screen")) => return crate::screen_share_settings::page(cx),
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         ("sound-video", Some("camera")) => return crate::camera_settings::page(cx),

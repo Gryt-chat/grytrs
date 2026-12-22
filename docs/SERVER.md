@@ -69,8 +69,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 2. The schema, plus the `sqlite_master` test against a fresh TS database.
    Done: `schema.sql` and `seed.sql` come from a fresh TS file through
    `scripts/server-parity/dump-schema.mjs`, so rerun that when the TS schema
-   changes. An older file is refused with a list of what differs, and the TS
-   server migrates it. Whether to port the migrations is GRYT-2289.
+   changes. A file that differs in a way the migrations don't cover is refused with a list of what differs. The migrations are ported (`db/migrate.rs`, GRYT-2289): the server
+   adds missing columns and runs the data migrations for files, messages, roles and tokens when
+   it starts. Going back to an older version afterwards needs a backup from before.
 3. Joining: the signed challenge, identity certificates, issuing and
    refreshing JWTs. The checks themselves are in `src/auth`, and
    `scripts/server-parity/identity-corpus.cjs` runs the TS verifier over
@@ -139,8 +140,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    TS, with the 30 s timeout and the ring ending with the caller's last
    socket, being answered by joining the room, and a block withdrawing it.
    Automatic roles are in (`auto_roles.rs`): checked after a send and at join,
-   audited with no actor. Plugins run as wasm (PLUGINS.md). Still to come:
-   Discord. The spam filter
+   audited with no actor. Plugins run as wasm (PLUGINS.md). The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
    `obscenity` (`profanity/`, MIT notice beside it) and censors, flags or

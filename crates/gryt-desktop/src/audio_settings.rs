@@ -143,12 +143,23 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .when(cfg!(windows), |d| {
             d.child(crate::user_settings::toggle(
                 "exclusive-audio",
-                "Exclusive mode",
-                "Gryt keeps the mic and output you picked above to itself during calls. Delay can drop from 10 ms to 3 ms, and other apps can't use those devices in the meantime. Pick your headset's voice or chat output and leave game sound on another. A system default is never taken.",
+                "Exclusive output",
+                "During calls, Gryt keeps the output you picked above to itself. Delay can drop from 10 ms to 3 ms. Pick your headset's chat output and leave game sound on another. A system default is never taken.",
                 crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed),
                 |c, on| {
                     crate::prefs::set(&crate::prefs::EXCLUSIVE_AUDIO, on);
-                    c.engine.send(&format!("exclusive {}", on as u8));
+                    c.engine.send(&format!("exclusive {}", crate::prefs::exclusive_mask()));
+                },
+                cx,
+            ))
+            .child(crate::user_settings::toggle(
+                "exclusive-mic",
+                "Exclusive mic",
+                "During calls, no other app can use the mic you picked above, so game voice chat won't hear you. Leave it off if you also talk in game. A system default is never taken.",
+                crate::prefs::EXCLUSIVE_MIC.load(std::sync::atomic::Ordering::Relaxed),
+                |c, on| {
+                    crate::prefs::set(&crate::prefs::EXCLUSIVE_MIC, on);
+                    c.engine.send(&format!("exclusive {}", crate::prefs::exclusive_mask()));
                 },
                 cx,
             ))
