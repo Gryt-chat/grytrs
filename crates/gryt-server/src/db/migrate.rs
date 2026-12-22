@@ -51,6 +51,8 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("users", &["status_line TEXT"]),
     ("conversations", &["name TEXT"]),
     ("conversations", &["icon_file_id TEXT"]),
+    ("conversations", &["theme TEXT"]),
+    ("conversations", &["theme_changed_by TEXT", "theme_changed_at TEXT"]),
     ("users", &["banner_file_id TEXT"]),
     ("conversation_members", &["hidden_at TEXT"]),
     ("server_config", &["allow_dms INTEGER NOT NULL DEFAULT 1"]),

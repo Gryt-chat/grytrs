@@ -86,7 +86,7 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "chat:react" => ("chat:react", &REACT, Emit("chat:error")),
         "poll:vote" => ("poll:vote", &REACT, Emit("chat:error")),
         "chat:delete" => ("chat:delete", &DELETE, Emit("chat:error")),
-        "dm:open" | "dm:group:create" => (event, &DM_OPEN, Emit("dm:error")),
+        "dm:open" | "dm:group:create" | "dm:theme:set" => (event, &DM_OPEN, Emit("dm:error")),
         // Each add or rename goes out to every member. Leaving isn't limited: a second leave needs a new add.
         "dm:group:add" | "dm:group:update" => (event, &DM_GROUP, Emit("dm:error")),
         "dm:list" => (event, &DM_LIST, Emit("dm:error")),

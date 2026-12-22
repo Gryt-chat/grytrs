@@ -276,6 +276,9 @@ CREATE TABLE conversations (
       kind TEXT NOT NULL DEFAULT 'dm',
       name TEXT,
       icon_file_id TEXT,
+      theme TEXT,
+      theme_changed_by TEXT,
+      theme_changed_at TEXT,
       created_by_server_user_id TEXT,
       created_at TEXT NOT NULL,
       last_message_at TEXT
