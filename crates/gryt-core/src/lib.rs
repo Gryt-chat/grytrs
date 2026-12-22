@@ -53,6 +53,7 @@ pub mod dm_binding;
 pub mod dm_info;
 pub mod dm_privacy;
 pub mod dm_rows;
+pub mod dm_theme;
 pub mod doctor;
 pub mod edit_draft;
 pub mod edit_mentions;
