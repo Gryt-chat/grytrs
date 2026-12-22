@@ -11,6 +11,7 @@ struct State {
     worst_rtt_ms: Option<f64>,
     worst_buffered_ms: Option<f64>,
     worst_path_ms: Option<f64>,
+    device_ms: Option<(f32, f32)>,
     concealed: HashMap<u32, f32>,
     lost: Option<f64>,
 }
@@ -19,7 +20,7 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     let mut held = STATE.lock().expect("call stats");
-    f(held.get_or_insert_with(|| State { timeline: CallTimeline::default(), in_call: false, rtt_ms: None, worst_rtt_ms: None, worst_buffered_ms: None, worst_path_ms: None, concealed: HashMap::new(), lost: None }))
+    f(held.get_or_insert_with(|| State { timeline: CallTimeline::default(), in_call: false, rtt_ms: None, worst_rtt_ms: None, worst_buffered_ms: None, worst_path_ms: None, device_ms: None, concealed: HashMap::new(), lost: None }))
 }
 
 pub fn note_rtt(rtt: &HashMap<u32, f32>) {
@@ -52,6 +53,14 @@ pub fn worst() -> (Option<f64>, Option<f64>) {
     with(|s| (s.worst_rtt_ms, s.worst_buffered_ms))
 }
 
+pub fn note_devices(ms: Option<(f32, f32)>) {
+    with(|s| s.device_ms = ms);
+}
+
+pub fn devices() -> Option<(f32, f32)> {
+    with(|s| s.device_ms)
+}
+
 pub fn worst_path() -> Option<f64> {
     with(|s| s.worst_path_ms)
 }
@@ -71,7 +80,7 @@ pub fn tick(in_call: bool, socket_rtt_ms: Option<i64>, focused: bool, denoise: b
                     rtt_ms: s.rtt_ms,
                     jitter_buffer_ms: s.worst_buffered_ms,
                     packets_lost: s.lost,
-                    one_way_ms: gryt_core::call_timeline::one_way_ms(denoise, s.worst_path_ms),
+                    one_way_ms: gryt_core::call_timeline::one_way_ms(denoise, s.device_ms.map(|(mic, out)| f64::from(mic + out)), s.worst_path_ms),
                     // GPUI can't tell a hidden window from one behind others, so only focus is real.
                     visible: true,
                     focused,
