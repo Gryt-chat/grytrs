@@ -382,7 +382,10 @@ fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 }))),
         );
     }
-    page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+    page.child(toggle("dm-themes", us::DM_THEMES, us::DM_THEMES_TEXT, crate::prefs::get(&crate::prefs::SHOW_DM_THEMES), |_, on| {
+        crate::prefs::set(&crate::prefs::SHOW_DM_THEMES, on);
+    }, cx))
+        .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(crate::smiley_prefs::section(group, cx))
         .into_any_element()
 }

@@ -335,6 +335,8 @@ pub const BLUR_PROFANITY: &str = "Blur profanity";
 pub const BLUR_PROFANITY_TEXT: &str = "Blurs profane words when the server has profanity filtering set to flag. Click a blurred word to reveal it.";
 pub const AUTO_EMBEDS: &str = "Load link embeds automatically";
 pub const AUTO_EMBEDS_TEXT: &str = "Players from YouTube, Spotify, Twitch and the like, and pictures and videos linked from other sites, load from those sites, which can see that you opened them. Off, they wait for you to press Load. On an up-to-date server, pictures on link previews come through the server and show either way.";
+pub const DM_THEMES: &str = "Show conversation themes";
+pub const DM_THEMES_TEXT: &str = "Turn it off to see every conversation in your own colours.";
 pub const TRUSTED_SITES: &str = "Sites that load without asking:";
 pub const FORGET: &str = "Forget";
 
