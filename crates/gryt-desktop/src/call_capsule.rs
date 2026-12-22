@@ -64,13 +64,15 @@ fn face_inner(view: &Shared, channel_id: &str) -> AnyElement {
         Some(e) if e.conversation.is_group() => crate::group_face::face_on(view, &e.host, &e.conversation, FACE),
         Some(e) => {
             let who = e.conversation.other.clone().unwrap_or_default();
-            let image = crate::owls::designed_for(&who.nickname, who.avatar_worn.as_deref())
+            let image = crate::owls::designed_for(&who.nickname, view.worn_of(&who.server_user_id).or(who.avatar_worn.as_deref()))
+                .or_else(|| view.avatar_url(&who.server_user_id).and_then(|url| images::cache().get(&url)))
                 .or_else(|| who.avatar_file_id.as_deref().and_then(|f| crate::file_url_on(view, &e.host, f, true)).and_then(|url| images::cache().get(&url)));
             disc(image, &who.nickname, &who.server_user_id)
         }
         None => {
             let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-            disc(crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref()), &name, &view.host)
+            let icon = crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref()).unwrap_or_else(|| crate::owls::for_server(&name));
+            img(icon).size_full().rounded_full().into_any_element()
         }
     }
 }
