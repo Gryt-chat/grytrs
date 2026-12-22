@@ -121,6 +121,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(row("Noise suppression", if denoise { dbg::ms(Some(call_timeline::DENOISE_MS)) } else { "Off".into() }, None))
                 .children(devices.map(|(mic, _)| row("Mic buffer", dbg::ms(Some(f64::from(mic))), None)))
                 .children(devices.map(|(_, out)| row("Speaker buffer", dbg::ms(Some(f64::from(out))), None)))
+                .when(devices.is_none(), |d| d.child(row("Mic and speaker", "Not counted".into(), Some(t::MUTED))))
                 .child(row("Total pipeline", dbg::ms(Some(call_timeline::send_side_ms(denoise) + devices_ms.unwrap_or(0.0))), None)),
         )
         .child(
