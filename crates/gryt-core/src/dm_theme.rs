@@ -281,6 +281,15 @@ fn muted(under: &[&str; 3], mode: Mode) -> String {
     (0..=100).map(|i| mix(under[1], ink(mode), f64::from(i) / 100.0)).find(|c| under.iter().all(|u| contrast(c, u) >= MIN_CONTRAST)).unwrap_or_else(|| ink(mode).into())
 }
 
+// The app variables to lay over the app theme: only what create_gryt_theme moves for TOKENS.
+pub fn app_vars(theme: &DmTheme, mode: Mode) -> std::collections::BTreeMap<String, String> {
+    use crate::theme::create::{create_gryt_theme, Appearance, ThemeOptions};
+    let appearance = if mode == Mode::Dark { Appearance::Dark } else { Appearance::Light };
+    let base = create_gryt_theme(&ThemeOptions { appearance, ..Default::default() });
+    let color = tokens(theme, mode).into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    create_gryt_theme(&ThemeOptions { appearance, color, ..Default::default() }).into_iter().filter(|(k, v)| base.get(k) != Some(v)).collect()
+}
+
 // b over a at t in gamma-encoded sRGB, the way a browser composites, rounded to #rrggbb.
 fn mix(a: &str, b: &str, t: f64) -> String {
     let ch = |hex: &str, i: usize| f64::from(u8::from_str_radix(hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0)) / 255.0;
@@ -330,6 +339,22 @@ mod tests {
         assert_eq!(preset("sunset").map(|p| p.name.as_str()), Some("Sunset"));
         assert_eq!(presets().len(), 58);
         assert!(preset("default").is_none());
+    }
+
+    #[test]
+    fn app_vars_move_only_the_allowlisted_tokens_per_mode() {
+        let ocean = of_preset(preset("ocean").unwrap());
+        let (dark, light) = (app_vars(&ocean, Mode::Dark), app_vars(&ocean, Mode::Light));
+        assert_eq!(dark.get("--gryt-bg").map(String::as_str), Some("#0b1e3d"));
+        assert_eq!(light.get("--gryt-bg").map(String::as_str), Some("#eff6ff"));
+        assert!(dark.contains_key("--gryt-accent-9"));
+        let allowed = |k: &str| {
+            let k = k.strip_prefix("--color-").map_or(k.to_string(), |r| format!("--{r}"));
+            k.starts_with("--gryt-accent") || k.starts_with("--gryt-neutral-a") || k.starts_with("--gryt-surface") || k.starts_with("--gryt-on-accent") || ["--gryt-bg", "--gryt-muted", "--gryt-neutral-11", "--gryt-neutral-1", "--gryt-neutral-2", "--gryt-neutral-3"].contains(&k.as_str())
+        };
+        for k in dark.keys().chain(light.keys()) {
+            assert!(allowed(k), "{k}");
+        }
     }
 
     #[test]

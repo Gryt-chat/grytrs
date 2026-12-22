@@ -23,15 +23,34 @@ pub fn leading() -> f32 {
     16.0 / 13.0
 }
 
+fn hex(c: &str) -> gpui::Rgba {
+    gpui::rgb(u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0))
+}
+
+// The open DM's theme fill; shortcut: a gradient draws as its first stop until bubbles can paint one.
+fn dm_fill(sent: bool) -> Option<gryt_core::dm_theme::Fill> {
+    let look = crate::appearance::dm_look()?;
+    Some(if sent { look.sent } else { gryt_core::dm_theme::Fill::Solid { color: look.received } })
+}
+
 pub fn sent_fill() -> gpui::Rgba {
+    if let Some(gryt_core::dm_theme::Fill::Solid { color: c } | gryt_core::dm_theme::Fill::Gradient { from: c, .. }) = dm_fill(true) {
+        return hex(&c);
+    }
     gpui::rgb(if t::is_light() { 0x0088ff } else { 0x0091ff })
 }
 
 pub fn received_fill() -> gpui::Rgba {
+    if let Some(gryt_core::dm_theme::Fill::Solid { color }) = dm_fill(false) {
+        return hex(&color);
+    }
     gpui::rgb(if t::is_light() { 0xe9e9eb } else { 0x3b3b3d })
 }
 
 pub fn ink(sent: bool) -> gpui::Rgba {
+    if let Some(fill) = dm_fill(sent) {
+        return hex(gryt_core::dm_theme::text(&fill));
+    }
     gpui::rgb(if sent || !t::is_light() { 0xffffff } else { 0x000000 })
 }
 
