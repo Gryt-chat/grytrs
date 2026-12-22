@@ -768,6 +768,11 @@ impl Message {
         self.is_system || self.sender_id.as_deref() == Some("system")
     }
 
+    // A DM theme change only shows in the DM: no unread, no badge, no sound.
+    pub fn is_theme_line(&self) -> bool {
+        self.is_system_line() && [") changed the theme", ") removed the theme"].iter().any(|end| self.body().ends_with(end))
+    }
+
     pub fn who(&self) -> &str {
         if self.is_system_line() {
             return "";

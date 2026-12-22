@@ -552,7 +552,7 @@ impl ServerState {
         let open = self.open.as_deref() == Some(m.conversation_id.as_str());
         let mine = !self.me.is_empty() && m.sender_id.as_deref() == Some(self.me.as_str());
         let viewing = open && !self.hidden;
-        if !viewing && !mine && m.mls_placeholder.is_none() {
+        if !viewing && !mine && m.mls_placeholder.is_none() && !m.is_theme_line() {
             self.first_unread.entry(m.conversation_id.clone()).or_insert(m.message_id.clone());
             *self.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
         }
@@ -1365,7 +1365,7 @@ impl ServerState {
                 mentions_me,
             })
         };
-        if !notify || m.mls_placeholder.is_some() {
+        if !notify || m.mls_placeholder.is_some() || m.is_theme_line() {
             return None;
         }
         let channel = |id: &str, _: Option<&str>| self.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
@@ -2061,6 +2061,32 @@ mod tests {
         st.apply_dm_arrival("dm_1", "me", &new("m3"), false);
         st.apply_dm_arrival("dm_1", "kari", &new("m4"), true);
         assert_eq!(st.unread["dm_1"], 1);
+    }
+
+    #[test]
+    fn a_theme_change_shows_in_the_dm_without_unread_or_a_notice() {
+        use gryt_core::notification_prefs::Level;
+        let mut st = ServerState { me: "me".into(), open: Some("dm_1".into()), ..Default::default() };
+        let line = |to: &str, id: &str, sender: &str, text: &str| {
+            let mut m = msg(to, id);
+            m.sender_id = Some(sender.into());
+            m.text = Some(text.into());
+            m
+        };
+        let noticed = |st: &ServerState, m: &Message| st.message_notice(m, Level::All, false, false, false).is_some();
+        for (id, text) in [("1", "[@Kari](mention:kari) changed the theme"), ("2", "[@Kari](mention:kari) removed the theme")] {
+            let m = line("dm_2", id, "system", text);
+            assert!(!noticed(&st, &m));
+            st.apply_message(m);
+        }
+        assert!(!st.unread.contains_key("dm_2") && !st.first_unread.contains_key("dm_2"));
+        assert!(st.apply_message(line("dm_1", "3", "system", "[@Kari](mention:kari) changed the theme")).0, "it still shows");
+        for (id, sender, text) in [("4", "kari", "[@Kari](mention:kari) changed the theme"), ("5", "system", "[@Kari](mention:kari) added [@Mira](mention:mira)")] {
+            let m = line("dm_2", id, sender, text);
+            assert!(noticed(&st, &m));
+            st.apply_message(m);
+        }
+        assert_eq!(st.unread["dm_2"], 2);
     }
 
     #[test]
