@@ -55,7 +55,9 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let (rtt, buffered) = if connected { (rtt, buffered) } else { (None, None) };
     let one_way = rtt.map(|r| r / 2.0);
     let denoise = c.rnnoise && !c.esports_mode;
-    let estimated = gryt_core::call_timeline::one_way_ms(denoise, crate::call_stats::worst_path().filter(|_| connected));
+    let devices = crate::call_stats::devices().filter(|_| connected);
+    let devices_ms = devices.map(|(mic, out)| f64::from(mic + out));
+    let estimated = gryt_core::call_timeline::one_way_ms(denoise, devices_ms, crate::call_stats::worst_path().filter(|_| connected));
     let rating = dbg::rating(estimated);
     let sfu = c.shared.lock().expect("ui state").sfu_hosts.first().cloned();
     let shown = ADDRESSES_SHOWN.load(Ordering::Relaxed);
@@ -117,7 +119,10 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(heading("Local Pipeline"))
                 .child(row("Packet size", dbg::ms(Some(call_timeline::PACKET_MS)), None))
                 .child(row("Noise suppression", if denoise { dbg::ms(Some(call_timeline::DENOISE_MS)) } else { "Off".into() }, None))
-                .child(row("Total pipeline", dbg::ms(Some(call_timeline::send_side_ms(denoise))), None)),
+                .children(devices.map(|(mic, _)| row("Mic buffer", dbg::ms(Some(f64::from(mic))), None)))
+                .children(devices.map(|(_, out)| row("Speaker buffer", dbg::ms(Some(f64::from(out))), None)))
+                .when(devices.is_none(), |d| d.child(row("Mic and speaker", "Not counted".into(), Some(t::MUTED))))
+                .child(row("Total pipeline", dbg::ms(Some(call_timeline::send_side_ms(denoise) + devices_ms.unwrap_or(0.0))), None)),
         )
         .child(
             ui::button("latency-call-reports", ui::Tone::Ghost, ui::Size::XSmall)

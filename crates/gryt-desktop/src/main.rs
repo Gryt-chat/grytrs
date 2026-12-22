@@ -3870,6 +3870,7 @@ impl Client {
             call_stats::note_rtt(&r.rtt);
             call_stats::note_worst(&r.rtt, &r.buffered);
             call_stats::note_concealed(&r.concealed);
+            call_stats::note_devices(r.device_ms);
             rtt = Some(r.rtt.clone());
             levels = Some(r.levels.clone());
             mine = Some(if r.mic_speaking { unit(r.mic_db) } else { 0.0 });
