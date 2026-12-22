@@ -97,7 +97,7 @@ fn opens_directly(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn system_open(path: &Path, reveal: bool) -> Command {
+pub(crate) fn system_open(path: &Path, reveal: bool) -> Command {
     let mut c = Command::new("open");
     if reveal {
         c.arg("-R");
@@ -107,7 +107,7 @@ fn system_open(path: &Path, reveal: bool) -> Command {
 }
 
 #[cfg(windows)]
-fn system_open(path: &Path, reveal: bool) -> Command {
+pub(crate) fn system_open(path: &Path, reveal: bool) -> Command {
     use std::os::windows::process::CommandExt;
     let mut c = Command::new("explorer");
     if reveal {
@@ -119,7 +119,7 @@ fn system_open(path: &Path, reveal: bool) -> Command {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn system_open(path: &Path, reveal: bool) -> Command {
+pub(crate) fn system_open(path: &Path, reveal: bool) -> Command {
     let mut c = Command::new("xdg-open");
     c.arg(if reveal { path.parent().unwrap_or(path) } else { path });
     c

@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
+use gryt_core::call_timeline;
 use gryt_core::debug_overlay as dbg;
 
 use crate::theme::rgb;
@@ -53,7 +54,8 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let connected = c.shared.lock().expect("ui state").voice_state == gryt_core::voice_lifecycle::Connection::Connected;
     let (rtt, buffered) = if connected { (rtt, buffered) } else { (None, None) };
     let one_way = rtt.map(|r| r / 2.0);
-    let estimated = one_way;
+    let denoise = c.rnnoise && !c.esports_mode;
+    let estimated = gryt_core::call_timeline::one_way_ms(denoise, crate::call_stats::worst_path().filter(|_| connected));
     let rating = dbg::rating(estimated);
     let sfu = c.shared.lock().expect("ui state").sfu_hosts.first().cloned();
     let shown = ADDRESSES_SHOWN.load(Ordering::Relaxed);
@@ -113,10 +115,18 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex_col()
                 .gap_1()
                 .child(heading("Local Pipeline"))
-                .child(row("AudioContext base", dash(), None))
-                .child(row("AudioContext output", dash(), None))
-                .child(row("Noise suppression buffer", dash(), None))
-                .child(row("Total pipeline", dash(), None)),
+                .child(row("Packet size", dbg::ms(Some(call_timeline::PACKET_MS)), None))
+                .child(row("Noise suppression", if denoise { dbg::ms(Some(call_timeline::DENOISE_MS)) } else { "Off".into() }, None))
+                .child(row("Total pipeline", dbg::ms(Some(call_timeline::send_side_ms(denoise))), None)),
+        )
+        .child(
+            ui::button("latency-call-reports", ui::Tone::Ghost, ui::Size::XSmall)
+                .child("Open call reports")
+                .on_release(cx.listener(|_, _, _, _| {
+                    if let Some(dir) = crate::call_stats::reports_dir().filter(|d| std::fs::create_dir_all(d).is_ok()) {
+                        let _ = crate::sealed_files::system_open(&dir, false).spawn();
+                    }
+                })),
         );
     if connected && rtt.is_some() {
         col = col

@@ -11,6 +11,7 @@ fn sample(v: &Value) -> Sample {
         packets_lost: f("packetsLost"),
         bitrate_kbps: f("bitrateKbps"),
         estimated_round_trip_ms: f("estimatedRoundTripMs"),
+        one_way_ms: None,
         visible: v["visible"].as_bool().unwrap(),
         focused: v["focused"].as_bool().unwrap(),
     }
