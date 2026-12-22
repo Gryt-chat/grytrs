@@ -197,6 +197,21 @@ pub fn preview_when_still(spec: &'static Spec, volume: u32) {
 
 static MESSAGE_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static NOTIFIED: std::sync::Mutex<std::collections::VecDeque<(String, String)>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+
+// The server sends a new message once per open socket, so a second socket to the same server must not notify twice.
+pub fn first_arrival(host: &str, message_id: &str) -> bool {
+    let mut seen = NOTIFIED.lock().expect("notified");
+    if seen.iter().any(|(h, id)| h == host && id == message_id) {
+        return false;
+    }
+    if seen.len() == 64 {
+        seen.pop_front();
+    }
+    seen.push_back((host.to_string(), message_id.to_string()));
+    true
+}
+
 pub fn message_arrived() {
     MESSAGE_WAITING.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::wake();
@@ -334,5 +349,15 @@ mod tests {
         assert_eq!(data_url_bytes("data:audio/mpeg;base64,SUQz").as_deref(), Some(&b"ID3"[..]));
         assert_eq!(data_url_bytes("preset:chime"), None);
         assert_eq!(data_url_bytes("data:audio/mpeg,plain"), None);
+    }
+}
+
+#[cfg(test)]
+mod first_arrival_tests {
+    #[test]
+    fn a_message_notifies_once_per_server() {
+        assert!(super::first_arrival("a.test", "m-once-1"));
+        assert!(!super::first_arrival("a.test", "m-once-1"));
+        assert!(super::first_arrival("b.test", "m-once-1"));
     }
 }

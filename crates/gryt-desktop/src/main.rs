@@ -13897,7 +13897,7 @@ fn spawn_session(
                             let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
                             let suppress = crate::notify_prefs::suppress_everyone(&st.host);
                             let viewing = shown_host() == st.host;
-                            if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()) {
+                            if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()).filter(|_| sounds::first_arrival(&st.host, &m.message_id)) {
                                 sounds::message_arrived();
                                 os_notify::arrived(os_notify::Note {
                                     title: note.title,
