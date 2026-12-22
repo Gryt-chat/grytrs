@@ -2654,7 +2654,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                                     .text_size(px(t::TEXT_SM))
-                                    .child(src.clone())
+                                    .child(src.starts_with(':').then(|| reaction_face(&src, 20.0, view, cx)).flatten().unwrap_or_else(|| src.clone().into_any_element()))
                                     .on_pick(
                                         cx.listener(move |this, _, _, cx| {
                                             this.react(&on, &src);
@@ -3225,7 +3225,7 @@ fn row_inner(
             let src = src.to_string();
             let on = id_react.clone();
             bar_button(("quick", i as u64), cx).aria_label(format!("React with {src}"))
-                .child(div().text_size(px(21.0)).child(src.clone()))
+                .child(src.starts_with(':').then(|| reaction_face(&src, 21.0, view, cx)).flatten().unwrap_or_else(|| div().text_size(px(21.0)).child(src.clone()).into_any_element()))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
                         this.react(&on, &src);
