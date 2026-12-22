@@ -287,6 +287,7 @@ pub enum Command {
     },
     AddToGroup { conversation_id: String, target_server_user_id: String },
     LeaveGroup { conversation_id: String },
+    SetDmTheme { conversation_id: String, theme: Option<Value> },
     LeaveServer,
     ListMemberRoles,
     GetServerSettings,
@@ -1038,6 +1039,10 @@ impl Session {
                     "name": name,
                     "iconFileId": icon_file_id,
                 }),
+            ),
+            Command::SetDmTheme { conversation_id, theme } => self.emit(
+                events::DM_THEME_SET,
+                json!({ "accessToken": self.access_token, "conversationId": conversation_id, "theme": theme }),
             ),
             Command::AddToGroup { conversation_id, target_server_user_id } => self
                 .emit(
