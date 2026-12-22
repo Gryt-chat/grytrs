@@ -174,6 +174,11 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
             None => (rgb(t::BG).into(), rgb(t::NEUTRAL_4).into(), rgb(t::ACCENT_4).into()),
         };
         let bar = |w: f32, fill: gpui::Background| div().w(gpui::relative(w)).h(px(12.0)).rounded(px(6.0)).bg(fill);
+        let surface = match tile.look.as_ref().map(|l| &l.background) {
+            Some(Background::Solid { color } | Background::Gradient { to: color, .. }) => color.clone(),
+            _ => t::hex(t::SURFACE),
+        };
+        let pattern = tile.theme.as_ref().and_then(|d| d.pattern.as_ref()).map(|p| crate::dm_pattern::fill("dm-theme-tile", p, &surface, mode(), gryt_core::card_pattern::seed_from_id(&tile.key)));
         div()
             .relative()
             .flex()
@@ -186,6 +191,8 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(bg)
+            .overflow_hidden()
+            .children(pattern)
             .child(bar(0.46, recv).self_start())
             .child(bar(0.56, sent).self_end())
             .child(bar(0.36, sent).self_end())

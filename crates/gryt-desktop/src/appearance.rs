@@ -59,6 +59,10 @@ pub fn set_dm_theme(theme: Option<gryt_core::dm_theme::DmTheme>) {
     refresh();
 }
 
+pub fn dm_theme() -> Option<gryt_core::dm_theme::DmTheme> {
+    DM_THEME.lock().expect("dm theme").clone()
+}
+
 pub fn dm_look() -> Option<gryt_core::dm_theme::Look> {
     DM_LOOK.read().expect("dm look").clone()
 }

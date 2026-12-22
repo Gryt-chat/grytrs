@@ -231,6 +231,7 @@ mod encrypted_since;
 mod not_encrypted;
 mod dm_info;
 mod dm_theme_sheet;
+mod dm_pattern;
 mod dm_list;
 mod dm_menu;
 mod drag_list;
@@ -7542,10 +7543,8 @@ impl Client {
         let _ = self.commands.send(Command::FetchPins {
             conversation_id: conversation_id.to_string(),
         });
-        let host = self.shared.lock().expect("ui state").host.clone();
-        if group_dm::group(&host, conversation_id).is_some() {
-            let _ = self.commands.send(Command::FetchHistory { conversation_id: conversation_id.to_string(), limit: PAGE });
-        }
+        // A 1:1 needs it too: the server's own lines (theme changes) aren't in the local archive.
+        let _ = self.commands.send(Command::FetchHistory { conversation_id: conversation_id.to_string(), limit: PAGE });
     }
 
     pub fn set_fake_dms(&self, on: bool) {
@@ -11109,7 +11108,8 @@ pub fn shown(mut s: Shared) -> Shared {
             s.dm_group = true;
             s.messages = s.state.cache.get(&id).cloned().unwrap_or_default();
         } else {
-            let all = s.dm_messages.get(&id).map(Vec::as_slice).unwrap_or_default();
+            let all = mls_desktop::with_server_lines(s.dm_messages.get(&id).map(Vec::as_slice).unwrap_or_default(), s.state.cache.get(&id).map(Vec::as_slice).unwrap_or_default());
+            let all = all.as_slice();
             let (start, exhausted) = gryt_core::chat_view::archive_page(all.len(), dm_shown_of(&s, &id));
             s.messages = all[start..].to_vec();
             (s.loading_older, s.exhausted) = (false, exhausted);

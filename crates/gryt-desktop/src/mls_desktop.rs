@@ -1328,3 +1328,31 @@ mod tests {
         assert!(s.failed_sends.is_empty(), "only a message stays");
     }
 }
+
+pub fn with_server_lines(archive: &[Message], server: &[Message]) -> Vec<Message> {
+    let mut lines = archive.to_vec();
+    for line in server.iter().filter(|m| m.is_system_line() && !archive.iter().any(|a| a.message_id == m.message_id)) {
+        let at = lines.iter().position(|m| m.created_at_ms() > line.created_at_ms()).unwrap_or(lines.len());
+        lines.insert(at, line.clone());
+    }
+    lines
+}
+
+#[cfg(test)]
+mod server_lines_tests {
+    use gryt_core::protocol::Message;
+
+    fn row(id: &str, from: &str, at: &str) -> Message {
+        serde_json::from_value(serde_json::json!({ "messageId": id, "senderServerUserId": from, "text": id, "createdAt": at })).unwrap()
+    }
+
+    #[test]
+    fn server_lines_slot_in_by_time_once() {
+        let archive = [row("a", "u1", "2026-12-21T10:00:00Z"), row("b", "u2", "2026-12-21T12:00:00Z")];
+        let server = [row("x", "u1", "2026-12-21T10:00:00Z"), row("t", "system", "2026-12-21T11:00:00Z"), row("t", "system", "2026-12-21T11:00:00Z")];
+        let ids: Vec<String> = super::with_server_lines(&archive, &server[..2]).into_iter().map(|m| m.message_id).collect();
+        assert_eq!(ids, ["a", "t", "b"]);
+        let again = super::with_server_lines(&super::with_server_lines(&archive, &server[1..2]), &server[2..]);
+        assert_eq!(again.len(), 3);
+    }
+}

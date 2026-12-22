@@ -27,17 +27,21 @@ fn hex(c: &str) -> gpui::Rgba {
     gpui::rgb(u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0))
 }
 
-// The open DM's theme fill; shortcut: a gradient draws as its first stop until bubbles can paint one.
 fn dm_fill(sent: bool) -> Option<gryt_core::dm_theme::Fill> {
     let look = crate::appearance::dm_look()?;
     Some(if sent { look.sent } else { gryt_core::dm_theme::Fill::Solid { color: look.received } })
 }
 
+// A gradient's last stop, where the tail sits at 135 degrees.
 pub fn sent_fill() -> gpui::Rgba {
-    if let Some(gryt_core::dm_theme::Fill::Solid { color: c } | gryt_core::dm_theme::Fill::Gradient { from: c, .. }) = dm_fill(true) {
+    if let Some(gryt_core::dm_theme::Fill::Solid { color: c } | gryt_core::dm_theme::Fill::Gradient { to: c, .. }) = dm_fill(true) {
         return hex(&c);
     }
     gpui::rgb(if t::is_light() { 0x0088ff } else { 0x0091ff })
+}
+
+fn sent_paint() -> gpui::Background {
+    dm_fill(true).map_or_else(|| sent_fill().into(), |f| crate::dm_theme_sheet::paint(&f))
 }
 
 pub fn received_fill() -> gpui::Rgba {
@@ -108,8 +112,11 @@ pub fn stamp(messages: &[Message], ix: usize) -> Option<AnyElement> {
             .line_height(px(13.0))
             .text_color(secondary())
             .child(crate::probe::probe(format!("date-sep:{day}")))
-            .child(div().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(crate::ui::lift(day)))
-            .child(crate::ui::lift(crate::compact_clock(ms)))
+            .child(
+                crate::dm_pattern::pill_on(div().flex().gap(px(3.0)))
+                    .child(div().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(crate::ui::lift(day)))
+                    .child(crate::ui::lift(crate::compact_clock(ms))),
+            )
             .into_any_element(),
     )
 }
@@ -126,7 +133,7 @@ pub fn system_row(ix: usize, text: Vec<AnyElement>) -> AnyElement {
         .text_center()
         .text_size(px(CAPTION))
         .text_color(secondary())
-        .children(text)
+        .child(crate::dm_pattern::pill_on(div().flex().flex_col().items_center().children(text)))
         .into_any_element()
 }
 
@@ -245,7 +252,7 @@ fn tapbacks(m: &Message, sent: bool, view: &Shared, cx: &mut Context<Client>) ->
         stack = stack.child(
             pill()
                 .id(("tapback", i as u64))
-                .bg(if ours { sent_fill() } else { received_fill() })
+                .bg(if ours { sent_paint() } else { received_fill().into() })
                 .text_size(px(CAPTION + 1.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -380,7 +387,7 @@ pub fn row(
             .px(px(12.0 * s))
             .py(px(7.0 * s))
             .rounded(px(15.0 * s))
-            .map(|d| if glass { d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })) } else { d.bg(fill) })
+            .map(|d| if glass { d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })) } else { d.bg(if sent { sent_paint() } else { fill.into() }) })
             .text_color(ink(sent))
             .when(has_reactions && quoted, |d| d.mt(px(12.0)))
             .children((tail_after && cards.is_none()).then(|| tail(sent, fill, glass.then_some(if sent { 0.8 } else { 0.5 }))))
