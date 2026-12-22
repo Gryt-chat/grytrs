@@ -190,19 +190,16 @@ pub(crate) fn parse(html: &str, base: &str) -> Map<String, Value> {
 }
 
 pub(crate) fn decode(bytes: &[u8], content_type: &str) -> String {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let label = RE.get_or_init(|| re(r#"(?i)charset[\t\n\x0B\x0C\r ]*=[\t\n\x0B\x0C\r ]*["']?([A-Za-z0-9_-]+)"#)).captures(content_type).map(|c| c[1].to_lowercase());
-    let latin = matches!(label.as_deref(), Some("windows-1252" | "latin1" | "iso-8859-1" | "iso8859-1" | "iso88591" | "iso_8859-1" | "l1" | "cp1252" | "x-cp1252" | "ascii" | "us-ascii" | "cp819" | "ibm819" | "csisolatin1" | "iso-ir-100" | "iso_8859-1:1987" | "ansi_x3.4-1968"));
-    if !latin {
-        let text = String::from_utf8_lossy(bytes);
-        return text.strip_prefix('\u{feff}').unwrap_or(&text).to_string();
-    }
-    // windows-1252: latin1 but for 0x80-0x9f.
-    const HIGH: [u32; 32] = [
-        0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc,
-        0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
-    ];
-    bytes.iter().map(|&b| if (0x80..0xa0).contains(&b) { char::from_u32(HIGH[usize::from(b - 0x80)]).unwrap_or('\u{fffd}') } else { char::from(b) }).collect()
+    static RES: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [header, tag] = RES.get_or_init(|| {
+        let label = r#"charset[\t\n\x0B\x0C\r ]*=[\t\n\x0B\x0C\r ]*["']?([A-Za-z0-9_:.-]+)"#;
+        [re(&format!("(?i){label}")), re(&format!(r"(?i)<meta\b[^>]*?{label}"))]
+    });
+    let label = |r: &Regex, s: &str| r.captures(s).and_then(|c| encoding_rs::Encoding::for_label(c[1].as_bytes()));
+    let from_header = label(header, content_type).filter(|e| *e != encoding_rs::REPLACEMENT);
+    // A <meta> naming UTF-16 or a replacement label means UTF-8, as the HTML prescan has it.
+    let from_tag = || label(tag, &String::from_utf8_lossy(bytes)).map(|e| e.output_encoding());
+    from_header.or_else(from_tag).unwrap_or(encoding_rs::UTF_8).decode(bytes).0.into_owned()
 }
 
 #[cfg(test)]
@@ -220,5 +217,19 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.as_array().unwrap().len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn pages_decode_in_their_own_charset() {
+        let sjis = [b"<title>".as_slice(), &[0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x82, 0xcc, 0x83, 0x79, 0x81, 0x5b, 0x83, 0x57], b"</title>"].concat();
+        assert_eq!(super::decode(&sjis, "text/html; charset=Shift_JIS"), "<title>日本語のページ</title>");
+        let koi8 = [b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=koi8-r\"><title>".as_slice(), &[0xf0, 0xd2, 0xc9, 0xd7, 0xc5, 0xd4, 0x2c, 0x20, 0xcd, 0xc9, 0xd2], b"</title>"].concat();
+        assert!(super::decode(&koi8, "text/html").ends_with("<title>Привет, мир</title>"));
+        let tagged = [b"<meta charset='shift_jis'><title>".as_slice(), &[0x93, 0xfa, 0x96, 0x7b], b"</title>"].concat();
+        assert!(super::decode(&tagged, "text/html").ends_with("<title>日本</title>"));
+        assert_eq!(super::decode(&[0x93, 0xfa], "text/html; charset=utf-8"), "\u{fffd}\u{fffd}");
+        assert_eq!(super::decode(b"\xef\xbb\xbfcaf\xc3\xa9", "text/html"), "café");
+        assert_eq!(super::decode(b"caf\xe9 \x93q\x94", "text/html; charset=iso-8859-1"), "café “q”");
+        assert_eq!(super::decode(b"<meta charset=nonsense>caf\xc3\xa9", "text/html; charset=bogus"), "<meta charset=nonsense>café");
     }
 }

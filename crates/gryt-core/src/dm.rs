@@ -21,6 +21,9 @@ pub struct Conversation {
     pub name: Option<String>,
     #[serde(default)]
     pub icon_file_id: Option<String>,
+    // None on a server without themes, which leaves the key out; Some(Null) is the default look.
+    #[serde(default, deserialize_with = "present")]
+    pub theme: Option<serde_json::Value>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]
@@ -31,6 +34,10 @@ pub struct Conversation {
     pub other: Option<Participant>,
 }
 
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
+}
+
 impl Conversation {
     pub fn is_group(&self) -> bool {
         self.kind == "group"
@@ -38,22 +45,19 @@ impl Conversation {
 }
 
 pub fn conversation_title(c: &Conversation) -> String {
+    let other = c.other.as_ref().or(c.members.first()).map(|o| o.nickname.as_str()).filter(|n| !n.is_empty());
+    if !c.is_group() {
+        return other.unwrap_or("Someone").to_string();
+    }
     if let Some(name) = c.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         return name.to_string();
     }
-    let names: Vec<&str> = c
-        .members
-        .iter()
-        .map(|m| m.nickname.as_str())
-        .filter(|n| !n.is_empty())
-        .collect();
-    if !names.is_empty() {
-        return names.join(", ");
+    let names: Vec<&str> = c.members.iter().map(|m| m.nickname.as_str()).filter(|n| !n.is_empty()).collect();
+    match names.len() {
+        0 => "Group".into(),
+        1 | 2 => names.join(" and "),
+        n => format!("{} and {} more", names[..2].join(", "), n - 2),
     }
-    if let Some(other) = c.other.as_ref().filter(|o| !o.nickname.is_empty()) {
-        return other.nickname.clone();
-    }
-    if c.is_group() { "Group".into() } else { "Someone".into() }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +176,7 @@ pub fn same_list(a: &[Conversation], b: &[Conversation]) -> bool {
             x.conversation_id == y.conversation_id
                 && last_activity(x) == last_activity(y)
                 && face(x) == face(y)
+                && x.theme == y.theme
         })
 }
 
@@ -234,11 +239,28 @@ mod tests {
         let mut group = dm("g1", None);
         group.kind = "group".into();
         group.members = vec![who("u1", "Kari"), who("u2", "Jon")];
-        assert_eq!(conversation_title(&group), "Kari, Jon");
+        assert_eq!(conversation_title(&group), "Kari and Jon");
         group.name = Some("Build log".into());
         assert_eq!(conversation_title(&group), "Build log");
         group.name = Some("   ".into());
-        assert_eq!(conversation_title(&group), "Kari, Jon");
+        assert_eq!(conversation_title(&group), "Kari and Jon");
+        group.members.extend([who("u3", "Lise"), who("u4", "Per")]);
+        assert_eq!(conversation_title(&group), "Kari, Jon and 2 more");
+    }
+
+    #[test]
+    fn a_null_theme_is_told_apart_from_a_server_without_themes() {
+        let read = |v| serde_json::from_value::<Conversation>(v).unwrap().theme;
+        assert_eq!(read(serde_json::json!({ "conversation_id": "c1" })), None);
+        assert_eq!(read(serde_json::json!({ "conversation_id": "c1", "theme": null })), Some(serde_json::Value::Null));
+    }
+
+    #[test]
+    fn a_new_theme_alone_changes_the_list() {
+        let mut themed = dm("c1", None);
+        themed.theme = Some(serde_json::json!({ "id": "mono" }));
+        assert!(same_list(&[dm("c1", None)], &[dm("c1", None)]));
+        assert!(!same_list(&[dm("c1", None)], &[themed]));
     }
 
     #[test]

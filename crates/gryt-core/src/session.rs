@@ -287,6 +287,7 @@ pub enum Command {
     },
     AddToGroup { conversation_id: String, target_server_user_id: String },
     LeaveGroup { conversation_id: String },
+    SetDmTheme { conversation_id: String, theme: Option<Value> },
     LeaveServer,
     ListMemberRoles,
     GetServerSettings,
@@ -401,6 +402,7 @@ pub enum Command {
     DoctorRoom,
     VoiceJoined(bool),
     VoiceStream(String),
+    PeerConnected(String),
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
     Presence { activity: String, rich: Option<serde_json::Value> },
@@ -476,9 +478,11 @@ pub struct Session {
     info: Option<protocol::ServerInfo>,
     sfu_hosts: Vec<String>,
     silence_ms: u64,
+    account_unreadable: bool,
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
+    mls_capable: bool,
     host: String,
     sid: Option<String>,
     contact_prefs: Option<crate::contact_prefs::Prefs>,
@@ -532,9 +536,11 @@ impl Session {
             info: None,
             sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
+            account_unreadable: false,
             silence_ms: 45_000,
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
+            mls_capable: false,
         }
     }
 
@@ -564,6 +570,12 @@ impl Session {
 
     pub fn with_account(mut self, key: Identity, certificate: String, sub: String) -> Self {
         self.account = Some((key.with_subject(sub), certificate));
+        self
+    }
+
+    // Signed in, but the stored account couldn't be read: a server that takes accounts gets no guest answer (GRYT-10).
+    pub fn with_account_unreadable(mut self, unreadable: bool) -> Self {
+        self.account_unreadable = unreadable;
         self
     }
 
@@ -675,6 +687,11 @@ impl Session {
         crate::seed::identity_scope_for(&self.host, origin.as_deref())
     }
 
+    // `server:info.mls` with version 1 and suite 1, as the web client's readMlsCapability.
+    pub fn mls_capable(&self) -> bool {
+        self.mls_capable
+    }
+
     pub fn info(&self) -> Option<&protocol::ServerInfo> {
         self.info.as_ref()
     }
@@ -689,16 +706,6 @@ impl Session {
 
     pub fn silence_ms(&self) -> u64 {
         self.silence_ms
-    }
-
-    pub fn can(&self, permission: &str) -> bool {
-        let Some(info) = self.info.as_ref() else {
-            return true;
-        };
-        match &info.permissions {
-            None => true,
-            Some(list) => list.iter().any(|p| p == permission),
-        }
     }
 
     pub fn start(&mut self) -> Vec<Action> {
@@ -887,6 +894,7 @@ impl Session {
                 &[json!(joined)],
             ))),
             Command::VoiceStream(id) => Some(Action::Send(socketio::encode_event(events::VOICE_STREAM_SET, &[json!(id)]))),
+            Command::PeerConnected(id) => Some(Action::Send(socketio::encode_event(events::VOICE_PEER_CONNECTED, &[json!(id)]))),
             Command::VoiceState { muted, deafened, afk } => {
                 Some(Action::Send(socketio::encode_event(
                     events::VOICE_STATE_UPDATE,
@@ -1033,6 +1041,10 @@ impl Session {
                     "name": name,
                     "iconFileId": icon_file_id,
                 }),
+            ),
+            Command::SetDmTheme { conversation_id, theme } => self.emit(
+                events::DM_THEME_SET,
+                json!({ "accessToken": self.access_token, "conversationId": conversation_id, "theme": theme }),
             ),
             Command::AddToGroup { conversation_id, target_server_user_id } => self
                 .emit(
@@ -1616,7 +1628,11 @@ impl Session {
                     self.access_token = Some(t.to_string());
                 }
                 self.absorb_file_access(&first);
-                vec![Action::Event(Event::TokenRefreshed)]
+                let mut out = vec![Action::Event(Event::TokenRefreshed)];
+                if self.info.is_none() {
+                    out.extend([events::DETAILS, events::MEMBERS_FETCH].map(|e| Action::Send(socketio::encode_event(e, &[]))));
+                }
+                out
             }
             events::TOKEN_REVOKED => self.on_token_revoked(&first, now_ms()),
             events::SERVER_KICKED => {
@@ -2013,6 +2029,7 @@ impl Session {
             events::SERVER_INFO => {
                 let policy = first.get("joinPolicy").and_then(Value::as_str).filter(|p| matches!(*p, "invite" | "request" | "open"));
                 let reports = first.get("mls").map(|m| m.get("reports") == Some(&Value::Bool(true)));
+                self.mls_capable = first.get("mls").is_some_and(|m| m["version"] == 1 && m["ciphersuites"].as_array().is_some_and(|c| c.iter().any(|x| x == 1)));
                 policy.map(|p| Event::JoinPolicy(p.to_string())).into_iter().chain(reports.map(Event::MlsReports)).map(Action::Event).collect()
             }
             events::READ_LIST => {
@@ -2364,6 +2381,10 @@ impl Session {
             Err(why) => return self.fail(why.into()),
         };
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
+        if takes_account && self.account.is_none() && self.account_unreadable {
+            let refusal = protocol::Refusal { error: Some("session_expired".into()), message: Some(ACCOUNT_UNREADABLE.into()), ..Default::default() };
+            return self.fail_with(ACCOUNT_UNREADABLE.into(), refusal);
+        }
         self.answered_as_guest = self.account.is_none() || !takes_account;
         let mut link = None;
         let (certificate, assertion) = match self.account.as_ref().filter(|_| takes_account) {
@@ -2407,6 +2428,19 @@ impl Session {
     }
 
     fn absorb_details(&mut self, payload: Value) -> Vec<Action> {
+        // A refusal comes without server_info, so it's read before the details are.
+        match payload.get("error").and_then(Value::as_str) {
+            Some("join_required") => {
+                let frame = match (&self.access_token, self.refresh_token.as_deref().filter(|t| !t.is_empty())) {
+                    (Some(_), Some(t)) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                    (Some(at), None) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "accessToken": at })]),
+                    (None, _) => return vec![Action::SendLater { delay_ms: 500, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) }],
+                };
+                return vec![Action::Send(frame)];
+            }
+            Some(err) if !err.is_empty() => return self.fail(err.to_string()),
+            _ => {}
+        }
         let details: Details = match serde_json::from_value(payload) {
             Ok(d) => d,
             Err(e) => {
@@ -2415,9 +2449,6 @@ impl Session {
                 )))]
             }
         };
-        if let Some(err) = details.error {
-            return self.fail(err);
-        }
         let first_time = self.info.is_none();
         self.info = Some(details.server_info);
         self.sfu_hosts = if details.sfu_hosts.is_empty() {
@@ -2446,6 +2477,8 @@ impl Session {
         vec![Action::Event(Event::Refused(why, refusal))]
     }
 }
+
+const ACCOUNT_UNREADABLE: &str = "Your saved sign-in couldn't be read. Sign in again to reconnect to this server.";
 
 // One heal per 10 s, as the web client: a server refusing every try must not get a loop.
 fn cooled(last: &mut i64, now: i64) -> bool {
@@ -2926,14 +2959,15 @@ mod tests {
         assert!(matches!(evs[0], Event::Channels(ref c) if c[0].name == "general"));
         assert_eq!(evs[1], Event::Ready);
         assert_eq!(s.info().unwrap().name, "Home");
-        assert!(s.can("send_messages"));
-        assert!(!s.can("manage_server"));
+        assert_eq!(s.info().unwrap().permissions.as_deref(), Some(&["send_messages".to_string()][..]));
     }
 
     #[test]
     fn the_voice_stream_is_announced_as_a_bare_id() {
         let Some(Action::Send(frame)) = session().apply(Command::VoiceStream("gryt-voice:7".into())) else { panic!("a frame") };
         assert_eq!(frame, r#"42["voice:stream:set","gryt-voice:7"]"#);
+        let Some(Action::Send(frame)) = session().apply(Command::PeerConnected("gryt-voice:7".into())) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["voice:peer:connected","gryt-voice:7"]"#);
     }
 
     #[test]
@@ -2979,6 +3013,11 @@ mod tests {
         assert!(events(&s.on_frame(r#"42["server:info",{"name":"Home"}]"#)).is_empty());
         assert_eq!(events(&s.on_frame(r#"42["server:info",{"mls":{"version":1,"reports":true}}]"#)), vec![Event::MlsReports(true)]);
         assert_eq!(events(&s.on_frame(r#"42["server:info",{"mls":null}]"#)), vec![Event::MlsReports(false)]);
+        assert!(!s.mls_capable());
+        s.on_frame(r#"42["server:info",{"mls":{"version":1,"ciphersuites":[1]}}]"#);
+        assert!(s.mls_capable());
+        s.on_frame(r#"42["server:info",{"mls":{"version":2,"ciphersuites":[1]}}]"#);
+        assert!(!s.mls_capable());
     }
 
     #[test]
@@ -3018,6 +3057,16 @@ mod tests {
     }
 
     #[test]
+    fn details_asking_for_a_join_rejoin_or_refresh_as_the_web_client() {
+        let mut s = session();
+        let ask = r#"42["server:details",{"error":"join_required"}]"#;
+        assert!(matches!(&s.on_frame(ask)[..], [Action::SendLater { delay_ms: 500, frame }] if frame.starts_with(r#"42["server:join""#)));
+        assert_ne!(s.state(), State::Failed);
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        assert_eq!(s.on_frame(ask), vec![Action::Send(r#"42["token:refresh",{"refreshToken":"rt"}]"#.into())]);
+    }
+
+    #[test]
     fn ready_fires_only_the_first_time() {
         let mut s = session();
         let details = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home"}}]"#;
@@ -3025,7 +3074,7 @@ mod tests {
         assert!(!events(&s.on_frame(details)).contains(&Event::Ready));
         let changed = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home","permissions":["kick_members"],"role":"mod"}}]"#;
         assert!(events(&s.on_frame(changed)).contains(&Event::InfoUpdated));
-        assert!(s.can("kick_members") && !s.can("ban_members"));
+        assert_eq!(s.info().unwrap().permissions.as_deref(), Some(&["kick_members".to_string()][..]));
     }
 
     #[test]
@@ -3285,7 +3334,9 @@ mod tests {
         let out = s.on_token_revoked(&json!({}), 2);
         assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, .. }, _]));
         let out = s.on_frame(r#"42["token:refreshed",{"accessToken":"at2"}]"#);
-        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed)]);
+        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed), Action::Send(r#"42["server:details"]"#.into()), Action::Send(r#"42["members:fetch"]"#.into())]);
+        s.on_frame(r#"42["server:details",{"server_info":{"server_id":"s","name":"Home"}}]"#);
+        assert_eq!(s.on_frame(r#"42["token:refreshed",{"accessToken":"at3"}]"#), vec![Action::Event(Event::TokenRefreshed)]);
         let out = s.on_token_revoked(&json!({ "reason": "signed_out_elsewhere", "message": "" }), 3);
         assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { message: None, outcome: Revocation::Ended })]));
         let out = s.on_frame(r#"42["token:revoked"]"#);
@@ -3302,6 +3353,16 @@ mod tests {
         let Some(Action::Send(join)) = s.apply(Command::ResumeHere) else { panic!("a join") };
         assert!(join.starts_with(r#"42["server:join""#));
         assert!(sent(&s.on_frame(challenge))[0].starts_with(r#"42["server:verify""#));
+    }
+
+    #[test]
+    fn an_unreadable_account_fails_where_accounts_count_and_answers_locally_elsewhere() {
+        let mut s = session().with_account_unreadable(true);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::Refused(_, r))] if r.error.as_deref() == Some("session_expired")));
+        let mut s = session().with_account_unreadable(true);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","identityTiers":["local"]}]"#);
+        assert!(sent(&out)[0].starts_with(r#"42["server:verify""#));
     }
 
     #[test]

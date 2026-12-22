@@ -43,6 +43,7 @@ impl Handler for State {
             "dm:group:add" => crate::dm::group_add(self, conn, &payload),
             "dm:group:leave" => crate::dm::group_leave(self, conn, &payload),
             "dm:group:update" => crate::dm::group_update(self, conn, &payload),
+            "dm:theme:set" => crate::dm::theme_set(self, conn, &payload),
             "dm:list" => crate::dm::list(self, conn, &payload),
             "dm:history:ask" => crate::dm::history_ask(self, conn, &payload, ack),
             "friend:list" => crate::friends::list(self, conn, &payload),

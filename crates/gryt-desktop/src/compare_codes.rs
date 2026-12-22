@@ -16,19 +16,29 @@ pub fn open(this: &Client, peer: &str, name: &str) {
     this.shared.lock().expect("ui state").compare = Some(Compare { peer: peer.into(), name: name.into(), different: false, offer: false });
 }
 
-fn theirs(view: &Shared, peer: &str) -> Option<(&'static str, String, String, Option<i64>)> {
+pub fn shown_key(decision: &gryt_core::peer_pins::Decision) -> Option<(String, String)> {
     use gryt_core::peer_pins::Decision;
-    match &view.key_states.get(peer)?.decision {
-        Decision::Known { pin, .. } => Some(("known", pin.thumbprint.clone(), pin.dm_public_key.clone(), pin.compared_at)),
-        Decision::Changed { verified, .. } => Some(("changed", verified.identity_thumbprint.clone(), gryt_core::identity::b64url(&verified.dm_public_key), None)),
+    match decision {
+        Decision::Known { pin, .. } => Some((pin.thumbprint.clone(), pin.dm_public_key.clone())),
+        Decision::Changed { verified, .. } => Some((verified.identity_thumbprint.clone(), gryt_core::identity::b64url(&verified.dm_public_key))),
         _ => None,
     }
+}
+
+fn theirs(view: &Shared, peer: &str) -> Option<(String, String, Option<i64>)> {
+    let decision = &view.key_states.get(peer)?.decision;
+    let (thumb, dm) = shown_key(decision)?;
+    let at = match decision {
+        gryt_core::peer_pins::Decision::Known { pin, .. } => pin.compared_at,
+        _ => None,
+    };
+    Some((thumb, dm, at))
 }
 
 pub fn code(view: &Shared, peer: &str) -> Option<(String, Option<i64>)> {
     use gryt_core::comparison_code::{comparison_code, Side};
     let (own_thumb, own_dm) = view.own_compare.as_ref()?;
-    let (_, thumb, dm, at) = theirs(view, peer)?;
+    let (thumb, dm, at) = theirs(view, peer)?;
     let mine = Side { thumbprint: own_thumb, dm_public_key: own_dm, person_public_key: None };
     let them = Side { thumbprint: &thumb, dm_public_key: &dm, person_public_key: None };
     Some((comparison_code(&mine, &them), at))
@@ -91,9 +101,10 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             })));
             let (p, n) = (peer.clone(), name.clone());
+            let (thumbprint, dm_public_key) = theirs(view, &peer).map(|(t, d, _)| (t, d)).unwrap_or_default();
             row = row.child(button("compare-match", ui::Tone::Primary, "They match".into()).on_release(cx.listener(move |this, _, _, cx| {
                 if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
-                    let _ = mls.send(crate::mls_desktop::Job::MarkCompared { peer: p.clone(), name: n.clone() });
+                    let _ = mls.send(crate::mls_desktop::Job::MarkCompared { peer: p.clone(), name: n.clone(), thumbprint: thumbprint.clone(), dm_public_key: dm_public_key.clone() });
                 }
                 cx.notify();
             })));

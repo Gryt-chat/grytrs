@@ -455,7 +455,7 @@ fn weighted(line: &markdown::Line, heavy: bool) -> Vec<(std::ops::Range<usize>, 
 }
 
 // Compact's time and name in mini mode, at the start of the first line so the text wraps back under them, as the web's float does.
-fn led(line: &markdown::Line, time: &str, name: &str, colour: u32) -> markdown::Line {
+fn led(line: &markdown::Line, time: &str, name: &str, colour: u32, member: Option<&str>) -> markdown::Line {
     let lead = format!("{time} {name} ");
     let n = lead.len();
     let name_at = time.len() + 1..time.len() + 1 + name.len();
@@ -474,7 +474,7 @@ fn led(line: &markdown::Line, time: &str, name: &str, colour: u32) -> markdown::
         (name_at.end..n, style(t::TEXT_SM, colour, 4.0)),
     ];
     out.highlights.extend(line.highlights.iter().map(|(r, h)| (shift(r), *h)));
-    out.links = line.links.iter().map(|(r, l)| (shift(r), l.clone())).collect();
+    out.links = member.map(|id| (name_at.clone(), format!("mention:{id}"))).into_iter().chain(line.links.iter().map(|(r, l)| (shift(r), l.clone()))).collect();
     out.faces = std::iter::once((name_at.clone(), t::font_body_bold())).chain(line.faces.iter().map(|(r, f)| (shift(r), *f))).collect();
     out.weights = std::iter::once((name_at, true, false)).chain(line.weights.iter().map(|(r, b, i)| (shift(r), *b, *i))).collect();
     out.pills = line.pills.iter().map(|(r, c)| (shift(r), *c)).collect();
@@ -514,7 +514,7 @@ fn line_element_at(
         );
     let layout = text.layout().clone();
     let element = line_text(id, line, text, message, actions);
-    let element = if line.pills.is_empty() && line.emoji.is_empty() {
+    let element = if line.pills.is_empty() && line.emoji.is_empty() && !line.links.iter().any(|(_, href)| href.starts_with("mention:")) {
         element
     } else {
         let anchors = line.links.iter().filter(|(_, href)| href.starts_with("mention:")).map(|(r, _)| (r.clone(), pill_key(message, id, r.start))).collect();
@@ -1551,7 +1551,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child(div().flex().flex_col().min_w(px(0.0)).children(text))
+                .child(crate::dm_pattern::pill_on(div().flex().flex_col().min_w(px(0.0)).children(text)))
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
@@ -2955,6 +2955,15 @@ fn note_divider(icon: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
+// A system line that opens with your own mention reads "You changed the theme".
+fn you_first(body: &str, me: &str) -> String {
+    let tail = format!("](mention:{me})");
+    match body.find(&tail).filter(|_| body.starts_with("[@") && !me.is_empty()) {
+        Some(at) if !body[..at].contains(']') => format!("You{}", &body[at + tail.len()..]),
+        _ => body.to_string(),
+    }
+}
+
 fn date_separator(label: &str) -> AnyElement {
     labelled_divider(label, t::BORDER, t::MUTED)
 }
@@ -2972,7 +2981,7 @@ fn labelled_divider(label: &str, line: u32, ink: u32) -> AnyElement {
         .child(crate::probe::probe(format!("date-sep:{label}")))
         .child(rule())
         .child(
-            div()
+            crate::dm_pattern::pill_on(div())
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(16.0))
@@ -3054,14 +3063,16 @@ fn row_inner(
     let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let apple = t::cupertino();
-    let ink = match (apple, system) {
-        (true, true) => imessage::secondary().into(),
-        (true, false) => imessage::ink(mine),
-        (false, true) => rgb(t::NEUTRAL_11),
-        (false, false) => rgb(t::NEUTRAL_12),
-    };
     let look = crate::message_style::style();
     let (compact, bubbles) = (look == gryt_core::message_style::Style::Compact, look == gryt_core::message_style::Style::Bubbles);
+    let dm_bubble = crate::appearance::dm_look().filter(|_| bubbles && !system).map(|l| if mine { l.sent } else { gryt_core::dm_theme::Fill::Solid { color: l.received } });
+    let ink = match (apple, system, &dm_bubble) {
+        (true, true, _) => imessage::secondary().into(),
+        (true, false, _) => imessage::ink(mine),
+        (false, true, _) => rgb(t::NEUTRAL_11),
+        (false, false, Some(f)) => crate::dm_theme_sheet::colour(gryt_core::dm_theme::text(f)),
+        (false, false, None) => rgb(t::NEUTRAL_12),
+    };
     let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
@@ -3079,6 +3090,7 @@ fn row_inner(
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
     };
     let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
+    let marked = if system { you_first(&marked, &view.me) } else { marked };
     let seen: Vec<(String, String)> = view
         .channels
         .iter()
@@ -3115,6 +3127,7 @@ fn row_inner(
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let mini = compact && !system && view.tiny();
     let lead_time = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
+    let lead_member = m.sender_id.as_deref().filter(|id| view.members.iter().any(|r| r.id == *id));
     let mut lead_inline = false;
     let sealed_note = m.sealed.as_ref().and_then(|_| gryt_core::sealed_message::placeholder(m.sealed_state.unwrap_or(gryt_core::sealed_message::SealedState::Opening)));
     let lines: Vec<AnyElement> = if let Some(note) = sealed_note {
@@ -3141,7 +3154,7 @@ fn row_inner(
                     .line_height(leading())
                     .text_color(ink);
                 if i == 0 && lead_inline {
-                    let first = led(&markdown::Line { text: line.to_string(), ..Default::default() }, &lead_time, m.who(), name_colour);
+                    let first = led(&markdown::Line { text: line.to_string(), ..Default::default() }, &lead_time, m.who(), name_colour, lead_member);
                     row.child(line_element_at(ix as u64, &first, None, &m.message_id, actions, 1.0)).into_any_element()
                 } else {
                     row.child(crate::ui::lift(line.to_string())).into_any_element()
@@ -3155,7 +3168,7 @@ fn row_inner(
             blocks.iter_mut().for_each(|b| imessage::restyle(&mut b.line, mine));
         }
         if let Some(first) = blocks.first_mut().filter(|b| mini && !m.sender_is_bot && b.kind == markdown::Kind::Body) {
-            first.line = led(&first.line, &lead_time, m.who(), name_colour);
+            first.line = led(&first.line, &lead_time, m.who(), name_colour, lead_member);
             lead_inline = true;
         }
         let em = body_px(system);
@@ -3363,7 +3376,7 @@ fn row_inner(
             d.max_w(px(680.0))
                 .p(px(10.0))
                 .rounded(px(t::radius_md() + 10.0))
-                .bg(rgb(if held { bubble_lit } else { bubble_rest }))
+                .bg(dm_bubble.as_ref().map_or_else(|| rgb(if held { bubble_lit } else { bubble_rest }).into(), crate::dm_theme_sheet::paint))
         })
         .when(!bubbles, |d| {
             d.max_w_full()
@@ -3382,6 +3395,8 @@ fn row_inner(
             let bar_id = probe_id.clone();
             div()
                 .id(("msg-bar", ix))
+                // The bar overhangs the row above; without this that row counts as hovered too and takes the bar away.
+                .block_mouse_except_scroll()
                 .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
                 .absolute()
                 .when(wide, |d| d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)))
@@ -4057,10 +4072,15 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pb_3()
             .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
             .child(lead.when(crate::ui::over_picture(), |d| d.px_3().py(px(5.0)).rounded_full().map(crate::ui::bar_glass)))
-            .child(div().flex_1().min_w(px(0.0)))
+            .child(div().flex_1().min_w(px(0.0)).self_stretch().when(crate::titlebar::flush(), window_drag))
             .child(buttons)
             .into_any_element(),
     }
+}
+
+// The flush Cupertino window has no title bar, so the header's empty stretch moves the window like the sidebar's top strip.
+fn window_drag(d: gpui::Div) -> gpui::Div {
+    d.on_mouse_down(gpui::MouseButton::Left, |e, window, _| if e.click_count == 2 { window.zoom_window() } else { window.start_window_move() })
 }
 
 static MORE_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
@@ -4870,12 +4890,9 @@ pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<
 }
 
 fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    use gryt_core::mls_notice::{self as mn, Action, Lost};
+    use gryt_core::mls_notice::{self as mn, Action};
     let id = view.dm_open.as_ref().filter(|_| view.panel == crate::Panel::Messages && view.mls.is_some())?;
-    let mut problems = view.dm_problems.get(id).cloned().unwrap_or_default();
-    if view.dm_device_removed {
-        problems.lost = Some(Lost::DeviceRemoved);
-    }
+    let problems = view.dm_problems_of(id);
     let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
     let other = dm_peer(view);
     let key_changed = other.as_ref().and_then(|o| view.key_states.get(o)).is_some_and(|k| matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }));
@@ -4966,8 +4983,10 @@ fn set_placeholder(
     let may_read = view.may_here("read_messages");
     let dm = open_dm_title(view);
     let channel_name = dm.clone().or_else(|| channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned()));
+    let plan = gryt_core::plan_mode::plan_line(view.plan_mode.as_deref(), crate::plan_mode::owner(view), &name).filter(|_| dm.is_none());
     let state = gryt_core::chat_view::Placeholder {
         offline_line: offline.as_deref(),
+        plan_line: plan.as_deref(),
         voice_text_hidden: voice_text_hidden(view),
         may_read,
         may_send,
@@ -5070,11 +5089,13 @@ pub fn pane(
                 .into_any_element()
         } else if empty {
             div()
+                .relative()
                 .flex()
                 .flex_1()
                 .items_center()
                 .justify_center()
                 .pb_4()
+                .children(crate::dm_pattern::behind_messages())
                 .child(
                     div()
                         .flex()
@@ -5104,6 +5125,7 @@ pub fn pane(
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
+                .children(crate::dm_pattern::behind_messages())
                 .child(
                     gpui::list(
                         list,
@@ -5224,5 +5246,30 @@ mod pill_tests {
         let (top, height) = pill_band(0.0, 22.0, 16.0);
         assert!((height - 16.752).abs() < 1e-3);
         assert!((top - ((22.0 - 16.752) / 2.0 + 16.0 * crate::theme::TEXT_LIFT_EM)).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod you_first_tests {
+    #[test]
+    fn only_a_leading_mention_of_me_becomes_you() {
+        assert_eq!(super::you_first("[@Mira](mention:u1) changed the theme", "u1"), "You changed the theme");
+        assert_eq!(super::you_first("[@Kari](mention:u2) changed the theme", "u1"), "[@Kari](mention:u2) changed the theme");
+        assert_eq!(super::you_first("[@Kari](mention:u2) added [@Mira](mention:u1)", "u1"), "[@Kari](mention:u2) added [@Mira](mention:u1)");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::led;
+    use crate::markdown::Line;
+
+    #[test]
+    fn the_mini_mode_name_links_to_a_member_and_the_body_links_move_after_it() {
+        let body = Line { text: "see x".into(), links: vec![(4..5, "https://a.test".into())], ..Default::default() };
+        let out = led(&body, "9:41", "Kari", 0, Some("u1"));
+        assert_eq!(out.text, "9:41 Kari see x");
+        assert_eq!(out.links, vec![(5..9, "mention:u1".to_string()), (14..15, "https://a.test".to_string())]);
+        assert_eq!(led(&body, "9:41", "Kari", 0, None).links, vec![(14..15, "https://a.test".to_string())]);
     }
 }

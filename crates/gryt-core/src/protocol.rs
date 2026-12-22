@@ -121,6 +121,7 @@ pub mod events {
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const DM_GROUP_ADD: &str = "dm:group:add";
     pub const DM_GROUP_LEAVE: &str = "dm:group:leave";
+    pub const DM_THEME_SET: &str = "dm:theme:set";
     pub const FRIEND_LIST: &str = "friend:list";
     pub const CONTACT_PREFS_SET: &str = "contact:prefs:set";
     pub const FRIEND_REQUEST: &str = "friend:request";
@@ -133,6 +134,7 @@ pub mod events {
     pub const VOICE_KICKED: &str = "voice:kicked";
     pub const VOICE_ERROR: &str = "voice:error";
     pub const VOICE_STREAM_SET: &str = "voice:stream:set";
+    pub const VOICE_PEER_CONNECTED: &str = "voice:peer:connected";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
     pub const VOICE_LATENCY_REPORT: &str = "voice:latency:report";
 

@@ -45,6 +45,27 @@ fn shown_theme() -> gryt_core::theme::document::GrytTheme {
     saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone())
 }
 static DARK: AtomicBool = AtomicBool::new(true);
+static DM_THEME: std::sync::Mutex<Option<gryt_core::dm_theme::DmTheme>> = std::sync::Mutex::new(None);
+static DM_LOOK: std::sync::RwLock<Option<gryt_core::dm_theme::Look>> = std::sync::RwLock::new(None);
+
+// The open DM's theme, laid over the app theme on the next refresh; None takes it off.
+pub fn set_dm_theme(theme: Option<gryt_core::dm_theme::DmTheme>) {
+    let mut current = DM_THEME.lock().expect("dm theme");
+    if *current == theme {
+        return;
+    }
+    *current = theme;
+    drop(current);
+    refresh();
+}
+
+pub fn dm_theme() -> Option<gryt_core::dm_theme::DmTheme> {
+    DM_THEME.lock().expect("dm theme").clone()
+}
+
+pub fn dm_look() -> Option<gryt_core::dm_theme::Look> {
+    DM_LOOK.read().expect("dm look").clone()
+}
 
 pub static GOOGLE_FONTS: AtomicBool = AtomicBool::new(false);
 
@@ -89,6 +110,10 @@ pub fn refresh() {
     t::set_faces(face_for(theme.fonts.as_ref(), "body", &installed), face_for(theme.fonts.as_ref(), "mono", &installed));
     let mut vars = create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light }));
     vars.extend(crate::addons::theme_vars());
+    let mode = if dark { gryt_core::dm_theme::Mode::Dark } else { gryt_core::dm_theme::Mode::Light };
+    let dm = DM_THEME.lock().expect("dm theme").clone();
+    *DM_LOOK.write().expect("dm look") = dm.as_ref().map(|d| gryt_core::dm_theme::look(d, mode));
+    vars.extend(dm.map(|d| gryt_core::dm_theme::app_vars(&d, mode)).unwrap_or_default());
     t::apply(&vars);
     DARK.store(dark, Ordering::Relaxed);
     crate::addons::theme_changed();

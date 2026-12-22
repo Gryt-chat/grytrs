@@ -9,6 +9,7 @@ use crate::http::State;
 pub(crate) const STALE_MS: i64 = 7 * 24 * 3600 * 1000;
 // Viewing a stale preview refetches it, so this many days without a refetch means nobody has looked.
 pub(crate) const UNSEEN_MS: i64 = 90 * 24 * 3600 * 1000;
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) struct Image {
     pub id: String,
@@ -37,9 +38,34 @@ pub(crate) fn save(state: &State, url: &str, card: &Map<String, Value>, image: O
     );
     if let Err(e) = saved {
         eprintln!("[link-preview] could not store {url} {e}");
-    } else if let Some(old) = old.filter(|k| Some(k) != image.map(|i| &i.key)) {
+        return;
+    }
+    if let Some(old) = old.filter(|k| Some(k) != image.map(|i| &i.key)) {
         drop_unused(&db, &state.cfg.data_dir, &old);
     }
+    if image.is_some()
+        && let Err(e) = cap(&db, &state.cfg.data_dir, MAX_BYTES)
+    {
+        eprintln!("[link-preview] cap failed {e}");
+    }
+}
+
+// Sizes come from the files, so pictures stored before the cap count too; the newest-seen stay.
+fn cap(db: &Connection, data_dir: &std::path::Path, max: u64) -> rusqlite::Result<usize> {
+    let keys: Vec<String> = db.prepare("SELECT image_key FROM link_previews WHERE image_key IS NOT NULL GROUP BY image_key ORDER BY MAX(fetched_at) DESC")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let mut total = 0;
+    let mut gone = 0;
+    for key in keys {
+        total += std::fs::metadata(crate::storage::path(data_dir, &key)).map_or(0, |m| m.len());
+        if total > max {
+            db.execute("UPDATE link_previews SET image_id = NULL, image_key = NULL, image_mime = NULL WHERE image_key = ?", [&key])?;
+            if let Err(e) = crate::storage::remove(data_dir, &key) {
+                eprintln!("[link-preview] could not remove {key} {e}");
+            }
+            gone += 1;
+        }
+    }
+    Ok(gone)
 }
 
 fn drop_unused(db: &Connection, data_dir: &std::path::Path, key: &str) {
@@ -207,6 +233,34 @@ mod tests {
         assert_eq!(prune(&db, &dir, crate::time::now_ms()).unwrap(), 2);
         assert!(!file(&b.key).exists() && file(&shared.key).exists());
         drop(db);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_least_recently_fetched_pictures_go_over_the_cap() {
+        let dir = std::env::temp_dir().join(format!("gryt-link-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = state(&dir);
+        let put = |id: &str| {
+            let key = format!("link-previews/{id}.avif");
+            crate::upload_post::put_bytes(&dir, &key, &[0; 10], "image/avif").unwrap();
+            Image { id: id.into(), key, mime: "image/avif".into() }
+        };
+        let (old, mid, new) = (put("old"), put("mid"), put("new"));
+        for (url, image) in [("https://example.com/old", &old), ("https://example.com/mid", &mid), ("https://example.com/new", &new), ("https://example.com/new2", &new)] {
+            save(&s, url, &Map::new(), Some(image));
+        }
+        let db = s.db.as_ref().unwrap().lock().unwrap();
+        for (i, url) in ["https://example.com/old", "https://example.com/mid", "https://example.com/new"].iter().enumerate() {
+            db.execute("UPDATE link_previews SET fetched_at = ? WHERE url = ?", rusqlite::params![i as i64, url]).unwrap();
+        }
+        assert_eq!(cap(&db, &dir, 25).unwrap(), 1);
+        assert!(!crate::storage::path(&dir, &old.key).exists() && crate::storage::path(&dir, &mid.key).exists());
+        let refs: Vec<Option<String>> = db.prepare("SELECT image_key FROM link_previews ORDER BY url").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(refs, [Some(mid.key.clone()), Some(new.key.clone()), Some(new.key.clone()), None]);
+        drop(db);
+        assert!(body(&s, "old").is_none() && body(&s, "mid").is_some());
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
     }

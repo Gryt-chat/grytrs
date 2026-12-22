@@ -6,7 +6,7 @@ use gryt_core::plan_mode as pm;
 use crate::theme::rgb;
 use crate::{icons, theme as t, ui, Client, Shared};
 
-fn owner(view: &Shared) -> bool {
+pub fn owner(view: &Shared) -> bool {
     view.role == "owner"
 }
 

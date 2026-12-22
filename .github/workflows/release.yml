@@ -37,7 +37,7 @@ concurrency:
 
 env:
   # The voice helper is built from this commit of Gryt-chat/voice. Move it on purpose, not by tag.
-  VOICE_REF: 73435cc4e4ba1d9f3eb9c2f181bc1e3b106004b5
+  VOICE_REF: 3e31be94218cded48094594e41662dcd648b14c5
 
 jobs:
   prepare:
@@ -209,6 +209,20 @@ jobs:
           trap 'rm -f "$key"' EXIT
           scripts/bundle-win.sh helper/gryt-voice.exe "$key" dist
 
+      # A failed CLI build leaves dist alone, so the app still ships; gryt update refuses until it has a build.
+      - name: Bundle the CLI
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/cli.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-cli.sh x86_64-pc-windows-msvc windows-amd64 "$key" dist
+
       - name: Publish
         shell: bash
         env:
@@ -308,6 +322,20 @@ jobs:
           rm -rf dist/GrytRS.app
           cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist
 
+      # A failed CLI build leaves dist alone, so the app still ships; gryt update refuses until it has a build.
+      - name: Bundle the CLI
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/cli.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-cli.sh aarch64-apple-darwin darwin-arm64 "$key" dist
+
       - name: Publish
         shell: bash
         env:
@@ -379,6 +407,63 @@ jobs:
           mv "appimage/$name.AppImage" dist/
           cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/$name.AppImage" "$VERSION" linux "$key" dist
 
+      # A failed CLI build leaves dist alone, so the app still ships; gryt update refuses until it has a build.
+      - name: Bundle the CLI
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get -o Acquire::Retries=3 install -y musl-tools
+          key="$RUNNER_TEMP/cli.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-cli.sh x86_64-unknown-linux-musl linux-amd64 "$key" dist
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: scripts/publish-release.sh dist
+
+  build-cli-linux-arm64:
+    name: Build the CLI for Linux arm64
+    # After the app builds, so this quick job never creates the release on its own.
+    needs: [prepare, build-windows, build-mac, build-linux]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    # Not in cleanup's needs: without this build the release still ships, and gryt update refuses on arm64.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-cli
+      - run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y musl-tools
+      - name: Bundle the CLI
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          key="$RUNNER_TEMP/cli.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-cli.sh aarch64-unknown-linux-musl linux-arm64 "$key" dist
       - name: Publish
         shell: bash
         env:
