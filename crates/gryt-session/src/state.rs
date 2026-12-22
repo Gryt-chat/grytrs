@@ -75,6 +75,7 @@ pub struct ServerState {
     pub upload_max_bytes: Option<f64>,
     pub takes_video: bool,
     pub polls: bool,
+    pub external_emojis: bool,
     pub discord_bridge: bool,
     pub discord_offer: bool,
     pub discord_live: bool,
@@ -341,6 +342,7 @@ impl ServerState {
         }
         self.is_owner = info.is_owner;
         self.polls = info.polls;
+        self.external_emojis = info.external_emojis;
         self.plugins = gryt_core::server_plugins::announced(&info.plugins);
     }
 
