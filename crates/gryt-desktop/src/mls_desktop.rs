@@ -1331,7 +1331,7 @@ mod tests {
 
 pub fn with_server_lines(archive: &[Message], server: &[Message]) -> Vec<Message> {
     let mut lines = archive.to_vec();
-    for line in server.iter().filter(|m| m.is_system_line() && !archive.iter().any(|a| a.message_id == m.message_id)) {
+    for line in server.iter().filter(|m| m.is_system_line() && m.mls_placeholder.is_none() && !archive.iter().any(|a| a.message_id == m.message_id)) {
         let at = lines.iter().position(|m| m.created_at_ms() > line.created_at_ms()).unwrap_or(lines.len());
         lines.insert(at, line.clone());
     }
@@ -1354,5 +1354,12 @@ mod server_lines_tests {
         assert_eq!(ids, ["a", "t", "b"]);
         let again = super::with_server_lines(&super::with_server_lines(&archive, &server[1..2]), &server[2..]);
         assert_eq!(again.len(), 3);
+    }
+
+    #[test]
+    fn the_line_for_apps_that_cannot_read_a_message_stays_out() {
+        let mut line = row("p", "system", "2026-12-21T11:00:00Z");
+        line.mls_placeholder = Some(serde_json::json!({ "seq": 1, "sender_server_id": "u2" }));
+        assert!(super::with_server_lines(&[], &[line]).is_empty());
     }
 }
