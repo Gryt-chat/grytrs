@@ -203,6 +203,18 @@ pub fn sanitize_name(code: &str) -> String {
     out.chars().take(32).collect()
 }
 
+pub fn free_name(name: &str, existing: &[String]) -> String {
+    if !existing.iter().any(|n| n == name) {
+        return name.to_string();
+    }
+    (2..).map(|n| {
+        let tail = format!("_{n}");
+        format!("{}{tail}", &name[..name.len().min(32 - tail.len())])
+    })
+    .find(|c| !existing.iter().any(|n| n == c))
+    .expect("a free name")
+}
+
 pub fn prefer_animated<'a>(current: Option<&'a Emote>, candidate: &'a Emote) -> &'a Emote {
     match current {
         None => candidate,
@@ -260,6 +272,15 @@ pub fn problem_for(url: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_taken_name_gets_the_next_free_number() {
+        let have = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(free_name("christmas", &have(&["cat"])), "christmas");
+        assert_eq!(free_name("christmas", &have(&["christmas", "christmas_2"])), "christmas_3");
+        let long = "a".repeat(32);
+        assert_eq!(free_name(&long, &have(&[&long])), format!("{}_2", "a".repeat(30)));
+    }
 
     const ID: &str = "5f1b0186cf6d2144653d2970";
 
