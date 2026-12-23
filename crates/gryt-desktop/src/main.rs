@@ -10337,10 +10337,8 @@ fn sidebar_row(
                 div().flex().flex_none().items_center().child(icons::icon(
                     if locked {
                         icons::LOCK_SIMPLE_FILL
-                    } else if voice {
-                        icons::SPEAKER_HIGH_FILL
                     } else {
-                        icons::CHAT_TEARDROP_TEXT_FILL
+                        create_channel::glyph(gryt_core::channel_kind::from_fields(Some(&c.kind), c.layout.as_deref(), c.automated))
                     },
                     if apple && !icons { 18.0 } else { 16.0 },
                     if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
