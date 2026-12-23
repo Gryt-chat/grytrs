@@ -18,7 +18,7 @@ pub enum Menu {
     Level,
 }
 
-fn glyph(kind: Kind) -> &'static str {
+pub fn glyph(kind: Kind) -> &'static str {
     match kind {
         Kind::Chat => icons::CHAT_TEARDROP_TEXT_FILL,
         Kind::Voice => icons::SPEAKER_HIGH_FILL,
