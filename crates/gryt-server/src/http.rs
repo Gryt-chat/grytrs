@@ -527,8 +527,8 @@ fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Op
         }
         (&Method::GET | &Method::HEAD, "/health") => health(state),
         (&Method::GET | &Method::HEAD, "/info") => info(state, header(req, "authorization"), host),
-        (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match"), false),
-        (&Method::GET | &Method::HEAD, "/icon/video") => crate::server_icon::get(state, header(req, "if-none-match"), true),
+        (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match"), None, false),
+        (&Method::GET | &Method::HEAD, "/icon/video") => crate::server_icon::get(state, header(req, "if-none-match"), header(req, "range"), true),
         (&Method::DELETE, "/api/server/icon") => crate::server_icon::delete(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(req, "authorization"), host.unwrap_or("unknown")),
