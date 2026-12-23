@@ -71,6 +71,12 @@ sealed interface DmState {
 
 data class DmMode(val mode: String, val reason: String?)
 
+class NoticeAction(val label: String, val action: String)
+
+class DmNotice(val peer: String, val text: String, val actions: List<NoticeAction>)
+
+class ApproveAsk(val host: String, val id: String, val title: String, val body: String, val approve: String, val notMe: String, val notMeTitle: String, val notMeBody: String)
+
 data class Blocked(val memberId: String, val reason: String)
 
 data class HeldSend(val conversation: String, val id: String, val text: String, val blocked: List<Blocked>)
@@ -175,6 +181,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private val opened = mutableStateMapOf<String, String>()
     private val opening = mutableSetOf<String>()
     val dmModes = mutableStateMapOf<String, DmMode>()
+    val dmNotices = mutableStateMapOf<String, DmNotice>()
     var reachable by mutableStateOf<Set<String>?>(null)
     var mlsReady by mutableStateOf(false)
     var friends by mutableStateOf(emptyList<Person>())
@@ -215,6 +222,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onName: (String) -> Unit = {}
     var onToast: (String) -> Unit = {}
     var onOpenDm: (String) -> Unit = {}
+    var onApproveAsk: (ApproveAsk) -> Unit = {}
     var contact = ContactPrefs()
     var mlsDevice: String? = null
     var ownDevices by mutableStateOf<List<OwnDevice>?>(null)
@@ -252,6 +260,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun start() {
         val session = GrytSession(storage = storage)
         this.session = session
+        dmNotices.clear()
         session.onVideo = VideoFeed::frame
         listener = scope.launch { session.events.collect(::apply) }
         val connect = JSONObject(mapOf("type" to "connect", "host" to server.host, "secure" to server.secure))
@@ -302,6 +311,14 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun listDevices() {
         session?.send(JSONObject(mapOf("type" to "dm_devices")))
+    }
+
+    fun dmAsk(conversation: String, action: String, peer: String) {
+        session?.send(JSONObject(mapOf("type" to "dm_ask", "conversation_id" to conversation, "action" to action, "peer" to peer)))
+    }
+
+    fun approveDeny(askId: String) {
+        session?.send(JSONObject(mapOf("type" to "approve_deny", "ask_id" to askId)))
     }
 
     fun removeDevice(id: String) {
@@ -876,6 +893,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 held = HeldSend(conversation, id, messages[conversation]?.firstOrNull { it.id == id }?.text.orEmpty(), blocked)
             }
             "dm_mode" -> dmModes[event.getString("conversation_id")] = DmMode(event.optString("mode"), event.text("reason"))
+            "dm_notice" -> {
+                val id = event.getString("conversation_id")
+                val text = event.text("text")
+                if (text == null) dmNotices.remove(id)
+                else dmNotices[id] = DmNotice(event.getString("peer"), text, event.getJSONArray("actions").objects().map { NoticeAction(it.getString("label"), it.getString("action")) })
+            }
+            "dm_told" -> event.text("text")?.let(onToast)
+            "approve_ask" -> onApproveAsk(
+                ApproveAsk(server.host, event.getString("ask_id"), event.getString("title"), event.getString("body"), event.getString("approve"), event.getString("not_me"), event.getString("not_me_title"), event.getString("not_me_body")),
+            )
             "mls_ready" -> {
                 mlsReady = true
                 mlsDevice = event.text("device_id")
@@ -1212,6 +1239,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         }
     var askNotify: (then: (Boolean) -> Unit) -> Unit = { it(true) }
     val pushAsks = mutableStateListOf<String>()
+    val approveAsks = mutableStateListOf<ApproveAsk>()
     val pushAsking: JoinedServer? get() = pushAsks.firstNotNullOfOrNull { h -> servers.firstOrNull { it.host == h } }
     var pushToken: String? = null
         set(value) {
@@ -1857,6 +1885,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         val connection = ServerConnection(server, scope, dev, storage)
         connection.pushToTalk = pushToTalk
         connection.onToast = { show(it) }
+        connection.onApproveAsk = { approveAsks.add(it) }
         connection.onMemberActions = { id -> sheetMember?.takeIf { it.id == id && sheet != null && activeHost == server.host }?.let { sheet = memberSheet(this, it) } }
         connection.onMlsReady = {
             sendReady(false)
@@ -1918,6 +1947,17 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
             true -> pushToken?.takeIf { notificationsOn }?.let { connection.registerPush(it, dev.pushRelay) } ?: askForPushToken()
             false -> {}
             null -> if (foreground && host !in pushAsks) pushAsks.add(host)
+        }
+    }
+
+    fun answerApprove(yes: Boolean) {
+        val ask = approveAsks.removeFirstOrNull() ?: return
+        if (yes) {
+            tab = Tab.You
+            youPage = YouPage.LinkOther
+        } else {
+            connections[ask.host]?.approveDeny(ask.id)
+            show(ask.notMeTitle, ask.notMeBody)
         }
     }
 

@@ -83,6 +83,8 @@ public enum Command: Encodable, Sendable {
     case seedRestore(words: String, hosts: [String])
     case dmDevices
     case dmDeviceRemove(deviceId: String)
+    case dmAsk(conversationId: String, action: String, peer: String)
+    case approveDeny(askId: String)
     case linkStart(relay: String, name: String, app: String, platform: String, hosts: [String] = [], anyway: Bool = false)
     case linkCommitted(ok: Bool)
     case linkReady(devices: [LinkedDevice])
@@ -167,6 +169,7 @@ public enum Command: Encodable, Sendable {
         case cardHeight = "card_height"
         case roleId = "role_id"
         case permission
+        case askId = "ask_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -493,6 +496,14 @@ public enum Command: Encodable, Sendable {
         case let .dmDeviceRemove(deviceId):
             try c.encode("dm_device_remove", forKey: .type)
             try c.encode(deviceId, forKey: .deviceId)
+        case let .dmAsk(conversationId, action, peer):
+            try c.encode("dm_ask", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(action, forKey: .action)
+            try c.encode(peer, forKey: .peer)
+        case let .approveDeny(askId):
+            try c.encode("approve_deny", forKey: .type)
+            try c.encode(askId, forKey: .askId)
         case let .linkStart(relay, name, app, platform, hosts, anyway):
             try c.encode("link_start", forKey: .type)
             try c.encode(relay, forKey: .relay)
@@ -754,6 +765,21 @@ public struct PairingDevice: Decodable, Sendable, Equatable {
     public let name: String
     public let app: String
     public let platform: String
+}
+
+public struct NoticeAction: Decodable, Sendable, Equatable {
+    public let label: String
+    public let action: String
+}
+
+public struct ApproveAsk: Decodable, Sendable, Equatable {
+    public let askId: String
+    public let title: String
+    public let body: String
+    public let approve: String
+    public let notMe: String
+    public let notMeTitle: String
+    public let notMeBody: String
 }
 
 public struct Pairing: Decodable, Sendable, Equatable {
@@ -1397,6 +1423,9 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmDevices([OwnDevice]?, message: String?)
     case dmDeviceRemoved(deviceId: String, message: String?)
     case dmDevicesChanged
+    case dmNotice(conversationId: String, peer: String, text: String?, actions: [NoticeAction])
+    case dmTold(String)
+    case approveAsk(ApproveAsk)
     case link(Pairing)
     case linkCommitting
     case linkCommit(servers: [PairedServer])
@@ -1439,7 +1468,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case bans, loaded, items, report, roles, held, mine, requestId
         case signedIn, email, url, path
         case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
-        case dms, withFiles, links
+        case dms, withFiles, links, peer, actions
         case hasOlder, detached, openAt
         case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions, label, threadId, threadLabel
     }
@@ -1631,6 +1660,10 @@ public enum Event: Decodable, Sendable, Equatable {
         case "dm_devices": self = .dmDevices(try c.decodeIfPresent([OwnDevice].self, forKey: .devices), message: try c.decodeIfPresent(String.self, forKey: .message))
         case "dm_device_removed": self = .dmDeviceRemoved(deviceId: try c.decode(String.self, forKey: .deviceId), message: try c.decodeIfPresent(String.self, forKey: .message))
         case "dm_devices_changed": self = .dmDevicesChanged
+        case "dm_notice":
+            self = .dmNotice(conversationId: try c.decode(String.self, forKey: .conversationId), peer: try c.decode(String.self, forKey: .peer), text: try c.decodeIfPresent(String.self, forKey: .text), actions: try c.decode([NoticeAction].self, forKey: .actions))
+        case "dm_told": self = .dmTold(try c.decode(String.self, forKey: .text))
+        case "approve_ask": self = .approveAsk(try ApproveAsk(from: decoder))
         case "link": self = .link(try Pairing(from: decoder))
         case "link_committing": self = .linkCommitting
         case "link_commit": self = .linkCommit(servers: try c.decode([PairedServer].self, forKey: .servers))

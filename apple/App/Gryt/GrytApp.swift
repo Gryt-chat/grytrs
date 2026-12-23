@@ -47,6 +47,12 @@ struct ShellView: View {
             } message: { _ in
                 Text("Get the notifications you'd get with the app open, even when it's closed.")
             }
+            .alert(shell.approveAsks.first?.ask.title ?? "", isPresented: Binding(get: { !shell.approveAsks.isEmpty }, set: { _ in }), presenting: shell.approveAsks.first?.ask) { ask in
+                Button(ask.approve) { shell.answerApprove(true) }
+                Button(ask.notMe) { shell.answerApprove(false) }
+            } message: { ask in
+                Text(ask.body)
+            }
     }
 
     private func content(tab: Binding<Tab>, twoPane: Bool) -> some View {

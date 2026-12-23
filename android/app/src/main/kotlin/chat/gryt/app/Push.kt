@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -68,10 +69,28 @@ fun messagesChannel(context: Context) {
 @Composable
 fun PushPrompt(shell: Shell) {
     val server = shell.pushAsking ?: return
+    Prompt("Notifications from ${server.name.ifEmpty { server.host }}?", "Get the notifications you'd get with the app open, even when it's closed.", { shell.answerPush(server.host, false) }) {
+        GrytButton("Not now", Tone.Ghost, size = ButtonSize.Medium) { shell.answerPush(server.host, false) }
+        GrytButton("Turn on", size = ButtonSize.Medium) { shell.answerPush(server.host, true) }
+    }
+}
+
+// Back and a tap outside do nothing: an ask from a new device has to be answered, as on desktop.
+@Composable
+fun ApprovePrompt(shell: Shell) {
+    val ask = shell.approveAsks.firstOrNull() ?: return
+    Prompt(ask.title, ask.body, {}) {
+        GrytButton(ask.notMe, Tone.Ghost, size = ButtonSize.Medium) { shell.answerApprove(false) }
+        GrytButton(ask.approve, size = ButtonSize.Medium) { shell.answerApprove(true) }
+    }
+}
+
+@Composable
+private fun Prompt(title: String, text: String, away: () -> Unit, buttons: @Composable RowScope.() -> Unit) {
     val c = colors
-    BackHandler { shell.answerPush(server.host, false) }
+    BackHandler(onBack = away)
     Box(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.answerPush(server.host, false) }.padding(space(5)),
+        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = away).padding(space(5)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -79,12 +98,9 @@ fun PushPrompt(shell: Shell) {
                 .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
             verticalArrangement = Arrangement.spacedBy(space(3)),
         ) {
-            Txt("Notifications from ${server.name.ifEmpty { server.host }}?", c.text, 18.sp, weight = FontWeight.W600)
-            Txt("Get the notifications you'd get with the app open, even when it's closed.", c.muted, 15.sp, lineHeight = 21.sp)
-            Row(Modifier.fillMaxWidth().padding(top = space(1)), horizontalArrangement = Arrangement.spacedBy(space(2), Alignment.End)) {
-                GrytButton("Not now", Tone.Ghost, size = ButtonSize.Medium) { shell.answerPush(server.host, false) }
-                GrytButton("Turn on", size = ButtonSize.Medium) { shell.answerPush(server.host, true) }
-            }
+            Txt(title, c.text, 18.sp, weight = FontWeight.W600)
+            Txt(text, c.muted, 15.sp, lineHeight = 21.sp)
+            Row(Modifier.fillMaxWidth().padding(top = space(1)), horizontalArrangement = Arrangement.spacedBy(space(2), Alignment.End), content = buttons)
         }
     }
 }

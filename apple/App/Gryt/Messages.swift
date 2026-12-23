@@ -324,7 +324,15 @@ struct DmScreen: View {
         VStack(spacing: 0) {
             DmHeader(server: server, connection: connection, conversation: conversation, openInfo: { infoOpen = true })
             ConnectionNotice(connection: connection)
-            if let notice { Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised) }
+            if let notice {
+                VStack(spacing: 8) {
+                    Text(notice).font(Theme.font(13)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+                    ForEach(problem?.actions ?? [], id: \.action) { a in
+                        GrytButton(title: a.label, tone: .neutral, size: .small) { act(a.action) }
+                    }
+                }
+                .padding(.vertical, 8).padding(.horizontal, 16).frame(maxWidth: .infinity).background(Theme.surfaceRaised)
+            }
             messages
             DmComposer(server: server, connection: connection, conversation: conversation)
         }
@@ -369,7 +377,14 @@ struct DmScreen: View {
 
     private var group: Bool { conversation.kind == "group" }
 
-    private var notice: String? { dmNotice(connection.dmModes[conversation.id], conversation) }
+    private var problem: DmNotice? { connection.dmNotices[conversation.id] }
+    private var notice: String? { problem?.text ?? dmNotice(connection.dmModes[conversation.id], conversation) }
+
+    private func act(_ action: String) {
+        guard action == "remove_devices" else { return connection.dmAsk(conversation.id, action, peer: problem?.peer ?? conversation.title) }
+        shell.tab = .you
+        shell.youPath = [.devices]
+    }
 
     private func plaintextWarning(_ blocked: [Blocked]) -> String {
         let who = blocked.map { b in

@@ -267,6 +267,7 @@ fun ShellView(shell: Shell) {
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
         shell.sheet?.let { ActionSheet(shell, it) }
         PushPrompt(shell)
+        ApprovePrompt(shell)
         TermsPrompt(shell)
         shell.connections.values.firstOrNull { it.ringing != null }?.let { c -> c.ringing?.let { IncomingCallCard(shell, c, it) } }
         ToastView(shell)
