@@ -155,13 +155,16 @@ fn higher<'a>(a: &'a Notice, b: &'a Notice) -> &'a Notice {
 pub fn notice_for_server(
     notices: &[Notice],
     version: Option<&str>,
+    engine: Option<&str>,
     dismissed: &[String],
 ) -> Option<ServerNotice> {
     let version = version.filter(|v| is_version(v))?;
+    // The Rust server counts its versions from 1.0, so the TS server's fixes say nothing about it.
+    let surface = if engine == Some("rust") { "server-rs" } else { "server" };
     let below: Vec<&Notice> = notices
         .iter()
         .filter(|n| {
-            n.surface == "server"
+            n.surface == surface
                 && compare_versions(version, &n.fixed_in) == Some(std::cmp::Ordering::Less)
         })
         .collect();
@@ -270,7 +273,7 @@ mod tests {
     #[test]
     fn one_update_covers_every_notice_the_server_is_below() {
         let notices = vec![notice("a", "1.2.0"), notice("b", "1.5.0"), notice("c", "1.3.0")];
-        let found = notice_for_server(&notices, Some("1.1.0"), &[]).expect("below all three");
+        let found = notice_for_server(&notices, Some("1.1.0"), None, &[]).expect("below all three");
         assert_eq!(found.fixed_in, "1.5.0", "the highest fix");
         assert_eq!(found.ids.len(), 3, "dismissing hides them all");
     }
@@ -279,26 +282,36 @@ mod tests {
     fn a_dismissed_notice_stops_being_the_one_to_read() {
         let notices = vec![notice("a", "1.2.0"), notice("b", "1.5.0")];
         let found =
-            notice_for_server(&notices, Some("1.1.0"), &["b".to_string()]).expect("a is left");
+            notice_for_server(&notices, Some("1.1.0"), None, &["b".to_string()]).expect("a is left");
         assert_eq!(found.url, "https://gryt.chat/security/a");
         assert_eq!(found.fixed_in, "1.5.0");
-        assert!(notice_for_server(&notices, Some("1.1.0"), &["a".into(), "b".into()]).is_none());
+        assert!(notice_for_server(&notices, Some("1.1.0"), None, &["a".into(), "b".into()]).is_none());
     }
 
     #[test]
     fn a_current_server_and_an_unreadable_version_both_get_nothing() {
         let notices = vec![notice("a", "1.2.0")];
-        assert!(notice_for_server(&notices, Some("1.2.0"), &[]).is_none());
-        assert!(notice_for_server(&notices, Some("2.0.0"), &[]).is_none());
-        assert!(notice_for_server(&notices, None, &[]).is_none());
-        assert!(notice_for_server(&notices, Some("dev"), &[]).is_none());
+        assert!(notice_for_server(&notices, Some("1.2.0"), None, &[]).is_none());
+        assert!(notice_for_server(&notices, Some("2.0.0"), None, &[]).is_none());
+        assert!(notice_for_server(&notices, None, None, &[]).is_none());
+        assert!(notice_for_server(&notices, Some("dev"), None, &[]).is_none());
+    }
+
+    #[test]
+    fn a_rust_server_only_hears_about_its_own_fixes() {
+        let mut own = notice("r", "1.0.6");
+        own.surface = "server-rs".into();
+        let notices = vec![notice("a", "1.12.1"), own];
+        assert_eq!(notice_for_server(&notices, Some("1.0.4"), Some("rust"), &[]).expect("below its own").ids, ["r"]);
+        assert!(notice_for_server(&notices, Some("1.0.6"), Some("rust"), &[]).is_none());
+        assert_eq!(notice_for_server(&notices, Some("1.0.4"), None, &[]).expect("an old TS server").ids, ["a"]);
     }
 
     #[test]
     fn only_the_server_surface_is_acted_on() {
         let mut voice = notice("v", "9.0.0");
         voice.surface = "voice".into();
-        assert!(notice_for_server(&[voice], Some("1.0.0"), &[]).is_none());
+        assert!(notice_for_server(&[voice], Some("1.0.0"), None, &[]).is_none());
     }
 
     #[test]
