@@ -95,7 +95,7 @@ fn look(p: &Poster, seed: &str) -> Look {
 }
 
 // `background-size: cover` on a pattern svg with no size of its own: it fills the box it's given.
-fn pattern_image(url: &str, w: f32, h: f32) -> Option<Arc<gpui::Image>> {
+pub fn pattern_image(url: &str, w: f32, h: f32) -> Option<Arc<gpui::Image>> {
     static HELD: Mutex<Vec<(String, Arc<gpui::Image>)>> = Mutex::new(Vec::new());
     let key = format!("{w}x{h}:{url}");
     let mut held = HELD.lock().ok()?;
