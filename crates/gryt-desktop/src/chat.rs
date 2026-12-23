@@ -620,12 +620,12 @@ fn grid_tile(
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let picture = view
-        .file_url(&file.file_id, false)
-        .and_then(|url| images::cache().get(&url));
+    let url = view.file_url(&file.file_id, false);
+    let picture = url.as_deref().filter(|_| !file.processing).and_then(|url| images::cache().get(url));
     let (gallery, at) = gallery_at(gallery, &file.file_id);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
+    let ready = !file.processing;
     div()
         .id(("tile", (ix * 16 + a) as u64))
         .relative()
@@ -637,11 +637,9 @@ fn grid_tile(
         .overflow_hidden()
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
-        .cursor_pointer()
+        .when(ready, |d| d.cursor_pointer())
         .child(crate::probe::probe(format!("thumb-fill:{}", file.file_id)))
-        .children(picture.map(|image| {
-            img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover).into_any_element()
-        }))
+        .children(images::revealing(url.as_deref(), picture, &file.palette, Some((1, 1)), |i| i.size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
         .children((more > 0).then(|| {
             div()
                 .absolute()
@@ -657,12 +655,12 @@ fn grid_tile(
                 .text_color(rgb(0xffffff))
                 .child(format!("+{more}"))
         }))
-        .on_release(
-            cx.listener(move |this, _, _, cx| {
+        .when(ready, |d| {
+            d.on_release(cx.listener(move |this, _, _, cx| {
                 this.open_lightbox(gallery.clone(), at);
                 cx.notify();
-            }),
-        )
+            }))
+        })
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
@@ -778,40 +776,50 @@ fn single_image(
     message: &str,
     view: &Shared,
     cx: &mut Context<Client>,
-) -> Option<AnyElement> {
-    let image = view
-        .file_url(&file.file_id, false)
-        .and_then(|url| images::cache().get(&url))?;
-    let (gallery, at) = gallery_at(gallery, &file.file_id);
+) -> AnyElement {
     let cap = image_cap(view);
+    let size = crate::skeletons::picture_size(file.width, file.height, cap);
+    let url = view.file_url(&file.file_id, false);
+    let picture = url.as_deref().filter(|_| !file.processing).and_then(|url| images::cache().get(url));
+    let Some(image) = picture else {
+        let (w, h) = size.unwrap_or((320.0, 240.0));
+        return div()
+            .id(("single-waiting", ix as u64))
+            .when(file.processing, |d| d.role(gpui::Role::Image).aria_label(format!("{} is still being processed", file.name())))
+            .relative()
+            .flex_none()
+            .w(px(w))
+            .h(px(h))
+            .children(images::revealing(url.as_deref(), None, &file.palette, Some((w as u32, h as u32)), |i| i.size_full().rounded(px(t::radius_md()))))
+            .into_any_element();
+    };
+    let (gallery, at) = gallery_at(gallery, &file.file_id);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
-    Some(
-        div()
-            .id(("single", ix as u64))
-            .relative()
-            .cursor_pointer()
-            .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
-            .child(match crate::skeletons::picture_size(file.width, file.height, cap) {
-                Some((w, h)) => img(image).w(px(w)).h(px(h)).rounded(px(t::radius_md())),
-                None => img(image).max_w(px(cap)).max_h(px(cap)).rounded(px(t::radius_md())),
-            })
-            .on_release(
-                cx.listener(move |this, _, _, cx| {
-                    this.open_lightbox(gallery.clone(), at);
-                    cx.notify();
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                    this.open_menu(e.position, &menu_message, Some(menu_file.clone()));
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-            .into_any_element(),
-    )
+    div()
+        .id(("single", ix as u64))
+        .relative()
+        .cursor_pointer()
+        .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
+        .children(images::revealing(url.as_deref(), Some(image), &file.palette, size.map(|(w, h)| (w as u32, h as u32)), |i| match size {
+            Some((w, h)) => i.w(px(w)).h(px(h)).rounded(px(t::radius_md())),
+            None => i.max_w(px(cap)).max_h(px(cap)).rounded(px(t::radius_md())),
+        }))
+        .on_release(
+            cx.listener(move |this, _, _, cx| {
+                this.open_lightbox(gallery.clone(), at);
+                cx.notify();
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                this.open_menu(e.position, &menu_message, Some(menu_file.clone()));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .into_any_element()
 }
 
 fn attachment_elements(
@@ -827,7 +835,7 @@ fn attachment_elements(
     for f in files.iter().filter(|f| f.deleted) {
         out.push(deleted(f));
     }
-    let waiting: Vec<_> = files.iter().filter(|f| f.processing && !f.deleted).collect();
+    let waiting: Vec<_> = files.iter().filter(|f| f.processing && !f.is_image() && !f.deleted).collect();
     for f in waiting {
         out.push(
             div()
@@ -857,18 +865,12 @@ fn attachment_elements(
 
     let pictures: Vec<_> = files
         .iter()
-        .filter(|f| f.is_image() && !f.processing && !f.refused && !f.deleted)
+        .filter(|f| f.is_image() && !f.refused && !f.deleted)
         .collect();
     let gallery = message_gallery(files, !view.host.is_empty());
     match pictures.len() {
         0 => {}
-        1 => {
-            if let Some(el) = single_image(ix, pictures[0], &gallery, message, view, cx) {
-                out.push(el);
-            } else {
-                out.push(crate::skeletons::picture(pictures[0].width, pictures[0].height, image_cap(view)));
-            }
-        }
+        1 => out.push(single_image(ix, pictures[0], &gallery, message, view, cx)),
         _ => {
             let shown = pictures.len().min(SHOWN);
             let hidden = pictures.len() - shown;

@@ -737,6 +737,8 @@ pub struct Attachment {
     pub open_sealed: bool,
     #[serde(default)]
     pub local_url: Option<String>,
+    #[serde(default, deserialize_with = "crate::links::palette")]
+    pub palette: Vec<crate::links::PalettePoint>,
 }
 
 impl Attachment {

@@ -42,11 +42,6 @@ pub fn picture_size(width: Option<u32>, height: Option<u32>, cap: f32) -> Option
     Some((shown, shown * h / w))
 }
 
-pub fn picture(width: Option<u32>, height: Option<u32>, cap: f32) -> AnyElement {
-    let (w, h) = picture_size(width, height, cap).unwrap_or((320.0, 240.0));
-    div().flex_none().w(px(w)).h(px(h)).rounded(px(t::radius_md())).bg(rgba(WASH)).into_any_element()
-}
-
 pub fn channels() -> AnyElement {
     div()
         .flex()

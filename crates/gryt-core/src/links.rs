@@ -45,7 +45,7 @@ pub struct PalettePoint {
 
 pub const PALETTE_MAX: usize = 7;
 
-fn palette<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PalettePoint>, D::Error> {
+pub(crate) fn palette<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<PalettePoint>, D::Error> {
     Ok(read_palette(&serde_json::Value::deserialize(d)?))
 }
 

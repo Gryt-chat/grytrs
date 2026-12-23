@@ -94,10 +94,43 @@ fn dimensions(f: &Staged) -> Option<(u32, u32)> {
     f.mime.starts_with("image/").then(|| image::image_dimensions(&f.path).ok()).flatten()
 }
 
+// The size as shown, and six colours with their places: what others see while the server checks the picture.
+fn looks(bytes: &[u8]) -> Option<((u32, u32), String)> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let turned = decoder.orientation().ok()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(turned);
+    let (w, h) = (picture.width(), picture.height());
+    let (cols, rows) = if w >= h { (3, 2) } else { (2, 3) };
+    let small = picture.thumbnail_exact(cols, rows).to_rgba8();
+    let at = |i: u32, n: u32| (f64::from(2 * i + 1) / f64::from(2 * n) * 100.0).round() / 100.0;
+    let points: Vec<_> = small
+        .enumerate_pixels()
+        .filter(|(_, _, p)| p[3] > 31)
+        .map(|(x, y, p)| serde_json::json!({ "x": at(x, cols), "y": at(y, rows), "color": format!("#{:02x}{:02x}{:02x}", p[0], p[1], p[2]) }))
+        .collect();
+    Some(((w, h), serde_json::Value::from(points).to_string()))
+}
+
+#[test]
+fn a_picture_is_described_by_its_size_and_six_colours() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_fn(120, 60, |x, _| image::Rgba(if x < 60 { [200, 0, 0, 255] } else { [0, 0, 200, 255] })).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let (size, palette) = looks(png.get_ref()).unwrap();
+    assert_eq!(size, (120, 60));
+    let points = gryt_core::links::read_palette(&serde_json::from_str(&palette).unwrap());
+    assert_eq!(points.len(), 6);
+    assert_eq!((points[0].colour, points[2].colour), (0xc80000, 0x0000c8));
+    assert!(looks(b"not a picture").is_none());
+}
+
 async fn upload_file(base: &str, token: &str, f: &Staged) -> Result<String, String> {
     let bytes = std::fs::read(&f.path).map_err(|_| format!("{} couldn't be read.", f.name))?;
-    let size = dimensions(f).map(|(w, h)| (w.to_string(), h.to_string()));
-    let fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
+    let looks = f.mime.starts_with("image/").then(|| looks(&bytes)).flatten();
+    let size = looks.as_ref().map(|l| l.0).or_else(|| dimensions(f)).map(|(w, h)| (w.to_string(), h.to_string()));
+    let mut fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
+    fields.extend(looks.as_ref().map(|l| ("palette", l.1.as_str())));
     upload(base, token, &f.name, f.mime, &bytes, &fields).await
 }
 
