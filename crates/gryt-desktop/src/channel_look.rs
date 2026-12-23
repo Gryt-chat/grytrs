@@ -141,24 +141,30 @@ fn field(label: &str, control: AnyElement) -> AnyElement {
 
 fn pattern_swatch(i: usize, c1: &str, pattern: Option<&'static str>, picked: bool, w: f32, cx: &mut Context<Client>) -> AnyElement {
     let border = if picked { 2.0 } else { 1.0 };
-    crate::poster::swatch(c1, pattern, w, 44.0)
-        .id(("look-pattern", i as u64))
-        .cursor_pointer()
-        .text_size(px(t::TEXT_XS))
-        .when(pattern.is_none(), |d| d.child(div().relative().child("None")))
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(t::radius_md()))
-                .border(px(border))
-                .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 })),
-        )
-        .on_release(cx.listener(move |this, _, _, cx| {
-            edit(this, json!({ "pattern": pattern }));
-            cx.notify();
-        }))
-        .into_any_element()
+    let (c1, client) = (c1.to_string(), cx.entity().downgrade());
+    crate::lazy::lazy(gpui::size(px(w), px(44.0)), move |_, _| {
+        crate::poster::swatch(&c1, pattern, w, 44.0)
+            .id(("look-pattern", i as u64))
+            .cursor_pointer()
+            .text_size(px(t::TEXT_XS))
+            .when(pattern.is_none(), |d| d.child(div().relative().child("None")))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(t::radius_md()))
+                    .border(px(border))
+                    .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 })),
+            )
+            .on_release(move |_, _, cx| {
+                let _ = client.update(cx, |this, cx| {
+                    edit(this, json!({ "pattern": pattern }));
+                    cx.notify();
+                });
+            })
+            .into_any_element()
+    })
+    .into_any_element()
 }
 
 // `ChannelLookField`: the poster on top, its controls in a 14rem column, the patterns beside them.

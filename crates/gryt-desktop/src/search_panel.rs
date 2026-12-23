@@ -394,21 +394,22 @@ fn no_hits_line(error: Option<&str>, tab: SearchKind) -> &'static str {
 }
 
 fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> AnyElement {
+    let system = hit.sender_server_id == "system";
     let who = view
         .members
         .iter()
         .find(|m| m.id == hit.sender_server_id)
         .map(|m| m.name.clone())
         .or_else(|| hit.sender_display_name.clone().filter(|n| !n.is_empty()))
-        .unwrap_or_else(|| "Someone".into());
+        .unwrap_or_else(|| if system { "System".into() } else { "Someone".into() });
     let channel = view.channels.iter().find(|c| c.id == hit.conversation_id).map(|c| format!("#{}", c.name)).unwrap_or_default();
     let time = ms_of(hit).map(time_of).unwrap_or_default();
     let id = format!("{}{}", hit.message_id, hit.file.as_ref().map_or("", |f| f.file_id.as_str()));
     let opened = view.search.opened.as_deref() == Some(id.as_str());
     let selected = !opened && view.search.active == i;
     let (conversation, message) = (hit.conversation_id.clone(), hit.message_id.clone());
-    let lead = match &hit.file {
-        Some(_) => div()
+    let tile = |glyph| {
+        div()
             .flex()
             .flex_none()
             .items_center()
@@ -416,8 +417,12 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
             .size(px(32.0))
             .rounded(px(t::radius_sm()))
             .bg(rgb(t::NEUTRAL_4))
-            .child(icons::icon(icons::FILE_FILL, 16.0, t::ACCENT_11))
-            .into_any_element(),
+            .child(icons::icon(glyph, 16.0, t::ACCENT_11))
+            .into_any_element()
+    };
+    let lead = match &hit.file {
+        Some(_) => tile(icons::FILE_FILL),
+        None if system => tile(icons::INFO_FILL),
         None => ui::avatar_frame(32.0).text_size(px(t::TEXT_XS)).child(ui::owl_fill_for(&who, view.worn_of(&hit.sender_server_id))).into_any_element(),
     };
     let title = match &hit.file {

@@ -33,11 +33,11 @@ pub const AVATAR: Shape = Shape {
 
 pub const SERVER_ICON: Shape = Shape {
     title: "Frame the server picture",
-    hint: "Drag the box to move it, pull a corner to resize. The box is what everyone sees.",
+    hint: "Drag the circle to move it, pull a corner to resize. Some themes show the whole square.",
     aspect: 1.0,
     out_w: 256,
     name: "server-icon",
-    round: false,
+    round: true,
 };
 
 pub const BANNER: Shape = Shape {

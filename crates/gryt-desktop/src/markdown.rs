@@ -318,6 +318,7 @@ fn pill_for<'a>(
             let pill = if !ctx.me.is_empty() && ctx.me == id { Pill::Hit } else { Pill::Plain };
             return match ctx.members.iter().find(|m| &m.id == id) {
                 Some(m) => (pill, format!("@{}", m.name).into(), m.tag.clone()),
+                None if label.trim().is_empty() => (pill, gryt_core::mentions::mention_to_plain(label).into(), None),
                 None => (pill, label.into(), None),
             };
         }
@@ -438,7 +439,8 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
             if let Some(close) = after.find("](") {
                 let label = &after[..close];
                 let tail = &after[close + 2..];
-                if let Some(end) = gryt_core::format_bar::link_end(tail) {
+                let unclosed = gryt_core::mentions::unclosed(tail);
+                if let Some(end) = unclosed.or_else(|| gryt_core::format_bar::link_end(tail)) {
                     flush!();
                     let href = &tail[..end];
                     match gryt_core::mentions::target(href) {
@@ -468,7 +470,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                         None if gryt_core::links::safe_href(href) => out.push(label, Marks { link: true, ..marks }, Some(href)),
                         None => out.push(label, marks, None),
                     }
-                    rest = &tail[end + 1..];
+                    rest = &tail[end + usize::from(unclosed.is_none())..];
                     continue;
                 }
             }
@@ -661,6 +663,15 @@ three")), [0.0, 0.0, 1.5]);
         let l = one("`**raw**`");
         assert_eq!(l.text, "**raw**");
         assert_eq!(l.highlights.len(), 1);
+    }
+
+    #[test]
+    fn a_mention_with_no_name_or_end_is_still_a_pill() {
+        let shown = |src: &str| one(src).text.replace(PILL_SIDE, "");
+        let id = "user_00000000-0000-4000-8000-00000000000a";
+        assert_eq!(shown(&format!("[](mention:{id}) hi")), "@someone hi");
+        assert_eq!(shown(&format!("[](mention:{id}")), "@someone");
+        assert_eq!(shown(&format!("[@Kari](mention:{id} hi")), "@Kari hi");
     }
 
     #[test]
