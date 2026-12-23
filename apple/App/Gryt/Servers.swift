@@ -48,6 +48,12 @@ struct DmMode: Equatable {
     var reason: String?
 }
 
+struct DmNotice: Equatable {
+    var peer: String
+    var text: String
+    var actions: [NoticeAction]
+}
+
 enum CallPhase: Equatable {
     case asking, connecting, connected
     case failed(String)
@@ -128,6 +134,7 @@ final class ServerConnection {
     var openedAt: OpenAt?
     var notifyFromChannel = false
     var dmModes: [String: DmMode] = [:]
+    var dmNotices: [String: DmNotice] = [:]
     var reachable: Set<String>?
     var mlsReady = false
     var friends: [Person] = []
@@ -155,6 +162,7 @@ final class ServerConnection {
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
     var onChatError: (String) -> Void = { _ in }
+    var onApproveAsk: (ApproveAsk) -> Void = { _ in }
     var onOpenDm: (String) -> Void = { _ in }
     var onCallEnded: (String, String?) -> Void = { _, _ in }
     var onMuted: (String, Bool) -> Void = { _, _ in }
@@ -189,6 +197,7 @@ final class ServerConnection {
             return
         }
         self.session = session
+        dmNotices = [:]
         session.onVideo { VideoFeed.shared.frame(user: $0, track: $1, codec: $2, data: $3) }
         let env = ProcessInfo.processInfo.environment
         try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"]))
@@ -290,6 +299,14 @@ final class ServerConnection {
 
     func removeDevice(_ id: String) {
         try? session?.send(.dmDeviceRemove(deviceId: id))
+    }
+
+    func dmAsk(_ conversationId: String, _ action: String, peer: String) {
+        try? session?.send(.dmAsk(conversationId: conversationId, action: action, peer: peer))
+    }
+
+    func approveDeny(_ askId: String) {
+        try? session?.send(.approveDeny(askId: askId))
     }
 
     func ask(_ command: Command) {
@@ -752,6 +769,12 @@ final class ServerConnection {
             listDevices()
         case .dmDevicesChanged:
             if ownDevices != nil { listDevices() }
+        case let .dmNotice(conversationId, peer, text, actions):
+            dmNotices[conversationId] = text.map { DmNotice(peer: peer, text: $0, actions: actions) }
+        case let .dmTold(text):
+            onChatError(text)
+        case let .approveAsk(ask):
+            onApproveAsk(ask)
         case let .reachable(ids):
             reachable = Set(ids)
         case let .identityRefused(_, message):
@@ -940,6 +963,7 @@ final class Shell {
     var moderating: Moderating?
     var menuFor: JoinedServer?
     var toast: Toast?
+    var approveAsks: [(host: String, ask: ApproveAsk)] = []
     var openChannels: [String: String] = [:] { didSet { lastChannels.merge(openChannels) { $1 } } }
     var lastChannels: [String: String] { didSet { UserDefaults.standard.set(lastChannels, forKey: "gryt.lastChannels") } }
     var openDm: DmTarget?
@@ -1322,6 +1346,18 @@ final class Shell {
         toast = Toast(title: title, detail: detail)
     }
 
+    func answerApprove(_ approve: Bool) {
+        guard !approveAsks.isEmpty else { return }
+        let asking = approveAsks.removeFirst()
+        if approve {
+            tab = .you
+            youPath = [.linkOther]
+        } else {
+            connections[asking.host]?.approveDeny(asking.ask.askId)
+            show(asking.ask.notMeTitle, asking.ask.notMeBody)
+        }
+    }
+
     func lookOnNetwork() {
         stopLooking()
         guard let session = try? GrytSession() else { lanBlocked = true; return }
@@ -1511,6 +1547,7 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
+        connection.onApproveAsk = { [weak self] in self?.approveAsks.append((server.host, $0)) }
         connection.onMlsReady = { [weak self] in
             self?.sendReady(force: false)
             self?.pushReady(connection)
