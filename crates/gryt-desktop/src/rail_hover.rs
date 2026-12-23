@@ -66,6 +66,10 @@ pub fn point(target: Target, over: bool) {
     crate::ANIMATE_UNTIL.fetch_max(now + rc::CARD_OPEN_MS + 50, Relaxed);
 }
 
+pub fn over(host: &str) -> bool {
+    POINTED.lock().expect("rail hover").as_ref().is_some_and(|p| p.over && matches!(&p.target, Target::Card(h) if h == host))
+}
+
 fn settle(q: &mut Pointed, now: i64) -> bool {
     let (open_ms, close_ms) = q.target.delays();
     if q.over && now - q.entered >= open_ms {
