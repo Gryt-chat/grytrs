@@ -110,6 +110,11 @@ impl Client {
                     o.external_emojis = Some(next);
                     ("externalEmojis", next)
                 }
+                "ov-keep-emoji" => {
+                    let next = !o.keep_emojis.unwrap_or(false);
+                    o.keep_emojis = Some(next);
+                    ("keepEmojis", next)
+                }
                 "ov-link" => {
                     let next = !o.link_history.unwrap_or(false);
                     o.link_history = Some(next);
@@ -349,7 +354,9 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         page = page.child(
             section(so::EXTERNAL_EMOJI)
                 .child(switch_row("ov-emoji", on, so::EXTERNAL_EMOJI_SWITCH, can_edit, cx))
-                .child(note(so::EXTERNAL_EMOJI_NOTE, t::MUTED)),
+                .child(note(so::EXTERNAL_EMOJI_NOTE, t::MUTED))
+                .children(s.keep_emojis.map(|keep| switch_row("ov-keep-emoji", keep, so::KEEP_EMOJI_SWITCH, can_edit, cx)))
+                .children(s.keep_emojis.map(|_| note(so::KEEP_EMOJI_NOTE, t::MUTED))),
         );
     }
 

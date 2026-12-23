@@ -345,6 +345,7 @@ fn snapshot(st: &Shared) -> Value {
             "spamFilter": st.overview.spam_filter,
             "media": st.overview.media.map(|(c, v)| format!("checked={c} video={v}")),
             "externalEmojis": st.overview.external_emojis,
+            "keepEmojis": st.overview.keep_emojis,
             "displayName": st.overview.display_name,
             "description": st.overview.description,
             "limitsMb": [&st.overview.avatar_max_mb, &st.overview.upload_max_mb, &st.overview.emoji_max_mb],
