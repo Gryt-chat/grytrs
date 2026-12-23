@@ -12490,16 +12490,18 @@ impl Render for Client {
             self.messages.scroll_to_end();
         }
         self.settle_jump(&view);
+        let dms_open = view.panel == Panel::Messages;
         let items: Vec<RailItem> = self
             .servers
             .iter()
-            .map(|s| {
+            .enumerate()
+            .map(|(ix, s)| {
                 let st = s.shared.lock().expect("ui state");
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
                 remember_server_look(&s.host, st.secure, st.server_icon.as_deref());
                 RailItem {
                     icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
-                    video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()),
+                    video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()).filter(|_| (ix == self.active && !dms_open) || rail_hover::over(&s.host)),
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread,
@@ -12547,7 +12549,6 @@ impl Render for Client {
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
-        let dms_open = view.panel == Panel::Messages;
         let rail_key = rail_cache::key(&rail_cache::Inputs {
             items: &items,
             active: if dms_open { usize::MAX } else { self.active },

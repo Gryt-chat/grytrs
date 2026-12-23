@@ -214,7 +214,7 @@ pub fn ensure_default_channels(db: &Connection, cfg: &crate::Config, now_ms: i64
     upsert_seed_channel(db, "general", "General", false, 10.0, Some("General text chat"), &now)?;
     upsert_seed_channel(db, "random", "Random", false, 20.0, Some("Random discussions and off-topic chat"), &now)?;
     let (voice_id, voice_name) = (or(&cfg.voice_channel_id, "voice", 64), or(&cfg.voice_channel_name, "Voice Chat", 80));
-    upsert_seed_channel(db, &voice_id, &voice_name, true, 30.0, Some("Voice communication channel"), &now)?;
+    upsert_seed_channel(db, &voice_id, &voice_name, true, 30.0, None, &now)?;
     if let Some(Value::Array(extra)) = cfg.additional_channels.as_deref().and_then(|s| serde_json::from_str(s).ok()) {
         let mut pos = 40.0;
         for ch in extra.iter().filter(|c| js::truthy(Some(c))) {

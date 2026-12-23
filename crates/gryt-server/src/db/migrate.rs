@@ -147,6 +147,8 @@ pub(super) fn run(conn: &Connection, fresh: &Connection) -> rusqlite::Result<()>
             _ => {}
         }
     }
+    // The old default said nothing the speaker icon doesn't.
+    conn.execute("UPDATE channels SET description = NULL WHERE type = 'voice' AND description = 'Voice communication channel'", [])?;
     conn.execute("UPDATE users SET created_at = last_seen WHERE created_at = '' OR created_at IS NULL", [])?;
     for sql in later {
         conn.execute_batch(sql)?;
