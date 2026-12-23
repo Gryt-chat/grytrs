@@ -244,6 +244,8 @@ fn handle(corner: Corner, cx: &mut Context<Client>) -> AnyElement {
         .size(px(14.0))
         .rounded(px(3.0))
         .bg(rgb(0xffffff))
+        .border_1()
+        .border_color(rgba(0x0a0b0f59))
         .cursor(if west == north { gpui::CursorStyle::ResizeUpLeftDownRight } else { gpui::CursorStyle::ResizeUpRightDownLeft })
         .tooltip(ui::tip(format!(
             "Resize from the {}",
