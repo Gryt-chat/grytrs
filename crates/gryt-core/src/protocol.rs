@@ -277,6 +277,8 @@ pub struct ServerInfo {
     #[serde(default)]
     pub version: Option<String>,
     #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
     pub is_owner: bool,
     #[serde(default)]
     pub roles: Vec<Role>,
