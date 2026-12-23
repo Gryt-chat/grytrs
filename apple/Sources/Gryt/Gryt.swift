@@ -1425,7 +1425,6 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmDevicesChanged
     case dmNotice(conversationId: String, peer: String, text: String?, actions: [NoticeAction])
     case dmTold(String)
-    case mlsError(String)
     case approveAsk(ApproveAsk)
     case link(Pairing)
     case linkCommitting
@@ -1664,7 +1663,6 @@ public enum Event: Decodable, Sendable, Equatable {
         case "dm_notice":
             self = .dmNotice(conversationId: try c.decode(String.self, forKey: .conversationId), peer: try c.decode(String.self, forKey: .peer), text: try c.decodeIfPresent(String.self, forKey: .text), actions: try c.decode([NoticeAction].self, forKey: .actions))
         case "dm_told": self = .dmTold(try c.decode(String.self, forKey: .text))
-        case "mls_error": self = .mlsError(try c.decode(String.self, forKey: .message))
         case "approve_ask": self = .approveAsk(try ApproveAsk(from: decoder))
         case "link": self = .link(try Pairing(from: decoder))
         case "link_committing": self = .linkCommitting

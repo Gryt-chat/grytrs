@@ -319,7 +319,8 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
         if (connection.status == ConnectionStatus.Ready) if (group) connection.open(conversation.id) else connection.openDm(conversation)
     }
     BackHandler { shell.openDm = null }
-    val notice = dmNotice(connection.dmModes[conversation.id], conversation)
+    val problem = connection.dmNotices[conversation.id]
+    val notice = problem?.text ?: dmNotice(connection.dmModes[conversation.id], conversation)
     val people = listOfNotNull(conversation.other) + conversation.members
     fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: connection.members.firstOrNull { it.id == id }?.name ?: id
     val held = connection.held?.takeIf { it.conversation == conversation.id }
@@ -378,7 +379,24 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
                 contentAlignment = Alignment.Center,
             ) { IconView(if (ringing) Icon.PhoneDisconnectFill else Icon.PhoneFill, 20.dp, c.text) }
         }
-        notice?.let { Txt(it, c.danger, 13.sp, Modifier.fillMaxWidth().background(c.surfaceRaised).padding(horizontal = space(4), vertical = space(2)), align = TextAlign.Center) }
+        notice?.let {
+            Column(
+                Modifier.fillMaxWidth().background(c.surfaceRaised).padding(horizontal = space(4), vertical = space(2)),
+                verticalArrangement = Arrangement.spacedBy(space(2)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Txt(it, c.danger, 13.sp, align = TextAlign.Center)
+                problem?.actions?.forEach { a ->
+                    GrytButton(a.label, Tone.Neutral, size = ButtonSize.Small) {
+                        if (a.action == "remove_devices") {
+                            shell.openDm = null
+                            shell.tab = Tab.You
+                            shell.youPage = YouPage.Devices
+                        } else connection.dmAsk(conversation.id, a.action, problem.peer)
+                    }
+                }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val messages = (if (group) connection.messages else connection.dms)[conversation.id]
             when {

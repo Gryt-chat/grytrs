@@ -47,9 +47,9 @@ struct ShellView: View {
             } message: { _ in
                 Text("Get the notifications you'd get with the app open, even when it's closed.")
             }
-            .confirmationDialog(shell.approveAsking?.ask.title ?? "", isPresented: Binding(get: { shell.approveAsking != nil }, set: { if !$0 { shell.approveAsking = nil } }), titleVisibility: .visible, presenting: shell.approveAsking?.ask) { ask in
+            .alert(shell.approveAsks.first?.ask.title ?? "", isPresented: Binding(get: { !shell.approveAsks.isEmpty }, set: { _ in }), presenting: shell.approveAsks.first?.ask) { ask in
                 Button(ask.approve) { shell.answerApprove(true) }
-                Button(ask.notMe, role: .destructive) { shell.answerApprove(false) }
+                Button(ask.notMe) { shell.answerApprove(false) }
             } message: { ask in
                 Text(ask.body)
             }

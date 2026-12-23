@@ -197,6 +197,7 @@ final class ServerConnection {
             return
         }
         self.session = session
+        dmNotices = [:]
         session.onVideo { VideoFeed.shared.frame(user: $0, track: $1, codec: $2, data: $3) }
         let env = ProcessInfo.processInfo.environment
         try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"]))
@@ -770,7 +771,7 @@ final class ServerConnection {
             if ownDevices != nil { listDevices() }
         case let .dmNotice(conversationId, peer, text, actions):
             dmNotices[conversationId] = text.map { DmNotice(peer: peer, text: $0, actions: actions) }
-        case let .dmTold(text), let .mlsError(text):
+        case let .dmTold(text):
             onChatError(text)
         case let .approveAsk(ask):
             onApproveAsk(ask)
@@ -962,7 +963,7 @@ final class Shell {
     var moderating: Moderating?
     var menuFor: JoinedServer?
     var toast: Toast?
-    var approveAsking: (host: String, ask: ApproveAsk)?
+    var approveAsks: [(host: String, ask: ApproveAsk)] = []
     var openChannels: [String: String] = [:] { didSet { lastChannels.merge(openChannels) { $1 } } }
     var lastChannels: [String: String] { didSet { UserDefaults.standard.set(lastChannels, forKey: "gryt.lastChannels") } }
     var openDm: DmTarget?
@@ -1346,8 +1347,8 @@ final class Shell {
     }
 
     func answerApprove(_ approve: Bool) {
-        guard let asking = approveAsking else { return }
-        approveAsking = nil
+        guard !approveAsks.isEmpty else { return }
+        let asking = approveAsks.removeFirst()
         if approve {
             tab = .you
             youPath = [.linkOther]
@@ -1546,7 +1547,7 @@ final class Shell {
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
-        connection.onApproveAsk = { [weak self] in self?.approveAsking = (server.host, $0) }
+        connection.onApproveAsk = { [weak self] in self?.approveAsks.append((server.host, $0)) }
         connection.onMlsReady = { [weak self] in
             self?.sendReady(force: false)
             self?.pushReady(connection)
