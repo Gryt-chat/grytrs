@@ -146,7 +146,6 @@ fn set_value(d: &mut GrytTheme, a: Appearance, key: &str, value: String) {
 
 fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     let a = appearance();
-    crate::colour_picker::take_eyedropper(cx);
     if let Some(families) = with(|e| std::mem::take(&mut e.fresh).then(|| e.families.clone())).flatten() {
         for (i, key) in FIELDS.iter().enumerate().skip(DRAFT_FIELDS) {
             let text = key.strip_prefix("font:").and_then(|r| families.get(r)).cloned().unwrap_or_default();
