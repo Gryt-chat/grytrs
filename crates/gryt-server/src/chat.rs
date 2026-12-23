@@ -193,6 +193,9 @@ pub(crate) fn enrich_attachments(state: &State, db: &Connection, messages: Vec<M
                     for (k, val) in [("file_id", v.clone()), ("mime", json!(f.mime)), ("size", json!(f.size)), ("original_name", json!(f.original_name)), ("width", json!(f.width)), ("height", json!(f.height)), ("has_thumbnail", f.has_thumbnail.into())] {
                         a.insert(k.into(), val);
                     }
+                    if let Some(p) = &f.palette {
+                        a.insert("palette".into(), p.clone());
+                    }
                     Value::Object(a)
                 }
             }

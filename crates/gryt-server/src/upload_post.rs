@@ -393,9 +393,46 @@ fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64, 
     let claimed = (dimension(form.text("width")), dimension(form.text("height")));
     let id = crate::db::members::random_uuid();
     Ok(match store_file(state, db, path, *size, mime, name, form.text("sealed") == Some("1"), uploader, max, &id, claimed, picture)? {
-        Ok((key, quarantined)) => json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined })),
+        Ok((key, quarantined)) => {
+            placeholder(db, &id, claimed, form.text("palette"))?;
+            json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined }))
+        }
         Err((status, code, message)) => error(status, code, &message),
     })
+}
+
+// What the sender says the picture looks like, shown until the worker is done. The worker writes the real size.
+fn placeholder(db: &Connection, id: &str, claimed: (Option<i64>, Option<i64>), palette: Option<&str>) -> rusqlite::Result<()> {
+    let palette = palette.and_then(|p| gryt_image_worker::colour::from_json(&serde_json::from_str(p).ok()?)).filter(|p| !p.is_empty());
+    let palette = palette.map(|p| gryt_image_worker::colour::to_json(&p).to_string());
+    let (w, h) = match claimed {
+        (Some(w), Some(h)) if w.max(h) <= crate::video_dims::MAX_SIDE => (Some(w), Some(h)),
+        _ => (None, None),
+    };
+    db.execute(
+        "UPDATE files SET palette = ?, width = COALESCE(width, ?), height = COALESCE(height, ?) WHERE file_id = ? AND mime LIKE 'image/%'",
+        rusqlite::params![palette, w, h, id],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn a_picture_keeps_only_a_placeholder_that_reads() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE files (file_id TEXT, mime TEXT, width INTEGER, height INTEGER, palette TEXT); INSERT INTO files VALUES ('new', 'image/png', NULL, NULL, NULL), ('done', 'image/avif', 9, 8, NULL), ('sealed', 'application/octet-stream', NULL, NULL, NULL);").unwrap();
+    let row = |id: &str| db.query_row("SELECT width, height, palette FROM files WHERE file_id = ?", [id], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<String>>(2)?))).unwrap();
+    let good = r##"[{"x":0.5,"y":0.25,"color":"#a1b2c3"}]"##;
+    for id in ["new", "done", "sealed"] {
+        placeholder(&db, id, (Some(300), Some(200)), Some(good)).unwrap();
+    }
+    assert_eq!(row("new"), (Some(300), Some(200), Some(good.into())));
+    assert_eq!(row("done"), (Some(9), Some(8), Some(good.into())), "a known size stays");
+    assert_eq!(row("sealed"), (None, None, None));
+    db.execute("UPDATE files SET width = NULL, height = NULL", []).unwrap();
+    for bad in ["[]", "nope", r#"[{"x":0.5,"y":0.5,"color":"red"}]"#, r##"[{"x":7,"y":0.5,"color":"#a1b2c3"}]"##] {
+        placeholder(&db, "new", (Some(i64::MAX), Some(1)), Some(bad)).unwrap();
+        assert_eq!(row("new"), (None, None, None), "{bad}");
+    }
 }
 
 const IMAGE_VALIDATION_MAX_BYTES: u64 = 64 * 1024 * 1024;
