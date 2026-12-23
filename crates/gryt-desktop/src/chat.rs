@@ -3963,11 +3963,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
             .unwrap_or_else(|| "Pick a channel".to_string())
     });
-    let glyph = gryt_core::chat_view::header_glyph(
-        channel.is_some_and(|c| c.layout.as_deref() == Some("forum")),
-        channel.is_some_and(|c| c.automated),
-        channel.is_some_and(|c| c.kind == "voice"),
-    );
     let description = channel.map(|c| c.description.clone()).unwrap_or_default();
     let lead = div()
         .flex()
@@ -3989,23 +3984,11 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .text_size(px(16.0))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child(icons::icon(
-                    match glyph {
-                        _ if tiny_dm => icons::CHAT_TEARDROP_TEXT_FILL,
-                        _ if dm.is_some() => icons::USER_FILL,
-                        gryt_core::chat_view::Glyph::Forum => icons::CHATS_TEARDROP_FILL,
-                        gryt_core::chat_view::Glyph::Automated => icons::ROBOT_FILL,
-                        gryt_core::chat_view::Glyph::Voice => icons::SPEAKER_HIGH_FILL,
-                        gryt_core::chat_view::Glyph::Chat => icons::CHAT_TEARDROP_TEXT_FILL,
-                    },
-                    18.0,
-                    view.channels
-                        .iter()
-                        .find(|c| Some(c.id.as_str()) == view.open.as_deref())
-                        .filter(|_| dm.is_none() && !tiny_dm)
-                        .and_then(crate::poster::tint)
-                        .unwrap_or(t::NEUTRAL_11),
-                ))
+                .child(match channel {
+                    Some(c) => crate::channel_look::glyph(c, 18.0, crate::poster::tint(c).unwrap_or(t::NEUTRAL_11)),
+                    None if dm.is_some() && !tiny_dm => icons::icon(icons::USER_FILL, 18.0, t::NEUTRAL_11),
+                    None => icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 18.0, t::NEUTRAL_11),
+                })
         }))
         .child(match dm_parts {
             Some((face, subtitle)) => div()

@@ -366,6 +366,8 @@ pub struct Channel {
     pub poster: Option<serde_json::Value>,
     #[serde(default)]
     pub color: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
     #[serde(default, rename = "myPermissions")]
     pub my_permissions: Option<Vec<String>>,
     #[serde(default, rename = "canSend")]

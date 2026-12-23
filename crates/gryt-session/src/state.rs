@@ -328,6 +328,7 @@ pub struct ChannelRow {
     pub forum_tags: Vec<gryt_core::forum_tags::Tag>,
     pub poster: Option<gryt_core::channel_poster::Poster>,
     pub colour: Option<String>,
+    pub icon: Option<&'static str>,
     pub answers: gryt_core::permissions::ChannelAnswers,
 }
 
@@ -546,6 +547,7 @@ impl ServerState {
                 forum_tags: c.forum_tags,
                 poster: gryt_core::channel_poster::parse(c.poster.as_ref()),
                 colour: gryt_core::channel_poster::colour(c.color.as_deref()),
+                icon: c.icon.as_deref().and_then(gryt_core::card_icons::known),
                 answers: gryt_core::permissions::ChannelAnswers { my_permissions: c.my_permissions, can_send: c.can_send, can_join: c.can_join },
             })
             .collect();

@@ -16,6 +16,7 @@ pub enum Menu {
     Bitrate,
     Poster,
     Fill,
+    Icon,
 }
 
 pub const BITRATES: [(&str, Option<i64>); 7] = [
@@ -242,7 +243,7 @@ pub fn edit(
                 }
             }
             if page == Page::Look {
-                body.push(crate::channel_look::page(view, cx));
+                body.push(crate::channel_look::page(view, fields.icon, cx));
             }
             if page == Page::Notifications {
                 body.push(levels(view, cx));
@@ -600,6 +601,7 @@ pub struct EditFields<'a> {
     pub label: &'a gpui::Entity<crate::composer::Composer>,
     pub height: &'a gpui::Entity<crate::composer::Composer>,
     pub tags: &'a gpui::Entity<crate::composer::Composer>,
+    pub icon: &'a gpui::Entity<crate::composer::Composer>,
 }
 
 pub fn spacer_height(typed: &str) -> i64 {

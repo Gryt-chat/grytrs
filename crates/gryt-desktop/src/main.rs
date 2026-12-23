@@ -861,6 +861,8 @@ pub struct Shared {
     pub edit_page: sidebar_edit::Page,
     pub edit_poster: Option<serde_json::Value>,
     pub edit_colour: Option<String>,
+    pub edit_icon: Option<&'static str>,
+    pub edit_icon_at: usize,
     pub edit_ptt: bool,
     pub edit_rnnoise: bool,
     pub edit_esports: bool,
@@ -1309,6 +1311,7 @@ struct Client {
     create_desc: gpui::Entity<composer::Composer>,
     create_tag: gpui::Entity<composer::Composer>,
     edit_tag: gpui::Entity<composer::Composer>,
+    edit_icon_search: gpui::Entity<composer::Composer>,
     folder_name: gpui::Entity<composer::Composer>,
     group_name_field: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
@@ -3327,9 +3330,14 @@ impl Client {
                         "menu" => {
                             let which = match rest.trim() {
                                 "bitrate" => Some(sidebar_edit::Menu::Bitrate),
+                                "icon" => Some(sidebar_edit::Menu::Icon),
                                 _ => None,
                             };
                             self.shared.lock().expect("ui state").edit_menu = which;
+                        }
+                        "iconsearch" => {
+                            let field = self.edit_icon_search.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
                         }
                         "name" => {
                             let field = self.edit_name.clone();
@@ -8787,6 +8795,7 @@ impl Client {
             st.edit_page = sidebar_edit::Page::Overview;
             st.edit_poster = channel.as_ref().and_then(|c| c.poster.as_ref()).map(gryt_core::channel_poster::to_value);
             st.edit_colour = channel.as_ref().and_then(|c| c.colour.clone());
+            st.edit_icon = channel.as_ref().and_then(|c| c.icon);
             st.edit_item = Some(item.clone());
         }
         {
@@ -8907,7 +8916,7 @@ impl Client {
     }
 
     pub fn pick_edit_option(&mut self, which: sidebar_edit::Menu, value: Option<String>) {
-        if matches!(which, sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill) {
+        if matches!(which, sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill | sidebar_edit::Menu::Icon) {
             channel_look::pick(self, which, value);
             self.shared.lock().expect("ui state").edit_menu = None;
             return;
@@ -8917,7 +8926,7 @@ impl Client {
             sidebar_edit::Menu::Bitrate => {
                 st.edit_bitrate = value.and_then(|v| v.parse().ok())
             }
-            sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill => {}
+            sidebar_edit::Menu::Poster | sidebar_edit::Menu::Fill | sidebar_edit::Menu::Icon => {}
         }
         st.edit_menu = None;
     }
@@ -10334,15 +10343,11 @@ fn sidebar_row(
             })
             .when(tint > 0.0 && !selected && !icons, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
             .child(
-                div().flex().flex_none().items_center().child(icons::icon(
-                    if locked {
-                        icons::LOCK_SIMPLE_FILL
-                    } else {
-                        create_channel::glyph(gryt_core::channel_kind::from_fields(Some(&c.kind), c.layout.as_deref(), c.automated))
-                    },
-                    if apple && !icons { 18.0 } else { 16.0 },
-                    if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) },
-                )),
+                div().flex().flex_none().items_center().child({
+                    let size = if apple && !icons { 18.0 } else { 16.0 };
+                    let colour = if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) };
+                    if locked { icons::icon(icons::LOCK_SIMPLE_FILL, size, colour) } else { channel_look::glyph(&c, size, colour) }
+                }),
             )
             .children((!icons).then(|| {
                 div()
@@ -13050,6 +13055,7 @@ impl Render for Client {
                     label: &self.edit_label,
                     height: &self.edit_height,
                     tags: &self.edit_tag,
+                    icon: &self.edit_icon_search,
                 },
                 cx,
             )),
@@ -14993,6 +14999,7 @@ fn main() {
                     f.keys_pass = true;
                     f
                 });
+                let edit_icon_search = card_field(cx, channel_look::ICON_SEARCH, 64);
                 let edit_tag = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
                     f.keys_pass = true;
@@ -15386,6 +15393,7 @@ fn main() {
                     topic_body,
                     create_tag,
                     edit_tag,
+                    edit_icon_search,
                     folder_name,
                     group_name_field,
                     edit_name,

@@ -80,6 +80,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("channels", &["forum_tags TEXT"]),
     ("channels", &["poster TEXT"]),
     ("channels", &["color TEXT"]),
+    ("channels", &["icon TEXT"]),
     ("threads", &["tags TEXT"]),
     ("threads", &["answer_message_id TEXT"]),
     ("messages", &["cards TEXT"]),
