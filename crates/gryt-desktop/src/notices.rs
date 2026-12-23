@@ -149,7 +149,7 @@ pub fn for_server(view: &Shared) -> Option<gryt_core::security_notices::ServerNo
     }
     load();
     let notices = feed().lock().expect("changelog").clone()?;
-    sn::notice_for_server(&notices, view.version.as_deref(), view.engine.as_deref(), &dismissed(&view.host))
+    sn::notice_for_server(&notices, view.version.as_deref(), view.server_engine.as_deref(), &dismissed(&view.host))
 }
 
 pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {

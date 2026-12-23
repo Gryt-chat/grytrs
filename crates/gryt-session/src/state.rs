@@ -83,7 +83,7 @@ pub struct ServerState {
     pub plan_mode: Option<String>,
     pub plan_dates: gryt_core::plan_mode::Dates,
     pub version: Option<String>,
-    pub engine: Option<String>,
+    pub server_engine: Option<String>,
     pub sfu_hosts: Vec<String>,
     pub forum: Forum,
     pub overview: Overview,
@@ -364,7 +364,7 @@ impl ServerState {
             deleted_at: info.plan_deleted_at.map(|v| v as i64),
         };
         self.version = info.version.clone();
-        self.engine = info.engine.clone();
+        self.server_engine = info.engine.clone();
         self.sfu_hosts = sfu_hosts.to_vec();
     }
 
