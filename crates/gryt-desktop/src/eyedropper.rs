@@ -128,7 +128,12 @@ fn finish(picked: Option<String>, cx: &mut App) {
         crate::wake();
     }
     if let Some((handle, _)) = OPEN.lock().expect("eyedropper").take() {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        // The click comes from this very window, which can't be updated again until its handler returns.
+        cx.defer(move |cx| {
+            if let Err(e) = handle.update(cx, |_, window, _| window.remove_window()) {
+                eprintln!("eyedrop  could not close: {e}");
+            }
+        });
     }
     cx.refresh_windows();
 }
@@ -147,6 +152,7 @@ struct Dropper {
     image: Arc<gpui::RenderImage>,
     shot: Arc<Shot>,
     focus: FocusHandle,
+    shown: bool,
 }
 
 #[cfg(windows)]
@@ -199,7 +205,18 @@ pub fn start(scale: f32, cx: &mut App) -> bool {
         let opened = cx.open_window(options, move |window, cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
-            cx.new(|_| Dropper { image, shot: held, focus })
+            cx.new(|cx| {
+                // It covers the screen, so switching away from it puts it away too.
+                cx.observe_window_activation(window, |this: &mut Dropper, window, cx| {
+                    if window.is_window_active() {
+                        this.shown = true;
+                    } else if this.shown {
+                        cancel(cx);
+                    }
+                })
+                .detach();
+                Dropper { image, shot: held, focus, shown: false }
+            })
         });
         match opened {
             Ok(handle) => {

@@ -126,7 +126,7 @@ fn colour_of(hex: &str) -> gpui::Rgba {
     crate::member_card::css_colour(hex).unwrap_or_else(|| gpui::rgb(0x000000))
 }
 
-pub fn take_eyedropper(cx: &mut Context<Client>) {
+fn take_eyedropper(cx: &mut Context<Client>) {
     let Some(hex) = crate::eyedropper::take() else { return };
     let Some((key, on_pick)) = with_pick(|p| {
         if let Some(hsv) = hex_to_hsv(&hex) {
@@ -146,6 +146,7 @@ pub fn take_eyedropper(cx: &mut Context<Client>) {
 }
 
 pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    take_eyedropper(cx);
     let mut held = PICK.lock().expect("colour picker");
     let p = held.as_mut()?;
     if p.drag.is_none() && !p.pending && hsv_to_hex(p.hsv) != value {
