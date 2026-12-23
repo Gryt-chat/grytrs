@@ -309,7 +309,7 @@ pub fn swatch(c1: &str, pattern: Option<&str>, w: f32, h: f32) -> gpui::Div {
         .h(px(h))
         .text_color(look.ink)
         .children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(r))))
-        .children(look.pattern.as_deref().and_then(|url| pattern_layer(url, w, h, 0.0, h, 0.0, r)))
+        .children(look.pattern.as_deref().and_then(|url| pattern_image(url, w, h)).map(|i| gpui::img(i).absolute().inset_0().size_full().rounded(px(r))))
 }
 
 fn quiet(p: &Poster, name: String, topic: Option<String>) -> AnyElement {
