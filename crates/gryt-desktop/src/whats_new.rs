@@ -183,8 +183,8 @@ fn line_with_post(id: &str, line: &str, post: Option<&str>) -> AnyElement {
 
 fn thanks(sponsor: Option<&str>) -> Option<gpui::Div> {
     let (text, name) = wn::thanks(sponsor.filter(|s| !s.trim().is_empty())?.trim());
-    let bold = gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() };
-    Some(div().text_size(px(14.4)).line_height(px(14.4 * 1.52)).text_color(rgb(t::TEXT)).child(gpui::StyledText::new(text).with_highlights(vec![(name, bold)])))
+    let line = crate::ui::with_bold(&text[..name.start], &text[name.clone()], &text[name.end..], t::TEXT);
+    Some(div().mt(px(10.0)).text_size(px(14.4)).line_height(px(14.4 * 1.52)).text_color(rgb(t::TEXT)).child(line))
 }
 
 fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
