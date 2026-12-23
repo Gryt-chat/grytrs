@@ -124,7 +124,7 @@ fn fallback_channels(state: &State) -> (Vec<Value>, Vec<Value>) {
     let channels = vec![
         json!({ "name": "General", "type": "text", "id": "general", "description": "General text chat" }),
         json!({ "name": "Random", "type": "text", "id": "random", "description": "Random discussions and off-topic chat" }),
-        json!({ "name": state.cfg.voice_channel_name.clone().unwrap_or("Voice Chat".into()), "type": "voice", "id": voice_id, "description": "Voice communication channel" }),
+        json!({ "name": state.cfg.voice_channel_name.clone().unwrap_or("Voice Chat".into()), "type": "voice", "id": voice_id }),
     ];
     let items = channels.iter().enumerate().map(|(i, c)| json!({ "id": format!("sb_fallback_{}", c["id"].as_str().unwrap()), "kind": "channel", "position": (i + 1) * 10, "channelId": c["id"] })).collect();
     (channels, items)
