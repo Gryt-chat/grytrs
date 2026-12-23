@@ -642,8 +642,7 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
     let hint = so::icon_hint(s.uploading_icon, s.clearing_icon, can_edit);
     let busy = s.uploading_icon || s.clearing_icon;
     let name = if s.display_name.is_empty() { view.host.clone() } else { s.display_name.clone() };
-    let picture = crate::images::cache()
-        .get(&format!("{}/icon", view.http_base()))
+    let picture = crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref())
         .filter(|_| s.has_icon)
         .unwrap_or_else(|| crate::owls::for_server(&name));
     let video = crate::server_icon_video(&view.host, view.secure, view.server_icon.as_deref()).filter(|_| s.has_icon);

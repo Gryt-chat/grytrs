@@ -30,13 +30,11 @@ impl Cache {
     pub fn wrap(&self, content: AnyElement, key: u64, live: bool, fixed: Option<StyleRefinement>, cx: &mut App) -> AnyElement {
         let (view, steady) = {
             let mut held = self.held.borrow_mut();
-            if let Some(h) = held.as_ref().filter(|h| !live && h.key == key) {
-                (h.view.clone(), true)
-            } else {
-                let view = cx.new(|_| Slotted { slot: None });
-                *held = Some(Held { view: view.clone(), key });
-                (view, false)
-            }
+            // One view for good: a press and a hover live under the view's id, so a new one between press and release eats the click.
+            let h = held.get_or_insert_with(|| Held { view: cx.new(|_| Slotted { slot: None }), key: !key });
+            let steady = !live && h.key == key;
+            h.key = if live { !key } else { key };
+            (h.view.clone(), steady)
         };
         view.update(cx, |v, _| v.slot = Some(content));
         let style = fixed.or_else(|| {
