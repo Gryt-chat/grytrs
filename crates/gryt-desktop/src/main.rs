@@ -10008,27 +10008,32 @@ impl Client {
     }
 }
 
+// What the row's own badge counts, so the pill never points at a row without one.
+fn row_activity(view: &Shared, selected: bool, id: &str, threads: usize) -> (usize, usize) {
+    let silent = notify_prefs::muted(view, id);
+    let unread = gryt_core::unread::row_waiting(selected, silent, view.unread.get(id).copied().unwrap_or(0), threads);
+    (unread, if silent { 0 } else { view.mentions.get(id).copied().unwrap_or(0) })
+}
+
 // Off-screen activity on one side: its mentions, and the row a click goes to, as UnreadScroller picks it.
 fn waiting(
     scroll: &gpui::ScrollHandle,
-    view: &Shared,
-    drawn: &[(usize, String)],
+    drawn: &[(usize, (usize, usize))],
     above: bool,
 ) -> Option<(usize, usize)> {
     let viewport = scroll.bounds();
     let mut off: Vec<(usize, usize)> = Vec::new();
-    for (ix, id) in drawn.iter() {
-        let mentions = view.mentions.get(id.as_str()).copied().unwrap_or(0);
-        if view.unread.get(id.as_str()).copied().unwrap_or(0) == 0 && mentions == 0 {
+    for &(ix, (unread, mentions)) in drawn {
+        if unread == 0 && mentions == 0 {
             continue;
         }
-        let Some(row) = list_row(*ix) else { continue };
+        let Some(row) = list_row(ix) else { continue };
         if row.size.height <= px(0.0) {
             continue;
         }
         let middle = row.origin.y + row.size.height / 2.0;
         if if above { middle < viewport.origin.y } else { middle > viewport.bottom() } {
-            off.push((*ix, mentions));
+            off.push((ix, mentions));
         }
     }
     if above {
@@ -10440,25 +10445,26 @@ fn sidebar(
         gryt_core::sidebar::flatten(&items, &view.collapsed, !view.permissions.iter().any(|p| p == "manage_channels"))
     };
     let hidden_line = hiding.map(|(_, n)| n).filter(|n| *n > 0).map(|n| hidden_muted_line(n, view.host.clone(), cx));
-    let drawn: Vec<(usize, String)> = rows
+    let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
+    let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
+    let drawn: Vec<(usize, (usize, usize))> = rows
         .iter()
         .enumerate()
         .filter(|(_, r)| r.item.kind == gryt_core::sidebar::Kind::Channel)
         .map(|(ix, r)| {
-            (ix, r.item.channel_id.clone().unwrap_or_else(|| r.item.id.clone()))
+            let id = r.item.channel_id.as_ref().unwrap_or(&r.item.id);
+            (ix, row_activity(view, open.as_deref() == Some(id.as_str()), id, thread_unread.get(id).copied().unwrap_or(0)))
         })
         .collect();
 
     let icons = view.channel_icons();
     crate::call_motion::step_scroll("channels", &scroll);
-    let waiting_above = waiting(&scroll, view, &drawn, true);
-    let waiting_below = waiting(&scroll, view, &drawn, false);
+    let waiting_above = waiting(&scroll, &drawn, true);
+    let waiting_below = waiting(&scroll, &drawn, false);
     let fade_above = waiting_above.map(|_| list_edge_fade(true));
     let fade_below = waiting_below.map(|_| list_edge_fade(false));
     let pill_above = waiting_above.map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
     let pill_below = waiting_below.map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
-    let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
-    let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
     let mentions = view.mentions.clone();
     let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();

@@ -77,6 +77,14 @@ pub fn target(href: &str) -> Option<Target> {
     None
 }
 
+// Where a member mention ends when it was stored without its `)`, which older messages can be.
+pub fn unclosed(href: &str) -> Option<usize> {
+    let id = href.strip_prefix("mention:user_")?.as_bytes().get(..36)?;
+    let uuid = id.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() });
+    let end = "mention:user_".len() + 36;
+    (uuid && !href[end..].starts_with(')')).then_some(end)
+}
+
 pub fn channel_href(id: &str, host: Option<&str>) -> String {
     match host {
         Some(h) => format!("channel:{h}/{id}"),
@@ -236,7 +244,7 @@ fn plain_mention_tokens(text: &str, channel_name: &dyn Fn(&str, Option<&str>) ->
     out
 }
 
-fn mention_to_plain(label: &str) -> String {
+pub fn mention_to_plain(label: &str) -> String {
     let name = label.trim().trim_start_matches('@');
     if name.is_empty() {
         "@someone".to_string()
@@ -343,6 +351,16 @@ pub fn plain_text(raw: &str, channel_name: &dyn Fn(&str, Option<&str>) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_member_mention_without_its_end_still_ends() {
+        let id = "mention:user_00000000-0000-4000-8000-00000000000a";
+        assert_eq!(unclosed(id), Some(id.len()));
+        assert_eq!(unclosed(&format!("{id} hi (there)")), Some(id.len()));
+        for whole in [format!("{id})"), "mention:user_1".into(), "mention:everyone".into(), "https://gryt.chat".into(), format!("mention:user_{}", "é".repeat(30))] {
+            assert_eq!(unclosed(&whole), None, "{whole}");
+        }
+    }
 
     #[test]
     fn a_plain_at_nickname_names_a_member_as_the_server_pings() {

@@ -8,7 +8,8 @@ use crate::theme::{rgb, rgba};
 use crate::{theme as t, toasts, ui, Client};
 
 const FRAME: (f64, f64) = (300.0, 280.0);
-const PAD: f64 = 10.0;
+// With no card beside it the picture has the dialog to itself.
+const ALONE: (f64, f64) = (400.0, 400.0);
 const DIM: u32 = 0x0a0b0fad;
 
 struct Cropping {
@@ -114,7 +115,7 @@ fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: O
         if w as u64 * h as u64 > pc::MAX_PICTURE_PIXELS {
             return Err(pc::TOO_MANY_PIXELS);
         }
-        if pc::too_narrow(w as f64, h as f64, shape.aspect, FRAME, PAD) {
+        if pc::too_narrow(w as f64, h as f64, shape.aspect, FRAME, 0.0) {
             return Err(pc::TOO_NARROW);
         }
         Ok(reader.decode().map_err(|_| pc::CANT_OPEN)?.into_rgba8())
@@ -293,10 +294,9 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
     let shape = k.shape;
     let preview = k.preview.clone();
     let (w, h) = size(k);
-    let s = pc::fit(w, h, FRAME, PAD);
-    let (left, top) = ((FRAME.0 - w * s) / 2.0, (FRAME.1 - h * s) / 2.0);
-    let (bx, by, bw, bh) = ((left + k.bx.x * s) as f32, (top + k.bx.y * s) as f32, (k.bx.w * s) as f32, (k.bx.w / shape.aspect * s) as f32);
-    let (fw, fh) = (FRAME.0 as f32, FRAME.1 as f32);
+    let s = pc::fit(w, h, if banner || k.tab.is_some() { FRAME } else { ALONE }, 0.0);
+    let (bx, by, bw, bh) = ((k.bx.x * s) as f32, (k.bx.y * s) as f32, (k.bx.w * s) as f32, (k.bx.w / shape.aspect * s) as f32);
+    let (fw, fh) = ((w * s) as f32, (h * s) as f32);
     let shade = |l: f32, t: f32, w: f32, h: f32| div().absolute().left(px(l)).top(px(t)).w(px(w.max(0.0))).h(px(h.max(0.0))).bg(rgba(DIM));
     let frame = div()
         .id("picture-crop-frame")
@@ -304,10 +304,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .flex_none()
         .w(px(fw))
         .h(px(fh))
-        .overflow_hidden()
-        .rounded(px(t::radius_lg()))
-        .bg(rgb(t::SURFACE))
-        .child(gpui::img(gpui::ImageSource::Render(k.shown.clone())).absolute().left(px(left as f32)).top(px(top as f32)).w(px((w * s) as f32)).h(px((h * s) as f32)))
+        .child(gpui::img(gpui::ImageSource::Render(k.shown.clone())).absolute().inset_0().size_full())
         .when(shape.round, |f| f.child(gpui::img(hole(fw, fh, bx + bw / 2.0, by + bh / 2.0, bw / 2.0)).absolute().inset_0().size_full()))
         .when(!shape.round, |f| {
             f.child(shade(0.0, 0.0, fw, by))
@@ -315,7 +312,6 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
                 .child(shade(0.0, by, bx, bh))
                 .child(shade(bx + bw, by, fw - bx - bw, bh))
         })
-        .child(crate::ui::corner_caps(t::radius_lg(), rgb(t::SURFACE)).absolute().inset_0())
         .child(
             div()
                 .id("picture-crop-box")
@@ -367,7 +363,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .flex_col()
         .gap_3()
         .p_4()
-        .w(px(if side.is_some() { 672.0 } else { 640.0 }))
+        .w(px(if side.is_some() { 672.0 } else { ALONE.0 as f32 + 32.0 }))
         .max_w_full()
         .rounded(px(t::radius_surface()))
         .map(crate::ui::glass)
@@ -375,7 +371,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().text_size(px(t::TEXT_LG)).child(shape.title))
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} {}", shape.hint, pc::best_size(shape))))
-        .child(div().flex().flex_wrap().items_start().gap_4().child(frame).children(side))
+        .child(div().flex().flex_wrap().items_start().when(side.is_none(), |d| d.justify_center()).gap_4().child(frame).children(side))
         .child(
             div()
                 .flex()
