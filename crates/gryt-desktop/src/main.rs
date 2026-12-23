@@ -14351,6 +14351,15 @@ fn spawn_session(
                             contact_store::save_friends(&host);
                             st.contact.friends.ids =
                                 friends::store().ids_on(&host).into_iter().collect();
+                            let befriended = gryt_core::contact_filter::befriended(&st.filtered, &host, &st.contact.friends);
+                            if !befriended.is_empty() {
+                                for id in &befriended {
+                                    st.contact.knowledge.known.insert(id.clone());
+                                    st.filtered = gryt_core::contact_filter::dismiss(&st.filtered, &host, id);
+                                }
+                                contact_store::save_contact(&mut st);
+                                let _ = auto_tx.send(Command::ListDirectMessages);
+                            }
                         }
                         Event::FriendRequest(p) => {
                             let prefs = gryt_core::contact_prefs::resolve(

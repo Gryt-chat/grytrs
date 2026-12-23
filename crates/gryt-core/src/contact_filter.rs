@@ -490,6 +490,16 @@ pub fn dismiss(items: &[Item], host: &str, conversation_id: &str) -> Vec<Item> {
         .collect()
 }
 
+pub fn befriended(items: &[Item], host: &str, friends: &Friends) -> Vec<String> {
+    let ids: BTreeSet<String> = items
+        .iter()
+        .filter(|i| i.host == host && i.reason == Reason::Setting)
+        .filter(|i| i.from_id.as_deref().is_some_and(|f| friends.is_friend(f)))
+        .map(|i| i.conversation_id.clone())
+        .collect();
+    ids.into_iter().collect()
+}
+
 pub const KNOWLEDGE_KEY: &str = "gryt_contact_knowledge";
 pub const FILTERED_KEY: &str = "gryt_contact_filtered";
 
@@ -658,6 +668,29 @@ mod tests {
         );
         g.friends.ids.insert("them".into());
         assert_eq!(g.judge_message(&id, Some("them"), &p, 0), Judgement::Pass);
+    }
+
+    #[test]
+    fn a_new_friend_lets_only_their_setting_held_conversations_in() {
+        let item = |host: &str, id: &str, from: &str, reason| Item {
+            host: host.into(),
+            conversation_id: id.into(),
+            kind: Kind::Conversation,
+            reason,
+            from_id: Some(from.into()),
+            from_name: None,
+            count: 1,
+            last_at: 0,
+        };
+        let items = [
+            item("h", "dm_a", "them", Reason::Setting),
+            item("h", "dm_a", "them", Reason::Setting),
+            item("h", "dm_b", "stranger", Reason::Setting),
+            item("h", "dm_c", "them", Reason::Mismatch),
+            item("other", "dm_d", "them", Reason::Setting),
+        ];
+        let friends = Friends { ids: ["them".to_string()].into() };
+        assert_eq!(befriended(&items, "h", &friends), vec!["dm_a".to_string()]);
     }
 
     #[test]
