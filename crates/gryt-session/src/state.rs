@@ -76,6 +76,7 @@ pub struct ServerState {
     pub takes_video: bool,
     pub polls: bool,
     pub external_emojis: bool,
+    pub keep_emojis: bool,
     pub discord_bridge: bool,
     pub discord_offer: bool,
     pub discord_live: bool,
@@ -260,6 +261,7 @@ pub struct Overview {
     pub video_profiles: bool,
     pub media: Option<(bool, bool)>,
     pub external_emojis: Option<bool>,
+    pub keep_emojis: Option<bool>,
     pub link_history: Option<bool>,
     pub uploading_icon: bool,
     pub clearing_icon: bool,
@@ -343,6 +345,7 @@ impl ServerState {
         self.is_owner = info.is_owner;
         self.polls = info.polls;
         self.external_emojis = info.external_emojis;
+        self.keep_emojis = info.keep_emojis;
         self.plugins = gryt_core::server_plugins::announced(&info.plugins);
     }
 
@@ -943,6 +946,7 @@ impl ServerState {
         o.sensitivity = s.sensitivity;
         o.video_profiles = s.video_profiles;
         o.external_emojis = s.external_emojis;
+        o.keep_emojis = s.keep_emojis;
         o.link_history = s.link_history;
         o.media = s.media;
         o.has_icon = s.has_icon;

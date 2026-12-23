@@ -218,6 +218,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let mut description = state.cfg.description.clone().unwrap_or("A Gryt server".into());
     let (mut icon, mut avatar_max, mut upload_max) = (None, DEFAULT_AVATAR_MAX_BYTES, DEFAULT_UPLOAD_MAX_BYTES);
     let (mut external_emojis, mut plan_mode, mut stored_video_max, mut video_profiles) = (false, "active", None, true);
+    let mut keep_emojis = false;
     let (mut is_owner, mut role, mut role_ids, mut perms) = (false, members::FALLBACK_ROLE_ID.to_string(), Vec::new(), Vec::new());
     let mut role_defs = Vec::new();
     if let Ok(cfg) = members::server_config(&db) {
@@ -228,6 +229,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
             avatar_max = c.avatar_max_bytes.unwrap_or(avatar_max);
             upload_max = c.upload_max_bytes.unwrap_or(upload_max);
             external_emojis = c.external_emojis_enabled;
+            keep_emojis = c.keep_emojis;
             plan_mode = c.plan_mode;
             stored_video_max = c.plan_video_max.clone();
             video_profiles = c.video_profiles_enabled;
@@ -274,6 +276,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("uploads_checked", crate::upload_post::worker_clears().into()),
         ("video_profiles", (crate::upload_post::VIDEO.load(std::sync::atomic::Ordering::Relaxed) && video_profiles).into()),
         ("external_emojis", external_emojis.into()),
+        ("keep_emojis", keep_emojis.into()),
         ("video_max", video_max.unwrap_or(Value::Null)),
         ("plan_mode", plan_mode.into()),
     ] {
