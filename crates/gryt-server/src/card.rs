@@ -95,7 +95,28 @@ pub fn poster(value: &Value) -> Option<Value> {
     if let Some(Value::Object(card)) = normalise(&Value::Object(picked)) {
         out.extend(card);
     }
+    if let Some(id) = raw.get("image").and_then(Value::as_str).filter(|i| is_file_id(i)) {
+        out.insert("image".into(), id.into());
+        if raw.get("video") == Some(&Value::Bool(true)) {
+            out.insert("video".into(), true.into());
+        }
+    }
     Some(Value::Object(out))
+}
+
+fn is_file_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+}
+
+#[test]
+fn a_poster_takes_a_picture_by_its_file_id() {
+    let id = "00000000-0000-4000-8000-00000000000a";
+    let with = |image: Value| poster(&json!({ "layout": "classic", "fill": "solid", "image": image, "video": true })).unwrap();
+    assert_eq!((with(id.into())["image"].as_str(), with(id.into())["video"].as_bool()), (Some(id), Some(true)));
+    for bad in [json!("../x"), json!("https://example.com/a.png"), json!(7), Value::Null] {
+        let p = with(bad);
+        assert!(p.get("image").is_none() && p.get("video").is_none());
+    }
 }
 
 pub fn stored_poster(stored: Option<&str>) -> Option<Value> {

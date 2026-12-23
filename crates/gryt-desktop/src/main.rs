@@ -3335,6 +3335,9 @@ impl Client {
                             };
                             self.shared.lock().expect("ui state").edit_menu = which;
                         }
+                        "lookfile" => channel_look::upload_media(self, std::path::Path::new(rest.trim())),
+                        "looksave" => channel_look::save(self),
+                        "lookcancel" => channel_look::cancel(self),
                         "iconsearch" => {
                             let field = self.edit_icon_search.clone();
                             field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));

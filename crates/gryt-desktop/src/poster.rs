@@ -163,6 +163,23 @@ pub fn preview(view: &Shared, c: &ChannelRow, cx: &App) -> Option<AnyElement> {
     draw_as(view, c, "look", 0.0, cx)
 }
 
+// The channel's own picture or video, filling the box, with a shade that keeps white words readable.
+fn media_layer(view: &Shared, p: &Poster, size: Option<(f32, f32)>, shade: (f32, f32)) -> Option<AnyElement> {
+    let (m, (w, h), r) = (p.media.as_ref()?, size?, radius());
+    // Cut to the box first: GPUI rounds the picture's own corners, and a covering picture's lie outside the box.
+    let drawn = if m.video {
+        let url = view.file_url(&m.file_id, false)?;
+        crate::member_card::card_video_faded(&url, w / h.max(1.0), "none", move |i| i.rounded(px(r)))
+    } else {
+        let picture = crate::banner::picture(&m.file_id, || Some((view.file_url(&m.file_id, false)?, view.token.clone())))?;
+        let at = |v: f32| (v * 2.0).round().max(1.0) as u32;
+        gpui::img(gpui::ImageSource::Render(crate::banner::drawn(&m.file_id, &picture, at(w), at(h), None))).size_full().rounded(px(r)).into_any_element()
+    };
+    let dark = |a: f32| gpui::black().opacity(a);
+    let over = div().absolute().inset_0().rounded(px(r)).bg(gpui::linear_gradient(0.0, gpui::linear_color_stop(dark(shade.0), 0.0), gpui::linear_color_stop(dark(shade.1), 1.0)));
+    Some(div().absolute().inset_0().child(drawn).child(over).into_any_element())
+}
+
 fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Option<AnyElement> {
     let p = c.poster.as_ref()?;
     let name = crate::emoji::shortcodes(&c.name).into_owned();
@@ -171,9 +188,13 @@ fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Opt
         return Some(quiet(p, name, topic));
     }
     let centred = p.layout == Layout::Centred;
-    let look = look(p, &c.name);
-    let lift = span(gone, 0.0, 0.7);
+    let mut look = look(p, &c.name);
     let size = crate::probe::bounds(&format!("{key}:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
+    let media = media_layer(view, p, size, if centred { (0.45, 0.45) } else { (0.7, 0.15) });
+    if media.is_some() {
+        (look.ink, look.pattern) = (gpui::white().into(), None);
+    }
+    let lift = span(gone, 0.0, 0.7);
     let title = (view.window_width() as f32 * 0.06).clamp(36.0, 64.0);
     let words = div()
         .relative()
@@ -222,18 +243,20 @@ fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Opt
             .children(until_sized(size))
             .children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(radius()))))
             .children(look.pattern.as_deref().zip(size).and_then(|(url, (w, h))| pattern_layer(url, w, h, PAT_OVER * (gone - 1.0), h + PAT_OVER, 0.0, radius())))
+            .children(media)
             .child(words)
             .into_any_element(),
     )
 }
 
 // The header over the poster's colours: it wipes in from the bottom as the poster scrolls away.
-pub fn strip(c: &ChannelRow, lead: AnyElement, buttons: AnyElement) -> AnyElement {
+pub fn strip(view: &Shared, c: &ChannelRow, lead: AnyElement, buttons: AnyElement) -> AnyElement {
     let Some(p) = c.poster.as_ref() else { return lead };
     let look = look(p, &c.name);
     let gone = progress();
     let shown = span(gone, 0.1, 0.9);
     let size = crate::probe::bounds(&format!("strip:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
+    let media = media_layer(view, p, size.filter(|_| shown > 0.0), (0.0, 0.0));
     let pill = |child: AnyElement| {
         div()
             .relative()
@@ -260,7 +283,8 @@ pub fn strip(c: &ChannelRow, lead: AnyElement, buttons: AnyElement) -> AnyElemen
         .rounded(px(radius()))
         .child(crate::probe::probe(format!("strip:{}", c.id)))
         .children(until_sized(size))
-        .children(size.and_then(|(w, h)| strip_back(&look, w, h, gone)))
+        .children(size.filter(|_| media.is_none()).and_then(|(w, h)| strip_back(&look, w, h, gone)))
+        .children(media.map(|m| div().absolute().inset_0().opacity(shown).child(m)))
         .child(pill(lead))
         .child(pill(buttons).flex_none().ml_auto())
         .into_any_element()
@@ -297,7 +321,7 @@ fn strip_back(look: &Look, w: f32, h: f32, gone: f32) -> Option<AnyElement> {
 // `PatternSwatch`: the pattern over a solid fill of the poster's first colour.
 pub fn swatch(c1: &str, pattern: Option<&str>, w: f32, h: f32) -> gpui::Div {
     let style = gryt_core::card_style::normalize(&serde_json::json!({ "fill": "solid", "c1": c1, "pattern": pattern }));
-    let p = Poster { layout: Layout::Classic, c1: Some(c1.to_string()), style };
+    let p = Poster { layout: Layout::Classic, c1: Some(c1.to_string()), style, media: None };
     let look = look(&p, pattern.unwrap_or("none"));
     let r = t::radius_md();
     div()

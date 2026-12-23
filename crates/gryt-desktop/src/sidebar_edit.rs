@@ -591,7 +591,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
         .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(nav)
-        .child(section);
+        .child(div().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(section).children(if page == Page::Look { crate::channel_look::footer(view, cx) } else { None }));
     crate::ui::scrim("sidebar-edit").child(card).into_any_element()
 }
 

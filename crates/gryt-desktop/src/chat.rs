@@ -4091,7 +4091,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .when(view.more_menu, |d| d.child(gpui::deferred(more_menu(view, cx)).with_priority(1)))
         }));
     match channel.filter(|c| crate::poster::has_strip(c)) {
-        Some(c) => crate::poster::strip(c, lead.into_any_element(), buttons.into_any_element()),
+        Some(c) => crate::poster::strip(view, c, lead.into_any_element(), buttons.into_any_element()),
         None => div()
             .flex()
             .min_w(px(0.0))

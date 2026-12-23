@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
@@ -15,7 +15,6 @@ pub const ICON_SEARCH: &str = "Search icons, like robot or megaphone";
 const ICONS_SHOWN: usize = 60;
 const ICON_ROW: f32 = 36.0;
 
-static SAVES: AtomicU64 = AtomicU64::new(0);
 // The colour the pattern swatches keep while the picker is dragged, so they aren't re-derived and re-drawn per move.
 static SWATCH_COLOUR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
@@ -45,12 +44,9 @@ fn icon_label(icon: Option<&str>) -> String {
 }
 
 fn pick_icon(this: &mut Client, icon: Option<&'static str>) {
-    {
-        let mut st = this.shared.lock().expect("ui state");
-        st.edit_icon = icon;
-        st.edit_menu = None;
-    }
-    change(this, |_, _| {});
+    let mut st = this.shared.lock().expect("ui state");
+    st.edit_icon = icon;
+    st.edit_menu = None;
 }
 
 fn icon_picker(view: &Shared, channel: Option<&ChannelRow>, search: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
@@ -181,41 +177,117 @@ fn icon_picker(view: &Shared, channel: Option<&ChannelRow>, search: &gpui::Entit
     wrap.into_any_element()
 }
 
-fn apply(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>)) -> Option<Command> {
-    let mut st = this.shared.lock().expect("ui state");
-    let st = &mut *st;
-    let item = st.edit_item.as_ref()?;
-    let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
-    f(&mut st.edit_poster, &mut st.edit_colour);
-    Some(Command::SaveChannelLook { channel_id, poster: st.edit_poster.clone(), color: st.edit_colour.clone(), icon: st.edit_icon.map(str::to_string) })
+static UPLOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// A menu pick has no context to open the file dialog with, so the next draw does it.
+static CHOOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn media_mime(bytes: &[u8]) -> Option<&'static str> {
+    crate::avatar_change::mime_of(bytes).or(match bytes {
+        [_, _, _, _, b'f', b't', b'y', b'p', b'a', b'v', b'i', ..] => Some("image/avif"),
+        [_, _, _, _, b'f', b't', b'y', b'p', b'q', b't', ..] => Some("video/quicktime"),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some("video/mp4"),
+        [0x1a, 0x45, 0xdf, 0xa3, ..] => Some("video/webm"),
+        _ => None,
+    })
 }
 
-// A click writes at once. A drag on the colour picker writes once it has been still for 400ms, as Gryt's debounce does.
-fn change(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>)) {
-    SAVES.fetch_add(1, Ordering::Relaxed);
-    if let Some(command) = apply(this, f) {
-        let _ = this.commands.send(command);
-    }
-}
-
-fn change_later(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>), cx: &mut Context<Client>) {
-    let saves = SAVES.fetch_add(1, Ordering::Relaxed) + 1;
-    let Some(command) = apply(this, f) else { return };
-    let commands = this.commands.clone();
-    cx.spawn(async move |_, cx| {
-        cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
-        if SAVES.load(Ordering::Relaxed) == saves {
-            let _ = commands.send(command);
-        }
+pub fn choose_media(cx: &mut Context<Client>) {
+    let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn(async move |this, cx| {
+        let Ok(Ok(Some(paths))) = picked.await else { return };
+        let Some(path) = paths.into_iter().next() else { return };
+        let _ = this.update(cx, |this, cx| {
+            upload_media(this, &path);
+            cx.notify();
+        });
     })
     .detach();
 }
 
+pub fn upload_media(this: &mut Client, path: &std::path::Path) {
+    let read = std::fs::read(path).map_err(|_| "Couldn't open that file.").and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or("Pick a picture or a video."));
+    let mut st = this.shared.lock().expect("ui state");
+    let (bytes, mime) = match read {
+        Ok(r) => r,
+        Err(why) => return crate::toasts::push(&mut st, crate::toasts::line("look-media", why, crate::toasts::Tone::Bad, crate::now_ms())),
+    };
+    let Some(channel_id) = st.edit_item.as_ref().and_then(|i| i.channel_id.clone()) else { return };
+    if UPLOADING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let (base, token) = (st.http_base(), st.token.clone());
+    drop(st);
+    let shared = this.shared.clone();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    std::thread::spawn(move || {
+        let sent = crate::attach_upload::upload_bytes(&base, &token, &name, mime, &bytes);
+        UPLOADING.store(false, Ordering::Relaxed);
+        let mut st = shared.lock().expect("ui state");
+        match sent {
+            Ok(file_id) => {
+                // Closed or moved on meanwhile: nothing uses the file, and the server's sweep takes it.
+                if st.edit_item.as_ref().and_then(|i| i.channel_id.as_deref()) == Some(channel_id.as_str()) {
+                    st.edit_poster = Some(cp::with_media(st.edit_poster.as_ref(), &file_id, mime.starts_with("video/")));
+                }
+            }
+            Err(why) => crate::toasts::push(&mut st, crate::toasts::line("look-media", &why, crate::toasts::Tone::Bad, crate::now_ms())),
+        }
+        drop(st);
+        crate::wake();
+    });
+}
+
+// Everything here edits a draft. Save sends it once, so nobody else sees the steps.
+fn change(this: &mut Client, f: impl FnOnce(&mut Option<Value>, &mut Option<String>)) {
+    let mut st = this.shared.lock().expect("ui state");
+    let st = &mut *st;
+    f(&mut st.edit_poster, &mut st.edit_colour);
+}
+
+type Look = (Option<Value>, Option<String>, Option<&'static str>);
+
+fn current(c: &ChannelRow) -> Look {
+    (c.poster.as_ref().map(cp::to_value), c.colour.clone(), c.icon)
+}
+
+fn draft(view: &Shared) -> Look {
+    (cp::parse(view.edit_poster.as_ref()).as_ref().map(cp::to_value), view.edit_colour.clone(), view.edit_icon)
+}
+
+pub fn save(this: &mut Client) {
+    let st = this.shared.lock().expect("ui state");
+    let Some(channel_id) = st.edit_item.as_ref().and_then(|i| i.channel_id.clone()) else { return };
+    let command = Command::SaveChannelLook { channel_id, poster: st.edit_poster.clone(), color: st.edit_colour.clone(), icon: st.edit_icon.map(str::to_string) };
+    drop(st);
+    let _ = this.commands.send(command);
+}
+
+// Under the page rather than on it, so it's in view however far down the change was made.
+pub fn footer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.edit_item.as_ref().and_then(|i| i.channel_id.as_ref())?;
+    view.channels.iter().find(|c| &c.id == id).filter(|c| draft(view) != current(c))?;
+    let button = |id: &'static str, label: &'static str, tone, press: fn(&mut Client), cx: &mut Context<Client>| {
+        ui::button(id, tone, ui::Size::Medium).child(label).on_release(cx.listener(move |this, _, _, cx| {
+            press(this);
+            cx.notify();
+        }))
+    };
+    let cancel = button("look-cancel", "Cancel", ui::Tone::Neutral, cancel, cx);
+    Some(div().flex().flex_none().justify_end().gap_2().px_6().py_2().child(cancel).child(button("look-save", "Save", ui::Tone::Primary, save, cx)).into_any_element())
+}
+
+pub fn cancel(this: &mut Client) {
+    let mut st = this.shared.lock().expect("ui state");
+    let id = st.edit_item.as_ref().and_then(|i| i.channel_id.clone());
+    let Some(look) = st.channels.iter().find(|c| Some(&c.id) == id.as_ref()).map(current) else { return };
+    (st.edit_poster, st.edit_colour, st.edit_icon) = look;
+}
+
 fn custom(this: &mut Client, key: &'static str, hex: String, cx: &mut Context<Client>) {
     match key {
-        "look-c1" => change_later(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c1": hex }))), cx),
-        "look-c2" => change_later(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c2": hex }))), cx),
-        _ => change_later(this, |_, colour| *colour = Some(hex), cx),
+        "look-c1" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c1": hex })))),
+        "look-c2" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c2": hex })))),
+        _ => change(this, |_, colour| *colour = Some(hex)),
     }
     cx.notify();
 }
@@ -230,6 +302,7 @@ pub fn pick(this: &mut Client, which: Menu, value: Option<String>) {
             None | Some("none") => change(this, |p, _| *p = None),
             Some(layout) => edit(this, json!({ "layout": layout })),
         },
+        Menu::Fill if value.as_deref() == Some("media") => CHOOSING.store(true, Ordering::Relaxed),
         Menu::Fill => change(this, |p, _| {
             if let Some(cur) = p.as_ref() {
                 *p = Some(cp::with_fill(cur, value.as_deref() == Some("gradient")));
@@ -340,6 +413,11 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     let layout = poster.as_ref().and_then(|p| p.get("layout")).and_then(Value::as_str).unwrap_or("none").to_string();
     let gradient = poster.as_ref().and_then(|p| p.get("fill")).and_then(Value::as_str) == Some("gradient");
     let quiet = layout == "quiet";
+    let media = !quiet && parsed.as_ref().is_some_and(|p| p.media.is_some());
+    if CHOOSING.swap(false, Ordering::Relaxed) {
+        let me = cx.entity();
+        cx.defer(move |cx| me.update(cx, |_, cx| choose_media(cx)));
+    }
     let c1 = poster.as_ref().and_then(|p| p.get("c1")).and_then(Value::as_str).unwrap_or(cp::default_c1()).to_string();
     let c2 = poster.as_ref().and_then(|p| p.get("c2")).and_then(Value::as_str).map(str::to_string);
     let pattern = poster.as_ref().and_then(|p| p.get("pattern")).and_then(Value::as_str).map(str::to_string);
@@ -359,6 +437,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     let mut out = div().flex().flex_col().gap_4();
     let id = view.edit_item.as_ref().and_then(|i| i.channel_id.clone()).unwrap_or_default();
     let channel = view.channels.iter().find(|c| c.id == id);
+    let takes_icon = channel.is_some_and(|c| c.takes_icon);
     if let Some(p) = parsed {
         if let Some(mut row) = channel.cloned() {
             row.poster = Some(p);
@@ -387,8 +466,8 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
                 "Fill",
                 crate::create_channel::menu_large(
                     "look-fill",
-                    chosen(&cp::FILLS, if gradient { "gradient" } else { "solid" }),
-                    options(&cp::FILLS),
+                    chosen(&cp::FILLS, if media { "media" } else if gradient { "gradient" } else { "solid" }),
+                    options(&cp::FILLS[..if takes_icon { 3 } else { 2 }]),
                     view.edit_menu == Some(Menu::Fill),
                     std::rc::Rc::new(|this, open| this.open_edit_menu(Menu::Fill, open)),
                     std::rc::Rc::new(|this, value| this.pick_edit_option(Menu::Fill, value)),
@@ -396,6 +475,16 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
                 ),
             ));
         }
+        let uploading = UPLOADING.load(Ordering::Relaxed);
+        if media || uploading {
+            controls = controls.child(ui::button("look-media", ui::Tone::Neutral, ui::Size::Medium).w_full().child(if uploading { "Uploading\u{2026}" } else { "Choose another file" }).on_release(cx.listener(|_, _, _, cx| {
+                if !UPLOADING.load(Ordering::Relaxed) {
+                    choose_media(cx);
+                }
+            })));
+        }
+    }
+    if poster.is_some() && !media {
         controls = controls.child(field(
             if gradient { "First colour" } else { "Colour" },
             swatches("look-c1", Some(&c1), false, |this, c| if let Some(c) = c { edit(this, json!({ "c1": c })) }, cx),
@@ -407,7 +496,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             ));
         }
     }
-    controls = controls.child(field("Icon", icon_picker(view, channel, icon_search, cx))).child(
+    controls = controls.children(takes_icon.then(|| field("Icon", icon_picker(view, channel, icon_search, cx)))).child(
         div()
             .flex()
             .flex_col()
@@ -417,7 +506,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(cp::COLOUR_NOTE)),
     );
 
-    let patterns = (poster.is_some() && !quiet).then(|| {
+    let patterns = (poster.is_some() && !quiet && !media).then(|| {
         let grid = |cells: Vec<AnyElement>| div().flex().flex_wrap().gap_2().children(cells);
         let mut n = 0;
         let mut list = div()
