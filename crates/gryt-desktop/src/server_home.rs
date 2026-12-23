@@ -88,12 +88,46 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let open_link = view.overview.join == gryt_core::server_overview::JoinPolicy::Open;
     let online = view.members.iter().filter(|m| m.presence != "offline").count();
 
+    let can_edit = view.permissions.iter().any(|p| p == gryt_core::server_overview::NEEDS);
+    let icon = div()
+        .id("home-icon")
+        .relative()
+        .size(px(64.0))
+        .flex_none()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(rgb(t::NEUTRAL_3))
+        .child(crate::server_face(picture, video.as_deref(), |i| i.rounded_full()))
+        .when(can_edit, |d| {
+            d.group("home-icon")
+                .role(gpui::Role::Button)
+                .aria_label("Change server icon")
+                .cursor_pointer()
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(gpui::black().opacity(0.5))
+                        .invisible()
+                        .group_hover("home-icon", |s| s.visible())
+                        .child(crate::icons::icon(crate::icons::CAMERA_FILL, 24.0, 0xffffff)),
+                )
+                .on_release(cx.listener(|this, _, _, cx| {
+                    this.set_server_settings_tab("settings", "profile", cx);
+                    cx.notify();
+                }))
+        });
+
     let header = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_4()
-        .child(div().size(px(64.0)).flex_none().rounded_full().overflow_hidden().bg(rgb(t::NEUTRAL_3)).child(crate::server_face(picture, video.as_deref(), |i| i.rounded_full())))
+        .child(icon)
         .child(
             div()
                 .flex()
