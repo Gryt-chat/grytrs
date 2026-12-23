@@ -265,6 +265,10 @@ pub const EXTERNAL_EMOJI_SWITCH: &str =
 pub const EXTERNAL_EMOJI_NOTE: &str =
     "Each one loads through this server, so the server it\u{2019}s from never sees who reads it. This server can\u{2019}t check what the picture shows.";
 
+pub const KEEP_EMOJI_SWITCH: &str = "Keep this server\u{2019}s custom emoji here";
+pub const KEEP_EMOJI_NOTE: &str =
+    "Other Gryt servers won\u{2019}t load them, so nobody can use them there. People can still save a picture and upload it somewhere else.";
+
 pub const LINK_HISTORY: &str = "Linking a new device";
 pub const LINK_HISTORY_SWITCH: &str = "Carry members\u{2019} old messages to a device they link";
 pub const LINK_HISTORY_NOTE: &str =
@@ -333,6 +337,7 @@ pub struct Settings {
     pub sensitivity: Sensitivity,
     pub video_profiles: bool,
     pub external_emojis: Option<bool>,
+    pub keep_emojis: Option<bool>,
     pub link_history: Option<bool>,
     pub media: Option<(bool, bool)>,
     pub has_icon: bool,
@@ -364,6 +369,7 @@ impl Settings {
             sensitivity: text("spamSensitivity").map(Sensitivity::parse).unwrap_or_default(),
             video_profiles: flag("videoProfiles") != Some(false),
             external_emojis: flag("externalEmojis"),
+            keep_emojis: flag("keepEmojis"),
             link_history: flag("linkHistory"),
             message_count: v.get("messageCount").and_then(Value::as_u64),
             media: v.get("media").filter(|m| m.is_object()).map(|m| {
@@ -396,6 +402,9 @@ impl Settings {
             Value::Object(mut m) => {
                 if let Some(on) = self.link_history {
                     m.insert("linkHistory".into(), on.into());
+                }
+                if let Some(on) = self.keep_emojis {
+                    m.insert("keepEmojis".into(), on.into());
                 }
                 m
             }

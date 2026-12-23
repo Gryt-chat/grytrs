@@ -30,7 +30,7 @@ CREATE TABLE server_config (
       is_configured INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
-    , sfu_secret TEXT, join_policy TEXT NOT NULL DEFAULT 'invite', default_role_account TEXT NOT NULL DEFAULT 'member', default_role_local TEXT NOT NULL DEFAULT 'member', bot_join_policy TEXT NOT NULL DEFAULT 'request', unread_from TEXT);
+    , sfu_secret TEXT, join_policy TEXT NOT NULL DEFAULT 'invite', default_role_account TEXT NOT NULL DEFAULT 'member', default_role_local TEXT NOT NULL DEFAULT 'member', bot_join_policy TEXT NOT NULL DEFAULT 'request', unread_from TEXT, keep_emojis INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE users (
       gryt_user_id TEXT NOT NULL UNIQUE,

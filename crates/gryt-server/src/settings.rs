@@ -52,6 +52,7 @@ fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Re
         ("planMode", pick(text("plan_mode")?, &PLAN_MODES, false, "active").into()),
         ("planDates", plan_dates()),
         ("externalEmojis", (int("external_emojis")? == Some(1)).into()),
+        ("keepEmojis", (int("keep_emojis")? == Some(1)).into()),
         ("linkHistory", not_zero("link_history")?.into()),
         ("media", json!({ "checked": crate::upload_post::worker_clears(), "video": crate::upload_post::VIDEO.load(std::sync::atomic::Ordering::Relaxed) })),
     ] {
@@ -186,6 +187,7 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
         ("plan_video_max", plan_video_max.clone()),
         ("plan_mode", plan_mode.map(Value::from)),
         ("external_emojis", bool_col(flag("externalEmojis"))),
+        ("keep_emojis", bool_col(flag("keepEmojis"))),
         ("is_configured", Some(1.into())),
     ];
     let set: Vec<(&str, Value)> = cols.into_iter().filter_map(|(c, v)| v.map(|v| (c, v))).collect();

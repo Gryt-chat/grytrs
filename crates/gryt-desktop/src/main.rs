@@ -12506,7 +12506,16 @@ impl Render for Client {
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         {
             let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();
-            let others: Vec<(String, String)> = self.servers.iter().zip(&items).filter(|(s, _)| s.host != view.host).map(|(s, i)| (s.shared.lock().expect("ui state").http_base(), i.name.clone())).collect();
+            let others: Vec<(String, String)> = self
+                .servers
+                .iter()
+                .zip(&items)
+                .filter(|(s, _)| s.host != view.host)
+                .filter_map(|(s, i)| {
+                    let other = s.shared.lock().expect("ui state");
+                    (!other.keep_emojis).then(|| (other.http_base(), i.name.clone()))
+                })
+                .collect();
             let mut st = self.shared.lock().expect("ui state");
             if st.rail_servers != rail {
                 st.rail_servers = rail;

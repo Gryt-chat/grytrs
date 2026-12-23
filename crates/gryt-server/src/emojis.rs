@@ -35,8 +35,16 @@ fn list(state: &State) -> Res {
     }
 }
 
-async fn image(state: &State, name: &str) -> Res {
+// Another server's proxy and link previews both fetch as GrytBot; a browser never does.
+fn fetched_by_a_server(headers: &hyper::HeaderMap) -> bool {
+    headers.get("user-agent").and_then(|v| v.to_str().ok()).is_some_and(|ua| ua.contains("GrytBot/"))
+}
+
+async fn image(state: &State, name: &str, headers: &hyper::HeaderMap) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
+    if fetched_by_a_server(headers) && crate::db::members::server_config(&db.lock().unwrap()).ok().flatten().is_some_and(|c| c.keep_emojis) {
+        return json(StatusCode::FORBIDDEN, &json!({ "error": "emojis_kept", "message": "This server keeps its emojis to itself." }));
+    }
     let key: Option<String> = match db.lock().unwrap().query_row("SELECT s3_key FROM emojis WHERE name = ?", [name], |r| r.get(0)) {
         Ok(k) => Some(k),
         Err(rusqlite::Error::QueryReturnedNoRows) => None,
@@ -373,7 +381,7 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
     }
     match (get, &parts.method, segments.as_slice()) {
         (true, _, []) => return list(state),
-        (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name).await,
+        (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name, &parts.headers).await,
         (true, _, [ext]) if ext.eq_ignore_ascii_case("external") => return crate::external_emoji::get(state, parts.uri.query(), &host, ip).await,
         (_, &Method::PATCH, [_]) | (_, &Method::DELETE, [_]) => {}
         _ => return cannot(),
@@ -449,4 +457,26 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str, ip:
         announce(state);
     }
     if name == "all" { json(StatusCode::OK, &json!({ "ok": true, "deleted": deleted })) } else { json(StatusCode::OK, &json!({ "ok": true })) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_server_that_keeps_its_emojis_refuses_other_servers_but_not_browsers() {
+        let dir = std::env::temp_dir().join(format!("gryt-server-keep-emojis-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        crate::db::members::create_server_config_if_not_exists(&db, crate::time::now_ms()).unwrap();
+        db.execute("INSERT INTO emojis (name, file_id, s3_key, uploaded_by_server_user_id, created_at) VALUES ('kek', 'f1', 'emojis/kek.png', 'u1', '2026-12-23T00:00:00.000Z')", []).unwrap();
+        let cfg = crate::Config::from_map(&[("JWT_SECRET".to_string(), "s".repeat(64))].into_iter().collect());
+        let state = State::new(cfg, Some(db));
+        let agent = |ua: &str| [(hyper::header::USER_AGENT, HeaderValue::from_str(ua).unwrap())].into_iter().collect::<hyper::HeaderMap>();
+        let (bot, browser) = (agent("Mozilla/5.0 (compatible; GrytBot/1.0; +https://gryt.chat)"), agent("Mozilla/5.0 (Windows NT 10.0)"));
+        assert_ne!(image(&state, "kek", &bot).await.status(), StatusCode::FORBIDDEN);
+        state.db.as_ref().unwrap().lock().unwrap().execute("UPDATE server_config SET keep_emojis = 1", []).unwrap();
+        assert_eq!(image(&state, "kek", &bot).await.status(), StatusCode::FORBIDDEN);
+        assert_ne!(image(&state, "kek", &browser).await.status(), StatusCode::FORBIDDEN);
+    }
 }

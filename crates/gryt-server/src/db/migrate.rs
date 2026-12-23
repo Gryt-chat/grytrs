@@ -65,6 +65,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("server_config", &["link_history INTEGER NOT NULL DEFAULT 1"]),
     ("server_config", &["external_emojis INTEGER NOT NULL DEFAULT 0"]),
     ("server_config", &["unread_from TEXT"]),
+    ("server_config", &["keep_emojis INTEGER NOT NULL DEFAULT 0"]),
     ("users", &["dm_key_binding TEXT"]),
     ("users", &["dm_key_reset_binding TEXT", "dm_key_reset_at INTEGER"]),
     ("users", &["dm_key_seen_at INTEGER", "dm_key_holder TEXT"]),
