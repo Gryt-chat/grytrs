@@ -2295,7 +2295,7 @@ impl Element for Line {
                 let x = f32::from(bounds.origin.x - scroll_x + (a.x + b.x) / 2.0) - wide / 2.0;
                 let top = bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0;
                 let at = Bounds::new(point(px(x), top), size(px(wide), px(side)));
-                let _ = window.paint_image(at, at, gpui::Corners::default(), picture, 0, false);
+                let _ = window.paint_image(at, at, gpui::Corners::default(), picture.clone(), crate::emoji_motion::frame(&picture, window), false);
             }
             if focus.is_focused(window) && !self.composer.read(cx).disabled {
                 if let Some(cursor) = cursor {
