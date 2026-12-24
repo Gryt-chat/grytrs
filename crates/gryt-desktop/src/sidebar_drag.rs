@@ -1,33 +1,8 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, Pixels, Render, Window};
+use gpui::{prelude::*, px};
 use crate::theme::{rgb};
 use gryt_core::sidebar as sb;
 
-use crate::{theme as t, Client, Shared};
-
-#[derive(Clone)]
-pub struct Drag {
-    pub id: String,
-    pub label: String,
-    pub start_x: Pixels,
-}
-
-pub struct Ghost {
-    label: String,
-}
-
-impl Render for Ghost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_3()
-            .py(px(6.0))
-            .rounded(px(t::radius_md()))
-            .map(|d| if crate::ui::glassy() { crate::ui::bar_glass(d) } else { d.bg(rgb(t::SURFACE_RAISED)) })
-            .shadow_md()
-            .text_size(px(t::TEXT_SM * 1.02))
-            .text_color(rgb(t::TEXT))
-            .child(self.label.clone())
-    }
-}
+use crate::{theme as t, Shared};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FolderMove {
@@ -37,34 +12,41 @@ pub struct FolderMove {
     pub folder_id: String,
     pub from: Option<String>,
     pub asking: bool,
+    // The list as it was, for when the move is called off.
+    pub before: Vec<sb::Item>,
 }
 
-pub fn wrap(row: AnyElement, item: &sb::Item, label: String, n: usize, cx: &mut Context<Client>) -> AnyElement {
-    let (id, target) = (item.id.clone(), item.id.clone());
-    div()
-        .id(("sidebar-drag", n))
-        .w_full()
-        .child(row)
-        .on_drag(Drag { id, label, start_x: px(0.0) }, |drag, _, window, cx| {
-            let mut drag = drag.clone();
-            drag.start_x = window.mouse_position().x;
-            START_X.with(|s| s.set(f32::from(drag.start_x)));
-            cx.new(|_| Ghost { label: drag.label })
-        })
-        .drag_over::<Drag>(|style, _, _, _| style.bg(rgb(t::NEUTRAL_4)).rounded(px(t::radius_md())))
-        .on_drop(cx.listener(move |this, drag: &Drag, window, cx| {
-            let dx = f32::from(window.mouse_position().x) - START_X.with(|s| s.get());
-            this.drop_sidebar_item(&drag.id, &target, dx);
-            cx.notify();
-        }))
-        .into_any_element()
+pub const LIST: &str = "channels";
+
+// The row lifted out of the list, over the ones it passes.
+pub fn lift(d: gpui::Div) -> gpui::Div {
+    d.rounded(px(t::radius_control())).bg(rgb(t::NEUTRAL_3)).shadow_md()
 }
 
-thread_local! {
-    static START_X: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+// The folder a held channel would land in, so its row can step in or out before the drop.
+pub fn pending_parent(view: &Shared, moved: &str, target: &str, dx: f32) -> Option<String> {
+    let a = arranged(view, moved, target)?;
+    sb::drop_parent(&a.order, moved, dx, &view.sidebar)
 }
 
-pub fn plan(view: &Shared, moved: &str, target: &str, dx: f32) -> Option<(Vec<serde_json::Value>, Option<String>)> {
+// The new order as if the server had already sent it back, so nothing jumps while it's asked.
+pub fn apply(items: &mut Vec<sb::Item>, order: &[serde_json::Value]) {
+    let place = |id: &str| order.iter().position(|e| e.get("itemId").and_then(serde_json::Value::as_str) == Some(id));
+    for item in items.iter_mut() {
+        let Some(at) = place(&item.id) else { continue };
+        item.position = Some((at as i64 + 1) * 10);
+        item.parent_item_id = order[at].get("parentItemId").and_then(serde_json::Value::as_str).map(str::to_string);
+    }
+    items.sort_by_key(|i| i.position.unwrap_or(i64::MAX));
+}
+
+struct Arranged {
+    rows: Vec<sb::Row>,
+    order: Vec<sb::Item>,
+    hiding: Option<Vec<String>>,
+}
+
+fn arranged(view: &Shared, moved: &str, target: &str) -> Option<Arranged> {
     let items = &view.sidebar;
     let hiding = crate::notify_prefs::hidden_rows(view, items).map(|(gone, _)| gone.into_iter().collect::<Vec<String>>());
     let shown: Vec<sb::Item> = match &hiding {
@@ -82,6 +64,12 @@ pub fn plan(view: &Shared, moved: &str, target: &str, dx: f32) -> Option<(Vec<se
     if folder && !children.is_empty() {
         order = sb::regroup_folder(&order, moved, &children);
     }
+    Some(Arranged { rows, order, hiding })
+}
+
+pub fn plan(view: &Shared, moved: &str, target: &str, dx: f32) -> Option<(Vec<serde_json::Value>, Option<String>)> {
+    let items = &view.sidebar;
+    let Arranged { rows, order, hiding } = arranged(view, moved, target)?;
     let parent = sb::drop_parent(&order, moved, dx, items);
     let ids: Vec<String> = order.iter().map(|i| i.id.clone()).collect();
     if !sb::order_changed(&rows, &ids, moved, parent.as_deref()) {
@@ -96,4 +84,17 @@ pub fn plan(view: &Shared, moved: &str, target: &str, dx: f32) -> Option<(Vec<se
     };
     let payload = sb::reorder_payload(&full, items, moved, parent.as_deref());
     Some((payload.into_iter().map(|e| serde_json::json!({ "itemId": e.item_id, "parentItemId": e.parent_item_id })).collect(), parent))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_new_order_shows_before_the_server_answers() {
+        let item = |id: &str, position, parent: Option<&str>| sb::Item { id: id.into(), kind: sb::Kind::Channel, position: Some(position), channel_id: None, spacer_height: None, label: None, parent_item_id: parent.map(str::to_string) };
+        let mut items = vec![item("a", 10, None), item("b", 20, Some("f")), item("c", 30, None)];
+        apply(&mut items, &[serde_json::json!({ "itemId": "c", "parentItemId": "f" }), serde_json::json!({ "itemId": "b", "parentItemId": null }), serde_json::json!({ "itemId": "a", "parentItemId": null })]);
+        assert_eq!(items.iter().map(|i| (i.id.as_str(), i.parent_item_id.as_deref())).collect::<Vec<_>>(), [("c", Some("f")), ("b", None), ("a", None)]);
+    }
 }
