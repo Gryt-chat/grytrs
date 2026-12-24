@@ -283,6 +283,7 @@ struct Pills {
     pad: f32,
     radius: f32,
     anchors: Vec<(std::ops::Range<usize>, String)>,
+    still: bool,
 }
 
 // Plain UI text otherwise falls back to the system emoji font, which has no flags on Windows.
@@ -292,13 +293,37 @@ pub(crate) fn with_emoji(text: &str) -> AnyElement {
     };
     let styled = gpui::StyledText::new(line.text.clone()).with_highlights(line.highlights.clone());
     let layout = styled.layout().clone();
-    Pills { child: styled.into_any_element(), layout, pills: Vec::new(), emoji: line.emoji, emoji_em: 1.4, pad: 2.0, radius: t::radius_sm(), anchors: Vec::new() }.into_any_element()
+    Pills { child: styled.into_any_element(), layout, pills: Vec::new(), emoji: line.emoji, emoji_em: 1.4, pad: 2.0, radius: t::radius_sm(), anchors: Vec::new(), still: false }.into_any_element()
+}
+
+// A channel's name with this server's emojis drawn in it. They stand still unless `moves`.
+pub(crate) fn channel_name(name: &str, base: &str, moves: bool) -> AnyElement {
+    let text = channel_text(name, &if name.matches(':').count() > 1 { crate::custom_emoji::cache().get(base) } else { Vec::new() });
+    let ctx = markdown::Ctx { server_base: base, ..Default::default() };
+    let line = text.1.then(|| markdown::parse_with(&text.0, &ctx).into_iter().next().map(|b| b.line)).flatten().filter(|l| !l.emoji.is_empty());
+    let Some(line) = line else { return gpui::SharedString::from(text.0).into_any_element() };
+    let styled = gpui::StyledText::new(line.text.clone()).with_highlights(line.highlights.clone());
+    let layout = styled.layout().clone();
+    Pills { child: styled.into_any_element(), layout, pills: Vec::new(), emoji: line.emoji, emoji_em: 1.25, pad: 2.0, radius: t::radius_sm(), anchors: Vec::new(), still: !moves }.into_any_element()
+}
+
+// Shortcodes become emoji, except where the server has its own emoji by that name. Also says whether it had any.
+fn channel_text(name: &str, customs: &[crate::custom_emoji::Custom]) -> (String, bool) {
+    let (mut out, mut rest, mut any) = (String::new(), name, false);
+    while let Some((at, token)) = customs.iter().map(|c| format!(":{}:", c.name)).filter_map(|k| Some((rest.find(&k)?, k))).min_by_key(|x| x.0) {
+        out.push_str(&crate::emoji::shortcodes(&rest[..at]));
+        out.push_str(&token);
+        rest = &rest[at + token.len()..];
+        any = true;
+    }
+    out.push_str(&crate::emoji::shortcodes(rest));
+    (out, any)
 }
 
 pub(crate) fn marked(text: String, marks: Vec<(std::ops::Range<usize>, gpui::Hsla)>, ink: gpui::Hsla, pad: f32, radius: f32) -> AnyElement {
     let styled = gpui::StyledText::new(text).with_highlights(marks.iter().map(|(r, _)| (r.clone(), gpui::HighlightStyle { color: Some(ink), ..Default::default() })));
     let layout = styled.layout().clone();
-    Pills { child: styled.into_any_element(), layout, pills: marks, emoji: Vec::new(), emoji_em: 1.4, pad, radius, anchors: Vec::new() }.into_any_element()
+    Pills { child: styled.into_any_element(), layout, pills: marks, emoji: Vec::new(), emoji_em: 1.4, pad, radius, anchors: Vec::new(), still: false }.into_any_element()
 }
 
 impl IntoElement for Pills {
@@ -389,7 +414,7 @@ impl gpui::Element for Pills {
             for p in run {
                 if let Some(picture) = &p.picture {
                     let bounds = gpui::Bounds::new(gpui::point(px(x), px(p.top)), gpui::size(px(p.wide), px(p.side)));
-                    let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture.clone(), crate::emoji_motion::frame(picture, window), false);
+                    let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture.clone(), if self.still { 0 } else { crate::emoji_motion::frame(picture, window) }, false);
                 }
                 x += p.wide;
             }
@@ -518,7 +543,7 @@ fn line_element_at(
         element
     } else {
         let anchors = line.links.iter().filter(|(_, href)| href.starts_with("mention:")).map(|(r, _)| (r.clone(), pill_key(message, id, r.start))).collect();
-        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm(), anchors }.into_any_element()
+        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm(), anchors, still: false }.into_any_element()
     };
     crate::text_select::selectable(element, layout, message, id)
 }
@@ -4021,7 +4046,10 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     d.text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                 })
                 .text_color(rgb(t::NEUTRAL_12))
-                .child(title)
+                .child(match channel {
+                    Some(c) => channel_name(&c.name, &view.http_base(), true),
+                    None => title.into_any_element(),
+                })
                 .into_any_element(),
         })
         .children(tiny_dm.then(|| tiny_dm_detail(view)).flatten())
@@ -5249,6 +5277,13 @@ mod gallery_tests {
 
 #[cfg(test)]
 mod emoji_group_tests {
+    #[test]
+    fn a_channel_name_keeps_the_servers_own_emojis() {
+        let own = ["party", "fire"].map(|n| crate::custom_emoji::Custom { name: n.into(), url: String::new() });
+        assert_eq!(super::channel_text(":party: chat :fire: :heart:", &own), (":party: chat :fire: \u{2764}\u{fe0f}".to_string(), true));
+        assert_eq!(super::channel_text("plain: a:b", &own), ("plain: a:b".to_string(), false));
+    }
+
     #[test]
     fn every_emoji_group_has_its_own_icon() {
         let icons: std::collections::HashSet<&str> = gryt_core::emoji::GROUPS.iter().map(|g| super::emoji_group_icon(g.label)).collect();

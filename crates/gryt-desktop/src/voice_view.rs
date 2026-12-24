@@ -234,7 +234,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.child(fullscreen_label(&name, &server, here.len(), shown))
                         } else {
-                            d.child(header(&name, here.len(), text_chat.then(|| text_chat_button(&name, open, cx))))
+                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx))))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -253,7 +253,7 @@ pub fn panel(
     )
 }
 
-fn header(channel_name: &str, people: usize, text_chat: Option<AnyElement>) -> AnyElement {
+fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -274,7 +274,7 @@ fn header(channel_name: &str, people: usize, text_chat: Option<AnyElement>) -> A
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                 .text_color(rgb(t::TEXT))
-                .child(crate::emoji::shortcodes(channel_name).into_owned()),
+                .child(crate::chat::channel_name(channel_name, base, true)),
         )
         .child(
             div()
