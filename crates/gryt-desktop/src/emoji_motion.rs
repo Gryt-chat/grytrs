@@ -1,0 +1,76 @@
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use gpui::RenderImage;
+
+// When the next frame of an emoji on screen is due, in crate::now_ms time.
+static NEXT: AtomicI64 = AtomicI64::new(i64::MAX);
+
+// The frame loop asks this: emojis redraw when a frame is due, not at the screen's own rate.
+pub fn due(now: i64) -> bool {
+    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |at| (at <= now).then_some(i64::MAX)).is_ok()
+}
+
+// The frame to paint for an emoji inside text, where there's no element to hold its place in the animation.
+pub fn frame(image: &RenderImage, window: &gpui::Window) -> usize {
+    let n = image.frame_count();
+    if n < 2 || gryt_core::spring::reduced() || !window.is_window_active() {
+        return 0;
+    }
+    let delays: Vec<i64> = (0..n).map(|i| std::time::Duration::from(image.delay(i)).as_millis() as i64).collect();
+    let now = crate::now_ms();
+    let (at, left) = place(&delays, now);
+    NEXT.fetch_min(now + left, Ordering::Relaxed);
+    at
+}
+
+// Every emoji runs off the same clock, so two of the same stay in step. A frame with no time gets a browser's 100 ms.
+fn place(delays: &[i64], now: i64) -> (usize, i64) {
+    let long = |d: i64| if d <= 0 { 100 } else { d };
+    let total: i64 = delays.iter().map(|d| long(*d)).sum();
+    let mut left = now.rem_euclid(total.max(1));
+    for (i, d) in delays.iter().enumerate() {
+        if left < long(*d) {
+            return (i, long(*d) - left);
+        }
+        left -= long(*d);
+    }
+    (0, 1)
+}
+
+// Whether a file moves, from its bytes: a GIF with more than one frame, or a WebP that says so.
+pub fn moves(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"GIF8") {
+        use image::AnimationDecoder;
+        return image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() > 1);
+    }
+    bytes.len() > 20 && bytes.starts_with(b"RIFF") && &bytes[8..16] == b"WEBPVP8X" && bytes[20] & 2 != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_shows_for_its_own_time() {
+        let delays = [40, 100, 0];
+        assert_eq!(place(&delays, 0), (0, 40));
+        assert_eq!(place(&delays, 39), (0, 1));
+        assert_eq!(place(&delays, 40), (1, 100));
+        assert_eq!(place(&delays, 140), (2, 100), "no time is 100 ms, as browsers do");
+        assert_eq!(place(&delays, 240), (0, 40), "round again");
+    }
+
+    #[test]
+    fn it_knows_a_moving_file_by_its_bytes() {
+        let gif = |n: usize| {
+            let mut out = Vec::new();
+            let frames = (0..n).map(|i| image::Frame::new(image::RgbaImage::from_pixel(4, 4, image::Rgba([i as u8 * 90, 0, 0, 255]))));
+            image::codecs::gif::GifEncoder::new(&mut out).encode_frames(frames).unwrap();
+            out
+        };
+        assert!(moves(&gif(3)) && !moves(&gif(1)));
+        let webp = |flags: u8| [b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0".as_slice(), &[flags, 0, 0, 0]].concat();
+        assert!(moves(&webp(0x12)) && !moves(&webp(0x10)));
+        assert!(!moves(b"\x89PNG\r\n\x1a\n"));
+    }
+}

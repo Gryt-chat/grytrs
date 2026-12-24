@@ -244,17 +244,17 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::MUTED))
-                        .child("GIF")
+                        .child(item.emote.image_type.to_uppercase())
                 }))
                 .children(old.map(|image| {
                     div()
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(gpui::img(image).size(px(28.0)).object_fit(gpui::ObjectFit::Contain).opacity(0.6))
+                        .child(gpui::img(image).id("emote-old").size(px(28.0)).object_fit(gpui::ObjectFit::Contain).opacity(0.6))
                         .child(icons::icon(icons::ARROW_RIGHT_BOLD, 14.0, t::WARNING_11))
                 }))
-                .children(picture.map(|image| gpui::img(image).size(px(52.0)).object_fit(gpui::ObjectFit::Contain)))
+                .children(picture.map(|image| gpui::img(image).id("emote-new").size(px(52.0)).object_fit(gpui::ObjectFit::Contain)))
                 .on_release(cx.listener(move |this, _, window, cx| {
                     this.toggle_emote(at, window, cx);
                     cx.notify();
@@ -275,6 +275,7 @@ fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
     let caption = why.as_deref().map(short_reason).unwrap_or(&item.name).to_string();
     let picture = images::cache().get(&item.emote.preview_url).map(|image| {
         gpui::img(image)
+            .id(("emote-run-face", at as u64))
             .size_full()
             .object_fit(gpui::ObjectFit::Contain)
             .when(faded, |i| i.opacity(0.22).grayscale(true))
