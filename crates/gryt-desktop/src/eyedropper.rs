@@ -6,6 +6,8 @@ use gpui::{AnyWindowHandle, App};
 
 static OPEN: Mutex<Option<AnyWindowHandle>> = Mutex::new(None);
 static PICKED: Mutex<Option<String>> = Mutex::new(None);
+// The window the picker was opened from, brought back to the front after a pick.
+static ORIGIN: Mutex<Option<AnyWindowHandle>> = Mutex::new(None);
 
 pub fn take() -> Option<String> {
     PICKED.lock().expect("eyedropper").take()
@@ -190,10 +192,16 @@ fn unhook() {
 }
 
 fn finish(picked: Option<String>, cx: &mut App) {
+    let origin = ORIGIN.lock().expect("eyedropper").take();
     if let Some(hex) = picked {
         println!("eyedrop  {hex}");
         *PICKED.lock().expect("eyedropper") = Some(hex);
         crate::wake();
+        if let Some(origin) = origin {
+            cx.defer(move |cx| {
+                let _ = origin.update(cx, |_, window, _| window.activate_window());
+            });
+        }
     }
     #[cfg(windows)]
     {
@@ -319,6 +327,7 @@ pub fn start(scale: f32, cx: &mut App) -> bool {
         if OPEN.lock().expect("eyedropper").is_some() {
             return true;
         }
+        *ORIGIN.lock().expect("eyedropper") = cx.active_window();
         let at = cursor();
         let cells = sample(at.x, at.y, CELLS).unwrap_or_else(|| vec![0; (CELLS * CELLS) as usize]);
         let origin = gpui::point(px(at.x as f32 / scale + 20.0), px(at.y as f32 / scale + 20.0));
