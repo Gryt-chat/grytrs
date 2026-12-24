@@ -195,20 +195,20 @@ fn cover_layer(url: &str, scale: f32) -> AnyElement {
         .into_any_element()
 }
 
-fn row_fill(row: &crate::Row) -> String {
+fn row_look(row: &crate::Row) -> (String, Option<String>) {
     type Key = (gryt_core::card_style::CardStyle, String, Option<String>, bool);
-    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (Key, String)>>> = std::sync::Mutex::new(None);
+    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (Key, (String, Option<String>))>>> = std::sync::Mutex::new(None);
     let key = (row.profile.card_style.clone(), row.name.clone(), row.worn.clone(), t::is_light());
     let mut cache = CACHE.lock().unwrap();
     let cache = cache.get_or_insert_with(Default::default);
-    if let Some((_, fill)) = cache.get(&row.id).filter(|(k, _)| *k == key) {
-        return fill.clone();
+    if let Some((_, look)) = cache.get(&row.id).filter(|(k, _)| *k == key) {
+        return look.clone();
     }
     let vars = vars_of(row, "");
     let name = if vars.attrs.contains_key("data-fc") { "--fc-bg" } else { "--base" };
-    let fill = vars.vars.get(name).cloned().unwrap_or_else(|| owl_of(row));
-    cache.insert(row.id.clone(), (key, fill.clone()));
-    fill
+    let look = (vars.vars.get(name).cloned().unwrap_or_else(|| owl_of(row)), vars.vars.get("--pat-img").cloned());
+    cache.insert(row.id.clone(), (key, look.clone()));
+    look
 }
 
 // Gryt's `.gryt-member-item-card::before/::after`: `transition: opacity 0.15s ease`, from wherever it was.
@@ -252,12 +252,16 @@ fn card_opacity(key: &str, open: bool) -> f32 {
 }
 
 pub fn row_layers(row: &crate::Row, key: &str, open: bool, radius: f32) -> Vec<AnyElement> {
-    let fill = row_fill(row);
+    let (fill, pattern) = row_look(row);
     let shown = card_opacity(key, open);
+    // The mini card in a DM has another size than the list row this measures.
+    let size = crate::probe::bounds(&format!("member-row:{}", row.id)).filter(|_| key == row.id && shown > 0.0).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
+    let pattern = pattern.zip(size).and_then(|(url, (w, h))| crate::poster::pattern_image(&url, w, h));
     let shade = |a: f32| Rgba { r: 14.0 / 255.0, g: 15.0 / 255.0, b: 20.0 / 255.0, a };
     let radii = gpui::Corners::all(px(radius));
     [
         fill_layer(&fill, radii),
+        pattern.map(|i| gpui::img(i).size_full().rounded(px(radius)).into_any_element()),
         Some(paint_layer(Paint::Linear { angle: 90.0, from: shade(0.62), to: shade(0.12), stops: (0.0, 0.75) }, radii)),
     ]
     .into_iter()

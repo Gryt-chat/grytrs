@@ -448,6 +448,9 @@ pub struct Assets;
 
 impl gpui::AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(name) = path.strip_prefix(PHOSPHOR).and_then(|p| p.strip_suffix(".svg")) {
+            return Ok(gryt_core::card_icons::fill_svg(name).map(|svg| Cow::Owned(svg.into_bytes())));
+        }
         Ok(ICONS
             .iter()
             .chain(BRANDS)
@@ -467,6 +470,12 @@ impl gpui::AssetSource for Assets {
 
 pub fn icon_rgba(path: &'static str, size: f32, colour: gpui::Rgba) -> AnyElement {
     svg().path(path).size(px(size)).flex_none().text_color(colour).into_any_element()
+}
+
+const PHOSPHOR: &str = "phosphor/";
+
+pub fn phosphor(name: &str, size: f32, colour: u32) -> AnyElement {
+    svg().path(format!("{PHOSPHOR}{name}.svg")).size(px(size)).flex_none().text_color(crate::theme::rgb(colour)).into_any_element()
 }
 
 pub fn icon(path: &'static str, size: f32, colour: u32) -> AnyElement {

@@ -23,6 +23,7 @@ pub struct Channel {
     pub default_notification: Option<&'static str>,
     pub forum_tags: Vec<Value>,
     pub poster: Option<Value>,
+    pub icon: Option<String>,
     pub color: Option<String>,
     pub permission_scope_id: Option<String>,
     pub follows_folder: bool,
@@ -96,6 +97,7 @@ fn row_to_channel(r: &Row) -> rusqlite::Result<Channel> {
         forum_tags: forum_tags(r.get::<_, Option<String>>("forum_tags")?.as_deref()),
         poster: crate::card::stored_poster(r.get::<_, Option<String>>("poster")?.as_deref()),
         color: crate::card::hex(r.get::<_, Option<String>>("color")?.map(Value::from).as_ref()),
+        icon: r.get::<_, Option<String>>("icon")?.filter(|i| is_icon(i)),
         permission_scope_id: r.get("permission_scope_id")?,
         follows_folder: flag(r, "follows_folder")?,
     })
@@ -290,6 +292,23 @@ pub fn upsert_channel(db: &Connection, c: &ChannelWrite, now: &str) -> rusqlite:
         rusqlite::params![id, name, if c.voice { "voice" } else { "text" }, position, description, b(c.push_to_talk), b(c.disable_rnnoise), max_bitrate, b(c.esports_mode), b(c.text_in_voice), layout, b(automated), tags, notification, now],
     )
     .map(drop)
+}
+
+// A Phosphor icon's name. Which names exist is the app's business, so a newer set needs no server update.
+pub fn is_icon(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 48 && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+pub fn set_icon(db: &Connection, channel_id: &str, icon: Option<&str>) -> rusqlite::Result<()> {
+    db.execute("UPDATE channels SET icon = ? WHERE channel_id = ?", rusqlite::params![icon, channel_id]).map(drop)
+}
+
+#[test]
+fn an_icon_is_a_plain_name() {
+    assert!(is_icon("robot") && is_icon("number-circle-1"));
+    for bad in ["", "Robot", "../robot", "robot.svg", "a b", &"a".repeat(49)] {
+        assert!(!is_icon(bad), "{bad}");
+    }
 }
 
 pub fn set_look(db: &Connection, channel_id: &str, poster: Option<&Value>, color: Option<&str>, now: &str) -> rusqlite::Result<bool> {

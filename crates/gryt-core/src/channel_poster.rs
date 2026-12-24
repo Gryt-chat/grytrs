@@ -14,6 +14,14 @@ pub struct Poster {
     pub layout: Layout,
     pub c1: Option<String>,
     pub style: CardStyle,
+    pub media: Option<Media>,
+}
+
+// An uploaded picture or video, over the fill and pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Media {
+    pub file_id: String,
+    pub video: bool,
 }
 
 // The server's `normaliseChannelPoster`: an unknown layout is no poster, a bad colour or pattern is dropped.
@@ -32,7 +40,8 @@ pub fn parse(value: Option<&Value>) -> Option<Poster> {
         "angle": raw.get("angle"),
         "pattern": raw.get("pattern"),
     }));
-    Some(Poster { layout, c1: crate::card_style::hex_colour(raw.get("c1")), style })
+    let media = raw.get("image").and_then(Value::as_str).filter(|i| !i.is_empty()).map(|i| Media { file_id: i.to_string(), video: raw.get("video") == Some(&Value::Bool(true)) });
+    Some(Poster { layout, c1: crate::card_style::hex_colour(raw.get("c1")), style, media })
 }
 
 pub fn colour(value: Option<&str>) -> Option<String> {
@@ -41,7 +50,7 @@ pub fn colour(value: Option<&str>) -> Option<String> {
 
 pub const OWL_FALLBACK: &str = "#7c5cff";
 pub const LAYOUTS: [(&str, &str); 4] = [("None", "none"), ("Classic", "classic"), ("Centred", "centred"), ("Quiet", "quiet")];
-pub const FILLS: [(&str, &str); 2] = [("Solid", "solid"), ("Gradient", "gradient")];
+pub const FILLS: [(&str, &str); 3] = [("Solid", "solid"), ("Gradient", "gradient"), ("Picture or video", "media")];
 pub const SECOND: &str = "#1a1d24";
 pub const COLOUR_NOTE: &str = "Colours this channel\u{2019}s icon in the list and its header. Everything else keeps each person\u{2019}s theme.";
 
@@ -68,7 +77,17 @@ pub fn to_value(p: &Poster) -> Value {
     if p.style.pattern != "none" {
         v["pattern"] = json!(p.style.pattern);
     }
+    if let Some(m) = &p.media {
+        v["image"] = json!(m.file_id);
+        if m.video {
+            v["video"] = json!(true);
+        }
+    }
     v
+}
+
+pub fn with_media(poster: Option<&Value>, file_id: &str, video: bool) -> Value {
+    patched(poster, json!({ "image": file_id, "video": video.then_some(true) }))
 }
 
 // Gryt's `edit`: the patch over the poster, or over the default when there is none. A null drops the key.
@@ -89,9 +108,9 @@ pub fn patched(poster: Option<&Value>, patch: Value) -> Value {
 pub fn with_fill(poster: &Value, gradient: bool) -> Value {
     if gradient {
         let c2 = poster.get("c2").and_then(Value::as_str).unwrap_or(SECOND).to_string();
-        patched(Some(poster), json!({ "fill": "gradient", "c2": c2 }))
+        patched(Some(poster), json!({ "fill": "gradient", "c2": c2, "image": null, "video": null }))
     } else {
-        patched(Some(poster), json!({ "fill": "solid", "c2": null }))
+        patched(Some(poster), json!({ "fill": "solid", "c2": null, "image": null, "video": null }))
     }
 }
 
@@ -152,6 +171,16 @@ mod tests {
         assert_eq!(to_value(&parse(Some(&raw)).unwrap()), raw);
         let solid = json!({ "layout": "classic", "fill": "solid", "c1": "#5b4fd6" });
         assert_eq!(to_value(&parse(Some(&solid)).unwrap()), solid);
+    }
+
+    #[test]
+    fn a_picture_goes_there_and_back_and_a_plain_fill_drops_it() {
+        let p = with_media(None, "f1", true);
+        assert_eq!(parse(Some(&p)).unwrap().media, Some(Media { file_id: "f1".into(), video: true }));
+        assert_eq!(to_value(&parse(Some(&p)).unwrap()), p);
+        let still = with_media(Some(&p), "f2", false);
+        assert_eq!((still["image"].as_str(), still.get("video")), (Some("f2"), None));
+        assert!(with_fill(&still, false).get("image").is_none());
     }
 
     #[test]

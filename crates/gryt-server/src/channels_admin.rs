@@ -217,6 +217,10 @@ pub(crate) fn look(state: &State, conn: &Conn, p: &Value) {
             fail(conn, "channel_not_found", "That channel doesn't exist.");
             return Ok(None);
         }
+        // An app that doesn't know icons leaves the key out, and the icon stays.
+        if let Some(icon) = p.get("icon") {
+            channels::set_icon(&db, channel_id, icon.as_str().filter(|i| channels::is_icon(i)))?;
+        }
         audit(&db, Some(&auth.server_user_id), "channel_look", Some(channel_id), None);
         Ok(Some(false))
     })();

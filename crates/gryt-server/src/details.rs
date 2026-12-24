@@ -175,6 +175,7 @@ fn sidebar_for(db: &rusqlite::Connection, state: &State, sid: &str, gryt: Option
         m.insert("forumTags".into(), c.forum_tags.clone().into());
         m.insert("poster".into(), c.poster.clone().into());
         m.insert("color".into(), c.color.clone().into());
+        m.insert("icon".into(), c.icon.clone().into());
         m.insert("permissionScopeId".into(), scopes.get(&c.channel_id).cloned().flatten().into());
         m.insert("canSend".into(), postable.contains(&c.channel_id).into());
         m.insert("canJoin".into(), joinable.contains(&c.channel_id).into());

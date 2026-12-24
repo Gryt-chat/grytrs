@@ -16,6 +16,7 @@ pub enum Menu {
     Bitrate,
     Poster,
     Fill,
+    Icon,
 }
 
 pub const BITRATES: [(&str, Option<i64>); 7] = [
@@ -242,7 +243,7 @@ pub fn edit(
                 }
             }
             if page == Page::Look {
-                body.push(crate::channel_look::page(view, cx));
+                body.push(crate::channel_look::page(view, fields.icon, cx));
             }
             if page == Page::Notifications {
                 body.push(levels(view, cx));
@@ -590,7 +591,7 @@ fn paged(view: &Shared, name: &str, body: Vec<AnyElement>, cx: &mut Context<Clie
         .map(crate::ui::glass)
         .text_color(rgb(t::TEXT))
         .child(nav)
-        .child(section);
+        .child(div().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(section).children(if page == Page::Look { crate::channel_look::footer(view, cx) } else { None }));
     crate::ui::scrim("sidebar-edit").child(card).into_any_element()
 }
 
@@ -600,6 +601,7 @@ pub struct EditFields<'a> {
     pub label: &'a gpui::Entity<crate::composer::Composer>,
     pub height: &'a gpui::Entity<crate::composer::Composer>,
     pub tags: &'a gpui::Entity<crate::composer::Composer>,
+    pub icon: &'a gpui::Entity<crate::composer::Composer>,
 }
 
 pub fn spacer_height(typed: &str) -> i64 {
