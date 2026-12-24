@@ -1,16 +1,10 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 #[cfg(windows)]
-use gpui::{div, prelude::*, px, FocusHandle, MouseButton, Pixels, Point, Window};
+use gpui::{div, prelude::*, px, Window};
 use gpui::{AnyWindowHandle, App};
 
-struct Shot {
-    bgra: Arc<Vec<u8>>,
-    width: u32,
-    height: u32,
-}
-
-static OPEN: Mutex<Vec<(AnyWindowHandle, Arc<Shot>)>> = Mutex::new(Vec::new());
+static OPEN: Mutex<Option<AnyWindowHandle>> = Mutex::new(None);
 static PICKED: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn take() -> Option<String> {
@@ -18,23 +12,24 @@ pub fn take() -> Option<String> {
 }
 
 #[cfg(windows)]
-mod gdi {
-    pub use crate::tray::win::{GetCursorPos, Point};
+mod win {
+    pub use crate::tray::win::{GetCursorPos, GetMessageW, GetModuleHandleW, Msg, Point};
     #[repr(C)]
-    #[derive(Default, Clone, Copy)]
-    pub struct Rect {
-        pub left: i32,
-        pub top: i32,
-        pub right: i32,
-        pub bottom: i32,
+    pub struct KeyboardHook {
+        pub vk: u32,
+        pub scan: u32,
+        pub flags: u32,
+        pub time: u32,
+        pub extra: usize,
     }
     #[repr(C)]
-    #[derive(Default)]
-    pub struct MonitorInfo {
-        pub size: u32,
-        pub monitor: Rect,
-        pub work: Rect,
+    pub struct MouseHook {
+        pub x: i32,
+        pub y: i32,
+        pub mouse_data: u32,
         pub flags: u32,
+        pub time: u32,
+        pub extra: usize,
     }
     #[repr(C)]
     #[derive(Default)]
@@ -53,11 +48,16 @@ mod gdi {
     }
     #[link(name = "user32")]
     unsafe extern "system" {
-        pub fn MonitorFromPoint(p: Point, flags: u32) -> isize;
-        pub fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+        pub fn SetWindowsHookExW(id: i32, f: unsafe extern "system" fn(i32, usize, isize) -> isize, instance: isize, thread: u32) -> isize;
+        pub fn UnhookWindowsHookEx(hook: isize) -> i32;
+        pub fn CallNextHookEx(hook: isize, code: i32, wparam: usize, lparam: isize) -> isize;
+        pub fn PostThreadMessageW(thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
         pub fn GetDC(window: isize) -> isize;
         pub fn ReleaseDC(window: isize, dc: isize) -> i32;
-        pub fn ShowCursor(show: i32) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn GetCurrentThreadId() -> u32;
     }
     #[link(name = "gdi32")]
     unsafe extern "system" {
@@ -72,68 +72,121 @@ mod gdi {
 }
 
 #[cfg(windows)]
-fn cursor_monitor() -> isize {
-    const NEAREST: u32 = 2;
-    let mut at = gdi::Point::default();
-    // SAFETY: plain user32 calls with a stack point.
-    unsafe {
-        gdi::GetCursorPos(&mut at);
-        gdi::MonitorFromPoint(at, NEAREST)
-    }
-}
-
+const CELLS: i32 = 11;
 #[cfg(windows)]
-fn capture(monitor: isize) -> Option<Shot> {
-    use gdi::*;
-    const SRCCOPY_CAPTUREBLT: u32 = 0x00CC_0020 | 0x4000_0000;
+const CELL: f32 = 11.0;
+
+// A square of the live screen around (x, y) in physical pixels, row by row as 0xRRGGBB.
+#[cfg(windows)]
+fn sample(x: i32, y: i32, n: i32) -> Option<Vec<u32>> {
+    use win::*;
+    const SRCCOPY: u32 = 0x00CC_0020;
     // SAFETY: plain GDI calls on handles made and released here; the buffer is sized for them.
     unsafe {
-        let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, ..Default::default() };
-        if GetMonitorInfoW(monitor, &mut info) == 0 {
-            return None;
-        }
-        let r = info.monitor;
-        let (w, h) = (r.right - r.left, r.bottom - r.top);
         let screen = GetDC(0);
         let memory = CreateCompatibleDC(screen);
-        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let bitmap = CreateCompatibleBitmap(screen, n, n);
         let before = SelectObject(memory, bitmap);
-        let copied = BitBlt(memory, 0, 0, w, h, screen, r.left, r.top, SRCCOPY_CAPTUREBLT) != 0;
-        let mut header = BitmapInfoHeader { size: 40, width: w, height: -h, planes: 1, bit_count: 32, ..Default::default() };
-        let mut bgra = vec![0u8; (w * h * 4) as usize];
+        let copied = BitBlt(memory, 0, 0, n, n, screen, x - n / 2, y - n / 2, SRCCOPY) != 0;
+        let mut header = BitmapInfoHeader { size: 40, width: n, height: -n, planes: 1, bit_count: 32, ..Default::default() };
+        let mut bgra = vec![0u8; (n * n * 4) as usize];
         SelectObject(memory, before);
-        let read = copied && GetDIBits(memory, bitmap, 0, h as u32, bgra.as_mut_ptr(), &mut header, 0) == h;
+        let read = copied && GetDIBits(memory, bitmap, 0, n as u32, bgra.as_mut_ptr(), &mut header, 0) == n;
         DeleteObject(bitmap);
         DeleteDC(memory);
         ReleaseDC(0, screen);
-        if !read {
-            return None;
-        }
-        for px in bgra.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
-        Some(Shot { bgra: Arc::new(bgra), width: w as u32, height: h as u32 })
+        read.then(|| bgra.chunks_exact(4).map(|p| u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0])).collect())
     }
 }
 
-fn rgb_at(shot: &Shot, x: i64, y: i64) -> Option<u32> {
-    if x < 0 || y < 0 || x >= shot.width as i64 || y >= shot.height as i64 {
-        return None;
-    }
-    let i = ((y as usize * shot.width as usize) + x as usize) * 4;
-    let p = shot.bgra.get(i..i + 4)?;
-    Some(u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0]))
-}
-
-fn pixel(shot: &Shot, x: u32, y: u32) -> Option<String> {
-    rgb_at(shot, x.into(), y.into()).map(|c| format!("#{c:06x}"))
-}
-
-// The loupe stands in for the cursor, so the system one is hidden while it's up.
 #[cfg(windows)]
-fn show_cursor(show: bool) {
-    // SAFETY: ShowCursor only moves a per-thread counter; every hide is paired with one show in finish.
-    unsafe { gdi::ShowCursor(show as i32) };
+fn hex_at(x: i32, y: i32) -> Option<String> {
+    sample(x, y, 1).and_then(|s| s.first().map(|c| format!("#{c:06x}")))
+}
+
+#[cfg(windows)]
+enum Outcome {
+    Pick(i32, i32),
+    Cancel,
+}
+
+#[cfg(windows)]
+static OUTCOME: Mutex<Option<Outcome>> = Mutex::new(None);
+#[cfg(windows)]
+static HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+// While it's up, the hooks take the left click, right click and Esc for themselves and let everything else through.
+#[cfg(windows)]
+unsafe extern "system" fn mouse(code: i32, wparam: usize, lparam: isize) -> isize {
+    if code >= 0 {
+        // SAFETY: for WH_MOUSE_LL, lparam is an MSLLHOOKSTRUCT for the length of this call.
+        let m = unsafe { &*(lparam as *const win::MouseHook) };
+        match wparam {
+            0x201 => {
+                *OUTCOME.lock().expect("eyedropper") = Some(Outcome::Pick(m.x, m.y));
+                return 1;
+            }
+            0x204 => {
+                *OUTCOME.lock().expect("eyedropper") = Some(Outcome::Cancel);
+                return 1;
+            }
+            0x202 | 0x205 => return 1,
+            _ => {}
+        }
+    }
+    // SAFETY: everything else is handed on.
+    unsafe { win::CallNextHookEx(0, code, wparam, lparam) }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn keyboard(code: i32, wparam: usize, lparam: isize) -> isize {
+    if code >= 0 {
+        // SAFETY: for WH_KEYBOARD_LL, lparam is a KBDLLHOOKSTRUCT for the length of this call.
+        let k = unsafe { &*(lparam as *const win::KeyboardHook) };
+        if k.vk == 0x1b {
+            if matches!(wparam, 0x100 | 0x104) {
+                *OUTCOME.lock().expect("eyedropper") = Some(Outcome::Cancel);
+            }
+            return 1;
+        }
+    }
+    // SAFETY: everything else is handed on.
+    unsafe { win::CallNextHookEx(0, code, wparam, lparam) }
+}
+
+#[cfg(windows)]
+fn hook() -> bool {
+    use win::*;
+    let (ready, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // SAFETY: hooks for this thread's own loop, removed on the same thread when the loop ends.
+        unsafe {
+            let instance = GetModuleHandleW(std::ptr::null());
+            let keys = SetWindowsHookExW(13, keyboard, instance, 0);
+            let buttons = SetWindowsHookExW(14, mouse, instance, 0);
+            HOOK_THREAD.store(GetCurrentThreadId(), std::sync::atomic::Ordering::Relaxed);
+            let _ = ready.send(keys != 0 && buttons != 0);
+            let mut msg: Msg = std::mem::zeroed();
+            while GetMessageW(&mut msg, 0, 0, 0) > 0 {}
+            UnhookWindowsHookEx(keys);
+            UnhookWindowsHookEx(buttons);
+        }
+    });
+    let ok = wait.recv_timeout(std::time::Duration::from_secs(2)) == Ok(true);
+    if !ok {
+        eprintln!("eyedrop  the mouse and key hooks were refused");
+    }
+    ok
+}
+
+#[cfg(windows)]
+fn unhook() {
+    const WM_QUIT: u32 = 0x12;
+    let thread = HOOK_THREAD.swap(0, std::sync::atomic::Ordering::Relaxed);
+    if thread != 0 {
+        // SAFETY: posts a quit to the hook thread's own message loop.
+        unsafe { win::PostThreadMessageW(thread, WM_QUIT, 0, 0) };
+    }
 }
 
 fn finish(picked: Option<String>, cx: &mut App) {
@@ -142,13 +195,12 @@ fn finish(picked: Option<String>, cx: &mut App) {
         *PICKED.lock().expect("eyedropper") = Some(hex);
         crate::wake();
     }
-    let open = std::mem::take(&mut *OPEN.lock().expect("eyedropper"));
     #[cfg(windows)]
-    if !open.is_empty() {
-        show_cursor(true);
+    {
+        unhook();
+        OUTCOME.lock().expect("eyedropper").take();
     }
-    for (handle, _) in open {
-        // A click comes from one of these windows, which can't be updated again until its handler returns.
+    if let Some(handle) = OPEN.lock().expect("eyedropper").take() {
         cx.defer(move |cx| {
             if let Err(e) = handle.update(cx, |_, window, _| window.remove_window()) {
                 eprintln!("eyedrop  could not close: {e}");
@@ -159,8 +211,13 @@ fn finish(picked: Option<String>, cx: &mut App) {
 }
 
 pub fn pick_at(x: u32, y: u32, cx: &mut App) {
-    let shot = OPEN.lock().expect("eyedropper").first().map(|(_, s)| s.clone());
-    finish(shot.and_then(|s| pixel(&s, x, y)), cx);
+    #[cfg(windows)]
+    finish(hex_at(x as i32, y as i32), cx);
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y);
+        finish(None, cx);
+    }
 }
 
 pub fn cancel(cx: &mut App) {
@@ -168,200 +225,169 @@ pub fn cancel(cx: &mut App) {
 }
 
 #[cfg(windows)]
-struct Dropper {
-    image: Arc<gpui::RenderImage>,
-    shot: Arc<Shot>,
-    focus: FocusHandle,
-    at: Option<Point<Pixels>>,
+struct Loupe {
+    cells: Vec<u32>,
 }
 
 #[cfg(windows)]
-const CELLS: i64 = 11;
-#[cfg(windows)]
-const CELL: f32 = 11.0;
-
-#[cfg(windows)]
-fn loupe(shot: &Shot, at: Point<Pixels>, scale: f32) -> impl IntoElement {
-    let (cx, cy) = ((f32::from(at.x) * scale) as i64, (f32::from(at.y) * scale) as i64);
-    let half = CELLS / 2;
-    let side = CELLS as f32 * CELL;
-    let empty = gpui::rgb(0x0b0910);
-    let rows = (0..CELLS).map(|r| {
-        div().flex().children((0..CELLS).map(move |c| {
-            let colour = rgb_at(shot, cx + c - half, cy + r - half).map(gpui::rgb).unwrap_or(empty);
-            div().size(px(CELL)).bg(colour).border_1().border_color(gpui::rgba(0x0000_0020))
-        }))
-    });
-    let hex = rgb_at(shot, cx, cy).map(|c| format!("#{c:06X}")).unwrap_or_default();
-    let centre = (half as f32 * CELL) - 1.0;
-    let (left, top) = (f32::from(at.x) - side / 2.0, f32::from(at.y) - side / 2.0);
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .w(px(side))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .relative()
-                .size(px(side + 4.0))
-                .border_2()
-                .border_color(gpui::rgb(0xffffff))
-                .rounded_md()
-                .shadow_lg()
-                .overflow_hidden()
-                .children(rows)
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(centre))
-                        .top(px(centre))
-                        .size(px(CELL + 2.0))
-                        .border_2()
-                        .border_color(gpui::rgb(0xffffff))
-                        .child(div().size_full().border_1().border_color(gpui::rgb(0x000000))),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(gpui::rgba(0x0b09_10e6))
-                .text_xs()
-                .text_color(gpui::rgb(0xffffff))
-                .font_family(crate::theme::font_mono())
-                .child(
-                    div()
-                        .size(px(10.0))
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(gpui::rgba(0xffff_ff80))
-                        .bg(rgb_at(shot, cx, cy).map(gpui::rgb).unwrap_or(empty)),
-                )
-                .child(hex),
-        )
-}
-
-#[cfg(windows)]
-impl Render for Dropper {
-    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-        let scale = window.scale_factor();
-        let shot = self.shot.clone();
+impl Render for Loupe {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let half = CELLS / 2;
+        let centre_colour = self.cells.get((half * CELLS + half) as usize).copied().unwrap_or(0);
+        let rows = self.cells.chunks(CELLS as usize).map(|row| {
+            div().flex().children(row.iter().map(|c| div().size(px(CELL)).bg(gpui::rgb(*c)).border_1().border_color(gpui::rgba(0x0000_0020))))
+        });
+        let centre = half as f32 * CELL - 1.0;
         div()
-            .id("eyedropper")
-            .relative()
             .size_full()
-            .track_focus(&self.focus)
-            .cursor(gpui::CursorStyle::Crosshair)
-            .child(gpui::img(gpui::ImageSource::Render(self.image.clone())).size_full())
-            .children(self.at.map(|at| loupe(&self.shot, at, scale)))
-            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
-                this.at = Some(e.position);
-                cx.notify();
-            }))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered {
-                    this.at = None;
-                    cx.notify();
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, move |e: &gpui::MouseDownEvent, _, cx| {
-                let (x, y) = (f32::from(e.position.x) * scale, f32::from(e.position.y) * scale);
-                finish(pixel(&shot, x as u32, y as u32), cx);
-            })
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cancel(cx))
-            .on_key_down(|e: &gpui::KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" {
-                    cancel(cx);
-                }
-            })
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1p5()
+            .child(
+                div()
+                    .relative()
+                    .size(px(CELLS as f32 * CELL + 4.0))
+                    .border_2()
+                    .border_color(gpui::rgb(0xffffff))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .children(rows)
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(centre))
+                            .top(px(centre))
+                            .size(px(CELL + 2.0))
+                            .border_2()
+                            .border_color(gpui::rgb(0xffffff))
+                            .child(div().size_full().border_1().border_color(gpui::rgb(0x000000))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(gpui::rgba(0x0b09_10e6))
+                    .text_xs()
+                    .text_color(gpui::rgb(0xffffff))
+                    .font_family(crate::theme::font_mono())
+                    .child(div().size(px(10.0)).rounded_sm().border_1().border_color(gpui::rgba(0xffff_ff80)).bg(gpui::rgb(centre_colour)))
+                    .child(format!("#{centre_colour:06X}")),
+            )
     }
 }
 
-// Clicking another screen's overlay moves activation between two of ours; only a switch to anything else cancels.
 #[cfg(windows)]
-fn cancel_unless_ours_active(cx: &mut App) {
-    let open = OPEN.lock().expect("eyedropper");
-    if open.is_empty() || open.iter().any(|(h, _)| Some(*h) == cx.active_window()) {
-        return;
+const LOUPE_W: f32 = CELLS as f32 * CELL + 4.0;
+#[cfg(windows)]
+const LOUPE_H: f32 = LOUPE_W + 32.0;
+
+// Beside the cursor, never under it, so the loupe stays out of what it samples. Flips at the edge of the virtual screen.
+#[cfg(windows)]
+fn follow(hwnd: isize, at: &win::Point, scale: f32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SetWindowPos, HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOSIZE};
+    let gap = (20.0 * scale) as i32;
+    let (w, h) = ((LOUPE_W * scale) as i32, (LOUPE_H * scale) as i32);
+    // SAFETY: reads screen metrics and moves this loupe's own window without activating it.
+    unsafe {
+        let (left, top) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+        let (right, bottom) = (left + GetSystemMetrics(SM_CXVIRTUALSCREEN), top + GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        let x = if at.x + gap + w > right { at.x - gap - w } else { at.x + gap };
+        let y = if at.y + gap + h > bottom { at.y - gap - h } else { at.y + gap };
+        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
-    drop(open);
-    cancel(cx);
 }
 
 #[cfg(windows)]
-fn open_on(display: &std::rc::Rc<dyn gpui::PlatformDisplay>, focus: bool, cx: &mut App) -> Option<(AnyWindowHandle, Arc<Shot>)> {
-    let shot = Arc::new(capture(u64::from(display.id()) as isize)?);
-    let buffer = image::RgbaImage::from_raw(shot.width, shot.height, shot.bgra.to_vec())?;
-    let image = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(buffer)]));
-    let options = gpui::WindowOptions {
-        // The display's own logical bounds, so each overlay sits at its monitor's scale.
-        window_bounds: Some(gpui::WindowBounds::Windowed(display.bounds())),
-        display_id: Some(display.id()),
-        titlebar: None,
-        kind: gpui::WindowKind::PopUp,
-        focus,
-        show: true,
-        is_movable: false,
-        ..Default::default()
-    };
-    let held = shot.clone();
-    let opened = cx.open_window(options, move |window, cx| {
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
-        cx.new(|cx| {
-            cx.observe_window_activation(window, |_: &mut Dropper, window, cx| {
-                if !window.is_window_active() {
-                    cx.spawn(async move |_, cx| {
-                        cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
-                        let _ = cx.update(cancel_unless_ours_active);
-                    })
-                    .detach();
-                }
-            })
-            .detach();
-            Dropper { image, shot: held, focus, at: None }
-        })
-    });
-    match opened {
-        Ok(handle) => Some((handle.into(), shot)),
-        Err(e) => {
-            eprintln!("eyedrop  could not open: {e}");
-            None
-        }
-    }
+fn cursor() -> win::Point {
+    let mut at = win::Point::default();
+    // SAFETY: fills a stack point.
+    unsafe { win::GetCursorPos(&mut at) };
+    at
 }
 
 pub fn start(scale: f32, cx: &mut App) -> bool {
     #[cfg(windows)]
     {
-        let _ = scale;
-        if !OPEN.lock().expect("eyedropper").is_empty() {
+        use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if OPEN.lock().expect("eyedropper").is_some() {
             return true;
         }
-        let here = cursor_monitor();
-        let mut displays = cx.displays();
-        // The one under the cursor opens last, so it ends up in front with the keyboard.
-        displays.sort_by_key(|d| u64::from(d.id()) as isize == here);
-        let mut opened = Vec::new();
-        for display in &displays {
-            let focus = u64::from(display.id()) as isize == here;
-            if let Some(o) = open_on(display, focus, cx) {
-                opened.push(o);
+        let at = cursor();
+        let cells = sample(at.x, at.y, CELLS).unwrap_or_else(|| vec![0; (CELLS * CELLS) as usize]);
+        let origin = gpui::point(px(at.x as f32 / scale + 20.0), px(at.y as f32 / scale + 20.0));
+        let options = gpui::WindowOptions {
+            window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(origin, gpui::size(px(LOUPE_W), px(LOUPE_H))))),
+            titlebar: None,
+            kind: gpui::WindowKind::PopUp,
+            focus: false,
+            show: true,
+            is_movable: false,
+            is_resizable: false,
+            window_background: gpui::WindowBackgroundAppearance::Transparent,
+            ..Default::default()
+        };
+        let mut hwnd = 0isize;
+        let opened = cx.open_window(options, |window, cx| {
+            if let Ok(handle) = HasWindowHandle::window_handle(window) {
+                if let RawWindowHandle::Win32(h) = handle.as_raw() {
+                    hwnd = h.hwnd.get();
+                }
             }
-        }
-        if opened.is_empty() {
+            cx.new(|_| Loupe { cells })
+        });
+        let handle = match opened {
+            Ok(handle) => handle,
+            Err(e) => {
+                eprintln!("eyedrop  could not open: {e}");
+                return false;
+            }
+        };
+        *OPEN.lock().expect("eyedropper") = Some(handle.into());
+        OUTCOME.lock().expect("eyedropper").take();
+        if !hook() {
+            finish(None, cx);
             return false;
         }
-        show_cursor(false);
-        *OPEN.lock().expect("eyedropper") = opened;
+        cx.spawn(async move |cx| {
+            let mut last = (i32::MIN, i32::MIN);
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(4)).await;
+                if OPEN.lock().expect("eyedropper").is_none() {
+                    break;
+                }
+                let outcome = OUTCOME.lock().expect("eyedropper").take();
+                if let Some(outcome) = outcome {
+                    let picked = match outcome {
+                        Outcome::Pick(x, y) => hex_at(x, y),
+                        Outcome::Cancel => None,
+                    };
+                    let _ = cx.update(|cx| finish(picked, cx));
+                    break;
+                }
+                let at = cursor();
+                let scale = handle.update(cx, |_, window, _| window.scale_factor()).unwrap_or(1.0);
+                if (at.x, at.y) != last {
+                    follow(hwnd, &at, scale);
+                    last = (at.x, at.y);
+                }
+                if let Some(cells) = sample(at.x, at.y, CELLS) {
+                    let _ = handle.update(cx, |loupe, _, cx| {
+                        if loupe.cells != cells {
+                            loupe.cells = cells;
+                            cx.notify();
+                        }
+                    });
+                }
+            }
+        })
+        .detach();
         true
     }
     // macOS has its own, with the loupe and Esc: NSColorSampler. It calls back with nil on Esc.
