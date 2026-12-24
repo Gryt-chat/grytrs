@@ -209,7 +209,7 @@ fn tile(item: &Custom, selecting: bool, on: bool, editing: bool, error: Option<&
                 .w_full()
                 .h(px(44.0))
                 .cursor_pointer()
-                .children(picture.map(|image| gpui::img(image).size(px(40.0)).object_fit(gpui::ObjectFit::Contain)))
+                .children(picture.map(|image| gpui::img(image).id("emoji-list-face").size(px(40.0)).object_fit(gpui::ObjectFit::Contain)))
                 .on_release(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                     this.click_emoji(&pick, e.modifiers.shift, e.modifiers.platform || e.modifiers.control);
                     cx.notify();
