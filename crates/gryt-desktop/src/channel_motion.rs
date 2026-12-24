@@ -54,6 +54,13 @@ fn eased(since: Instant) -> f32 {
     t::motion_ease_in_out(since.elapsed().as_secs_f32() / fade().as_secs_f32())
 }
 
+// The hand already put the rows where they go, so the next order isn't a move to animate.
+pub fn placed_by_hand() {
+    if let Some(s) = STATE.lock().expect("channel motion").as_mut() {
+        s.last.clear();
+    }
+}
+
 impl State {
     fn offset(&self, key: &str) -> f32 {
         self.moving.get(key).map_or(0.0, |(dy, since)| {
