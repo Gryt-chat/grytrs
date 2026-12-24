@@ -17,6 +17,7 @@ const JAIL_TIMEOUT_MS: u64 = 60_000;
 const MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_POSTER_BYTES: usize = 4 * 1024 * 1024;
 pub const JAIL_FAILED: i32 = 125;
+const EMOJI_VIDEO: &str = "emoji-video";
 
 pub fn pack(out: &Reencoded) -> Vec<u8> {
     let thumb = out.thumb.as_deref().unwrap_or_default();
@@ -84,10 +85,8 @@ pub fn entry(_use_arg: Option<&str>) -> i32 {
 #[cfg(unix)]
 pub fn entry(use_arg: Option<&str>) -> i32 {
     let run = || -> Result<Vec<u8>, String> {
-        let u = match use_arg {
-            Some("poster") => None,
-            arg => Some(arg.and_then(Use::parse).ok_or("unknown use")?),
-        };
+        let video = matches!(use_arg, Some("poster" | EMOJI_VIDEO));
+        let u = if video { None } else { Some(use_arg.and_then(Use::parse).ok_or("unknown use")?) };
         // SAFETY: only reads the descriptor table.
         if unsafe { libc::fcntl(3, libc::F_GETFD) } == -1 {
             return Err("no input on fd 3".into());
@@ -98,6 +97,7 @@ pub fn entry(use_arg: Option<&str>) -> i32 {
         input.take(crate::reencode::MAX_QUARANTINE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
         match u {
             Some(u) => Ok(pack(&reencode(&bytes, u)?)),
+            None if use_arg == Some(EMOJI_VIDEO) => Ok(pack(&crate::video::emoji_from_video(&bytes)?)),
             None => crate::video::poster_from_frame(&bytes),
         }
     };
@@ -204,14 +204,22 @@ pub fn unjailed_from_env() -> Option<String> {
 }
 
 pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjailed: bool) -> Result<Reencoded, String> {
+    pictures_in_jail(bytes, u.name(), socket, allow_unjailed, |b| reencode(b, u))
+}
+
+pub fn emoji_video_in_jail(frames: &[u8], socket: Option<&str>, allow_unjailed: bool) -> Result<Reencoded, String> {
+    pictures_in_jail(frames, EMOJI_VIDEO, socket, allow_unjailed, crate::video::emoji_from_video)
+}
+
+fn pictures_in_jail(bytes: &[u8], what: &str, socket: Option<&str>, allow_unjailed: bool, here: impl FnOnce(&[u8]) -> Result<Reencoded, String> + std::panic::UnwindSafe) -> Result<Reencoded, String> {
     let Some(socket) = socket.filter(|s| !s.is_empty()) else {
         if !allow_unjailed {
             return Err("No image jail, so the upload stays in quarantine".into());
         }
-        return std::panic::catch_unwind(|| reencode(bytes, u)).unwrap_or_else(|_| Err("The upload could not be decoded".into()));
+        return std::panic::catch_unwind(|| here(bytes)).unwrap_or_else(|_| Err("The upload could not be decoded".into()));
     };
     let client = find_executable("ffjail").filter(|_| Path::new(socket).exists()).ok_or("The image jail isn't running, so the upload stays in quarantine")?;
-    unpack(&in_jail(&client, socket, bytes, u.name(), MAX_ANSWER_BYTES)?)
+    unpack(&in_jail(&client, socket, bytes, what, MAX_ANSWER_BYTES)?)
 }
 
 // ffmpeg's frame is as untrusted as the video it came from, so the poster is made in the image jail too.

@@ -19,6 +19,7 @@ const MAX_FIELD_BYTES: usize = 1024 * 1024;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
 static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
+pub(crate) static EMOJI_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static PREVIEWS: AtomicBool = AtomicBool::new(false);
 
@@ -40,6 +41,7 @@ async fn refresh_worker() {
         eprintln!("[uploads] Quarantine through the image worker {}", if clears { "on" } else { "off" });
     }
     VIDEO.store(clears && has("video-v1"), Ordering::Relaxed);
+    EMOJI_VIDEO.store(clears && has("emojivideo-v1"), Ordering::Relaxed);
     CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
     PREVIEWS.store(clears && has("preview-v1"), Ordering::Relaxed);
 }

@@ -8487,7 +8487,7 @@ impl Client {
                 gryt_core::emote_import::Emote {
                     id: path.clone(),
                     code: gryt_core::emoji_files::derive_name(&filename),
-                    animated: std::fs::read(p).is_ok_and(|b| emoji_motion::moves(&b)),
+                    animated: matches!(ext.as_str(), "webm" | "mp4") || std::fs::read(p).is_ok_and(|b| emoji_motion::moves(&b)),
                     image_type: if ext == "jpg" { "jpeg".into() } else { ext },
                     preview_url: path.clone(),
                     file_url: path,
