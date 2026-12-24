@@ -7,7 +7,24 @@ static NEXT: AtomicI64 = AtomicI64::new(i64::MAX);
 
 // The frame loop asks this: emojis redraw when a frame is due, not at the screen's own rate.
 pub fn due(now: i64) -> bool {
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |at| (at <= now).then_some(i64::MAX)).is_ok()
+    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |at| (at <= now).then_some(i64::MAX)).is_ok()
+}
+
+thread_local!(static POINTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) });
+
+pub fn point(channel: &str, over: bool) {
+    POINTED.with_borrow_mut(|p| {
+        if over {
+            *p = Some(channel.to_string());
+        } else if p.as_deref() == Some(channel) {
+            *p = None;
+        }
+    });
+    crate::wake();
+}
+
+pub fn pointed(channel: &str) -> bool {
+    POINTED.with_borrow(|p| p.as_deref() == Some(channel))
 }
 
 // The frame to paint for an emoji inside text, where there's no element to hold its place in the animation.
