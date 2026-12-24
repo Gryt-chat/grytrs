@@ -1703,6 +1703,7 @@ impl Client {
                                 channel_id: channel_id.into(),
                                 folder_id: folder_id.into(),
                                 from: None,
+                                before: Vec::new(),
                                 asking: true,
                             });
                         }
@@ -6542,12 +6543,17 @@ impl Client {
         let from = gryt_core::sidebar::folder_of(&st.sidebar, moved);
         let into_folder = item.as_ref().is_some_and(|i| i.kind == gryt_core::sidebar::Kind::Channel) && parent.is_some() && parent != from;
         let (Some(item), Some(folder_id), true) = (item, parent, into_folder) else {
+            sidebar_drag::apply(&mut st.sidebar, &order);
+            channel_motion::placed_by_hand();
             drop(st);
             let _ = self.commands.send(Command::SidebarReorder(order));
             return;
         };
         let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
-        st.folder_move = Some(sidebar_drag::FolderMove { order, item_id: item.id, channel_id: channel_id.clone(), folder_id, from, asking: false });
+        let before = st.sidebar.clone();
+        sidebar_drag::apply(&mut st.sidebar, &order);
+        channel_motion::placed_by_hand();
+        st.folder_move = Some(sidebar_drag::FolderMove { order, item_id: item.id, channel_id: channel_id.clone(), folder_id, from, asking: false, before });
         st.folder_move_action = None;
         self.folder_move_asked = now_ms();
         drop(st);
@@ -6557,7 +6563,12 @@ impl Client {
     pub fn answer_folder_move(&self, follow: Option<bool>) {
         let mut st = self.shared.lock().expect("ui state");
         let Some(mv) = st.folder_move.take() else { return };
-        let Some(follow) = follow else { return };
+        let Some(follow) = follow else {
+            if !mv.before.is_empty() {
+                st.sidebar = mv.before;
+            }
+            return;
+        };
         if follow {
             // A follow that reaches the server before the move follows nothing, so it waits for the sidebar.
             st.follow_after_move = Some((mv.item_id, mv.channel_id, mv.folder_id, now_ms() + 10_000));
@@ -10165,6 +10176,8 @@ fn mark_read_in(shared: &Mutex<Shared>, commands: &UnboundedSender<Command>, sco
 }
 
 #[allow(clippy::too_many_arguments)]
+const INDENT_PX: f32 = 14.0;
+
 fn sidebar_row(
     n: usize,
     row: &gryt_core::sidebar::Row,
@@ -10181,7 +10194,6 @@ fn sidebar_row(
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
-    const INDENT_PX: f32 = 14.0;
     let inset = f32::from(row.depth) * INDENT_PX;
 
     match row.item.kind {
@@ -10494,6 +10506,16 @@ fn sidebar(
         .map(|r| (r.item.id.clone(), r.clone(), r.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).cloned()))
         .collect();
     let motion = channel_motion::plan(&entries);
+    let total = rows.len();
+    let row_ids: Vec<String> = rows.iter().map(|r| r.item.id.clone()).collect();
+    let carried: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| if r.item.kind == gryt_core::sidebar::Kind::Folder { gryt_core::sidebar::folder_children(&rows, &r.item.id).into_iter().map(|i| i.id).collect() } else { Vec::new() })
+        .collect();
+    let nesting = drag_list::held(sidebar_drag::LIST).and_then(|h| {
+        let row = rows.get(h.from).filter(|r| r.item.kind == gryt_core::sidebar::Kind::Channel)?;
+        Some((h.from, u8::from(sidebar_drag::pending_parent(view, &row.item.id, row_ids.get(h.over)?, h.side).is_some())))
+    });
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
@@ -10555,8 +10577,16 @@ fn sidebar(
         let drawn = if !(may_drag && !from_channels) {
             drawn
         } else {
-            let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
-            sidebar_drag::wrap(drawn, &row.item, label, n, cx)
+            // A held channel steps in or out of a folder as it would land; the rest of the row stays as it's cached.
+            let step = match &nesting {
+                Some((at, depth)) if *at == n => (f32::from(*depth) - f32::from(row.depth)) * INDENT_PX,
+                _ => 0.0,
+            };
+            let step = call_motion::glide(&format!("nest-{}", row.item.id), step, 160.0, now_ms(), |p| t::cubic_bezier(0.0, 0.0, 0.2, 1.0, p));
+            let drawn = if step > 0.0 { div().w_full().pl(px(step)).child(drawn).into_any_element() } else if step < 0.0 { div().relative().w_full().left(px(step)).child(drawn).into_any_element() } else { drawn };
+            let mut keys = vec![row.item.id.clone()];
+            keys.extend(carried.get(n).into_iter().flatten().cloned());
+            drag_list::row_with(sidebar_drag::LIST, drag_list::Axis::Y, n, total, keys, true, drawn, sidebar_drag::lift, cx)
         };
         let (opacity, dy) = motion.rows.get(n).copied().unwrap_or((1.0, 0.0));
         drawn_rows.push(div().relative().w_full().top(px(dy)).opacity(opacity).child(drawn).into_any_element());
@@ -10594,6 +10624,12 @@ fn sidebar(
             LIST_ROWS.with(|r| *r.borrow_mut() = rows.to_vec());
             channel_motion::measured(rows, window)
         });
+    let listed = drag_list::list_with(sidebar_drag::LIST, listed, move |this: &mut Client, h, cx| {
+        if let (Some(moved), Some(target)) = (row_ids.get(h.from), row_ids.get(h.over)) {
+            this.drop_sidebar_item(moved, target, h.side);
+        }
+        cx.notify();
+    }, cx);
     div()
         .flex()
         .flex_col()
@@ -11880,10 +11916,13 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                 ))
                 .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
+                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap_4(), |this: &mut Client, from, to, cx| {
+                        let host = |i: usize| this.servers.get(i).map(|s| s.host.clone());
+                        if let (Some(moved), Some(target)) = (host(from), host(to)) {
+                            this.reorder_servers(&moved, &target);
+                        }
+                        cx.notify();
+                    }, cx)
                         .children(items.iter().enumerate().map(|(ix, item)| {
                             let selected = ix == active;
                             let reconnecting = item.link == gryt_core::server_ring::Link::Reconnecting;
@@ -11900,7 +11939,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                             };
                             let grey = !item.starting && (item.failed || reconnecting || item.awaiting);
                             let corner = if t::cupertino() { t::AVATAR_SM * 0.225 } else { t::radius_md() };
-                            div()
+                            let face = div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
                                 .aria_label(item.name.clone())
@@ -11965,19 +12004,9 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         this.open_rail_menu(ix, e.position);
                                         cx.notify();
                                     }),
-                                )
-                                .on_drag(rail_order::RailDrag { host: item.host.clone() }, {
-                                    let image = item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name));
-                                    move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone(), since: now_ms() })
-                                })
-                                .drag_over::<rail_order::RailDrag>(|style, _, _, _| style.opacity(0.6))
-                                .on_drop(cx.listener({
-                                    let to = item.host.clone();
-                                    move |this, drag: &rail_order::RailDrag, _, cx| {
-                                        this.reorder_servers(&drag.host, &to);
-                                        cx.notify();
-                                    }
-                                }))
+                                );
+                            let lift = move |d: gpui::Div| d.rounded(px(corner)).bg(rgb(t::NEUTRAL_1)).shadow(vec![gpui::BoxShadow { color: gpui::black().opacity(0.3), offset: gpui::point(px(0.0), px(4.0)), blur_radius: px(12.0), spread_radius: px(0.0), inset: false }]);
+                            drag_list::row(rail_order::LIST, drag_list::Axis::Y, ix, items.len(), &item.host, items.len() > 1, face.into_any_element(), lift, cx)
                         })),
                 )
                 .child(
@@ -12549,7 +12578,7 @@ impl Render for Client {
             zoom: window.zoom(),
             dragging: cx.has_active_drag(),
         });
-        let top_live = view.tour.is_some() || items.iter().any(|i| i.video.is_some() || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
+        let top_live = view.tour.is_some() || drag_list::busy(rail_order::LIST) || items.iter().any(|i| i.video.is_some() || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
         let rail = server_rail(
             &items,
             if dms_open { usize::MAX } else { self.active },
