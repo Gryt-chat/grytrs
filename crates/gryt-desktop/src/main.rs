@@ -10200,6 +10200,7 @@ fn sidebar_row(
     thread_unread: &std::collections::HashMap<String, usize>,
     mentions: &gryt_core::unread::Counts,
     muted: &[String],
+    base: &str,
     in_voice: &Option<String>,
     collapsed: &[String],
     rollup: &[(String, gryt_core::sidebar::Rollup)],
@@ -10373,7 +10374,7 @@ fn sidebar_row(
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
-                    .child(ui::lift(emoji::shortcodes(&c.name).into_owned()))
+                    .child(ui::lift(chat::channel_name(&c.name, base, selected || connected || emoji_motion::pointed(&c.id))))
             }))
             .children(channel_badges(&c).filter(|_| !icons))
             .child(div().flex_none().when(icons, |d| d.absolute().top(px(2.0)).right(px(2.0))).children(indicator.map(|(count, named)| ui::badge(count, named))))
@@ -10417,7 +10418,16 @@ fn sidebar_row(
                 }),
             )
             .into_any_element();
-            if inset > 0.0 { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
+            let pointed = c.id.clone();
+            let own = !icons && c.name.matches(':').count() > 1;
+            if inset <= 0.0 && !own { return drawn }
+            div()
+                .id(gpui::SharedString::from(format!("channel-point-{}", c.id)))
+                .w_full()
+                .pl(px(inset))
+                .when(own, |d| d.on_hover(move |over, _, _| emoji_motion::point(&pointed, *over)))
+                .child(drawn)
+                .into_any_element()
         }
     }
 }
@@ -10476,6 +10486,7 @@ fn sidebar(
         })
         .collect();
 
+    let base = view.http_base();
     let icons = view.channel_icons();
     crate::call_motion::step_scroll("channels", &scroll);
     let waiting_above = waiting(&scroll, &drawn, true);
@@ -10528,7 +10539,7 @@ fn sidebar(
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx);
         let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
         let drawn = sidebar_cache::wrap(
             &row.item.id,
@@ -10615,7 +10626,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &in_voice, &collapsed, &rollup, icons, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx))
                 .into_any_element()
         })
         .collect();

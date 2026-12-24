@@ -182,7 +182,7 @@ fn media_layer(view: &Shared, p: &Poster, size: Option<(f32, f32)>, shade: (f32,
 
 fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Option<AnyElement> {
     let p = c.poster.as_ref()?;
-    let name = crate::emoji::shortcodes(&c.name).into_owned();
+    let name = crate::chat::channel_name(&c.name, &view.http_base(), true);
     let topic = (!c.description.is_empty()).then(|| c.description.clone());
     if p.layout == Layout::Quiet {
         return Some(quiet(p, name, topic));
@@ -336,7 +336,7 @@ pub fn swatch(c1: &str, pattern: Option<&str>, w: f32, h: f32) -> gpui::Div {
         .children(look.pattern.as_deref().and_then(|url| pattern_image(url, w, h)).map(|i| gpui::img(i).absolute().inset_0().size_full().rounded(px(r))))
 }
 
-fn quiet(p: &Poster, name: String, topic: Option<String>) -> AnyElement {
+fn quiet(p: &Poster, name: AnyElement, topic: Option<String>) -> AnyElement {
     let mark = p.c1.as_deref().and_then(crate::member_card::css_colour).unwrap_or(rgb(t::ACCENT_9));
     div()
         .mb_6()
