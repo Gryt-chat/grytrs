@@ -8,6 +8,7 @@ use image::{ExtendedColorType, ImageEncoder, ImageFormat, ImageReader};
 use crate::decode;
 use crate::jail::{self, JAIL_FAILED, find_executable};
 use crate::pixels;
+use crate::reencode::{MAX_ANIMATED_FRAMES, Reencoded, Use, animated, reencode};
 
 pub const FORMAT_WHITELIST: &str = "mov,mp4,matroska,webm";
 pub const CODEC_WHITELIST: &str = "h264,hevc,vp8,vp9,libdav1d";
@@ -247,6 +248,70 @@ pub fn poster_from_frame(frame: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+pub fn emoji_args() -> Vec<String> {
+    let mut a = strs(&["-filter_threads", "1"]);
+    a.extend(input_args("info", &format!("{CODEC_WHITELIST},png")));
+    a.extend(strs(&["-map", "0:v:0", "-an", "-sn", "-dn", "-map_metadata", "-1", "-t", &MAX_VIDEO_SECONDS.to_string(), "-frames:v", &MAX_ANIMATED_FRAMES.to_string()]));
+    a.extend(strs(&["-fps_mode", "cfr", "-fpsmax", "120", "-vf", "scale=w='min(512,iw)':h='min(128,ih)':force_original_aspect_ratio=decrease,setsar=1,format=rgb24"]));
+    a.extend(strs(&["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]));
+    a
+}
+
+// The rate ffmpeg wrote at, in thousandths, from the "60 fps" on its output stream's line.
+fn output_rate(stderr: &str) -> Option<u32> {
+    let line = stderr.split("Output #0").nth(1)?.lines().find(|l| l.contains("Video: png"))?;
+    let n: f64 = line.split(", ").find_map(|p| p.trim().strip_suffix(" fps"))?.parse().ok()?;
+    (n > 0.0 && n <= 1000.0).then_some((n * 1000.0).round() as u32)
+}
+
+// Four bytes of frame rate, then ffmpeg's PNGs back to back: what `emoji_from_video` reads.
+pub fn emoji_frames(input: &Path, t: &Tools) -> Result<Vec<u8>, Fail> {
+    let cmd = frame_command(t, &emoji_args(), FFMPEG_MEMORY_BYTES, FFMPEG_TIMEOUT_MS).map_err(|m| fail(false, m))?;
+    let r = run(&cmd, input, FFMPEG_TIMEOUT_MS, MAX_FRAME_BYTES - 4).map_err(|e| fail(false, e.to_string()))?;
+    let rate = output_rate(&r.stderr);
+    let pngs = checked(r, t)?;
+    let rate = rate.ok_or_else(|| fail(true, "the video has no frame rate"))?;
+    Ok([&rate.to_be_bytes()[..], &pngs].concat())
+}
+
+fn split_pngs(mut b: &[u8]) -> Option<Vec<&[u8]>> {
+    let mut out = Vec::new();
+    while !b.is_empty() {
+        let mut at = 8;
+        loop {
+            let head = b.get(at..at + 8)?;
+            at = at.checked_add(12)?.checked_add(u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize)?;
+            if &head[4..] == b"IEND" {
+                break;
+            }
+        }
+        out.push(b.get(..at)?);
+        b = &b[at..];
+    }
+    Some(out)
+}
+
+pub fn emoji_from_video(b: &[u8]) -> Result<Reencoded, String> {
+    let bad = "The video's frames could not be read";
+    let (rate, pngs) = b.split_first_chunk::<4>().ok_or(bad)?;
+    let rate = u64::from(u32::from_be_bytes(*rate)).max(1);
+    let pngs = split_pngs(pngs).filter(|p| !p.is_empty() && p.len() <= MAX_ANIMATED_FRAMES).ok_or(bad)?;
+    if let [one] = pngs[..] {
+        return reencode(one, Use::Emoji);
+    }
+    // Whole milliseconds from the running time, so 60 a second doesn't drift.
+    let at = |i: usize| (i as u64 * 1_000_000 + rate / 2) / rate;
+    let mut frames = Vec::with_capacity(pngs.len());
+    for (i, png) in pngs.iter().enumerate() {
+        if decode::format(png)? != ImageFormat::Png {
+            return Err(bad.into());
+        }
+        let img = pixels::fit(decode::still(png, ImageFormat::Png, false)?.img, 512, Some(128), false, true);
+        frames.push((img, (at(i + 1) - at(i)) as u32));
+    }
+    animated(frames, Use::Emoji)
+}
+
 pub struct Transcoded {
     pub video: Vec<u8>,
     pub frame: Vec<u8>,
@@ -313,6 +378,26 @@ pub fn transcode_chat_video(input: &Path, t: &Tools, mode: ChatMode, max_output:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_emoji_video_keeps_its_own_timing() {
+        let line = "Output #0, image2pipe, to 'pipe:1':\n  Stream #0:0(und): Video: png, rgb24, 128x128, 200 kb/s, 59.94 fps, 59.94 tbn\n";
+        assert_eq!(output_rate(line), Some(59_940));
+        assert_eq!(output_rate("  Stream #0:0: Video: h264, 60 fps"), None);
+        let png = |c: u8| {
+            let mut out = Vec::new();
+            image::RgbImage::from_pixel(64, 64, image::Rgb([c, 30, 30])).write_to(&mut Cursor::new(&mut out), ImageFormat::Png).unwrap();
+            out
+        };
+        let with = |n: u8| [60_000u32.to_be_bytes().to_vec(), (0..n).flat_map(|i| png(i * 40)).collect()].concat();
+        let out = emoji_from_video(&with(6)).unwrap();
+        assert_eq!((out.mime, out.width, out.height), ("image/webp", 64, 64));
+        let delays: Vec<u32> = decode::frames(&out.body, ImageFormat::WebP).unwrap().unwrap().map(|f| f.unwrap().delay_ms).collect();
+        assert_eq!(delays, [17, 16, 17, 17, 16, 17]);
+        assert_eq!(emoji_from_video(&with(1)).unwrap().mime, "image/avif");
+        let cut = with(2);
+        assert!(emoji_from_video(&cut[..cut.len() - 5]).is_err() && emoji_from_video(&cut[..4]).is_err());
+    }
 
     #[test]
     fn confines_the_input_before_it_is_opened() {

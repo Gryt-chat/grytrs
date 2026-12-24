@@ -86,6 +86,30 @@ pub fn avif(img: &RgbaImage, quality: u8, effort: u8) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
+pub fn animated(mut frames: Vec<(RgbaImage, u32)>, u: Use) -> Result<Reencoded, String> {
+    let body = webp_anim::encode(&frames)?;
+    finish(body, frames.swap_remove(0).0, true, u)
+}
+
+fn finish(body: Vec<u8>, picture: RgbaImage, animated: bool, u: Use) -> Result<Reencoded, String> {
+    let (width, height) = picture.dimensions();
+    let colour = colour::dominant(&picture);
+    let palette = (u == Use::Preview).then(|| colour::palette(&picture));
+    let thumb = u.profile().thumb;
+    Ok(Reencoded {
+        body,
+        mime: if animated { "image/webp" } else { "image/avif" },
+        ext: if animated { "webp" } else { "avif" },
+        width,
+        height,
+        animated,
+        thumb: thumb.map(|(tw, th)| avif(&pixels::fit(picture, tw, th, true, th.is_none()), 75, 2)).transpose()?,
+        thumb_px: thumb.map(|(w, _)| w),
+        colour,
+        palette,
+    })
+}
+
 pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
     if bytes.is_empty() || bytes.len() > MAX_QUARANTINE_BYTES {
         return Err("File is empty or too large to process".into());
@@ -111,41 +135,19 @@ pub fn reencode(bytes: &[u8], u: Use) -> Result<Reencoded, String> {
             }
         }
     }
-    let animated = !frames.is_empty();
-    let (body, picture) = if !animated {
-        let img = match still {
-            Some(img) => img,
-            None => {
-                let mut s = decode::still(bytes, fmt, true)?;
-                decode::to_srgb(&mut s.img, s.icc.as_deref());
-                s.img
-            }
-        };
-        let img = pixels::fit(img, p.width, Some(p.height), p.cover, !p.cover);
-        (avif(&img, 85, 2)?, img)
-    } else {
-        let body = webp_anim::encode(&frames)?;
-        (body, frames.swap_remove(0).0)
+    if !frames.is_empty() {
+        return animated(frames, u);
+    }
+    let img = match still {
+        Some(img) => img,
+        None => {
+            let mut s = decode::still(bytes, fmt, true)?;
+            decode::to_srgb(&mut s.img, s.icc.as_deref());
+            s.img
+        }
     };
-    let (width, height) = picture.dimensions();
-    let colour = colour::dominant(&picture);
-    let palette = (u == Use::Preview).then(|| colour::palette(&picture));
-    let thumb = match p.thumb {
-        Some((tw, th)) => Some(avif(&pixels::fit(picture, tw, th, true, th.is_none()), 75, 2)?),
-        None => None,
-    };
-    Ok(Reencoded {
-        body,
-        mime: if animated { "image/webp" } else { "image/avif" },
-        ext: if animated { "webp" } else { "avif" },
-        width,
-        height,
-        animated,
-        thumb,
-        thumb_px: p.thumb.map(|(w, _)| w),
-        colour,
-        palette,
-    })
+    let img = pixels::fit(img, p.width, Some(p.height), p.cover, !p.cover);
+    finish(avif(&img, 85, 2)?, img, false, u)
 }
 
 #[cfg(test)]

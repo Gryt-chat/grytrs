@@ -1,6 +1,6 @@
 pub const DEFAULT_MAX_EMOJI_BYTES: u64 = 5 * 1024 * 1024;
 
-pub const IMAGE_EXT: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "avif"];
+pub const IMAGE_EXT: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "avif", "webm", "mp4"];
 
 fn extension(name: &str) -> String {
     match name.rsplit_once('.') {
@@ -24,6 +24,8 @@ pub fn mime_of(name: &str) -> &'static str {
         "webp" => "image/webp",
         "gif" => "image/gif",
         "avif" => "image/avif",
+        "webm" => "video/webm",
+        "mp4" => "video/mp4",
         _ => "application/octet-stream",
     }
 }
@@ -234,7 +236,7 @@ mod tests {
     #[test]
     fn the_extension_decides_what_a_file_is() {
         assert!(is_image("a.PNG"));
-        assert!(is_image("a.avif"));
+        assert!(is_image("a.avif") && is_image("a.webm"));
         assert!(!is_image("a.svg"), "the server refuses it");
         assert!(is_zip("pack.ZIP"));
         assert_eq!(mime_of("a.jpeg"), "image/jpeg");
