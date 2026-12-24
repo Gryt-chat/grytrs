@@ -389,7 +389,7 @@ impl gpui::Element for Pills {
             for p in run {
                 if let Some(picture) = &p.picture {
                     let bounds = gpui::Bounds::new(gpui::point(px(x), px(p.top)), gpui::size(px(p.wide), px(p.side)));
-                    let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture.clone(), 0, false);
+                    let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture.clone(), crate::emoji_motion::frame(picture, window), false);
                 }
                 x += p.wide;
             }
@@ -1155,7 +1155,7 @@ fn reaction_face(src: &str, size: f32, view: &Shared, cx: &mut gpui::App) -> Opt
             return Some(if cache.loaded(&base) { missing_emoji(name, size, cx) } else { gap() });
         };
         Some(match emoji_picture(&custom.url, cx) {
-            Some(image) => gpui::img(image).flex_none().size(px(size)).object_fit(gpui::ObjectFit::Contain).into_any_element(),
+            Some(image) => gpui::img(image).id("reaction-face").flex_none().size(px(size)).object_fit(gpui::ObjectFit::Contain).into_any_element(),
             None => gap(),
         })
     })
@@ -1208,9 +1208,9 @@ fn emoji_cell(
         Cell::Glyph(e) => Some(e.emoji),
         Cell::Custom(_) | Cell::Foreign(_) => None,
     };
-    let foreign = match item {
-        Cell::Foreign(c) => Some(c.clone()),
-        _ => None,
+    let custom = match item {
+        Cell::Custom(c) | Cell::Foreign(c) => Some(c.clone()),
+        Cell::Glyph(_) => None,
     };
     div()
         .id(("emoji", n as u64))
@@ -1225,6 +1225,7 @@ fn emoji_cell(
         .children(glyph.map(|g| crate::emoji_pack::picture(g, 28.0, cx).unwrap_or_else(|| if crate::emoji_pack::in_pack(g) { div().size(px(6.0)).rounded_full().bg(rgb(t::NEUTRAL_6)).into_any_element() } else { div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g).into_any_element() })))
         .children(picture.map(|image| {
             gpui::img(image)
+                .id("emoji-face")
                 .size(px(28.0))
                 .object_fit(gpui::ObjectFit::Contain)
         }))
@@ -1239,7 +1240,7 @@ fn emoji_cell(
                     this.card_edit.draft.card_style.p_emoji = Some(id);
                 } else if on == COMPOSER_EMOJI {
                     let text = format!("{src} ");
-                    match &foreign {
+                    match &custom {
                         Some(custom) => this.composer.update(cx, |c, cx| c.insert_custom(custom, window, cx)),
                         None => this.composer.update(cx, |c, cx| c.insert_at_caret(&text, window, cx)),
                     }
@@ -4411,6 +4412,7 @@ fn emoji_suggestions(
                             .size(px(24.0))
                             .children(picture.map(|image| {
                                 gpui::img(image)
+                                    .id("emoji-hit-face")
                                     .size(px(24.0))
                                     .object_fit(gpui::ObjectFit::Contain)
                             })),

@@ -208,6 +208,7 @@ mod templates;
 mod create_channel;
 mod custom_emoji;
 mod emoji_list;
+mod emoji_motion;
 mod emoji_pack;
 mod emoji_upload;
 mod emote_import;
@@ -8475,7 +8476,7 @@ impl Client {
                 gryt_core::emote_import::Emote {
                     id: path.clone(),
                     code: gryt_core::emoji_files::derive_name(&filename),
-                    animated: ext == "gif",
+                    animated: std::fs::read(p).is_ok_and(|b| emoji_motion::moves(&b)),
                     image_type: if ext == "jpg" { "jpeg".into() } else { ext },
                     preview_url: path.clone(),
                     file_url: path,
@@ -12174,7 +12175,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| {
         loop {
             cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
-            let woken = wakeups::take() != 0;
+            let woken = (wakeups::take() != 0) | emoji_motion::due(now_ms());
             let alive = this.update(cx, |client, cx| {
                 pairing_run::join_pending(client);
                 rich_presence::sync(client);
