@@ -86,9 +86,13 @@ fn derive_name(filename: &str) -> String {
     if out.len() < 2 { format!("{out:_<2}") } else { out[..out.len().min(32)].to_string() }
 }
 
+fn takes_video() -> bool {
+    crate::upload_post::EMOJI_VIDEO.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn image_ext(name: &str) -> bool {
     let l = name.to_lowercase();
-    ["png", "jpg", "jpeg", "webp", "gif", "avif"].iter().any(|e| l.ends_with(&format!(".{e}")))
+    ["png", "jpg", "jpeg", "webp", "gif", "avif"].iter().any(|e| l.ends_with(&format!(".{e}"))) || (takes_video() && (l.ends_with(".webm") || l.ends_with(".mp4")))
 }
 
 fn ext_to_mime(ext: &str) -> &'static str {
@@ -98,6 +102,8 @@ fn ext_to_mime(ext: &str) -> &'static str {
         "webp" => "image/webp",
         "gif" => "image/gif",
         "avif" => "image/avif",
+        "webm" => "video/webm",
+        "mp4" => "video/mp4",
         _ => "application/octet-stream",
     }
 }
@@ -258,7 +264,7 @@ fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(
                     }
                 }
             }
-        } else if f.mime.starts_with("image/") {
+        } else if f.mime.starts_with("image/") || (takes_video() && matches!(f.mime.as_str(), "video/webm" | "video/mp4")) {
             if f.size as i64 > max || (staging && f.size == 0) {
                 index += 1;
                 continue;

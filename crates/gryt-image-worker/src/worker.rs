@@ -8,7 +8,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
-use crate::reencode::{MAX_QUARANTINE_BYTES, Use, output_keys, use_of_key};
+use crate::reencode::{MAX_QUARANTINE_BYTES, Reencoded, Use, output_keys, use_of_key};
 use crate::storage::Store;
 use crate::video::{self, Fail, Tools};
 use crate::{db, jail, legacy};
@@ -202,6 +202,22 @@ impl Worker {
         }
         let bytes = self.store.get(raw_key, MAX_QUARANTINE_BYTES)?;
         let out = jail::reencode_in_jail(&bytes, u, self.cfg.image_jail.as_deref(), self.cfg.allow_unjailed)?;
+        self.keep(job_id, file_id, raw_key, u, &out)
+    }
+
+    fn emoji_video_job(&self, job_id: &str, job: &db::Job) -> Result<(), String> {
+        if job.raw_bytes > MAX_QUARANTINE_BYTES as i64 {
+            return Err("Video is too large to process".into());
+        }
+        let dir = jail::TempDir::new("gryt-emoji-").map_err(|e| e.to_string())?;
+        let input = dir.0.join("input");
+        self.store.copy_to(&job.raw_s3_key, &input, MAX_QUARANTINE_BYTES)?;
+        let frames = video::emoji_frames(&input, &self.tools).map_err(|f| f.reason)?;
+        let out = jail::emoji_video_in_jail(&frames, self.cfg.image_jail.as_deref(), self.cfg.allow_unjailed)?;
+        self.keep(job_id, &job.file_id, &job.raw_s3_key, Use::Emoji, &out)
+    }
+
+    fn keep(&self, job_id: &str, file_id: &str, raw_key: &str, u: Use, out: &Reencoded) -> Result<(), String> {
         let (key, thumb_key) = output_keys(u, file_id, out.ext, "avif");
         self.store.put(&key, &out.body, out.mime)?;
         if let Some(t) = &out.thumb {
@@ -235,6 +251,7 @@ impl Worker {
         let (file_id, raw_key) = (job.file_id.as_str(), job.raw_s3_key.as_str());
         let (folder, cap, mode) = match use_of_key(raw_key) {
             Some(Use::Banner) => ("banners", MAX_QUARANTINE_BYTES, None),
+            Some(Use::Emoji) => return self.emoji_video_job(job_id, job),
             Some(Use::Avatar) => ("avatars", MAX_QUARANTINE_BYTES, None),
             Some(Use::Upload) => ("uploads", MAX_QUARANTINE_BYTES.max(usize::try_from(self.db(db::upload_max_bytes)?).unwrap_or(0).saturating_add(16 * 1024 * 1024)), Some(self.db(|d| Ok(db::chat_video_mode(d)))?)),
             _ => return self.poster_job(job_id, job),
@@ -457,7 +474,7 @@ impl Worker {
             "capabilities": match (clears, self.ffmpeg_jail_works.load(Ordering::Relaxed)) {
                 (false, _) => vec![],
                 (true, false) => vec!["quarantine-v1", "preview-v1"],
-                (true, true) => vec!["quarantine-v1", "preview-v1", "video-v1", "chatvideo-v1"],
+                (true, true) => vec!["quarantine-v1", "preview-v1", "video-v1", "emojivideo-v1", "chatvideo-v1"],
             },
         })
         .to_string()

@@ -191,6 +191,15 @@ fn checkbox(on: bool, fill: u32) -> AnyElement {
         .into_any_element()
 }
 
+fn clip(item: &Row, size: f32) -> Option<AnyElement> {
+    let video = matches!(item.emote.image_type.as_str(), "webm" | "mp4");
+    video.then(|| {
+        let under = div().absolute().size_full().flex().items_center().justify_center().child(icons::icon(icons::FILE_VIDEO_FILL, size * 0.6, t::NEUTRAL_9));
+        let over = div().absolute().size_full().child(crate::member_card::card_video(&item.emote.preview_url, None, |i| i));
+        div().relative().size(px(size)).child(under).child(over).into_any_element()
+    })
+}
+
 fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Composer>, replaces: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     let picture = images::cache().get(&item.emote.preview_url);
     let old = replaces.filter(|_| item.selected && item.check.error.is_none()).and_then(|url| images::cache().get(url));
@@ -254,6 +263,7 @@ fn pick_tile(at: usize, item: &Row, field: &gpui::Entity<crate::composer::Compos
                         .child(gpui::img(image).id("emote-old").size(px(28.0)).object_fit(gpui::ObjectFit::Contain).opacity(0.6))
                         .child(icons::icon(icons::ARROW_RIGHT_BOLD, 14.0, t::WARNING_11))
                 }))
+                .children(clip(item, 52.0))
                 .children(picture.map(|image| gpui::img(image).id("emote-new").size(px(52.0)).object_fit(gpui::ObjectFit::Contain)))
                 .on_release(cx.listener(move |this, _, window, cx| {
                     this.toggle_emote(at, window, cx);
@@ -281,7 +291,7 @@ fn run_tile(at: usize, item: &Row, now: i64) -> AnyElement {
             .when(faded, |i| i.opacity(0.22).grayscale(true))
             .when(failed, |i| i.opacity(0.45).grayscale(true))
     });
-    let base = div().size(px(56.0)).flex().items_center().justify_center().children(picture);
+    let base = div().size(px(56.0)).flex().items_center().justify_center().children(clip(item, 56.0).map(|c| div().when(faded, |d| d.opacity(0.22)).when(failed, |d| d.opacity(0.45)).child(c))).children(picture);
     let picture: AnyElement = if processing && !calm {
         base.with_animation(
             ("emote-pulse", at as u64),
@@ -920,7 +930,7 @@ pub fn take_one(
     let (bytes, mime) = match got {
         Ok(r) if (200..300).contains(&r.status) => {
             let mime = if r.content_type.is_empty() {
-                format!("image/{image_type}")
+                gryt_core::emoji_files::mime_of(&format!("a.{image_type}")).to_string()
             } else {
                 r.content_type.split(';').next().unwrap_or("").to_string()
             };
@@ -943,6 +953,8 @@ pub fn take_one(
         "image/webp" => "webp",
         "image/avif" => "avif",
         "image/svg+xml" => "svg",
+        "video/webm" => "webm",
+        "video/mp4" => "mp4",
         _ => "bin",
     };
     {
