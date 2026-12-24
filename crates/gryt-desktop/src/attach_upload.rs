@@ -134,6 +134,11 @@ async fn upload_file(base: &str, token: &str, f: &Staged) -> Result<String, Stri
     upload(base, token, &f.name, f.mime, &bytes, &fields).await
 }
 
+pub fn upload_bytes(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    rt.block_on(upload(base, token, name, mime, bytes, &[]))
+}
+
 async fn upload(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8], fields: &[(&str, &str)]) -> Result<String, String> {
     let boundary = gryt_core::http::boundary();
     let form = gryt_core::http::multipart(fields, "file", name, mime, bytes, &boundary);

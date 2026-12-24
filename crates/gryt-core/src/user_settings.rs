@@ -146,7 +146,7 @@ fn within(a: &str, b: &str, max: usize) -> bool {
     prev[b.len()] <= max
 }
 
-fn fuzzy(term: &str, text: &str) -> bool {
+pub(crate) fn fuzzy(term: &str, text: &str) -> bool {
     let n = term.chars().count();
     if n < 4 {
         return false;

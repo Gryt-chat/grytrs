@@ -366,6 +366,9 @@ pub struct Channel {
     pub poster: Option<serde_json::Value>,
     #[serde(default)]
     pub color: Option<String>,
+    // None from a server that doesn't know icons, or pictures on a banner; Some(None) when nothing is picked.
+    #[serde(default, deserialize_with = "sent")]
+    pub icon: Option<Option<String>>,
     #[serde(default, rename = "myPermissions")]
     pub my_permissions: Option<Vec<String>>,
     #[serde(default, rename = "canSend")]
@@ -709,6 +712,10 @@ pub struct Message {
     pub sealed: Option<String>,
     #[serde(skip)]
     pub sealed_state: Option<crate::sealed_message::SealedState>,
+}
+
+fn sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
