@@ -22,19 +22,24 @@ pub struct Invite {
 
 pub fn look_up(host: String, code: String, into: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
-        let lookup = fetch_info(&host);
-        let sent = match &lookup {
-            _ if code.is_empty() => id::Sent::Unknown,
-            Lookup::Error(_) => id::Sent::Unknown,
-            Lookup::Info(i) => fetch_sent(&host, &code, Some(i.secure)),
-            _ => fetch_sent(&host, &code, None),
-        };
+        let (lookup, sent) = look_up_now(&host, &code);
         if let Some(invite) = into.lock().expect("ui state").invite.as_mut().filter(|i| i.host == host && i.code == code) {
             invite.lookup = lookup;
             invite.sent = sent;
         }
         crate::wake();
     });
+}
+
+pub fn look_up_now(host: &str, code: &str) -> (Lookup, id::Sent) {
+    let lookup = fetch_info(host);
+    let sent = match &lookup {
+        _ if code.is_empty() => id::Sent::Unknown,
+        Lookup::Error(_) => id::Sent::Unknown,
+        Lookup::Info(i) => fetch_sent(host, code, Some(i.secure)),
+        _ => fetch_sent(host, code, None),
+    };
+    (lookup, sent)
 }
 
 pub fn fetch_info(host: &str) -> Lookup {

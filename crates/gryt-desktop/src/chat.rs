@@ -3198,7 +3198,8 @@ fn row_inner(
         dm,
         external: Some(&proxy),
     };
-    let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
+    let invite_only = !(compact && !system && view.tiny()) && crate::invite_card::only(m.body());
+    let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty() && !invite_only;
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let mini = compact && !system && view.tiny();
     let lead_time = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
@@ -3672,9 +3673,12 @@ fn row_inner(
 pub(crate) fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, tail_last: bool, view: &Shared, cx: &mut Context<Client>) -> Option<Vec<AnyElement>> {
     let in_mls_dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
     let previews = !in_mls_dm && !m.waiting && draws_text && view.may_here("use_link_previews");
-    let urls = if previews { gryt_core::links::extract_urls(m.body()) } else { Vec::new() };
+    let found = if m.text_fallback || m.poll.is_some() { Vec::new() } else { gryt_core::links::extract_urls(m.body()) };
+    let invites: Vec<_> = found.iter().filter_map(|u| Some((u, gryt_core::add_server::posted_invite(u)?))).take(2).collect();
+    let urls: Vec<_> = if previews { found.iter().filter(|u| !invites.iter().any(|(i, _)| i == u)).cloned().collect() } else { Vec::new() };
     let last = urls.len().min(4).saturating_sub(1);
-    let cards: Vec<AnyElement> = urls.iter().take(4).enumerate().filter_map(|(n, url)| embed(ix, n, m, mine, url, tail_last && n == last, view, cx)).collect();
+    let mut cards: Vec<AnyElement> = invites.iter().enumerate().map(|(n, (url, i))| crate::invite_card::card(ix, n, url, &i.host, &i.code, mine, cx)).collect();
+    cards.extend(urls.iter().take(4).enumerate().filter_map(|(n, url)| embed(ix, n, m, mine, url, tail_last && n == last, view, cx)));
     (!cards.is_empty()).then_some(cards)
 }
 

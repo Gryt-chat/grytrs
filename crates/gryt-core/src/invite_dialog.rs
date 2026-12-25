@@ -6,6 +6,8 @@ pub struct Info {
     pub lan_open: bool,
     pub identity_tiers: Option<Vec<String>>,
     pub join_policy: Option<String>,
+    pub banner: Option<String>,
+    pub banner_colour: Option<u32>,
     pub secure: bool,
 }
 
@@ -19,6 +21,8 @@ impl Info {
             lan_open: v.get("lanOpen").and_then(|x| x.as_bool()).unwrap_or(false),
             identity_tiers: v.get("identityTiers").and_then(|t| t.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()),
             join_policy: s("joinPolicy"),
+            banner: s("banner").filter(|b| !b.is_empty()),
+            banner_colour: s("bannerColour").and_then(|c| crate::links::parse_hex(&c)),
             secure: false,
         }
     }
@@ -259,11 +263,21 @@ pub const NOTE_PLACEHOLDER: &str = "Say who you are (optional)";
 pub const NOTE_MAX: usize = 300;
 pub const ASKED: &str = "Asked. Somebody who runs this server has to let you in. It\u{2019}s in your server list now, marked as waiting, and opens on its own once they do.";
 pub const GO_TO: &str = "Go to Server";
+pub const ACCEPT: &str = "Accept Invite";
+pub const OPEN_INVITE: &str = "Open Invite";
+pub const INVITED: &str = "You\u{2019}re invited";
+pub const YOUR_INVITE: &str = "Your invite";
+pub const ALREADY_IN: &str = "You\u{2019}re already a member";
+pub const NEVER_SEEN: &str = "You haven\u{2019}t been on this server";
+
+pub fn who_invited(who: &str) -> String {
+    format!("{who} invited you")
+}
 pub const SIGN_IN: &str = "Sign in to join";
 pub const NOTHING_ANSWERED: &str = "Nothing answered at this address.";
 
 pub fn members_line(members: &str) -> String {
-    format!("{members} members")
+    format!("{members} member{}", if members == "1" { "" } else { "s" })
 }
 
 pub fn responded_with(status: u16) -> String {
