@@ -2202,7 +2202,8 @@ impl Element for Line {
         }
 
         let caret = laid.point_for(cursor);
-        let room = bounds.size.height;
+        // Rounding can leave the box a hair under one line, and the scroll would then flip every frame.
+        let room = bounds.size.height.max(line_height);
         let mut scroll = composer.scroll_y;
         let follow = composer.wheeled != Some((cursor, composer.content.len()));
         if follow && caret.y < scroll {

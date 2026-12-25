@@ -87,7 +87,12 @@ pub fn to_value(p: &Poster) -> Value {
 }
 
 pub fn with_media(poster: Option<&Value>, file_id: &str, video: bool) -> Value {
-    patched(poster, json!({ "image": file_id, "video": video.then_some(true) }))
+    let mut v = patched(poster, json!({ "image": file_id, "video": video.then_some(true) }));
+    // A quiet poster draws no picture.
+    if v["layout"] == "quiet" {
+        v["layout"] = "classic".into();
+    }
+    v
 }
 
 // Gryt's `edit`: the patch over the poster, or over the default when there is none. A null drops the key.
@@ -179,6 +184,7 @@ mod tests {
         assert_eq!(parse(Some(&p)).unwrap().media, Some(Media { file_id: "f1".into(), video: true }));
         assert_eq!(to_value(&parse(Some(&p)).unwrap()), p);
         let still = with_media(Some(&p), "f2", false);
+        assert_eq!(with_media(Some(&json!({ "layout": "quiet", "fill": "solid", "c1": "#123456" })), "f3", false)["layout"], "classic");
         assert_eq!((still["image"].as_str(), still.get("video")), (Some("f2"), None));
         assert!(with_fill(&still, false).get("image").is_none());
     }
