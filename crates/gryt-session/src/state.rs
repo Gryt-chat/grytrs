@@ -270,6 +270,7 @@ pub struct Overview {
     pub banner: Option<Option<String>>,
     pub banner_colour: Option<String>,
     pub invite_background: Option<Option<String>>,
+    pub invite_scene: Option<String>,
     pub sending_picture: Option<&'static str>,
     pub confirm_clear_icon: bool,
     pub saving: bool,
@@ -963,6 +964,7 @@ impl ServerState {
         o.banner = s.banner.clone();
         o.banner_colour = s.banner_colour.clone();
         o.invite_background = s.invite_background.clone();
+        o.invite_scene = s.invite_scene.clone();
         if s.message_count.is_some() {
             o.message_count = s.message_count;
         }
