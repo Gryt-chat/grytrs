@@ -31,7 +31,7 @@ fn key(view: &Shared, zoom: f32, scrolled: i32) -> u64 {
 pub fn wrap(view: &Shared, content: AnyElement, zoom: f32, scroll: &gpui::ScrollHandle, cx: &mut App) -> AnyElement {
     let loading = view.members.is_empty() && !view.failed;
     let animating = crate::now_ms() < crate::ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed);
-    let live = loading || animating || view.discord_bridge || view.panels.shown().next().is_some();
+    let live = loading || animating || crate::member_card::took_moving() || view.discord_bridge || view.panels.shown().next().is_some();
     let style = StyleRefinement::default().w(px(crate::SIDEBAR_WIDTH)).h_full().flex_none();
     MEMBERS.with(|c| c.wrap(content, key(view, zoom, f32::from(scroll.offset().y).round() as i32), live, Some(style), cx))
 }
