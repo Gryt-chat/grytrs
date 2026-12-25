@@ -236,6 +236,7 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .child(ui::spinner("account-scan-spinner", 16.0))
             .into_any_element(),
     };
+    let copy = showing.as_ref().map(|(_, code)| div().mt_1().child(crate::linking::copy_code("account-scan-copy", ui::Size::Small, code.clone(), &st, cx)));
     let no_camera = showing.map(|(_, code)| {
         div()
             .flex()
@@ -261,7 +262,8 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .gap_1()
                 .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(us::SIGN_IN_PHONE))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::SCAN_TEXT))
-                .children(no_camera),
+                .children(no_camera)
+                .children(copy),
         )
         .into_any_element()
 }
@@ -286,6 +288,7 @@ fn approve_code(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element(),
         _ => ui::spinner("signin-code-spinner", 16.0),
     };
+    let copy = showing.as_ref().map(|(_, code)| crate::linking::copy_code("signin-copy-code", ui::Size::Medium, code.clone(), view, cx));
     let qr_open = QR.load(std::sync::atomic::Ordering::Relaxed);
     div()
         .flex()
@@ -301,6 +304,7 @@ fn approve_code(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .rounded(px(t::radius_md()))
                 .bg(rgb(t::BG))
                 .child(middle)
+                .children(copy)
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(p::SIGN_IN_WAITING)),
         )
         .children(showing.map(|(qr, _)| {

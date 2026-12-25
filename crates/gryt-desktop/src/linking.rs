@@ -84,6 +84,16 @@ fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut
     button(id, tone, ui::Size::Small, label, on, cx)
 }
 
+pub fn copy_code(id: &'static str, size: ui::Size, code: String, view: &Shared, cx: &mut Context<Client>) -> crate::fade::Fade {
+    let copied = view.linking.copied.as_deref() == Some(code.as_str());
+    let (icon, label) = if copied { (icons::CHECK_BOLD, p::LINK_CODE_COPIED) } else { (icons::COPY_FILL, p::LINK_COPY_CODE) };
+    ui::button(id, ui::Tone::Primary, size).child(icons::icon(icon, 16.0, t::ON_ACCENT)).child(ui::lift(label)).on_release(cx.listener(move |this, _, _, cx| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
+        edit(this, |s| s.copied = Some(code.clone()));
+        cx.notify();
+    }))
+}
+
 fn waiting(id: &'static str, text: impl Into<gpui::SharedString>) -> AnyElement {
     div()
         .flex()
@@ -216,21 +226,14 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .into_any_element(),
         NewDevice::Opening => waiting("link-opening", p::LINK_GETTING),
         NewDevice::Showing { qr, code, renewed } => {
-            let copied = view.linking.copied.as_deref() == Some(code.as_str());
-            let copy = code.clone();
+            let copy = copy_code("link-copy-code", ui::Size::Medium, code.clone(), view, cx);
             col(16.0)
             .items_center()
             .child(description(p::LINK_SHOWING).self_stretch())
             .child(qr_code(&p::link_url(&qr)))
             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(p::LINK_OR_TYPE))
             .child(div().font_family(t::font_mono()).text_size(px(24.0)).line_height(px(32.0)).text_color(rgb(t::TEXT)).child(code))
-            .child(ui::button("link-copy-code", ui::Tone::Neutral, ui::Size::Small).child(if copied { p::LINK_CODE_COPIED } else { p::LINK_COPY_CODE }).on_release(
-                cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
-                    edit(this, |s| s.copied = Some(copy.clone()));
-                    cx.notify();
-                }),
-            ))
+            .child(copy)
             .children(renewed.then(|| muted_xs(p::LINK_RENEWED)))
             .child(waiting("link-waiting", p::LINK_WAITING))
             .into_any_element()
