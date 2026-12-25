@@ -13536,7 +13536,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
                         voice::command(format!("sending {}", u8::from(open)));
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
-                        let held = link.keep_alive_answering(
+                        let mut held = Box::pin(link.keep_alive_answering(
                             |senders| {
                                 let mut st = shared.lock().expect("ui state");
                                 st.voice_senders = senders;
@@ -13546,8 +13546,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                             },
                             video_receive::set_senders,
                             &mut still_here,
-                        );
-                        tokio::pin!(held);
+                        ));
                         let replaced = loop {
                             tokio::select! {
                                 clean = &mut held => {
@@ -13574,6 +13573,8 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                                 },
                             }
                         };
+                        // Dropped here: a socket held open while waiting for the next call keeps us in the room until the SFU times out.
+                        drop(held);
                         if let Some(v) = video {
                             v.abort();
                         }
