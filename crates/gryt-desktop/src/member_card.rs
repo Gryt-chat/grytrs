@@ -195,20 +195,51 @@ fn cover_layer(url: &str, scale: f32) -> AnyElement {
         .into_any_element()
 }
 
-fn row_look(row: &crate::Row) -> (String, Option<String>) {
+#[derive(Clone)]
+struct RowLook {
+    fill: String,
+    pattern: Option<String>,
+    light: bool,
+    text: Option<String>,
+    muted: Option<String>,
+}
+
+fn row_look(row: &crate::Row) -> RowLook {
     type Key = (gryt_core::card_style::CardStyle, String, Option<String>, bool);
-    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (Key, (String, Option<String>))>>> = std::sync::Mutex::new(None);
+    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (Key, RowLook)>>> = std::sync::Mutex::new(None);
     let key = (row.profile.card_style.clone(), row.name.clone(), row.worn.clone(), t::is_light());
     let mut cache = CACHE.lock().unwrap();
     let cache = cache.get_or_insert_with(Default::default);
     if let Some((_, look)) = cache.get(&row.id).filter(|(k, _)| *k == key) {
         return look.clone();
     }
-    let vars = vars_of(row, "");
-    let name = if vars.attrs.contains_key("data-fc") { "--fc-bg" } else { "--base" };
-    let look = (vars.vars.get(name).cloned().unwrap_or_else(|| owl_of(row)), vars.vars.get("--pat-img").cloned());
+    // A whole-card look picks a fill its own text reads on. A banner-only one doesn't, and a row puts text on it.
+    let mut whole = row.clone();
+    whole.profile.card_style.colours_banner = false;
+    let vars = vars_of(&whole, "").vars;
+    let hex = |k: &str| vars.get(k).and_then(|v| css_colour(v)).map(|c| format!("#{:06x}", u32::from(c) >> 8));
+    let look = RowLook {
+        fill: vars.get("--fc-bg").cloned().unwrap_or_else(|| owl_of(row)),
+        pattern: vars.get("--pat-img").cloned(),
+        light: vars.get("colorScheme").is_some_and(|s| s == "light"),
+        text: hex("--gryt-text"),
+        muted: hex("--gryt-muted"),
+    };
     cache.insert(row.id.clone(), (key, look.clone()));
     look
+}
+
+// Draws what sits on a row's card in the card's own colours, whatever the app's theme is.
+pub(crate) fn on_card<R>(row: &crate::Row, shown: bool, build: impl FnOnce() -> R) -> R {
+    if !shown {
+        return build();
+    }
+    let look = row_look(row);
+    let mut vars = crate::appearance::vars(look.light);
+    for (name, colour) in [("neutral-12", look.text), ("neutral-11", look.muted)] {
+        vars.extend(colour.map(|c| (format!("--gryt-{name}"), c)));
+    }
+    t::scoped(&vars, look.light, build)
 }
 
 // Gryt's `.gryt-member-item-card::before/::after`: `transition: opacity 0.15s ease`, from wherever it was.
@@ -252,12 +283,12 @@ fn card_opacity(key: &str, open: bool) -> f32 {
 }
 
 pub fn row_layers(row: &crate::Row, key: &str, open: bool, radius: f32) -> Vec<AnyElement> {
-    let (fill, pattern) = row_look(row);
+    let RowLook { fill, pattern, light, .. } = row_look(row);
     let shown = card_opacity(key, open);
     // The mini card in a DM has another size than the list row this measures.
     let size = crate::probe::bounds(&format!("member-row:{}", row.id)).filter(|_| key == row.id && shown > 0.0).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
     let pattern = pattern.zip(size).and_then(|(url, (w, h))| crate::poster::pattern_image(&url, w, h));
-    let shade = |a: f32| Rgba { r: 14.0 / 255.0, g: 15.0 / 255.0, b: 20.0 / 255.0, a };
+    let shade = |a: f32| Rgba { a, ..gpui::rgb(if light { 0xffffff } else { 0x0e0f14 }) };
     let radii = gpui::Corners::all(px(radius));
     [
         fill_layer(&fill, radii),
@@ -702,7 +733,8 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .pt(px(if short { 12.0 } else { 36.0 }))
         .px(px(14.0))
         .pb(px(12.0))
-        .when(over_fade, |d| d.bg(linear_gradient(180.0, linear_color_stop(Rgba { a: 0.0, ..surface }, 0.0), linear_color_stop(surface, 1.0))))
+        // The banner is gone before the status line, so the text reads on any banner colour.
+        .when(over_fade, |d| d.bg(linear_gradient(180.0, linear_color_stop(Rgba { a: 0.0, ..surface }, 0.0), linear_color_stop(surface, 0.65))))
         .child(avatar)
         .child(
             div()
@@ -803,7 +835,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
 
     let acts = if preview {
         let still = |id: &'static str, glyph: &'static str, plain: bool, ink: Rgba| icon_button(id, glyph, plain, ink, muted, raised, border, hover).cursor_default();
-        let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
+        let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::ink(t::DANGER)) };
         div()
             .flex()
             .items_center()
@@ -869,7 +901,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                     }),
                 ))
                 .when(view.card_menu, |d| {
-                    let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
+                    let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::ink(t::DANGER)) };
                     let menu_bg = if whole { colour_of("--fc-mid", t::SURFACE_RAISED) } else { rgb(t::SURFACE_RAISED) };
                     match focus {
                         Some(focus) => d.child(gpui::deferred(more_menu(&row, mine, view, focus, text, danger, menu_bg, border, hover, cx)).with_priority(1)),
@@ -880,7 +912,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
     };
 
     let mod_block = (!mine && !preview && !inline && view.card_host.is_none()).then(|| {
-        let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
+        let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::ink(t::DANGER)) };
         let menu_bg = if whole { colour_of("--fc-mid", t::SURFACE_RAISED) } else { rgb(t::SURFACE_RAISED) };
         let edge = if whole { Rgba { a: 0.35 * text.a, ..text } } else { blend(danger, border, 0.35) };
         moderation(view, &row, text, muted, raised, border, hover, danger, menu_bg, edge, cx)

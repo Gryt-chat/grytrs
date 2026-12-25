@@ -183,6 +183,11 @@ fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
 }
 
 fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElement {
+    let layers = crate::member_card::row_layers(m, "dm-mini-card", true, t::radius_lg() - 1.0);
+    crate::member_card::on_card(m, true, || mini_card_on(view, m, layers, cx))
+}
+
+fn mini_card_on(view: &Shared, m: &crate::Row, layers: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
     let label = t::presence_label(&m.presence).to_string();
     let where_line = info::where_line(Some(&label), m.activity.as_deref());
     div()
@@ -204,7 +209,7 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                 .pb(px(10.0))
                 .pl(px(10.0))
                 .relative()
-                .children(crate::member_card::row_layers(m, "dm-mini-card", true, t::radius_lg() - 1.0))
+                .children(layers)
                 .child(face_with_dot(view, m))
                 .child(
                     div()
@@ -241,7 +246,7 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .text_size(px(12.5))
-                                .text_color(rgb(t::presence_colour(&m.presence)))
+                                .text_color(rgb(t::ink(t::presence_colour(&m.presence))))
                                 .child(if where_line.is_empty() { label } else { where_line }),
                         ),
                 )
@@ -551,7 +556,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(t::ACCENT_LIGHT))
+                        .text_color(rgb(t::ink(t::ACCENT_LIGHT)))
                         .hover(|d| d.text_color(rgb(t::TEXT)))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ACCENT_LIGHT))
                         .child(info::ADD_LABEL)
@@ -646,7 +651,7 @@ fn member_row(view: &Shared, p: &Participant) -> AnyElement {
                 .ml_auto()
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::presence_colour(&s)))
+                .text_color(rgb(t::ink(t::presence_colour(&s))))
                 .child(t::presence_label(&s).to_string())
         }))
         .into_any_element()

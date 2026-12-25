@@ -30,7 +30,7 @@ fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Conte
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(if on { t::ACCENT_11 } else { t::TEXT }))
         .child(which.label())
-        .child(div().opacity(0.7).child(count.to_string()))
+        .child(div().child(count.to_string()))
         .on_release(
             cx.listener(move |this, _, _, cx| {
                 this.set_forum_filter(which);

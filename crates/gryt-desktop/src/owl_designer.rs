@@ -389,7 +389,7 @@ fn rail_tab(pane: &'static str, shown: &'static str, d: &Designer, cx: &mut Cont
             .text_color(rgb(t::ON_ACCENT))
             .child(format!("+{new}"))
     } else {
-        div().ml_auto().pl_2().font_family(t::font_mono()).text_size(px(10.4)).opacity(0.7).child(total.to_string())
+        div().ml_auto().pl_2().font_family(t::font_mono()).text_size(px(10.4)).child(total.to_string())
     };
     div()
         .id(SharedString::from(format!("owl-pane-{pane}")))
