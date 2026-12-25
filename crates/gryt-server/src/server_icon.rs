@@ -13,7 +13,7 @@ use crate::upload_media::VIDEO_TYPES;
 const ICON_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"];
 const MAX_ICON_FRAMES: u64 = 480;
 pub(crate) const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
-const INVALID_VIDEO: &str = "Could not process video. Please upload a valid MP4 or WebM under the size limit.";
+pub(crate) const INVALID_VIDEO: &str = "Could not process video. Please upload a valid MP4 or WebM under the size limit.";
 
 const NOT_OWNER: &str = "Only the server owner can change the icon";
 
@@ -210,7 +210,7 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, range: Option<&str
     res
 }
 
-fn part_of(body: Bytes, part: crate::storage::Range) -> (StatusCode, Bytes, Option<String>) {
+pub(crate) fn part_of(body: Bytes, part: crate::storage::Range) -> (StatusCode, Bytes, Option<String>) {
     let total = body.len();
     match part {
         crate::storage::Range::Full => (StatusCode::OK, body, None),
