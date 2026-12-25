@@ -127,14 +127,13 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
     let picture = banner.as_ref().and_then(|u| crate::images::cache().get(u));
     let colour = info.as_ref().and_then(|i| i.banner_colour.or_else(|| strip_colour(own.as_ref().and(icon.as_deref()).unwrap_or(&name), &face)));
 
-    let line = match (&held, gone) {
-        (_, Some(g)) => id::gone_text(g).to_string(),
+    let line = match &held {
         _ if member => id::ALREADY_IN.into(),
         _ if mine => id::YOUR_INVITE.into(),
-        (Some(Held { sent: Sent::Valid { inviter: Some(who), .. }, .. }), _) => id::who_invited(who),
-        (Some(Held { lookup: Lookup::Error(why), .. }), _) => why.clone(),
-        (Some(_), _) => id::INVITED.into(),
-        (None, _) => id::NEVER_SEEN.into(),
+        Some(Held { sent: Sent::Valid { inviter: Some(who), .. }, .. }) => id::who_invited(who),
+        Some(Held { lookup: Lookup::Error(why), .. }) => why.clone(),
+        Some(_) => id::INVITED.into(),
+        None => id::NEVER_SEEN.into(),
     };
     let expires = held.as_ref().and_then(|h| if let Sent::Valid { expires_at_ms: Some(at), .. } = h.sent { Some(at) } else { None }).filter(|_| !member);
     let fact = |icon: &'static str, s: String| div().flex().items_center().gap_1().child(icons::icon(icon, 14.0, t::MUTED)).child(s);
@@ -222,7 +221,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
                         .flex_col()
                         .min_w(px(0.0))
                         .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).truncate().child(name))
-                        .child(
+                        .when(gone.is_none(), |d| d.child(
                             div()
                                 .flex()
                                 .items_center()
@@ -231,8 +230,9 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
                                 .text_color(rgb(t::MUTED))
                                 .when(loading, |d| d.child(ui::spinner("invite-card-loading", 14.0)))
                                 .when(!loading, |d| d.child(line)),
-                        ),
+                        )),
                 )
+                .children(gone.map(|g| crate::pairing::alert(crate::pairing::Severity::Error, id::gone_text(g))))
                 .children(info.as_ref().filter(|_| gone.is_none()).and_then(|i| i.description.clone()).map(|d| div().text_size(px(t::TEXT_SM)).child(d)))
                 .when(!facts.is_empty(), |d| d.child(div().flex().flex_wrap().gap_x_4().gap_y_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).children(facts)))
                 .when(gone.is_none(), |d| d.child(div().mt_1().flex().gap_2().children(main_button).child(copy_button))),
