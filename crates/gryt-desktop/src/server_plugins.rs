@@ -180,7 +180,6 @@ pub fn panels(view: &Shared) -> impl Iterator<Item = AnyElement> + '_ {
                         div()
                             .font_family(t::font_body_medium())
                             .font_weight(gpui::FontWeight::MEDIUM)
-                            .opacity(0.7)
                             .child(name.to_string()),
                     ),
             )
@@ -190,7 +189,6 @@ pub fn panels(view: &Shared) -> impl Iterator<Item = AnyElement> + '_ {
                     .py_1()
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
-                    .opacity(0.7)
                     .child(sp::NOTHING_TO_SHOW)
             } else {
                 div().flex().flex_col().gap_1().children(panel.rows.iter().map(|r| {

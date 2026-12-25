@@ -40,7 +40,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .text_size(px(18.0))
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(t::WARNING_9))
+                        .text_color(rgb(t::ink(t::WARNING_9)))
                         .child(TITLE),
                 ),
         )

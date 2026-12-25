@@ -475,7 +475,7 @@ pub fn icon_rgba(path: &'static str, size: f32, colour: gpui::Rgba) -> AnyElemen
 const PHOSPHOR: &str = "phosphor/";
 
 pub fn phosphor(name: &str, size: f32, colour: u32) -> AnyElement {
-    svg().path(format!("{PHOSPHOR}{name}.svg")).size(px(size)).flex_none().text_color(crate::theme::rgb(colour)).into_any_element()
+    svg().path(format!("{PHOSPHOR}{name}.svg")).size(px(size)).flex_none().text_color(crate::theme::rgb(crate::theme::ink(colour))).into_any_element()
 }
 
 pub fn icon(path: &'static str, size: f32, colour: u32) -> AnyElement {
@@ -483,7 +483,7 @@ pub fn icon(path: &'static str, size: f32, colour: u32) -> AnyElement {
         .path(path)
         .size(px(size))
         .flex_none()
-        .text_color(crate::theme::rgb(colour))
+        .text_color(crate::theme::rgb(crate::theme::ink(colour)))
         .into_any_element()
 }
 pub const EYES_FILL: &str = "icons/eyes-fill.svg";

@@ -402,7 +402,7 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                     .px_2()
                     .py_1()
                     .text_size(px(t::TEXT_XS))
-                    .text_color(rgb(if danger { t::DANGER_9 } else { t::TEXT }))
+                    .text_color(rgb(if danger { t::ink(t::DANGER_9) } else { t::TEXT }))
                     .child(label(id));
                 if locked {
                     chip = chip.opacity(0.6);

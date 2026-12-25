@@ -339,7 +339,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                         .min_w(px(0.0))
                         .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.clone()))
                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note))
-                        .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s))),
+                        .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).child(s))),
                 )
                 .child(radius_glyph(radius))
                 .children(active.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))

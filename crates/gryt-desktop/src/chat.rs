@@ -1116,7 +1116,7 @@ fn failed_line(m: &Message) -> gpui::Div {
     div()
         .mt(px(2.0))
         .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::DANGER_11))
+        .text_color(rgb(t::DANGER_12))
         .child(m.failure.clone().unwrap_or_else(|| gryt_core::chat_view::FAILED_LINE.into()))
 }
 
@@ -1629,7 +1629,6 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
-                        .opacity(0.75)
                         .child(clock(m)),
                 ),
         )
@@ -3072,7 +3071,7 @@ fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
     let role = &view.members.iter().find(|r| Some(r.id.as_str()) == sender)?.role;
     let hex = view.roles.iter().find(|r| &r.id == role)?.color.clone()?;
     let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
-    Some(gryt_core::role_color::readable(rgb, true))
+    Some(gryt_core::role_color::readable(rgb, !t::is_light()))
 }
 
 fn starts_group(messages: &[Message], ix: usize) -> bool {
@@ -3175,7 +3174,7 @@ fn row_inner(
         .iter()
         .map(|r| {
             let rgb = r.color.as_deref().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok());
-            (r.id.clone(), r.name.clone(), rgb.map(|c| gryt_core::role_color::readable(c, true)))
+            (r.id.clone(), r.name.clone(), rgb.map(|c| gryt_core::role_color::readable(c, !t::is_light())))
         })
         .collect();
     let dm = gryt_core::notification_prefs::is_dm_conversation(&m.conversation_id);
@@ -3438,7 +3437,7 @@ fn row_inner(
     let probe_id = m.message_id.clone();
     let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
     let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
-    let dim = 1.0 - 0.5 * crate::chat_motion::amount(&format!("failed:{probe_id}"), m.failed, gryt_core::spring::QUICK);
+    let dim = 1.0 - 0.3 * crate::chat_motion::amount(&format!("failed:{probe_id}"), m.failed, gryt_core::spring::QUICK);
     let wide = !bubbles && !align_right;
     let inner = div()
         .id(("msg-box", ix))

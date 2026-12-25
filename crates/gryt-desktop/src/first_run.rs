@@ -106,7 +106,6 @@ pub fn splash(view: &Shared) -> Option<AnyElement> {
                     .font_family(t::font_mono())
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
-                    .opacity(0.5)
                     .child(concat!("v", env!("CARGO_PKG_VERSION"))),
             )
             .into_any_element(),

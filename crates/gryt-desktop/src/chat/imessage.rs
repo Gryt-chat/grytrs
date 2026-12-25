@@ -301,7 +301,7 @@ fn quote(m: &Message, page: &[Message], channels: &[(String, String)], cx: &mut 
             .border_color(rgb(t::ACCENT))
             .text_size(px(11.0))
             .line_height(px(14.0))
-            .text_color(rgb(t::ACCENT))
+            .text_color(rgb(t::ink(t::ACCENT)))
             .overflow_hidden()
             .whitespace_nowrap()
             .text_ellipsis()
@@ -328,7 +328,7 @@ fn replies(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
             .text_size(px(CAPTION + 1.0))
             .font_family(t::font_body_semibold())
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(rgb(t::ACCENT))
+            .text_color(rgb(t::ink(t::ACCENT)))
             .cursor_pointer()
             .child(gryt_core::thread_summaries::replies_label(count))
             .on_release(cx.listener(move |this, _, _, cx| {

@@ -117,7 +117,7 @@ fn strip(window: &Window, over: bool) -> AnyElement {
                     .justify_center()
                     .font_family(t::font_mono_semibold())
                     .text_size(px(12.0))
-                    .text_color(rgba(NEUTRAL_A9))
+                    .text_color(if t::is_light() { rgb(t::MUTED) } else { rgba(NEUTRAL_A9) })
                     .child(test_label().unwrap_or("gryt.chat")),
             )
         });

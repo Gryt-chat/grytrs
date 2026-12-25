@@ -38,7 +38,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .flex_1()
                     .bg(rgb(t::BORDER)),
             )
-            .child(div().flex_none().opacity(0.7).child(n.to_string()))
+            .child(div().flex_none().child(n.to_string()))
             .child(icons::icon(
                 if expanded { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL },
                 10.0,

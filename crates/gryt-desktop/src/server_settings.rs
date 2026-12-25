@@ -208,7 +208,7 @@ fn rail(
 fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let status = view.version_status.as_ref();
     let chip = |text: String| warning_chip(text).font_family(t::font_mono());
-    let line = |label: String, version: Option<String>| div().flex().items_center().gap_2().child(div().opacity(0.5).child(label)).children(version.map(chip));
+    let line = |label: String, version: Option<String>| div().flex().items_center().gap_2().child(div().child(label)).children(version.map(chip));
     let mut out = Vec::new();
     if let Some(version) = view.version.as_deref().filter(|v| !v.is_empty()) {
         let server = status.filter(|s| s.server.update_available).map(|s| gryt_core::whats_new::chip(&s.server.latest));
@@ -216,7 +216,7 @@ fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().opacity(0.5).child(format!("Server v{version}")))
+            .child(div().child(format!("Server v{version}")))
             .when(view.version_checking, |d| d.child(ui::spinner("server-version-spinner", 16.0)));
         if let Some(chip) = server {
             row = row.child(
