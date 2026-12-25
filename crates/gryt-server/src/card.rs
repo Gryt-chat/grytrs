@@ -101,11 +101,27 @@ pub fn poster(value: &Value) -> Option<Value> {
             out.insert("video".into(), true.into());
         }
     }
+    if raw.get("words") == Some(&Value::Bool(false)) {
+        out.insert("words".into(), false.into());
+    }
+    if let Some(shade) = raw.get("shade").and_then(Value::as_u64).filter(|s| *s < 100) {
+        out.insert("shade".into(), shade.into());
+    }
     Some(Value::Object(out))
 }
 
 fn is_file_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+}
+
+#[test]
+fn a_poster_keeps_no_words_and_a_shade_in_range() {
+    let p = |words: Value, shade: Value| poster(&json!({ "layout": "classic", "fill": "solid", "words": words, "shade": shade })).unwrap();
+    assert_eq!((p(false.into(), 40.into())["words"].clone(), p(false.into(), 0.into())["shade"].clone()), (json!(false), json!(0)));
+    for (words, shade) in [(json!(true), json!(100)), (json!("no"), json!(-1)), (Value::Null, json!("dark"))] {
+        let p = p(words, shade);
+        assert!(p.get("words").is_none() && p.get("shade").is_none());
+    }
 }
 
 #[test]

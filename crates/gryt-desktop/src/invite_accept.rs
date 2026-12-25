@@ -1,4 +1,4 @@
-use crate::identity_prompts::{backdrop, popup, title};
+use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
@@ -114,76 +114,59 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         _ => None,
     };
     let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).or(sent_name).unwrap_or_else(|| invite.host.clone());
-    let muted = |s: String| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).text_center().child(s);
-    let fact = |icon: &'static str, s: String| {
-        div().flex().items_center().gap_1().child(icons::icon(icon, 14.0, t::NEUTRAL_9)).child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(s))
+    let gone = match &invite.sent {
+        id::Sent::Gone(gone) if v.message == id::Message::Invited => Some(*gone),
+        _ => None,
     };
+    let muted = |s: String| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(s);
+    let fact = |icon: &'static str, s: String| div().flex().items_center().gap_1().child(icons::icon(icon, 14.0, t::MUTED)).child(muted(s));
     let expires = match &invite.sent {
         id::Sent::Valid { expires_at_ms, .. } if v.message == id::Message::Invited => Some(*expires_at_ms),
         _ => None,
     };
-
-    let header = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(div().flex().items_center().gap_2().child(icons::icon(icons::ENVELOPE_FILL, 16.0, t::TEXT)).child(title(id::TITLE)))
-        .child(
-            ui::icon_button("invite-x", ui::Tone::Ghost, ui::Size::XSmall)
-                .aria_label("Close")
-                .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-                .on_release(cx.listener(|this, _, _, cx| {
-                    close(this);
-                    cx.notify();
-                })),
-        );
-
-    let mut p = popup(420.0).child(header);
+    let line = match (&invite.lookup, &invite.sent, v.message) {
+        (Lookup::Error(why), ..) => why.clone(),
+        (_, id::Sent::Valid { inviter: Some(who), .. }, id::Message::Invited) => id::who_invited(who),
+        (_, _, id::Message::Invited) => id::INVITED.into(),
+        _ => id::message_text(v.message).to_string(),
+    };
+    let x = div().absolute().top(px(12.0)).right(px(12.0)).child(
+        ui::icon_button("invite-x", ui::Tone::Neutral, ui::Size::XSmall)
+            .aria_label("Close")
+            .child(icons::icon(icons::X_BOLD, 14.0, t::TEXT))
+            .on_release(cx.listener(|this, _, _, cx| {
+                close(this);
+                cx.notify();
+            })),
+    );
+    let (strip, face) = crate::invite_card::art(info.as_ref(), &invite.host, &name, gone.is_some(), 150.0);
+    let mut p = div().flex().flex_col().gap_3().px_5().pb_5().child(face);
     if invite.lookup == Lookup::Loading {
         p = p.child(div().flex().items_center().justify_center().py_8().child(ui::spinner("invite-loading", 24.0)));
     } else {
-        let icon_url = info.as_ref().map(|i| icon_url(&invite.host, i));
-        let picture = icon_url.and_then(|u| crate::images::cache().get(&u)).unwrap_or_else(|| crate::owls::for_server(&name));
-        p = p.child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_3()
-                .child(gpui::img(picture).size(px(96.0)).rounded_full())
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_1()
-                        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name.clone()))
-                        .children(info.as_ref().and_then(|i| i.description.clone()).map(muted)),
-                )
-                .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(invite.host.clone()))
-                .child(
+        p = p
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w(px(0.0))
+                    .child(div().text_size(px(t::TEXT_XL)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
+                    .children((gone.is_none() && !line.is_empty()).then(|| muted(line))),
+            )
+            .children(gone.map(|g| crate::pairing::alert(crate::pairing::Severity::Error, id::gone_text(g))))
+            .children(info.as_ref().filter(|_| gone.is_none()).and_then(|i| i.description.clone()).map(|d| div().text_size(px(t::TEXT_SM)).child(d)))
+            .when(gone.is_none(), |d| {
+                d.child(
                     div()
                         .flex()
                         .flex_wrap()
-                        .justify_center()
-                        .gap_4()
+                        .gap_x_4()
+                        .gap_y_1()
+                        .child(muted(invite.host.clone()))
                         .children(info.as_ref().and_then(|i| i.members.clone()).map(|m| fact(icons::USERS_THREE_FILL, id::members_line(&m))))
                         .children(expires.map(|e| fact(icons::CLOCK_FILL, id::expires_line(e, crate::now_ms())))),
-                ),
-        );
-    }
-    if let Lookup::Error(message) = &invite.lookup {
-        if !invite.already_member {
-            p = p.child(muted(message.clone()));
-        }
-    }
-    let message = match (&invite.sent, v.message) {
-        (id::Sent::Valid { inviter, .. }, id::Message::Invited) => id::invited_by(&name, inviter.as_deref()),
-        (id::Sent::Gone(gone), id::Message::Invited) => id::gone_text(*gone).to_string(),
-        _ => id::message_text(v.message).to_string(),
-    };
-    if !message.is_empty() && invite.lookup != Lookup::Loading {
-        p = p.child(muted(message));
+                )
+            });
     }
     if v.needs_account && !invite.already_member {
         p = p.child(div().text_size(px(t::TEXT_SM)).text_center().child(id::NEEDS_ACCOUNT));
@@ -206,7 +189,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
 
     let mut buttons = div().flex().flex_wrap().justify_end().gap_2().child(
         ui::button("invite-cancel", ui::Tone::Neutral, ui::Size::Small)
-            .child(if invite.already_member || invite.awaiting { "Close" } else { "Cancel" })
+            .child(if gone.is_some() || invite.already_member || invite.awaiting { "Close" } else { "Cancel" })
             .on_release(cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();
@@ -214,6 +197,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     );
     let host = invite.host.clone();
     buttons = match v.action {
+        _ if gone.is_some() => buttons,
         Action::GoToServer => buttons.child(ui::button("invite-go", ui::Tone::Primary, ui::Size::Small).child(id::GO_TO).on_release(
             cx.listener(move |this, _, _, cx| {
                 close(this);
@@ -241,7 +225,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         ),
         Action::None => buttons,
     };
-    Some(backdrop("invite-accept", p.child(buttons)))
+    Some(backdrop("invite-accept", popup(420.0).p_0().gap_0().relative().child(strip).child(p.child(buttons)).child(x)))
 }
 
 pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {

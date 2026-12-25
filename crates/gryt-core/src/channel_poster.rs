@@ -15,6 +15,9 @@ pub struct Poster {
     pub c1: Option<String>,
     pub style: CardStyle,
     pub media: Option<Media>,
+    pub words: bool,
+    // How dark the shade behind the words is over a picture, in percent.
+    pub shade: u8,
 }
 
 // An uploaded picture or video, over the fill and pattern.
@@ -41,7 +44,9 @@ pub fn parse(value: Option<&Value>) -> Option<Poster> {
         "pattern": raw.get("pattern"),
     }));
     let media = raw.get("image").and_then(Value::as_str).filter(|i| !i.is_empty()).map(|i| Media { file_id: i.to_string(), video: raw.get("video") == Some(&Value::Bool(true)) });
-    Some(Poster { layout, c1: crate::card_style::hex_colour(raw.get("c1")), style, media })
+    let words = raw.get("words") != Some(&Value::Bool(false));
+    let shade = raw.get("shade").and_then(Value::as_u64).map_or(100, |s| s.min(100) as u8);
+    Some(Poster { layout, c1: crate::card_style::hex_colour(raw.get("c1")), style, media, words, shade })
 }
 
 pub fn colour(value: Option<&str>) -> Option<String> {
@@ -82,6 +87,12 @@ pub fn to_value(p: &Poster) -> Value {
         if m.video {
             v["video"] = json!(true);
         }
+    }
+    if !p.words {
+        v["words"] = json!(false);
+    }
+    if p.shade < 100 {
+        v["shade"] = json!(p.shade);
     }
     v
 }
@@ -176,6 +187,8 @@ mod tests {
         assert_eq!(to_value(&parse(Some(&raw)).unwrap()), raw);
         let solid = json!({ "layout": "classic", "fill": "solid", "c1": "#5b4fd6" });
         assert_eq!(to_value(&parse(Some(&solid)).unwrap()), solid);
+        let bare = json!({ "layout": "classic", "fill": "solid", "c1": "#5b4fd6", "image": "f1", "words": false, "shade": 40 });
+        assert_eq!(to_value(&parse(Some(&bare)).unwrap()), bare);
     }
 
     #[test]

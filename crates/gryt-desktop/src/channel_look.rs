@@ -439,6 +439,8 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     let id = view.edit_item.as_ref().and_then(|i| i.channel_id.clone()).unwrap_or_default();
     let channel = view.channels.iter().find(|c| c.id == id);
     let takes_icon = channel.is_some_and(|c| c.takes_icon);
+    let (words, shade) = parsed.as_ref().map_or((true, 100), |p| (p.words, p.shade));
+    let angle = parsed.as_ref().map_or(0, |p| p.style.angle);
     if let Some(p) = parsed {
         if let Some(mut row) = channel.cloned() {
             row.poster = Some(p);
@@ -496,6 +498,20 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
                 "Second colour",
                 swatches("look-c2", c2.as_deref(), false, |this, c| if let Some(c) = c { edit(this, json!({ "c2": c })) }, cx),
             ));
+            controls = controls.child(field(&format!("Angle {angle}\u{b0}"), crate::display::slider("look-angle", angle as u32, 0, 360, 15, |this, v| edit(this, json!({ "angle": v })), cx).into_any_element()));
+        }
+    }
+    if poster.is_some() && !quiet && takes_icon {
+        controls = controls.child(
+            div().flex().items_center().justify_between().child(crate::create_channel::field_label("Text on the banner", false)).child(
+                ui::switch("look-words", words).on_release(cx.listener(move |this, _, _, cx| {
+                    edit(this, json!({ "words": if words { json!(false) } else { Value::Null } }));
+                    cx.notify();
+                })),
+            ),
+        );
+        if media && words {
+            controls = controls.child(field(&format!("Shade {shade}%"), crate::display::slider("look-shade", shade.into(), 0, 100, 5, |this, v| edit(this, json!({ "shade": v })), cx).into_any_element()));
         }
     }
     controls = controls.children(takes_icon.then(|| field("Icon", icon_picker(view, channel, icon_search, cx)))).child(

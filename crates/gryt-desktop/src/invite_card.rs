@@ -110,6 +110,33 @@ fn copy(key: String, url: String, cx: &mut Context<Client>) {
     cx.notify();
 }
 
+// The banner strip and the face over its edge, for the card in chat and the invite dialog.
+pub fn art(info: Option<&id::Info>, host: &str, name: &str, faded: bool, tall: f32) -> (gpui::Div, gpui::Div) {
+    let base = info.map(|i| format!("{}://{host}", if i.secure { "https" } else { "http" }));
+    let icon = base.as_ref().map(|b| format!("{b}/icon"));
+    let own = icon.as_ref().and_then(|u| crate::images::cache().get(u));
+    let face = own.clone().unwrap_or_else(|| crate::owls::for_server(name));
+    let banner = info.zip(base.as_ref()).and_then(|(i, b)| Some(format!("{b}/banner?v={}", i.banner.as_ref()?)));
+    let picture = banner.as_ref().and_then(|u| crate::images::cache().get(u));
+    let colour = info.and_then(|i| i.banner_colour.or_else(|| strip_colour(own.as_ref().and(icon.as_deref()).unwrap_or(name), &face)));
+    let strip = div()
+        .h(px(if picture.is_some() { tall } else { 64.0 }))
+        .rounded_t(px(t::radius_md()))
+        .w_full()
+        .bg(rgb(colour.unwrap_or(t::NEUTRAL_4)))
+        .when(faded, |d| d.opacity(0.35))
+        .children(picture.map(|p| gpui::img(p).size_full().rounded_t(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)));
+    let face = div()
+        .mt(px(-28.0))
+        .size(px(FACE + 8.0))
+        .ml(px(-4.0))
+        .p(px(4.0))
+        .rounded_full()
+        .bg(rgb(t::SURFACE))
+        .child(gpui::img(face).size(px(FACE)).rounded_full().when(faded, |d| d.opacity(0.5)));
+    (strip, face)
+}
+
 pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, cx: &mut Context<Client>) -> AnyElement {
     let member = crate::knows_server(host);
     let held = may_ask(host).then(|| look_up(host, code));
@@ -118,14 +145,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
     let loading = held.as_ref().is_some_and(|h| h.lookup == Lookup::Loading);
     let sent_name = held.as_ref().and_then(|h| if let Sent::Valid { server_name, .. } = &h.sent { server_name.clone() } else { None });
     let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).or(sent_name).unwrap_or_else(|| host.to_string());
-    let base = info.as_ref().map(|i| format!("{}://{host}", if i.secure { "https" } else { "http" }));
-
-    let icon = base.as_ref().map(|b| format!("{b}/icon"));
-    let own = icon.as_ref().and_then(|u| crate::images::cache().get(u));
-    let face = own.clone().unwrap_or_else(|| crate::owls::for_server(&name));
-    let banner = info.as_ref().zip(base.as_ref()).and_then(|(i, b)| Some(format!("{b}/banner?v={}", i.banner.as_ref()?)));
-    let picture = banner.as_ref().and_then(|u| crate::images::cache().get(u));
-    let colour = info.as_ref().and_then(|i| i.banner_colour.or_else(|| strip_colour(own.as_ref().and(icon.as_deref()).unwrap_or(&name), &face)));
+    let (strip, face) = art(info.as_ref(), host, &name, gone.is_some(), 120.0);
 
     let line = match &held {
         _ if member => id::ALREADY_IN.into(),
@@ -189,15 +209,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
         .border_color(rgb(t::NEUTRAL_5))
         .bg(rgb(t::SURFACE))
         .text_color(rgb(t::TEXT))
-        .child(
-            div()
-                .h(px(if picture.is_some() { 120.0 } else { 64.0 }))
-                .rounded_t(px(t::radius_md()))
-                .w_full()
-                .bg(rgb(colour.unwrap_or(t::NEUTRAL_4)))
-                .when(gone.is_some(), |d| d.opacity(0.35))
-                .children(picture.map(|p| gpui::img(p).size_full().rounded_t(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover))),
-        )
+        .child(strip)
         .child(
             div()
                 .flex()
@@ -205,16 +217,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
                 .gap(px(10.0))
                 .px_4()
                 .pb_4()
-                .child(
-                    div()
-                        .mt(px(-28.0))
-                        .size(px(FACE + 8.0))
-                        .ml(px(-4.0))
-                        .p(px(4.0))
-                        .rounded_full()
-                        .bg(rgb(t::SURFACE))
-                        .child(gpui::img(face).size(px(FACE)).rounded_full().when(gone.is_some(), |d| d.opacity(0.5))),
-                )
+                .child(face)
                 .child(
                     div()
                         .flex()

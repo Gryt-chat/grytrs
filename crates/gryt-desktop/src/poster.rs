@@ -190,7 +190,8 @@ fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Opt
     let centred = p.layout == Layout::Centred;
     let mut look = look(p, &c.name);
     let size = crate::probe::bounds(&format!("{key}:{}", c.id)).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
-    let media = media_layer(view, p, size, if centred { (0.45, 0.45) } else { (0.7, 0.15) });
+    let dark = if p.words { f32::from(p.shade) / 100.0 } else { 0.0 };
+    let media = media_layer(view, p, size, if centred { (0.45 * dark, 0.45 * dark) } else { (0.7 * dark, 0.15 * dark) });
     if media.is_some() {
         (look.ink, look.pattern) = (gpui::white().into(), None);
     }
@@ -244,7 +245,7 @@ fn draw_as(view: &Shared, c: &ChannelRow, key: &str, gone: f32, cx: &App) -> Opt
             .children(crate::member_card::fill_layer(&look.fill, gpui::Corners::all(px(radius()))))
             .children(look.pattern.as_deref().zip(size).and_then(|(url, (w, h))| pattern_layer(url, w, h, PAT_OVER * (gone - 1.0), h + PAT_OVER, 0.0, radius())))
             .children(media)
-            .child(words)
+            .children(p.words.then_some(words))
             .into_any_element(),
     )
 }
@@ -321,7 +322,7 @@ fn strip_back(look: &Look, w: f32, h: f32, gone: f32) -> Option<AnyElement> {
 // `PatternSwatch`: the pattern over a solid fill of the poster's first colour.
 pub fn swatch(c1: &str, pattern: Option<&str>, w: f32, h: f32) -> gpui::Div {
     let style = gryt_core::card_style::normalize(&serde_json::json!({ "fill": "solid", "c1": c1, "pattern": pattern }));
-    let p = Poster { layout: Layout::Classic, c1: Some(c1.to_string()), style, media: None };
+    let p = Poster { layout: Layout::Classic, c1: Some(c1.to_string()), style, media: None, words: true, shade: 100 };
     let look = look(&p, pattern.unwrap_or("none"));
     let r = t::radius_md();
     div()
