@@ -476,14 +476,15 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
                 ),
             ));
         }
+    }
+    if takes_icon {
         let uploading = UPLOADING.load(Ordering::Relaxed);
-        if media || uploading {
-            controls = controls.child(ui::button("look-media", ui::Tone::Neutral, ui::Size::Medium).w_full().child(if uploading { "Uploading\u{2026}" } else { "Choose another file" }).on_release(cx.listener(|_, _, _, cx| {
-                if !UPLOADING.load(Ordering::Relaxed) {
-                    choose_media(cx);
-                }
-            })));
-        }
+        let label = if uploading { "Uploading\u{2026}" } else if media { "Choose another file" } else { "Upload picture or video" };
+        controls = controls.child(ui::button("look-media", ui::Tone::Neutral, ui::Size::Medium).w_full().child(ui::lift(label)).on_release(cx.listener(|_, _, _, cx| {
+            if !UPLOADING.load(Ordering::Relaxed) {
+                choose_media(cx);
+            }
+        })));
     }
     if poster.is_some() && !media {
         controls = controls.child(field(
