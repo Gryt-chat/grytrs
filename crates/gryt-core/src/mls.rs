@@ -575,6 +575,23 @@ mod tests {
     }
 
     #[test]
+    fn a_device_whose_welcome_died_takes_its_own_old_place() {
+        let (a, b) = (member(1, true), member(2, true));
+        let kp = b.new_key_package(now(), false).unwrap();
+        let mut ga = a.create_group(None).unwrap();
+        let welcome = a.add(&mut ga, &[kp.bytes], now()).unwrap().welcome.unwrap();
+        a.merge(&mut ga).unwrap();
+        b.forget_key_package(&kp.reference);
+        assert!(b.join(&welcome).is_err());
+
+        let (mut gb, commit) = b.join_external(&a.group_info_for_joining(&ga).unwrap()).unwrap();
+        assert!(matches!(a.process(&mut ga, &commit).unwrap(), Processed::Handshake { removed: false }));
+        assert_eq!(a.members(&ga).unwrap().iter().filter(|(_, c)| c.device_id == b.device.device_id).count(), 1);
+        let m = a.encrypt(&mut ga, b"hei").unwrap();
+        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t, _) if t == b"hei"));
+    }
+
+    #[test]
     fn a_welcome_for_a_held_group_or_an_old_epoch_is_refused_and_a_newer_one_rejoins() {
         let (a, b) = (member(1, true), member(2, true));
         let kp = b.new_key_package(now(), true).unwrap();
