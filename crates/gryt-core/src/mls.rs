@@ -318,7 +318,8 @@ impl Mls {
         let MlsMessageBodyIn::Welcome(welcome) = unwire(welcome)? else {
             return Err("That isn't a Welcome.".into());
         };
-        let staged = StagedWelcome::new_from_welcome(&self.provider, &Self::join_config(), welcome, None).map_err(|e| match e {
+        // A leaf keeps its first 30-day lifetime for good, so checking it here would shut new devices out of any older DM.
+        let staged = StagedWelcome::build_from_welcome(&self.provider, &Self::join_config(), welcome).and_then(|b| b.skip_lifetime_validation().build()).map_err(|e| match e {
             WelcomeError::GroupAlreadyExists => GROUP_HELD.to_string(),
             e => e.to_string(),
         })?;
@@ -463,6 +464,7 @@ impl Mls {
         }
         let (mut group, bundle) = ExternalCommitBuilder::new()
             .with_config(Self::join_config())
+            .skip_lifetime_validation()
             .build_group(&self.provider, info, self.device.credential())
             .map_err(|e| e.to_string())?
             .leaf_node_parameters(LeafNodeParameters::builder().with_capabilities(capabilities()).build())
@@ -545,6 +547,31 @@ mod tests {
         let mut g = a.create_group(None).unwrap();
         let welcome = a.add(&mut g, &[kp], now()).unwrap().welcome.unwrap();
         assert_eq!(lone.join(&welcome).err().unwrap(), "A device in that group has no certificate we trust.");
+    }
+
+    #[test]
+    fn a_new_device_joins_a_group_with_an_expired_leaf() {
+        let (a, b, old) = (member(1, true), member(2, true), member(2, true));
+        // The third device is added while its lifetime still has a second left, then never commits, so its leaf expires.
+        let until = now() + 1;
+        let kp = KeyPackage::builder().leaf_node_capabilities(capabilities()).key_package_lifetime(Lifetime::init(until - 60, until)).build(CIPHERSUITE, &old.provider, &old.device, old.device.credential()).unwrap();
+        let mut ga = a.create_group(None).unwrap();
+        a.add(&mut ga, &[wire(&MlsMessageOut::from(kp.key_package().clone())).unwrap()], now()).unwrap();
+        a.merge(&mut ga).unwrap();
+        while now() <= until {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let info = a.group_info_for_joining(&ga).unwrap();
+        assert!(member(2, true).join_external(&info).is_ok(), "a second device of a member joins by itself");
+
+        let wary = member(3, false);
+        let kps = [b.key_package(now()).unwrap().0, wary.key_package(now()).unwrap().0];
+        let welcome = a.add(&mut ga, &kps, now()).unwrap().welcome.unwrap();
+        a.merge(&mut ga).unwrap();
+        let mut gb = b.join(&welcome).expect("joins from a welcome");
+        let m = b.encrypt(&mut gb, b"hei").unwrap();
+        assert!(matches!(a.process(&mut ga, &m).unwrap(), Processed::Application(t, _) if t == b"hei"));
+        assert_eq!(wary.join(&welcome).err().unwrap(), "A device in that group has no certificate we trust.");
     }
 
     #[test]
