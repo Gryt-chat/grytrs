@@ -149,17 +149,20 @@ fn vars_of(row: &crate::Row, base: &str) -> gryt_core::card_vars::CardVars {
 }
 
 fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>, all_corners: bool) -> Option<AnyElement> {
-    use std::sync::{Arc, Mutex, OnceLock};
-    static LAST: OnceLock<Mutex<Option<(String, Arc<gpui::Image>)>>> = OnceLock::new();
+    use std::sync::{Arc, Mutex};
+    static HELD: Mutex<Vec<(String, Arc<gpui::Image>)>> = Mutex::new(Vec::new());
     let key = format!("{w}x{h}@{scale}:{fade:?}:{url}");
-    let mut last = LAST.get_or_init(Default::default).lock().ok()?;
-    let image = match last.as_ref().filter(|(k, _)| *k == key) {
+    let mut held = HELD.lock().ok()?;
+    let image = match held.iter().find(|(k, _)| *k == key) {
         Some((_, image)) => image.clone(),
         None => {
             let svg = gryt_core::card_pattern::svg_from_url(url)?;
             let svg = gryt_core::card_pattern::banner_svg(&svg, w.into(), h.into(), scale.into(), fade);
             let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
-            *last = Some((key, image.clone()));
+            if held.len() >= 4 {
+                crate::images::retire(held.remove(0).1);
+            }
+            held.push((key, image.clone()));
             image
         }
     };

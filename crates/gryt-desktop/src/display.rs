@@ -205,6 +205,10 @@ fn thumb(f: f32, held: bool) -> gpui::Div {
     }
 }
 
+pub fn dragging() -> bool {
+    DRAGGING.get().is_some()
+}
+
 pub fn slider(
     id: &'static str,
     value: u32,
