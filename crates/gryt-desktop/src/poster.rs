@@ -106,7 +106,7 @@ pub fn pattern_image(url: &str, w: f32, h: f32) -> Option<Arc<gpui::Image>> {
     let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'>{inner}</svg>");
     let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
     if held.len() >= 128 {
-        held.remove(0);
+        crate::images::retire(held.remove(0).1);
     }
     held.push((key, image.clone()));
     Some(image)

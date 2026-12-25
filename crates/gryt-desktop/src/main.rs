@@ -1580,6 +1580,7 @@ impl Client {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
                         "list" => self.open_panel(Panel::Emoji),
+                        "add" => self.take_emoji_files(vec![rest.trim().into()], cx),
                         "rename" => {
                             if let Some((from, to)) = rest.split_once(' ') {
                                 self.start_renaming(from, window, cx);
@@ -2713,6 +2714,13 @@ impl Client {
                     "clearicon yes" => self.clear_icon(),
                     _ => self.shared.lock().expect("ui state").overview.confirm_clear_icon = true,
                 },
+                R::Overview(rest) if rest.trim().starts_with("iconfile ") => {
+                    let path = std::path::Path::new(rest.trim()[9..].trim());
+                    match std::fs::read(path) {
+                        Ok(bytes) => self.upload_icon(path.file_name().unwrap_or_default().to_string_lossy().into_owned(), bytes),
+                        Err(e) => println!("overview {e}"),
+                    }
+                }
                 R::Overview(rest) => {
                     use gryt_core::server_overview as so;
                     let mut st = self.shared.lock().expect("ui state");

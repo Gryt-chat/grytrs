@@ -892,6 +892,7 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     out
 }
 
+#[derive(Clone)]
 struct Paint {
     owl: String,
     ground: String,
@@ -935,39 +936,46 @@ fn paint(c: &Client, view: &Shared, style: &gryt_core::card_style::CardStyle) ->
     })
 }
 
-type SwatchCache = std::collections::HashMap<String, std::sync::Arc<gpui::Image>>;
-static SWATCHES: std::sync::Mutex<Option<SwatchCache>> = std::sync::Mutex::new(None);
+type Drawn = (Option<String>, Option<std::sync::Arc<gpui::Image>>);
+static SWATCHES: std::sync::Mutex<Vec<(String, Drawn)>> = std::sync::Mutex::new(Vec::new());
+// The look the swatches keep while a slider or the picker is dragged, so they aren't all drawn again per move.
+static SWATCH_LOOK: std::sync::Mutex<Option<(std::sync::Arc<Paint>, gryt_core::card_style::CardStyle)>> = std::sync::Mutex::new(None);
 
-fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card_style::CardStyle) -> AnyElement {
+fn swatch_drawn(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card_style::CardStyle) -> Drawn {
     use gryt_core::card_pattern as cp;
+    let emoji = if id == "emoji" { style.p_emoji.as_deref().map(|e| (e, crate::custom_emoji::data_url(&p.base, e).is_some())) } else { None };
+    let key = format!("{id}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{emoji:?}", p.ink, p.alpha, p.owl, p.surface, p.seed, p.name, p.worn, style.p_icon);
+    if let Some((_, drawn)) = SWATCHES.lock().expect("swatches").iter().find(|(k, _)| *k == key) {
+        return drawn.clone();
+    }
     let scatter = kind == ce::PatternKind::Scatter;
     let mut s = style.clone();
     s.pattern = id.into();
     let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&s, &p.name, p.worn.as_deref(), &|id| crate::custom_emoji::data_url(&p.base, id));
     let draw = cp::Draw { ink: p.ink.clone(), alpha: p.alpha.max(0.35), scale: if scatter { 0.45 } else { 0.8 }, rotate: 0.0, fade: "none", seed: p.seed, stroke: None, tile, mark: mark.as_ref() };
     let layers = cp::pattern_layers(id, &draw, &p.owl, &p.ink, &p.surface);
-    let r = px(t::radius_sm());
-    let base = crate::member_card::fill_layer(layers.base.as_deref().unwrap_or(&p.ground), gpui::Corners::all(r));
-    let image = layers.image.and_then(|url| {
-        let key = format!("{id}|{}|{}|{}|{}|{}|{}", p.ink, p.alpha, p.owl, p.surface, p.seed, s.p_icon.as_deref().unwrap_or(""));
-        let mut held = SWATCHES.lock().expect("swatches");
-        let cache = held.get_or_insert_with(Default::default);
-        if let Some(img) = cache.get(&key) {
-            return Some(img.clone());
-        }
-        let svg = cp::svg_from_url(&url)?;
+    let image = layers.image.and_then(|url| cp::svg_from_url(&url)).map(|svg| {
         let svg = cp::banner_svg(&svg, 56.0, 40.0, 1.0, None);
-        let img = std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
-        cache.insert(key, img.clone());
-        Some(img)
+        std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()))
     });
+    let mut held = SWATCHES.lock().expect("swatches");
+    if held.len() >= 256 {
+        held.remove(0).1 .1.into_iter().for_each(crate::images::retire);
+    }
+    held.push((key, (layers.base.clone(), image.clone())));
+    (layers.base, image)
+}
+
+fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card_style::CardStyle) -> AnyElement {
+    let r = px(t::radius_sm());
+    let (base, image) = swatch_drawn(id, kind, p, style);
     div()
         .relative()
         .w(px(56.0))
         .h(px(40.0))
         .overflow_hidden()
         .rounded(r)
-        .children(base)
+        .children(crate::member_card::fill_layer(base.as_deref().unwrap_or(&p.ground), gpui::Corners::all(r)))
         .children(image.map(|img| gpui::img(img).absolute().inset_0().size_full().rounded(r)))
         .into_any_element()
 }
@@ -990,7 +998,14 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
     let Some(p) = paint(c, &c.shared.lock().expect("ui state"), &style) else { return Vec::new() };
     let current = ce::pattern(&style.pattern);
     let all = ce::patterns();
-    let mut picker = crate::ui::with_bar("card-patterns", div()
+    let look = {
+        let mut held = SWATCH_LOOK.lock().expect("swatch look");
+        if !(crate::colour_picker::dragging() || crate::display::dragging()) {
+            *held = None;
+        }
+        held.get_or_insert_with(|| (std::sync::Arc::new(p.clone()), style.clone())).clone()
+    };
+    let mut picker = div()
         .id("card-patterns")
         .flex()
         .flex_col()
@@ -1009,7 +1024,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .border_b_1()
                 .border_color(rgb(t::BORDER))
                 .child(gpui::StyledText::new(format!("{}{}", ce::SELECTED, current.1)).with_highlights(vec![(ce::SELECTED.len()..ce::SELECTED.len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
-        ));
+        );
     for group in ce::PATTERN_GROUPS {
         let tiles: Vec<AnyElement> = all
             .iter()
@@ -1017,7 +1032,8 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             .enumerate()
             .map(|(i, (id, _, _, kind))| {
                 let picked = style.pattern == *id;
-                let id = id.to_string();
+                let (id, kind, (paint, held)) = (id.to_string(), *kind, look.clone());
+                let shown = id.clone();
                 div()
                     .id(gpui::SharedString::from(format!("pattern-{group}-{i}")))
                     .p(px(2.0))
@@ -1025,7 +1041,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                     .border_2()
                     .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
                     .cursor_pointer()
-                    .child(swatch_of(&id, *kind, &p, &style))
+                    .child(crate::lazy::lazy(gpui::size(px(56.0), px(40.0)), move |_, _| swatch_of(&shown, kind, &paint, &held)))
                     .on_release(cx.listener(move |this, _, _, cx| {
                         this.card_edit.draft = draft_now(this, cx);
                         this.card_edit.draft.card_style.pattern = id.clone();
@@ -1043,7 +1059,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .child(div().flex().flex_wrap().gap(px(2.0)).children(tiles)),
         );
     }
-    let mut out = vec![group(ce::PATTERN.0, ce::PATTERN.1).child(picker).into_any_element()];
+    let mut out = vec![group(ce::PATTERN.0, ce::PATTERN.1).child(crate::ui::with_bar("card-patterns", picker)).into_any_element()];
     if !style.colours_banner {
         let on = if style.cover_card { "card" } else { "banner" };
         let options = ce::COVERS.iter().map(|(v, l)| {

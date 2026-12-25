@@ -428,6 +428,22 @@ fn to_evict(used: &HashMap<String, Use>, now: i64, budget: u64) -> Vec<String> {
     out
 }
 
+static RETIRED: Mutex<Vec<Arc<Image>>> = Mutex::new(Vec::new());
+
+// A generated picture nothing draws any more. GPUI keeps its pixels until the next sweep frees them.
+pub fn retire(image: Arc<Image>) {
+    RETIRED.lock().expect("retired").push(image);
+}
+
+fn free(image: Arc<Image>, window: &mut gpui::Window, cx: &mut gpui::App) {
+    if image.is_asset_cached(cx) {
+        if let Some(render) = image.clone().get_render_image(window, cx) {
+            cx.drop_image(render, Some(window));
+        }
+        image.remove_asset(cx);
+    }
+}
+
 pub fn sweep(window: &mut gpui::Window, cx: &mut gpui::App) {
     static LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
     let now = crate::now_ms();
@@ -435,6 +451,9 @@ pub fn sweep(window: &mut gpui::Window, cx: &mut gpui::App) {
         return;
     }
     LAST.store(now, std::sync::atomic::Ordering::Relaxed);
+    for image in std::mem::take(&mut *RETIRED.lock().expect("retired")) {
+        free(image, window, cx);
+    }
     let images = cache();
     let gone = to_evict(&images.used.lock().expect("images"), now, BUDGET);
     for key in gone {
@@ -442,12 +461,7 @@ pub fn sweep(window: &mut gpui::Window, cx: &mut gpui::App) {
         images.asked.lock().expect("images").remove(&key);
         let Some(Some(image)) = images.held.lock().expect("images").remove(&key) else { continue };
         // The texture stays on the GPU until it's dropped by hand; removing the asset only frees the decoded copy.
-        if image.is_asset_cached(cx) {
-            if let Some(render) = image.clone().get_render_image(window, cx) {
-                cx.drop_image(render, Some(window));
-            }
-            image.clone().remove_asset(cx);
-        }
+        free(image.clone(), window, cx);
         if cx.has_asset::<Decoded>(&image) {
             if let Some(Ok(render)) = window.get_asset::<Decoded>(&image, cx) {
                 cx.drop_image(render, Some(window));
