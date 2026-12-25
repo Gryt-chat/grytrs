@@ -1,4 +1,5 @@
 mod archive;
+mod channel_messages;
 mod consola;
 mod set_icon;
 
@@ -19,6 +20,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         "archive" => archive::main(rest),
         "set-icon" => set_icon::main(rest),
         "media-jobs" => media_jobs(),
+        "channel-messages" => channel_messages::main(rest),
         _ => return None,
     })
 }
@@ -199,9 +201,12 @@ fn rotate_identity(args: &[String]) -> i32 {
     }
 }
 
+fn open_to_read() -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(data_dir().join("gryt.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+}
+
 fn media_jobs() -> i32 {
-    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
-    match Connection::open_with_flags(data_dir().join("gryt.db"), flags).and_then(|db| recent_media_jobs(&db)) {
+    match open_to_read().and_then(|db| recent_media_jobs(&db)) {
         Ok(rows) => {
             println!("{}", serde_json::Value::Array(rows));
             0
@@ -235,7 +240,7 @@ fn recent_media_jobs(db: &Connection) -> rusqlite::Result<Vec<serde_json::Value>
 mod tests {
     use super::*;
 
-    fn db() -> Connection {
+    pub(super) fn db() -> Connection {
         let dir = std::env::temp_dir().join(format!("gryt-cli-{}", members::random_uuid()));
         let db = crate::db::open(&dir).unwrap();
         db.execute_batch(
