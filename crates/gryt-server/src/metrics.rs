@@ -12,7 +12,7 @@ const BUCKETS: [(f64, &str); 10] = [(0.005, "0.005"), (0.01, "0.01"), (0.025, "0
 
 const ROUTES: &[(&str, &str)] = &[
     ("GET", "/health"), ("GET", "/info"), ("GET", "/icon"), ("GET", "/icon/video"), ("GET", "/banner"), ("GET", "/invite-background"), ("GET", "/api/invites/:code"),
-    ("POST", "/api/server/icon"), ("DELETE", "/api/server/icon"), ("POST", "/api/server/banner"), ("DELETE", "/api/server/banner"),
+    ("POST", "/api/server/icon"), ("DELETE", "/api/server/icon"), ("POST", "/api/server/banner"), ("DELETE", "/api/server/banner"), ("PUT", "/api/server/banner-colour"),
     ("POST", "/api/server/invite-background"), ("DELETE", "/api/server/invite-background"),
     ("GET", "/api/messages/:conversationId"),
     ("POST", "/api/uploads/"), ("POST", "/api/uploads/avatar"), ("POST", "/api/uploads/banner"), ("DELETE", "/api/uploads/banner"),

@@ -181,9 +181,57 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, art: Art) -> Res {
     res
 }
 
+const COLOUR: &str = "server-art/banner-colour";
+
+fn hex(v: &str) -> Option<String> {
+    let v = v.trim().to_ascii_lowercase();
+    v.strip_prefix('#').is_some_and(|d| d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit())).then_some(v)
+}
+
+// The banner colour the owner picked. An app takes one from the icon when there's none.
+pub(crate) fn colour(data_dir: &std::path::Path) -> Option<String> {
+    hex(&std::fs::read_to_string(crate::storage::path(data_dir, COLOUR)).ok()?)
+}
+
+pub(crate) async fn put_colour(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
+    use http_body_util::BodyExt;
+    let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
+    let Some(db) = &state.db else { return broken("Internal Server Error") };
+    let checked = owner(&state, &db.lock().unwrap(), auth.as_deref(), &host);
+    let by = match checked {
+        Ok((p, _)) => p.server_user_id,
+        Err(res) => return crate::upload_post::unread(req, res),
+    };
+    let Ok(body) = http_body_util::Limited::new(req.into_body(), 1024).collect().await else {
+        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That's too long for a colour.");
+    };
+    let asked = serde_json::from_slice::<serde_json::Value>(&body.to_bytes()).unwrap_or_default();
+    let dir = &state.cfg.data_dir;
+    let done = match (&asked["colour"], asked["colour"].as_str().and_then(hex)) {
+        // One or the other, so picking a colour takes the picture away.
+        (_, Some(c)) => crate::upload_post::put_bytes(dir, COLOUR, c.as_bytes(), "text/plain").and_then(|()| crate::storage::remove(dir, Art::Banner.key())),
+        (serde_json::Value::Null, _) if asked.get("colour").is_some() => crate::storage::remove(dir, COLOUR),
+        _ => return refuse(StatusCode::BAD_REQUEST, "bad_colour", "Send a colour like #8c3cfa."),
+    };
+    if let Err(e) = done {
+        return broken(e);
+    }
+    crate::moderation::audit(&db.lock().unwrap(), Some(&by), "banner_colour", asked["colour"].as_str(), None);
+    crate::details::broadcast_ui_update(&state);
+    json(StatusCode::OK, &json!({ "ok": true, "colour": colour(dir) }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_is_six_hex_digits_or_nothing() {
+        assert_eq!(hex(" #8C3cFA "), Some("#8c3cfa".into()));
+        for bad in ["8c3cfa", "#fff", "#8c3cfa00", "red", "#8c3cfg", ""] {
+            assert_eq!(hex(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn a_picture_has_a_version_until_it_is_removed() {

@@ -375,6 +375,13 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     let art = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/server")).flatten().and_then(|rest| crate::server_art::Art::at(&rest.trim_end_matches('/').to_ascii_lowercase()));
+    if req.method() == Method::PUT && req.uri().path().trim_end_matches('/').eq_ignore_ascii_case("/api/server/banner-colour") {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::server_art::put_colour(state.clone(), req, host.clone().unwrap_or("unknown".into())).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     if let Some(art) = art {
         let origin = header(&req, "origin").map(String::from);
         let host = header(&req, "host").map(String::from);
@@ -658,6 +665,9 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
         if let Some(v) = art.version(&cfg.data_dir) {
             body[k] = v.into();
         }
+    }
+    if let Some(c) = crate::server_art::colour(&cfg.data_dir) {
+        body["bannerColour"] = c.into();
     }
     body["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     body["linkHistory"] = (!cfg.uploads_disabled && row.as_ref().is_none_or(|r| r.link_history_enabled)).into();
