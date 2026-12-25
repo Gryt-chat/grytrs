@@ -272,6 +272,7 @@ mod service_watch;
 mod os_online;
 mod add_server;
 mod invite_accept;
+mod invite_card;
 mod discovery;
 mod user_settings;
 mod hotkeys;
@@ -289,6 +290,7 @@ mod storage_files;
 mod storage_full;
 mod storage_tab;
 mod server_overview;
+mod server_pictures;
 mod server_plugins;
 mod role_editor;
 mod report_user;
@@ -2722,6 +2724,8 @@ impl Client {
                         Err(e) => println!("overview {e}"),
                     }
                 }
+                R::Overview(rest) if rest.trim().starts_with("bannerfile ") => self.send_server_picture(server_pictures::Which::Banner, std::path::Path::new(rest.trim()[11..].trim())),
+                R::Overview(rest) if rest.trim().starts_with("backgroundfile ") => self.send_server_picture(server_pictures::Which::InviteBackground, std::path::Path::new(rest.trim()[15..].trim())),
                 R::Overview(rest) => {
                     use gryt_core::server_overview as so;
                     let mut st = self.shared.lock().expect("ui state");
@@ -11857,6 +11861,10 @@ fn remember_server_look(host: &str, secure: bool, icon_url: Option<&str>) {
     if held.get(host).is_none_or(|(s, i)| *s != secure || i.as_deref() != icon_url) {
         held.insert(host.to_string(), (secure, icon_url.map(str::to_string)));
     }
+}
+
+pub fn knows_server(host: &str) -> bool {
+    SERVER_LOOKS.lock().expect("server looks").as_ref().is_some_and(|h| h.contains_key(host))
 }
 
 // For views that only know a host, like the friends list in DMs.
