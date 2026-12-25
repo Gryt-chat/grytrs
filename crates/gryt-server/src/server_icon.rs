@@ -12,12 +12,12 @@ use crate::upload_media::VIDEO_TYPES;
 
 const ICON_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"];
 const MAX_ICON_FRAMES: u64 = 480;
-const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
+pub(crate) const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
 const INVALID_VIDEO: &str = "Could not process video. Please upload a valid MP4 or WebM under the size limit.";
 
 const NOT_OWNER: &str = "Only the server owner can change the icon";
 
-fn max_bytes() -> i64 {
+pub(crate) fn max_bytes() -> i64 {
     let raw = ["GRYT_SERVER_ICON_MAX_MB", "SERVER_ICON_MAX_MB"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).unwrap_or("25".into());
     let mb = crate::js::number(raw.trim());
     ((if mb.is_finite() { mb.max(1.0) } else { 25.0 }) * 1024.0 * 1024.0).floor() as i64
@@ -180,9 +180,7 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, range: Option<&str
     let key = if is_video(&key) && !video { still_key(&key) } else { key };
     let path = crate::storage::path(&state.cfg.data_dir, &key);
     let Ok(body) = std::fs::read(&path) else { return no_icon() };
-    let mut meta = path.into_os_string();
-    meta.push(".meta");
-    let mime = std::fs::read_to_string(meta).ok().and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok()).and_then(|m| m["contentType"].as_str().map(String::from));
+    let mime = crate::storage::content_type(&path);
     let etag = format!("\"{key}\"");
     let fresh = if_none_match == Some(etag.as_str());
     let total = body.len() as u64;
@@ -230,7 +228,7 @@ fn a_video_icon_answers_ranges() {
     assert_eq!(get(Some("bytes=10-")), (StatusCode::RANGE_NOT_SATISFIABLE, Bytes::new(), Some("bytes */10".into())));
 }
 
-fn refuse(status: StatusCode, error: &str, message: &str) -> Res {
+pub(crate) fn refuse(status: StatusCode, error: &str, message: &str) -> Res {
     json(status, &json!({ "error": error, "message": message }))
 }
 
