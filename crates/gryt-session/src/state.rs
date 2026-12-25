@@ -267,6 +267,10 @@ pub struct Overview {
     pub uploading_icon: bool,
     pub clearing_icon: bool,
     pub has_icon: bool,
+    pub banner: Option<Option<String>>,
+    pub banner_colour: Option<String>,
+    pub invite_background: Option<Option<String>>,
+    pub sending_picture: Option<&'static str>,
     pub confirm_clear_icon: bool,
     pub saving: bool,
     pub saves: gryt_core::server_overview::Saves,
@@ -956,6 +960,9 @@ impl ServerState {
         o.link_history = s.link_history;
         o.media = s.media;
         o.has_icon = s.has_icon;
+        o.banner = s.banner.clone();
+        o.banner_colour = s.banner_colour.clone();
+        o.invite_background = s.invite_background.clone();
         if s.message_count.is_some() {
             o.message_count = s.message_count;
         }

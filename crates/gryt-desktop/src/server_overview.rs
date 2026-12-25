@@ -330,7 +330,8 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
             .child(read_only(so::SERVER, &view.host))
             .child(div().relative().child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0)).child(crate::tour::anchor("server-name")))
             .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
-            .child(icon_row(view, s, can_edit, cx));
+            .child(icon_row(view, s, can_edit, cx))
+            .children(crate::server_pictures::rows(view, s, can_edit, cx));
     }
 
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
@@ -504,7 +505,7 @@ fn options(which: &'static str, list: impl Iterator<Item = (String, String, bool
     .collect()
 }
 
-fn section(label: &str) -> gpui::Div {
+pub fn section(label: &str) -> gpui::Div {
     div()
         .flex()
         .w_full()

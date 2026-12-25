@@ -285,6 +285,7 @@ pub fn cancel(this: &mut Client) {
 
 fn custom(this: &mut Client, key: &'static str, hex: String, cx: &mut Context<Client>) {
     match key {
+        crate::server_pictures::COLOUR_KEY => crate::server_pictures::pick_colour(this, Some(hex)),
         "look-c1" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c1": hex })))),
         "look-c2" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c2": hex })))),
         _ => change(this, |_, colour| *colour = Some(hex)),
@@ -312,7 +313,7 @@ pub fn pick(this: &mut Client, which: Menu, value: Option<String>) {
     }
 }
 
-fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(&mut Client, Option<String>), cx: &mut Context<Client>) -> AnyElement {
+pub fn swatches(key: &'static str, value: Option<&str>, none: bool, on_pick: fn(&mut Client, Option<String>), cx: &mut Context<Client>) -> AnyElement {
     let held = value.map(str::to_lowercase);
     let ring = |d: gpui::Stateful<gpui::Div>, on: bool| {
         d.when(on, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).size(px(30.0)).rounded_full().border_2().border_color(rgb(t::TEXT))))

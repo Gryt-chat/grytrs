@@ -18,6 +18,13 @@ pub const SAVING: &str = "Saving\u{2026}";
 pub const CLEAR_ICON: &str = "Clear icon";
 pub const CLEAR_ICON_TITLE: &str = "Clear server icon?";
 pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You can upload a new one at any time.";
+pub const PICTURE_SAVED: &str = "Saved";
+pub const PICTURE_FORMAT: &str = "Use a PNG, JPEG, WebP, GIF or AVIF picture.";
+pub const PICTURE_TOO_LARGE: &str = "Picture too large (max 25MB).";
+pub const BANNER: &str = "Banner";
+pub const BANNER_NOTE: &str = "Shown on invites to this server.";
+pub const INVITE_BACKGROUND: &str = "Invite background";
+pub const INVITE_BACKGROUND_NOTE: &str = "Shown behind the invite on gryt.chat.";
 pub const ICON_CLEARED: &str = "Icon cleared";
 pub const CLEAR_FAILED: &str = "Failed to clear icon";
 pub const ICON_UPDATED: &str = "Icon updated";
@@ -341,6 +348,10 @@ pub struct Settings {
     pub link_history: Option<bool>,
     pub media: Option<(bool, bool)>,
     pub has_icon: bool,
+    // None from a server too old to keep one.
+    pub banner: Option<Option<String>>,
+    pub banner_colour: Option<String>,
+    pub invite_background: Option<Option<String>>,
     pub message_count: Option<u64>,
 }
 
@@ -377,6 +388,9 @@ impl Settings {
                 (on("checked"), on("video"))
             }),
             has_icon: text("iconUrl").is_some_and(|u| !u.is_empty()),
+            banner: v.get("banner").map(|b| b.as_str().map(str::to_string)),
+            banner_colour: text("bannerColour").map(str::to_string),
+            invite_background: v.get("inviteBackground").map(|b| b.as_str().map(str::to_string)),
         })
     }
 

@@ -388,7 +388,7 @@ pub fn accent(url: &str, theme_color: Option<&str>) -> Option<u32> {
     theme_color.and_then(parse_hex)
 }
 
-fn parse_hex(colour: &str) -> Option<u32> {
+pub fn parse_hex(colour: &str) -> Option<u32> {
     let hex = colour.trim().strip_prefix('#')?;
     match hex.len() {
         3 => {

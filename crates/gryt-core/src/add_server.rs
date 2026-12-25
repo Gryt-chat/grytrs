@@ -65,6 +65,12 @@ pub fn parse_server_input(input: &str) -> ServerInput {
     ServerInput { host: normalize_host(raw), code: String::new() }
 }
 
+// Only gryt.chat's own page counts.
+pub fn posted_invite(url: &str) -> Option<ServerInput> {
+    let rest = url.strip_prefix("https://gryt.chat/invite").filter(|r| r.starts_with('?'))?;
+    parse_link(url).filter(|i| !rest.is_empty() && !i.host.is_empty())
+}
+
 fn parse_link(raw: &str) -> Option<ServerInput> {
     let (scheme, rest) = raw.split_once("://")?;
     let mut chars = scheme.chars();
