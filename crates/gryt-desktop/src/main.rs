@@ -4503,6 +4503,9 @@ impl Client {
         let host = gryt_core::invites::normalize_host(host);
         let code = gryt_core::invites::normalize_code(code);
         let already_member = add_server::joined(self, &host) && !guest;
+        if already_member && self.servers.iter().any(|s| s.host == host) {
+            return self.go_to_host(&host);
+        }
         self.invite_code.update(cx, |f, cx| f.clear(window, cx));
         self.invite_note.update(cx, |f, cx| f.clear(window, cx));
         self.shared.lock().expect("ui state").invite = Some(invite_accept::Invite {
