@@ -285,6 +285,7 @@ mod previews;
 mod scope_picker;
 mod server_notice;
 mod plan_mode;
+mod server_details;
 mod server_home;
 mod storage_files;
 mod storage_full;
@@ -15221,9 +15222,17 @@ fn main() {
                     })
                 };
                 use gryt_core::server_overview as so;
+                let on_page = |placeholder: &'static str, size: f32, rows: usize, height: f32, cx: &mut gpui::Context<Client>| {
+                    let target = target.clone();
+                    cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target, placeholder);
+                        (f.on_page, f.min_rows, f.height) = (Some(size), rows, Some(height));
+                        f
+                    })
+                };
                 let overview_fields = server_overview::Fields {
-                    name: overview_field(so::DISPLAY_NAME_PLACEHOLDER, 0, cx),
-                    description: overview_field(so::DESCRIPTION_PLACEHOLDER, 3, cx),
+                    name: on_page(so::DISPLAY_NAME_PLACEHOLDER, 30.0, 0, 48.0, cx),
+                    description: on_page(so::DESCRIPTION_PLACEHOLDER, t::TEXT_SM, 3, 80.0, cx),
                     avatar: overview_field("e.g. 5", 0, cx),
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),

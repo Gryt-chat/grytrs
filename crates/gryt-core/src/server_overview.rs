@@ -2,13 +2,9 @@ use serde_json::{json, Map, Value};
 
 pub const MAX_ICON_BYTES: u64 = 25 * 1024 * 1024;
 
-pub const HEADING_EDITABLE: &str = "Update the server display name and icon.";
-pub const HEADING_READONLY: &str =
-    "You can see these settings, but your role cannot change them.";
 
 pub const NEEDS: &str = "manage_server";
 
-pub const SERVER: &str = "Server";
 pub const DISPLAY_NAME: &str = "Display name";
 pub const DISPLAY_NAME_PLACEHOLDER: &str = "My Gryt Server";
 pub const DESCRIPTION: &str = "Description";
@@ -21,10 +17,13 @@ pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You
 pub const PICTURE_SAVED: &str = "Saved";
 pub const PICTURE_FORMAT: &str = "Use a PNG, JPEG, WebP, GIF or AVIF picture, or an MP4 or WebM video.";
 pub const PICTURE_TOO_LARGE: &str = "File too large (max 25MB).";
-pub const BANNER: &str = "Banner";
-pub const BANNER_NOTE: &str = "Shown on invites to this server. Best at 1920 \u{d7} 550.";
-pub const INVITE_BACKGROUND: &str = "Invite background";
-pub const INVITE_BACKGROUND_NOTE: &str = "Shown behind the invite on gryt.chat. Best at 4096 \u{d7} 1440 for a picture and 2560 \u{d7} 900 for a video. Narrow screens cut off the sides, so keep what matters in the middle.";
+pub const COLOUR: &str = "Colour";
+pub const ON_THE_WEB: &str = "On gryt.chat";
+pub const IN_CHAT: &str = "In chat";
+pub const OPEN_IN_GRYT: &str = "Open in Gryt";
+pub const BACKGROUNDS: &str = "Backgrounds";
+pub const BANNER_NOTE: &str = "Best at 1920 \u{d7} 550.";
+pub const INVITE_BACKGROUND_NOTE: &str = "Best at 4096 \u{d7} 1440 for a picture and 2560 \u{d7} 900 for a video. Narrow screens cut off the sides, so keep what matters in the middle.";
 pub const PICTURE_LIMITS: &str = "PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM, up to 25 MB.";
 pub const ICON_CLEARED: &str = "Icon cleared";
 pub const CLEAR_FAILED: &str = "Failed to clear icon";

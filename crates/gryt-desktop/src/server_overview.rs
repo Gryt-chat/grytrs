@@ -310,28 +310,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         .flex_col()
         .gap_4();
     if shows("profile") {
-        page = page
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }))
-                    .children(can_edit.then(|| {
-                        ui::button("owner-tour", ui::Tone::Neutral, ui::Size::Small).child(gpui::img(crate::first_run::logo()).flex_none().size(px(16.0))).child(gryt_core::tour::SHOW_ME_AROUND).on_release(
-                            cx.listener(|this, _, _, cx| {
-                                crate::tour::start_owner(&mut this.shared.lock().expect("ui state"));
-                                cx.notify();
-                            }),
-                        )
-                    })),
-            )
-            .child(read_only(so::SERVER, &view.host))
-            .child(div().relative().child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0)).child(crate::tour::anchor("server-name")))
-            .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
-            .child(icon_row(view, s, can_edit, cx))
-            .children(crate::server_pictures::rows(view, s, can_edit, cx));
+        page = page.child(crate::server_details::page(view, fields, s, can_edit, cx));
     }
 
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
@@ -532,17 +511,6 @@ fn note(text: &str, colour: u32) -> AnyElement {
         .into_any_element()
 }
 
-fn read_only(label: &str, value: &str) -> AnyElement {
-    section(label)
-        .child(
-            div()
-                .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::TEXT))
-                .child(value.to_string()),
-        )
-        .into_any_element()
-}
-
 fn field(label: &str, input: &Entity<Composer>, value: &str, placeholder: &str, can_edit: bool, height: f32) -> AnyElement {
     if can_edit {
         return section(label).child(div().w_full().min_h(px(height)).child(input.clone())).into_any_element();
@@ -639,8 +607,7 @@ fn picker(
         .into_any_element()
 }
 
-fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
-    let hint = so::icon_hint(s.uploading_icon, s.clearing_icon, can_edit);
+pub fn icon_face(view: &Shared, s: &crate::Overview, can_edit: bool, size: f32, cx: &mut Context<Client>) -> AnyElement {
     let busy = s.uploading_icon || s.clearing_icon;
     let name = if s.display_name.is_empty() { view.host.clone() } else { s.display_name.clone() };
     let picture = crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref())
@@ -668,7 +635,7 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
     let avatar = div()
         .id("ov-icon-tile")
         .relative()
-        .size(px(96.0))
+        .size(px(size))
         .flex_none()
         .child(
             div()
@@ -688,35 +655,23 @@ fn icon_row(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
         .when(can_edit && !busy, |d| {
             d.cursor_pointer().on_release(cx.listener(|this, _, _, cx| this.choose_icon(cx)))
         });
-    section("Server icon")
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .pt_2()
-                .pb_1()
-                .when(busy, |d| d.opacity(0.6))
-                .child(avatar)
-                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::TEXT)).child(hint)),
-        )
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .when(busy, |d| d.opacity(0.6))
+        .child(avatar.tooltip(ui::tip(so::icon_hint(s.uploading_icon, s.clearing_icon, can_edit))))
         .children((can_edit && s.has_icon).then(|| {
-            ui::button("ov-icon-clear", ui::Tone::Neutral, ui::Size::Small)
-                .flex_none()
-                .self_center()
-                .gap_1()
-                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::TEXT))
-                .child(crate::ui::lift(so::CLEAR_ICON))
-                .on_release(
-                    cx.listener(|this, _, _, cx| {
-                        let mut st = this.shared.lock().expect("ui state");
-                        if !st.overview.uploading_icon && !st.overview.clearing_icon {
-                            st.overview.confirm_clear_icon = true;
-                        }
-                        cx.notify();
-                    }),
-                )
+            ui::button("ov-icon-clear", ui::Tone::Danger, ui::Size::Small)
+                .aria_label(so::CLEAR_ICON)
+                .child(ui::lift("Remove"))
+                .on_release(cx.listener(|this, _, _, cx| {
+                    let mut st = this.shared.lock().expect("ui state");
+                    if !st.overview.uploading_icon && !st.overview.clearing_icon {
+                        st.overview.confirm_clear_icon = true;
+                    }
+                    cx.notify();
+                }))
         }))
         .into_any_element()
 }
