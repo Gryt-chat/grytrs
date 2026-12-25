@@ -743,7 +743,10 @@ impl Driver {
         let mut group = match self.mls.join_newer(&w.data, |id| self.records.left_epochs.get(&hex(id)).copied()) {
             Ok(group) => group,
             Err(e) if e == OLD_WELCOME || e == GROUP_HELD => return Joined::NotOurs,
-            Err(_) => return Joined::Retry,
+            Err(e) => {
+                eprintln!("mls      couldn't join {conversation_id}: {e}");
+                return Joined::Retry;
+            }
         };
         let people: HashSet<Option<String>> = self.people_in(&conversation_id, &group).into_iter().collect();
         if hex(group.group_id().as_slice()) != w.group_id || people.contains(&None) || people.len() > 2 || !people.contains(&Some(self.me.clone())) {
