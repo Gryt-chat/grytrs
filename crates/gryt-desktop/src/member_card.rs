@@ -664,13 +664,13 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
                         cx.notify();
                     }
                 })))
-                .child(match (crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture), playing_avatar(view, &row)) {
-                    (still, Some(url)) => div()
+                .child(match (crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture.clone()), moving_face(view, &row, picture)) {
+                    (_, Some(face)) => div()
                         .size_full()
                         .rounded(px(t::radius_full()))
                         .border_2()
                         .border_color(surface)
-                        .child(crate::member_card::card_video(&url, still, |i| i.rounded(px(t::radius_full()))))
+                        .child(face)
                         .into_any_element(),
                     (Some(image), None) => gpui::img(image).size_full().rounded(px(t::radius_full())).border_2().border_color(surface).into_any_element(),
                     (None, None) => div()
@@ -996,6 +996,42 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
 
 pub(crate) fn playing_avatar(view: &Shared, row: &crate::Row) -> Option<String> {
     (row.avatar_video && row.worn.is_none()).then(|| view.file_url(row.avatar.as_deref()?, false)).flatten()
+}
+
+thread_local!(static MOVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+// A moving face in the member list keeps its cached pane drawing.
+pub(crate) fn list_moves() {
+    MOVING.set(true);
+}
+
+pub(crate) fn took_moving() -> bool {
+    MOVING.take()
+}
+
+// A face that moves, for a video, GIF or WebP avatar. None for a still one, which its thumbnail already shows.
+pub(crate) fn moving_face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>) -> Option<AnyElement> {
+    if row.worn.is_some() || gryt_core::spring::reduced() {
+        return None;
+    }
+    if let Some(url) = playing_avatar(view, row) {
+        return Some(card_video(&url, still, |i| i.rounded(px(t::radius_full()))));
+    }
+    // Thumbnails are always still, so whether a picture moves is only known from the whole file.
+    let whole = crate::images::cache().get(&view.file_url(row.avatar.as_deref()?, false)?).filter(|i| crate::emoji_motion::moves(&i.bytes))?;
+    Some(
+        gpui::canvas(|_, _, _| {}, move |at, _, window, cx| {
+            let Some(picture) = whole.get_render_image(window, cx).or_else(|| still?.get_render_image(window, cx)) else { return };
+            let frame = crate::emoji_motion::frame(&picture, window);
+            let _ = window.paint_image(at, at, gpui::Corners::all(at.size.width / 2.0), picture, frame, false);
+        })
+        .size_full()
+        .into_any_element(),
+    )
+}
+
+pub(crate) fn hovered(id: &str) -> bool {
+    HOVERED.with_borrow(|h| h.contains(id))
 }
 
 pub(crate) fn card_video_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {

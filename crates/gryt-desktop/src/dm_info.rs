@@ -291,8 +291,8 @@ fn face_with_dot(view: &Shared, m: &crate::Row) -> AnyElement {
 
 fn disc(view: &Shared, id: &str, name: &str, worn: Option<&str>, size: f32) -> AnyElement {
     let still = crate::owls::designed_for(name, worn).or_else(|| view.avatar_url(id).and_then(|url| images::cache().get(&url)));
-    if let Some(url) = view.members.iter().find(|m| m.id == id).and_then(|row| crate::member_card::playing_avatar(view, row)) {
-        return div().flex_none().size(px(size)).child(crate::member_card::card_video(&url, still, |i| i.rounded(px(size / 2.0)))).into_any_element();
+    if let Some(face) = view.members.iter().find(|m| m.id == id).and_then(|row| crate::member_card::moving_face(view, row, still.clone())) {
+        return div().flex_none().size(px(size)).child(face).into_any_element();
     }
     match still {
         Some(image) => img(image)

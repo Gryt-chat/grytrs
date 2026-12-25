@@ -33,7 +33,11 @@ fn avatar_keyed(m: &Message, view: &Shared, size: f32, key: String, cx: &mut Con
         }
         .into_any_element();
     }
-    let face = crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size);
+    let moving = member.filter(|_| crate::chat_motion::hovered(&m.message_id)).and_then(|r| crate::member_card::moving_face(view, r, picture.clone()));
+    let face = match moving {
+        Some(face) => crate::ui::avatar_frame(size).child(face),
+        None => crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size),
+    };
     let Some(id) = member.map(|r| r.id.clone()) else { return face.into_any_element() };
     div()
         .id(gpui::SharedString::from(key.clone()))
