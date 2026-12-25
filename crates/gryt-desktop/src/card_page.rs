@@ -143,7 +143,9 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
     let targets: Vec<(String, String)> = hosts.iter().map(|h| (h.base.clone(), h.token.clone())).collect();
     let sent = banner.clone();
     c.card_edit.busy = true;
-    let upload = cx.background_executor().spawn(async move {
+    let (done, upload) = tokio::sync::oneshot::channel();
+    // A thread of its own: on macOS the background executor's stack is too small for an upload, and the app went down.
+    std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         let mut errors = Vec::new();
         for (base, token) in &targets {
@@ -164,10 +166,10 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
                 Err(e) => errors.push(e.to_string()),
             }
         }
-        errors
+        let _ = done.send(errors);
     });
     cx.spawn(async move |this, cx| {
-        let errors = upload.await;
+        let errors = upload.await.unwrap_or_else(|_| vec!["The upload stopped".into()]);
         let _ = this.update(cx, |this, cx| {
             this.card_edit.busy = false;
             let uploading = banner.is_some();

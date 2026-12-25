@@ -19,6 +19,11 @@ unsafe extern "C" {
     fn CMTimeGetSeconds(time: CMTime) -> f64;
 }
 
+#[link(name = "VideoToolbox", kind = "framework")]
+unsafe extern "C" {
+    fn VTRegisterSupplementalVideoDecoderIfAvailable(codec: u32);
+}
+
 #[link(name = "QuartzCore", kind = "framework")]
 unsafe extern "C" {
     fn CACurrentMediaTime() -> f64;
@@ -109,6 +114,10 @@ impl Player {
     }
 
     fn open_as(source: &str, format: Option<u32>) -> Option<Player> {
+        // Chrome's WebM is VP9, and the server keeps it that way in the MP4. macOS plays VP9 and AV1 only once asked to.
+        static ASKED: std::sync::Once = std::sync::Once::new();
+        // SAFETY: both take a codec's four characters and do nothing on a Mac without that decoder.
+        ASKED.call_once(|| [*b"vp09", *b"av01"].into_iter().for_each(|c| unsafe { VTRegisterSupplementalVideoDecoderIfAvailable(u32::from_be_bytes(c)) }));
         // SAFETY: each message goes to the class or object AVFoundation documents it on, with its declared types.
         unsafe {
             let s = NSString::from_str(source);

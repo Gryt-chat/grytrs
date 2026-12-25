@@ -23,6 +23,26 @@ pub struct Placeholder<'a> {
     pub in_clear: bool,
 }
 
+// A server's own emoji can't be drawn in plain text, so its `:code:` is left out. A name that's only codes stays.
+fn without_emoji_codes(name: &str) -> String {
+    let (mut out, mut rest) = (String::new(), name);
+    while let Some(at) = rest.find(':') {
+        let after = &rest[at + 1..];
+        let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).filter(|&e| e > 0 && after[e..].starts_with(':'));
+        out.push_str(&rest[..at]);
+        match end {
+            Some(e) if out.chars().next_back().is_none_or(char::is_whitespace) => rest = &after[e + 1..],
+            _ => {
+                out.push(':');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.is_empty() { name.to_string() } else { out }
+}
+
 pub fn placeholder_for(s: &Placeholder) -> String {
     if let Some(line) = s.offline_line.or(s.plan_line) {
         return line.to_string();
@@ -41,7 +61,7 @@ pub fn placeholder_for(s: &Placeholder) -> String {
     }
     match s.channel_name.filter(|n| !n.is_empty()) {
         None => "Chat with your friends!".into(),
-        Some(name) if !s.dm => format!("Message #{name}"),
+        Some(name) if !s.dm => format!("Message #{}", without_emoji_codes(name)),
         Some(name) => format!("Message {name}{}", if s.in_clear { " (not encrypted)" } else { "" }),
     }
 }
@@ -118,6 +138,9 @@ mod tests {
     #[test]
     fn a_channel_names_itself_with_a_hash() {
         assert_eq!(placeholder_for(&base()), "Message #General");
+        for (name, want) in [(":spin: General", "Message #General"), ("a:b", "Message #a:b"), ("10:30:15 talk", "Message #10:30:15 talk"), (":spin:", "Message #:spin:")] {
+            assert_eq!(placeholder_for(&Placeholder { channel_name: Some(name), ..base() }), want);
+        }
         assert_eq!(placeholder_for(&Placeholder { dm: true, channel_name: Some("Carlo"), ..base() }), "Message Carlo");
         assert_eq!(
             placeholder_for(&Placeholder { dm: true, in_clear: true, channel_name: Some("Carlo"), ..base() }),

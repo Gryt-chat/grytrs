@@ -1070,23 +1070,11 @@ pub(crate) fn hovered(id: &str) -> bool {
 }
 
 pub(crate) fn card_video_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    #[cfg(any(target_os = "macos", windows))]
-    return crate::media_player::looping_faded(url, aspect, fade, shape);
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = (url, aspect, fade, shape);
-        div().size_full().into_any_element()
-    }
+    crate::media_player::looping_faded(url, aspect, fade, shape)
 }
 
 pub(crate) fn card_video(url: &str, still: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    #[cfg(any(target_os = "macos", windows))]
-    return crate::media_player::looping(url, still, shape);
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = url;
-        still.map_or_else(|| div().size_full().into_any_element(), |i| shape(gpui::img(i)).size_full().into_any_element())
-    }
+    crate::media_player::looping(url, still, shape)
 }
 
 #[cfg(test)]

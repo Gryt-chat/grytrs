@@ -217,8 +217,13 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
         return crate::group_face::face_on(view, &entry.host, c, FACE);
     }
 
-    let disc = match crate::owls::designed_for(&who.nickname, who.avatar_worn.as_deref())
-        .or_else(|| who.avatar_file_id.as_deref().and_then(|f| crate::file_url_on(view, &entry.host, f, true)).and_then(|url| images::cache().get(&url)))
+    // The conversation keeps the picture they had when it was listed. The member list follows a change.
+    let (worn, file) = match view.members.iter().find(|m| entry.host == view.host && m.id == who.server_user_id) {
+        Some(m) => (m.worn.as_deref(), m.avatar.as_deref()),
+        None => (who.avatar_worn.as_deref(), who.avatar_file_id.as_deref()),
+    };
+    let disc = match crate::owls::designed_for(&who.nickname, worn)
+        .or_else(|| file.and_then(|f| crate::file_url_on(view, &entry.host, f, true)).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => img(image)
             .flex_none()
