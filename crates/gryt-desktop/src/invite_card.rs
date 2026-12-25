@@ -162,7 +162,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
     let main = |label: &'static str, tone| ui::button(("invite-main", nth), tone, ui::Size::Medium).flex_1().child(ui::lift(label));
     let (at, with) = (host.to_string(), code.to_string());
     let main_button = if member {
-        Some(main(id::GO_TO, ui::Tone::Neutral).on_release(cx.listener(move |this, _, _, cx| {
+        Some(main(id::GO_TO, ui::Tone::Primary).on_release(cx.listener(move |this, _, _, cx| {
             this.go_to_host(&at);
             cx.notify();
         })))
