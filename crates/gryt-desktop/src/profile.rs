@@ -241,6 +241,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         st.file_url(&file, true)
     });
     let stored = crate::avatar_store::image();
+    let stored_none = stored.is_none();
     let has_picture = avatar_file.is_some() || stored.is_some();
     let picture = match avatar_file.as_deref() {
         Some(url) => crate::images::cache().get(url),
@@ -255,6 +256,11 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
             st.worn_of(&st.me).map(String::from)
         })
         .or_else(|| crate::local_store::get_item(gryt_core::owl_designer::STORED_WORN_KEY).filter(|w| !w.is_empty()));
+    let moving = c.servers.iter().find(|s| s.host == tab || (all && stored_none)).and_then(|s| {
+        let st = s.shared.lock().expect("ui state");
+        let row = st.members.iter().find(|m| m.id == st.me)?;
+        crate::member_card::moving_face(&st, row, picture.clone().or_else(|| st.avatar_url(&st.me).and_then(|url| crate::images::cache().get(&url))))
+    });
     let working = crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed) || crate::avatar_change::REMOVING.load(std::sync::atomic::Ordering::Relaxed);
     div()
         .flex()
@@ -276,7 +282,10 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                         .relative()
                         .when(!working, |d| d.cursor_pointer())
                         .tooltip(ui::tip(ps::BEST_SIZE))
-                        .child(ui::avatar_for(&draft, worn.as_deref(), picture, 96.0))
+                        .child(match moving {
+                            Some(face) => ui::avatar_frame(96.0).child(face).into_any_element(),
+                            None => ui::avatar_for(&draft, worn.as_deref(), picture, 96.0).into_any_element(),
+                        })
                         .child(
                             div()
                                 .absolute()

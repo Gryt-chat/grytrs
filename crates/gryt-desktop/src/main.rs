@@ -12075,9 +12075,7 @@ fn server_rail(
     muted: bool,
     deafened: bool,
     media: (bool, bool),
-    me_name: &str,
-    me_worn: Option<&str>,
-    me_picture: Option<std::sync::Arc<gpui::Image>>,
+    me_face: gpui::AnyElement,
     discovery_button: gpui::AnyElement,
     rail_key: u64,
     top_live: bool,
@@ -12130,7 +12128,11 @@ fn server_rail(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .child(ui::avatar_for(me_name, me_worn, me_picture, 40.0).flex_none())
+                        .child(me_face)
+                        .on_hover(|on, window, _| {
+                            member_card::row_hovered(account_menu::TRIGGER, *on);
+                            window.refresh();
+                        })
                         .child(tour::anchor("profile"))
                         .child(probe::probe(account_menu::TRIGGER))
                         .on_mouse_down(
@@ -12616,6 +12618,15 @@ impl Render for Client {
             dragging: cx.has_active_drag(),
         });
         let top_live = view.tour.is_some() || drag_list::busy(rail_order::LIST) || items.iter().any(|i| i.video.is_some() || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
+        let me_face = {
+            let me = view.members.iter().find(|m| m.id == view.me);
+            let picture = view.avatar_url(&view.me).and_then(|url| images::cache().get(&url));
+            let moving = me.filter(|_| member_card::hovered(account_menu::TRIGGER)).and_then(|m| member_card::moving_face(&view, m, picture.clone()));
+            match moving {
+                Some(face) => ui::avatar_frame(40.0).child(face).into_any_element(),
+                None => ui::avatar_for(me.map_or("", |m| &m.name), view.worn_of(&view.me), picture, 40.0).flex_none().into_any_element(),
+            }
+        };
         let rail = server_rail(
             &items,
             if dms_open { usize::MAX } else { self.active },
@@ -12626,14 +12637,7 @@ impl Render for Client {
             rail_muted,
             rail_deafened,
             rail_media,
-            &view
-                .members
-                .iter()
-                .find(|m| m.id == view.me)
-                .map(|m| m.name.clone())
-                .unwrap_or_default(),
-            view.worn_of(&view.me),
-            view.avatar_url(&view.me).and_then(|url| images::cache().get(&url)),
+            me_face,
             discovery_button,
             rail_key,
             top_live,
