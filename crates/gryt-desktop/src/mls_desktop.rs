@@ -15,6 +15,12 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use crate::Shared;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copy {
+    Asking,
+    Missing,
+}
+
 pub enum Job {
     Ready { scope: String, me: String },
     Push(Push),
@@ -24,6 +30,7 @@ pub enum Job {
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
     Opened { conversation_id: String },
+    AskOwn { conversation_id: String },
     Discard { conversation_id: String, id: String },
     AskCopy { conversation_id: String, name: String },
     Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
@@ -44,6 +51,11 @@ pub enum Job {
     Keep { conversation_id: String, entries: Vec<dm_archive::HistoryEntry>, done: std::sync::mpsc::Sender<Result<(), String>> },
     PeerSpoke { conversation_id: String, peer: String, done: std::sync::mpsc::Sender<bool> },
 }
+
+// Every answer is a full copy in the server's log, so a device whose copy never opens here isn't asked for ever.
+const ASK_OWN_TIMES: u32 = 4;
+const ASK_OWN_GAP: std::time::Duration = std::time::Duration::from_secs(10);
+const ASK_OWN_AGAIN: std::time::Duration = std::time::Duration::from_secs(20);
 
 fn dir() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(crate::local_store::config_base()?).join("gryt-rs"))
@@ -406,6 +418,7 @@ impl MlsEvents for Events {
             self.problem(Some(&m.conversation_id), |p| p.undecryptable = 0);
             let host = self.0.lock().expect("archive").shared.lock().expect("ui state").host.clone();
             crate::history_asks::forget(&host, &m.conversation_id);
+            set_copy(&self.0.lock().expect("archive").shared, &m.conversation_id, None);
         }
         let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
         let arrived = match &content {
@@ -485,6 +498,22 @@ impl Events {
         shared.lock().expect("ui state").state.apply_dm_problem(conversation_id, change);
         crate::wake();
     }
+}
+
+fn set_copy(shared: &Arc<Mutex<Shared>>, conversation_id: &str, to: Option<Copy>) {
+    let mut st = shared.lock().expect("ui state");
+    match to {
+        Some(c) => st.dm_copy.insert(conversation_id.into(), c),
+        None => st.dm_copy.remove(conversation_id),
+    };
+    st.revision += 1;
+    drop(st);
+    crate::wake();
+}
+
+fn open_dm(shared: &Arc<Mutex<Shared>>) -> Option<String> {
+    let st = shared.lock().expect("ui state");
+    st.dm_open.clone().filter(|_| st.panel == crate::Panel::Messages)
 }
 
 fn send_toast(shared: &Arc<Mutex<Shared>>, news: Option<(&str, crate::toasts::Tone)>) {
@@ -650,7 +679,8 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         // A Welcome for a DM not listed yet: its members are needed to check anyone in it.
         let mut held: Vec<WelcomeDelivery> = Vec::new();
         let mut waiting: Vec<(Flight, Content)> = Vec::new();
-        let mut asked_own: std::collections::HashSet<String> = Default::default();
+        let mut asked_own: HashMap<String, u32> = HashMap::new();
+        let mut tried_own: HashMap<String, std::time::Instant> = HashMap::new();
         let mut answered: std::collections::HashSet<String> = Default::default();
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         let mut unopened: Option<(String, String)> = None;
@@ -810,6 +840,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             waiting.extend(resume(d, &p.me, own_name(&members, &p.me), s, &shared, &conversations).await);
                             sync_held(&store, &waiting);
                         }
+                        if let Some(conversation_id) = open_dm(&shared) {
+                            let _ = again.send(Job::Opened { conversation_id });
+                        }
                     }
                     if let Some(s) = &store {
                         let s = s.lock().expect("archive");
@@ -885,7 +918,14 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 let _ = session.send(Command::ListDirectMessages);
                                 Ok(())
                             }
-                            Some(w) => d.handle_welcome(w).await.map_err(|e| e.to_string()),
+                            Some(w) => {
+                                let joined = w.conversation_id.clone();
+                                let r = d.handle_welcome(w).await.map_err(|e| e.to_string());
+                                if let Some(conversation_id) = open_dm(&shared).filter(|c| Some(c) == joined.as_ref()) {
+                                    let _ = again.send(Job::Opened { conversation_id });
+                                }
+                                r
+                            }
                             None => Ok(()),
                         },
                         "dm:history:asked" => {
@@ -1067,12 +1107,20 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     });
                     let _ = done.send(spoke);
                 }
+                Job::AskOwn { conversation_id } => {
+                    asked_own.remove(&conversation_id);
+                    tried_own.remove(&conversation_id);
+                    let _ = again.send(Job::Opened { conversation_id });
+                }
                 Job::Opened { conversation_id } => {
-                    let mls = shared.lock().expect("ui state").mls_capable;
+                    let (mls, host) = { let st = shared.lock().expect("ui state"); (st.mls_capable, st.host.clone()) };
+                    let listed = crate::dm_feeds::store().for_host(&host).into_iter().find(|c| c.conversation_id == conversation_id);
+                    let mut on_mls = false;
                     if let (Some(d), Some(p)) = (driver.as_mut(), &people)
-                        && let Some([a, b]) = conversations.get(&conversation_id).map(Vec::as_slice)
-                        && let Ok(mode) = d.mode_for(&conversation_id, if *a == p.me { b } else { a }, mls).await
+                        && let Some(peer) = listed.as_ref().filter(|c| !c.is_group()).and_then(|_| conversations.get(&conversation_id)?.iter().find(|u| **u != p.me))
+                        && let Ok(mode) = d.mode_for(&conversation_id, peer, mls).await
                     {
+                        on_mls = matches!(mode, SealingMode::Mls);
                         let mut st = shared.lock().expect("ui state");
                         let sealed_v1 = matches!(mode, SealingMode::SealedV1(_));
                         if crate::group_dm::set_sealed_v1(&st.host, &conversation_id, sealed_v1) {
@@ -1085,13 +1133,41 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
                     let unreadable = shared.lock().expect("ui state").dm_problems.get(&conversation_id).is_some_and(|p| p.undecryptable > 0);
-                    if (empty || unreadable) && asked_own.insert(conversation_id.clone()) {
-                        // No error code means none of our other devices is online.
-                        if let Err(e) = wire.call("dm:history:ask", json!({ "conversationId": conversation_id, "own": true }), vec![]).await
-                            && !e.error.is_empty()
-                        {
-                            eprintln!("mls      couldn't ask our devices for {conversation_id}: {e}");
+                    let older = listed.is_some_and(|c| c.last_message_at.is_some());
+                    let just_tried = tried_own.get(&conversation_id).is_some_and(|t| t.elapsed() < ASK_OWN_GAP);
+                    if let Some(d) = driver.as_mut().filter(|_| on_mls && ((empty && older) || unreadable) && !just_tried && asked_own.get(&conversation_id).is_none_or(|n| *n < ASK_OWN_TIMES)) {
+                        tried_own.insert(conversation_id.clone(), std::time::Instant::now());
+                        if !shared.lock().expect("ui state").dm_copy.contains_key(&conversation_id) {
+                            set_copy(&shared, &conversation_id, Some(Copy::Asking));
                         }
+                        // A copy sent before this device is in the group can't be opened here.
+                        let delivered = d.join_if_outside(&conversation_id).await
+                            && match wire.call("dm:history:ask", json!({ "conversationId": conversation_id, "own": true }), vec![]).await {
+                                Ok(_) => true,
+                                Err(e) => {
+                                    // No error code means none of our other devices is online.
+                                    let why = if e.error.is_empty() { "none of our other devices is online".to_string() } else { e.to_string() };
+                                    eprintln!("mls      no copy of {conversation_id} yet: {why}");
+                                    false
+                                }
+                            };
+                        if delivered {
+                            eprintln!("mls      asked our other devices for {conversation_id}");
+                            *asked_own.entry(conversation_id.clone()).or_default() += 1;
+                        }
+                        set_copy(&shared, &conversation_id, Some(if delivered { Copy::Asking } else { Copy::Missing }));
+                        let (shared, again) = (shared.clone(), again.clone());
+                        tokio::spawn(async move {
+                            tokio::time::sleep(ASK_OWN_AGAIN).await;
+                            let copy = || shared.lock().expect("ui state").dm_copy.get(&conversation_id).copied();
+                            if delivered && copy() == Some(Copy::Asking) {
+                                set_copy(&shared, &conversation_id, Some(Copy::Missing));
+                                tokio::time::sleep(ASK_OWN_AGAIN).await;
+                            }
+                            if copy() == Some(Copy::Missing) && open_dm(&shared).as_ref() == Some(&conversation_id) {
+                                let _ = again.send(Job::Opened { conversation_id });
+                            }
+                        });
                     }
                 }
                 Job::AskCopy { conversation_id, name } => {
