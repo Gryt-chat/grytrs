@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn every_write_to_messages_tells_the_cache_within_a_few_lines() {
         let write = regex::Regex::new(r#"(?i)((UPDATE|DELETE FROM|INSERT INTO|INSERT OR \w+ INTO)\s+messages\b|for table in \[[^\]]*"messages")"#).unwrap();
-        let callers_invalidate = ["db/messages.rs", "db/channels.rs", "db/tests.rs", "discord_import/store.rs", "identity_carry.rs", "message_cache.rs"];
+        let callers_invalidate = ["cli/channel_messages.rs", "db/messages.rs", "db/channels.rs", "db/tests.rs", "discord_import/store.rs", "identity_carry.rs", "message_cache.rs"];
         let thread_replies_only = "DELETE FROM messages WHERE thread_id = ?";
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut dirs = vec![root.clone()];
