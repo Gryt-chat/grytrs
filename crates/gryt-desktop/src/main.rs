@@ -11760,7 +11760,13 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
             }
         })
         .child(
-            ui::avatar_for(&m.name, m.worn.as_deref(), picture, 32.0)
+            match (open || member_card::hovered(&m.id)).then(|| member_card::moving_face(view, m, picture.clone())).flatten() {
+                Some(face) => {
+                    member_card::list_moves();
+                    ui::avatar_frame(32.0).child(face)
+                }
+                None => ui::avatar_for(&m.name, m.worn.as_deref(), picture, 32.0),
+            }
                 .text_size(px(t::TEXT_XS))
                 .when(m.presence == "offline", |d| d.opacity(0.4)),
         )
