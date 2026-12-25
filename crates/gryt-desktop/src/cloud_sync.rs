@@ -45,7 +45,9 @@ impl Client {
         }
         let have: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         cx.spawn(async move |this, cx| {
-            let hosts = cx.background_executor().spawn(async move { new_servers(have) }).await;
+            let (done, hosts) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || done.send(new_servers(have)));
+            let hosts = hosts.await.unwrap_or_default();
             let _ = this.update(cx, |c, cx| {
                 for host in &hosts {
                     c.add_server_quietly(host, None);

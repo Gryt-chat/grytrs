@@ -116,17 +116,14 @@ pub fn shown_in(conversation: &str) {
     });
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, poster, None, shape)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn looping_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     looping_with(url, None, Some((aspect, fade)), shape)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
     let (cw, ch) = if w as f32 / h.max(1) as f32 > aspect { (((h as f32 * aspect) as u32).max(1), h) } else { (w, ((w as f32 / aspect) as u32).max(1)) };
     let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
@@ -141,7 +138,6 @@ fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, 
     (cw, ch, out)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
     let key = format!("loop:{url}:{mask:?}");
     let frame = MEDIA.with_borrow_mut(|all| {
@@ -481,7 +477,7 @@ fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(
     let (fb, ub) = (file.clone(), url.clone());
 
     let radius = if full { 0.0 } else if size.is_some() { 12.0 } else { t::radius_md() };
-    let picture: AnyElement = match (&s.frame, poster) {
+    let picture: AnyElement = match (&s.frame, poster.and_then(|p| crate::images::cache().get(&p))) {
         (Some(f), _) => picture_of(f.clone(), radius),
         (None, Some(p)) => gpui::img(p).size_full().rounded(px(radius)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
         (None, None) => div().size_full().rounded(px(radius)).flex().items_center().justify_center().bg(rgb(t::SURFACE_RAISED)).child(icons::icon(icons::FILM_STRIP_REGULAR, 40.0, t::MUTED)).into_any_element(),
