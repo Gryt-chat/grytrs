@@ -14,6 +14,13 @@ pub(crate) fn path(data_dir: &std::path::Path, key: &str) -> PathBuf {
     data_dir.join(folder()).join(if plain { key } else { ".refused-key" })
 }
 
+pub(crate) fn content_type(path: &std::path::Path) -> Option<String> {
+    let mut meta = path.as_os_str().to_owned();
+    meta.push(".meta");
+    let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(meta).ok()?).ok()?;
+    meta["contentType"].as_str().map(String::from)
+}
+
 pub(crate) fn remove(data_dir: &std::path::Path, key: &str) -> std::io::Result<()> {
     let p = path(data_dir, key);
     if let Err(e) = std::fs::remove_file(&p)

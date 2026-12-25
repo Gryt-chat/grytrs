@@ -374,6 +374,21 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
+    let art = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/server")).flatten().and_then(|rest| crate::server_art::Art::at(&rest.trim_end_matches('/').to_ascii_lowercase()));
+    if req.method() == Method::PUT && req.uri().path().trim_end_matches('/').eq_ignore_ascii_case("/api/server/banner-colour") {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::server_art::put_colour(state.clone(), req, host.clone().unwrap_or("unknown".into())).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if let Some(art) = art {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::server_art::post(state.clone(), req, host.clone().unwrap_or("unknown".into()), art).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     let upload = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/uploads")).flatten().map(|rest| rest.trim_end_matches('/').to_ascii_lowercase());
     if let Some(rest) = upload {
         use crate::upload_media::Purpose;
@@ -461,7 +476,7 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
         return crate::api::limited(state, &ip(), "http:webhook", &crate::api::WEBHOOK);
     }
     let trimmed = path.trim_end_matches('/');
-    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon") || trimmed.eq_ignore_ascii_case("/icon/video")) {
+    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon") || trimmed.eq_ignore_ascii_case("/icon/video") || crate::server_art::Art::at(&trimmed.to_ascii_lowercase()).is_some()) {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
     }
     None
@@ -518,6 +533,10 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
     res
 }
 
+fn art_at(path: &str) -> crate::server_art::Art {
+    crate::server_art::Art::at(path.strip_prefix("/api/server").unwrap_or(path)).expect("the route matched")
+}
+
 fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Option<&str>) -> Res {
     match (req.method(), path) {
         (&Method::OPTIONS, _) => {
@@ -529,6 +548,8 @@ fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Op
         (&Method::GET | &Method::HEAD, "/info") => info(state, header(req, "authorization"), host),
         (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match"), None, false),
         (&Method::GET | &Method::HEAD, "/icon/video") => crate::server_icon::get(state, header(req, "if-none-match"), header(req, "range"), true),
+        (&Method::GET | &Method::HEAD, "/banner" | "/invite-background") => crate::server_art::get(state, header(req, "if-none-match"), art_at(path)),
+        (&Method::DELETE, "/api/server/banner" | "/api/server/invite-background") => crate::server_art::delete(state, header(req, "authorization"), host.unwrap_or("unknown"), art_at(path)),
         (&Method::DELETE, "/api/server/icon") => crate::server_icon::delete(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(req, "authorization"), host.unwrap_or("unknown")),
@@ -639,6 +660,15 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     }
     body["lanOpen"] = (cfg.lan_join && row.as_ref().is_some_and(|r| r.lan_open)).into();
     body["identityTiers"] = json!(cfg.identity_tiers);
+    // Only there when set.
+    for (k, art) in [("banner", crate::server_art::Art::Banner), ("inviteBackground", crate::server_art::Art::InviteBackground)] {
+        if let Some(v) = art.version(&cfg.data_dir) {
+            body[k] = v.into();
+        }
+    }
+    if let Some(c) = crate::server_art::colour(&cfg.data_dir) {
+        body["bannerColour"] = c.into();
+    }
     body["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     body["linkHistory"] = (!cfg.uploads_disabled && row.as_ref().is_none_or(|r| r.link_history_enabled)).into();
     json(StatusCode::OK, &body)
