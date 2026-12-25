@@ -247,6 +247,8 @@ mod tests {
 }
 
 pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
+pub const DM_COPY_ASKING: &str = "Getting your messages from your other devices";
+pub const DM_COPY_MISSING: &str = "Your older messages aren\u{2019}t on this device yet. Open Gryt on one that has them and they\u{2019}ll come over.";
 pub const DM_EMPTY_CLEAR_LINE: &str = "Nothing here yet. This one isn\u{2019}t encrypted, so whoever runs the server can read it.";
 
 pub fn dm_history_line(server_name: &str) -> String {

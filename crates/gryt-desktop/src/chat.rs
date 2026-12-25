@@ -3730,7 +3730,7 @@ fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Op
     )
 }
 
-fn welcome(view: &Shared) -> AnyElement {
+fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let channel = view
         .channels
         .iter()
@@ -3740,7 +3740,13 @@ fn welcome(view: &Shared) -> AnyElement {
         .unwrap_or_else(|| "channel".to_string());
     let voice = channel.is_some_and(|c| c.kind == "voice");
     let dm = open_dm_title(view).map(|n| crate::emoji::shortcodes(&n).into_owned());
+    let copy = dm.as_ref().and(view.dm_open.as_ref()).and_then(|id| Some((id.clone(), *view.dm_copy.get(id)?)));
     let (title, line, history) = match &dm {
+        Some(peer) if copy.is_some() => (
+            format!("You and {peer}."),
+            if matches!(copy, Some((_, crate::mls_desktop::Copy::Asking))) { gryt_core::chat_view::DM_COPY_ASKING } else { gryt_core::chat_view::DM_COPY_MISSING }.to_string(),
+            gryt_core::chat_view::dm_history_line(&view.server),
+        ),
         Some(peer) => (
             format!("You and {peer}."),
             if view.dm_group && view.dm_seal != gryt_core::dm_privacy::Decision::Seal { gryt_core::chat_view::DM_EMPTY_CLEAR_LINE } else { gryt_core::chat_view::DM_EMPTY_LINE }.to_string(),
@@ -3802,10 +3808,24 @@ fn welcome(view: &Shared) -> AnyElement {
                         .child(
                             div()
                                 .mt_2()
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .text_size(px(t::TEXT_LG))
                                 .text_color(rgb(t::MUTED))
-                                .child(line),
-                        ),
+                                .when(matches!(copy, Some((_, crate::mls_desktop::Copy::Asking))), |d| d.child(crate::ui::spinner("dm-copy-asking", 16.0)))
+                                .child(div().min_w(px(0.0)).child(line)),
+                        )
+                        .children(copy.filter(|(_, c)| *c == crate::mls_desktop::Copy::Missing).map(|(conversation_id, _)| {
+                            div().mt_4().flex().child(crate::ui::button("dm-copy-again", crate::ui::Tone::Primary, crate::ui::Size::Small).child("Try again").on_release(cx.listener(move |this, _, _, cx| {
+                                let mut st = this.shared.lock().expect("ui state");
+                                st.dm_copy.insert(conversation_id.clone(), crate::mls_desktop::Copy::Asking);
+                                if let Some(mls) = &st.mls {
+                                    let _ = mls.send(crate::mls_desktop::Job::AskOwn { conversation_id: conversation_id.clone() });
+                                }
+                                cx.notify();
+                            })))
+                        })),
                 ),
         )
         .child(div().mt_6().h(px(1.0)).w_full().bg(rgb(t::NEUTRAL_6)))
@@ -5169,7 +5189,7 @@ pub fn pane(
                             Some(greeting) => d.child(greeting),
                             None => match crate::poster::here(view).and_then(|c| crate::poster::draw(view, c, cx)) {
                                 Some(poster) => d.w_full().child(poster),
-                                None => d.child(welcome(view)),
+                                None => d.child(welcome(view, cx)),
                             }
                             .children(open_dm_title(view).is_none().then(|| crate::discord_link::offer(view, cx)).flatten()),
                         }),

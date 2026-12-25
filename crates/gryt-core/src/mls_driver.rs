@@ -767,8 +767,12 @@ impl Driver {
         let Some(conversation_id) = w.conversation_id.clone().filter(|_| w.device_id == self.device_id()) else { return Ok(None) };
         let joined = self.join_from(w);
         if let Joined::Retry = joined {
-            self.unjoinable.insert(conversation_id);
-            return Ok(None);
+            // Opening a Welcome uses up its key even when the join is refused, so the same one never works later.
+            if !self.join_by_itself(&conversation_id).await {
+                self.unjoinable.insert(conversation_id);
+                return Ok(None);
+            }
+            self.unjoinable.remove(&conversation_id);
         }
         self.call("mls:welcome:ack", json!({ "deviceId": self.device_id(), "welcomeIds": [w.welcome_id] }), vec![]).await?;
         let Joined::Joined { last_resort } = joined else { return Ok(Some(false)) };
@@ -1263,6 +1267,10 @@ impl Driver {
         self.events.on_joined(conversation_id, &group_id);
         self.publish_group_info(conversation_id, &group).await;
         true
+    }
+
+    pub async fn join_if_outside(&mut self, conversation_id: &str) -> bool {
+        self.group_record(conversation_id).is_some() || (!self.left.contains(conversation_id) && self.join_by_itself(conversation_id).await)
     }
 
     async fn rebuild(&mut self, conversation_id: &str) -> bool {

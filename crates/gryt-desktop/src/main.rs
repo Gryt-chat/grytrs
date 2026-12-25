@@ -669,6 +669,7 @@ pub struct Shared {
     pub own_compare: Option<(String, String)>,
     pub compare: Option<compare_codes::Compare>,
     pub dm_archive_failed: bool,
+    pub dm_copy: std::collections::HashMap<String, mls_desktop::Copy>,
     pub clear_history_confirm: bool,
     pub delete_confirm: Option<String>,
     pub own_devices: Option<Result<Vec<gryt_core::mls_driver::OwnDevice>, String>>,
