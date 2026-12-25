@@ -49,7 +49,7 @@ pub fn image(p: &Pattern, ink: &str, alpha: f64, seed: u32, (w, h, density): (f3
     let svg = cp::banner_svg(&svg, w.into(), h.into(), density.into(), None);
     let img = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
     if cache.len() > 64 {
-        cache.clear();
+        cache.drain().for_each(|(_, img)| crate::images::retire(img));
     }
     cache.insert(key, img.clone());
     Some(img)
