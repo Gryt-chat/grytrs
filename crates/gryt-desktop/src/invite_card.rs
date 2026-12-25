@@ -76,7 +76,7 @@ fn colour_of(image: &gpui::Image) -> Option<u32> {
     common_colour(picture.pixels().map(|p| p.0))
 }
 
-fn strip_colour(key: &str, image: &std::sync::Arc<gpui::Image>) -> Option<u32> {
+pub fn strip_colour(key: &str, image: &std::sync::Arc<gpui::Image>) -> Option<u32> {
     if let Some(c) = COLOURS.lock().expect("colours").get(key) {
         return *c;
     }

@@ -135,6 +135,7 @@ pub mod message_merge;
 pub mod message_search;
 pub mod message_style;
 pub mod lan_discovery;
+pub mod invite_scenes;
 pub mod invites;
 pub mod js;
 pub mod key_book;

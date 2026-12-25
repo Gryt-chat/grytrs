@@ -37,6 +37,7 @@ fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Re
         ("iconUrl", text("icon_url")?.filter(|s| !s.is_empty()).into()),
         ("banner", crate::server_art::Art::Banner.version(&state.cfg.data_dir).into()),
         ("bannerColour", crate::server_art::colour(&state.cfg.data_dir).into()),
+        ("inviteScene", crate::server_art::scene(&state.cfg.data_dir).into()),
         ("inviteBackground", crate::server_art::Art::InviteBackground.version(&state.cfg.data_dir).into()),
         ("avatarMaxBytes", int("avatar_max_bytes")?.unwrap_or(DEFAULT_AVATAR_MAX).into()),
         ("uploadMaxBytes", int("upload_max_bytes")?.unwrap_or(DEFAULT_UPLOAD_MAX).into()),

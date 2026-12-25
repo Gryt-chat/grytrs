@@ -2724,6 +2724,7 @@ impl Client {
                         Err(e) => println!("overview {e}"),
                     }
                 }
+                R::Overview(rest) if rest.trim().starts_with("scene ") => self.pick_invite_scene(rest.trim()[6..].trim()),
                 R::Overview(rest) if rest.trim().starts_with("bannerfile ") => self.send_server_picture(server_pictures::Which::Banner, std::path::Path::new(rest.trim()[11..].trim())),
                 R::Overview(rest) if rest.trim().starts_with("backgroundfile ") => self.send_server_picture(server_pictures::Which::InviteBackground, std::path::Path::new(rest.trim()[15..].trim())),
                 R::Overview(rest) => {

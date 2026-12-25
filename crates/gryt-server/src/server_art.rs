@@ -182,6 +182,7 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, art: Art) -> Res {
 }
 
 const COLOUR: &str = "server-art/banner-colour";
+const SCENE: &str = "server-art/invite-scene";
 
 fn hex(v: &str) -> Option<String> {
     let v = v.trim().to_ascii_lowercase();
@@ -193,7 +194,33 @@ pub(crate) fn colour(data_dir: &std::path::Path) -> Option<String> {
     hex(&std::fs::read_to_string(crate::storage::path(data_dir, COLOUR)).ok()?)
 }
 
-pub(crate) async fn put_colour(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
+// The ready-made background the owner picked. Only a name: the drawings are in the apps and on gryt.chat.
+pub(crate) fn scene(data_dir: &std::path::Path) -> Option<String> {
+    scene_name(&std::fs::read_to_string(crate::storage::path(data_dir, SCENE)).ok()?)
+}
+
+fn scene_name(v: &str) -> Option<String> {
+    let v = v.trim();
+    ((1..=32).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')).then(|| v.to_string())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Pick {
+    Colour,
+    Scene,
+}
+
+impl Pick {
+    pub(crate) fn at(path: &str) -> Option<Pick> {
+        match path {
+            "/banner-colour" => Some(Pick::Colour),
+            "/invite-scene" => Some(Pick::Scene),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) async fn put(state: Arc<State>, req: Request<Incoming>, host: String, pick: Pick) -> Res {
     use http_body_util::BodyExt;
     let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
     let Some(db) = &state.db else { return broken("Internal Server Error") };
@@ -202,23 +229,28 @@ pub(crate) async fn put_colour(state: Arc<State>, req: Request<Incoming>, host: 
         Ok((p, _)) => p.server_user_id,
         Err(res) => return crate::upload_post::unread(req, res),
     };
+    let (field, key, replaces, action, wrong) = match pick {
+        Pick::Colour => ("colour", COLOUR, Art::Banner, "banner_colour", "Send a colour like #8c3cfa."),
+        Pick::Scene => ("scene", SCENE, Art::InviteBackground, "invite_scene", "Send the name of a background."),
+    };
     let Ok(body) = http_body_util::Limited::new(req.into_body(), 1024).collect().await else {
-        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That's too long for a colour.");
+        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", wrong);
     };
     let asked = serde_json::from_slice::<serde_json::Value>(&body.to_bytes()).unwrap_or_default();
+    let read = if pick == Pick::Colour { hex } else { scene_name };
     let dir = &state.cfg.data_dir;
-    let done = match (&asked["colour"], asked["colour"].as_str().and_then(hex)) {
-        // One or the other, so picking a colour takes the picture away.
-        (_, Some(c)) => crate::upload_post::put_bytes(dir, COLOUR, c.as_bytes(), "text/plain").and_then(|()| crate::storage::remove(dir, Art::Banner.key())),
-        (serde_json::Value::Null, _) if asked.get("colour").is_some() => crate::storage::remove(dir, COLOUR),
-        _ => return refuse(StatusCode::BAD_REQUEST, "bad_colour", "Send a colour like #8c3cfa."),
+    let done = match (asked.get(field), asked[field].as_str().and_then(read)) {
+        // One or the other, so picking one takes the uploaded picture away.
+        (_, Some(v)) => crate::upload_post::put_bytes(dir, key, v.as_bytes(), "text/plain").and_then(|()| crate::storage::remove(dir, replaces.key())),
+        (Some(serde_json::Value::Null), _) => crate::storage::remove(dir, key),
+        _ => return refuse(StatusCode::BAD_REQUEST, "bad_value", wrong),
     };
     if let Err(e) = done {
         return broken(e);
     }
-    crate::moderation::audit(&db.lock().unwrap(), Some(&by), "banner_colour", asked["colour"].as_str(), None);
+    crate::moderation::audit(&db.lock().unwrap(), Some(&by), action, asked[field].as_str(), None);
     crate::details::broadcast_ui_update(&state);
-    json(StatusCode::OK, &json!({ "ok": true, "colour": colour(dir) }))
+    json(StatusCode::OK, &json!({ "ok": true }))
 }
 
 #[cfg(test)]
@@ -230,6 +262,10 @@ mod tests {
         assert_eq!(hex(" #8C3cFA "), Some("#8c3cfa".into()));
         for bad in ["8c3cfa", "#fff", "#8c3cfa00", "red", "#8c3cfg", ""] {
             assert_eq!(hex(bad), None, "{bad}");
+        }
+        assert_eq!(scene_name("hills\n"), Some("hills".into()));
+        for bad in ["", "../x", "Hills", "a b", &"a".repeat(33)] {
+            assert_eq!(scene_name(bad), None, "{bad}");
         }
     }
 

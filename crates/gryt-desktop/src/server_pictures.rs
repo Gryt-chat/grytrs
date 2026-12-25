@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use gryt_core::http::Body;
+use gryt_core::invite_scenes as scenes;
 use gryt_core::server_overview as so;
 
 use crate::theme::rgb;
@@ -29,6 +30,7 @@ enum Change {
     Picture { name: String, bytes: Vec<u8> },
     Remove,
     Colour(Option<String>),
+    Scene(&'static str),
 }
 
 pub const COLOUR_KEY: &str = "server-banner-colour";
@@ -47,6 +49,12 @@ impl Client {
             });
         })
         .detach();
+    }
+
+    pub fn pick_invite_scene(&self, name: &str) {
+        if let Some(s) = scenes::SCENES.iter().find(|s| s.name == name) {
+            self.change_server_picture(Which::InviteBackground, Change::Scene(s.name));
+        }
     }
 
     pub fn send_server_picture(&self, which: Which, path: &Path) {
@@ -115,6 +123,7 @@ fn change_picture(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc::Unb
                 send("POST", &at, Some(&Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form }))
             }
             Change::Remove => send("DELETE", &at, None),
+            Change::Scene(s) => send("PUT", &format!("{base}/api/server/invite-scene"), Some(&Body::json(serde_json::json!({ "scene": s }).to_string().as_bytes()))),
             Change::Colour(c) => send("PUT", &format!("{at}-colour"), Some(&Body::json(serde_json::json!({ "colour": c }).to_string().as_bytes()))),
         };
         let failed = match sent {
@@ -142,12 +151,42 @@ pub fn rows(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context
     out
 }
 
+fn tint(view: &Shared, s: &crate::Overview) -> u32 {
+    let picked = crate::colour_picker::live(COLOUR_KEY).or_else(|| s.banner_colour.clone());
+    if let Some(c) = picked.as_deref().and_then(gryt_core::links::parse_hex) {
+        return c;
+    }
+    let icon = crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref()).filter(|_| s.has_icon).unwrap_or_else(|| crate::owls::for_server(&view.server));
+    let key = format!("{}:{}", view.host, view.server_icon.as_deref().unwrap_or_default());
+    crate::invite_card::strip_colour(&key, &icon).unwrap_or(t::ACCENT_9)
+}
+
+type Drawn = (Option<u32>, std::collections::HashMap<(&'static str, u32), Arc<gpui::Image>>);
+static DRAWN: Mutex<Option<Drawn>> = Mutex::new(None);
+
+// One colour's worth at a time: dragging the picker goes through hundreds, and GPUI holds the pixels of each.
+fn drawn(name: &str, tint: u32, width: u32) -> Option<Arc<gpui::Image>> {
+    let name = scenes::SCENES.iter().find(|s| s.name == name)?.name;
+    let mut held = DRAWN.lock().expect("invite scenes");
+    let held = held.get_or_insert_with(Default::default);
+    if held.0 != Some(tint) {
+        held.1.drain().for_each(|(_, i)| crate::images::retire(i));
+        held.0 = Some(tint);
+    }
+    Some(held.1.entry((name, width)).or_insert_with(|| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, scenes::svg(name, tint, width).unwrap_or_default().into_bytes()))).clone())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
     let url = version.map(|v| format!("{}/{}?v={v}", view.http_base(), which.path()));
-    let picture = url.as_deref().and_then(|u| crate::images::cache().get(u));
+    let tint = tint(view, s);
+    let scene = (which == Which::InviteBackground && version.is_none()).then(|| s.invite_scene.as_deref().unwrap_or(scenes::DEFAULT));
+    let picture = match scene {
+        Some(name) => drawn(name, tint, 420),
+        None => url.as_deref().and_then(|u| crate::images::cache().get(u)),
+    };
     let busy = s.sending_picture == Some(which.path());
-    let colour = s.banner_colour.as_deref().filter(|_| which == Which::Banner);
+    let strip = which == Which::Banner;
     let height = if which == Which::Banner { 96.0 } else { 160.0 };
     let empty = picture.is_none() && !busy;
     let tile = div()
@@ -160,13 +199,13 @@ fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shar
         .overflow_hidden()
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
-        .bg(colour.and_then(crate::member_card::css_colour).unwrap_or(rgb(t::NEUTRAL_3)))
+        .bg(if strip { gpui::rgb(tint) } else { rgb(t::NEUTRAL_3) })
         .flex()
         .items_center()
         .justify_center()
         .children(picture.map(|p| gpui::img(p).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
         .when(busy, |d| d.child(div().absolute().child(ui::spinner("server-picture-busy", 20.0))))
-        .when(empty && colour.is_none(), |d| d.child(icons::icon(icons::CAMERA_FILL, 20.0, t::MUTED)))
+        .when(empty && !strip, |d| d.child(icons::icon(icons::CAMERA_FILL, 20.0, t::MUTED)))
         .when(can_edit && !busy, |d| d.cursor_pointer().on_release(cx.listener(move |this, _, _, cx| this.choose_server_picture(which, cx))));
     let buttons = can_edit.then(|| {
         div()
@@ -190,6 +229,26 @@ fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shar
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note.to_string()))
         .child(tile)
         .children(buttons)
+        .children((can_edit && which == Which::InviteBackground).then(|| {
+            div().flex().flex_wrap().gap_3().max_w(px(420.0)).children(scenes::SCENES.iter().enumerate().map(|(i, s)| {
+                let picked = scene == Some(s.name);
+                div()
+                    .id(("invite-scene", i))
+                    .size(px(124.0))
+                    .h(px(78.0))
+                    .p(px(3.0))
+                    .rounded(px(t::radius_md()))
+                    .border_2()
+                    .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
+                    .cursor_pointer()
+                    .tooltip(ui::tip(s.label))
+                    .children(drawn(s.name, tint, 124).map(|p| gpui::img(p).size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover)))
+                    .on_release(cx.listener(move |this, _, _, cx| {
+                        this.change_server_picture(which, Change::Scene(s.name));
+                        cx.notify();
+                    }))
+            }))
+        }))
         .children((can_edit && which == Which::Banner).then(|| {
             crate::channel_look::swatches(COLOUR_KEY, s.banner_colour.as_deref(), true, pick_colour, cx)
         }))

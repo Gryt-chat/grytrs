@@ -375,10 +375,11 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     let art = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/server")).flatten().and_then(|rest| crate::server_art::Art::at(&rest.trim_end_matches('/').to_ascii_lowercase()));
-    if req.method() == Method::PUT && req.uri().path().trim_end_matches('/').eq_ignore_ascii_case("/api/server/banner-colour") {
+    let pick = (req.method() == Method::PUT).then(|| mounted(req.uri().path(), "/api/server")).flatten().and_then(|rest| crate::server_art::Pick::at(&rest.trim_end_matches('/').to_ascii_lowercase()));
+    if let Some(pick) = pick {
         let origin = header(&req, "origin").map(String::from);
         let host = header(&req, "host").map(String::from);
-        let mut res = crate::server_art::put_colour(state.clone(), req, host.clone().unwrap_or("unknown".into())).await;
+        let mut res = crate::server_art::put(state.clone(), req, host.clone().unwrap_or("unknown".into()), pick).await;
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
@@ -527,7 +528,8 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
         route_table(&req, state, &path, host.as_deref())
     };
     cors::apply(res.headers_mut(), origin.as_deref(), &cfg.cors_origins, host.as_deref());
-    if path == "/info" {
+    // Read by gryt.chat's invite page, which isn't one of the server's own origins. All of it is public already.
+    if path == "/info" || path == "/icon" || (req.method() == Method::GET && invite_code(req.uri().path()).is_some()) {
         res.headers_mut().insert("access-control-allow-origin", HeaderValue::from_static("*"));
     }
     res
@@ -668,6 +670,9 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     }
     if let Some(c) = crate::server_art::colour(&cfg.data_dir) {
         body["bannerColour"] = c.into();
+    }
+    if let Some(s) = crate::server_art::scene(&cfg.data_dir) {
+        body["inviteScene"] = s.into();
     }
     body["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     body["linkHistory"] = (!cfg.uploads_disabled && row.as_ref().is_none_or(|r| r.link_history_enabled)).into();
