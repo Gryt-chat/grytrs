@@ -352,6 +352,7 @@ pub struct Settings {
     pub banner: Option<Option<String>>,
     pub banner_colour: Option<String>,
     pub invite_background: Option<Option<String>>,
+    pub invite_scene: Option<String>,
     pub message_count: Option<u64>,
 }
 
@@ -390,6 +391,7 @@ impl Settings {
             has_icon: text("iconUrl").is_some_and(|u| !u.is_empty()),
             banner: v.get("banner").map(|b| b.as_str().map(str::to_string)),
             banner_colour: text("bannerColour").map(str::to_string),
+            invite_scene: text("inviteScene").map(str::to_string),
             invite_background: v.get("inviteBackground").map(|b| b.as_str().map(str::to_string)),
         })
     }
