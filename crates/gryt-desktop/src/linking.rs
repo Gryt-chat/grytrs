@@ -87,11 +87,92 @@ fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut
 pub fn copy_code(id: &'static str, size: ui::Size, code: String, view: &Shared, cx: &mut Context<Client>) -> crate::fade::Fade {
     let copied = view.linking.copied.as_deref() == Some(code.as_str());
     let (icon, label) = if copied { (icons::CHECK_BOLD, p::LINK_CODE_COPIED) } else { (icons::COPY_FILL, p::LINK_COPY_CODE) };
-    ui::button(id, ui::Tone::Primary, size).child(icons::icon(icon, 16.0, t::ON_ACCENT)).child(ui::lift(label)).on_release(cx.listener(move |this, _, _, cx| {
+    ui::button(id, ui::Tone::Primary, size).child(icons::icon(icon, 18.0, t::ON_ACCENT)).child(ui::lift(label)).on_release(cx.listener(move |this, _, _, cx| {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
         edit(this, |s| s.copied = Some(code.clone()));
         cx.notify();
     }))
+}
+
+static ON_PHONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Grey rather than Gryt's accent tabs, so Copy code is the only thing in the accent colour.
+fn where_tab(id: &'static str, icon: &'static str, label: &'static str, phone: bool, cx: &mut Context<Client>) -> impl IntoElement {
+    let on = ON_PHONE.load(std::sync::atomic::Ordering::Relaxed) == phone;
+    let ink = if on { t::TEXT } else { t::MUTED };
+    let face = div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .flex_1()
+        .min_h(px(44.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .rounded_full()
+        .cursor_pointer()
+        .text_size(px(15.0))
+        .text_color(rgb(ink))
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .when(on, |d| d.bg(rgb(t::NEUTRAL_7)))
+        .child(icons::icon(icon, 20.0, ink))
+        .child(ui::lift(label));
+    face.on_release(cx.listener(move |_, _, _, cx| {
+        ON_PHONE.store(phone, std::sync::atomic::Ordering::Relaxed);
+        cx.notify();
+    }))
+}
+
+fn code_path() -> gpui::Div {
+    let last = p::CODE_PATH.len() - 1;
+    let parts = p::CODE_PATH.iter().enumerate().flat_map(|(i, part)| {
+        let caret = (i > 0).then(|| icons::icon(icons::CARET_RIGHT_BOLD, 10.0, t::NEUTRAL_10).into_any_element());
+        let ink = if i == last { t::TEXT } else { t::MUTED };
+        let word = div().text_color(rgb(ink)).when(i == last, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)).child(*part);
+        caret.into_iter().chain([word.into_any_element()])
+    });
+    div().flex().items_center().justify_center().gap_2().text_size(px(15.0)).children(parts)
+}
+
+// The one screen that shows a link code, for signing in and for linking: one device at a time, one thing to press.
+pub fn code_screen(link: Option<&NewDevice>, again: impl Fn(&mut Client) + 'static, other_ways: Option<AnyElement>, view: &Shared, cx: &mut Context<Client>) -> gpui::Div {
+    let phone = ON_PHONE.load(std::sync::atomic::Ordering::Relaxed);
+    let tabs = div()
+        .flex()
+        .gap_1()
+        .p_1()
+        .rounded_full()
+        .bg(rgb(t::BG))
+        .child(where_tab("code-computer", icons::MONITOR_FILL, p::ON_COMPUTER, false, cx))
+        .child(where_tab("code-phone", icons::DEVICE_MOBILE_FILL, p::ON_PHONE, true, cx));
+    let middle: AnyElement = match link {
+        Some(NewDevice::Showing { qr, .. }) if phone => col(16.0)
+            .items_center()
+            .child(qr_code_sized(&p::link_url(qr), 232.0))
+            .child(div().text_size(px(15.0)).text_color(rgb(t::MUTED)).child(p::SCAN))
+            .into_any_element(),
+        Some(NewDevice::Showing { code, .. }) => {
+            let halves = code.split('-').map(|half| div().child(half.to_string())).collect::<Vec<_>>();
+            col(24.0)
+                .child(code_path())
+                .child(div().flex().justify_center().gap_4().font_family(t::font_mono()).text_size(px(44.0)).line_height(px(44.0)).letter_spacing(px(5.0)).text_color(rgb(t::TEXT)).children(halves))
+                .child(copy_code("code-copy", ui::Size::Large, code.clone(), view, cx).w_full())
+                .into_any_element()
+        }
+        Some(NewDevice::Ended(_)) => div().flex().justify_center().py_6().child(button("code-again", ui::Tone::Primary, ui::Size::Large, p::SIGN_IN_NEW_CODE, again, cx)).into_any_element(),
+        _ => div().flex().justify_center().py_6().child(ui::spinner("code-spinner", 24.0)).into_any_element(),
+    };
+    let renewed = matches!(link, Some(NewDevice::Showing { renewed: true, .. }));
+    let side = || div().flex_1().flex();
+    let foot = div()
+        .flex()
+        .items_center()
+        .min_h(px(32.0))
+        .child(side())
+        .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::spinner("code-waiting", 14.0)).child(p::CODE_WAITING))
+        .child(side().justify_end().children(other_ways));
+    col(24.0).child(tabs).child(middle).children(renewed.then(|| muted_xs(p::LINK_RENEWED).text_center())).child(foot)
 }
 
 fn waiting(id: &'static str, text: impl Into<gpui::SharedString>) -> AnyElement {
@@ -162,11 +243,13 @@ pub(crate) fn qr_code(text: &str) -> AnyElement {
 }
 
 pub(crate) fn qr_code_sized(text: &str, size: f32) -> AnyElement {
-    static CACHE: Mutex<Option<(String, Arc<gpui::Image>)>> = Mutex::new(None);
+    // Two, since the account page can show its own under a dialog's.
+    static CACHE: Mutex<Vec<(String, Arc<gpui::Image>)>> = Mutex::new(Vec::new());
     let mut held = CACHE.lock().expect("qr cache");
-    let image = match held.as_ref() {
-        Some((key, image)) if *key == format!("{size}{text}") => image.clone(),
-        _ => {
+    let key = format!("{size}{text}");
+    let image = match held.iter().find(|(k, _)| *k == key) {
+        Some((_, image)) => image.clone(),
+        None => {
             let logo = include_str!("../assets/logo.svg");
             let logo = logo.split_once('>').and_then(|(_, rest)| rest.rsplit_once("</svg>")).map_or("", |(inner, _)| inner);
             let svg = gryt_core::qr::encode(text, gryt_core::qr::Ecc::High).map(|qr| gryt_core::qr::svg(&gryt_core::qr::art(&qr, true), logo)).unwrap_or_default();
@@ -174,14 +257,17 @@ pub(crate) fn qr_code_sized(text: &str, size: f32) -> AnyElement {
             let px = (size * 2.0).round();
             let svg = svg.replacen("<svg ", &format!(r#"<svg width="{px}" height="{px}" "#), 1).replacen("<path ", r#"<path shape-rendering="crispEdges" "#, 1);
             let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
-            *held = Some((format!("{size}{text}"), image.clone()));
+            if held.len() > 1 {
+                held.remove(0);
+            }
+            held.push((key, image.clone()));
             image
         }
     };
     gpui::img(image).size(px(size)).rounded(px(t::radius_md())).into_any_element()
 }
 
-fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Client) + 'static, body: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
+pub fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Client) + 'static, body: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
     let x = ui::icon_button(gpui::SharedString::from(format!("{id}-x")), ui::Tone::Ghost, ui::Size::Small)
         .aria_label("Close")
         .absolute()
@@ -214,7 +300,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = view.linking.link.clone()?;
     let replaces = view.linking.replaces;
     let heading = match state {
-        NewDevice::Showing { .. } => p::LINK_SHOWING_TITLE,
+        NewDevice::Showing { .. } => p::CODE_TITLE,
         NewDevice::Comparing { .. } => p::LINK_COMPARING_TITLE,
         _ => p::LINK_TITLE,
     };
@@ -225,19 +311,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(row().child(small("link-anyway", ui::Tone::Primary, p::LINK_ANYWAY, start, cx)).child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)))
             .into_any_element(),
         NewDevice::Opening => waiting("link-opening", p::LINK_GETTING),
-        NewDevice::Showing { qr, code, renewed } => {
-            let copy = copy_code("link-copy-code", ui::Size::Medium, code.clone(), view, cx);
-            col(16.0)
-            .items_center()
-            .child(description(p::LINK_SHOWING).self_stretch())
-            .child(qr_code(&p::link_url(&qr)))
-            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(p::LINK_OR_TYPE))
-            .child(div().font_family(t::font_mono()).text_size(px(24.0)).line_height(px(32.0)).text_color(rgb(t::TEXT)).child(code))
-            .child(copy)
-            .children(renewed.then(|| muted_xs(p::LINK_RENEWED)))
-            .child(waiting("link-waiting", p::LINK_WAITING))
-            .into_any_element()
-        }
+        showing @ NewDevice::Showing { .. } => code_screen(Some(&showing), start, None, view, cx).into_any_element(),
         NewDevice::Comparing { emoji, deadline, matched } => col(16.0)
             .child(description(p::LINK_COMPARE))
             .child(emoji_row(&emoji))
@@ -281,7 +355,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .into_any_element(),
     };
-    Some(frame("link-device", 416.0, heading.into(), close_link, body, cx))
+    Some(frame("link-device", 448.0, heading.into(), close_link, body, cx))
 }
 
 const CODE_LENGTH: usize = 8;

@@ -171,6 +171,7 @@ pub const WORDS_LABEL: &str = "Your 24 words";
 pub const WORDS_PLACEHOLDER: &str = "word word word \u{2026}";
 pub const WORDS_USE: &str = "Use these words";
 pub const CANCEL: &str = "Cancel";
+pub const BACK: &str = "Back";
 pub const SHOW_CODE: &str = "Show the code";
 pub const RESTORED: &str = "Your key is on this device now. Reloading\u{2026}";
 pub const WORDS_FAILED: &str = "Those words didn't work.";
@@ -180,19 +181,14 @@ pub const KEPT_TITLE: &str = "This device now holds your account key";
 pub const KEPT_BODY: &str = "Gryt now uses one encryption key for all your devices. The next time you use one of your other devices, approve it from this one.";
 pub const KEPT_APPROVE: &str = "Approve a device";
 
-pub const SIGN_IN_TITLE: &str = "Approve this device";
-pub const SIGN_IN_INTRO: &str = "Gryt now uses one encryption key for all your devices. Your other devices may already show a prompt. If not:";
-pub const SIGN_IN_STEPS: [&str; 3] = [
-    "Open Gryt on one of your other devices.",
-    "Go to Settings \u{203a} Your devices \u{203a} Link a device.",
-    "Type the code below, and check the pictures match.",
-];
-pub const SIGN_IN_NOTE: &str = "Nothing on this device is deleted. Servers and calls work while you wait. Only your DMs wait for this.";
-pub const SIGN_IN_WORDS: &str = "No other device? Use your 24 words";
-pub const SIGN_IN_LATER: &str = "Later";
-pub const SIGN_IN_WAITING: &str = "Waiting for your other device\u{2026}";
+pub const CODE_TITLE: &str = "Where is Gryt open?";
+pub const ON_COMPUTER: &str = "Computer";
+pub const ON_PHONE: &str = "Phone";
+pub const CODE_PATH: [&str; 3] = ["Settings", "Your devices", "Link a device"];
+pub const SCAN: &str = "Scan with the camera";
+pub const CODE_WAITING: &str = "Waiting";
+pub const OTHER_WAYS: &str = "Other ways";
 pub const SIGN_IN_NEW_CODE: &str = "Get a new code";
-pub const SIGN_IN_QR: &str = "Approving from your phone? Show a QR code";
 pub const SIGN_IN_LOST: &str = "I\u{2019}ve lost every device";
 
 pub fn sign_in_reset_note(date: &str) -> String {
@@ -332,15 +328,12 @@ mod code_tests {
 }
 
 pub const LINK_TITLE: &str = "Link this device";
-pub const LINK_SHOWING_TITLE: &str = "Approve this computer from your phone";
 pub const LINK_COMPARING_TITLE: &str = "Check the pictures match";
 pub const LINK_WARN: &str = "You\u{2019}ve already used Gryt on this device. Linking swaps its identity for the one on your other device. Servers you joined here as a guest will see you as someone new.";
 pub const LINK_ANYWAY: &str = "Link anyway";
 pub const LINK_GETTING: &str = "Getting a code\u{2026}";
-pub const LINK_SHOWING: &str = "Point your phone\u{2019}s camera at this. Gryt opens there and asks \u{201c}Is this your computer?\u{201d}. Check the pictures match, tap Approve, and you\u{2019}re done.";
 pub const LINK_COPY_CODE: &str = "Copy code";
 pub const LINK_CODE_COPIED: &str = "Copied";
-pub const LINK_OR_TYPE: &str = "Or on your other device, open Link a device and type";
 pub const LINK_RENEWED: &str = "The last one wasn\u{2019}t approved in time, so this is a new code.";
 pub const LINK_WAITING: &str = "Waiting for your other device\u{2026}";
 pub const LINK_COMPARE: &str = "If your other device shows the same four, choose They match here and Approve there.";

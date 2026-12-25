@@ -49,10 +49,6 @@ fn row() -> gpui::Div {
     div().flex().flex_wrap().gap_2()
 }
 
-fn boxed() -> gpui::Div {
-    div().flex().flex_col().p_3().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER))
-}
-
 fn edit(c: &Client, f: impl FnOnce(&mut State)) {
     f(&mut c.shared.lock().expect("ui state").pairing);
 }
@@ -75,8 +71,10 @@ fn text_link(id: &'static str, label: &'static str, on: impl Fn(&mut Client) + '
 }
 
 fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut Context<Client>) -> gpui::Div {
-    boxed()
-        .gap_2()
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
         .child(div().flex().flex_col().gap_1().child(crate::create_channel::field_label(p::WORDS_LABEL, false)).child(field.clone()))
         .child(
             row()
@@ -91,7 +89,7 @@ fn words_panel(field: &Entity<crate::composer::Composer>, lost: bool, cx: &mut C
                         }),
                     )
                 })
-                .child(button("pair-words-cancel", ui::Tone::Neutral, ui::Size::Small, p::CANCEL, |c| {
+                .child(button("pair-words-cancel", ui::Tone::Neutral, ui::Size::Small, p::BACK, |c| {
                     edit(c, |s| s.words = false);
                 }, cx))
                 .children(lost.then(|| div().ml_auto().child(text_link("signin-lost", p::SIGN_IN_LOST, crate::account_key::reset, cx)))),
@@ -134,7 +132,6 @@ pub fn start_inline(c: &Client) {
     c.shared.lock().expect("ui state").linking.inline = true;
 }
 
-static QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static BIG_QR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SCAN_SEEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static SCAN_OWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -268,58 +265,6 @@ pub fn scan_to_sign_in(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn approve_code(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    use crate::linking::NewDevice as N;
-    let link = view.linking.link.as_ref().filter(|_| view.linking.inline);
-    if link.is_none() && guests_here() {
-        return show_code("signin-code", ui::Tone::Primary, cx).into_any_element();
-    }
-    let showing = match link {
-        Some(N::Showing { qr, code, .. }) => Some((qr.clone(), code.clone())),
-        _ => None,
-    };
-    let middle = match (link, &showing) {
-        (_, Some((_, code))) => div().font_family(t::font_mono()).text_size(px(34.0)).line_height(px(40.0)).text_color(rgb(t::TEXT)).child(code.clone()).into_any_element(),
-        (Some(N::Ended(_)), _) => button("signin-new-code", ui::Tone::Neutral, ui::Size::Small, p::SIGN_IN_NEW_CODE, |c| {
-            let mut st = c.shared.lock().expect("ui state");
-            st.linking.link = None;
-            st.linking.inline = false;
-        }, cx)
-        .into_any_element(),
-        _ => ui::spinner("signin-code-spinner", 16.0),
-    };
-    let copy = showing.as_ref().map(|(_, code)| crate::linking::copy_code("signin-copy-code", ui::Size::Medium, code.clone(), view, cx));
-    let qr_open = QR.load(std::sync::atomic::Ordering::Relaxed);
-    div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .p_5()
-                .rounded(px(t::radius_md()))
-                .bg(rgb(t::BG))
-                .child(middle)
-                .children(copy)
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(p::SIGN_IN_WAITING)),
-        )
-        .children(showing.map(|(qr, _)| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(text_link("signin-qr", p::SIGN_IN_QR, |_| {
-                    QR.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
-                }, cx))
-                .children(qr_open.then(|| div().flex().justify_center().child(crate::linking::qr_code(&p::link_url(&qr)))))
-        }))
-        .into_any_element()
-}
-
 fn later(c: &mut Client) {
     use crate::linking::NewDevice as N;
     let mut st = c.shared.lock().expect("ui state");
@@ -336,38 +281,22 @@ pub fn sign_in(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mu
     if crate::linking::dialog_open(&view.linking) {
         return None;
     }
-    let steps = p::SIGN_IN_STEPS.iter().enumerate().map(|(i, step)| div().flex().child(div().flex_none().w(px(20.0)).child(format!("{}.", i + 1))).child(*step));
-    let intro = div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(div().text_color(rgb(t::MUTED)).child(p::SIGN_IN_INTRO))
-        .child(div().flex().flex_col().pl(px(4.0)).line_height(px(t::TEXT_SM * 1.7)).children(steps));
-    let foot = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(if view.pairing.words {
-            div().into_any_element()
-        } else {
-            text_link("signin-words", p::SIGN_IN_WORDS, |c| edit(c, |s| s.words = true), cx).into_any_element()
-        })
-        .child(button("signin-later", ui::Tone::Neutral, ui::Size::Medium, p::SIGN_IN_LATER, later, cx));
-    let body = div()
-        .mt_3()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .text_size(px(t::TEXT_SM))
-        .child(intro)
-        .child(approve_code(view, cx))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(p::SIGN_IN_NOTE))
-        .children(reset_at.map(|at| alert(Severity::Info, p::sign_in_reset_note(&short_date(at)))))
-        .children(view.pairing.words.then(|| words_panel(field, reset_at.is_none(), cx)))
-        .child(foot);
-    Some(backdrop("sign-in-approval", popup(448.0).child(title(p::SIGN_IN_TITLE)).child(body)))
+    let link = view.linking.link.as_ref().filter(|_| view.linking.inline);
+    let (heading, body) = if view.pairing.words {
+        (p::OTHER_WAYS, words_panel(field, reset_at.is_none(), cx))
+    } else if link.is_none() && guests_here() {
+        (p::CODE_TITLE, div().flex().child(show_code("signin-code", ui::Tone::Primary, cx)))
+    } else {
+        let again = |c: &mut Client| {
+            let mut st = c.shared.lock().expect("ui state");
+            st.linking.link = None;
+            st.linking.inline = false;
+        };
+        let other = button("signin-other", ui::Tone::Ghost, ui::Size::XSmall, p::OTHER_WAYS, |c| edit(c, |s| s.words = true), cx);
+        (p::CODE_TITLE, crate::linking::code_screen(link, again, Some(other.into_any_element()), view, cx))
+    };
+    let body = div().flex().flex_col().gap_4().children(reset_at.map(|at| alert(Severity::Info, p::sign_in_reset_note(&short_date(at))))).child(body);
+    Some(crate::linking::frame("sign-in-approval", 448.0, heading.into(), later, body, cx))
 }
 
 pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
