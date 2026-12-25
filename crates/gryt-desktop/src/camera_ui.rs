@@ -255,7 +255,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 .rounded(px(10.0))
                 .cursor_pointer()
                 .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::ACCENT_10))
+                .text_color(rgb(t::ink(t::ACCENT_10)))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
                 .child("Center it now")
                 .on_pick(cx.listener(|this, _, _, cx| {

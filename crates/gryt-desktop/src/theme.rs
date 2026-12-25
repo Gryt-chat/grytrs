@@ -665,7 +665,23 @@ pub fn is_light() -> bool {
     SCOPED_LIGHT.get().unwrap_or_else(|| !crate::appearance::is_dark())
 }
 
+// Steps 9 and 10 are too pale for text and icons on a light surface, so they read as step 11 there.
+pub fn ink(hex: u32) -> u32 {
+    if !is_light() {
+        return hex;
+    }
+    match hex {
+        ACCENT_9 | ACCENT_10 | ACCENT_LIGHT => ACCENT_11,
+        SECONDARY_9 | SECONDARY_10 => SECONDARY_11,
+        SUCCESS_9 | SUCCESS_10 => SUCCESS_11,
+        DANGER_9 | DANGER_10 => DANGER_11,
+        WARNING_9 | WARNING_10 => WARNING_11,
+        _ => hex,
+    }
+}
+
 fn mapped(hex: u32) -> u32 {
+    let hex = if matches!(hex, NEUTRAL_9 | NEUTRAL_10) && is_light() { NEUTRAL_11 } else { hex };
     if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.rgb.get(&(hex & 0xff_ffff)).copied())) {
         return v.unwrap_or(hex);
     }
@@ -779,6 +795,25 @@ fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
         }
     }
     t
+}
+
+#[cfg(test)]
+mod ink_tests {
+    use super::*;
+
+    #[test]
+    fn text_and_icon_colours_read_on_light_surfaces() {
+        let options = gryt_core::theme::document::theme_to_options(&gryt_core::theme::presets::presets()[0].theme, gryt_core::theme::create::Appearance::Light);
+        let vars = gryt_core::theme::create::create_gryt_theme(&options);
+        scoped(&vars, true, || {
+            for token in [NEUTRAL_9, NEUTRAL_10, ACCENT_9, SECONDARY_9, SUCCESS_9, DANGER_9, WARNING_9] {
+                for back in [BG, SURFACE, SURFACE_RAISED] {
+                    let r = gryt_core::theme::oklch::contrast(&hex(ink(token)), &hex(back));
+                    assert!(r >= 4.45, "{token:06x} on {back:06x}: {r:.2}");
+                }
+            }
+        });
+    }
 }
 
 #[cfg(test)]

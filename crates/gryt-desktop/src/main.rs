@@ -10280,7 +10280,7 @@ fn sidebar_row(
                         .flex_1()
                         .bg(if holds_selected { crate::theme::rgba((t::ACCENT << 8) | 0x73) } else { rgb(t::BORDER).into() }),
                 )
-                .children((collapsed && inside.children > 0).then(|| div().flex_none().opacity(0.7).child(inside.children.to_string())))
+                .children((collapsed && inside.children > 0).then(|| div().flex_none().child(inside.children.to_string())))
                 .children(indicator.map(|(count, named)| div().flex_none().child(ui::badge(count, named))))
                 .child(icons::icon(
                     if collapsed {
@@ -10729,7 +10729,6 @@ fn sidebar(
                             div()
                                 .flex_none()
                                 .text_color(rgb(t::MUTED))
-                                .opacity(0.7)
                                 .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED)),
                         ),
                 )
@@ -11003,7 +11002,7 @@ fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gp
         .hover(|d| d.text_color(rgb(t::TEXT)))
         .child(div().flex_none().child(ui::lift("Hidden")))
         .child(div().h(px(1.0)).min_w(px(8.0)).flex_1().bg(rgb(t::BORDER)))
-        .child(div().flex_none().opacity(0.7).child(ui::lift(count.to_string())))
+        .child(div().flex_none().child(ui::lift(count.to_string())))
         .on_release(
             cx.listener(move |_, _, _, cx| {
                 notify_prefs::set_hide_muted(&host, false);
@@ -11725,16 +11724,22 @@ fn activity_line(m: &Row, view: &Shared) -> Option<gpui::AnyElement> {
 fn role_colour(view: &Shared, role: &str) -> Option<u32> {
     let hex = view.roles.iter().find(|r| r.id == role)?.color.clone()?;
     let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
-    Some(gryt_core::role_color::readable(rgb, true))
+    Some(gryt_core::role_color::readable(rgb, !t::is_light()))
 }
 
 pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
+    let shown = view.card.as_deref() == Some(m.id.as_str()) || member_card::hovered(&m.id);
+    // The layers pick their own colours, so they're looked up outside the card's.
+    let layers = member_card::row_layers(m, &m.id, view.card.as_deref() == Some(m.id.as_str()), 12.0);
+    member_card::on_card(m, shown, || member_row_on(m, view, shown, layers, cx))
+}
+
+fn member_row_on(m: &Row, view: &Shared, shown: bool, layers: Vec<gpui::AnyElement>, cx: &mut Context<Client>) -> gpui::AnyElement {
     let id = m.id.clone();
     let open = view.card.as_deref() == Some(m.id.as_str());
     let picture = view
         .avatar_url(&m.id)
         .and_then(|url| images::cache().get(&url));
-    let group = gpui::SharedString::from(format!("member-row-{}", m.id));
     div()
         .id(gpui::SharedString::from(m.id.clone()))
         .role(gpui::Role::Button)
@@ -11750,8 +11755,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .py_2()
         .rounded(px(12.0))
         .cursor_pointer()
-        .group(group.clone())
-        .children(member_card::row_layers(m, &m.id, open, 12.0))
+        .children(layers)
         .on_hover({
             let id = m.id.clone();
             move |on, window, _| {
@@ -11760,7 +11764,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
             }
         })
         .child(
-            match (open || member_card::hovered(&m.id)).then(|| member_card::moving_face(view, m, picture.clone())).flatten() {
+            match shown.then(|| member_card::moving_face(view, m, picture.clone())).flatten() {
                 Some(face) => {
                     member_card::list_moves();
                     ui::avatar_frame(32.0).child(face)
@@ -11786,9 +11790,8 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                         .line_height(px(20.0))
                         .child(
                             div()
-                                .text_color(rgb(role_colour(view, &m.role).unwrap_or(if open { 0xffffff } else { t::TEXT })))
-                                .when(role_colour(view, &m.role).is_none(), |d| d.group_hover(group.clone(), |s| s.text_color(rgb(0xffffff))))
-                                .when(m.presence == "offline", |d| d.opacity(0.7))
+                                .text_color(rgb(role_colour(view, &m.role).unwrap_or(t::TEXT)))
+                                .when(m.presence == "offline" && !shown, |d| d.opacity(0.7))
                                 .child(ui::lift(m.name.clone())),
                         )
                         .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0)))
@@ -11798,7 +11801,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                     div()
                         .text_size(px(t::TEXT_XS))
                         .line_height(px(t::TEXT_XS * 1.2))
-                        .text_color(rgb(t::presence_colour(&m.presence)))
+                        .text_color(rgb(t::ink(t::presence_colour(&m.presence))))
                         .child(label)
                 }))
                 .children(activity_line(m, view)),

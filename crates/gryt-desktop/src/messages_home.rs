@@ -478,7 +478,7 @@ fn voice_tile(
                                                 .overflow_hidden()
                                                 .text_ellipsis()
                                                 .text_size(px(t::TEXT_XS))
-                                                .text_color(rgb(t::SECONDARY_9))
+                                                .text_color(rgb(t::ink(t::SECONDARY_9)))
                                                 .child(g)
                                         })),
                                 )

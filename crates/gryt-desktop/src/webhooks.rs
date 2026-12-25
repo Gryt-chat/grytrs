@@ -187,7 +187,6 @@ fn card(
                                         .text_ellipsis()
                                         .text_size(px(t::TEXT_XS))
                                         .font_family(t::font_mono())
-                                        .opacity(0.6)
                                         .child(url),
                                 ),
                         ),
