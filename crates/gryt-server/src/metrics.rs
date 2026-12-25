@@ -11,8 +11,9 @@ use hyper_util::rt::TokioIo;
 const BUCKETS: [(f64, &str); 10] = [(0.005, "0.005"), (0.01, "0.01"), (0.025, "0.025"), (0.05, "0.05"), (0.1, "0.1"), (0.25, "0.25"), (0.5, "0.5"), (1.0, "1"), (2.5, "2.5"), (5.0, "5")];
 
 const ROUTES: &[(&str, &str)] = &[
-    ("GET", "/health"), ("GET", "/info"), ("GET", "/icon"), ("GET", "/icon/video"), ("GET", "/api/invites/:code"),
-    ("POST", "/api/server/icon"), ("DELETE", "/api/server/icon"),
+    ("GET", "/health"), ("GET", "/info"), ("GET", "/icon"), ("GET", "/icon/video"), ("GET", "/banner"), ("GET", "/invite-background"), ("GET", "/api/invites/:code"),
+    ("POST", "/api/server/icon"), ("DELETE", "/api/server/icon"), ("POST", "/api/server/banner"), ("DELETE", "/api/server/banner"),
+    ("POST", "/api/server/invite-background"), ("DELETE", "/api/server/invite-background"),
     ("GET", "/api/messages/:conversationId"),
     ("POST", "/api/uploads/"), ("POST", "/api/uploads/avatar"), ("POST", "/api/uploads/banner"), ("DELETE", "/api/uploads/banner"),
     ("POST", "/api/uploads/group-icon"), ("POST", "/api/uploads/webhook-avatar"), ("DELETE", "/api/uploads/avatar"), ("GET", "/api/uploads/files/:fileId"),
