@@ -5,6 +5,7 @@ pub enum Kind {
     Voice,
     Forum,
     Automated,
+    Readme,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -50,6 +51,7 @@ pub fn to_fields(kind: Kind) -> Fields {
         Kind::Voice => Fields { kind: "voice", layout: "chat", automated: false },
         Kind::Forum => Fields { kind: "text", layout: "forum", automated: false },
         Kind::Automated => Fields { kind: "text", layout: "chat", automated: true },
+        Kind::Readme => Fields { kind: "text", layout: "readme", automated: false },
         Kind::Chat => Fields { kind: "text", layout: "chat", automated: false },
     }
 }
@@ -57,6 +59,9 @@ pub fn to_fields(kind: Kind) -> Fields {
 pub fn from_fields(kind: Option<&str>, layout: Option<&str>, automated: bool) -> Kind {
     if kind == Some("voice") {
         return Kind::Voice;
+    }
+    if layout == Some("readme") {
+        return Kind::Readme;
     }
     if automated {
         return Kind::Automated;
@@ -67,11 +72,12 @@ pub fn from_fields(kind: Option<&str>, layout: Option<&str>, automated: bool) ->
     Kind::Chat
 }
 
-pub const PICKER: [(Kind, &str, &str); 4] = [
+pub const PICKER: [(Kind, &str, &str); 5] = [
     (Kind::Chat, "Chat", "Normal real-time messages."),
     (Kind::Voice, "Voice", "Talk and screen share."),
     (Kind::Forum, "Forum", "Topics you can browse and solve."),
     (Kind::Automated, "Automated", "Only bots and the system post."),
+    (Kind::Readme, "Readme", "Pages to read, like rules or a guide."),
 ];
 
 #[cfg(test)]
@@ -101,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_round_trip_keeps_the_kind() {
-        for kind in [Kind::Chat, Kind::Voice, Kind::Forum, Kind::Automated] {
+        for kind in [Kind::Chat, Kind::Voice, Kind::Forum, Kind::Automated, Kind::Readme] {
             let f = to_fields(kind);
             assert_eq!(from_fields(Some(f.kind), Some(f.layout), f.automated), kind);
         }

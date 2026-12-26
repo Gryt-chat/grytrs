@@ -86,6 +86,10 @@ pub struct ServerState {
     pub server_engine: Option<String>,
     pub sfu_hosts: Vec<String>,
     pub forum: Forum,
+    pub readme: Readme,
+    pub readme_channels: bool,
+    // Rules to agree to before writing or talking here.
+    pub agree_first: Option<gryt_core::readme::Gate>,
     pub overview: Overview,
     pub thread_summaries: gryt_core::thread_summaries::Summaries,
     pub thread: Option<OpenThread>,
@@ -291,6 +295,36 @@ pub struct Forum {
     pub new_tags: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Readme {
+    pub messages: Vec<Message>,
+    // The page picked in each channel. None is the front page.
+    pub picked: HashMap<String, Option<String>>,
+    pub edit: Option<PageEdit>,
+    pub menu: Option<ReadmeMenu>,
+    pub confirm_delete: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadmeMenu {
+    Page,
+    All,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PageEdit {
+    pub channel_id: String,
+    pub page_id: Option<String>,
+    pub rules: bool,
+    pub files: Vec<gryt_core::protocol::Attachment>,
+    pub poll: Option<serde_json::Value>,
+    pub poll_changed: bool,
+    pub uploading: usize,
+    // Files that came up, to be written in where the caret is.
+    pub marks: Vec<String>,
+    pub saving: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct MemberRow {
     pub id: String,
@@ -336,6 +370,7 @@ pub struct ChannelRow {
     pub icon: Option<&'static str>,
     pub takes_icon: bool,
     pub answers: gryt_core::permissions::ChannelAnswers,
+    pub readme: Option<gryt_core::readme::Book>,
 }
 
 impl ServerState {
@@ -343,6 +378,8 @@ impl ServerState {
         self.role = info.role.clone();
         self.role_ids = info.role_ids.clone();
         self.permissions_known = info.permissions.is_some();
+        self.readme_channels = info.readme_channels;
+        self.agree_first = info.agree_first.clone();
         self.permissions = info.permissions.clone().unwrap_or_default();
         self.catalogue = info.permission_catalogue.clone();
         let counts: HashMap<String, i64> = self.roles.iter().map(|r| (r.id.clone(), r.member_count)).collect();
@@ -381,6 +418,22 @@ impl ServerState {
         {
             self.forum.topics = list.topics;
             self.forum.loading = false;
+        }
+    }
+
+    pub fn book(&self, channel_id: &str) -> Option<&gryt_core::readme::Book> {
+        self.channels.iter().find(|c| c.id == channel_id)?.readme.as_ref()
+    }
+
+    pub fn apply_readme(&mut self, channel_id: &str, messages: Vec<Message>) {
+        self.readme.messages.retain(|m| m.conversation_id != channel_id);
+        self.readme.messages.extend(messages);
+    }
+
+    // The page just saved is the one to read next.
+    pub fn apply_readme_saved(&mut self, page_id: String) {
+        if let Some(edit) = self.readme.edit.take() {
+            self.readme.picked.insert(edit.channel_id, Some(page_id));
         }
     }
 
@@ -556,12 +609,13 @@ impl ServerState {
                 icon: c.icon.as_ref().and_then(|i| i.as_deref()).and_then(gryt_core::card_icons::known),
                 takes_icon: c.icon.is_some(),
                 answers: gryt_core::permissions::ChannelAnswers { my_permissions: c.my_permissions, can_send: c.can_send, can_join: c.can_join },
+                readme: c.readme,
             })
             .collect();
     }
 
     pub fn lists_mut(&mut self) -> impl Iterator<Item = &mut Vec<Message>> {
-        std::iter::once(&mut self.messages).chain(self.present.as_mut().map(|p| &mut p.0)).chain(self.cache.values_mut())
+        [&mut self.messages, &mut self.readme.messages].into_iter().chain(self.present.as_mut().map(|p| &mut p.0)).chain(self.cache.values_mut())
     }
 
     pub fn apply_message(&mut self, m: Message) -> (bool, Option<Command>) {

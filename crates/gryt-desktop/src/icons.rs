@@ -102,6 +102,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/file-audio-fill.svg", include_bytes!("../assets/icons/file-audio-fill.svg")),
     ("icons/file-fill.svg", include_bytes!("../assets/icons/file-fill.svg")),
     ("icons/file-plus-fill.svg", include_bytes!("../assets/icons/file-plus-fill.svg")),
+    ("icons/list-checks-fill.svg", include_bytes!("../assets/icons/list-checks-fill.svg")),
     ("icons/file-text-fill.svg", include_bytes!("../assets/icons/file-text-fill.svg")),
     ("icons/file-video-fill.svg", include_bytes!("../assets/icons/file-video-fill.svg")),
     ("icons/file-zip-fill.svg", include_bytes!("../assets/icons/file-zip-fill.svg")),
@@ -298,6 +299,7 @@ pub const SLIDERS_HORIZONTAL_FILL: &str = "icons/sliders-horizontal-fill.svg";
 pub const FILE_AUDIO_FILL: &str = "icons/file-audio-fill.svg";
 pub const FILE_FILL: &str = "icons/file-fill.svg";
 pub const FILE_PLUS_FILL: &str = "icons/file-plus-fill.svg";
+pub const LIST_CHECKS_FILL: &str = "icons/list-checks-fill.svg";
 pub const FILE_TEXT_FILL: &str = "icons/file-text-fill.svg";
 pub const FILE_VIDEO_FILL: &str = "icons/file-video-fill.svg";
 pub const FILE_ZIP_FILL: &str = "icons/file-zip-fill.svg";

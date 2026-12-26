@@ -183,6 +183,8 @@ pub enum Event {
     Pinned(protocol::Pinned),
     PollUpdated(protocol::PollUpdate),
     Topics(protocol::ForumTopics),
+    ReadmePages { channel_id: String, messages: Vec<protocol::Message> },
+    ReadmeSaved { page_id: String },
     TopicCreated,
     ForumError(String),
     ThreadChanged(protocol::Thread),
@@ -217,6 +219,8 @@ pub enum Command {
     },
     EmojiQueue,
     FetchTopics { conversation_id: String },
+    // One of the `readme:` events with what it takes.
+    Readme(&'static str, Value),
     CreateTopic {
         conversation_id: String,
         title: String,
@@ -1011,6 +1015,7 @@ impl Session {
                     "description": description,
                     "textInVoice": kind == "voice",
                     "layout": layout,
+                    "readmeOff": layout != "readme",
                     "automated": automated,
                     "forumTags": tags,
                     "defaultNotificationLevel": level,
@@ -1325,6 +1330,7 @@ impl Session {
                     "eSportsMode": esports,
                     "textInVoice": text_in_voice,
                     "layout": layout,
+                    "readmeOff": layout != "readme",
                     "automated": automated,
                     "forumTags": tags,
                     "defaultNotificationLevel": level,
@@ -1413,6 +1419,7 @@ impl Session {
                     "tagIds": tag_ids,
                 }),
             ),
+            Command::Readme(event, payload) => self.emit(event, payload),
             Command::FetchTopics { conversation_id } => self.emit(
                 events::FORUM_TOPICS,
                 json!({ "conversationId": conversation_id }),
@@ -1747,6 +1754,11 @@ impl Session {
                 )))],
             },
             events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
+            events::README_PAGES => vec![Action::Event(Event::ReadmePages {
+                channel_id: first["channelId"].as_str().unwrap_or_default().to_string(),
+                messages: serde_json::from_value(first["messages"].clone()).unwrap_or_default(),
+            })],
+            events::README_SAVED => vec![Action::Event(Event::ReadmeSaved { page_id: first["pageId"].as_str().unwrap_or_default().to_string() })],
             events::FORUM_TOPICS_LIST => {
                 match serde_json::from_value::<protocol::ForumTopics>(first) {
                     Ok(list) => vec![Action::Event(Event::Topics(list))],

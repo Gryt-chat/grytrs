@@ -623,6 +623,14 @@ async fn main() {
             println!("forum    {} topics", list.topics.len());
             true
         }
+        Event::ReadmePages { channel_id, messages } => {
+            println!("readme   {} pages in {channel_id}", messages.len());
+            true
+        }
+        Event::ReadmeSaved { page_id } => {
+            println!("readme   {page_id} saved");
+            true
+        }
         Event::TopicCreated => {
             println!("forum    a topic was made");
             true

@@ -213,6 +213,8 @@ pub struct Composer {
     bare: bool,
     // Written straight on a picture of the page it shows on: no fill, a dashed edge, and the page's own size.
     pub on_page: Option<f32>,
+    // Written like a chat message, with its suggestions and pasted files, but Enter is a new line.
+    pub writes_page: bool,
     masked: bool,
     pub keys: Option<(Keyed, Keyed)>,
     pub on_enter: Option<Keyed>,
@@ -467,6 +469,7 @@ impl Composer {
             masked: false,
             bare: false,
             on_page: None,
+            writes_page: false,
             dismissed: None,
             keys: None,
             on_enter: None,
@@ -488,7 +491,7 @@ impl Composer {
     }
 
     pub fn emoji_query(&self) -> Option<gryt_core::emoji_query::Query> {
-        if self.role != Role::Composer {
+        if self.role != Role::Composer && !self.writes_page {
             return None;
         }
         let q = gryt_core::emoji_query::query_at(&self.content, self.cursor())?;
@@ -499,7 +502,7 @@ impl Composer {
     }
 
     pub fn mention_query(&self) -> Option<(char, String, usize)> {
-        if self.role != Role::Composer {
+        if self.role != Role::Composer && !self.writes_page {
             return None;
         }
         let q = gryt_core::mention_bar::query_at(&self.content, self.cursor())?;
@@ -978,6 +981,13 @@ impl Composer {
         self.cancel(&Cancel, window, cx);
     }
 
+    // On a line of its own.
+    pub fn start_line(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.cursor();
+        let lead = if at == 0 || self.content[..at].ends_with('\n') { "" } else { "\n" };
+        self.replace_text_in_range(None, &format!("{lead}{text}"), window, cx);
+    }
+
     pub fn insert_at_caret(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.replace_text_in_range(None, text, window, cx);
     }
@@ -1016,7 +1026,8 @@ impl Composer {
             window.focus(&back, cx);
             return;
         }
-        if self.role == Role::Field {
+        let picking = self.writes_page && (!self.mentions().is_empty() || self.emoji_open());
+        if self.role == Role::Field && !picking {
             if self.min_rows > 0 {
                 self.replace_text_in_range(None, "\n", window, cx);
                 return;
@@ -1589,7 +1600,7 @@ impl Composer {
             return;
         }
         let item = cx.read_from_clipboard();
-        if self.role == Role::Composer && let Some(item) = &item {
+        if (self.role == Role::Composer || self.writes_page) && let Some(item) = &item {
             if self.paste_files(item, cx) {
                 return;
             }

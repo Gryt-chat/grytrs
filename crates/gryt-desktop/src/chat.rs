@@ -139,7 +139,7 @@ fn leading() -> gpui::DefiniteLength {
     gpui::relative(if t::cupertino() { imessage::leading() } else { 1.5 })
 }
 
-fn block(
+pub(crate) fn block(
     ix: usize,
     b: usize,
     blk: &markdown::Block,
@@ -851,7 +851,7 @@ fn single_image(
         .into_any_element()
 }
 
-fn attachment_elements(
+pub(crate) fn attachment_elements(
     ix: usize,
     m: &Message,
     view: &Shared,
@@ -1635,7 +1635,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-fn poll_card(
+pub(crate) fn poll_card(
     ix: usize,
     m: &Message,
     first: bool,
@@ -3124,6 +3124,41 @@ fn box_bottom(messages: &[Message], ix: usize, compact: bool) -> f32 {
     (want - above) / scale
 }
 
+// Markdown as this reader sees it: their mentions marked, and channels and roles by name.
+pub(crate) fn parsed(text: &str, m: &Message, view: &Shared) -> Vec<markdown::Block> {
+    let seen: Vec<(String, String)> = view.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+    let roles: Vec<(String, String, Option<u32>)> = view
+        .roles
+        .iter()
+        .map(|r| {
+            let rgb = r.color.as_deref().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok());
+            (r.id.clone(), r.name.clone(), rgb.map(|c| gryt_core::role_color::readable(c, !t::is_light())))
+        })
+        .collect();
+    let dm = gryt_core::notification_prefs::is_dm_conversation(&m.conversation_id);
+    let held_roles = if dm {
+        Vec::new()
+    } else {
+        gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref())
+    };
+    let server_base = view.http_base();
+    let proxy = |src: &str| view.external_emoji_url(src);
+    let ctx = markdown::Ctx {
+        me: &view.me,
+        host: &view.host,
+        channels: &seen,
+        suppress_everyone: crate::notify_prefs::suppress_everyone(&view.host),
+        revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
+        server_base: &server_base,
+        members: &view.members,
+        roles: &roles,
+        held: &held_roles,
+        dm,
+        external: Some(&proxy),
+    };
+    markdown::parse_with(text, &ctx)
+}
+
 fn row_inner(
     messages: &[Message],
     ix: usize,
@@ -3169,35 +3204,6 @@ fn row_inner(
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
-    let roles: Vec<(String, String, Option<u32>)> = view
-        .roles
-        .iter()
-        .map(|r| {
-            let rgb = r.color.as_deref().and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok());
-            (r.id.clone(), r.name.clone(), rgb.map(|c| gryt_core::role_color::readable(c, !t::is_light())))
-        })
-        .collect();
-    let dm = gryt_core::notification_prefs::is_dm_conversation(&m.conversation_id);
-    let held_roles = if dm {
-        Vec::new()
-    } else {
-        gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref())
-    };
-    let server_base = view.http_base();
-    let proxy = |src: &str| view.external_emoji_url(src);
-    let ctx = markdown::Ctx {
-        me: &view.me,
-        host: &view.host,
-        channels: &seen,
-        suppress_everyone: crate::notify_prefs::suppress_everyone(&view.host),
-        revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
-        server_base: &server_base,
-        members: &view.members,
-        roles: &roles,
-        held: &held_roles,
-        dm,
-        external: Some(&proxy),
-    };
     let invite_only = !(compact && !system && view.tiny()) && crate::invite_card::only(m.body());
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty() && !invite_only;
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
@@ -3212,7 +3218,7 @@ fn row_inner(
         Vec::new()
     } else if crate::emoji::is_emoji_only(m.body()) {
         let size = crate::display::emoji_size();
-        let jumbo = markdown::parse_with(&marked, &ctx).into_iter().next().filter(|b| !b.line.emoji.is_empty());
+        let jumbo = parsed(&marked, &m, view).into_iter().next().filter(|b| !b.line.emoji.is_empty());
         let row = div().text_size(px(size)).line_height(px(size * 1.25));
         vec![match jumbo {
             Some(b) => row.child(line_element_at(ix as u64, &b.line, None, &m.message_id, actions, 1.0)),
@@ -3238,7 +3244,7 @@ fn row_inner(
             })
             .collect()
     } else {
-        let mut blocks = markdown::parse_with(&marked, &ctx);
+        let mut blocks = parsed(&marked, &m, view);
         blocks.retain(|b| b.kind != markdown::Kind::Image || images::cache().get(&b.line.text).is_some());
         if apple && !system {
             blocks.iter_mut().for_each(|b| imessage::restyle(&mut b.line, mine));
@@ -4285,7 +4291,7 @@ fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Sta
         .into_any_element()
 }
 
-fn mention_suggestions(
+pub(crate) fn mention_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     view: &Shared,
     cx: &mut Context<Client>,
@@ -4402,7 +4408,7 @@ fn mention_suggestions(
     ))
 }
 
-fn emoji_suggestions(
+pub(crate) fn emoji_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
@@ -4654,7 +4660,7 @@ fn format_icon(format: gryt_core::format_bar::Format) -> &'static str {
     }
 }
 
-fn format_bar(
+pub(crate) fn format_bar(
     composer: &gpui::Entity<crate::composer::Composer>,
     window: &gpui::Window,
     cx: &mut Context<Client>,
@@ -4855,7 +4861,7 @@ fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'st
 }
 
 #[allow(clippy::too_many_arguments)]
-fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id("conversation")
         .role(gpui::Role::Main)
@@ -5099,6 +5105,7 @@ pub fn pane(
     composer: &gpui::Entity<crate::composer::Composer>,
     topic_title: &gpui::Entity<crate::composer::Composer>,
     topic_body: &gpui::Entity<crate::composer::Composer>,
+    page: &crate::readme::Fields,
     list: gpui::ListState,
     new_below: u64,
     far: bool,
@@ -5114,6 +5121,10 @@ pub fn pane(
         .filter(|_| open_dm_title(view).is_none());
     let forum = channel.is_some_and(|c| c.layout.as_deref() == Some("forum"));
     let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
+    if let Some((channel, book)) = channel.and_then(|c| Some((c, c.readme.as_ref()?))) {
+        crate::poster::track(view, None, empty);
+        return crate::readme::pane(view, channel, book, page, window, cx);
+    }
     if forum {
         let may_post = view.may_here("send_messages");
         crate::poster::track(view, None, empty);
@@ -5140,7 +5151,9 @@ pub fn pane(
             .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
             .children(crate::storage_full::banner(view, cx))
             .children(typing_line(view))
-            .child(
+            .map(|d| match crate::readme::lock(view, cx) {
+                Some(lock) => d.child(lock),
+                None => d.child(
                 div()
                     .relative()
                     .w_full()
@@ -5149,7 +5162,8 @@ pub fn pane(
                     .children(emoji_suggestions(composer, cx))
                     .children(mention_suggestions(composer, view, cx))
                     .children(format_bar(composer, window, cx)),
-            ),
+                ),
+            }),
     );
     card(view.tiny())
         .child(header(view, cx))
