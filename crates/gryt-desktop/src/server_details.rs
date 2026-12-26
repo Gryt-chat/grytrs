@@ -25,6 +25,7 @@ pub struct Draft {
     pub host: String,
     pub changes: [Option<Change>; 3],
     pub saving: bool,
+    pub confirm_close: bool,
 }
 
 fn changes(view: &Shared) -> &[Option<Change>; 3] {
@@ -122,29 +123,81 @@ impl Client {
     }
 }
 
-pub fn save_bar(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> Option<AnyElement> {
+// Always under the page in the same place, like the channel look editor's; greyed out until something changes.
+pub fn footer(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
     let saving = view.details.saving;
-    if !saving && !dirty(view, fields, cx) {
+    let live = !saving && dirty(view, fields, cx);
+    let revert = ui::button("details-revert", ui::Tone::Neutral, ui::Size::Medium).child(ui::lift(REVERT));
+    let save = ui::button("details-save", ui::Tone::Primary, ui::Size::Medium).child(ui::lift(SAVE));
+    let (revert, save) = if live {
+        (
+            revert.on_release(cx.listener(|this, _, _, cx| {
+                this.revert_details(cx);
+                cx.notify();
+            })),
+            save.on_release(cx.listener(|this, _, _, cx| {
+                this.save_details(cx);
+                cx.notify();
+            })),
+        )
+    } else {
+        (ui::off(revert), ui::off(save))
+    };
+    let state = if saving { Some(SAVING) } else { live.then_some(gryt_core::card_editor::NOT_SAVED) };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .pt_3()
+        .border_t_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .child(div().flex_1().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).children(state))
+        .child(revert)
+        .child(save)
+        .into_any_element()
+}
+
+impl Client {
+    // Escape and the close button ask first when Details has changes, since closing throws them away.
+    pub fn ask_close_server_settings(&mut self, cx: &mut Context<Client>) {
+        let ask = {
+            let st = self.shared.lock().expect("ui state");
+            st.details.saving || dirty(&st, &self.overview_fields, cx)
+        };
+        if ask {
+            self.shared.lock().expect("ui state").details.confirm_close = true;
+        } else {
+            self.close_server_settings(cx);
+        }
+    }
+}
+
+pub fn discard_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !view.details.confirm_close || !view.server_settings_open {
         return None;
     }
-    let revert = ui::button("details-revert", ui::Tone::Neutral, ui::Size::Small)
-        .child(ui::lift(REVERT))
-        .when(!saving, |b| b.on_release(cx.listener(|this, _, _, cx| {
-            this.revert_details(cx);
-            cx.notify();
-        })));
-    let save = ui::button("details-save", ui::Tone::Primary, ui::Size::Small)
-        .child(ui::lift(if saving { SAVING } else { SAVE }))
-        .when(!saving, |b| b.on_release(cx.listener(|this, _, _, cx| {
-            this.save_details(cx);
-            cx.notify();
-        })));
-    Some(div().absolute().bottom(px(20.0)).right(px(20.0)).flex().gap_2().p_2().rounded(px(t::radius_lg())).map(ui::sheet).when(saving, |d| d.opacity(0.7)).child(revert).child(save).into_any_element())
+    let discard = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").details.confirm_close = false;
+        this.close_server_settings(cx);
+        cx.notify();
+    });
+    let keep = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").details.confirm_close = false;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("details-discard", DISCARD_TITLE, DISCARD, Box::new(discard), Box::new(keep));
+    c.tone = ui::Tone::Danger;
+    c.cancel_label = KEEP_EDITING.into();
+    Some(crate::confirm_dialog::confirm(c))
 }
 
 const REVERT: &str = "Revert";
 const SAVE: &str = "Save";
 const SAVING: &str = "Saving\u{2026}";
+const DISCARD_TITLE: &str = "Discard your changes to Details?";
+const DISCARD: &str = "Discard";
+const KEEP_EDITING: &str = "Keep editing";
 
 pub fn page(view: &Shared, fields: &Fields, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
     let narrow = (view.window_width() as f32) < 860.0;

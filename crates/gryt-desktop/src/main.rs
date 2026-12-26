@@ -13287,6 +13287,7 @@ impl Render for Client {
                 "server_settings_dialog" => pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)),
                 "emote_import_dialog" => pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)),
                 "overview_clear_icon" => pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)),
+                "details_discard" => pop("details_discard", &view, |view| server_details::discard_confirm(&view, cx)),
                 "storage_free_dialog" => pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)),
                 "discord_link_dialog" => pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)),
                 "plan_why_dialog" => pop("plan_why_dialog", &view, |view| plan_mode::why(&view, cx)),
