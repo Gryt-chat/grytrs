@@ -22,8 +22,7 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .relative()
         .w(px(0.0))
         .flex_none()
-        // Deferred: the chat paints after this column and would cover the grip's right half.
-        .child(gpui::deferred(crate::fade::fill(
+        .child(crate::fade::fill(
             div()
                 .id("voice-grip")
                 .absolute()
@@ -58,7 +57,7 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             rgb(t::NEUTRAL_5),
             rgb(t::NEUTRAL_6),
         )
-        .press(crate::press_scale::Scales { rest: 1.0, hover: 1.1, press: 0.92 })))
+        .press(crate::press_scale::Scales { rest: 1.0, hover: 1.1, press: 0.92 }))
         .into_any_element()
 }
 
