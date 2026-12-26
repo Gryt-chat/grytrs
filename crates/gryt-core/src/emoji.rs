@@ -3843,6 +3843,13 @@ pub fn by_name(name: &str) -> Option<&'static str> {
         .map(|ix| NAMES[ix].1)
 }
 
+// Ignores the variation selector and skin tones, so a reaction named either way finds its emoji.
+pub fn name_of(glyph: &str) -> Option<&'static str> {
+    let bare = |s: &str| s.chars().filter(|c| *c != '\u{fe0f}' && !('\u{1f3fb}'..='\u{1f3ff}').contains(c)).collect::<String>();
+    let want = bare(glyph);
+    GROUPS.iter().flat_map(|g| g.items).find(|e| bare(e.emoji) == want).map(|e| e.name)
+}
+
 pub fn shortcodes(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.contains(':') {
         return std::borrow::Cow::Borrowed(text);
@@ -3990,6 +3997,14 @@ pub fn autocomplete(query: &str, limit: usize) -> Vec<&'static Emoji> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reaction_glyph_finds_its_name() {
+        assert_eq!(name_of("\u{2764}\u{fe0f}"), Some("heart"));
+        assert_eq!(name_of("\u{2764}"), Some("heart"));
+        assert_eq!(name_of("\u{1f44d}\u{1f3fd}"), Some("+1"));
+        assert_eq!(name_of("abc"), None);
+    }
 
     #[test]
     fn the_autocomplete_puts_the_name_it_is_spelling_first() {
