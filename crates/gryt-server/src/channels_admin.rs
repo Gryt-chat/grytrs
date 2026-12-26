@@ -20,7 +20,7 @@ fn sockets(state: &State) -> Vec<Conn> {
     s
 }
 
-fn broadcast_details(state: &State) {
+pub(crate) fn broadcast_details(state: &State) {
     for s in sockets(state) {
         if state.clients.lock().unwrap().get(&s.id).is_some_and(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) {
             crate::details::send_details(state, &s);
@@ -62,7 +62,7 @@ fn evict_hidden(state: &State, only: Option<&str>) {
     }
 }
 
-fn refresh_access(state: &State) {
+pub(crate) fn refresh_access(state: &State) {
     forget_dedupe(state);
     evict_hidden(state, None);
     crate::members::sync_all_clients(state);
@@ -131,10 +131,11 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
             .iter()
             .map(|c| {
                 let s = scopes.get(&c.channel_id);
+                let layout = if crate::readme::is_book(&db, &c.channel_id).unwrap_or(false) { "readme" } else { c.layout };
                 json!({
                     "id": c.channel_id, "name": c.name, "type": c.kind, "description": c.description, "position": c.position,
                     "requirePushToTalk": c.require_push_to_talk, "disableRnnoise": c.disable_rnnoise, "maxBitrate": c.max_bitrate,
-                    "eSportsMode": c.esports_mode, "textInVoice": c.text_in_voice, "layout": c.layout, "automated": c.automated,
+                    "eSportsMode": c.esports_mode, "textInVoice": c.text_in_voice, "layout": layout, "automated": c.automated,
                     "defaultNotificationLevel": c.notification_level(), "forumTags": c.forum_tags,
                     "permissionScopeId": s.and_then(|s| s.scope_id.clone()), "followsFolder": s.is_some_and(|s| s.follows_folder),
                 })
@@ -192,6 +193,12 @@ pub(crate) fn upsert(state: &State, conn: &Conn, p: &Value) {
             },
             &now,
         )?;
+        // An app that doesn't know the kind sends "chat" back, and the pages stay.
+        match p.get("layout").and_then(Value::as_str) {
+            Some("readme") if kind == "text" => crate::readme::set_book(&db, &channel_id, true)?,
+            _ if crate::js::truthy(p.get("readmeOff")) => crate::readme::set_book(&db, &channel_id, false)?,
+            _ => {}
+        }
         if is_new {
             let parent = p.get("parentItemId").filter(|v| !v.is_null()).map(crate::js::string);
             if let Err(e) = channels::add_channel_row(&db, &channel_id, parent, &now) {
@@ -257,6 +264,7 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
     let done = (|| -> rusqlite::Result<Option<bool>> {
         let db = db.lock().unwrap();
         channels::delete_channel(&db, &channel_id)?;
+        crate::readme::forget(&db, &channel_id)?;
         crate::message_cache::forget(state, &channel_id);
         forget_dedupe(state);
         let now = crate::time::iso_now();
@@ -788,7 +796,7 @@ mod rule_tests {
             "member" => Some(10),
             _ => None,
         };
-        let st = Standing { role_id: "mod".into(), role_ids: vec!["mod".into()], rank: 50, permissions: vec!["read_messages", "send_messages"], is_owner: false };
+        let st = Standing { role_id: "mod".into(), role_ids: vec!["mod".into()], rank: 50, permissions: vec!["read_messages", "send_messages"], is_owner: false, gate: None };
         let set = |rules: &[RuleKey]| rules.to_vec();
         let kept = set(&[rule("admin", "read_messages", false)]);
         assert_eq!(rules_refusal(&kept, &set(&[rule("admin", "read_messages", false), rule("member", "send_messages", true)]), rank, &st), None);

@@ -537,3 +537,56 @@ async fn refused_requests_are_answered_before_their_body_is_read() {
     assert_eq!(http(&addr, "PATCH", "/api/emojis/owl", Some(member), same).await.0, 403);
     assert_eq!(http(&addr, "PATCH", "/api/emojis/owl", Some(owner), same).await.1["error"], "not_found");
 }
+
+async fn wait_for(ws: &mut Ws, event: &str, data: Value, expect: &str) -> Value {
+    ws.send(Message::text(format!("42{}", json!([event, data])))).await.unwrap();
+    until(ws, expect).await.pop().unwrap().1
+}
+
+#[tokio::test]
+async fn a_new_member_reads_the_rules_and_agrees_before_writing() {
+    let dir = scratch();
+    let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    let owner = joined["accessToken"].clone();
+    let made = wait_for(&mut ws, "server:channels:upsert", json!({ "accessToken": owner, "channelId": "chan_readme", "name": "Readme", "type": "text", "layout": "readme" }), "server:details").await;
+    let book = |d: &Value| d["channels"].as_array().unwrap().iter().find(|c| c["id"] == "chan_readme").cloned().unwrap();
+    assert_eq!((&book(&made)["layout"], &book(&made)["canSend"]), (&json!("readme"), &json!(false)));
+
+    let page = json!({ "accessToken": owner, "channelId": "chan_readme", "title": "Rules", "kind": "rules", "text": "1. Be nice", "poll": { "question": "Fair?", "options": ["Yes", "No"] } });
+    let id = wait_for(&mut ws, "readme:save", page, "readme:saved").await["pageId"].clone();
+    let set = json!({ "accessToken": owner, "channelId": "chan_readme", "gate": { "pageId": id, "on": true }, "defaults": { "toc": false }, "own": { id.as_str().unwrap(): { "pic": true } }, "banner": { "value": { "scene": "city" } } });
+    until(&mut ws, "server:details").await;
+    let after = book(&wait_for(&mut ws, "readme:set", set, "server:details").await)["readme"].clone();
+    assert_eq!((&after["defaults"], &after["banner"]), (&json!({ "toc": false }), &json!({ "scene": "city" })));
+    assert_eq!((&after["pages"][0]["title"], &after["pages"][0]["gate"], &after["pages"][0]["own"]), (&json!("Rules"), &json!(true), &json!({ "pic": true })));
+
+    gryt_server::db::open(&dir).unwrap().execute_batch("UPDATE server_config SET join_policy = 'open'").unwrap();
+    let mut other = open(&url).await;
+    let (event, joined) = join_as(&mut other, &gryt_core::identity::Identity::generate(), "Nils").await;
+    assert_eq!(event, "server:joined", "{joined}");
+    let me = joined["accessToken"].clone();
+    let details = wait_for(&mut other, "server:details", json!(null), "server:details").await;
+    assert_eq!(details["server_info"]["agree_first"], json!({ "channelId": "chan_readme", "pageId": id }));
+    let general = |d: &Value| d["channels"].as_array().unwrap().iter().find(|c| c["id"] == "general").cloned().unwrap();
+    assert_eq!(general(&details)["canSend"], false);
+    let hello = json!({ "conversationId": "general", "accessToken": me, "text": "hi" });
+    assert_eq!(wait_for(&mut other, "chat:send", hello.clone(), "chat:error").await["error"], "agree_first");
+    assert_eq!(wait_for(&mut other, "readme:save", json!({ "accessToken": me, "channelId": "chan_readme", "title": "x" }), "server:error").await["error"], "forbidden");
+    let read = wait_for(&mut other, "readme:get", json!({ "accessToken": me, "channelId": "chan_readme" }), "readme:pages").await;
+    assert_eq!((&read["messages"][0]["text"], &read["messages"][0]["poll"]["question"]), (&json!("1. Be nice"), &json!("Fair?")));
+
+    let freed = wait_for(&mut other, "readme:agree", json!({ "accessToken": me, "pageId": id }), "server:details").await;
+    assert_eq!((&freed["server_info"]["agree_first"], &general(&freed)["canSend"]), (&json!(null), &json!(true)));
+    assert_eq!(wait_for(&mut other, "chat:send", hello, "chat:new").await["text"], "hi");
+    let book_send = json!({ "conversationId": "chan_readme", "accessToken": me, "text": "hi" });
+    assert_eq!(wait_for(&mut other, "chat:send", book_send, "chat:error").await["error"], "readme_channel");
+
+    let mut third = open(&url).await;
+    let (_, joined) = join_as(&mut third, &gryt_core::identity::Identity::generate(), "Mia").await;
+    let react = json!({ "conversationId": "chan_readme", "messageId": id, "accessToken": joined["accessToken"], "reactionSrc": "👍" });
+    until(&mut third, "members:list").await;
+    let freed = wait_for(&mut third, "chat:react", react, "server:details").await;
+    assert_eq!(freed["server_info"]["agree_first"], json!(null), "a reaction agrees too");
+}

@@ -102,6 +102,7 @@ pub mod game_detect;
 pub mod game_list;
 pub mod game_programs;
 pub mod now_playing;
+pub mod readme;
 pub mod rich_presence;
 pub mod rich_presence_page;
 pub mod sealed_attachment;

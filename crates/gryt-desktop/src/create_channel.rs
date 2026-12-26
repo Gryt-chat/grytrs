@@ -24,12 +24,14 @@ pub fn glyph(kind: Kind) -> &'static str {
         Kind::Voice => icons::SPEAKER_HIGH_FILL,
         Kind::Forum => icons::CHATS_TEARDROP_FILL,
         Kind::Automated => icons::ROBOT_FILL,
+        Kind::Readme => icons::FILE_TEXT_FILL,
     }
 }
 
 pub fn kind_picker(
     chosen: Kind,
     id: &'static str,
+    readme: bool,
     picked: OnKind,
     cx: &mut Context<Client>,
 ) -> AnyElement {
@@ -88,7 +90,7 @@ pub fn kind_picker(
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .children(kinds::PICKER.chunks(2).enumerate().map(|(row, pair)| {
+        .children(kinds::PICKER[..if readme || chosen == Kind::Readme { 5 } else { 4 }].chunks(2).enumerate().map(|(row, pair)| {
             let pair: Vec<_> = pair.to_vec();
             div()
                 .flex()
@@ -326,6 +328,7 @@ pub fn dialog(
                 .child(kind_picker(
                     kind,
                     "kind",
+                    view.readme_channels,
                     std::rc::Rc::new(|this, kind| {
                         this.shared.lock().expect("ui state").create_kind = kind;
                     }),

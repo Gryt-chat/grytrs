@@ -174,6 +174,11 @@ impl Handler for State {
             "thread:fetch" => crate::threads::fetch(self, conn, &payload),
             "thread:status:set" => crate::threads::set_status(self, conn, &payload),
             "thread:tags:set" => crate::threads::set_tags(self, conn, &payload),
+            "readme:get" => crate::readme::get(self, conn, &payload),
+            "readme:save" => crate::readme::save(self, conn, &payload),
+            "readme:set" => crate::readme::set(self, conn, &payload),
+            "readme:delete" => crate::readme::delete(self, conn, &payload),
+            "readme:agree" => crate::readme::agree_event(self, conn, &payload),
             "forum:topics" => crate::forum::topics(self, conn, &payload),
             "forum:topic:create" => crate::forum::create_topic(self, conn, &payload),
             "session:restore" => {

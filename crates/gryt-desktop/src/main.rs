@@ -244,6 +244,7 @@ mod device_switch;
 mod doctor;
 use gryt_core::emoji;
 mod forum;
+mod readme;
 mod friend_button;
 mod dm_privacy;
 mod friends;
@@ -1288,6 +1289,8 @@ struct Client {
     emoji_name: gpui::Entity<composer::Composer>,
     topic_title: gpui::Entity<composer::Composer>,
     topic_body: gpui::Entity<composer::Composer>,
+    readme_title: gpui::Entity<composer::Composer>,
+    readme_body: gpui::Entity<composer::Composer>,
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
     kick_reason: gpui::Entity<composer::Composer>,
@@ -2715,6 +2718,7 @@ impl Client {
                     "none" | "" => self.shared.lock().expect("ui state").role_editing = None,
                     which => self.edit_role(which, cx),
                 },
+                R::Readme(rest) => self.debug_readme(&rest, window, cx),
                 R::Overview(rest) if rest.trim().starts_with("clearicon") => match rest.trim() {
                     "clearicon yes" => self.clear_icon(),
                     _ => self.shared.lock().expect("ui state").overview.confirm_clear_icon = true,
@@ -3426,6 +3430,7 @@ impl Client {
                         "voice" => Kind::Voice,
                         "forum" => Kind::Forum,
                         "automated" => Kind::Automated,
+                        "readme" => Kind::Readme,
                         _ => Kind::Chat,
                     };
                     let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
@@ -4041,6 +4046,11 @@ impl Client {
 
     pub fn jump_to_message(&mut self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
+        if let Some(book) = st.open.clone().filter(|id| st.panel != Panel::Messages && st.book(id).is_some_and(|b| b.pages.iter().any(|p| p.id == message_id))) {
+            st.pending_jump = None;
+            drop(st);
+            return self.open_page(&book, Some(message_id.to_string()));
+        }
         let group = group_dm::open_group(&st).is_some();
         let dm = jump_rows(&st, group);
         let in_dm = dm.is_some();
@@ -8025,6 +8035,9 @@ impl Client {
             }
             toasts::Action::RetryCamera => {}
             toasts::Action::Restart => crate::crash::relaunch(),
+            toasts::Action::UndoReadme { channel_id, own } => {
+                let _ = self.commands.send(Command::Readme(gryt_core::protocol::events::README_SET, serde_json::json!({ "channelId": channel_id, "own": own })));
+            }
             toasts::Action::UndoEmojiDelete => st.emoji_doomed.clear(),
         }
         toasts::dismiss(&mut st, id);
@@ -8128,6 +8141,15 @@ impl Client {
             (st.open.clone(), st.poll.clone())
         };
         let Some(conversation_id) = conversation_id else { return };
+        let for_page = self.shared.lock().expect("ui state").readme.edit.as_mut().map(|edit| {
+            let roles = draft.limit_roles.then(|| draft.roles.clone());
+            edit.poll = Some(serde_json::json!({ "question": question, "options": options, "multi": draft.multi, "anonymous": draft.anonymous, "ends_in_seconds": draft.ends_in_seconds, "allowed_roles": roles }));
+            edit.poll_changed = true;
+        });
+        if for_page.is_some() {
+            self.close_poll(window, cx);
+            return;
+        }
         let _ = self.commands.send(Command::Poll {
             conversation_id,
             question,
@@ -9820,6 +9842,9 @@ impl Client {
         if forum {
             self.load_topics(id);
         }
+        if self.shared.lock().expect("ui state").book(id).is_some() {
+            self.load_pages(id);
+        }
         let (fetch, reads) = {
             let mut st = self.shared.lock().expect("ui state");
             let fetch = switch_open(&mut st, Some(id.to_string()));
@@ -9853,6 +9878,12 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             if let Some(left) = st.voice_wait_until.map(|until| until - now_ms()).filter(|left| *left > 0) {
                 toasts::push(&mut st, toasts::line("voice-wait", gryt_core::voice_lifecycle::join_wait_text(left), toasts::Tone::Bad, now_ms()));
+                return;
+            }
+            if let Some(gate) = st.agree_first.clone() {
+                toasts::push(&mut st, toasts::line("agree-first", "Agree to the rules to talk here.", toasts::Tone::Plain, now_ms()));
+                drop(st);
+                self.open_page(&gate.channel_id, Some(gate.page_id));
                 return;
             }
         }
@@ -10589,6 +10620,10 @@ fn sidebar(
         let voice_channel = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c && ch.kind == "voice"));
         let drawn = match voice_channel {
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
+            None => drawn,
+        };
+        let drawn = match row.item.channel_id.as_deref().filter(|_| !icons).and_then(|id| channels.iter().find(|c| c.id == id)).and_then(|c| readme::rows(view, c, cx)) {
+            Some(pages) => div().flex().flex_col().w_full().child(drawn).child(pages).into_any_element(),
             None => drawn,
         };
         let drawn = match &thread_here {
@@ -12379,6 +12414,7 @@ impl Render for Client {
                 window.focus(&root, cx);
             }
         });
+        self.page_files(window, cx);
         ui::scrims_begin();
         call_motion::next_frame();
         let _timed = frame_timing::Timed::start();
@@ -12860,6 +12896,7 @@ impl Render for Client {
                 &self.composer.clone(),
                 &self.topic_title.clone(),
                 &self.topic_body.clone(),
+                &readme::Fields { title: self.readme_title.clone(), body: self.readme_body.clone(), actions: self.actions.clone() },
                 self.messages.clone(),
                 self.new_below,
                 self.far_from_bottom(),
@@ -13186,6 +13223,7 @@ impl Render for Client {
                 "reports_confirms" => pop("reports_confirms", &view, |view| reports::confirms(&view, cx)),
                 "rail_menu_merge_confirm" => pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)),
                 "clear_history_confirm" => pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)),
+                "readme_delete_confirm" => pop("readme_delete_confirm", &view, |view| readme::delete_confirm(&view, cx)),
                 "delete_confirm" => pop("delete_confirm", &view, |view| chat::delete_confirm(&view, cx)),
                 "confirm_dialog_notice_layer" => confirm_dialog::notice_layer(cx),
                 "confirm_dialog_link_layer" => confirm_dialog::link_layer(cx),
@@ -13943,6 +13981,8 @@ fn spawn_session(
                             st.status = "joined".into();
                         }
                         Event::Topics(list) => st.state.apply_topics(list),
+                        Event::ReadmePages { channel_id, messages } => st.state.apply_readme(&channel_id, messages),
+                        Event::ReadmeSaved { page_id } => st.state.apply_readme_saved(page_id),
                         Event::TopicCreated => {
                             st.state.apply_topic_created();
                             if let Some(id) = st.open.clone() {
@@ -13995,7 +14035,12 @@ fn spawn_session(
                             }
                         }
                         Event::Channels(cs) => {
+                            let before = st.open.clone().and_then(|id| Some((st.book(&id)?.clone(), id)));
                             st.state.apply_channels(cs);
+                            // The channel list says a page changed; its text is asked for only while it's open.
+                            if let Some(id) = st.open.clone().filter(|id| st.book(id).is_some_and(|now| before.as_ref().is_none_or(|(was, at)| at != id || was != now))) {
+                                let _ = auto_tx.send(Command::Readme(gryt_core::protocol::events::README_GET, serde_json::json!({ "channelId": id })));
+                            }
                             markdown::remember_channels(&st.host, st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect());
                             let (host, saved) = (st.host.clone(), last_channels::get(&st.host));
                             if let Some(fetches) = st.state.pick_channel(&host, saved.as_deref(), now_ms() as f64, PAGE) {
@@ -14100,6 +14145,9 @@ fn spawn_session(
                         }
                         Event::Refused(why, refusal) => {
                             st.replace_since = None;
+                            if let Some(edit) = &mut st.readme.edit {
+                                edit.saving = false;
+                            }
                             // As Gryt: a dm:error ends New message's wait; the refusal toasts below.
                             if st.new_message_waiting.as_ref().is_some_and(|(h, _)| *h == st.host) {
                                 st.new_message_waiting = None;
@@ -15102,6 +15150,16 @@ fn main() {
                     f.min_rows = 5;
                     f
                 });
+                let readme_title = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), "Title");
+                    f.max_utf16 = Some(80);
+                    f
+                });
+                let readme_body = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), "Write like in chat. Paste a link or a file, or type @ # :");
+                    (f.min_rows, f.writes_page) = (18, true);
+                    f
+                });
                 let create_tag = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
                     f.keys_pass = true;
@@ -15507,6 +15565,8 @@ fn main() {
                     create_desc,
                     topic_title,
                     topic_body,
+                    readme_title,
+                    readme_body,
                     create_tag,
                     edit_tag,
                     edit_icon_search,

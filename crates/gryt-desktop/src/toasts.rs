@@ -48,6 +48,7 @@ pub enum Action {
     ApproveDevice,
     Restart,
     UndoEmojiDelete,
+    UndoReadme { channel_id: String, own: std::collections::BTreeMap<String, gryt_core::readme::Switches> },
 }
 
 pub const DEFAULT_MS: i64 = 4_000;

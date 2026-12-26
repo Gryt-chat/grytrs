@@ -104,6 +104,14 @@ pub fn list_of(names: &[String]) -> String {
     }
 }
 
+// How a poll looks before it's posted.
+pub fn preview(draft: &serde_json::Value) -> Option<PublicPoll> {
+    let options: Vec<_> = draft["options"].as_array()?.iter().map(|o| serde_json::json!({ "text": o, "count": 0 })).collect();
+    let mut poll: PublicPoll = serde_json::from_value(serde_json::json!({ "question": draft["question"], "options": options, "multi": draft["multi"], "anonymous": draft["anonymous"] })).ok()?;
+    poll.mine = Some(Vec::new());
+    Some(poll)
+}
+
 pub fn ended(poll: &PublicPoll, now_ms: i64) -> bool {
     if poll.closed {
         return true;
@@ -117,6 +125,13 @@ pub fn ended(poll: &PublicPoll, now_ms: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_shows_as_a_poll_with_no_votes() {
+        let p = preview(&serde_json::json!({ "question": "Next?", "options": ["CS", "Horror"], "multi": true, "anonymous": false })).unwrap();
+        assert_eq!((p.question.as_str(), p.options.len(), p.options[1].text.as_str(), p.multi, p.voter_count), ("Next?", 2, "Horror", true, 0));
+        assert_eq!(preview(&serde_json::Value::Null), None);
+    }
 
     #[test]
     fn a_single_answer_poll_swaps_and_a_multi_toggles() {

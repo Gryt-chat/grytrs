@@ -83,7 +83,7 @@ fn public_host(external: Option<&str>) -> Option<String> {
 }
 
 const WRITE_EVENTS: &[&str] = &[
-    "chat:send", "chat:edit", "chat:react", "chat:pin", "poll:vote", "thread:create", "forum:topic:create", "mls:send",
+    "chat:send", "chat:edit", "chat:react", "chat:pin", "poll:vote", "thread:create", "forum:topic:create", "mls:send", "readme:save", "readme:set",
     "dm:group:create", "server:channels:upsert", "server:sidebar:item:upsert", "server:invites:create",
 ];
 
@@ -169,7 +169,8 @@ fn sidebar_for(db: &rusqlite::Connection, state: &State, sid: &str, gryt: Option
         put(&mut m, "maxBitrate", c.max_bitrate);
         m.insert("eSportsMode".into(), c.esports_mode.into());
         m.insert("textInVoice".into(), c.text_in_voice.into());
-        m.insert("layout".into(), c.layout.into());
+        let readme = crate::readme::describe(db, &c.channel_id).unwrap_or_default();
+        m.insert("layout".into(), if readme.is_some() { "readme" } else { c.layout }.into());
         m.insert("automated".into(), c.automated.into());
         m.insert("defaultNotificationLevel".into(), c.notification_level().into());
         m.insert("forumTags".into(), c.forum_tags.clone().into());
@@ -177,7 +178,8 @@ fn sidebar_for(db: &rusqlite::Connection, state: &State, sid: &str, gryt: Option
         m.insert("color".into(), c.color.clone().into());
         m.insert("icon".into(), c.icon.clone().into());
         m.insert("permissionScopeId".into(), scopes.get(&c.channel_id).cloned().flatten().into());
-        m.insert("canSend".into(), postable.contains(&c.channel_id).into());
+        m.insert("canSend".into(), (readme.is_none() && postable.contains(&c.channel_id)).into());
+        put(&mut m, "readme", readme);
         m.insert("canJoin".into(), joinable.contains(&c.channel_id).into());
         m.insert("myPermissions".into(), json!(held.get(&c.channel_id).cloned().unwrap_or_default()));
         Value::Object(m)
@@ -222,6 +224,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let mut keep_emojis = false;
     let (mut is_owner, mut role, mut role_ids, mut perms) = (false, members::FALLBACK_ROLE_ID.to_string(), Vec::new(), Vec::new());
     let mut role_defs = Vec::new();
+    let mut gate = None;
     if let Ok(cfg) = members::server_config(&db) {
         if let Some(c) = &cfg {
             name = c.display_name.clone().filter(|s| !s.is_empty()).unwrap_or(name);
@@ -238,6 +241,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         is_owner = cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && Some(o) == gryt);
         if !sid.is_empty() && !sid.starts_with("temp_") {
             let st = permissions::effective_standing(&db, &sid, gryt);
+            gate = st.gate.map(|g| json!({ "channelId": g.channel_id, "pageId": g.page_id }));
             (role, role_ids, perms) = (st.role_id, st.role_ids, st.permissions);
         } else if is_owner {
             role = permissions::OWNER_ROLE_ID.into();
@@ -262,6 +266,8 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("permission_catalogue", json!(PERMISSIONS)),
         ("roles", role_defs.iter().map(|r| json!({ "id": r.role_id, "name": r.name, "color": r.color, "rank": r.rank, "permissions": r.permissions, "isSystem": r.is_system, "mentionable": r.mentionable })).collect()),
         ("polls", true.into()),
+        ("readme_channels", true.into()),
+        ("agree_first", gate.into()),
         ("discord_bridge", true.into()),
         ("discord_offer", (bridge.is_none() && !crate::discord::db::channels_have_messages(&db)).into()),
         ("discord_live", bridge.as_ref().is_some_and(|b| b.status == "linked").into()),

@@ -54,8 +54,13 @@ fn pending_report_conversations(db: &Connection, file_id: &str) -> rusqlite::Res
     stmt.query_map([file_id], |r| r.get(0))?.collect()
 }
 
+fn banner_in(db: &Connection, file_id: &str) -> rusqlite::Result<Vec<String>> {
+    Ok(crate::readme::banner_channels(db, Some(file_id))?.into_iter().map(|(c, _)| c).collect())
+}
+
 fn decide(db: &Connection, file_id: &str, sid: &str, gryt: Option<&str>) -> rusqlite::Result<Verdict> {
-    let Some(o) = ownership(db, file_id)? else { return Ok(Verdict::Denied) };
+    let Some(mut o) = ownership(db, file_id)? else { return Ok(Verdict::Denied) };
+    o.attached_to.extend(banner_in(db, file_id)?);
     if o.is_avatar || o.uploaded_by.as_deref() == Some(sid) {
         return Ok(Verdict::Allowed);
     }
