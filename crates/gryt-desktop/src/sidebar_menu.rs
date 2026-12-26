@@ -10,6 +10,7 @@ pub const NOTIFY: u8 = 1;
 pub const MESSAGES: u8 = 2;
 pub const CALLS: u8 = 3;
 pub const ROLES: u8 = 4;
+pub const ACCOUNTS: u8 = 5;
 
 pub fn open_sub() {
     SUB.store(NOTIFY, std::sync::atomic::Ordering::Relaxed);
@@ -21,6 +22,28 @@ pub fn open_slot(slot: u8) {
 
 pub fn close_sub() {
     SUB.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
+static IN_SUB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// Counts every row pointed at, so only the last one's wait closes anything.
+static TURN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+// The way from a row to its submenu can cross other rows, so it closes only if the pointer hasn't got there in a moment.
+fn leave_sub(cx: &mut Context<Client>) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let turn = TURN.fetch_add(1, Relaxed) + 1;
+    if SUB.load(Relaxed) == 0 {
+        return;
+    }
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+        let _ = this.update(cx, |_, cx| {
+            if TURN.load(Relaxed) == turn && !IN_SUB.load(Relaxed) && !crate::accounts_menu::more_open() && SUB.swap(0, Relaxed) != 0 {
+                cx.notify();
+            }
+        });
+    })
+    .detach();
 }
 
 pub fn hover_closes_sub(hovered: bool) -> bool {
@@ -99,8 +122,8 @@ pub fn item_with_chips(
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-            if *hovered && SUB.swap(0, std::sync::atomic::Ordering::Relaxed) != 0 {
-                cx.notify();
+            if *hovered {
+                leave_sub(cx);
             }
         }))
         .on_pick(
@@ -130,8 +153,8 @@ pub fn check_item(id: &'static str, label: &'static str, on: bool, toggle: impl 
         .child(crate::ui::lift(label))
         .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
         .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-            if *hovered && SUB.swap(0, std::sync::atomic::Ordering::Relaxed) != 0 {
-                cx.notify();
+            if *hovered {
+                leave_sub(cx);
             }
         }))
         .on_pick(
@@ -369,6 +392,11 @@ pub fn radio_row(id: impl Into<gpui::ElementId>, label: String, checked: bool, o
 }
 
 pub fn submenu(id: &'static str, slot: u8, icon: Option<&'static str>, label: &'static str, rows: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
+    submenu_with(id, slot, icon.map(|i| (i, 16.0, 8.0)), label, |d| d.top_0().min_w(px(176.0)), rows, cx)
+}
+
+// `place` says where the popup starts and how wide it is.
+pub fn submenu_with(id: &'static str, slot: u8, icon: Option<(&'static str, f32, f32)>, label: &'static str, place: impl FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>, rows: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
     use std::sync::atomic::Ordering;
     let open = SUB.load(Ordering::Relaxed) == slot;
     let trigger = div()
@@ -389,26 +417,31 @@ pub fn submenu(id: &'static str, slot: u8, icon: Option<&'static str>, label: &'
             div()
                 .flex()
                 .items_center()
-                .gap_2()
-                .children(icon.map(|i| icons::icon(i, 16.0, t::TEXT)))
+                .gap(px(icon.map_or(0.0, |i| i.2)))
+                .children(icon.map(|(i, size, _)| icons::icon(i, size, t::TEXT)))
                 .child(crate::ui::lift(label)),
         )
         .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
         .on_hover(cx.listener(move |_, hovered: &bool, _, cx| {
+            if *hovered {
+                TURN.fetch_add(1, Ordering::Relaxed);
+            }
             if *hovered && SUB.swap(slot, Ordering::Relaxed) != slot {
+                IN_SUB.store(false, Ordering::Relaxed);
                 cx.notify();
             }
         }));
     let mut wrap = div().relative().child(trigger);
     if open {
         let popup = div()
+            .id((id, 1usize))
+            .on_hover(|over, _, _| IN_SUB.store(*over, Ordering::Relaxed))
             .absolute()
             .left_full()
-            .top_0()
             .ml(px(2.0))
             .flex()
             .flex_col()
-            .min_w(px(176.0))
+            .map(place)
             .p_2()
             .rounded(px(t::radius_popup()))
             .map(crate::ui::glass)

@@ -133,8 +133,8 @@ mod mpv_player;
 #[cfg(windows)]
 mod mf_player;
 mod account_menu;
-#[allow(dead_code)] // shortcut: the account menu that uses the rest comes in the next PR
 mod accounts;
+mod accounts_menu;
 mod local_store;
 mod channel_drafts;
 mod prefs;
@@ -3174,6 +3174,9 @@ impl Client {
                     self.close_row_menu();
                     self.close_server_menu();
                     self.shared.lock().expect("ui state").account_menu = open;
+                    if rest.trim() == "switch" {
+                        sidebar_menu::open_slot(sidebar_menu::ACCOUNTS);
+                    }
                 }
                 R::PlusMenu(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
@@ -7902,6 +7905,7 @@ impl Client {
     }
 
     pub fn close_account_menu(&self) {
+        sidebar_menu::close_sub();
         self.shared.lock().expect("ui state").account_menu = false;
     }
 
@@ -12534,7 +12538,7 @@ impl Render for Client {
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| {
             account::renew(self.shared.clone());
-            accounts::finish_removing();
+            accounts_menu::at_launch(self, cx);
             first_run::launched(&mut self.shared.lock().expect("ui state"), now_ms());
             service_watch::start(self.shared.clone());
         });
@@ -13219,6 +13223,9 @@ impl Render for Client {
                 "server_menu_menu" => pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)),
                 "plus_menu" => pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)),
                 "account_menu_menu" => pop("account_menu_menu", &view, |view| account_menu::menu(&view, cx)),
+                "accounts_more" => pop("accounts_more", &view, |_| accounts_menu::more_menu(cx)),
+                "accounts_dialog" => pop("accounts_dialog", &view, |_| accounts_menu::dialog(cx)),
+                "accounts_switching" => accounts_menu::switching(),
                 "rail_menu_menu" => {
                 let target = view
                     .rail_menu

@@ -8,6 +8,7 @@ pub const TRIGGER: &str = "account-menu-trigger";
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.account_menu {
+        crate::accounts_menu::forget();
         return None;
     }
     let anchor = crate::probe::bounds(TRIGGER)?;
@@ -37,16 +38,10 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         rule(),
     ];
     let mut items = items;
-    match crate::account::profile() {
-        Some(profile) => {
-            if let Some(email) = profile.email {
-                items.push(div().px_3().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("Signed in as {email}")).into_any_element());
-            }
-            items.push(item_in("account-menu-another", None, "Use another account".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), true, cx), cx));
-            items.push(item_in("account-menu-sign-out", None, "Sign out".into(), t::DANGER_11, true, close, |this, _, _| crate::account::sign_out(this.shared.clone()), cx));
-        }
-        None => items.push(anchored(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx), "menu-sign-in")),
+    if crate::account::profile().is_none() {
+        items.push(anchored(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx), "menu-sign-in"));
     }
+    items.push(crate::accounts_menu::submenu(cx));
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_account_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
