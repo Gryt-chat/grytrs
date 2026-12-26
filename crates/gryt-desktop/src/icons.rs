@@ -3,6 +3,8 @@ use std::borrow::Cow;
 use gpui::{px, svg, AnyElement, IntoElement, Styled};
 
 pub const ICONS: &[(&str, &[u8])] = &[
+    ("icons/table-bold.svg", include_bytes!("../assets/icons/table-bold.svg")),
+    ("icons/code-block-bold.svg", include_bytes!("../assets/icons/code-block-bold.svg")),
     ("icons/arrow-counter-clockwise-bold.svg", include_bytes!("../assets/icons/arrow-counter-clockwise-bold.svg")),
     ("icons/film-strip-regular.svg", include_bytes!("../assets/icons/film-strip-regular.svg")),
     ("icons/speaker-low-fill.svg", include_bytes!("../assets/icons/speaker-low-fill.svg")),
@@ -275,6 +277,8 @@ pub const CLOCK_FILL: &str = "icons/clock-fill.svg";
 pub const CLOCK_CLOCKWISE_FILL: &str = "icons/clock-clockwise-fill.svg";
 pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
+pub const CODE_BLOCK_BOLD: &str = "icons/code-block-bold.svg";
+pub const TABLE_BOLD: &str = "icons/table-bold.svg";
 pub const CODE_REGULAR: &str = "icons/code-regular.svg";
 pub const COPY_BOLD: &str = "icons/copy-bold.svg";
 pub const COPY_FILL: &str = "icons/copy-fill.svg";

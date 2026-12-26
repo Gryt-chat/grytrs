@@ -183,6 +183,10 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
         return (out, start..start + selection.len());
     }
 
+    if format.prefix().is_some() && text[selection.clone()].trim_end_matches('\n').contains('\n') {
+        return prefix_lines(text, selection, format);
+    }
+
     if let Some(prefix) = format.prefix() {
         let start = line_start(text, selection.start);
         let mut out = String::new();
@@ -217,6 +221,39 @@ pub fn apply(text: &str, selection: Range<usize>, format: Format) -> (String, Ra
     (out, selection.start + 1..selection.end + 1)
 }
 
+fn marker_of(line: &str) -> Option<(Format, usize)> {
+    let digits = line.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0 && line[digits..].starts_with(". ") {
+        return Some((Format::Olist, digits + 2));
+    }
+    [Format::H3, Format::H2, Format::H1, Format::List, Format::Quote]
+        .into_iter()
+        .find_map(|f| f.prefix().filter(|p| line.starts_with(p)).map(|p| (f, p.len())))
+}
+
+// Every selected line gets the marker, and a numbered list counts up.
+fn prefix_lines(text: &str, selection: Range<usize>, format: Format) -> (String, Range<usize>) {
+    let start = line_start(text, selection.start);
+    let last = if text[..selection.end].ends_with('\n') { selection.end - 1 } else { selection.end };
+    let end = text[last..].find('\n').map_or(text.len(), |n| last + n);
+    let lines: Vec<&str> = text[start..end].split('\n').collect();
+    let all = lines.iter().all(|l| marker_of(l).map(|m| m.0) == Some(format));
+    let body: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let bare = &l[marker_of(l).map_or(0, |m| m.1)..];
+            match (all, format) {
+                (true, _) => bare.to_string(),
+                (false, Format::Olist) => format!("{}. {bare}", i + 1),
+                (false, f) => format!("{}{bare}", f.prefix().unwrap_or_default()),
+            }
+        })
+        .collect();
+    let joined = body.join("\n");
+    (format!("{}{joined}{}", &text[..start], &text[end..]), start..start + joined.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +266,33 @@ mod tests {
         assert_eq!(link_end("a)b)"), Some(1));
         assert_eq!(link_end("a(b"), None);
         assert_eq!(link_end("a(\n)"), None);
+    }
+
+    #[test]
+    fn a_list_marks_every_selected_line() {
+        let (text, sel) = apply("a\nb\nc", 0..5, Format::List);
+        assert_eq!(text, "- a\n- b\n- c");
+        assert_eq!(&text[sel], "- a\n- b\n- c");
+    }
+
+    #[test]
+    fn a_numbered_list_counts_up_and_comes_off_again() {
+        let (text, _) = apply("intro\na\nb\nc", 6..11, Format::Olist);
+        assert_eq!(text, "intro\n1. a\n2. b\n3. c");
+        let (back, _) = apply(&text, 6..text.len(), Format::Olist);
+        assert_eq!(back, "intro\na\nb\nc");
+    }
+
+    #[test]
+    fn a_list_replaces_another_list_kind() {
+        let (text, _) = apply("1. a\n2. b", 0..9, Format::Quote);
+        assert_eq!(text, "> a\n> b");
+    }
+
+    #[test]
+    fn a_selection_ending_at_a_line_start_leaves_that_line() {
+        let (text, _) = apply("a\nb\nc", 0..4, Format::List);
+        assert_eq!(text, "- a\n- b\nc");
     }
 
     #[test]
