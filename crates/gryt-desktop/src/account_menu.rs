@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
-use crate::sidebar_menu::{item_in, rule};
+use crate::sidebar_menu::{item_in, item_with_chips, rule};
 use crate::{icons, theme as t, Client, Shared};
 
 pub const TRIGGER: &str = "account-menu-trigger";
@@ -20,6 +20,17 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), "Settings".into(), t::TEXT, true, close, |this, _, _| this.open_user_settings("profile"), cx))
             .child(crate::tour::anchor("menu-settings"))
             .into_any_element(),
+        item_with_chips(
+            "account-menu-whats-new",
+            Some((icons::SPARKLE_FILL, 14.0, 4.0)),
+            "What\u{2019}s new".into(),
+            crate::whats_new::unread().then(|| crate::whats_new::unread_dot().ml_1().into_any_element()).into_iter().collect(),
+            t::TEXT,
+            true,
+            close,
+            |this, _, _| crate::whats_new::open_from_menu(this),
+            cx,
+        ),
         rule(),
         anchored(item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx), "menu-feedback"),
         anchored(item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx), "menu-bug"),
