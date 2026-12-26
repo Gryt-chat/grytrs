@@ -59,7 +59,8 @@ fn block<T>(f: impl std::future::Future<Output = oo7::Result<T>>) -> Result<T, F
 
 fn get(item: &str) -> Result<Option<Vec<u8>>, Fail> {
     let keyring = keyring()?;
-    let mut found = block(keyring.search_items(&[("service", &crate::accounts::service()), ("account", item)]))?;
+    let service = crate::accounts::service();
+    let mut found = block(keyring.search_items(&[("service", service.as_str()), ("account", item)]))?;
     if found.len() > 1 {
         return Err(Fail::Other(format!("{} items match {item}", found.len())));
     }
@@ -73,7 +74,8 @@ fn get(item: &str) -> Result<Option<Vec<u8>>, Fail> {
 
 fn set(item: &str, value: &[u8]) -> Result<(), Fail> {
     let keyring = keyring()?;
-    block(keyring.create_item(&format!("GrytRS {item}"), &[("service", &crate::accounts::service()), ("account", item)], oo7::Secret::blob(value), true))?;
+    let service = crate::accounts::service();
+    block(keyring.create_item(&format!("GrytRS {item}"), &[("service", service.as_str()), ("account", item)], oo7::Secret::blob(value), true))?;
     match get(item)? {
         Some(back) if back == value => Ok(()),
         _ => Err(Fail::Other("what came back isn't what was saved".into())),
@@ -82,7 +84,8 @@ fn set(item: &str, value: &[u8]) -> Result<(), Fail> {
 
 fn remove(item: &str) -> Result<(), Fail> {
     let keyring = keyring()?;
-    block(keyring.delete(&[("service", &crate::accounts::service()), ("account", item)]))
+    let service = crate::accounts::service();
+    block(keyring.delete(&[("service", service.as_str()), ("account", item)]))
 }
 
 fn marker(file: &Path) -> PathBuf {
