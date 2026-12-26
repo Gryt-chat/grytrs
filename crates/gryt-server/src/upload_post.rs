@@ -18,7 +18,7 @@ const MAX_PARTS: usize = 100;
 const MAX_FIELD_BYTES: usize = 1024 * 1024;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
-static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
+pub(crate) static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static EMOJI_VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
 pub(crate) static PREVIEWS: AtomicBool = AtomicBool::new(false);

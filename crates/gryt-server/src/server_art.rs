@@ -9,7 +9,8 @@ use serde_json::json;
 
 use crate::db::members::{ServerConfig, server_config};
 use crate::http::{Res, State, full, json};
-use crate::server_icon::{INVALID, max_bytes, refuse};
+use crate::server_icon::{INVALID, INVALID_VIDEO, max_bytes, refuse};
+use crate::upload_media::VIDEO_TYPES;
 
 const TYPES: [&str; 5] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
 const NOT_OWNER: &str = "Only the server owner can change this picture";
@@ -54,11 +55,25 @@ impl Art {
         }
     }
 
-    // Changes with each upload, so it's what a cache goes by. None when there's no picture.
+    // Beside a video, for apps and people that don't play one.
+    fn still_key(self) -> String {
+        format!("{}-still", self.key())
+    }
+
+    fn is_video(self, data_dir: &std::path::Path) -> bool {
+        crate::storage::content_type(&crate::storage::path(data_dir, self.key())).is_some_and(|m| m.starts_with("video/"))
+    }
+
+    fn remove(self, data_dir: &std::path::Path) -> std::io::Result<()> {
+        crate::storage::remove(data_dir, self.key())?;
+        crate::storage::remove(data_dir, &self.still_key())
+    }
+
+    // Changes with each upload, so it's what a cache goes by. A video's ends in "-video". None when there's no picture.
     pub(crate) fn version(self, data_dir: &std::path::Path) -> Option<String> {
         let m = std::fs::metadata(crate::storage::path(data_dir, self.key())).ok()?;
         let at = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
-        Some(format!("{:x}-{:x}", at.as_millis(), m.len()))
+        Some(format!("{:x}-{:x}{}", at.as_millis(), m.len(), if self.is_video(data_dir) { "-video" } else { "" }))
     }
 }
 
@@ -105,8 +120,12 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
 async fn store(state: &State, by: &str, file: Option<&crate::upload_post::Upload>, art: Art) -> Res {
     let Some(file) = file else { return refuse(StatusCode::BAD_REQUEST, "file_required", "file is required") };
     let mime = file.mime.to_lowercase();
-    if !TYPES.contains(&mime.as_str()) {
-        return refuse(StatusCode::BAD_REQUEST, "invalid_file", "Use a PNG, JPEG, WebP, GIF or AVIF picture.");
+    let video = VIDEO_TYPES.contains(&mime.as_str());
+    if !video && !TYPES.contains(&mime.as_str()) {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_file", "Use a PNG, JPEG, WebP, GIF or AVIF picture, or an MP4 or WebM video.");
+    }
+    if video && !crate::upload_post::CHAT_VIDEO.load(std::sync::atomic::Ordering::Relaxed) {
+        return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "video_unsupported", "This server can't take a video here. Use a picture instead.");
     }
     if crate::storage::disabled() {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "s3_disabled", "File uploads are turned off on this server. Let whoever runs it know if you need them.");
@@ -115,13 +134,26 @@ async fn store(state: &State, by: &str, file: Option<&crate::upload_post::Upload
         Ok(b) => b,
         Err(e) => return broken(e),
     };
-    let made = if crate::upload_post::worker_clears() {
+    let dir = &state.cfg.data_dir;
+    let mut still = None;
+    let made = if video {
+        // As a chat video goes through: the picture is kept as it is, with its metadata taken out.
+        let done = crate::upload_post::reencode_with_thumbnail(state, &bytes, &mime, "uploads").await.ok();
+        done.and_then(|(body, mime, _, thumb)| {
+            still = thumb;
+            still.is_some().then_some((body, mime))
+        })
+    } else if crate::upload_post::worker_clears() {
         crate::upload_post::reencode(state, &bytes, &mime, art.sized_as()).await.ok().map(|(body, mime, _)| (body, mime))
     } else {
         cut_here(bytes, mime).await
     };
-    let Some((body, mime)) = made else { return refuse(StatusCode::BAD_REQUEST, "invalid_file", INVALID) };
-    if let Err(e) = crate::upload_post::put_bytes(&state.cfg.data_dir, art.key(), &body, &mime) {
+    let Some((body, mime)) = made else { return refuse(StatusCode::BAD_REQUEST, "invalid_file", if video { INVALID_VIDEO } else { INVALID }) };
+    let beside = match &still {
+        Some(still) => crate::upload_post::put_bytes(dir, &art.still_key(), still, "image/jpeg"),
+        None => crate::storage::remove(dir, &art.still_key()),
+    };
+    if let Err(e) = beside.and_then(|()| crate::upload_post::put_bytes(dir, art.key(), &body, &mime)) {
         return refuse(StatusCode::BAD_GATEWAY, "s3_error", &format!("Upload failed: {e}"));
     }
     if let Some(db) = &state.db {
@@ -146,7 +178,7 @@ pub(crate) fn delete(state: &State, auth: Option<&str>, host: &str, art: Art) ->
             Err(res) => return res,
         };
         if had {
-            if let Err(e) = crate::storage::remove(&state.cfg.data_dir, art.key()) {
+            if let Err(e) = art.remove(&state.cfg.data_dir) {
                 return broken(e);
             }
             crate::moderation::audit(&db, Some(&by), art.action(false), None, None);
@@ -158,21 +190,33 @@ pub(crate) fn delete(state: &State, auth: Option<&str>, host: &str, art: Art) ->
     json(StatusCode::OK, &json!({ "ok": true, "cleared": had }))
 }
 
-pub(crate) fn get(state: &State, if_none_match: Option<&str>, art: Art) -> Res {
+pub(crate) fn get(state: &State, if_none_match: Option<&str>, range: Option<&str>, art: Art, video: bool) -> Res {
     let none = || json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" }));
-    let Some(version) = art.version(&state.cfg.data_dir) else { return none() };
-    let path = crate::storage::path(&state.cfg.data_dir, art.key());
+    let dir = &state.cfg.data_dir;
+    let Some(version) = art.version(dir) else { return none() };
+    let moving = art.is_video(dir);
+    if video && !moving {
+        return none();
+    }
+    let path = crate::storage::path(dir, &if moving && !video { art.still_key() } else { art.key().into() });
     let Ok(body) = std::fs::read(&path) else { return none() };
     let etag = format!("\"{version}\"");
     let fresh = if_none_match == Some(etag.as_str());
-    let mut res = Response::new(full(if fresh { Bytes::new() } else { Bytes::from(body) }));
-    if fresh {
-        *res.status_mut() = StatusCode::NOT_MODIFIED;
-    }
-    let mime = crate::storage::content_type(&path).filter(|m| TYPES.contains(&m.as_str())).unwrap_or("application/octet-stream".into());
+    // Apple's player only plays from a server that answers ranges.
+    let part = if fresh || !video { crate::storage::Range::Full } else { crate::storage::range(range, body.len() as u64) };
+    let (status, body, content_range) = crate::server_icon::part_of(Bytes::from(body), part);
+    let mut res = Response::new(full(if fresh { Bytes::new() } else { body }));
+    *res.status_mut() = if fresh { StatusCode::NOT_MODIFIED } else { status };
+    let mime = crate::storage::content_type(&path).filter(|m| TYPES.contains(&m.as_str()) || (video && m == "video/mp4")).unwrap_or("application/octet-stream".into());
     let h = res.headers_mut();
     h.insert("cache-control", HeaderValue::from_static("no-cache"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    if video {
+        h.insert("accept-ranges", HeaderValue::from_static("bytes"));
+    }
+    if let Some(v) = content_range.and_then(|r| HeaderValue::from_str(&r).ok()) {
+        h.insert("content-range", v);
+    }
     for (k, v) in [("etag", etag), ("content-type", mime)] {
         if let Ok(v) = HeaderValue::from_str(&v) {
             h.insert(k, v);
@@ -241,7 +285,7 @@ pub(crate) async fn put(state: Arc<State>, req: Request<Incoming>, host: String,
     let dir = &state.cfg.data_dir;
     let done = match (asked.get(field), asked[field].as_str().and_then(read)) {
         // One or the other, so picking one takes the uploaded picture away.
-        (_, Some(v)) => crate::upload_post::put_bytes(dir, key, v.as_bytes(), "text/plain").and_then(|()| crate::storage::remove(dir, replaces.key())),
+        (_, Some(v)) => crate::upload_post::put_bytes(dir, key, v.as_bytes(), "text/plain").and_then(|()| replaces.remove(dir)),
         (Some(serde_json::Value::Null), _) => crate::storage::remove(dir, key),
         _ => return refuse(StatusCode::BAD_REQUEST, "bad_value", wrong),
     };
@@ -279,8 +323,12 @@ mod tests {
         assert_ne!(Art::Banner.version(&dir), Some(first));
         assert_eq!(crate::storage::content_type(&crate::storage::path(&dir, Art::Banner.key())).as_deref(), Some("image/avif"));
         assert_eq!(Art::InviteBackground.version(&dir), None);
-        crate::storage::remove(&dir, Art::Banner.key()).unwrap();
+        crate::upload_post::put_bytes(&dir, Art::Banner.key(), b"moving", "video/mp4").unwrap();
+        crate::upload_post::put_bytes(&dir, &Art::Banner.still_key(), b"still", "image/jpeg").unwrap();
+        assert!(Art::Banner.version(&dir).unwrap().ends_with("-video"));
+        Art::Banner.remove(&dir).unwrap();
         assert_eq!(Art::Banner.version(&dir), None);
+        assert!(!crate::storage::path(&dir, &Art::Banner.still_key()).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

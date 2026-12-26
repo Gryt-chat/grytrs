@@ -59,7 +59,7 @@ impl Client {
 
     pub fn send_server_picture(&self, which: Which, path: &Path) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let refused = match (so::icon_mime(&name).filter(|m| m.starts_with("image/")), std::fs::metadata(path)) {
+        let refused = match (so::icon_mime(&name), std::fs::metadata(path)) {
             (None, _) => Some(so::PICTURE_FORMAT.to_string()),
             (_, Ok(m)) if m.len() > so::MAX_ICON_BYTES => Some(so::PICTURE_TOO_LARGE.to_string()),
             (_, Err(e)) => Some(e.to_string()),
@@ -181,6 +181,7 @@ fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shar
     let url = version.map(|v| format!("{}/{}?v={v}", view.http_base(), which.path()));
     let tint = tint(view, s);
     let scene = (which == Which::InviteBackground && version.is_none()).then(|| s.invite_scene.as_deref().unwrap_or(scenes::DEFAULT));
+    let moving = version.filter(|v| so::art_is_video(v)).map(|v| format!("{}/{}/video?v={v}", view.http_base(), which.path()));
     let picture = match scene {
         Some(name) => drawn(name, tint, 420),
         None => url.as_deref().and_then(|u| crate::images::cache().get(u)),
@@ -203,7 +204,8 @@ fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shar
         .flex()
         .items_center()
         .justify_center()
-        .children(picture.map(|p| gpui::img(p).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
+        .children(picture.filter(|_| moving.is_none()).map(|p| gpui::img(p).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
+        .children(moving.map(|url| crate::member_card::card_video_faded(&url, 420.0 / height, "none", |i| i.rounded(px(t::radius_md())))))
         .when(busy, |d| d.child(div().absolute().child(ui::spinner("server-picture-busy", 20.0))))
         .when(empty && !strip, |d| d.child(icons::icon(icons::CAMERA_FILL, 20.0, t::MUTED)))
         .when(can_edit && !busy, |d| d.cursor_pointer().on_release(cx.listener(move |this, _, _, cx| this.choose_server_picture(which, cx))));
@@ -213,7 +215,7 @@ fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shar
             .gap_2()
             .child(
                 ui::button(("server-picture-set", which as u64), ui::Tone::Neutral, ui::Size::Small)
-                    .child(ui::lift(if version.is_some() { "Change picture" } else { "Upload picture" }))
+                    .child(ui::lift(if version.is_some() { "Change file" } else { "Upload picture or video" }))
                     .on_release(cx.listener(move |this, _, _, cx| this.choose_server_picture(which, cx))),
             )
             .children(version.is_some().then(|| {
@@ -226,7 +228,7 @@ fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shar
             }))
     });
     crate::server_overview::section(label)
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note.to_string()))
+        .child(div().max_w(px(420.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{note} {}", so::PICTURE_LIMITS)))
         .child(tile)
         .children(buttons)
         .children((can_edit && which == Which::InviteBackground).then(|| {

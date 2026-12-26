@@ -19,12 +19,13 @@ pub const CLEAR_ICON: &str = "Clear icon";
 pub const CLEAR_ICON_TITLE: &str = "Clear server icon?";
 pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You can upload a new one at any time.";
 pub const PICTURE_SAVED: &str = "Saved";
-pub const PICTURE_FORMAT: &str = "Use a PNG, JPEG, WebP, GIF or AVIF picture.";
-pub const PICTURE_TOO_LARGE: &str = "Picture too large (max 25MB).";
+pub const PICTURE_FORMAT: &str = "Use a PNG, JPEG, WebP, GIF or AVIF picture, or an MP4 or WebM video.";
+pub const PICTURE_TOO_LARGE: &str = "File too large (max 25MB).";
 pub const BANNER: &str = "Banner";
-pub const BANNER_NOTE: &str = "Shown on invites to this server.";
+pub const BANNER_NOTE: &str = "Shown on invites to this server. Best at 1920 \u{d7} 550.";
 pub const INVITE_BACKGROUND: &str = "Invite background";
-pub const INVITE_BACKGROUND_NOTE: &str = "Shown behind the invite on gryt.chat.";
+pub const INVITE_BACKGROUND_NOTE: &str = "Shown behind the invite on gryt.chat. Best at 4096 \u{d7} 1440 for a picture and 2560 \u{d7} 900 for a video. Narrow screens cut off the sides, so keep what matters in the middle.";
+pub const PICTURE_LIMITS: &str = "PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM, up to 25 MB.";
 pub const ICON_CLEARED: &str = "Icon cleared";
 pub const CLEAR_FAILED: &str = "Failed to clear icon";
 pub const ICON_UPDATED: &str = "Icon updated";
@@ -35,6 +36,11 @@ pub const UPLOAD_FAILED: &str = "Icon upload failed";
 pub fn icon_mime(name: &str) -> Option<&'static str> {
     let mime = crate::attach_files::mime_for(name);
     matches!(mime, "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/avif" | "video/mp4" | "video/webm" | "video/quicktime").then_some(mime)
+}
+
+// A server picture that moves has a version ending in this, and plays from its own address.
+pub fn art_is_video(version: &str) -> bool {
+    version.ends_with("-video")
 }
 
 pub fn icon_is_video(icon_url: &str) -> bool {
