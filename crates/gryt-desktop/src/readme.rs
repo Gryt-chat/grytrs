@@ -38,6 +38,12 @@ static MENU_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64:
 thread_local! {
     static SCROLL: RefCell<(String, gpui::ScrollHandle)> = Default::default();
     static RULES: RefCell<Vec<(Field, Field)>> = const { RefCell::new(Vec::new()) };
+    static LISTS: RefCell<std::collections::HashMap<String, &'static str>> = RefCell::new(std::collections::HashMap::new());
+}
+
+// drag_list names its lists with static strings, and each readme channel needs its own.
+fn page_list(channel_id: &str) -> &'static str {
+    LISTS.with(|l| *l.borrow_mut().entry(channel_id.to_string()).or_insert_with(|| Box::leak(format!("readme-pages-{channel_id}").into_boxed_str())))
 }
 
 fn rule_rows() -> Vec<(Field, Field)> {
@@ -106,8 +112,22 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
             .text_size(px(t::TEXT_SM))
             .cursor_pointer()
     };
+    let list = page_list(&channel.id);
+    let order: Vec<(String, bool)> = book.pages.iter().map(|p| (p.id.clone(), p.nested)).collect();
+    let n = order.len();
+    let held = crate::drag_list::held(list);
+    let commit = {
+        let (channel_id, order) = (channel.id.clone(), order.clone());
+        move |this: &mut Client, h: crate::drag_list::Held, cx: &mut Context<Client>| {
+            let next = core::drop_page(&order, h.from, h.over, h.side);
+            if next != order {
+                this.reorder_pages(&channel_id, next);
+            }
+            cx.notify();
+        }
+    };
     Some(
-        div()
+        crate::drag_list::list_with(list, div().id(gpui::SharedString::from(format!("readme-pages-{}", channel.id))), commit, cx)
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -118,11 +138,16 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
             .pr(px(16.0))
             .border_l_2()
             .border_color(rgb(t::BORDER))
-            .children(book.pages.iter().map(|p| {
+            .children(book.pages.iter().enumerate().map(|(ix, p)| {
                 let on = shown.as_deref() == Some(p.id.as_str());
                 let (channel_id, id) = (channel.id.clone(), p.id.clone());
-                row(format!("readme-row-{}", p.id).into(), on)
-                    .when(p.nested, |d| d.pl(px(26.0)))
+                let nested = match &held {
+                    Some(h) if h.from == ix => core::lands_nested(&order, h.from, h.over, h.side),
+                    _ => p.nested,
+                };
+                let indent = crate::call_motion::glide(&format!("readme-nest-{}", p.id), if nested { 26.0 } else { 10.0 }, 160.0, crate::now_ms(), |q| t::cubic_bezier(0.0, 0.0, 0.2, 1.0, q));
+                let drawn = row(format!("readme-row-{}", p.id).into(), on)
+                    .pl(px(indent))
                     .when(on, |d| d.font_family(t::font_body_semibold()))
                     .child(icons::icon(glyph(p), 15.0, if on { t::TEXT } else { t::MUTED }))
                     .child(clip(div().flex_1()).child(ui::lift(crate::emoji::shortcodes(&p.title).into_owned())))
@@ -131,6 +156,10 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
                         this.open_page(&channel_id, Some(id.clone()));
                         cx.notify();
                     }))
+                    .into_any_element();
+                let span = core::carried(&order, ix);
+                let keys: Vec<String> = order[ix..ix + span].iter().map(|(id, _)| id.clone()).collect();
+                crate::drag_list::row_with(list, crate::drag_list::Axis::Y, ix, n, keys, edit, drawn, crate::sidebar_drag::lift, cx)
             }))
             .children(edit.then(|| {
                 let channel_id = channel.id.clone();
@@ -1062,6 +1091,24 @@ impl Client {
 
     pub fn load_pages(&self, channel_id: &str) {
         let _ = self.commands.send(Command::Readme(ev::README_GET, json!({ "channelId": channel_id })));
+    }
+
+    // Shown in the new order at once, so the list doesn't jump back while the server answers.
+    fn reorder_pages(&self, channel_id: &str, order: Vec<(String, bool)>) {
+        let mut st = self.shared.lock().expect("ui state");
+        if let Some(book) = st.channels.iter_mut().find(|c| c.id == channel_id).and_then(|c| c.readme.as_mut()) {
+            let mut pages = std::mem::take(&mut book.pages);
+            for (id, nested) in &order {
+                if let Some(at) = pages.iter().position(|p| p.id == *id) {
+                    let mut page = pages.remove(at);
+                    page.nested = *nested;
+                    book.pages.push(page);
+                }
+            }
+            book.pages.append(&mut pages);
+        }
+        drop(st);
+        self.set_readme(channel_id, json!({ "order": order.iter().map(|(id, nested)| json!({ "id": id, "nested": nested })).collect::<Vec<_>>() }));
     }
 
     pub fn set_readme(&self, channel_id: &str, mut change: Value) {
