@@ -10,6 +10,7 @@ const MAX_SOURCE: usize = 64 * 1024;
 const MAX_PIXELS: u32 = 1920 * 1088;
 const FRAME_GAP: Duration = Duration::from_millis(33);
 const STATE_GAP: Duration = Duration::from_millis(100);
+const LOOP_GAP: Duration = Duration::from_millis(500);
 const HANG: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,7 @@ enum Down {
     Rate(f64),
     Volume(f64),
     Muted(bool),
+    Loop(bool),
 }
 
 fn f64_at(b: &[u8]) -> f64 {
@@ -77,6 +79,7 @@ fn write_down(out: &mut impl Write, d: Down) -> std::io::Result<()> {
         Down::Rate(r) => (4, r),
         Down::Volume(v) => (5, v),
         Down::Muted(m) => (6, m as u8 as f64),
+        Down::Loop(on) => (7, on as u8 as f64),
     };
     let mut b = [0u8; 9];
     b[0] = op;
@@ -97,6 +100,7 @@ fn read_down(input: &mut impl Read) -> std::io::Result<Down> {
         4 => Down::Rate(v.clamp(0.25, 4.0)),
         5 => Down::Volume(v.clamp(0.0, 1.0)),
         6 => Down::Muted(v != 0.0),
+        7 => Down::Loop(v != 0.0),
         _ => return Err(std::io::ErrorKind::InvalidData.into()),
     })
 }
@@ -209,6 +213,10 @@ fn pump(wait: Duration) {
     }
 }
 
+fn ended(s: &State) -> bool {
+    !s.playing && s.duration > 0.0 && s.time >= s.duration - 0.05
+}
+
 fn state_of(p: &Engine) -> State {
     let status = match p.status() {
         EngineStatus::Loading => Status::Loading,
@@ -233,7 +241,8 @@ fn run(mut input: impl Read + Send + 'static, out: &mut impl Write) {
             }
         }
     });
-    let (mut volume, mut muted) = (1.0, false);
+    let (mut volume, mut muted, mut looping) = (1.0, false, false);
+    let mut looped = Instant::now() - LOOP_GAP;
     let (mut framed, mut told) = (Instant::now() - FRAME_GAP, Instant::now() - STATE_GAP);
     loop {
         pump(Duration::from_millis(5));
@@ -245,12 +254,23 @@ fn run(mut input: impl Read + Send + 'static, out: &mut impl Write) {
                 Ok(Down::Rate(r)) => engine.set_rate(r),
                 Ok(Down::Volume(v)) => volume = v,
                 Ok(Down::Muted(m)) => muted = m,
+                Ok(Down::Loop(on)) => {
+                    looping = on;
+                    #[cfg(windows)]
+                    engine.set_loop(on);
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
             }
             engine.set_volume(volume as f32, muted);
         }
         let now = Instant::now();
+        // An engine can say it ended until a seek lands, so a second seek waits.
+        if looping && now - looped >= LOOP_GAP && ended(&state_of(&engine)) {
+            engine.seek(0.0);
+            engine.play();
+            looped = now;
+        }
         if now - framed >= FRAME_GAP {
             if let Some((w, h, bgra)) = engine.frame_bgra() {
                 let (w, h, bgra) = shrink(w, h, bgra);
@@ -261,7 +281,8 @@ fn run(mut input: impl Read + Send + 'static, out: &mut impl Write) {
             }
         }
         if now - told >= STATE_GAP {
-            if write_up(out, &Up::State(state_of(&engine))).is_err() {
+            let s = state_of(&engine);
+            if write_up(out, &Up::State(State { playing: s.playing || (looping && ended(&s)), ..s })).is_err() {
                 return;
             }
             told = now;
@@ -373,6 +394,10 @@ impl Player {
         self.state.set(State { time: to.max(0.0), ..self.state.get() });
     }
 
+    pub fn set_loop(&self, on: bool) {
+        self.send(Down::Loop(on));
+    }
+
     pub fn set_rate(&self, rate: f64) {
         self.send(Down::Rate(rate));
     }
@@ -411,13 +436,13 @@ mod tests {
     fn messages_round_trip_and_out_of_range_values_are_clamped() {
         let mut wire = Vec::new();
         write_open(&mut wire, "/tmp/clip.mp4", true).unwrap();
-        for d in [Down::Play, Down::Seek(12.5), Down::Seek(-3.0), Down::Rate(100.0), Down::Volume(f64::NAN), Down::Muted(true), Down::Pause] {
+        for d in [Down::Play, Down::Seek(12.5), Down::Seek(-3.0), Down::Rate(100.0), Down::Volume(f64::NAN), Down::Muted(true), Down::Loop(true), Down::Pause] {
             write_down(&mut wire, d).unwrap();
         }
         let mut r = std::io::Cursor::new(wire);
         assert_eq!(read_open(&mut r), Some(("/tmp/clip.mp4".to_string(), true)));
         let got: Vec<Down> = std::iter::from_fn(|| read_down(&mut r).ok()).collect();
-        assert_eq!(got, [Down::Play, Down::Seek(12.5), Down::Seek(0.0), Down::Rate(4.0), Down::Volume(0.0), Down::Muted(true), Down::Pause]);
+        assert_eq!(got, [Down::Play, Down::Seek(12.5), Down::Seek(0.0), Down::Rate(4.0), Down::Volume(0.0), Down::Muted(true), Down::Loop(true), Down::Pause]);
 
         let state = State { status: Status::Ready, playing: true, time: 1.5, duration: 9.0, buffered: 4.0 };
         let mut wire = Vec::new();
