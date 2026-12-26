@@ -322,7 +322,7 @@ mod tests {
     fn a_wrapper_page_escapes_the_src_it_frames() {
         let html = super::page::html("https://player.twitch.tv/?channel=a&parent=localhost\"><script>");
         assert!(html.contains("&amp;parent=localhost&quot;>&lt;script>"));
-        assert!(!html.contains("<script"));
+        assert_eq!(html.matches("<script").count(), 1, "only the page's own place() script");
     }
 
     #[test]
