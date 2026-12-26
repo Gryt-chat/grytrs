@@ -96,6 +96,7 @@ mod game_list;
 mod now_playing;
 mod rich_presence;
 mod rich_presence_page;
+mod run_state;
 mod watched_programs;
 mod wakeups;
 mod rail_cache;
@@ -4358,6 +4359,37 @@ impl Client {
             }
             LastView::Server { .. } => {}
         }
+    }
+
+    // Notes the call for the next start, or takes the one an update, restart or crash cut off.
+    fn keep_call(&mut self) {
+        let (call, now_in) = {
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
+            // Deafened mutes as well, so what to go back to is the mute from before it.
+            let muted = if st.deafened { st.muted_before_deafen } else { st.muted };
+            (st.in_voice.is_some(), st.in_voice.clone().map(|channel| run_state::Call { host: st.host.clone(), channel, muted, deafened: st.deafened }))
+        };
+        let Some(last) = run_state::waiting() else { return run_state::note(now_in) };
+        if call {
+            return run_state::rejoined(false);
+        }
+        let ready = self.servers.iter().position(|s| {
+            let st = s.shared.lock().expect("ui state");
+            s.host == last.host
+                && st.link == gryt_core::server_ring::Link::Up
+                && (st.channels.iter().any(|c| c.id == last.channel) || dm_feeds::store().for_host(&s.host).iter().any(|c| c.conversation_id == last.channel))
+        });
+        let Some(ix) = ready else { return };
+        let shown = self.active;
+        self.switch_to(ix);
+        self.join_voice(&last.channel);
+        self.set_muted(last.muted);
+        if last.deafened {
+            self.set_deafened(true);
+        }
+        self.switch_to(shown);
+        run_state::rejoined(true);
     }
 
     fn current_view(&self) -> gryt_core::last_view::LastView {
@@ -10965,7 +10997,11 @@ fn start_last_view(cx: &mut Context<Client>) {
         });
         loop {
             cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
-            if this.update(cx, |client, _| last_view::write(client.current_view())).is_err() {
+            let ticked = this.update(cx, |client, _| {
+                last_view::write(client.current_view());
+                client.keep_call();
+            });
+            if ticked.is_err() {
                 break;
             }
         }
@@ -14834,6 +14870,7 @@ fn main() {
         });
     }
     links::listen();
+    run_state::begin(std::env::var_os(crash::RESTARTED).is_some(), crash::reopened());
     tray::start();
     login_item::sync();
     global_hotkeys::start();
@@ -14921,7 +14958,11 @@ fn main() {
     app.on_open_urls(|urls| urls.iter().for_each(|url| links::queue(url)));
     app.run(move |cx: &mut App| {
         cx.set_global(gpui::ScrollGlide);
-        cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
+        cx.on_app_quit(|_| {
+            run_state::quit();
+            async { sealed_files::clear_temp() }
+        })
+        .detach();
         cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         cx.on_app_quit(|_| async { rich_presence::stop_and_release() }).detach();
         cx.on_app_quit(|_| async { user_store_file::flush() }).detach();
