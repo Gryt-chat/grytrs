@@ -20,8 +20,8 @@ const SHOW: u8 = 2;
 
 type Pixmap = Vec<(i32, i32, Vec<u8>)>;
 
-fn pixmap(name: &str) -> Pixmap {
-    let Some(rgba) = super::picture(name) else { return Vec::new() };
+fn pixmap() -> Pixmap {
+    let Some(rgba) = super::picture() else { return Vec::new() };
     let argb = rgba.pixels().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
     vec![(rgba.width() as i32, rgba.height() as i32, argb)]
 }
@@ -52,7 +52,7 @@ impl Sni {
     }
     #[zbus(property)]
     fn icon_pixmap(&self) -> Pixmap {
-        pixmap(rules::icon(&super::state()))
+        pixmap()
     }
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Pixmap, String, String) {
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn the_pixmap_is_argb() {
-        let p = pixmap("tray-live");
+        let p = pixmap();
         assert_eq!(p[0].2.len(), (p[0].0 * p[0].1 * 4) as usize);
     }
 }

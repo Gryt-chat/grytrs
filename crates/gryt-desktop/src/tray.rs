@@ -474,28 +474,18 @@ pub fn set_idle(png: Option<std::sync::Arc<Vec<u8>>>) {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-fn picture(name: &str) -> Option<image::RgbaImage> {
-    let custom = (name == "tray-idle").then(|| IDLE.lock().expect("tray idle").clone()).flatten();
+fn picture() -> Option<image::RgbaImage> {
+    let custom = IDLE.lock().expect("tray idle").clone();
     match custom.and_then(|png| image::load_from_memory(&png).ok()) {
         Some(p) => Some(p.resize_exact(32, 32, image::imageops::FilterType::Lanczos3).to_rgba8()),
-        None => image::load_from_memory(png(name)).ok().map(|p| p.to_rgba8()),
-    }
-}
-
-#[cfg(any(windows, target_os = "linux"))]
-fn png(name: &str) -> &'static [u8] {
-    match name {
-        "tray-live" => include_bytes!("../assets/tray/tray-live@2x.png"),
-        "tray-muted" => include_bytes!("../assets/tray/tray-muted@2x.png"),
-        "tray-deafened" => include_bytes!("../assets/tray/tray-deafened@2x.png"),
-        _ => include_bytes!("../assets/tray/tray-idle@2x.png"),
+        None => image::load_from_memory(include_bytes!("../assets/tray/tray-idle@2x.png")).ok().map(|p| p.to_rgba8()),
     }
 }
 
 #[cfg(windows)]
-fn icon(name: &str) -> isize {
+fn icon() -> isize {
     use win::*;
-    let Some(rgba) = picture(name) else { return 0 };
+    let Some(rgba) = picture() else { return 0 };
     let (w, h) = (rgba.width() as i32, rgba.height() as i32);
     let header = BitmapInfoHeader { size: 40, width: w, height: -h, planes: 1, bit_count: 32, ..Default::default() };
     // SAFETY: a DIB section sized and filled within bounds; CreateIconIndirect copies both bitmaps, so they're freed after.
@@ -543,7 +533,7 @@ fn notify(message: u32, hwnd: isize, state: &VoiceState, icon: isize) {
     }
     // SAFETY: a fully initialised NOTIFYICONDATAW for this thread's own window.
     let ok = unsafe { Shell_NotifyIconW(message, &mut data) } != 0;
-    println!("tray     {} {} {:?} -> {}", ["add", "modify", "delete"][message as usize], rules::icon(state), rules::tooltip(state), if ok { "ok" } else { "refused" });
+    println!("tray     {} {:?} -> {}", ["add", "modify", "delete"][message as usize], rules::tooltip(state), if ok { "ok" } else { "refused" });
 }
 
 #[cfg(windows)]
@@ -552,7 +542,7 @@ static SHOWN_ICON: AtomicIsize = AtomicIsize::new(0);
 #[cfg(windows)]
 fn refresh(hwnd: isize, add: bool) {
     let now = state();
-    let next = icon(rules::icon(&now));
+    let next = icon();
     notify(if add { win::NIM_ADD } else { win::NIM_MODIFY }, hwnd, &now, next);
     let old = SHOWN_ICON.swap(next, Ordering::Relaxed);
     if old != 0 {
