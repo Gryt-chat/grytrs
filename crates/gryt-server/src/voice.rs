@@ -346,6 +346,9 @@ pub(crate) fn room_request(state: &State, conn: &Conn, p: &Value) {
                 }
             }
         }
+        if let Some(refusal) = crate::readme::refusal(&db, &crate::permissions::effective_standing(&db, &sid, c.as_ref().and_then(|c| c.gryt_user_id.as_deref()))) {
+            return Ok(Some(refusal));
+        }
         if !may_in_room(&db, c.as_ref(), "join_voice", room) {
             let message = if kind == "channel" { "You do not have permission to join this voice channel." } else { "You do not have permission to join voice on this server." };
             return Ok(Some(json!({ "error": "forbidden", "message": message, "permission": "join_voice" })));

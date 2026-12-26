@@ -69,9 +69,15 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
     if !p.is_object() || !["conversationId", "messageId", "reactionSrc", "accessToken"].iter().all(|k| truthy(k)) || !reaction_src_ok(&p["reactionSrc"]) {
         return conn.emit("chat:error", "Invalid reaction payload".into());
     }
+    let agreed = std::cell::Cell::new(false);
     run(state, conn, "Failed to add reaction", |db| {
         let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        // An app without the button has no other way to agree.
+        if permissions::effective_standing(db, &sid, Some(&gryt)).gate.is_some_and(|g| g.page_id == message_id) {
+            crate::readme::agree(db, &sid, &message_id)?;
+            agreed.set(true);
+        }
         if let Some(refusal) = crate::send::voice_write_refusal(state, db, &sid, &conversation_id)? {
             conn.emit("chat:error", refusal.into());
             return Ok(());
@@ -124,6 +130,9 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
         }
         Ok(())
     });
+    if agreed.get() {
+        crate::readme::let_in(state);
+    }
 }
 
 pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {

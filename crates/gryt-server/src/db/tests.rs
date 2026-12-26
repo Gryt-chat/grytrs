@@ -265,3 +265,22 @@ fn a_thread_root_delete_finds_the_files_its_replies_attached() {
     }
     assert_eq!(messages::thread_reply_files(&db, "t1").unwrap(), ["a", "b"]);
 }
+
+#[test]
+fn a_book_turned_off_keeps_its_pages() {
+    let dir = std::env::temp_dir().join(format!("gryt-readme-{}", crate::db::members::random_uuid()));
+    let db = crate::db::open(&dir).unwrap();
+    crate::readme::set_book(&db, "general", true).unwrap();
+    db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('general', 'p1', 'u', 'hi', '2026-01-01')", []).unwrap();
+    db.execute("INSERT INTO readme.pages (page_id, channel_id, position, title, changed_at) VALUES ('p1', 'general', 10, 'Rules', '2026-01-01')", []).unwrap();
+    assert_eq!(crate::readme::describe(&db, "general").unwrap().unwrap()["pages"][0]["title"], "Rules");
+    crate::readme::set_book(&db, "general", false).unwrap();
+    assert_eq!(crate::readme::describe(&db, "general").unwrap(), None);
+    drop(db);
+    let db = crate::db::open(&dir).unwrap();
+    crate::readme::set_book(&db, "general", true).unwrap();
+    assert_eq!(crate::readme::describe(&db, "general").unwrap().unwrap()["pages"].as_array().unwrap().len(), 1);
+    db.execute("DELETE FROM messages WHERE message_id = 'p1'", []).unwrap();
+    assert_eq!(crate::readme::describe(&db, "general").unwrap().unwrap()["pages"], serde_json::json!([]), "a page whose message is gone");
+    let _ = std::fs::remove_dir_all(dir);
+}
