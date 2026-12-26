@@ -61,6 +61,14 @@ impl List {
         List { active: FIRST.into(), entries, removing: Vec::new(), then: None }
     }
 
+    // The first add finds the new folder already listed, since a missing list is rebuilt from the folders.
+    fn add(&mut self, entry: Entry) {
+        match self.entries.iter_mut().find(|e| e.id == entry.id) {
+            Some(e) => *e = entry,
+            None => self.entries.push(entry),
+        }
+    }
+
     fn save(&self, root: &Path) -> Result<(), String> {
         let path = file(root);
         let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::local_store::write_atomically(&path, &self.json().to_string()));
@@ -173,7 +181,7 @@ pub fn make() -> Result<(String, String), String> {
 }
 
 pub fn add(entry: Entry) -> Result<(), String> {
-    edit(|l| l.entries.push(entry))
+    edit(|l| l.add(entry))
 }
 
 pub fn switch(id: &str, then: Option<&str>) -> Result<(), String> {
@@ -298,6 +306,16 @@ mod tests {
         std::fs::create_dir_all(folder(root.path(), B)).unwrap();
         std::fs::write(file(root.path()), "{").unwrap();
         assert_eq!(List::load(root.path()).entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [FIRST, B]);
+    }
+
+    #[test]
+    fn the_first_added_account_is_listed_once() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder(root.path(), B)).unwrap();
+        let mut list = List::load(root.path());
+        list.add(Entry { id: B.into(), name: "Sloth".into(), ..Entry::default() });
+        let names: Vec<_> = list.entries.iter().map(|e| (e.id.as_str(), e.name.as_str())).collect();
+        assert_eq!(names, [(FIRST, ""), (B, "Sloth")]);
     }
 
     #[test]
