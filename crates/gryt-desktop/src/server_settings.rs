@@ -97,8 +97,9 @@ pub fn dialog(
         let rail = rail(view, &tabs, open, &pages, drawer, cx);
         let page = page(c, view, open, emoji, overview, scroll, cx);
         let page = div().relative().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(crate::ui::scrollbar("server-settings-page-bar", scroll));
-        let footer = (open.is_some_and(|(_, p)| p.shows == "settings-profile") && holds(view, gryt_core::server_overview::NEEDS)).then(|| crate::server_details::footer(view, overview, cx));
-        let page = div().flex().flex_col().gap_3().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(footer).into_any_element();
+        let footer = (open.is_some_and(|(_, p)| p.shows.starts_with("settings-")) && holds(view, gryt_core::server_overview::NEEDS)).then(|| crate::server_details::footer(view, overview, cx));
+        let roles_footer = open.is_some_and(|(_, p)| p.shows == "role-editor").then(|| crate::server_details::roles_footer(view, overview, cx));
+        let page = div().flex().flex_col().gap_3().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(footer).children(roles_footer).into_any_element();
         card = card.child(if drawer {
             crate::settings_drawer::layer(view.settings_drawer_open, page, rail, w - 2.0 * 20.0, cx)
         } else {

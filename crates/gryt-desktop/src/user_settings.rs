@@ -1,4 +1,4 @@
-use crate::identity_prompts::{backdrop, title};
+use crate::identity_prompts::title;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
@@ -1536,14 +1536,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
     }
     let tab = view.user_settings.as_ref()?;
     let (active, active_page) = us::resolve(tab);
-    crate::confirm_dialog::escape_closes(cx, |this, window, cx| {
-        {
-            let mut st = this.shared.lock().expect("ui state");
-            st.user_settings = None;
-            st.settings_drawer_open = false;
-        }
-        this.clear_settings_search(window, cx);
-    });
+    crate::confirm_dialog::escape_closes(cx, crate::profile::ask_close);
     let query = search.read(cx).text().to_string();
     let searching = !query.trim().is_empty();
     let close = ui::icon_button("settings-x", ui::Tone::Ghost, ui::Size::Medium)
@@ -1554,12 +1547,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .child(icons::icon(icons::X_REGULAR, 16.0, t::TEXT))
         .child(crate::tour::anchor("settings-close"))
         .on_release(cx.listener(|this, _, window, cx| {
-            {
-                let mut st = this.shared.lock().expect("ui state");
-                st.user_settings = None;
-                st.settings_drawer_open = false;
-            }
-            this.clear_settings_search(window, cx);
+            crate::profile::ask_close(this, window, cx);
             cx.notify();
         }));
     let field = div()
@@ -1620,6 +1608,15 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
             .children(ui::scrollbar("settings-page-bar", page_scroll))
     };
     let content = scrolling("settings-page", page(view, c, active, active_page, cx));
+    let content = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .gap_3()
+        .child(content)
+        .children((active == "profile" && !searching).then(|| crate::profile::footer(c, cx)));
     let body = if fits {
         div().flex().flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content).into_any_element()
     } else {
@@ -1641,5 +1638,14 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .child(close)
         .child(head)
         .child(body);
-    Some(backdrop("user-settings", popup))
+    Some(crate::ui::scrim_layer("user-settings").occlude().child(popup).into_any_element())
+}
+
+pub fn close(this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
+    {
+        let mut st = this.shared.lock().expect("ui state");
+        st.user_settings = None;
+        st.settings_drawer_open = false;
+    }
+    this.clear_settings_search(window, cx);
 }
