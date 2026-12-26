@@ -6,18 +6,6 @@ pub struct VoiceState {
     pub server_name: Option<String>,
 }
 
-pub fn icon(v: &VoiceState) -> &'static str {
-    if !v.in_voice {
-        "tray-idle"
-    } else if v.deafened {
-        "tray-deafened"
-    } else if v.muted {
-        "tray-muted"
-    } else {
-        "tray-live"
-    }
-}
-
 pub fn tooltip(v: &VoiceState) -> String {
     if !v.in_voice {
         return "Gryt".into();
@@ -81,11 +69,9 @@ mod tests {
     }
 
     #[test]
-    fn the_icon_and_tooltip_follow_the_call() {
-        let idle = VoiceState::default();
-        assert_eq!((icon(&idle), tooltip(&idle).as_str()), ("tray-idle", "Gryt"));
-        assert_eq!((icon(&voice(false, false)), tooltip(&voice(false, false))), ("tray-live", "Gryt \u{2014} in voice \u{2014} Bokhylla".into()));
-        assert_eq!(icon(&voice(true, false)), "tray-muted");
+    fn the_tooltip_follows_the_call() {
+        assert_eq!(tooltip(&VoiceState::default()), "Gryt");
+        assert_eq!(tooltip(&voice(false, false)), "Gryt \u{2014} in voice \u{2014} Bokhylla");
         assert_eq!(tooltip(&voice(true, true)), "Gryt \u{2014} deafened \u{2014} Bokhylla");
         let nameless = VoiceState { server_name: None, ..voice(true, false) };
         assert_eq!(tooltip(&nameless), "Gryt \u{2014} muted");

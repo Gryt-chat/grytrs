@@ -139,10 +139,16 @@ fn os_png(spec: &Spec, cx: &App) -> Option<Arc<Vec<u8>>> {
             return Some(png.clone());
         }
     }
+    // The tile's margin is the macOS icon grid. Elsewhere an icon fills its square, so it is cut to the tile (70..570 at 640).
     let r = cx.svg_renderer();
-    let p = art::draw(spec, OS_SIZE, &|svg| raster(&r, svg, OS_SIZE))?;
+    let picture = if cfg!(target_os = "macos") {
+        bytes(&art::draw(spec, OS_SIZE, &|svg| raster(&r, svg, OS_SIZE))?, false)
+    } else {
+        let whole = bytes(&art::draw(spec, 640, &|svg| raster(&r, svg, 640))?, false);
+        image::imageops::resize(&image::imageops::crop_imm(&whole, 70, 70, 500, 500).to_image(), OS_SIZE, OS_SIZE, image::imageops::FilterType::Lanczos3)
+    };
     let mut png = Vec::new();
-    bytes(&p, false).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
     let png = Arc::new(png);
     *PNGS.lock().expect("app icon png") = Some((key, png.clone()));
     Some(png)
