@@ -300,6 +300,11 @@ mod win {
         let previous = installed("previous");
         let mut version = match installed("current") {
             Some(v) => v,
+            // The portable zip has the app right beside this launcher, with no versions to pick from.
+            None if previous.is_none() && root.join(APP_EXE).is_file() => {
+                pass_focus_on();
+                return Command::new(root.join(APP_EXE)).args(args).current_dir(&root).spawn().map(drop).map_err(|e| format!("GrytRS wouldn't start: {e}"));
+            }
             None => {
                 let p = previous.clone().ok_or("GrytRS isn't installed properly. Run its setup again.")?;
                 let _ = std::fs::remove_file(root.join("trial"));
