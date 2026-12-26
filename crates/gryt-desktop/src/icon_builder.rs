@@ -175,6 +175,13 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
         .gap_x_5()
         .child(control("Pattern strength", format!("{}%", pct(spec.ink_alpha)), "icon-ink-alpha", pct(spec.ink_alpha), |s, v| s.ink_alpha = v, cx))
         .child(control("Pattern size", format!("{:.1}x", spec.pattern_scale), "icon-pattern-scale", pct((spec.pattern_scale - 1.0) / 11.0), |s, v| s.pattern_scale = 1.0 + v * 11.0, cx));
+    let apple = (spec.corners - art::APPLE_CORNERS).abs() < 0.005;
+    let corners = div()
+        .flex()
+        .items_end()
+        .gap_4()
+        .child(control("Corners", if apple { "Apple".into() } else { format!("{}%", pct(spec.corners)) }, "icon-corners", pct(spec.corners), |s, v| s.corners = v, cx))
+        .child(chips("icon-corners-preset", &[("0%", 0.0), ("Apple", art::APPLE_CORNERS), ("100%", 1.0)], if apple { art::APPLE_CORNERS } else { spec.corners }, |s, v| s.corners = v));
     let glass_sliders = (spec.owl == Owl::Glass).then(|| {
         div()
             .flex()
@@ -225,6 +232,7 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(preview)
                     .child(div().flex().flex_col().gap_3().flex_1().min_w_0().child(div().flex().flex_col().gap_1().child(label("Owl")).child(owl)).child(swatches).children(glass_sliders)),
             )
+            .child(corners)
             .child(div().flex().flex_col().gap_2().child(label("Pattern")).child(pattern_sliders).child(pattern_grid(&spec, cx)))
             .child(div().flex().gap_2().child(save).child(cancel).children(delete))
             .into_any_element(),
