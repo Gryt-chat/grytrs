@@ -57,6 +57,10 @@ actions!(
         Redo,
         SelectUp,
         SelectDown,
+        PageUp,
+        PageDown,
+        SelectPageUp,
+        SelectPageDown,
         Bold,
         Italic,
         Strike,
@@ -125,6 +129,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-end", SelectTextEnd, None),
         KeyBinding::new("shift-up", SelectUp, None),
         KeyBinding::new("shift-down", SelectDown, None),
+        KeyBinding::new("pageup", PageUp, Some("GrytComposer")),
+        KeyBinding::new("pagedown", PageDown, Some("GrytComposer")),
+        KeyBinding::new("shift-pageup", SelectPageUp, Some("GrytComposer")),
+        KeyBinding::new("shift-pagedown", SelectPageDown, Some("GrytComposer")),
         // A focused field takes Alt+arrows before the voice grip does.
         KeyBinding::new("alt-left", WordLeft, Some("GrytComposer")),
         KeyBinding::new("alt-right", WordRight, Some("GrytComposer")),
@@ -395,14 +403,14 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selected_range.is_empty() {
+        if self.selected_range.is_empty() && !self.writes_page {
             return;
         }
         self.checkpoint();
         let old = self.selected_range.clone();
         let (text, selection) = gryt_core::format_bar::apply(&self.content, old.clone(), format);
         let adding = format == gryt_core::format_bar::Format::Link && !gryt_core::format_bar::active(&self.content, old.clone(), format);
-        self.new_link = if adding { Some(old.start) } else { None };
+        self.new_link = if adding && self.role == Role::Composer { Some(old.start) } else { None };
         let lead = selection.start as isize - old.start as isize;
         let total = text.len() as isize - self.content.len() as isize;
         self.pills.retain_mut(|(r, _)| {
@@ -799,7 +807,7 @@ impl Composer {
     }
 
     fn edit_latest(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.thread || self.disabled || !self.wire_text().trim().is_empty() || !self.staged.is_empty() {
+        if self.role != Role::Composer || self.thread || self.disabled || !self.wire_text().trim().is_empty() || !self.staged.is_empty() {
             return false;
         }
         let (text, names) = {
@@ -858,6 +866,34 @@ impl Composer {
 
     fn select_down(&mut self, _: &SelectDown, _window: &mut Window, cx: &mut Context<Self>) {
         if !self.step_row(1.0, true, cx) {
+            self.select_to(self.content.len(), cx);
+        }
+    }
+
+    fn page_rows(&self) -> f32 {
+        if self.min_rows > 0 { self.min_rows as f32 } else { 10.0 }
+    }
+
+    fn page_up(&mut self, _: &PageUp, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_row(-self.page_rows(), false, cx) {
+            self.move_to(0, cx);
+        }
+    }
+
+    fn page_down(&mut self, _: &PageDown, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_row(self.page_rows(), false, cx) {
+            self.move_to(self.content.len(), cx);
+        }
+    }
+
+    fn select_page_up(&mut self, _: &SelectPageUp, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_row(-self.page_rows(), true, cx) {
+            self.select_to(0, cx);
+        }
+    }
+
+    fn select_page_down(&mut self, _: &SelectPageDown, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_row(self.page_rows(), true, cx) {
             self.select_to(self.content.len(), cx);
         }
     }
@@ -2410,6 +2446,20 @@ impl Render for Composer {
                 .on_action(cx.listener(Self::delete_to_row_start))
                 .on_action(cx.listener(Self::select_up))
                 .on_action(cx.listener(Self::select_down))
+                .when(self.min_rows > 0 || self.writes_page, |d| {
+                    d.on_action(cx.listener(Self::up))
+                        .on_action(cx.listener(Self::down))
+                        .on_action(cx.listener(Self::page_up))
+                        .on_action(cx.listener(Self::page_down))
+                        .on_action(cx.listener(Self::select_page_up))
+                        .on_action(cx.listener(Self::select_page_down))
+                })
+                .when(self.writes_page, |d| {
+                    d.on_action(cx.listener(Self::complete))
+                        .on_action(cx.listener(Self::bold))
+                        .on_action(cx.listener(Self::italic))
+                        .on_action(cx.listener(Self::strike))
+                })
                 .on_action(cx.listener(Self::undo))
                 .on_action(cx.listener(Self::redo))
                 .on_action(cx.listener(Self::copy))
