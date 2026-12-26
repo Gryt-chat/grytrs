@@ -117,15 +117,17 @@ pub fn art(info: Option<&id::Info>, host: &str, name: &str, faded: bool, tall: f
     let own = icon.as_ref().and_then(|u| crate::images::cache().get(u));
     let face = own.clone().unwrap_or_else(|| crate::owls::for_server(name));
     let banner = info.zip(base.as_ref()).and_then(|(i, b)| Some(format!("{b}/banner?v={}", i.banner.as_ref()?)));
+    let moving = info.and_then(|i| i.banner.as_deref()).filter(|v| gryt_core::server_overview::art_is_video(v)).zip(base.as_ref()).map(|(v, b)| format!("{b}/banner/video?v={v}"));
     let picture = banner.as_ref().and_then(|u| crate::images::cache().get(u));
     let colour = info.and_then(|i| i.banner_colour.or_else(|| strip_colour(own.as_ref().and(icon.as_deref()).unwrap_or(name), &face)));
     let strip = div()
-        .h(px(if picture.is_some() { tall } else { 64.0 }))
+        .h(px(if moving.is_some() || picture.is_some() { tall } else { 64.0 }))
         .rounded_t(px(t::radius_md()))
         .w_full()
         .bg(rgb(colour.unwrap_or(t::NEUTRAL_4)))
         .when(faded, |d| d.opacity(0.35))
-        .children(picture.map(|p| gpui::img(p).size_full().rounded_t(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)));
+        .children(moving.as_ref().map(|url| crate::member_card::card_video_faded(url, WIDTH / tall, "none", |i| i.rounded_t(px(t::radius_md())))))
+        .children(picture.filter(|_| moving.is_none()).map(|p| gpui::img(p).size_full().rounded_t(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)));
     let face = div()
         .mt(px(-28.0))
         .size(px(FACE + 8.0))

@@ -477,7 +477,7 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
         return crate::api::limited(state, &ip(), "http:webhook", &crate::api::WEBHOOK);
     }
     let trimmed = path.trim_end_matches('/');
-    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon") || trimmed.eq_ignore_ascii_case("/icon/video") || crate::server_art::Art::at(&trimmed.to_ascii_lowercase()).is_some()) {
+    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon") || trimmed.eq_ignore_ascii_case("/icon/video") || crate::server_art::Art::at(trimmed.to_ascii_lowercase().trim_end_matches("/video")).is_some()) {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
     }
     None
@@ -536,7 +536,7 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
 }
 
 fn art_at(path: &str) -> crate::server_art::Art {
-    crate::server_art::Art::at(path.strip_prefix("/api/server").unwrap_or(path)).expect("the route matched")
+    crate::server_art::Art::at(path.strip_prefix("/api/server").unwrap_or(path).trim_end_matches("/video")).expect("the route matched")
 }
 
 fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Option<&str>) -> Res {
@@ -550,7 +550,8 @@ fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Op
         (&Method::GET | &Method::HEAD, "/info") => info(state, header(req, "authorization"), host),
         (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match"), None, false),
         (&Method::GET | &Method::HEAD, "/icon/video") => crate::server_icon::get(state, header(req, "if-none-match"), header(req, "range"), true),
-        (&Method::GET | &Method::HEAD, "/banner" | "/invite-background") => crate::server_art::get(state, header(req, "if-none-match"), art_at(path)),
+        (&Method::GET | &Method::HEAD, "/banner" | "/invite-background") => crate::server_art::get(state, header(req, "if-none-match"), None, art_at(path), false),
+        (&Method::GET | &Method::HEAD, "/banner/video" | "/invite-background/video") => crate::server_art::get(state, header(req, "if-none-match"), header(req, "range"), art_at(path), true),
         (&Method::DELETE, "/api/server/banner" | "/api/server/invite-background") => crate::server_art::delete(state, header(req, "authorization"), host.unwrap_or("unknown"), art_at(path)),
         (&Method::DELETE, "/api/server/icon") => crate::server_icon::delete(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(req, "authorization"), host.unwrap_or("unknown")),
