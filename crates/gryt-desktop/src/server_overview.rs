@@ -649,7 +649,7 @@ pub fn icon_face(view: &Shared, s: &crate::Overview, can_edit: bool, size: f32, 
                     spread_radius: px(1.0),
                     inset: false,
                 }])
-                .child(crate::server_face(picture, video.as_deref(), |i| i.rounded_full())),
+                .child(crate::server_face(picture, video.as_deref(), true, |i| i.rounded_full())),
         )
         .children(can_edit.then_some(badge))
         .when(can_edit && !busy, |d| {

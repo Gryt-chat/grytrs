@@ -614,7 +614,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             _ => muted_xs("Loading\u{2026}").into_any_element(),
         };
         let head = div().flex().items_center().gap_3()
-            .child(div().flex_none().size(px(32.0)).child(crate::server_face(icon, video.as_deref(), |i| i.rounded(px(t::radius_md())))))
+            .child(div().flex_none().size(px(32.0)).child(crate::server_face(icon, video.as_deref(), true, |i| i.rounded(px(t::radius_md())))))
             .child(div().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(name));
         div().flex().flex_col().gap_2().child(head).child(body)
     }).collect();
