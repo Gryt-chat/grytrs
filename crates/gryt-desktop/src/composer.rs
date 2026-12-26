@@ -2303,8 +2303,16 @@ impl Element for Line {
             }
             for (range, url) in &emoji {
                 let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
-                let Some(picture) = crate::chat::emoji_picture(url, cx).filter(|_| a.y == b.y) else { continue };
+                if a.y != b.y {
+                    continue;
+                }
                 let side = font * 1.4;
+                let Some(picture) = crate::chat::emoji_picture(url, cx) else {
+                    let x = f32::from(bounds.origin.x - scroll_x + (a.x + b.x) / 2.0) - side / 2.0;
+                    let at = Bounds::new(point(px(x), bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0), size(px(side), px(side)));
+                    window.paint_quad(gpui::fill(at, rgb(t::NEUTRAL_4)).corner_radii(px(side / 2.0)));
+                    continue;
+                };
                 let dims = picture.size(0);
                 let wide = side * dims.width.0 as f32 / (dims.height.0 as f32).max(1.0);
                 let x = f32::from(bounds.origin.x - scroll_x + (a.x + b.x) / 2.0) - wide / 2.0;

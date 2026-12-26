@@ -1650,7 +1650,8 @@ impl Client {
                 R::GripAt(what) => match what.split_once(' ') {
                     Some(("drag", x)) => {
                         if let Ok(at) = x.trim().parse::<f32>() {
-                            self.grip_dragged(at + self.shared.lock().expect("ui state").middle_left() + 8.0);
+                            let left = self.shared.lock().expect("ui state").middle_left();
+                            self.grip_dragged(at + left + 8.0);
                         }
                     }
                     _ => match what.trim() {

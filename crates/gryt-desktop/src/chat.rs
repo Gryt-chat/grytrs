@@ -416,8 +416,11 @@ impl gpui::Element for Pills {
             let run = &placed[i..j];
             let mut x = (run[0].x0 + run[0].x1 - run[0].wide) / 2.0;
             for p in run {
+                let bounds = gpui::Bounds::new(gpui::point(px(x), px(p.top)), gpui::size(px(p.wide), px(p.side)));
+                if p.picture.is_none() {
+                    window.paint_quad(gpui::fill(bounds, rgb(t::NEUTRAL_4)).corner_radii(px(p.side / 2.0)));
+                }
                 if let Some(picture) = &p.picture {
-                    let bounds = gpui::Bounds::new(gpui::point(px(x), px(p.top)), gpui::size(px(p.wide), px(p.side)));
                     let _ = window.paint_image(bounds, bounds, gpui::Corners::default(), picture.clone(), if self.still { 0 } else { crate::emoji_motion::frame(picture, window) }, false);
                 }
                 x += p.wide;
@@ -1298,7 +1301,7 @@ fn reaction_face_on(src: &str, size: f32, base: &str, cx: &mut gpui::App) -> Opt
     crate::emoji_pack::picture(src, size, cx).or_else(|| {
         let name = src.strip_prefix(':')?.strip_suffix(':')?;
         let (base, cache) = (base.to_string(), crate::custom_emoji::cache());
-        let gap = || div().flex_none().size(px(size)).into_any_element();
+        let gap = || loading_emoji(size);
         let Some(custom) = cache.get(&base).into_iter().find(|c| c.name == name) else {
             return Some(if cache.loaded(&base) { missing_emoji(name, size, cx) } else { gap() });
         };
@@ -1307,6 +1310,10 @@ fn reaction_face_on(src: &str, size: f32, base: &str, cx: &mut gpui::App) -> Opt
             None => gap(),
         })
     })
+}
+
+pub(crate) fn loading_emoji(size: f32) -> AnyElement {
+    div().flex_none().size(px(size)).rounded_full().bg(rgb(t::NEUTRAL_4)).into_any_element()
 }
 
 pub(crate) fn missing_emoji(name: &str, size: f32, cx: &mut gpui::App) -> AnyElement {
@@ -1370,12 +1377,10 @@ fn emoji_cell(
         .rounded(px(t::radius_control()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .children(glyph.map(|g| crate::emoji_pack::picture(g, 28.0, cx).unwrap_or_else(|| if crate::emoji_pack::in_pack(g) { div().size(px(6.0)).rounded_full().bg(rgb(t::NEUTRAL_6)).into_any_element() } else { div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g).into_any_element() })))
-        .children(picture.map(|image| {
-            gpui::img(image)
-                .id("emoji-face")
-                .size(px(28.0))
-                .object_fit(gpui::ObjectFit::Contain)
+        .children(glyph.map(|g| crate::emoji_pack::picture(g, 28.0, cx).unwrap_or_else(|| if crate::emoji_pack::in_pack(g) { loading_emoji(28.0) } else { div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g).into_any_element() })))
+        .children(custom.is_some().then(|| match picture {
+            Some(image) => gpui::img(image).id("emoji-face").size(px(28.0)).object_fit(gpui::ObjectFit::Contain).into_any_element(),
+            None => loading_emoji(28.0),
         }))
         .on_release(move |_, window, cx| {
             let _ = client.update(cx, |this, cx| {
@@ -1439,12 +1444,15 @@ pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Comp
         (false, false) => gpui::Anchor::TopRight,
     };
     Some(
-        gpui::anchored()
-            .position(at)
-            .anchor(corner)
-            .snap_to_window_with_margin(px(8.0))
-            .child(picker(&id, view, search, scroll, cx))
-            .into_any_element(),
+        gpui::deferred(
+            gpui::anchored()
+                .position(at)
+                .anchor(corner)
+                .snap_to_window_with_margin(px(8.0))
+                .child(picker(&id, view, search, scroll, cx)),
+        )
+        .with_priority(2)
+        .into_any_element(),
     )
 }
 
