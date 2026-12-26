@@ -409,7 +409,11 @@ fn pattern_swatch(i: usize, c1: &str, pattern: Option<&'static str>, picked: boo
 
 // `ChannelLookField`: the poster on top, its controls in a 14rem column, the patterns beside them.
 pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
-    let poster = view.edit_poster.clone();
+    let id = view.edit_item.as_ref().and_then(|i| i.channel_id.clone()).unwrap_or_default();
+    let channel = view.channels.iter().find(|c| c.id == id);
+    // A poster sits at the top of message history, and readme and forum channels have none.
+    let shows_poster = channel.is_none_or(|c| !matches!(c.layout.as_deref(), Some("readme" | "forum")));
+    let poster = view.edit_poster.clone().filter(|_| shows_poster);
     let parsed = cp::parse(poster.as_ref());
     let layout = poster.as_ref().and_then(|p| p.get("layout")).and_then(Value::as_str).unwrap_or("none").to_string();
     let gradient = poster.as_ref().and_then(|p| p.get("fill")).and_then(Value::as_str) == Some("gradient");
@@ -436,8 +440,6 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     };
 
     let mut out = div().flex().flex_col().gap_4();
-    let id = view.edit_item.as_ref().and_then(|i| i.channel_id.clone()).unwrap_or_default();
-    let channel = view.channels.iter().find(|c| c.id == id);
     let takes_icon = channel.is_some_and(|c| c.takes_icon);
     let (words, shade) = parsed.as_ref().map_or((true, 100), |p| (p.words, p.shade));
     let angle = parsed.as_ref().map_or(0, |p| p.style.angle);
@@ -451,7 +453,8 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
     let chosen = |list: &[(&str, &str)], v: &str| list.iter().find(|(_, w)| *w == v).map_or(String::new(), |(l, _)| (*l).to_string());
     let options = |list: &[(&str, &str)]| list.iter().map(|(l, v)| ((*l).to_string(), Some((*v).to_string()))).collect::<Vec<_>>();
     let column: gpui::Length = if two { px(224.0).into() } else { gpui::relative(1.0).into() };
-    let mut controls = div().flex().flex_col().gap_4().w(column).flex_none().child(field(
+    let mut controls = div().flex().flex_col().gap_4().w(column).flex_none();
+    controls = controls.children(shows_poster.then(|| field(
         "Poster",
         crate::create_channel::menu_large(
             "look-poster",
@@ -462,7 +465,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             std::rc::Rc::new(|this, value| this.pick_edit_option(Menu::Poster, value)),
             cx,
         ),
-    ));
+    )));
     if poster.is_some() {
         if !quiet {
             controls = controls.child(field(
@@ -479,7 +482,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
             ));
         }
     }
-    if takes_icon {
+    if takes_icon && shows_poster {
         let uploading = UPLOADING.load(Ordering::Relaxed);
         let label = if uploading { "Uploading\u{2026}" } else if media { "Choose another file" } else { "Upload picture or video" };
         controls = controls.child(ui::button("look-media", ui::Tone::Neutral, ui::Size::Medium).w_full().child(ui::lift(label)).on_release(cx.listener(|_, _, _, cx| {

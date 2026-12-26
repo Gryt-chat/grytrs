@@ -5360,19 +5360,22 @@ pub fn pane(
             let end = if floating { dock_room() } else { 0.0 };
             let bar = crate::ui::list_scrollbar("messages-bar", &list, end).map(|b| div().absolute().top_0().left_0().right(px(BAR_INSET)).bottom(px(end)).child(b));
             let room = if bar.is_some() { crate::ui::SCROLLBAR + BAR_INSET } else { 0.0 };
+            let frozen = crate::panel_motion::chat_width(crate::probe::bounds(MESSAGES_PROBE).map(|b| (f32::from(b.size.width), f32::from(b.right()) - view.middle_left())));
             div()
                 .relative()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
+                .when(frozen.is_some(), |d| d.overflow_hidden())
+                .child(crate::probe::probe(MESSAGES_PROBE))
                 .children(crate::dm_pattern::behind_messages())
                 .child(
                     gpui::list(
                         list,
                         cx.processor(|this, ix: usize, window, cx| {
                             SCALE.store(window.scale_factor().to_bits(), std::sync::atomic::Ordering::Relaxed);
-                            let view = crate::shown(this.shared.lock().expect("ui state").clone());
+                            let view = row_view(this);
                             let actions = this.actions.clone();
                             let drawn = row(ix, &view, &actions, cx);
                             match view.messages.get(ix) {
@@ -5382,6 +5385,7 @@ pub fn pane(
                         }),
                     )
                     .flex_1()
+                    .when_some(frozen, |l, w| l.w(px(w)).flex_shrink_0())
                     .pr(px(room))
                     .when(floating, |l| l.pb(px(dock_room()))),
                 )
@@ -5397,6 +5401,25 @@ pub fn pane(
 static DOCK_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 const BAR_INSET: f32 = 3.0;
+
+thread_local!(static ROW_VIEW: std::cell::RefCell<Option<(u64, std::rc::Rc<Shared>)>> = const { std::cell::RefCell::new(None) });
+
+// `shown` clones every conversation's cache, so the rows of one frame share a single copy instead of one each.
+fn row_view(this: &Client) -> std::rc::Rc<Shared> {
+    let frame = crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed);
+    ROW_VIEW.with(|held| {
+        let mut held = held.borrow_mut();
+        match &*held {
+            Some((f, view)) if *f == frame => view.clone(),
+            _ => {
+                let view = std::rc::Rc::new(crate::shown(this.shared.lock().expect("ui state").clone()));
+                *held = Some((frame, view.clone()));
+                view
+            }
+        }
+    })
+}
+const MESSAGES_PROBE: &str = "messages-column";
 
 fn dock_room() -> f32 {
     match DOCK_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) {
