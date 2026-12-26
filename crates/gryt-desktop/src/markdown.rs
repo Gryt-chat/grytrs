@@ -245,7 +245,7 @@ fn is_shortcode(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
 }
 
-const PILL_SIDE: &str = "\u{2009}";
+const PILL_SIDE: &str = "\u{2009}\u{2009}";
 
 struct Out {
     text: String,
@@ -742,10 +742,10 @@ three")), [0.0, 0.0, 1.5]);
         let ctx = Ctx { me: "abc", ..Ctx::default() };
         let mine = parse_with("[@me](mention:abc)", &ctx)[0].line.clone();
         let theirs = parse_with("[@you](mention:xyz)", &ctx)[0].line.clone();
-        assert_eq!(mine.text, "\u{2009}@me\u{2009}");
-        assert_eq!(theirs.text, "\u{2009}@you\u{2009}");
+        assert_eq!(mine.text, format!("{PILL_SIDE}@me{PILL_SIDE}"));
+        assert_eq!(theirs.text, format!("{PILL_SIDE}@you{PILL_SIDE}"));
         assert_ne!(mine.pills[0].1, theirs.pills[0].1, "accent-a5 when it named you, accent-a3 when it did not");
-        assert_eq!(mine.pills[0].0, 3..6);
+        assert_eq!(mine.pills[0].0, PILL_SIDE.len()..PILL_SIDE.len() + 3);
         assert_eq!(mine.highlights[0].1.background_color, None, "the tint is painted round, behind the text");
         assert!(mine.links.is_empty(), "a user pill goes nowhere");
     }
