@@ -11,7 +11,8 @@ const TEXT_MAX: usize = 40_000;
 const TITLE_MAX: usize = 80;
 const PAGES_MAX: i64 = 100;
 const ATTACHMENTS_MAX: usize = 50;
-const SWITCHES: [&str; 5] = ["front", "pic", "toc", "next", "by"];
+// `cover` is the front page's banner, `pic` a page's.
+const SWITCHES: [&str; 6] = ["front", "cover", "pic", "toc", "next", "by"];
 
 // What somebody who hasn't agreed to the rules can't do yet.
 pub(crate) const HELD_BACK: &[Permission] = &[
