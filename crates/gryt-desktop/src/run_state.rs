@@ -47,7 +47,7 @@ struct Held {
 
 static HELD: Mutex<Option<Held>> = Mutex::new(None);
 
-fn path() -> Option<std::path::PathBuf> {
+pub fn path() -> Option<std::path::PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("running.json"))
 }
 
@@ -77,14 +77,21 @@ fn save(run: &Run) {
     }
 }
 
-pub fn begin(restarted: bool, crashed: bool) {
-    let Some(file) = lock(restarted) else { return };
+fn died(last: &Run, restarted: bool, booted: Option<i64>) -> bool {
+    !restarted && booted.is_none_or(|at| last.started > at)
+}
+
+// What the last run left: None when another copy has this profile, else whether it died without quitting.
+pub fn begin(restarted: bool, crashed: bool) -> Option<bool> {
+    let file = lock(restarted)?;
     let now = crate::now_ms();
     let last = path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Run::parse(&t));
+    let died = last.as_ref().is_some_and(|l| died(l, restarted, crate::native_crash::booted_ms()));
     let waiting = last.and_then(|l| to_rejoin(&l, restarted && !crashed, now));
     let run = Run { started: now, seen: now, rejoined: false, call: waiting.clone() };
     save(&run);
     *HELD.lock().expect("run state") = Some(Held { _lock: file, run, waiting });
+    Some(died)
 }
 
 pub fn waiting() -> Option<Call> {
@@ -145,8 +152,18 @@ mod tests {
     }
 
     #[test]
+    fn a_restart_or_a_machine_that_went_down_is_no_crash() {
+        let last = Run { started: 1_000, ..Run::default() };
+        assert!(died(&last, false, Some(500)));
+        assert!(died(&last, false, None));
+        assert!(!died(&last, true, Some(500)));
+        assert!(!died(&last, false, Some(1_500)));
+        assert!(crate::native_crash::booted_ms().is_some_and(|at| at > 0 && at < crate::now_ms()));
+    }
+
+    #[test]
     fn quitting_leaves_nothing_to_rejoin() {
-        begin(false, false);
+        assert_eq!(begin(false, false), Some(false));
         note(Some(Call { host: "h".into(), channel: "c".into(), muted: false, deafened: false }));
         assert!(path().unwrap().exists());
         quit();

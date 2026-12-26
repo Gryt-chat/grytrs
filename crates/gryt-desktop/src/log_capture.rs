@@ -5,7 +5,11 @@ use gryt_core::bug_report as br;
 
 static LINES: Mutex<VecDeque<(i64, String)>> = Mutex::new(VecDeque::new());
 
+// On disk as well, since a crash in native code takes the lines in memory with it.
+static KEPT: Mutex<Option<(std::fs::File, usize)>> = Mutex::new(None);
+
 const CHUNK: usize = 4096;
+const KEPT_MAX: usize = 1 << 20;
 
 // Captured lines go into bug reports, so a URL from a message is logged by its host alone.
 pub fn host(url: &str) -> &str {
@@ -18,9 +22,29 @@ pub fn variant(value: &impl std::fmt::Debug) -> String {
     format!("{value:?}").split([' ', '{', '(']).next().unwrap_or_default().to_string()
 }
 
+fn write_kept(line: &str) {
+    use std::io::{Seek, Write};
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((file, size)) = kept.as_mut() else { return };
+    if *size > KEPT_MAX {
+        let _ = file.set_len(0).and_then(|_| file.rewind());
+        *size = 0;
+    }
+    *size += line.len() + 1;
+    let _ = file.write_all(format!("{line}\n").as_bytes());
+}
+
+pub fn keep(path: &std::path::Path) {
+    let held = LINES.lock().unwrap_or_else(|e| e.into_inner());
+    *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = std::fs::File::create(path).ok().map(|f| (f, 0));
+    held.iter().for_each(|(_, line)| write_kept(line));
+}
+
 fn push(at: i64, text: &str) {
     let mut held = LINES.lock().unwrap_or_else(|e| e.into_inner());
-    held.push_back((at, br::log_line(at, text)));
+    let line = br::log_line(at, text);
+    write_kept(&line);
+    held.push_back((at, line));
     while held.len() > br::LOG_MAX_LINES || held.front().is_some_and(|(t, _)| *t < at - br::LOG_WINDOW_MS) {
         held.pop_front();
     }
