@@ -46,6 +46,7 @@ pub struct Spec {
     pub frost: f64,
     pub fill: f64,
     pub refraction: f64,
+    pub corners: f64,
 }
 
 pub const STYLES: [(&str, &str); 8] = [
@@ -108,6 +109,7 @@ impl Spec {
             frost: 0.3,
             fill: 0.2,
             refraction: 0.5,
+            corners: APPLE_CORNERS,
         };
         match style {
             "night" => base([bg.clone(), bg.clone()], accent.clone(), light, second, bg),
@@ -175,7 +177,7 @@ impl Spec {
         json!({
             "owl": self.owl.key(), "tile": self.tile, "body": self.body, "face": self.face, "wing": self.wing,
             "eye": self.eye, "pattern": self.pattern, "ink": self.ink, "inkAlpha": self.ink_alpha, "patternScale": self.pattern_scale,
-            "frost": self.frost, "fill": self.fill, "refraction": self.refraction,
+            "frost": self.frost, "fill": self.fill, "refraction": self.refraction, "corners": self.corners,
         })
     }
 
@@ -195,6 +197,7 @@ impl Spec {
             frost: v["frost"].as_f64().unwrap_or(0.3).clamp(0.0, 1.0),
             fill: v["fill"].as_f64().unwrap_or(0.2).clamp(0.0, 1.0),
             refraction: v["refraction"].as_f64().unwrap_or(0.5).clamp(0.0, 1.0),
+            corners: v["corners"].as_f64().unwrap_or(APPLE_CORNERS).clamp(0.0, 1.0),
         })
     }
 
@@ -222,12 +225,46 @@ const EYE_R: &str = "M637.617 445.204C665.591 435.093 696.445 449.712 706.342 47
 const BEAK: &str = "M512.359 573.191C572.603 573.544 536.569 640.612 516.085 676.829C514.504 679.626 510.416 679.514 508.945 676.658C490.115 640.101 452.322 573.191 512.359 573.191Z";
 
 const OWL: &str = "translate(112 112) scale(0.78125)";
-const TILE: &str = "<rect x='112' y='112' width='800' height='800' rx='196'/>";
+// How far the corner curve runs into the sides: 0 is a plain rounded corner, 0.6 matches Apple's icons.
+pub const APPLE_CORNERS: f64 = 0.6;
+// macOS draws its icon tile 824 wide with a 185.4 corner, so 22.5% of the side.
+const TILE_RADIUS: f64 = 180.0;
 
-fn svg(size: u32, defs: &str, body: &str) -> String {
+// Smoothed corner as Figma describes it: an arc in the middle, eased into each side by two cubics.
+fn corner(smoothing: f64) -> [f64; 6] {
+    let (r, s) = (TILE_RADIUS, smoothing.clamp(0.0, 1.0));
+    let p = (1.0 + s) * r;
+    let arc = (90.0 * (1.0 - s)).to_radians();
+    let l = (arc / 2.0).sin() * r * std::f64::consts::SQRT_2;
+    let alpha = (std::f64::consts::FRAC_PI_2 - arc) / 2.0;
+    let beta = (45.0 * s).to_radians();
+    let c = r * (alpha / 2.0).tan() * beta.cos();
+    let d = c * beta.tan();
+    let b = ((p - l - c - d) / 3.0).max(0.0);
+    [2.0 * b, b, c, d, l, p]
+}
+
+fn tile_path(smoothing: f64) -> String {
+    let [a, b, c, d, l, p] = corner(smoothing);
+    let (lo, hi, r) = (112.0, 912.0, TILE_RADIUS);
+    let (ab, abc, bc) = (a + b, a + b + c, b + c);
+    format!(
+        "<path d='M{:.2} {lo}c{a:.2} 0 {ab:.2} 0 {abc:.2} {d:.2}a{r} {r} 0 0 1 {l:.2} {l:.2}c{d:.2} {c:.2} {d:.2} {bc:.2} {d:.2} {abc:.2}\
+         L{hi} {:.2}c0 {a:.2} 0 {ab:.2} {:.2} {abc:.2}a{r} {r} 0 0 1 {:.2} {l:.2}c{:.2} {d:.2} {:.2} {d:.2} {:.2} {d:.2}\
+         L{:.2} {hi}c{:.2} 0 {:.2} 0 {:.2} {:.2}a{r} {r} 0 0 1 {:.2} {:.2}c{:.2} {:.2} {:.2} {:.2} {:.2} {:.2}\
+         L{lo} {:.2}c0 {:.2} 0 {:.2} {d:.2} {:.2}a{r} {r} 0 0 1 {l:.2} {:.2}c{c:.2} {:.2} {bc:.2} {:.2} {abc:.2} {:.2}Z'/>",
+        hi - p,
+        hi - p, -d, -l, -c, -bc, -abc,
+        lo + p, -a, -ab, -abc, -d, -l, -l, -d, -c, -d, -bc, -d, -abc,
+        lo + p, -a, -ab, -abc, -l, -d, -d, -d,
+    )
+}
+
+fn svg(size: u32, corners: f64, defs: &str, body: &str) -> String {
+    let tile = tile_path(corners);
     format!(
         "<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='{size}' viewBox='0 0 1024 1024'>\
-         <defs><clipPath id='icon-clip'>{TILE}</clipPath>\
+         <defs><clipPath id='icon-clip'>{tile}</clipPath>\
          <linearGradient id='icon-tile' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='{{T0}}'/><stop offset='1' stop-color='{{T1}}'/></linearGradient>\
          {defs}</defs>{body}</svg>"
     )
@@ -256,7 +293,7 @@ fn pattern_svg(spec: &Spec) -> String {
 
 fn backdrop(spec: &Spec, size: u32) -> String {
     let body = format!("<g clip-path='url(#icon-clip)'><rect x='112' y='112' width='800' height='800' fill='url(#icon-tile)'/></g>{}", pattern_svg(spec));
-    svg(size, "", &body).replace("{T0}", &spec.tile[0]).replace("{T1}", &spec.tile[1])
+    svg(size, spec.corners, "", &body).replace("{T0}", &spec.tile[0]).replace("{T1}", &spec.tile[1])
 }
 
 fn owl_svg(spec: &Spec) -> String {
@@ -608,6 +645,17 @@ mod tests {
     fn refraction_pulls_inward_at_the_rim_and_not_at_the_flat() {
         assert!(glass::displacement(0.1, 20.0, 8.0, 1.5) > 0.5);
         assert!(glass::displacement(1.0, 20.0, 8.0, 1.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn every_corner_amount_meets_the_sides_where_it_should() {
+        for s in [0.0, APPLE_CORNERS, 1.0] {
+            let [a, b, c, d, l, p] = corner(s);
+            assert!(b >= 0.0 && p <= 400.0, "{s}");
+            assert!((a + b + c + d + l - p).abs() < 1e-9, "{s}");
+        }
+        assert_eq!(corner(0.0)[5], TILE_RADIUS);
+        assert!(!tile_path(APPLE_CORNERS).contains("NaN"));
     }
 
     #[test]
