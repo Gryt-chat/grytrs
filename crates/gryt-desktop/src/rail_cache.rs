@@ -22,7 +22,7 @@ pub struct Inputs<'a> {
 pub fn key(i: &Inputs) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for item in i.items {
-        (&item.host, &item.name, item.unread, item.mentions, item.failed, item.awaiting, item.link as u8, item.starting, item.call, item.icon.as_ref().map(|i| std::sync::Arc::as_ptr(i) as usize), item.video.is_some()).hash(&mut h);
+        (&item.host, &item.name, item.unread, item.mentions, item.failed, item.awaiting, item.link as u8, item.starting, item.call, item.others_in_voice, item.icon.as_ref().map(|i| std::sync::Arc::as_ptr(i) as usize), item.video.is_some()).hash(&mut h);
     }
     (i.items.len(), i.active, i.dms_open, i.discovery, i.zoom.to_bits(), i.dragging, crate::theme::generation(), crate::theme::is_light(), crate::dms_later::is_open()).hash(&mut h);
     h.finish()
@@ -52,6 +52,7 @@ mod tests {
             link: Default::default(),
             starting: false,
             call: None,
+            others_in_voice: false,
             icon: None,
             video: None,
             moving: false,
@@ -68,6 +69,9 @@ mod tests {
         assert_eq!(key(&inputs(&a)), key(&inputs(&a)));
         let unread = [item("a", 0), item("b", 3)];
         assert_ne!(key(&inputs(&a)), key(&inputs(&unread)));
+        let mut talking = [item("a", 0), item("b", 0)];
+        talking[1].others_in_voice = true;
+        assert_ne!(key(&inputs(&a)), key(&inputs(&talking)));
         let swapped = [item("b", 0), item("a", 0)];
         assert_ne!(key(&inputs(&a)), key(&inputs(&swapped)));
         assert_ne!(key(&inputs(&a)), key(&Inputs { active: 1, ..inputs(&a) }));
