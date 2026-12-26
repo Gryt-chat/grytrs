@@ -121,6 +121,22 @@ fn parsed(s: Option<String>) -> Value {
     s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
+// An uploaded banner goes out with what a reader needs before it loads: its kind, shape and colours.
+fn banner_out(db: &Connection, s: Option<String>) -> Value {
+    let mut v = parsed(s);
+    let Some(file) = v["file"].as_str().map(String::from) else { return v };
+    let row = db.query_row("SELECT mime, width, height, palette FROM main.files WHERE file_id = ?", [&file], |r| {
+        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<String>>(3)?))
+    });
+    if let (Ok((mime, width, height, palette)), Some(out)) = (row, v.as_object_mut()) {
+        out.insert("mime".into(), json!(mime));
+        out.insert("width".into(), json!(width));
+        out.insert("height".into(), json!(height));
+        out.insert("palette".into(), parsed(palette));
+    }
+    v
+}
+
 // What the channel list needs, sent with the channel. The text comes with `readme:get`.
 pub(crate) fn describe(db: &Connection, channel_id: &str) -> rusqlite::Result<Option<Value>> {
     if !is_book(db, channel_id)? {
@@ -135,11 +151,11 @@ pub(crate) fn describe(db: &Connection, channel_id: &str) -> rusqlite::Result<Op
         .query_map([channel_id], |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?, "kind": r.get::<_, String>(2)?, "nested": r.get::<_, bool>(3)?,
-                "own": parsed(r.get(4)?), "banner": parsed(r.get(5)?), "gate": r.get::<_, bool>(6)?, "changedBy": r.get::<_, Option<String>>(7)?, "changedAt": r.get::<_, String>(8)?,
+                "own": parsed(r.get(4)?), "banner": banner_out(db, r.get(5)?), "gate": r.get::<_, bool>(6)?, "changedBy": r.get::<_, Option<String>>(7)?, "changedAt": r.get::<_, String>(8)?,
             }))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(Some(json!({ "defaults": parsed(Some(defaults)), "banner": parsed(banner), "pages": pages })))
+    Ok(Some(json!({ "defaults": parsed(Some(defaults)), "banner": banner_out(db, banner), "pages": pages })))
 }
 
 fn fail(conn: &Conn, error: &str, message: &str) {

@@ -285,9 +285,10 @@ impl Images {
         let used: Arc<Mutex<HashMap<String, Use>>> = Arc::new(Mutex::new(HashMap::new()));
         let (tx, rx) = channel::<String>();
         let rx = Arc::new(Mutex::new(rx));
+        let tries: Arc<Mutex<HashMap<String, u32>>> = Arc::new(Mutex::new(HashMap::new()));
         // Several fetchers, so one slow URL can't hold up every avatar and emoji behind it.
         for _ in 0..4 {
-            let (rx, into, count, used) = (rx.clone(), held.clone(), unreadable.clone(), used.clone());
+            let (rx, into, count, used, again, tries) = (rx.clone(), held.clone(), unreadable.clone(), used.clone(), tx.clone(), tries.clone());
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -296,6 +297,7 @@ impl Images {
                 loop {
                     let Ok(url) = rx.lock().expect("images").recv() else { break };
                     let bundled = url.starts_with(crate::emoji_pack::PREFIX) || local_allowed(&url);
+                    let mut wait = None;
                     let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
                         Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
                         None if url.starts_with(crate::emoji_pack::PREFIX) => crate::emoji_pack::bytes(&url)
@@ -338,14 +340,27 @@ impl Images {
                         }
                         Ok(r) => {
                             eprintln!("image    {} for {}", r.status, crate::log_capture::host(&url));
+                            wait = matches!(r.status, 202 | 503).then(|| r.retry_after.as_deref().and_then(|s| s.trim().parse::<u64>().ok()));
                             None
                         }
                         Err(e) => {
                             eprintln!("image    {e} for {}", crate::log_capture::host(&url));
+                            wait = url.starts_with("http").then_some(None);
                             None
                         }
                     };
                     let key = gryt_core::files::cache_key(&url);
+                    // A fresh upload is held back while the server's worker checks it, so ask again for a couple of minutes.
+                    if let Some(after) = wait {
+                        let n = *tries.lock().expect("images").entry(key.clone()).and_modify(|n| *n += 1).or_insert(0);
+                        if n < 7 {
+                            let (again, url) = (again.clone(), url.clone());
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_secs(after.unwrap_or(1 << n).clamp(1, 30)));
+                                let _ = again.send(url);
+                            });
+                        }
+                    }
                     if let Some(image) = &image {
                         used.lock().expect("images").insert(key.clone(), Use { bytes: decoded_bytes(image), at: crate::now_ms() });
                     }
