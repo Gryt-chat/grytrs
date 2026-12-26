@@ -296,6 +296,17 @@ pub fn leave_body(name: &str, leaving: bool) -> String {
     }
 }
 
+pub fn leave_dms(conversations: &[crate::dm::Conversation]) -> Option<String> {
+    let names: Vec<String> = conversations.iter().filter(|c| c.last_message_at.is_some()).map(crate::dm::conversation_title).collect();
+    let who = match names.as_slice() {
+        [] => return None,
+        [one] => one.clone(),
+        [first @ .., last] if names.len() <= 3 => format!("{} and {last}", first.join(", ")),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} others", rest.len()),
+    };
+    Some(format!("You won\u{2019}t see your messages with {who} until you join again. If everyone in a conversation leaves, its messages are deleted."))
+}
+
 pub fn leave_confirm(leaving: bool) -> &'static str {
     if leaving { "Leave server" } else { "Remove from sidebar" }
 }
@@ -320,6 +331,21 @@ mod tests {
             }
         });
         host
+    }
+
+    #[test]
+    fn leaving_names_the_conversations_with_messages() {
+        let dm = |name: &str, last: Option<&str>| crate::dm::Conversation {
+            other: Some(crate::dm::Participant { nickname: name.into(), ..Default::default() }),
+            last_message_at: last.map(Into::into),
+            ..Default::default()
+        };
+        let said = |names: &[&str]| leave_dms(&names.iter().map(|n| dm(n, Some("2026-12-26"))).collect::<Vec<_>>()).unwrap_or_default();
+        assert_eq!(leave_dms(&[dm("Rabbit", None)]), None);
+        assert!(said(&["Rabbit"]).contains("with Rabbit until"));
+        assert!(said(&["Rabbit", "Orchid"]).contains("with Rabbit and Orchid until"));
+        assert!(said(&["Rabbit", "Orchid", "Fern"]).contains("with Rabbit, Orchid and Fern until"));
+        assert!(said(&["Rabbit", "Orchid", "Fern", "Moss"]).contains("with Rabbit, Orchid and 2 others until"));
     }
 
     #[tokio::test(flavor = "current_thread")]
