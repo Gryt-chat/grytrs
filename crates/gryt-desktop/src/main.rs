@@ -4896,9 +4896,14 @@ impl Client {
     }
 
     pub fn back_to_call(&mut self) {
+        self.shared.lock().expect("ui state").capsule_card = false;
+        let on = self.servers.iter().position(|s| s.shared.lock().expect("ui state").in_voice.is_some());
+        if let Some(ix) = on.filter(|ix| *ix != self.active) {
+            self.leave_dms();
+            self.switch_to(ix);
+        }
         let channel = {
             let mut st = self.shared.lock().expect("ui state");
-            st.capsule_card = false;
             st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
             st.in_voice.clone()
         };
@@ -4907,7 +4912,13 @@ impl Client {
                 self.shared.lock().expect("ui state").panel = Panel::Messages;
                 self.open_dm(&id);
             }
-            Some(id) => self.open_channel(&id),
+            Some(id) => {
+                self.leave_dms();
+                // The server refuses history for a voice channel with its text chat off.
+                if self.shared.lock().expect("ui state").channels.iter().any(|c| c.id == id && c.text_in_voice) {
+                    self.open_channel(&id);
+                }
+            }
             None => {}
         }
     }
@@ -11953,6 +11964,7 @@ pub struct RailItem {
     pub link: gryt_core::server_ring::Link,
     pub starting: bool,
     pub call: Option<(bool, bool)>,
+    pub others_in_voice: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -12039,7 +12051,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                             let face = div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
-                                .aria_label(item.name.clone())
+                                .aria_label(if item.others_in_voice { format!("{}, someone in voice", item.name) } else { item.name.clone() })
                                 .aria_selected(selected)
                                 .relative()
                                 .child(
@@ -12065,7 +12077,10 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                     let host = item.host.clone();
                                     move |over, _, _| rail_hover::point(rail_hover::Target::Card(host.clone()), *over)
                                 })
-                                .children(item.call.map(|(live, transmitting)| {
+                                .children(match item.call {
+                                    Some((live, transmitting)) => Some((if live { t::ACCENT_9 } else { t::WARNING_9 }, if transmitting { icons::MICROPHONE_FILL } else { icons::MICROPHONE_SLASH_FILL }, 8.0, t::ON_ACCENT)),
+                                    None => item.others_in_voice.then_some((t::SUCCESS_9, icons::USERS_THREE_FILL, 10.0, t::ON_ACCENT)),
+                                }.map(|(fill, icon, side, ink)| {
                                     div()
                                         .absolute()
                                         .top(px(-2.0))
@@ -12077,8 +12092,8 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         .rounded_full()
                                         .border_2()
                                         .border_color(rgb(t::NEUTRAL_1))
-                                        .bg(rgb(if live { t::ACCENT_9 } else { t::WARNING_9 }))
-                                        .child(icons::icon(if transmitting { icons::MICROPHONE_FILL } else { icons::MICROPHONE_SLASH_FILL }, 8.0, t::ON_ACCENT))
+                                        .bg(rgb(fill))
+                                        .child(icons::icon(icon, side, ink))
                                 }))
                                 .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
                                     div()
@@ -12638,6 +12653,7 @@ impl Render for Client {
                         let live = st.call_since.is_some();
                         (live, live && !(st.muted || st.server_muted))
                     }),
+                    others_in_voice: st.link != gryt_core::server_ring::Link::Down && !gryt_core::rail_card::voice_nicknames(&st.roster).is_empty(),
                 }
             })
             .collect();
