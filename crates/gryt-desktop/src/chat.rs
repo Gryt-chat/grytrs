@@ -4782,7 +4782,7 @@ fn emoji_group_icon(label: &str) -> &'static str {
     }
 }
 
-fn format_icon(format: gryt_core::format_bar::Format) -> &'static str {
+pub(crate) fn format_icon(format: gryt_core::format_bar::Format) -> &'static str {
     use crate::icons;
     use gryt_core::format_bar::Format;
     match format {

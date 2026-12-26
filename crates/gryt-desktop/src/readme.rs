@@ -174,7 +174,7 @@ pub fn pane(view: &Shared, channel: &crate::ChannelRow, book: &Book, fields: &Fi
         s.1.clone()
     });
     let body = match (editing, page) {
-        (Some(edit), _) => editor(view, edit, fields, width, window, cx),
+        (Some(edit), _) => editor(view, edit, fields, width, cx),
         (None, Some(page)) => article(view, channel, book, at.unwrap_or(0), page, width, &scroll, &fields.actions, cx),
         (None, None) if book.pages.is_empty() => empty(view, channel, cx),
         (None, None) => front(view, channel, book, cx),
@@ -816,7 +816,7 @@ fn rule_list(list: &[(String, String)], m: &Message, ix: usize, view: &Shared, a
         .into_any_element()
 }
 
-fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, window: &Window, cx: &mut Context<Client>) -> AnyElement {
+fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut Context<Client>) -> AnyElement {
     let (title, body) = (&fields.title, &fields.body);
     let wide = width > 940.0;
     let has_poll = edit.poll.is_some();
@@ -847,16 +847,42 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, window: &
             cx.notify();
         }))
     };
+    let (text, selection) = { let b = body.read(cx); (b.text().to_string(), b.selection()) };
+    let group = |g: usize| div().flex().items_center().gap(px(2.0)).when(g > 0, |d| d.pl(px(6.0)).border_l_1().border_color(rgb(t::NEUTRAL_6)));
+    let mut formats = div().flex().flex_wrap().items_center().gap(px(6.0));
+    for (g, formats_in) in gryt_core::format_bar::GROUPS.iter().enumerate() {
+        let mut row = group(g);
+        for format in formats_in.iter().copied() {
+            let on = gryt_core::format_bar::active(&text, selection.clone(), format);
+            let body = body.clone();
+            row = row.child(
+                ui::icon_button(gpui::SharedString::from(format!("readme-fmt-{}", format.label())), Tone::Neutral, Size::Small)
+                    .aria_label(format.label())
+                    .tooltip(ui::tip(format.label()))
+                    .when(on, |d| d.bg(crate::theme::rgba(0x9184ff34)))
+                    .child(icons::icon(chat::format_icon(format), 16.0, if on { t::ACCENT_11 } else { t::TEXT }))
+                    .on_release(cx.listener(move |_, _, window, cx| {
+                        body.update(cx, |b, cx| b.format(format, window, cx));
+                        let focus = body.read(cx).focus_handle.clone();
+                        window.focus(&focus, cx);
+                        cx.notify();
+                    })),
+            );
+        }
+        formats = formats.child(row);
+    }
+    formats = formats.child(
+        group(4)
+            .child(insert("readme-code", icons::CODE_BLOCK_BOLD, "Code block", "```\n\n```", cx))
+            .child(insert("readme-table", icons::TABLE_BOLD, "Table", "| Column | Column |\n| --- | --- |\n| | |", cx))
+            .child(insert("readme-rule", icons::MINUS_BOLD, "Divider", "---\n", cx)),
+    );
     let tools = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_2()
         .child(icon_text("readme-file", Tone::Neutral, icons::PLUS_BOLD, "Add a file").on_release(cx.listener(|this, _, _, cx| this.choose_page_files(cx))))
-        .child(insert("readme-h", icons::TEXT_HTWO_BOLD, "Heading", "## ", cx))
-        .child(insert("readme-list", icons::LIST_BULLETS_BOLD, "List", "- ", cx))
-        .child(insert("readme-quote", icons::QUOTES_BOLD, "Quote", "> ", cx))
-        .child(insert("readme-code", icons::CODE_BOLD, "Code", "```\n\n```", cx))
         .child(icon_text("readme-poll", if has_poll { Tone::Danger } else { Tone::Neutral }, icons::CHART_BAR_FILL, if has_poll { "Remove the poll" } else { "Poll" }).on_release(cx.listener(move |this, _, window, cx| {
             if has_poll {
                 if let Some(e) = &mut this.shared.lock().expect("ui state").readme.edit {
@@ -876,13 +902,13 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, window: &
         .min_w(px(0.0))
         .child(div().flex().child(kinds))
         .child(title.clone())
+        .child(formats)
         .child(
             div()
                 .relative()
                 .child(body.clone())
                 .children(chat::emoji_suggestions(body, cx))
-                .children(chat::mention_suggestions(body, view, cx))
-                .children(chat::format_bar(body, window, cx)),
+                .children(chat::mention_suggestions(body, view, cx)),
         )
         .child(tools);
     let (drawn, _) = content(&shown, edit.rules, view, &fields.actions, cx);
