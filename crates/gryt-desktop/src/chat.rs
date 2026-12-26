@@ -1146,9 +1146,11 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
             let (edge, hover_edge) = if mine { (t::ACCENT_7, t::ACCENT_8) } else { (t::NEUTRAL_5, t::NEUTRAL_6) };
             let (hover_fill, hover_edge) = if can_react { (hover_fill, hover_edge) } else { (fill, edge) };
             let who = gryt_core::chat_view::reacted_by(&r.users, me, |u| view.members.iter().find(|p| p.id == u).map(|p| p.name.clone()).filter(|n| !n.is_empty()));
+            let card = ReactionCard::new(&r.src, usize::try_from(r.amount).unwrap_or(0), &r.users, view);
             let chip = crate::fade::fill(div().id(("react", (i + 1) as u64)), rgb(fill), rgb(hover_fill))
                 .border(rgb(edge), rgb(hover_edge))
-                .tooltip(crate::ui::tip(who))
+                .aria_label(format!("{}, {} by {who}", card.label, r.amount))
+                .tooltip(move |_, cx| cx.new(|_| card.clone()).into())
                 .flex()
                 .items_center()
                 .gap(px(5.0 * k))
@@ -1206,10 +1208,96 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
     Some(if room != 1.0 { div().h(px(full * room.max(0.0))).overflow_hidden().child(row).into_any_element() } else { row.into_any_element() })
 }
 
+const CARD_PEOPLE: usize = 10;
+
+#[derive(Clone)]
+struct ReactionCard {
+    src: String,
+    base: String,
+    label: String,
+    amount: usize,
+    people: Vec<(String, Option<String>, Option<std::sync::Arc<gpui::Image>>)>,
+}
+
+impl ReactionCard {
+    fn new(src: &str, amount: usize, users: &[String], view: &Shared) -> Self {
+        let label = match src.strip_prefix(':').and_then(|s| s.strip_suffix(':')) {
+            Some(custom) => format!(":{custom}:"),
+            None => gryt_core::emoji::name_of(src).map_or_else(|| src.to_string(), |n| format!(":{n}:")),
+        };
+        let mut order: Vec<&String> = users.iter().filter(|u| **u == view.me).chain(users.iter().filter(|u| **u != view.me)).collect();
+        order.dedup();
+        let people = order
+            .into_iter()
+            .take(CARD_PEOPLE)
+            .map(|id| {
+                let member = view.members.iter().find(|p| &p.id == id);
+                let known = member.map(|p| p.name.clone()).filter(|n| !n.is_empty());
+                let name = if *id == view.me { "You".to_string() } else { known.unwrap_or_else(|| "Someone".into()) };
+                let picture = member.and_then(|p| p.avatar.clone()).and_then(|f| view.file_url(&f, true)).and_then(|url| images::cache().get(&url));
+                (name, member.and_then(|p| p.worn.clone()), picture)
+            })
+            .collect();
+        Self { src: src.to_string(), base: view.http_base(), label, amount, people }
+    }
+}
+
+impl gpui::Render for ReactionCard {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        let face = reaction_face_on(&self.src, 32.0, &self.base, cx).unwrap_or_else(|| div().text_size(px(28.0)).child(self.src.clone()).into_any_element());
+        let count = if self.amount == 1 { "1 reaction".to_string() } else { format!("{} reactions", self.amount) };
+        let more = self.amount.saturating_sub(self.people.len());
+        div()
+            .w(px(240.0))
+            .p(px(12.0))
+            .rounded(px(t::radius_lg()))
+            .map(|d| crate::ui::bar_glass_or(d, t::SURFACE_RAISED, t::BORDER))
+            .font_family(t::font_body())
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(div().flex_none().size(px(32.0)).flex().items_center().justify_center().child(face))
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(self.label.clone()))
+                            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(count)),
+                    ),
+            )
+            .child(div().h(px(1.0)).bg(rgb(t::BORDER)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .children(self.people.iter().map(|(name, worn, picture)| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(crate::ui::avatar_for(name, worn.as_deref(), picture.clone(), 20.0).flex_none().text_size(px(9.0)))
+                            .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(name.clone()))
+                    }))
+                    .when(more > 0, |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("and {more} more")))),
+            )
+    }
+}
+
 fn reaction_face(src: &str, size: f32, view: &Shared, cx: &mut gpui::App) -> Option<AnyElement> {
+    reaction_face_on(src, size, &view.http_base(), cx)
+}
+
+fn reaction_face_on(src: &str, size: f32, base: &str, cx: &mut gpui::App) -> Option<AnyElement> {
     crate::emoji_pack::picture(src, size, cx).or_else(|| {
         let name = src.strip_prefix(':')?.strip_suffix(':')?;
-        let (base, cache) = (view.http_base(), crate::custom_emoji::cache());
+        let (base, cache) = (base.to_string(), crate::custom_emoji::cache());
         let gap = || div().flex_none().size(px(size)).into_any_element();
         let Some(custom) = cache.get(&base).into_iter().find(|c| c.name == name) else {
             return Some(if cache.loaded(&base) { missing_emoji(name, size, cx) } else { gap() });
