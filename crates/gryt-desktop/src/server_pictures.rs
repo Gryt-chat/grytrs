@@ -15,27 +15,29 @@ use crate::{theme as t, toasts, ui, Client, Shared};
 pub enum Which {
     Banner,
     InviteBackground,
+    Icon,
 }
 
 impl Which {
-    fn path(self) -> &'static str {
+    pub(crate) fn path(self) -> &'static str {
         match self {
             Which::Banner => "banner",
             Which::InviteBackground => "invite-background",
+            Which::Icon => "icon",
         }
     }
 }
 
-enum Change {
-    Picture { name: String, bytes: Vec<u8> },
+#[derive(Clone)]
+pub enum Change {
+    Picture { name: String, bytes: Arc<Vec<u8>>, draft: u64 },
     Remove,
     Colour(Option<String>),
     Scene(&'static str),
 }
 
 pub const COLOUR_KEY: &str = "server-banner-colour";
-// A colour is dragged through many values, and only the one it stops on is sent.
-static TURN: AtomicU64 = AtomicU64::new(0);
+static DRAFTS: AtomicU64 = AtomicU64::new(0);
 
 impl Client {
     pub fn choose_server_picture(&self, which: Which, cx: &mut Context<Client>) {
@@ -53,7 +55,7 @@ impl Client {
 
     pub fn pick_invite_scene(&self, name: &str) {
         if let Some(s) = scenes::SCENES.iter().find(|s| s.name == name) {
-            self.change_server_picture(Which::InviteBackground, Change::Scene(s.name));
+            self.stage_picture(Which::InviteBackground, Change::Scene(s.name));
         }
     }
 
@@ -66,82 +68,100 @@ impl Client {
             _ => None,
         };
         match refused.map_or_else(|| std::fs::read(path).map_err(|e| e.to_string()), Err) {
-            Ok(bytes) => self.change_server_picture(which, Change::Picture { name, bytes }),
+            Ok(bytes) => self.stage_file(which, name, bytes),
             Err(why) => toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("server-picture", &why, toasts::Tone::Bad, crate::now_ms())),
         }
     }
 
     pub fn remove_server_picture(&self, which: Which) {
-        self.change_server_picture(which, Change::Remove);
+        self.stage_picture(which, Change::Remove);
     }
 
-    fn change_server_picture(&self, which: Which, change: Change) {
-        change_picture(&self.shared, &self.commands, which, change);
+    // The preview goes in the image cache first, so the page never asks the server for a draft's address.
+    pub fn stage_file(&self, which: Which, name: String, bytes: Vec<u8>) {
+        let (shared, base) = (self.shared.clone(), self.shared.lock().expect("ui state").http_base());
+        std::thread::spawn(move || {
+            let draft = DRAFTS.fetch_add(1, SeqCst) + 1;
+            crate::images::cache().put(&draft_url(&base, which, draft), crate::images::local(&bytes));
+            stage(&mut shared.lock().expect("ui state"), which, Change::Picture { name, bytes: Arc::new(bytes), draft });
+            crate::wake();
+        });
     }
+
+    pub fn stage_picture(&self, which: Which, change: Change) {
+        stage(&mut self.shared.lock().expect("ui state"), which, change);
+    }
+}
+
+fn stage(st: &mut Shared, which: Which, change: Change) {
+    if st.details.saving {
+        return;
+    }
+    if st.details.host != st.host {
+        st.details = crate::server_details::Draft { host: st.host.clone(), ..Default::default() };
+    }
+    st.details.changes[which as usize] = Some(change);
+}
+
+pub fn draft_url(base: &str, which: Which, draft: u64) -> String {
+    format!("{base}/{}?v=draft-{draft}", which.path())
 }
 
 pub fn pick_colour(c: &mut Client, colour: Option<String>) {
-    {
-        let o = &mut c.shared.lock().expect("ui state").overview;
-        o.banner_colour = colour.clone();
-        if colour.is_some() {
-            o.banner = Some(None);
-        }
-    }
-    let turn = TURN.fetch_add(1, SeqCst) + 1;
-    let (shared, commands) = (c.shared.clone(), c.commands.clone());
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        while TURN.load(SeqCst) == turn && shared.lock().expect("ui state").overview.sending_picture.is_some() {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        if TURN.load(SeqCst) == turn {
-            change_picture(&shared, &commands, Which::Banner, Change::Colour(colour));
-        }
-    });
+    c.stage_picture(Which::Banner, Change::Colour(colour));
 }
 
-fn change_picture(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>, which: Which, change: Change) {
-    let (base, token) = {
+// Sent one at a time, in order. Whatever the server refused stays in the draft to try again.
+pub(crate) fn send_all(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>) {
+    let (base, token, changes) = {
         let mut st = shared.lock().expect("ui state");
-        let can_edit = st.permissions.iter().any(|p| p == so::NEEDS);
-        if let Some(why) = so::refusal(!st.failed, !st.token.is_empty(), can_edit) {
-            toasts::push(&mut st, toasts::line("server-picture", why, toasts::Tone::Bad, crate::now_ms()));
+        let changes: Vec<(Which, Change)> = [Which::Banner, Which::InviteBackground, Which::Icon].into_iter().filter_map(|w| Some((w, st.details.changes[w as usize].clone()?))).collect();
+        if changes.is_empty() {
+            st.details.saving = false;
             return;
         }
-        if st.overview.sending_picture.is_some() {
-            return;
-        }
-        st.overview.sending_picture = Some(which.path());
-        (st.http_base(), st.token.clone())
+        (st.http_base(), st.token.clone(), changes)
     };
     let (shared, commands) = (shared.clone(), commands.clone());
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-        let at = format!("{base}/api/server/{}", which.path());
-        let send = |method: &str, url: &str, body: Option<&Body<'_>>| rt.block_on(gryt_core::http::send(method, url, 64 * 1024, Some(&token), body)).ok();
-        let sent = match change {
-            Change::Picture { name, bytes } => {
-                let boundary = gryt_core::http::boundary();
-                let form = gryt_core::http::multipart(&[], "file", &name, so::icon_mime(&name).unwrap_or_default(), &bytes, &boundary);
-                send("POST", &at, Some(&Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form }))
+        let mut failed = None;
+        for (which, change) in changes {
+            shared.lock().expect("ui state").overview.sending_picture = Some(which.path());
+            crate::wake();
+            match send(&rt, &base, &token, which, &change) {
+                None => shared.lock().expect("ui state").details.changes[which as usize] = None,
+                Some(why) => failed = failed.or(Some(why)),
             }
-            Change::Remove => send("DELETE", &at, None),
-            Change::Scene(s) => send("PUT", &format!("{base}/api/server/invite-scene"), Some(&Body::json(serde_json::json!({ "scene": s }).to_string().as_bytes()))),
-            Change::Colour(c) => send("PUT", &format!("{at}-colour"), Some(&Body::json(serde_json::json!({ "colour": c }).to_string().as_bytes()))),
-        };
-        let failed = match sent {
-            Some(r) if (200..300).contains(&r.status) => None,
-            Some(r) => Some(so::response_error(r.status, &String::from_utf8_lossy(&r.body))),
-            None => Some(so::UPLOAD_FAILED.to_string()),
-        };
+        }
         let _ = commands.send(gryt_core::session::Command::GetServerSettings);
         let mut st = shared.lock().expect("ui state");
         st.overview.sending_picture = None;
+        st.details.saving = false;
         let (text, tone) = failed.as_deref().map_or((so::PICTURE_SAVED, toasts::Tone::Good), |why| (why, toasts::Tone::Bad));
         toasts::push(&mut st, toasts::line("server-picture", text, tone, crate::now_ms()));
         crate::wake();
     });
+}
+
+fn send(rt: &tokio::runtime::Runtime, base: &str, token: &str, which: Which, change: &Change) -> Option<String> {
+    let at = format!("{base}/api/server/{}", which.path());
+    let send = |method: &str, url: &str, body: Option<&Body<'_>>| rt.block_on(gryt_core::http::send(method, url, 64 * 1024, Some(token), body)).ok();
+    let sent = match change {
+        Change::Picture { name, bytes, .. } => {
+            let boundary = gryt_core::http::boundary();
+            let form = gryt_core::http::multipart(&[], "file", name, so::icon_mime(name).unwrap_or_default(), bytes, &boundary);
+            send("POST", &at, Some(&Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form }))
+        }
+        Change::Remove => send("DELETE", &at, None),
+        Change::Scene(s) => send("PUT", &format!("{base}/api/server/invite-scene"), Some(&Body::json(serde_json::json!({ "scene": s }).to_string().as_bytes()))),
+        Change::Colour(c) => send("PUT", &format!("{at}-colour"), Some(&Body::json(serde_json::json!({ "colour": c }).to_string().as_bytes()))),
+    };
+    match sent {
+        Some(r) if (200..300).contains(&r.status) => None,
+        Some(r) => Some(so::response_error(r.status, &String::from_utf8_lossy(&r.body))),
+        None => Some(so::UPLOAD_FAILED.to_string()),
+    }
 }
 
 pub fn tint(view: &Shared, s: &crate::Overview) -> u32 {
@@ -149,8 +169,9 @@ pub fn tint(view: &Shared, s: &crate::Overview) -> u32 {
     if let Some(c) = picked.as_deref().and_then(gryt_core::links::parse_hex) {
         return c;
     }
-    let icon = crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref()).filter(|_| s.has_icon).unwrap_or_else(|| crate::owls::for_server(&view.server));
-    let key = format!("{}:{}", view.host, view.server_icon.as_deref().unwrap_or_default());
+    let version = crate::server_details::icon_version(view);
+    let icon = crate::server_icon_image(&view.host, view.secure, version.as_deref()).filter(|_| s.has_icon).unwrap_or_else(|| crate::owls::for_server(&view.server));
+    let key = format!("{}:{}", view.host, version.as_deref().unwrap_or_default());
     crate::invite_card::strip_colour(&key, &icon).unwrap_or(t::ACCENT_9)
 }
 
@@ -205,7 +226,7 @@ pub fn scene_grid(picked: Option<&str>, tint: u32, cx: &mut Context<Client>) -> 
                 .tooltip(ui::tip(s.label))
                 .children(drawn(s.name, tint, 124).map(|p| gpui::img(p).size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover)))
                 .on_release(cx.listener(move |this, _, _, cx| {
-                    this.change_server_picture(Which::InviteBackground, Change::Scene(s.name));
+                    this.stage_picture(Which::InviteBackground, Change::Scene(s.name));
                     cx.notify();
                 }))
         }))

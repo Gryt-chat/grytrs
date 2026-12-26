@@ -33,7 +33,7 @@ pub fn dialog(
     if !view.server_settings_open {
         return None;
     }
-    crate::confirm_dialog::escape_closes(cx, |c, _, cx| c.close_server_settings(cx));
+    crate::confirm_dialog::escape_closes(cx, |c, _, cx| c.ask_close_server_settings(cx));
     let known = view.permissions_known;
     let has = |p: &str| holds(view, p);
     let hosted = view.cloud_usage.is_some() || crate::embedded_server::hosted_at(&view.host).is_some();
@@ -79,7 +79,7 @@ pub fn dialog(
                 .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
-                        this.close_server_settings(cx);
+                        this.ask_close_server_settings(cx);
                         cx.notify();
                     }),
                 ),
@@ -96,7 +96,9 @@ pub fn dialog(
         let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
         let rail = rail(view, &tabs, open, &pages, drawer, cx);
         let page = page(c, view, open, emoji, overview, scroll, cx);
-        let page = div().relative().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(crate::ui::scrollbar("server-settings-page-bar", scroll)).into_any_element();
+        let page = div().relative().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(crate::ui::scrollbar("server-settings-page-bar", scroll));
+        let footer = (open.is_some_and(|(_, p)| p.shows == "settings-profile") && holds(view, gryt_core::server_overview::NEEDS)).then(|| crate::server_details::footer(view, overview, cx));
+        let page = div().flex().flex_col().gap_3().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(footer).into_any_element();
         card = card.child(if drawer {
             crate::settings_drawer::layer(view.settings_drawer_open, page, rail, w - 2.0 * 20.0, cx)
         } else {
@@ -105,7 +107,8 @@ pub fn dialog(
     }
 
     Some(
-        crate::ui::scrim("server-settings-backdrop")
+        crate::ui::scrim_layer("server-settings-backdrop")
+            .occlude()
             .child(card)
             .into_any_element(),
     )

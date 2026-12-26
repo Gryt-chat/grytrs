@@ -32,6 +32,7 @@ pub struct Fields {
     pub invite_note: Entity<Composer>,
     pub replace: [Entity<Composer>; 2],
     pub seen: std::cell::Cell<u64>,
+    pub filled_with: std::cell::RefCell<(String, String, String)>,
 }
 
 impl Fields {
@@ -46,14 +47,22 @@ impl Fields {
         })
     }
 
-    fn refill(&self, o: &crate::Overview, cx: &mut Context<Client>) {
+    // A name or description being typed waits for Save, so a refresh from the same server leaves it alone.
+    fn refill(&self, o: &crate::Overview, host: &str, cx: &mut Context<Client>) {
         if self.seen.get() == o.filled {
             return;
         }
         self.seen.set(o.filled);
+        let mut was = self.filled_with.borrow_mut();
+        let same_host = was.0 == host;
+        for (field, text, before) in [(&self.name, &o.display_name, &was.1), (&self.description, &o.description, &was.2)] {
+            if !same_host || field.read(cx).text() == before.as_str() {
+                let text = text.clone();
+                field.update(cx, |f, cx| f.set_text_quietly(text, cx));
+            }
+        }
+        *was = (host.to_string(), o.display_name.clone(), o.description.clone());
         for (field, text) in [
-            (&self.name, &o.display_name),
-            (&self.description, &o.description),
             (&self.avatar, &o.avatar_max_mb),
             (&self.upload, &o.upload_max_mb),
             (&self.emoji, &o.emoji_max_mb),
@@ -302,7 +311,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
     let shows = |part: &str| only == part;
     let s = &view.overview;
     let can_edit = view.permissions.iter().any(|p| p == so::NEEDS);
-    fields.refill(s, cx);
+    fields.refill(s, &view.host, cx);
 
     let mut page = div()
         .flex()
@@ -310,7 +319,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         .flex_col()
         .gap_4();
     if shows("profile") {
-        page = page.child(crate::server_details::page(view, fields, s, can_edit, cx));
+        page = page.child(crate::server_details::page(view, fields, can_edit, cx));
     }
 
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
@@ -608,12 +617,13 @@ fn picker(
 }
 
 pub fn icon_face(view: &Shared, s: &crate::Overview, can_edit: bool, size: f32, cx: &mut Context<Client>) -> AnyElement {
-    let busy = s.uploading_icon || s.clearing_icon;
+    let busy = s.uploading_icon || s.clearing_icon || s.sending_picture == Some("icon");
     let name = if s.display_name.is_empty() { view.host.clone() } else { s.display_name.clone() };
-    let picture = crate::server_icon_image(&view.host, view.secure, view.server_icon.as_deref())
+    let version = crate::server_details::icon_version(view);
+    let picture = crate::server_icon_image(&view.host, view.secure, version.as_deref())
         .filter(|_| s.has_icon)
         .unwrap_or_else(|| crate::owls::for_server(&name));
-    let video = crate::server_icon_video(&view.host, view.secure, view.server_icon.as_deref()).filter(|_| s.has_icon);
+    let video = crate::server_icon_video(&view.host, view.secure, version.as_deref()).filter(|_| s.has_icon);
     let badge = div()
         .absolute()
         .bottom_0()
@@ -666,10 +676,7 @@ pub fn icon_face(view: &Shared, s: &crate::Overview, can_edit: bool, size: f32, 
                 .aria_label(so::CLEAR_ICON)
                 .child(ui::lift("Remove"))
                 .on_release(cx.listener(|this, _, _, cx| {
-                    let mut st = this.shared.lock().expect("ui state");
-                    if !st.overview.uploading_icon && !st.overview.clearing_icon {
-                        st.overview.confirm_clear_icon = true;
-                    }
+                    this.remove_server_picture(crate::server_pictures::Which::Icon);
                     cx.notify();
                 }))
         }))
