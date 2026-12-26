@@ -31,15 +31,18 @@ pub fn image() -> Option<Arc<gpui::Image>> {
     SHOWN
         .lock()
         .expect("avatar")
-        .get_or_insert_with(|| {
-            let bytes = get()?;
-            let format = match crate::avatar_change::mime_of(&bytes)? {
-                "image/png" => gpui::ImageFormat::Png,
-                "image/jpeg" => gpui::ImageFormat::Jpeg,
-                "image/gif" => gpui::ImageFormat::Gif,
-                _ => gpui::ImageFormat::Webp,
-            };
-            Some(Arc::new(gpui::Image::from_bytes(format, bytes)))
-        })
+        .get_or_insert_with(load)
         .clone()
+}
+
+// Uncached, for the account `accounts::with` points at.
+pub fn load() -> Option<Arc<gpui::Image>> {
+    let bytes = get()?;
+    let format = match crate::avatar_change::mime_of(&bytes)? {
+        "image/png" => gpui::ImageFormat::Png,
+        "image/jpeg" => gpui::ImageFormat::Jpeg,
+        "image/gif" => gpui::ImageFormat::Gif,
+        _ => gpui::ImageFormat::Webp,
+    };
+    Some(Arc::new(gpui::Image::from_bytes(format, bytes)))
 }

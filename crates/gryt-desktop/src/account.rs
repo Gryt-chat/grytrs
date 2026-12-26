@@ -304,6 +304,8 @@ fn wait_for_callback(listener: TcpListener, flow: u64) -> Result<String, String>
 #[derive(Clone, Copy, PartialEq)]
 pub enum Flow {
     SignIn { another_account: bool },
+    // Into an account of its own next to this one.
+    Add { register: bool },
     Action(&'static str),
 }
 
@@ -351,9 +353,10 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
     let pkce = oidc::Pkce::new();
     let (another_account, action) = match flow {
         Flow::SignIn { another_account } => (another_account, None),
+        Flow::Add { register } => (!register, None),
         Flow::Action(a) => (false, Some(a)),
     };
-    cx.open_url(&oidc::authorize_url(&issuer(), &redirect, &pkce, false, another_account, action));
+    cx.open_url(&oidc::authorize_url(&issuer(), &redirect, &pkce, flow == Flow::Add { register: true }, another_account, action));
     std::thread::spawn(move || {
         let done = (|| -> Result<bool, String> {
             let query = wait_for_callback(listener, id)?;
@@ -373,6 +376,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
                     }
                     Ok(false)
                 }
+                (None, _) if matches!(flow, Flow::Add { .. }) => add_account(exchange(&query, &pkce.state, &redirect, &pkce.verifier, None)?),
                 (None, _) => {
                     let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, None)?;
                     let (key, certificate) = certify(&tokens, &crate::seed_store::seed()?)?;
@@ -390,6 +394,25 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
             Err(e) => approval_or_toast(&shared, e),
         }
     });
+}
+
+// Kept as a sign-in that still needs its certificate: the new account asks for that itself, with its own identity.
+fn add_account(tokens: Tokens) -> Result<bool, String> {
+    let mail = oidc::claims(&tokens.id_token).and_then(|c| c["email"].as_str().map(str::to_string));
+    if let Some(known) = crate::accounts::all().into_iter().find(|e| e.mail.is_some() && e.mail == mail) {
+        log_out(&tokens.refresh_token);
+        return Err(format!("{} is already here.", known.name));
+    }
+    let (id, name) = crate::accounts::make()?;
+    let waiting = serde_json::json!({ "tokens": tokens, "resetAt": null }).to_string();
+    crate::accounts::with(&id, || write_raw(PENDING_ITEM, Some(waiting.as_bytes())))?;
+    crate::accounts::add(crate::accounts::Entry { id: id.clone(), name, mail, signed_out: false })?;
+    crate::accounts::switch(&id, None).map(|()| false)
+}
+
+pub fn cancel() {
+    FLOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    WAITING.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn log_out(refresh_token: &str) {
