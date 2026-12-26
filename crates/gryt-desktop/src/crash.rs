@@ -18,6 +18,10 @@ pub fn crashed(message: String) {
     *MESSAGE.lock().expect("crash") = Some(message);
 }
 
+pub fn reopened() -> bool {
+    MESSAGE.lock().expect("crash").is_some()
+}
+
 // A release build on Windows has no console, so this file is the only place a panic's text survives.
 fn save(info: &std::panic::PanicHookInfo) {
     let Some(path) = log_path() else { return };
