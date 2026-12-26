@@ -10507,6 +10507,8 @@ fn sidebar_row(
                             this.join_voice(&id);
                             this.set_muted(false);
                         }
+                    } else if this.shared.lock().expect("ui state").book(&id).is_some() {
+                        this.open_page(&id, None);
                     } else {
                         this.open_channel(&id);
                     }
