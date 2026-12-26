@@ -130,7 +130,7 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 )
                 .children(crate::discord_import::card(view, cx))
                 .children(pinned(view, cx))
-                .child(shared_files(view, PANEL_WIDTH - 16.0 - 12.0)),
+                .child(shared_files(view, PANEL_WIDTH - 16.0 - 12.0, cx)),
         )
         .child(
             div()
@@ -437,13 +437,15 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
-fn shared_files(view: &Shared, room: f32) -> AnyElement {
-    let files: Vec<gryt_core::protocol::Attachment> = view
+fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElement {
+    let shared: Vec<(String, gryt_core::protocol::Attachment)> = view
         .dm_open
         .as_ref()
         .and_then(|id| view.dm_messages.get(id))
-        .map(|list| info::shared_files(list))
+        .map(|list| list.iter().rev().flat_map(|m| m.files().iter().map(|f| (m.message_id.clone(), f.clone()))).collect())
         .unwrap_or_default();
+    let files: Vec<gryt_core::protocol::Attachment> = shared.iter().map(|(_, f)| f.clone()).collect();
+    let gallery = crate::chat::message_gallery(&files, true);
     let cell = ((room - FILE_GAP * 2.0) / 3.0).floor();
     div()
         .flex()
@@ -465,9 +467,33 @@ fn shared_files(view: &Shared, room: f32) -> AnyElement {
                 .flex()
                 .flex_wrap()
                 .gap(px(FILE_GAP))
-                .children(files.iter().take(info::THUMBS).map(|f| {
+                .children(shared.iter().take(info::THUMBS).map(|(message_id, f)| {
                     let picture = f.is_image().then(|| view.file_url(&f.file_id, false)).flatten().and_then(|url| crate::images::cache().get(&url));
+                    let (file_id, message_id) = (f.file_id.clone(), message_id.clone());
+                    let shown = gallery.contains(&file_id).then(|| crate::chat::gallery_at(&gallery, &file_id));
+                    let url = view.file_url(&f.file_id, false);
                     let cell_div = div()
+                        .id(gpui::SharedString::from(format!("dm-shared-{file_id}")))
+                        .cursor_pointer()
+                        .on_release(cx.listener(move |this, _, _, cx| {
+                            match &shown {
+                                Some((list, at)) => this.open_lightbox(list.clone(), *at),
+                                None => {
+                                    if let Some(url) = &url {
+                                        crate::sealed_files::open_url(cx, url);
+                                    }
+                                }
+                            }
+                            cx.notify();
+                        }))
+                        .on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                this.open_menu(e.position, &message_id, Some(file_id.clone()));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
                         .flex()
                         .items_center()
                         .justify_center()
@@ -571,7 +597,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         ),
                 ),
         )
-        .child(shared_files(view, PANEL_WIDTH - 32.0))
+        .child(shared_files(view, PANEL_WIDTH - 32.0, cx))
         .child(
             div()
                 .id("dm-info-leave")
