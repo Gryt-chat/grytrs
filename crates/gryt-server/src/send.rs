@@ -286,6 +286,14 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     if echo(db)? {
         return Ok(());
     }
+    if !is_dm && crate::readme::is_book(db, conversation_id)? {
+        refuse(json!({ "error": "readme_channel", "message": "This channel holds pages. You can't write in it." }));
+        return Ok(());
+    }
+    if let Some(refusal) = crate::readme::refusal(db, &permissions::effective_standing(db, sid, Some(gryt))) {
+        refuse(refusal);
+        return Ok(());
+    }
     if !permissions::may_in_channel(db, conversation_id, Some(sid), "send_messages", Some(gryt)) {
         let message = if is_dm { "You don't have permission to send messages on this server." } else { "This channel is read-only for your role." };
         refuse(json!({ "error": "forbidden", "message": message, "permission": "send_messages" }));

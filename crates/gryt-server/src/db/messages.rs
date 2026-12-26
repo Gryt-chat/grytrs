@@ -353,5 +353,6 @@ pub fn referenced_by_messages(db: &Connection) -> rusqlite::Result<std::collecti
     for id in db.prepare("SELECT file_id FROM message_attachments UNION SELECT file_id FROM mls_attachments")?.query_map([], |r| r.get::<_, String>(0))? {
         ids.insert(id?);
     }
+    ids.extend(crate::readme::banner_channels(db, None)?.into_iter().map(|(_, f)| f));
     Ok(ids)
 }

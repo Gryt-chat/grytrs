@@ -62,6 +62,7 @@ pub fn open(data_dir: &Path) -> Result<Connection, OpenError> {
         tx.commit()?;
     }
     conn.execute("UPDATE server_config SET avatar_thumb_px = 128", [])?;
+    crate::readme::attach(&conn, data_dir)?;
     Ok(conn)
 }
 

@@ -70,6 +70,7 @@ mod safe_fetch;
 mod roles_admin;
 mod search;
 mod send;
+mod readme;
 mod server_art;
 mod server_icon;
 mod sfu;

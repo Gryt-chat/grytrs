@@ -47,11 +47,13 @@ pub struct Standing {
     pub rank: i64,
     pub permissions: Vec<Permission>,
     pub is_owner: bool,
+    // Rules they haven't agreed to yet. Until then `HELD_BACK` is off, whatever a role says.
+    pub gate: Option<crate::readme::Gate>,
 }
 
 impl Standing {
     fn none() -> Self {
-        Self { role_id: FALLBACK_ROLE_ID.into(), role_ids: vec![FALLBACK_ROLE_ID.into()], rank: 0, permissions: Vec::new(), is_owner: false }
+        Self { role_id: FALLBACK_ROLE_ID.into(), role_ids: vec![FALLBACK_ROLE_ID.into()], rank: 0, permissions: Vec::new(), is_owner: false, gate: None }
     }
 
     pub fn has(&self, p: &str) -> bool {
@@ -87,7 +89,7 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
     };
     if subject.starts_with(BOT_SUB_PREFIX) {
         return Ok(match roles::bot_grant(db, &subject)? {
-            Some(b) if b.approved => Standing { role_id: BOT_ROLE_ID.into(), role_ids: vec![BOT_ROLE_ID.into()], rank: b.rank, permissions: b.granted, is_owner: false },
+            Some(b) if b.approved => Standing { role_id: BOT_ROLE_ID.into(), role_ids: vec![BOT_ROLE_ID.into()], rank: b.rank, permissions: b.granted, is_owner: false, gate: None },
             _ => Standing::none(),
         });
     }
@@ -125,7 +127,7 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
     }
     if defs.is_empty() {
         if is_owner {
-            return Ok(Standing { role_id: OWNER_ROLE_ID.into(), role_ids: vec![OWNER_ROLE_ID.into()], rank: 9007199254740991, permissions: PERMISSIONS.to_vec(), is_owner: true });
+            return Ok(Standing { role_id: OWNER_ROLE_ID.into(), role_ids: vec![OWNER_ROLE_ID.into()], rank: 9007199254740991, permissions: PERMISSIONS.to_vec(), is_owner: true, gate: None });
         }
         return Ok(Standing::none());
     }
@@ -136,13 +138,19 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
             permissions.push(p);
         }
     }
-    Ok(Standing {
+    let mut st = Standing {
         role_id: defs[0].role_id.clone(),
         role_ids: defs.iter().map(|d| d.role_id.clone()).collect(),
         rank: defs.iter().map(|d| d.rank).max().unwrap(),
         permissions,
         is_owner,
-    })
+        gate: None,
+    };
+    st.gate = crate::readme::gate(db, server_user_id, &st)?;
+    if st.gate.is_some() {
+        st.permissions.retain(|p| !crate::readme::HELD_BACK.contains(p));
+    }
+    Ok(st)
 }
 
 pub struct Rules {
@@ -159,6 +167,15 @@ impl Rules {
 
     fn scope_of(&self, channel_id: &str) -> Option<Option<&str>> {
         self.scope_by_channel.iter().find(|(id, _)| id == channel_id).map(|(_, s)| s.as_deref())
+    }
+
+    pub(crate) fn allows(&self, channel_id: &str, st: &Standing, p: &str) -> bool {
+        self.allows_scope(self.scope_of(channel_id).flatten(), st, p)
+    }
+
+    fn allows_scope(&self, scope: Option<&str>, st: &Standing, p: &str) -> bool {
+        let held_back = st.gate.is_some() && crate::readme::HELD_BACK.contains(&p);
+        st.is_owner || (!held_back && scope.and_then(|s| self.verdict(s, &st.role_ids, p)).unwrap_or(st.has(p)))
     }
 
     fn verdict(&self, scope_id: &str, role_ids: &[String], p: &str) -> Option<bool> {
@@ -182,13 +199,7 @@ pub fn may_in_channel(db: &Connection, channel_id: &str, server_user_id: Option<
     }
     let Ok(rules) = Rules::read(db) else { return false };
     let st = effective_standing(db, server_user_id.unwrap(), gryt_user_id);
-    if st.is_owner {
-        return true;
-    }
-    match rules.scope_of(channel_id).flatten() {
-        Some(scope) => rules.verdict(scope, &st.role_ids, p).unwrap_or(st.has(p)),
-        None => st.has(p),
-    }
+    rules.allows(channel_id, &st, p)
 }
 
 pub fn channel_permissions_by_channel(db: &Connection, server_user_id: Option<&str>, gryt_user_id: Option<&str>) -> Vec<(String, Vec<Permission>)> {
@@ -197,18 +208,10 @@ pub fn channel_permissions_by_channel(db: &Connection, server_user_id: Option<&s
     }
     let Ok(rules) = Rules::read(db) else { return Vec::new() };
     let st = effective_standing(db, server_user_id.unwrap(), gryt_user_id);
-    let all = |f: &dyn Fn(Permission) -> bool| CHANNEL_PERMISSIONS.iter().copied().filter(|p| f(p)).collect::<Vec<_>>();
     rules
         .scope_by_channel
         .iter()
-        .map(|(id, scope)| {
-            let held = match (st.is_owner, scope) {
-                (true, _) => CHANNEL_PERMISSIONS.to_vec(),
-                (false, None) => all(&|p| st.has(p)),
-                (false, Some(s)) => all(&|p| rules.verdict(s, &st.role_ids, p).unwrap_or(st.has(p))),
-            };
-            (id.clone(), held)
-        })
+        .map(|(id, scope)| (id.clone(), CHANNEL_PERMISSIONS.iter().copied().filter(|p| rules.allows_scope(scope.as_deref(), &st, p)).collect()))
         .collect()
 }
 

@@ -70,6 +70,12 @@ fn send_state(db: &Connection, conn: &Conn, sid: &str) -> rusqlite::Result<()> {
             open.insert(id, n.into());
         }
     }
+    // New pages aren't messages somebody missed.
+    for id in open.keys().cloned().collect::<Vec<_>>() {
+        if crate::readme::is_book(db, &id)? {
+            open.shift_remove(&id);
+        }
+    }
     conn.emit("read:list", json!({ "markers": visible, "counts": open }));
     Ok(())
 }
