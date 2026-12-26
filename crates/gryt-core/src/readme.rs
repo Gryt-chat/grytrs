@@ -158,6 +158,43 @@ pub fn parts(text: &str, rules: bool) -> Vec<Part> {
     out
 }
 
+// A rules page as the editor holds it: the text around the rules, and each rule as (title, description).
+pub fn split_rules(text: &str) -> (String, Vec<(String, String)>) {
+    let (mut rest, mut rules, mut fenced) = (Vec::new(), Vec::new(), false);
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let word = line.trim();
+        if word.starts_with("```") {
+            fenced = !fenced;
+        }
+        match (!fenced && !word.starts_with("```")).then(|| numbered(line)).flatten() {
+            Some(title) => {
+                let mut about: Vec<&str> = Vec::new();
+                while let Some(next) = lines.peek().filter(|l| !l.trim().is_empty() && numbered(l).is_none() && l.starts_with(char::is_whitespace)) {
+                    about.push(next.trim());
+                    lines.next();
+                }
+                rules.push((title.to_string(), about.join(" ")));
+            }
+            None => rest.push(line),
+        }
+    }
+    (rest.join("\n").trim().to_string(), rules)
+}
+
+pub fn join_rules(intro: &str, rules: &[(String, String)]) -> String {
+    let list: Vec<String> = rules
+        .iter()
+        .filter(|(title, _)| !title.trim().is_empty())
+        .enumerate()
+        .map(|(i, (title, about))| {
+            let about = about.split_whitespace().collect::<Vec<_>>().join(" ");
+            if about.is_empty() { format!("{}. {}", i + 1, title.trim()) } else { format!("{}. {}\n   {about}", i + 1, title.trim()) }
+        })
+        .collect();
+    [intro.trim().to_string(), list.join("\n")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
 // The first words of a page, under its name on the front page. A page of tables goes by its headings.
 pub fn summary(text: &str) -> String {
     let mut fenced = false;
@@ -208,6 +245,22 @@ mod tests {
         b.defaults.insert("front".into(), false);
         assert_eq!((b.shown(None), b.turn(0), b.turn(2)), (Some(0), (None, Some(1)), (Some(Some(1)), Some(0))));
         assert_eq!((book(1).shown(None), book(0).shown(None)), (Some(0), None));
+    }
+
+    #[test]
+    fn rules_come_apart_and_back_together() {
+        let text = "Read these first.\n\n1. Be nice\n   In voice too.\n2. No spam";
+        let (intro, rules) = split_rules(text);
+        assert_eq!(intro, "Read these first.");
+        assert_eq!(rules, [("Be nice".into(), "In voice too.".into()), ("No spam".into(), "".into())]);
+        assert_eq!(join_rules(&intro, &rules), text);
+        assert_eq!(parts(&join_rules(&intro, &rules), true)[1], Part::Rules(rules));
+    }
+
+    #[test]
+    fn empty_rules_are_dropped_and_the_rest_renumbered() {
+        let rules = [("".into(), "x".into()), ("Be nice".into(), "Two\nlines".into())];
+        assert_eq!(join_rules("", &rules), "1. Be nice\n   Two lines");
     }
 
     #[test]
