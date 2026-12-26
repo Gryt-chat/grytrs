@@ -10623,6 +10623,7 @@ fn sidebar(
     let banner = view.overview.banner.clone().flatten().filter(|_| !view.host.is_empty()).and_then(|v| {
         crate::images::cache().get(&format!("{}://{}/banner?v={v}", if view.secure { "https" } else { "http" }, view.host))
     });
+    let moving = view.overview.banner.clone().flatten().filter(|v| !view.host.is_empty() && gryt_core::server_overview::art_is_video(v)).map(|v| format!("{}/banner/video?v={v}", view.http_base()));
     let on_art = banner.is_some();
     let (name_colour, muted_colour) = if on_art { (0xffffff, 0xffffff) } else { (t::TEXT, t::MUTED) };
     let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
@@ -10804,7 +10805,7 @@ fn sidebar(
         } else {
             (if t::cupertino() { div() } else { ui::surface(false) })
                 .p_0()
-                .w_full()
+                .w(px(view.list_width() - 12.0))
                 .flex_none()
                 .flex()
                 .flex_col()
@@ -10825,6 +10826,7 @@ fn sidebar(
                             d.h(px(96.0))
                                 .items_end()
                                 .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
+                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (view.list_width() - 12.0) / 96.0, "none", move |i| i.rounded(r)))))
                                 .child(div().absolute().inset_0().rounded(r).bg(shade))
                         })
                         .child(probe::probe(server_menu::TRIGGER))
