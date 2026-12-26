@@ -40,6 +40,9 @@ fn shown_theme() -> gryt_core::theme::document::GrytTheme {
     if let Some(d) = DRAFT.lock().expect("theme draft").clone() {
         return d;
     }
+    if let Some(trial) = crate::theme_card::trial() {
+        return trial;
+    }
     let get = |k: &str| crate::local_store::get_item(k);
     let saved = SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref());
     saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone())

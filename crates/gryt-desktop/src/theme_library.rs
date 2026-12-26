@@ -97,7 +97,13 @@ fn preview_size(width: f32) -> gpui::Size<gpui::Pixels> {
     gpui::size(px(width), px((620.0 * width / 1040.0).round()))
 }
 
-fn draw(s: Swatch, width: f32) -> AnyElement {
+// The settings picture of the whole app in this theme, square at the bottom so it can sit atop a card.
+pub(crate) fn card_preview(theme: &GrytTheme, width: f32) -> crate::lazy::Lazy {
+    let swatch = Swatch::of(theme, !crate::appearance::is_dark());
+    crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width, false))
+}
+
+fn draw(s: Swatch, width: f32, round_bottom: bool) -> AnyElement {
     let Swatch { bg, surface, raised, hover, border, muted, text, .. } = s;
     let hue = move |k: &str| s.hue(k);
     let k = width / 1040.0;
@@ -212,7 +218,8 @@ fn draw(s: Swatch, width: f32) -> AnyElement {
         .p(p(16.0))
         .gap(p(16.0))
         .bg(bg)
-        .rounded(t::inner(t::radius_md()))
+        .rounded_t(t::inner(t::radius_md()))
+        .when(round_bottom, |d| d.rounded_b(t::inner(t::radius_md())))
         .overflow_hidden()
         .child(rail)
         .child(channels)
@@ -329,7 +336,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                 .cursor_pointer()
                 .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child({
                     let width = lib::PREVIEW_WIDTH as f32;
-                    crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width))
+                    crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width, true))
                 }))
                 .child(
                     div()

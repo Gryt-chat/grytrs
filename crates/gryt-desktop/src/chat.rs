@@ -3204,7 +3204,7 @@ fn row_inner(
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
-    let invite_only = !(compact && !system && view.tiny()) && crate::invite_card::only(m.body());
+    let invite_only = !(compact && !system && view.tiny()) && (crate::invite_card::only(m.body()) || crate::theme_card::only(m.body()));
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty() && !invite_only;
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let mini = compact && !system && view.tiny();
@@ -3681,9 +3681,12 @@ pub(crate) fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, t
     let previews = !in_mls_dm && !m.waiting && draws_text && view.may_here("use_link_previews");
     let found = if m.text_fallback || m.poll.is_some() { Vec::new() } else { gryt_core::links::extract_urls(m.body()) };
     let invites: Vec<_> = found.iter().filter_map(|u| Some((u, gryt_core::add_server::posted_invite(u)?))).take(2).collect();
-    let urls: Vec<_> = if previews { found.iter().filter(|u| !invites.iter().any(|(i, _)| i == u)).cloned().collect() } else { Vec::new() };
+    let themes: Vec<_> = found.iter().filter(|u| crate::theme_card::is_theme_link(u)).take(2).collect();
+    let urls: Vec<_> = if previews { found.iter().filter(|u| !invites.iter().any(|(i, _)| i == u) && !themes.contains(u)).cloned().collect() } else { Vec::new() };
     let last = urls.len().min(4).saturating_sub(1);
     let mut cards: Vec<AnyElement> = invites.iter().enumerate().map(|(n, (url, i))| crate::invite_card::card(ix, n, url, &i.host, &i.code, mine, cx)).collect();
+    let who = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id)).map(|r| r.name.clone()).or_else(|| m.sender_nickname.clone());
+    cards.extend(themes.iter().enumerate().map(|(n, url)| crate::theme_card::card(ix, invites.len() + n, url, who.as_deref(), mine, cx)));
     cards.extend(urls.iter().take(4).enumerate().filter_map(|(n, url)| embed(ix, n, m, mine, url, tail_last && n == last, view, cx)));
     (!cards.is_empty()).then_some(cards)
 }
