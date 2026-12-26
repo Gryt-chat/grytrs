@@ -7870,6 +7870,9 @@ impl Client {
     }
 
     pub fn open_list_menu(&self, at: gpui::Point<gpui::Pixels>) {
+        if !self.shared.lock().expect("ui state").permissions.iter().any(|p| p == "manage_channels") {
+            return;
+        }
         self.close_row_menu();
         self.close_server_menu();
         self.close_account_menu();
