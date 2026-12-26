@@ -37,6 +37,21 @@ static MENU_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64:
 
 thread_local! {
     static SCROLL: RefCell<(String, gpui::ScrollHandle)> = Default::default();
+    static RULES: RefCell<Vec<(Field, Field)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn rule_rows() -> Vec<(Field, Field)> {
+    RULES.with(|r| r.borrow().clone())
+}
+
+// What the page will hold: on a rules page the rows are written back in as a numbered list.
+fn page_text(body: &Field, rules: bool, cx: &gpui::App) -> String {
+    let text = body.read(cx).wire_text();
+    if !rules {
+        return text;
+    }
+    let rows: Vec<(String, String)> = rule_rows().iter().map(|(t, d)| (t.read(cx).wire_text(), d.read(cx).wire_text())).collect();
+    core::join_rules(&text, &rows)
 }
 
 pub fn glyph(page: &Page) -> &'static str {
@@ -816,6 +831,50 @@ fn rule_list(list: &[(String, String)], m: &Message, ix: usize, view: &Shared, a
         .into_any_element()
 }
 
+fn rules_rows(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let rows = rule_rows();
+    let mut list = div().flex().flex_col().gap_2();
+    for (i, (rule, about)) in rows.iter().enumerate() {
+        list = list.child(
+            div()
+                .flex()
+                .gap_3()
+                .p_3()
+                .rounded(px(t::radius_md()))
+                .border_1()
+                .border_color(rgb(t::NEUTRAL_6))
+                .child(div().w(px(20.0)).pt(px(10.0)).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!("{}", i + 1)))
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(rule.clone())
+                        .child(about.clone())
+                        .children(chat::mention_suggestions(about, view, cx)),
+                )
+                .child(
+                    ui::icon_button(gpui::SharedString::from(format!("readme-rule-remove-{i}")), Tone::Neutral, Size::Small)
+                        .aria_label("Remove this rule")
+                        .tooltip(ui::tip("Remove this rule"))
+                        .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
+                        .on_release(cx.listener(move |this, _, _, cx| {
+                            this.remove_rule(i);
+                            cx.notify();
+                        })),
+                ),
+        );
+    }
+    list.child(div().flex().child(icon_text("readme-rule-add", Tone::Neutral, icons::PLUS_BOLD, "Add rule").on_release(cx.listener(|this, _, window, cx| {
+        this.add_rule(window, cx);
+        cx.notify();
+    }))))
+    .into_any_element()
+}
+
 fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut Context<Client>) -> AnyElement {
     let (title, body) = (&fields.title, &fields.body);
     let wide = width > 940.0;
@@ -825,16 +884,14 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
     if shown.message_id.is_empty() {
         shown.message_id = "readme-draft".into();
     }
-    shown.text = Some(body.read(cx).wire_text());
+    shown.text = Some(page_text(body, edit.rules, cx));
     shown.enriched_attachments = Some(edit.files.clone());
     if edit.poll_changed {
         shown.poll = edit.poll.as_ref().and_then(gryt_core::polls::preview);
     }
     let kinds = ui::toggle_group().children([(false, "Page"), (true, "Rules")].map(|(rules, label)| {
-        ui::toggle(gpui::SharedString::from(format!("readme-kind-{label}")), label, edit.rules == rules, false).on_release(cx.listener(move |this, _, _, cx| {
-            if let Some(e) = &mut this.shared.lock().expect("ui state").readme.edit {
-                e.rules = rules;
-            }
+        ui::toggle(gpui::SharedString::from(format!("readme-kind-{label}")), label, edit.rules == rules, false).on_release(cx.listener(move |this, _, window, cx| {
+            this.set_page_kind(rules, window, cx);
             cx.notify();
         }))
     }));
@@ -910,6 +967,7 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
                 .children(chat::emoji_suggestions(body, cx))
                 .children(chat::mention_suggestions(body, view, cx)),
         )
+        .children(edit.rules.then(|| rules_rows(view, cx)))
         .child(tools);
     let (drawn, _) = content(&shown, edit.rules, view, &fields.actions, cx);
     let name = title.read(cx).text().trim().to_string();
@@ -1019,7 +1077,7 @@ impl Client {
     }
 
     pub fn edit_page(&mut self, channel_id: &str, page_id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let (title, text, names) = {
+        let (title, text) = {
             let mut st = self.shared.lock().expect("ui state");
             let page = page_id.and_then(|id| st.book(channel_id)?.pages.iter().find(|p| p.id == id).cloned());
             let message = page_id.and_then(|id| st.readme.messages.iter().find(|m| m.message_id == id).cloned());
@@ -1040,8 +1098,7 @@ impl Client {
             if let Some(id) = page_id {
                 st.readme.picked.insert(channel_id.to_string(), Some(id.to_string()));
             }
-            let names: std::collections::HashMap<String, String> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-            (page.map(|p| p.title).unwrap_or_default(), message.body().to_string(), names)
+            (page.map(|p| p.title).unwrap_or_default(), message.body().to_string())
         };
         if self.shared.lock().expect("ui state").open.as_deref() != Some(channel_id) {
             let edit = self.shared.lock().expect("ui state").readme.edit.clone();
@@ -1049,14 +1106,77 @@ impl Client {
             self.shared.lock().expect("ui state").readme.edit = edit;
         }
         self.readme_title.update(cx, |f, cx| f.set_text(title, window, cx));
-        self.readme_body.update(cx, |f, cx| f.set_text_with_mentions(&text, &|id| names.get(id).cloned(), window, cx));
+        let rules = self.shared.lock().expect("ui state").readme.edit.as_ref().is_some_and(|e| e.rules);
+        self.load_page_text(&text, rules, window, cx);
         let focus = if page_id.is_some() { &self.readme_body } else { &self.readme_title }.read(cx).focus_handle.clone();
         window.focus(&focus, cx);
     }
 
+    fn channel_names(&self) -> std::collections::HashMap<String, String> {
+        self.shared.lock().expect("ui state").channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect()
+    }
+
+    fn set_page_kind(&mut self, rules: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let was = self.shared.lock().expect("ui state").readme.edit.as_ref().is_some_and(|e| e.rules);
+        if was == rules {
+            return;
+        }
+        let text = page_text(&self.readme_body, was, cx);
+        if let Some(e) = &mut self.shared.lock().expect("ui state").readme.edit {
+            e.rules = rules;
+        }
+        self.load_page_text(&text, rules, window, cx);
+    }
+
+    // A rules page opens as rows, with whatever else it says left in the text box above them.
+    fn load_page_text(&mut self, text: &str, rules: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let names = self.channel_names();
+        let name = |id: &str| names.get(id).cloned();
+        let (intro, list) = if rules { core::split_rules(text) } else { (text.to_string(), Vec::new()) };
+        self.readme_body.update(cx, |f, cx| {
+            f.min_rows = if rules { 3 } else { 18 };
+            f.set_text_with_mentions(&intro, &name, window, cx);
+        });
+        let mut rows: Vec<(Field, Field)> = list.iter().map(|(t, d)| self.rule_row(t, d, &name, window, cx)).collect();
+        if rules && rows.is_empty() {
+            rows.push(self.rule_row("", "", &name, window, cx));
+        }
+        RULES.with(|r| *r.borrow_mut() = rows);
+    }
+
+    fn rule_row(&self, title: &str, about: &str, name: &dyn Fn(&str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) -> (Field, Field) {
+        let (a, b) = (self.target.clone(), self.target.clone());
+        let rule = cx.new(move |cx| {
+            let mut f = crate::composer::Composer::field(cx, a, "Rule");
+            f.max_utf16 = Some(120);
+            f
+        });
+        let description = cx.new(move |cx| crate::composer::Composer::field(cx, b, "Description, if it needs one"));
+        rule.update(cx, |f, cx| f.set_text_with_mentions(title, name, window, cx));
+        description.update(cx, |f, cx| f.set_text_with_mentions(about, name, window, cx));
+        (rule, description)
+    }
+
+    fn add_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let row = self.rule_row("", "", &|_| None, window, cx);
+        let focus = row.0.read(cx).focus_handle.clone();
+        RULES.with(|r| r.borrow_mut().push(row));
+        window.focus(&focus, cx);
+    }
+
+    fn remove_rule(&mut self, at: usize) {
+        RULES.with(|r| {
+            let mut rows = r.borrow_mut();
+            if at < rows.len() {
+                rows.remove(at);
+            }
+        });
+    }
+
     pub fn save_page(&mut self, cx: &mut Context<Self>) {
         let title = self.readme_title.read(cx).text().trim().to_string();
-        let text = self.readme_body.read(cx).wire_text();
+        let rules = self.shared.lock().expect("ui state").readme.edit.as_ref().is_some_and(|e| e.rules);
+        let text = page_text(&self.readme_body, rules, cx);
         let mut st = self.shared.lock().expect("ui state");
         let refuse = |st: &mut Shared, why: &str| toasts::push(st, toasts::line("readme", why, toasts::Tone::Bad, crate::now_ms()));
         let Some(edit) = st.readme.edit.clone().filter(|e| !e.saving) else { return };
