@@ -547,7 +547,7 @@ fn line_element_at(
         element
     } else {
         let anchors = line.links.iter().filter(|(_, href)| href.starts_with("mention:")).map(|(r, _)| (r.clone(), pill_key(message, id, r.start))).collect();
-        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 2.0, radius: t::radius_sm(), anchors, still: false }.into_any_element()
+        Pills { child: element, layout: layout.clone(), pills: line.pills.clone(), emoji: line.emoji.clone(), emoji_em, pad: 4.0, radius: t::radius_sm(), anchors, still: false }.into_any_element()
     };
     crate::text_select::selectable(element, layout, message, id)
 }
