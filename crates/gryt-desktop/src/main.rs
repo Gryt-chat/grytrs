@@ -760,6 +760,7 @@ pub struct Shared {
     pub group_open: Option<String>,
     pub server_settings_open: bool,
     pub details: server_details::Draft,
+    pub roles_draft: role_editor::RoleDraft,
     pub server_settings_tab: String,
     setup_seen: Option<String>,
     pub server_settings_page: String,
@@ -3555,7 +3556,7 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
                     };
-                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
                     } else if words {
@@ -5879,6 +5880,7 @@ impl Client {
     pub fn close_server_settings(&mut self, cx: &mut Context<Self>) {
         self.commit_role_name(cx);
         self.revert_details(cx);
+        self.revert_roles(cx);
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = false;
         st.settings_drawer_open = false;
@@ -7016,28 +7018,13 @@ impl Client {
         if gryt_core::role_order::read_only(role_id) {
             return;
         }
-        let payload = {
-            let mut st = self.shared.lock().expect("ui state");
-            let token = st.token.clone();
-            if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
-                toasts::push(&mut st, toasts::line("grid", refused.text(), toasts::Tone::Bad, now_ms()));
-                return;
-            }
-            let Some(def) = st.role_defs.iter().find(|d| d.id == role_id).cloned() else {
-                return;
-            };
-            let current = st
-                .role_drafts
-                .get(role_id)
-                .cloned()
-                .unwrap_or_else(|| def.permissions.clone());
-            let on = !current.iter().any(|p| p == permission);
-            let next = rg::with_permission(&current, permission, on);
-            st.role_saves += 1;
-            st.role_drafts.insert(role_id.to_string(), next.clone());
-            rg::save_payload(&def, &next)
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(def) = st.role_defs.iter().find(|d| d.id == role_id).cloned() else {
+            return;
         };
-        let _ = self.commands.send(Command::SaveRole(payload));
+        let current = st.role_drafts.get(role_id).cloned().unwrap_or_else(|| def.permissions.clone());
+        let on = !current.iter().any(|p| p == permission);
+        st.role_drafts.insert(role_id.to_string(), rg::with_permission(&current, permission, on));
     }
 
     pub fn set_grid_compare(&self, on: bool) {
@@ -7061,21 +7048,11 @@ impl Client {
                 }
                 return;
             }
-            let token = st.token.clone();
-            if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
-                toasts::push(&mut st, toasts::line("roles", refused.text(), toasts::Tone::Bad, now_ms()));
-                return;
-            }
-            let Some(id) = st.role_editing.clone() else { return };
-            let drafts = st.role_drafts.get(&id).cloned();
-            let Some(def) = st.role_defs.iter_mut().find(|d| d.id == id) else { return };
-            change(def);
-            let permissions = drafts.unwrap_or_else(|| def.permissions.clone());
-            let payload = gryt_core::role_grid::save_payload(def, &permissions);
-            st.role_saves += 1;
-            payload
+            st.role_editing.clone()
         };
-        let _ = self.commands.send(Command::SaveRole(payload));
+        if let Some(id) = payload {
+            self.stage_role_def(&id, change);
+        }
     }
 
     pub fn toggle_role_mention(&self) {
@@ -7107,6 +7084,12 @@ impl Client {
     }
 
     pub fn set_role_default(&self, account: bool, role_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let saved = if account { &st.role_defaults.account } else { &st.role_defaults.local };
+        st.roles_draft.defaults[account as usize] = (saved != role_id).then(|| role_id.to_string());
+    }
+
+    pub fn send_role_default(&self, account: bool, role_id: &str) {
         let ok = {
             let mut st = self.shared.lock().expect("ui state");
             if st.failed || st.token.is_empty() {
@@ -13367,6 +13350,7 @@ impl Render for Client {
                 d
             },
                 "profile_remove_confirm" => profile::remove_confirm(self, cx),
+                "profile_discard" => profile::discard_confirm(self, cx),
                 "theme_library_delete_dialog" => pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)),
                 "theme_import_dialog" => pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)),
                 "ptt_modal_dialog" => pop("ptt_modal_dialog", &view, |_view| ptt_modal::dialog(self, cx)),
@@ -15495,14 +15479,7 @@ fn main() {
                 };
                 let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
                 let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_role_name(cx));
-                let mut _overview_blur: Vec<gpui::Subscription> = ["avatar", "upload", "emoji"]
-                    .into_iter()
-                    .map(|which| {
-                        let focus = overview_fields.get(which).expect("field").read(cx).focus_handle.clone();
-                        cx.on_blur(&focus, window, move |this: &mut Client, _, cx| this.save_overview_field(which, cx))
-                    })
-                    .collect();
-                _overview_blur.push(role_blur);
+                let mut _overview_blur: Vec<gpui::Subscription> = vec![role_blur];
                 for which in 0..2u8 {
                     let field = &overview_fields.role_auto[which as usize];
                     let focus = field.read(cx).focus_handle.clone();
@@ -15549,12 +15526,7 @@ fn main() {
                 _overview_blur.push(cx.observe(&overview_fields.webhook_name, |this: &mut Client, _, cx| this.webhook_name_typed(cx)));
                 let group_focus = group_name_field.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&group_focus, window, |this: &mut Client, _, cx| this.commit_group_field(cx)));
-                let name_focus = profile_name.read(cx).focus_handle.clone();
-                let activity_focus = profile_activity.read(cx).focus_handle.clone();
-                let _profile_blur = vec![
-                    cx.on_blur(&name_focus, window, |this: &mut Client, _, cx| profile::save_name(this, cx)),
-                    cx.on_blur(&activity_focus, window, |this: &mut Client, _, cx| profile::save_activity(this, cx)),
-                ];
+                let _profile_blur: Vec<gpui::Subscription> = Vec::new();
                 let messages = ListState::new(0, ListAlignment::Bottom, px(400.0)).top_when_short();
                 let older_wheel = std::rc::Rc::new(std::cell::Cell::new(false));
                 let wheel = older_wheel.clone();

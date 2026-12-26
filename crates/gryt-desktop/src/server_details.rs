@@ -19,11 +19,12 @@ const PAGE_TEXT: u32 = 0xe0e0e6;
 const PAGE_H: f32 = 400.0;
 const FACE: f32 = 88.0;
 
-// Everything on this page waits here until Save, so a slip can be taken back. One change per picture.
+// Everything on the four Settings pages waits here until Save. One change per picture, one value per setting.
 #[derive(Clone, Default)]
 pub struct Draft {
     pub host: String,
     pub changes: [Option<Change>; 3],
+    pub settings: serde_json::Map<String, serde_json::Value>,
     pub saving: bool,
     pub confirm_close: bool,
 }
@@ -59,7 +60,50 @@ pub fn shown(view: &Shared) -> crate::Overview {
             _ => {}
         }
     }
+    if view.details.host == view.host {
+        for (key, value) in &view.details.settings {
+            apply(&mut o, key, value);
+        }
+    }
     o
+}
+
+pub fn current(o: &crate::Overview, key: &str) -> serde_json::Value {
+    use serde_json::Value as V;
+    match key {
+        "videoProfiles" => V::from(o.video_profiles),
+        "spamFilter" => V::from(o.spam_filter),
+        "lanOpen" => V::from(o.lan_open),
+        "discoverable" => V::from(o.discoverable),
+        "externalEmojis" => V::from(o.external_emojis.unwrap_or(false)),
+        "keepEmojis" => V::from(o.keep_emojis.unwrap_or(false)),
+        "linkHistory" => V::from(o.link_history.unwrap_or(false)),
+        "joinPolicy" => V::from(o.join.as_str()),
+        "spamSensitivity" => V::from(o.sensitivity.as_str()),
+        "profanityMode" => V::from(o.profanity.as_str()),
+        "profanityCensorStyle" => V::from(o.censor.as_str()),
+        "systemChannelId" => o.system_channel.clone().map_or(V::Null, V::from),
+        _ => V::Null,
+    }
+}
+
+fn apply(o: &mut crate::Overview, key: &str, v: &serde_json::Value) {
+    let (on, text) = (v.as_bool().unwrap_or(false), v.as_str().unwrap_or(""));
+    match key {
+        "videoProfiles" => o.video_profiles = on,
+        "spamFilter" => o.spam_filter = on,
+        "lanOpen" => o.lan_open = on,
+        "discoverable" => o.discoverable = on,
+        "externalEmojis" => o.external_emojis = Some(on),
+        "keepEmojis" => o.keep_emojis = Some(on),
+        "linkHistory" => o.link_history = Some(on),
+        "joinPolicy" => o.join = so::JoinPolicy::parse(text),
+        "spamSensitivity" => o.sensitivity = so::Sensitivity::parse(text),
+        "profanityMode" => o.profanity = so::Profanity::parse(text),
+        "profanityCensorStyle" => o.censor = so::CensorStyle::parse(text),
+        "systemChannelId" => o.system_channel = v.as_str().map(String::from),
+        _ => {}
+    }
 }
 
 pub fn icon_version(view: &Shared) -> Option<String> {
@@ -69,32 +113,56 @@ pub fn icon_version(view: &Shared) -> Option<String> {
     }
 }
 
-fn typed(fields: &Fields, cx: &gpui::App) -> (String, String) {
-    (fields.name.read(cx).text().trim().to_string(), fields.description.read(cx).text().trim().to_string())
+fn typed(fields: &Fields, cx: &gpui::App) -> [String; 5] {
+    [&fields.name, &fields.description, &fields.avatar, &fields.upload, &fields.emoji].map(|f| f.read(cx).text().trim().to_string())
 }
 
+fn saved_text(o: &crate::Overview) -> [String; 5] {
+    [&o.display_name, &o.description, &o.avatar_max_mb, &o.upload_max_mb, &o.emoji_max_mb].map(|s| s.trim().to_string())
+}
+
+const TEXT_KEYS: [&str; 5] = ["displayName", "description", "avatarMaxBytes", "uploadMaxBytes", "emojiMaxBytes"];
+
 pub fn dirty(view: &Shared, fields: &Fields, cx: &gpui::App) -> bool {
-    let (name, description) = typed(fields, cx);
-    changes(view).iter().any(Option::is_some) || name != view.overview.display_name.trim() || description != view.overview.description.trim()
+    let staged = view.details.host == view.host && (changes(view).iter().any(Option::is_some) || !view.details.settings.is_empty());
+    staged || typed(fields, cx) != saved_text(&view.overview)
 }
 
 impl Client {
     pub fn revert_details(&mut self, cx: &mut Context<Client>) {
-        let (name, description) = {
+        let saved = {
             let mut st = self.shared.lock().expect("ui state");
             if st.details.saving {
                 return;
             }
             st.details = Draft::default();
-            (st.overview.display_name.clone(), st.overview.description.clone())
+            let o = &st.overview;
+            [&o.display_name, &o.description, &o.avatar_max_mb, &o.upload_max_mb, &o.emoji_max_mb].map(String::clone)
         };
-        self.overview_fields.name.update(cx, |f, cx| f.set_text_quietly(name, cx));
-        self.overview_fields.description.update(cx, |f, cx| f.set_text_quietly(description, cx));
+        let f = &self.overview_fields;
+        for (field, text) in [&f.name, &f.description, &f.avatar, &f.upload, &f.emoji].into_iter().zip(saved) {
+            field.update(cx, |f, cx| f.set_text_quietly(text, cx));
+        }
+    }
+
+    pub fn stage_setting(&self, key: &str, value: serde_json::Value) {
+        let mut st = self.shared.lock().expect("ui state");
+        if st.details.saving {
+            return;
+        }
+        if st.details.host != st.host {
+            st.details = Draft { host: st.host.clone(), ..Draft::default() };
+        }
+        if current(&st.overview, key) == value {
+            st.details.settings.remove(key);
+        } else {
+            st.details.settings.insert(key.to_string(), value);
+        }
     }
 
     pub fn save_details(&mut self, cx: &mut Context<Client>) {
-        let (name, description) = typed(&self.overview_fields, cx);
-        let patch: serde_json::Map<String, serde_json::Value> = {
+        let typed = typed(&self.overview_fields, cx);
+        let patch = {
             let mut st = self.shared.lock().expect("ui state");
             if st.details.saving {
                 return;
@@ -102,41 +170,60 @@ impl Client {
             if st.details.host != st.host {
                 st.details = Draft::default();
             }
+            let mut patch = std::mem::take(&mut st.details.settings);
+            for ((key, now), was) in TEXT_KEYS.iter().zip(&typed).zip(saved_text(&st.overview)) {
+                if *now != was {
+                    let value = if key.ends_with("MaxBytes") { serde_json::Value::from(so::mb_to_bytes(now)) } else { now.as_str().into() };
+                    patch.insert(key.to_string(), value);
+                }
+            }
             st.details.saving = true;
-            let o = &mut st.overview;
-            let mut patch = serde_json::Map::new();
-            if name != o.display_name.trim() {
-                patch.extend(so::patch("displayName", name.as_str()));
-                o.display_name = name;
-            }
-            if description != o.description.trim() {
-                patch.extend(so::patch("description", description.as_str()));
-                o.description = description;
-            }
             patch
         };
-        if !patch.is_empty() && !self.save_overview(patch) {
-            self.shared.lock().expect("ui state").details.saving = false;
+        if !patch.is_empty() && !self.save_overview(patch.clone()) {
+            let mut st = self.shared.lock().expect("ui state");
+            st.details.saving = false;
+            st.details.settings.extend(patch.into_iter().filter(|(k, _)| !TEXT_KEYS.contains(&k.as_str())));
             return;
+        }
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            let o = &mut st.overview;
+            for (key, value) in &patch {
+                apply(o, key, value);
+            }
+            let [name, description, avatar, upload, emoji] = typed;
+            (o.display_name, o.description, o.avatar_max_mb, o.upload_max_mb, o.emoji_max_mb) = (name, description, avatar, upload, emoji);
         }
         pictures::send_all(&self.shared, &self.commands);
     }
 }
 
-// Always under the page in the same place, like the channel look editor's; greyed out until something changes.
 pub fn footer(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
     let saving = view.details.saving;
-    let live = !saving && dirty(view, fields, cx);
+    save_footer(saving, dirty(view, fields, cx), Client::revert_details, Client::save_details, cx)
+}
+
+pub fn roles_footer(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
+    let saving = view.role_saves > 0;
+    save_footer(saving, crate::role_editor::dirty(view, &fields.role_name, cx), Client::revert_roles, Client::save_roles, cx)
+}
+
+pub(crate) type Press = fn(&mut Client, &mut Context<Client>);
+
+// Always under the page in the same place, like the channel look editor's; greyed out until something changes.
+pub(crate) fn save_footer(saving: bool, dirty: bool, revert_with: Press, save_with: Press, cx: &mut Context<Client>) -> AnyElement {
+    let live = !saving && dirty;
     let revert = ui::button("details-revert", ui::Tone::Neutral, ui::Size::Medium).child(ui::lift(REVERT));
     let save = ui::button("details-save", ui::Tone::Primary, ui::Size::Medium).child(ui::lift(SAVE));
     let (revert, save) = if live {
         (
-            revert.on_release(cx.listener(|this, _, _, cx| {
-                this.revert_details(cx);
+            revert.on_release(cx.listener(move |this, _, _, cx| {
+                revert_with(this, cx);
                 cx.notify();
             })),
-            save.on_release(cx.listener(|this, _, _, cx| {
-                this.save_details(cx);
+            save.on_release(cx.listener(move |this, _, _, cx| {
+                save_with(this, cx);
                 cx.notify();
             })),
         )
@@ -163,7 +250,7 @@ impl Client {
     pub fn ask_close_server_settings(&mut self, cx: &mut Context<Client>) {
         let ask = {
             let st = self.shared.lock().expect("ui state");
-            st.details.saving || dirty(&st, &self.overview_fields, cx)
+            st.details.saving || dirty(&st, &self.overview_fields, cx) || crate::role_editor::dirty(&st, &self.overview_fields.role_name, cx)
         };
         if ask {
             self.shared.lock().expect("ui state").details.confirm_close = true;
@@ -195,9 +282,9 @@ pub fn discard_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEle
 const REVERT: &str = "Revert";
 const SAVE: &str = "Save";
 const SAVING: &str = "Saving\u{2026}";
-const DISCARD_TITLE: &str = "Discard your changes to Details?";
-const DISCARD: &str = "Discard";
-const KEEP_EDITING: &str = "Keep editing";
+const DISCARD_TITLE: &str = "Discard your unsaved settings?";
+pub(crate) const DISCARD: &str = "Discard";
+pub(crate) const KEEP_EDITING: &str = "Keep editing";
 
 pub fn page(view: &Shared, fields: &Fields, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
     let narrow = (view.window_width() as f32) < 860.0;

@@ -1081,9 +1081,15 @@ impl ServerState {
             self.role_catalogue = permissions;
         }
         if self.role_saves == 0 {
+            let unsaved = |id: &str, draft: &Vec<String>| {
+                self.role_defs.iter().find(|d| d.id == id).is_some_and(|d| d.permissions.len() != draft.len() || d.permissions.iter().any(|p| !draft.contains(p)))
+            };
             self.role_drafts = defs
                 .iter()
-                .map(|d| (d.id.clone(), d.permissions.clone()))
+                .map(|d| {
+                    let kept = self.role_drafts.get(&d.id).filter(|draft| unsaved(&d.id, draft));
+                    (d.id.clone(), kept.cloned().unwrap_or_else(|| d.permissions.clone()))
+                })
                 .collect();
         }
         if self.grid_pair.is_none() {
