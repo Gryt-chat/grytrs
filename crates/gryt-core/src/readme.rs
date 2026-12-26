@@ -158,6 +158,46 @@ pub fn parts(text: &str, rules: bool) -> Vec<Part> {
     out
 }
 
+// A page on the top level takes its sub-pages with it when dragged, as a folder does its channels.
+pub fn carried(order: &[(String, bool)], from: usize) -> usize {
+    if order.get(from).is_none_or(|p| p.1) {
+        return 1;
+    }
+    1 + order[from + 1..].iter().take_while(|p| p.1).count()
+}
+
+// Pulled sideways past the same threshold as a channel into a folder, a page goes under the one above or back out.
+pub fn lands_nested(order: &[(String, bool)], from: usize, over: usize, side: f32) -> bool {
+    let span = carried(order, from);
+    let at = if over > from { over + 1 - span } else { over };
+    if span > 1 || at == 0 {
+        return false;
+    }
+    if side >= crate::sidebar::NEST_THRESHOLD_PX {
+        true
+    } else if side <= -crate::sidebar::NEST_THRESHOLD_PX {
+        false
+    } else {
+        let mut rest = order.to_vec();
+        rest.remove(from);
+        // Dropped among another page's sub-pages, it becomes one of them.
+        order[from].1 || rest.get(at).is_some_and(|p| p.1)
+    }
+}
+
+pub fn drop_page(order: &[(String, bool)], from: usize, over: usize, side: f32) -> Vec<(String, bool)> {
+    let (span, nested) = (carried(order, from), lands_nested(order, from, over, side));
+    let mut rest = order.to_vec();
+    let mut moved: Vec<(String, bool)> = rest.drain(from..from + span).collect();
+    moved[0].1 = nested;
+    let at = if over > from { over + 1 - span } else { over };
+    rest.splice(at..at, moved);
+    if let Some(first) = rest.first_mut() {
+        first.1 = false;
+    }
+    rest
+}
+
 // A rules page as the editor holds it: the text around the rules, and each rule as (title, description).
 pub fn split_rules(text: &str) -> (String, Vec<(String, String)>) {
     let (mut rest, mut rules, mut fenced) = (Vec::new(), Vec::new(), false);
@@ -245,6 +285,18 @@ mod tests {
         b.defaults.insert("front".into(), false);
         assert_eq!((b.shown(None), b.turn(0), b.turn(2)), (Some(0), (None, Some(1)), (Some(Some(1)), Some(0))));
         assert_eq!((book(1).shown(None), book(0).shown(None)), (Some(0), None));
+    }
+
+    #[test]
+    fn a_dragged_page_takes_its_sub_pages_and_can_nest() {
+        let order: Vec<(String, bool)> = [("a", false), ("a1", true), ("b", false), ("c", false)].map(|(id, n)| (id.to_string(), n)).to_vec();
+        let ids = |o: &[(String, bool)]| o.iter().map(|(id, n)| format!("{id}{}", if *n { "^" } else { "" })).collect::<Vec<_>>().join(" ");
+        assert_eq!(ids(&drop_page(&order, 0, 2, 0.0)), "b a a1^ c");
+        assert_eq!(ids(&drop_page(&order, 3, 1, 0.0)), "a c^ a1^ b");
+        assert_eq!(ids(&drop_page(&order, 3, 3, 30.0)), "a a1^ b c^");
+        assert_eq!(ids(&drop_page(&order, 1, 1, -30.0)), "a a1 b c");
+        assert_eq!(ids(&drop_page(&order, 1, 0, 30.0)), "a1 a b c");
+        assert!(!lands_nested(&order, 0, 2, 30.0));
     }
 
     #[test]
