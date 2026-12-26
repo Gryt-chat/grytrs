@@ -70,6 +70,11 @@ fn from_worker(format: Option<ImageFormat>, body: Vec<u8>) -> Option<Arc<Image>>
     }
 }
 
+// A file picked on this machine, for a preview before it is sent. One it can't show is a clear pixel.
+pub(crate) fn local(bytes: &[u8]) -> Arc<Image> {
+    from_worker(format_of("", bytes), bytes.to_vec()).unwrap_or_else(|| Arc::new(Image::from_bytes(ImageFormat::Pnm, pam(1, 1, &[0, 0, 0, 0]))))
+}
+
 const MAX_SIDE: u32 = 8192;
 const MAX_FRAMES: usize = 2000;
 const MAX_PIXELS: u64 = 1 << 27;

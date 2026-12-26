@@ -84,7 +84,7 @@ pub fn open_icon(c: &Client, path: &std::path::Path) {
     if still {
         open_as(c, path, &pc::SERVER_ICON, None, false, true);
     } else {
-        c.upload_icon(path.file_name().unwrap_or_default().to_string_lossy().into_owned(), bytes);
+        c.stage_file(crate::server_pictures::Which::Icon, path.file_name().unwrap_or_default().to_string_lossy().into_owned(), bytes);
     }
 }
 
@@ -181,7 +181,7 @@ fn use_crop(c: &mut Client) {
     match k.tab {
         Some(tab) => crate::avatar_change::upload_bytes(c, &tab, png),
         None if k.banner => crate::card_page::hold(c, png, "image/png", out),
-        None if k.settings => c.upload_icon("server-icon.png".into(), png),
+        None if k.settings => c.stage_file(crate::server_pictures::Which::Icon, "server-icon.png".into(), png),
         None => *PICKED.lock().expect("picked") = Some(Picked { png: Arc::new(png), shown: bgra(out) }),
     }
 }
