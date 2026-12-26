@@ -10606,6 +10606,11 @@ fn sidebar(
         view.server.clone()
     };
     let initials = t::initials(&name);
+    let banner = view.overview.banner.clone().flatten().filter(|_| !view.host.is_empty()).and_then(|v| {
+        crate::images::cache().get(&format!("{}://{}/banner?v={v}", if view.secure { "https" } else { "http" }, view.host))
+    });
+    let on_art = banner.is_some();
+    let (name_colour, muted_colour) = if on_art { (0xffffff, 0xffffff) } else { (t::TEXT, t::MUTED) };
     let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         let open = !this.shared.lock().expect("ui state").server_menu;
         this.close_row_menu();
@@ -10800,6 +10805,14 @@ fn sidebar(
                         .gap_2()
                         .rounded(px(if t::cupertino() { 10.0 } else { t::radius_lg() }))
                         .cursor_pointer()
+                        .when_some(banner, |d, art| {
+                            let r = px(if t::cupertino() { 10.0 } else { t::radius_lg() });
+                            let shade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::rgba(0x0000_0010), 0.3), gpui::linear_color_stop(gpui::rgba(0x0000_00b8), 1.0));
+                            d.h(px(96.0))
+                                .items_end()
+                                .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
+                                .child(div().absolute().inset_0().rounded(r).bg(shade))
+                        })
                         .child(probe::probe(server_menu::TRIGGER))
                         .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu))
                         .child(
@@ -10814,7 +10827,7 @@ fn sidebar(
                                         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_size(px(if t::cupertino() { 15.0 } else { t::TEXT_BASE }))
                                         .line_height(px(if t::cupertino() { 20.0 } else { 24.0 }))
-                                        .text_color(rgb(t::TEXT))
+                                        .text_color(rgb(name_colour))
                                         .overflow_hidden()
                                         .text_ellipsis()
                                         .whitespace_nowrap()
@@ -10834,8 +10847,8 @@ fn sidebar(
                         .child(
                             div()
                                 .flex_none()
-                                .text_color(rgb(t::MUTED))
-                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED)),
+                                .text_color(rgb(muted_colour))
+                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, muted_colour)),
                         ),
                 )
         })
@@ -12890,7 +12903,7 @@ impl Render for Client {
             gryt_core::voice_grip::Stop::At(px) if past_chat => (px + 16).min(room),
             stop => gryt_core::voice_grip::shown_width(stop, view.grip_room()).min(room),
         } as f32;
-        let motion = panel_motion::voice(voice_open, width);
+        let motion = panel_motion::voice(voice_open, width, view.grip_target.is_some());
         let voice_drawn = motion.as_ref().map_or(0.0, |m| m.1);
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -14009,6 +14022,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListRead);
                                 let _ = auto_tx.send(Command::ListMentions);
                                 let _ = auto_tx.send(Command::ListBlocks);
+                                let _ = auto_tx.send(Command::GetServerSettings);
                                 st.server_id = info.server_id.clone();
                                 st.server_icon = info.icon_url.clone();
                                 st.state.apply_info(info);
