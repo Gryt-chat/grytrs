@@ -84,7 +84,7 @@ const LOG_FILE_MAX: u64 = 5 * 1024 * 1024;
 const AUTO_START_KEY: &str = "embeddedServer.autoStart";
 
 fn base() -> Option<PathBuf> {
-    Some(crate::local_store::config_base()?.join("gryt-rs"))
+    Some(crate::local_store::root()?.join("gryt-rs"))
 }
 
 fn root() -> PathBuf {

@@ -22,7 +22,7 @@ static CLAIMED: Mutex<Option<Listener>> = Mutex::new(None);
 
 // One lock per profile, as Electron's single-instance lock is per profile, so a second profile never takes the first one's links.
 fn profile_hash() -> u64 {
-    let profile = crate::local_store::config_base().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let profile = crate::local_store::root().map(|d| d.to_string_lossy().to_lowercase()).unwrap_or_default();
     profile.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
@@ -40,7 +40,7 @@ fn socket() -> Option<std::path::PathBuf> {
     #[cfg(not(target_os = "macos"))]
     let dir = match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(run) => Some(std::path::PathBuf::from(run)),
-        None => crate::local_store::config_base().map(|d| d.join("gryt-rs")).filter(|d| {
+        None => crate::local_store::root().map(|d| d.join("gryt-rs")).filter(|d| {
             std::fs::create_dir_all(d).is_ok() && std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o700)).is_ok()
         }),
     };

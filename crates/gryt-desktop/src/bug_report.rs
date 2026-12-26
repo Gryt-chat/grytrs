@@ -42,7 +42,7 @@ pub fn mark_started() {
 }
 
 pub fn install_id() -> Option<String> {
-    let base = crate::local_store::config_base()?;
+    let base = crate::local_store::root()?;
     let path = base.join("gryt-rs").join("report-install-id");
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let existing = existing.trim().to_string();

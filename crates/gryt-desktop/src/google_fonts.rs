@@ -10,7 +10,7 @@ pub static FETCHED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::de
 
 fn cache(url: &str) -> Option<std::path::PathBuf> {
     let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-    Some(crate::local_store::config_base()?.join("gryt-rs").join("fonts").join(format!("{hash:016x}.ttf")))
+    Some(crate::local_store::root()?.join("gryt-rs").join("fonts").join(format!("{hash:016x}.ttf")))
 }
 
 fn fetch(families: Vec<String>) {
