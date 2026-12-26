@@ -230,6 +230,7 @@ pub fn edit(
                     crate::create_channel::kind_picker(
                         kind,
                         "edit-kind",
+                        view.readme_channels,
                         std::rc::Rc::new(|this, kind| this.set_edit_kind(kind)),
                         cx,
                     ),
@@ -412,6 +413,7 @@ fn kind_label(kind: kinds::Kind) -> &'static str {
         kinds::Kind::Chat => "Text channel",
         kinds::Kind::Voice => "Voice channel",
         kinds::Kind::Forum => "Forum",
+        kinds::Kind::Readme => "Readme",
         kinds::Kind::Automated => "Automated channel",
     }
 }

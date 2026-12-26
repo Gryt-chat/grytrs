@@ -158,7 +158,7 @@ type Drawn = (Option<u32>, std::collections::HashMap<(&'static str, u32), Arc<gp
 static DRAWN: Mutex<Option<Drawn>> = Mutex::new(None);
 
 // One colour's worth at a time: dragging the picker goes through hundreds, and GPUI holds the pixels of each.
-fn drawn(name: &str, tint: u32, width: u32) -> Option<Arc<gpui::Image>> {
+pub(crate) fn drawn(name: &str, tint: u32, width: u32) -> Option<Arc<gpui::Image>> {
     let name = scenes::SCENES.iter().find(|s| s.name == name)?.name;
     let mut held = DRAWN.lock().expect("invite scenes");
     let held = held.get_or_insert_with(Default::default);
