@@ -134,6 +134,63 @@ async fn upload_file(base: &str, token: &str, f: &Staged) -> Result<String, Stri
     upload(base, token, &f.name, f.mime, &bytes, &fields).await
 }
 
+// A page's files go up as they're picked, so the page shows them before it's saved.
+pub fn to_page(shared: &Arc<Mutex<Shared>>, files: Vec<Staged>) {
+    let (base, token) = {
+        let mut st = shared.lock().expect("ui state");
+        let Some(edit) = &mut st.readme.edit else { return };
+        edit.uploading += files.len();
+        (st.http_base(), st.token.clone())
+    };
+    let shared = shared.clone();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        for f in files {
+            let sent = rt.block_on(upload_file(&base, &token, &f));
+            let mut st = shared.lock().expect("ui state");
+            if let Some(edit) = &mut st.readme.edit {
+                edit.uploading = edit.uploading.saturating_sub(1);
+                if let Ok(id) = &sent {
+                    edit.marks.push(gryt_core::readme::file_mark(&f.name, id));
+                    let size = dimensions(&f);
+                    edit.files.push(gryt_core::protocol::Attachment {
+                        file_id: id.clone(), mime: Some(f.mime.into()), size: Some(f.size), original_name: Some(f.name.clone()), width: size.map(|s| s.0), height: size.map(|s| s.1), ..Default::default()
+                    });
+                }
+            }
+            if let Err(why) = sent {
+                toasts::push(&mut st, toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms()));
+            }
+            crate::wake();
+        }
+    });
+}
+
+// One picture, then what to do with it.
+pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl FnOnce(String) + Send + 'static) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mime = gryt_core::attach_files::mime_for(&name);
+    let (base, token) = {
+        let st = shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    let shared = shared.clone();
+    std::thread::spawn(move || {
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let sent = if mime.starts_with("image/") {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+            rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime }))
+        } else {
+            Err("Pick a picture for the banner.".to_string())
+        };
+        match sent {
+            Ok(id) => done(id),
+            Err(why) => toasts::push(&mut shared.lock().expect("ui state"), toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms())),
+        }
+        crate::wake();
+    });
+}
+
 pub fn upload_bytes(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     rt.block_on(upload(base, token, name, mime, bytes, &[]))

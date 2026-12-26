@@ -167,6 +167,13 @@ pub mod events {
     pub const FOLDER_SCOPE: &str = "server:folders:scope";
     pub const CHANNEL_UPSERT: &str = "server:channels:upsert";
     pub const CHANNEL_LOOK: &str = "server:channels:look";
+    pub const README_GET: &str = "readme:get";
+    pub const README_SAVE: &str = "readme:save";
+    pub const README_SET: &str = "readme:set";
+    pub const README_DELETE: &str = "readme:delete";
+    pub const README_AGREE: &str = "readme:agree";
+    pub const README_PAGES: &str = "readme:pages";
+    pub const README_SAVED: &str = "readme:saved";
     pub const SIDEBAR_ITEM_UPSERT: &str = "server:sidebar:item:upsert";
     pub const READ_SET: &str = "read:set";
     pub const MENTIONS_SEEN: &str = "mentions:seen";
@@ -252,6 +259,10 @@ pub struct ServerInfo {
     pub video_profiles: bool,
     #[serde(default)]
     pub polls: bool,
+    #[serde(default)]
+    pub readme_channels: bool,
+    #[serde(default)]
+    pub agree_first: Option<crate::readme::Gate>,
     #[serde(default)]
     pub external_emojis: bool,
     #[serde(default)]
@@ -375,6 +386,8 @@ pub struct Channel {
     pub can_send: Option<bool>,
     #[serde(default, rename = "canJoin")]
     pub can_join: Option<bool>,
+    #[serde(default)]
+    pub readme: Option<crate::readme::Book>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
