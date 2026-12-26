@@ -245,7 +245,7 @@ fn is_shortcode(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'))
 }
 
-const PILL_SIDE: &str = "\u{2009}";
+const PILL_SIDE: &str = "\u{2009}\u{2009}";
 
 struct Out {
     text: String,
