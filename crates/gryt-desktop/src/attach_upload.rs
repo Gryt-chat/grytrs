@@ -177,11 +177,11 @@ pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl
     let shared = shared.clone();
     std::thread::spawn(move || {
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
-        let sent = if mime.starts_with("image/") {
+        let sent = if mime.starts_with("image/") || matches!(mime, "video/mp4" | "video/webm") {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
             rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime }))
         } else {
-            Err("Pick a picture for the banner.".to_string())
+            Err("Pick a picture or a video for the banner.".to_string())
         };
         match sent {
             Ok(id) => done(id),
