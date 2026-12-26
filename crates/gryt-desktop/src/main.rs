@@ -97,6 +97,7 @@ mod now_playing;
 mod rich_presence;
 mod rich_presence_page;
 mod run_state;
+mod native_crash;
 mod watched_programs;
 mod wakeups;
 mod rail_cache;
@@ -1500,6 +1501,7 @@ impl Client {
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
                 R::Panic => panic!("the debug socket asked for a crash"),
+                R::Segfault => unsafe { std::ptr::null_mut::<u8>().wrapping_add(16).write_volatile(1) },
                 R::Fullscreen(on) => self.set_voice_fullscreen(on, window, cx),
                 R::Jump(id) => self.jump_to_message(&id),
                 R::Avatar(arg) => {
@@ -14870,7 +14872,9 @@ fn main() {
         });
     }
     links::listen();
-    run_state::begin(std::env::var_os(crash::RESTARTED).is_some(), crash::reopened());
+    if let Some(died) = run_state::begin(std::env::var_os(crash::RESTARTED).is_some(), crash::reopened()) {
+        crash::watch(died);
+    }
     tray::start();
     login_item::sync();
     global_hotkeys::start();

@@ -143,6 +143,7 @@ pub enum Request {
     RailOrder(String, String),
     Retry,
     Panic,
+    Segfault,
     Fullscreen(bool),
     Avatar(String),
     Jump(String),
@@ -775,6 +776,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
         "panic" => send(Request::Panic),
+        "segfault" => send(Request::Segfault),
         "effect" => send(Request::Effect(rest.trim().into())),
         "switch" => {
             let (key, word) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
