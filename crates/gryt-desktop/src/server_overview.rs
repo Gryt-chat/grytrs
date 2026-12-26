@@ -32,7 +32,7 @@ pub struct Fields {
     pub invite_note: Entity<Composer>,
     pub replace: [Entity<Composer>; 2],
     pub seen: std::cell::Cell<u64>,
-    pub filled_with: std::cell::RefCell<(String, String, String)>,
+    pub filled_with: std::cell::RefCell<(String, [String; 5])>,
 }
 
 impl Fields {
@@ -47,7 +47,7 @@ impl Fields {
         })
     }
 
-    // A name or description being typed waits for Save, so a refresh from the same server leaves it alone.
+    // Text being typed waits for Save, so a refresh from the same server leaves it alone.
     fn refill(&self, o: &crate::Overview, host: &str, cx: &mut Context<Client>) {
         if self.seen.get() == o.filled {
             return;
@@ -55,21 +55,14 @@ impl Fields {
         self.seen.set(o.filled);
         let mut was = self.filled_with.borrow_mut();
         let same_host = was.0 == host;
-        for (field, text, before) in [(&self.name, &o.display_name, &was.1), (&self.description, &o.description, &was.2)] {
+        let now = [&o.display_name, &o.description, &o.avatar_max_mb, &o.upload_max_mb, &o.emoji_max_mb].map(String::clone);
+        for ((field, text), before) in [&self.name, &self.description, &self.avatar, &self.upload, &self.emoji].into_iter().zip(&now).zip(&was.1) {
             if !same_host || field.read(cx).text() == before.as_str() {
                 let text = text.clone();
                 field.update(cx, |f, cx| f.set_text_quietly(text, cx));
             }
         }
-        *was = (host.to_string(), o.display_name.clone(), o.description.clone());
-        for (field, text) in [
-            (&self.avatar, &o.avatar_max_mb),
-            (&self.upload, &o.upload_max_mb),
-            (&self.emoji, &o.emoji_max_mb),
-        ] {
-            let text = text.clone();
-            field.update(cx, |f, cx| f.set_text_quietly(text, cx));
-        }
+        *was = (host.to_string(), now);
     }
 }
 
@@ -104,76 +97,33 @@ impl Client {
     }
 
     pub fn toggle_overview(&self, which: &str) {
-        let flip = |o: &mut crate::Overview| -> Option<(&'static str, bool)> {
-            let flipped = |v: &mut bool| {
-                *v = !*v;
-                *v
-            };
-            Some(match which {
-                "ov-video" => ("videoProfiles", flipped(&mut o.video_profiles)),
-                "ov-spam" => ("spamFilter", flipped(&mut o.spam_filter)),
-                "ov-lan" => ("lanOpen", flipped(&mut o.lan_open)),
-                "ov-discoverable" => ("discoverable", flipped(&mut o.discoverable)),
-                "ov-emoji" => {
-                    let next = !o.external_emojis.unwrap_or(false);
-                    o.external_emojis = Some(next);
-                    ("externalEmojis", next)
-                }
-                "ov-keep-emoji" => {
-                    let next = !o.keep_emojis.unwrap_or(false);
-                    o.keep_emojis = Some(next);
-                    ("keepEmojis", next)
-                }
-                "ov-link" => {
-                    let next = !o.link_history.unwrap_or(false);
-                    o.link_history = Some(next);
-                    ("linkHistory", next)
-                }
-                _ => return None,
-            })
+        let key = match which {
+            "ov-video" => "videoProfiles",
+            "ov-spam" => "spamFilter",
+            "ov-lan" => "lanOpen",
+            "ov-discoverable" => "discoverable",
+            "ov-emoji" => "externalEmojis",
+            "ov-keep-emoji" => "keepEmojis",
+            "ov-link" => "linkHistory",
+            _ => return println!("overview unknown switch: {which}"),
         };
-        let Some((key, next)) = flip(&mut self.shared.lock().expect("ui state").overview) else {
-            return println!("overview unknown switch: {which}");
+        let on = {
+            let st = self.shared.lock().expect("ui state");
+            crate::server_details::current(&crate::server_details::shown(&st), key).as_bool().unwrap_or(false)
         };
-        if !self.save_overview(so::patch(key, next)) {
-            flip(&mut self.shared.lock().expect("ui state").overview);
-        }
+        self.stage_setting(key, Value::from(!on));
     }
 
     pub fn pick_overview(&self, which: &str, value: &str) {
-        let (patch, before) = {
-            let mut st = self.shared.lock().expect("ui state");
-            let o = &mut st.overview;
-            let before = (o.join, o.sensitivity);
-            let patch = match which {
-                "join" => {
-                    o.join = so::JoinPolicy::parse(value);
-                    so::patch("joinPolicy", o.join.as_str())
-                }
-                "sensitivity" => {
-                    o.sensitivity = so::Sensitivity::parse(value);
-                    so::patch("spamSensitivity", o.sensitivity.as_str())
-                }
-                "profanity" => {
-                    o.profanity = so::Profanity::parse(value);
-                    so::patch("profanityMode", o.profanity.as_str())
-                }
-                "censor" => {
-                    o.censor = so::CensorStyle::parse(value);
-                    so::patch("profanityCensorStyle", o.censor.as_str())
-                }
-                "system" => {
-                    o.system_channel = (value != so::SYSTEM_CHANNEL_AUTO).then(|| value.to_string());
-                    so::patch("systemChannelId", o.system_channel.clone())
-                }
-                other => return println!("overview unknown picker: {other}"),
-            };
-            (patch, before)
+        let (key, value) = match which {
+            "join" => ("joinPolicy", Value::from(so::JoinPolicy::parse(value).as_str())),
+            "sensitivity" => ("spamSensitivity", Value::from(so::Sensitivity::parse(value).as_str())),
+            "profanity" => ("profanityMode", Value::from(so::Profanity::parse(value).as_str())),
+            "censor" => ("profanityCensorStyle", Value::from(so::CensorStyle::parse(value).as_str())),
+            "system" => ("systemChannelId", if value == so::SYSTEM_CHANNEL_AUTO { Value::Null } else { Value::from(value) }),
+            other => return println!("overview unknown picker: {other}"),
         };
-        if !self.save_overview(patch) {
-            let o = &mut self.shared.lock().expect("ui state").overview;
-            (o.join, o.sensitivity) = before;
-        }
+        self.stage_setting(key, value);
     }
 
     pub fn clear_icon(&self) {
@@ -309,7 +259,7 @@ impl Client {
 
 pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>) -> AnyElement {
     let shows = |part: &str| only == part;
-    let s = &view.overview;
+    let s = &crate::server_details::shown(view);
     let can_edit = view.permissions.iter().any(|p| p == so::NEEDS);
     fields.refill(s, &view.host, cx);
 
@@ -462,7 +412,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
 }
 
 fn system_channel_label(view: &Shared) -> String {
-    match view.overview.system_channel.as_deref() {
+    match crate::server_details::shown(view).system_channel.as_deref() {
         None => so::SYSTEM_CHANNEL_AUTO_LABEL.to_string(),
         Some(id) => view
             .channels
@@ -474,7 +424,8 @@ fn system_channel_label(view: &Shared) -> String {
 }
 
 fn system_channels(view: &Shared) -> Vec<(String, String, bool)> {
-    let on = view.overview.system_channel.as_deref();
+    let shown = crate::server_details::shown(view);
+    let on = shown.system_channel.as_deref();
     std::iter::once((so::SYSTEM_CHANNEL_AUTO_LABEL.to_string(), so::SYSTEM_CHANNEL_AUTO.to_string(), on.is_none()))
         .chain(
             view.channels

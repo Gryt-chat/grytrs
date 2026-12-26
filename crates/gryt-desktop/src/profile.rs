@@ -62,6 +62,61 @@ pub fn save_name(c: &mut Client, cx: &mut Context<Client>) {
     SYNCED.lock().expect("synced").0 = format!("{tab}\u{0}{name}");
 }
 
+pub fn dirty(c: &Client, cx: &gpui::App) -> bool {
+    let tab = tab();
+    ps::nickname_to_save(c.profile_name.read(cx).text(), &nickname_here(c, &tab)).is_some()
+        || ps::activity_to_save(c.profile_activity.read(cx).text(), &ACTIVITY.lock().expect("activity")).is_some()
+}
+
+pub fn save(c: &mut Client, cx: &mut Context<Client>) {
+    save_name(c, cx);
+    save_activity(c, cx);
+}
+
+pub fn revert(c: &mut Client, cx: &mut Context<Client>) {
+    let name = nickname_here(c, &tab());
+    let activity = ACTIVITY.lock().expect("activity").clone();
+    c.profile_name.update(cx, |f, cx| f.set_text_quietly(name, cx));
+    c.profile_activity.update(cx, |f, cx| f.set_text_quietly(activity, cx));
+}
+
+pub fn footer(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    crate::server_details::save_footer(false, dirty(c, cx), revert, save, cx)
+}
+
+static ASK_CLOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn ask_close(c: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
+    let profile = c.shared.lock().expect("ui state").user_settings.as_deref().map(|t| gryt_core::user_settings::resolve(t).0) == Some("profile");
+    if profile && dirty(c, cx) {
+        ASK_CLOSE.store(true, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        crate::user_settings::close(c, window, cx);
+    }
+}
+
+pub fn discard_confirm(_c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !ASK_CLOSE.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let discard = cx.listener(|this, _, window, cx| {
+        ASK_CLOSE.store(false, std::sync::atomic::Ordering::Relaxed);
+        revert(this, cx);
+        crate::user_settings::close(this, window, cx);
+        cx.notify();
+    });
+    let keep = cx.listener(|_, _, _, cx| {
+        ASK_CLOSE.store(false, std::sync::atomic::Ordering::Relaxed);
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("profile-discard", DISCARD_TITLE, crate::server_details::DISCARD, Box::new(discard), Box::new(keep));
+    c.tone = ui::Tone::Danger;
+    c.cancel_label = crate::server_details::KEEP_EDITING.into();
+    Some(crate::confirm_dialog::confirm(c))
+}
+
+const DISCARD_TITLE: &str = "Discard your profile changes?";
+
 pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     let draft = c.profile_activity.read(cx).text().to_string();
     let Some(next) = ps::activity_to_save(&draft, &ACTIVITY.lock().expect("activity")) else { return };

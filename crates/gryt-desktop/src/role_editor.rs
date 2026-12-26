@@ -9,7 +9,139 @@ use crate::{icons, theme as t, toasts, ui, Client, Shared};
 
 const LIST: f32 = 220.0;
 
+// Role edits wait here until Save; the grid's permission edits wait in role_drafts. Dragging to reorder still sends at once.
+#[derive(Clone, Default)]
+pub struct RoleDraft {
+    pub defs: std::collections::HashMap<String, gryt_core::invites::Definition>,
+    pub defaults: [Option<String>; 2],
+}
+
+pub fn def(view: &Shared, id: &str) -> Option<gryt_core::invites::Definition> {
+    if id == ro::NEW_ROLE {
+        return view.role_new.clone();
+    }
+    view.roles_draft.defs.get(id).cloned().or_else(|| view.role_defs.iter().find(|d| d.id == id).cloned())
+}
+
+fn look(view: &Shared, id: &str, name: &str, color: Option<&str>) -> (String, Option<String>) {
+    match view.roles_draft.defs.get(id) {
+        Some(d) => (d.name.clone(), d.color.clone()),
+        None => (name.to_string(), color.map(String::from)),
+    }
+}
+
+pub fn default_role(view: &Shared, account: bool) -> String {
+    let saved = if account { &view.role_defaults.account } else { &view.role_defaults.local };
+    view.roles_draft.defaults[account as usize].clone().unwrap_or_else(|| saved.clone())
+}
+
+fn same(a: &[String], b: &[String]) -> bool {
+    a.len() == b.len() && a.iter().all(|p| b.contains(p))
+}
+
+fn changed_permissions(view: &Shared) -> Vec<String> {
+    view.role_defs
+        .iter()
+        .filter(|d| view.role_drafts.get(&d.id).is_some_and(|draft| !same(draft, &d.permissions)))
+        .map(|d| d.id.clone())
+        .collect()
+}
+
+pub fn dirty(view: &Shared, name: &Entity<Composer>, cx: &gpui::App) -> bool {
+    let typed = name.read(cx).text().to_string();
+    let renamed = view.role_editing.as_deref().is_some_and(|id| {
+        !ro::read_only(id) && id != ro::NEW_ROLE && !typed.is_empty() && def(view, id).is_some_and(|d| d.name != typed)
+    });
+    let auto = view.role_auto.iter().any(|(id, (days, messages))| {
+        id != ro::NEW_ROLE
+            && def(view, id).is_some_and(|d| {
+                d.auto_grant_after_days != gryt_core::role_settings::parse_count(days)
+                    || d.auto_grant_after_messages != gryt_core::role_settings::parse_count(messages)
+            })
+    });
+    view.role_new.is_some()
+        || !view.roles_draft.defs.is_empty()
+        || view.roles_draft.defaults.iter().any(Option::is_some)
+        || !changed_permissions(view).is_empty()
+        || renamed
+        || auto
+}
+
 impl Client {
+    pub fn stage_role_def(&self, id: &str, change: impl FnOnce(&mut gryt_core::invites::Definition)) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(saved) = st.role_defs.iter().find(|d| d.id == id).cloned() else { return };
+        let mut next = st.roles_draft.defs.get(id).cloned().unwrap_or_else(|| saved.clone());
+        change(&mut next);
+        if next == saved {
+            st.roles_draft.defs.remove(id);
+        } else {
+            st.roles_draft.defs.insert(id.to_string(), next);
+        }
+    }
+
+    pub fn save_roles(&mut self, cx: &mut Context<Client>) {
+        self.commit_role_name(cx);
+        self.commit_role_auto();
+        let (payloads, defaults, create) = {
+            let mut st = self.shared.lock().expect("ui state");
+            if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(st.token.as_str())) {
+                toasts::push(&mut st, toasts::line("roles", refused.text(), toasts::Tone::Bad, crate::now_ms()));
+                return;
+            }
+            let mut ids: Vec<String> = st.roles_draft.defs.keys().cloned().collect();
+            ids.extend(changed_permissions(&st).into_iter().filter(|id| !st.roles_draft.defs.contains_key(id)));
+            let mut payloads = Vec::new();
+            for id in ids {
+                let Some(mut next) = def(&st, &id) else { continue };
+                next.permissions = st.role_drafts.get(&id).cloned().unwrap_or_else(|| next.permissions.clone());
+                payloads.push(gryt_core::role_grid::save_payload(&next, &next.permissions));
+                if let Some(r) = st.roles.iter_mut().find(|r| r.id == id) {
+                    (r.name, r.color) = (next.name.clone(), next.color.clone());
+                }
+                if let Some(d) = st.role_defs.iter_mut().find(|d| d.id == id) {
+                    *d = next;
+                }
+            }
+            st.role_saves += payloads.len() as u32;
+            let defaults = std::mem::take(&mut st.roles_draft).defaults;
+            (payloads, defaults, st.role_new.is_some())
+        };
+        for payload in payloads {
+            let _ = self.commands.send(gryt_core::session::Command::SaveRole(payload));
+        }
+        for (account, id) in [false, true].into_iter().zip(defaults) {
+            if let Some(id) = id {
+                self.send_role_default(account, &id);
+            }
+        }
+        if create {
+            self.commit_new_role(cx);
+        }
+    }
+
+    pub fn revert_roles(&mut self, cx: &mut Context<Client>) {
+        let creating = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.roles_draft = RoleDraft::default();
+            st.role_drafts = st.role_defs.iter().map(|d| (d.id.clone(), d.permissions.clone())).collect();
+            st.role_auto = st
+                .role_defs
+                .iter()
+                .map(|d| {
+                    use gryt_core::role_settings::count_text;
+                    (d.id.clone(), (count_text(d.auto_grant_after_days), count_text(d.auto_grant_after_messages)))
+                })
+                .collect();
+            st.role_new.is_some()
+        };
+        if creating {
+            self.discard_new_role(cx);
+        } else {
+            self.show_role_name(cx);
+        }
+    }
+
     pub fn new_role(&self, cx: &mut Context<Client>) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -34,15 +166,19 @@ impl Client {
         let (editing, saved) = {
             let st = self.shared.lock().expect("ui state");
             let editing = st.role_editing.clone();
-            let saved = editing.as_ref().and_then(|id| st.role_defs.iter().find(|d| &d.id == id)).map(|d| d.name.clone());
+            let saved = editing.as_ref().and_then(|id| def(&st, id)).map(|d| d.name.clone());
             (editing, saved)
         };
+        let name = self.overview_fields.role_name.read(cx).text().to_string();
         match editing.as_deref() {
-            Some(ro::NEW_ROLE) => self.commit_new_role(cx),
+            Some(ro::NEW_ROLE) => {
+                if let Some(d) = self.shared.lock().expect("ui state").role_new.as_mut() {
+                    d.name = name;
+                }
+            }
             Some(id) if !ro::read_only(id) => {
-                let name = self.overview_fields.role_name.read(cx).text().to_string();
-                if !name.is_empty() && saved.is_some_and(|s| s != name) {
-                    self.save_role_def(move |d| d.name = name);
+                if !name.is_empty() && saved.is_some() {
+                    self.stage_role_def(id, move |d| d.name = name);
                 }
             }
             _ => {}
@@ -53,7 +189,10 @@ impl Client {
         let name = {
             let st = self.shared.lock().expect("ui state");
             let id = st.role_editing.clone().unwrap_or_default();
-            st.roles.iter().find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default()
+            match def(&st, &id) {
+                Some(d) if id != ro::NEW_ROLE => d.name,
+                _ => st.roles.iter().find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default(),
+            }
         };
         self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly(name, cx));
         let (days, messages) = {
@@ -65,8 +204,8 @@ impl Client {
         }
     }
 
-    fn commit_new_role(&self, cx: &mut Context<Client>) {
-        let name = self.overview_fields.role_name.read(cx).text().to_string();
+    fn commit_new_role(&self, _cx: &mut Context<Client>) {
+        let name = self.shared.lock().expect("ui state").role_new.as_ref().map(|d| d.name.clone()).unwrap_or_default();
         let id = ro::slugify(&name);
         let payload = {
             let mut st = self.shared.lock().expect("ui state");
@@ -278,8 +417,8 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
     let Some(role) = view.roles.iter().find(|r| r.id == id) else {
         return div().into_any_element();
     };
-    let colour = role
-        .color
+    let (shown_name, shown_colour) = look(view, id, &role.name, role.color.as_deref());
+    let colour = shown_colour
         .as_deref()
         .and_then(hex)
         .unwrap_or(t::NEUTRAL_8);
@@ -313,7 +452,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_color(rgb(t::TEXT))
-                .child(role.name.clone()),
+                .child(shown_name),
         )
         .children(auto.then(|| div().flex_none().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ro::AUTO)))
         .child(
@@ -364,7 +503,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
                     .child(ro::OWNER_NOTE),
             )
             .child(label("Colour"))
-            .child(swatches(role.color.as_deref(), cx))
+            .child(swatches(look(view, &role.id, &role.name, role.color.as_deref()).1.as_deref(), cx))
             .child(
                 div()
                     .w_full()
@@ -412,7 +551,7 @@ fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, auto: &[E
             })),
     )
     .child(label("Colour"))
-    .child(swatches(role.color.as_deref(), cx))
+    .child(swatches(look(view, &role.id, &role.name, role.color.as_deref()).1.as_deref(), cx))
     .children(settings(view, &role.id, role.is_system, auto, cx))
     .into_any_element()
 }
@@ -467,8 +606,8 @@ fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Compos
 
 fn settings(view: &Shared, id: &str, is_system: bool, auto: &[Entity<Composer>; 2], cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::role_settings as rs;
-    let held = if id == ro::NEW_ROLE { view.role_new.as_ref() } else { view.role_defs.iter().find(|d| d.id == id) };
-    let Some(def) = held else {
+    let held = def(view, id);
+    let Some(def) = held.as_ref() else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -612,7 +751,7 @@ fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let tiers = view.identity_tiers.as_deref();
     let refused = rs::guests_refused(tiers);
     let mut picker = |id: &'static str, label: &str, account: bool, current: String, refused: bool| {
-        let held = if account { &view.role_defaults.account } else { &view.role_defaults.local };
+        let held = &default_role(view, account);
         let options = view
             .role_defs
             .iter()
@@ -637,7 +776,7 @@ fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(crate::select::select_small(id, current, options, cx))
     };
 
-    let mut guest = picker("role-default-guest", rs::AS_GUEST, false, name(&view.role_defaults.local), refused);
+    let mut guest = picker("role-default-guest", rs::AS_GUEST, false, name(&default_role(view, false)), refused);
     if refused {
         guest = guest.child(div().max_w(px(260.0)).child(note(rs::NO_GUESTS)));
     }
@@ -653,7 +792,7 @@ fn joins(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex()
                 .flex_wrap()
                 .gap_4()
-                .child(picker("role-default-account", rs::WITH_ACCOUNT, true, name(&view.role_defaults.account), false))
+                .child(picker("role-default-account", rs::WITH_ACCOUNT, true, name(&default_role(view, true)), false))
                 .child(guest),
         );
     if rs::shows_tier_note(tiers) {
