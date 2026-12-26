@@ -273,6 +273,7 @@ mod os_online;
 mod add_server;
 mod invite_accept;
 mod invite_card;
+mod theme_card;
 mod discovery;
 mod user_settings;
 mod hotkeys;
@@ -12950,14 +12951,14 @@ impl Render for Client {
             .w_full()
             .when(!view.tiny(), |d| d.gap_4().p_4())
             .when(!view.tiny() && titlebar::inset() > 0.0, |d| d.pt(px(16.0 + titlebar::inset())))
-            .when(service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
+            .when(theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .children(ui::picture_layer())
             .font(t::font())
             .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
-            .children(service_banner::strip(&view, cx).or(keyring_banner))
+            .children(theme_card::bar(cx).or_else(|| service_banner::strip(&view, cx)).or(keyring_banner))
             .when(!view.tiny(), |d| d.children(rail))
             .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
             .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([d]).collect() } else if self.servers.is_empty() { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([welcome::page(&view, self, cx)]).collect() } else { match states::pane(&view, cx) {
@@ -13313,8 +13314,21 @@ impl Render for Client {
                     cx.notify();
                 }
             }))
+            .on_key_down(cx.listener(|_, e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" && theme_card::previewing() {
+                    theme_card::revert();
+                    cx.stop_propagation();
+                    cx.refresh_windows();
+                }
+            }))
             .capture_action(cx.listener(|this, _: &composer::Submit, _, cx| this.terms_not_now(cx)))
             .capture_action(cx.listener(|this, _: &composer::Cancel, _, cx| {
+                if theme_card::previewing() {
+                    theme_card::revert();
+                    cx.stop_propagation();
+                    cx.refresh_windows();
+                    return;
+                }
                 if this.shared.lock().expect("ui state").picking_for.take().is_some() {
                     cx.stop_propagation();
                     cx.notify();
