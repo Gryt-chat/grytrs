@@ -138,6 +138,8 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
     let picture = src.as_deref().and_then(|src| images::cache().get(src));
     let palette = data.as_ref().map(|d| d.image_palette.clone()).unwrap_or_default();
     let sized = data.as_ref().and_then(|d| d.image_width.zip(d.image_height)).filter(|&(w, h)| w > 0 && h > 0);
+    let contain = sized.is_some_and(|(w, h)| (w as f32) < h as f32 * 1.3);
+    let fit = move || if contain { gpui::ObjectFit::Contain } else { gpui::ObjectFit::Cover };
     let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
     let large = crate::chat::large(view);
     let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { (max_width(large) * 9.0 / 16.0).round() };
@@ -158,7 +160,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
             .max_w_full()
             .h(px(tall))
             .bg(rgb(t::NEUTRAL_3))
-            .children(picture.map(|image| gpui::img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
+            .children(picture.map(|image| gpui::img(image).absolute().inset_0().size_full().rounded(px(t::radius_md())).object_fit(fit())))
             .child(div().absolute().inset_0().child(crate::webview::frame(frame_key, src)))
             .into_any_element();
     }
@@ -174,7 +176,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
             .relative()
             .h(px(crate::chat::imessage::link_media_height(sized.or(Some((16, 9))))))
             .bg(rgb(t::NEUTRAL_3))
-            .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| i.size_full().rounded_t(px(15.0 * crate::chat::imessage::scale())).object_fit(gpui::ObjectFit::Cover)))
+            .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| i.size_full().rounded_t(px(15.0 * crate::chat::imessage::scale())).object_fit(fit())))
             .child(play);
         return crate::chat::imessage::rich_link(Some(media), Some(title), gryt_core::links::hostname_of(url), own, tail)
             .id(("embed-player", n as u64))
@@ -208,7 +210,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
                 .when(plays_here, |d| d.rounded_b(r))
                 .overflow_hidden()
                 .children(images::revealing(src.as_deref(), picture, &palette, sized.or(Some((16, 9))), |i| {
-                    i.size_full().rounded_t(r).when(plays_here, |d| d.rounded_b(r)).object_fit(gpui::ObjectFit::Cover)
+                    i.absolute().inset_0().size_full().rounded_t(r).when(plays_here, |d| d.rounded_b(r)).object_fit(fit())
                 }))
                 .child(
                     div()
