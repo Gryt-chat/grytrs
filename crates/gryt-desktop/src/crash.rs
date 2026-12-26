@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 static MESSAGE: Mutex<Option<String>> = Mutex::new(None);
 static ARMED: AtomicBool = AtomicBool::new(false);
+static DIED_WITH: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 fn log_path() -> Option<std::path::PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("last-crash.log"))
@@ -20,6 +21,23 @@ pub fn crashed(message: String) {
 
 pub fn reopened() -> bool {
     MESSAGE.lock().expect("crash").is_some()
+}
+
+// Reads what the last run left before this one writes over it.
+pub fn watch(died: bool) {
+    let Some(note) = crate::run_state::path() else { return };
+    let (native, log) = (note.with_file_name(crate::native_crash::FILE), note.with_file_name("last-run.log"));
+    if died {
+        let read = |p: &std::path::Path| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).lines().map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+        let now = crate::now_ms();
+        let tail: Vec<_> = read(&log).into_iter().map(|l| (now, l)).collect();
+        *DIED_WITH.lock().expect("crash") = Some([read(&native), gryt_core::bug_report::recent_log(&tail, now)].concat());
+        crashed("The app closed without quitting.".into());
+    }
+    if let Ok(out) = std::fs::File::create(native) {
+        crate::native_crash::install(out, &note);
+    }
+    crate::log_capture::keep(&log);
 }
 
 // A release build on Windows has no console, so this file is the only place a panic's text survives.
@@ -104,10 +122,11 @@ pub fn leave(code: i32) -> ! {
 pub fn ask(c: &crate::Client, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
     let Some(message) = MESSAGE.lock().expect("crash").take() else { return };
     eprintln!("crash    reopened after: {message}");
-    let logs = log_path()
+    let died_with = DIED_WITH.lock().expect("crash").take();
+    let logs = died_with.unwrap_or_else(|| log_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .map(|text| text.lines().map(str::to_string).collect())
-        .unwrap_or_else(|| vec![message]);
+        .unwrap_or_else(|| vec![message]));
     c.open_bug_report(gryt_core::bug_report::Kind::Bug, "", window, cx);
     c.bug_message.update(cx, |f, _| f.set_placeholder(gryt_core::bug_report::CRASH.placeholder));
     if let Some(form) = c.shared.lock().expect("ui state").bug_report.as_mut() {
