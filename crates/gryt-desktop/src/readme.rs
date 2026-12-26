@@ -69,7 +69,10 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
     let book = channel.readme.as_ref()?;
     let here = view.open.as_deref() == Some(channel.id.as_str()) && view.panel != crate::Panel::Messages;
     let edit = may_edit(view);
-    if (book.pages.len() < 2 && !edit) || (book.pages.len() > 12 && !here) {
+    let must = view.agree_first.as_ref().map(|g| g.page_id.as_str());
+    // A lone rules page still gets its row, or the badge asking to agree has nowhere to show.
+    let gated = must.is_some_and(|m| book.pages.iter().any(|p| p.id == m));
+    if (book.pages.len() < 2 && !edit && !gated) || (book.pages.len() > 12 && !here && !gated) {
         return None;
     }
     let picked = view.readme.picked.get(&channel.id).and_then(|p| p.as_deref());
@@ -88,7 +91,6 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
             .text_size(px(t::TEXT_SM))
             .cursor_pointer()
     };
-    let must = view.agree_first.as_ref().map(|g| g.page_id.as_str());
     Some(
         div()
             .flex()

@@ -64,8 +64,12 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     items.push(crate::rail_menu::way_out("server-menu-leave", Some((icon, 16.0, 8.0)), host, view.is_owner, close, cx));
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_server_menu());
-    let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+    // A press on the server name would close here and then reopen through the name's own toggle.
+    let dismiss = move |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_server_menu();
+        if anchor.contains(&e.position) {
+            cx.stop_propagation();
+        }
         cx.notify();
     };
     Some(
