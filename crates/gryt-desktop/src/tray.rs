@@ -52,7 +52,7 @@ pub fn running() -> bool {
 }
 
 fn config_path() -> Option<std::path::PathBuf> {
-    crate::local_store::config_base().map(|b| b.join("gryt-rs").join("gryt-config.json"))
+    crate::local_store::root().map(|b| b.join("gryt-rs").join("gryt-config.json"))
 }
 
 fn config() -> Option<serde_json::Value> {

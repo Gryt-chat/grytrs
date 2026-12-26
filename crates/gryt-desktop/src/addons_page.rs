@@ -32,7 +32,7 @@ impl Addon {
 }
 
 fn folder() -> Option<PathBuf> {
-    let base = crate::local_store::config_base()?;
+    let base = crate::local_store::root()?;
     Some(PathBuf::from(base).join("gryt-rs").join("addons"))
 }
 

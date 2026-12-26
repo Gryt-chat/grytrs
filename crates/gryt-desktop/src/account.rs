@@ -48,8 +48,6 @@ fn now_secs() -> i64 {
 }
 
 #[cfg(target_os = "macos")]
-const SERVICE: &str = "gryt-rs";
-#[cfg(target_os = "macos")]
 const NOT_FOUND: i32 = -25300;
 const ITEM: &str = "account";
 const PENDING_ITEM: &str = "account-pending";
@@ -81,7 +79,7 @@ fn read_raw(item: &str) -> Result<Option<Vec<u8>>, String> {
         return Ok(std::fs::read(p).ok());
     }
     #[cfg(target_os = "macos")]
-    return match security_framework::passwords::get_generic_password(SERVICE, item) {
+    return match security_framework::passwords::get_generic_password(&crate::accounts::service(), item) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.code() == NOT_FOUND => Ok(None),
         Err(e) => Err(e.to_string()),
@@ -102,8 +100,8 @@ fn write_raw(item: &str, bytes: Option<&[u8]>) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     return match bytes {
-        Some(b) => security_framework::passwords::set_generic_password(SERVICE, item, b).map_err(|e| fail(e.to_string())),
-        None => security_framework::passwords::delete_generic_password(SERVICE, item).or(Ok(())),
+        Some(b) => security_framework::passwords::set_generic_password(&crate::accounts::service(), item, b).map_err(|e| fail(e.to_string())),
+        None => security_framework::passwords::delete_generic_password(&crate::accounts::service(), item).or(Ok(())),
     };
     #[cfg(target_os = "linux")]
     return crate::secret_service::save(item, &file_path(item).ok_or_else(|| fail("no folder for it".into()))?, bytes, true).map_err(fail);
@@ -403,6 +401,19 @@ fn forget() -> Result<(), String> {
     crate::mls_desktop::forget_own_ids();
     set_pending(None);
     save(None)
+}
+
+// Past the caches, for the account `accounts::with` points at.
+pub fn sign_out_raw() -> Result<(), String> {
+    let raw = read_raw(ITEM)?;
+    if let Some(s) = raw.and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| Stored::from_json(&v)) {
+        let url = oidc::logout_url(&issuer());
+        std::thread::spawn(move || drop(post_form(&url, &oidc::logout_body(&s.tokens.refresh_token))));
+    }
+    crate::guest_claim::clear_decisions();
+    crate::mls_desktop::forget_own_ids();
+    write_raw(PENDING_ITEM, None)?;
+    write_raw(ITEM, None)
 }
 
 pub fn sign_out(shared: Arc<Mutex<Shared>>) {
