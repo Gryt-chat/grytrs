@@ -245,7 +245,8 @@ impl Player {
                 out.extend_from_slice(std::slice::from_raw_parts(base.add(row * mapped.RowPitch as usize), w as usize * 4));
             }
             gpu.context.Unmap(&staging, 0);
-            Some((w, h, out))
+            // Right after a loop the engine can hand over a frame with nothing drawn in it.
+            out.chunks_exact(4).any(|p| p[3] != 0).then_some((w, h, out))
         }
     }
 
