@@ -79,14 +79,6 @@ pub fn sweep(window: &mut gpui::Window) {
         let _ = window.drop_image(image);
     }
     let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
-    MEDIA.with_borrow(|m| {
-        for p in m.values().filter(|x| x.repeat).filter_map(|x| x.player.as_ref()) {
-            if !p.playing() && p.duration() > 0.0 && p.time() >= p.duration() - 0.05 {
-                p.seek(0.0);
-                p.play();
-            }
-        }
-    });
     MEDIA.with_borrow_mut(|m| {
         m.retain(|_, x| {
             let keep = !(x.looping || (cfg!(target_os = "linux") && x.video)) || x.seen + 1 >= frame;
@@ -149,14 +141,11 @@ fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Op
             m.failed = m.player.is_none();
             if let Some(p) = &m.player {
                 p.set_volume(0.0, true);
+                p.set_loop(true);
                 p.play();
             }
         }
         let p = m.player.as_ref()?;
-        if !p.playing() && p.duration() > 0.0 && p.time() >= p.duration() - 0.05 {
-            p.seek(0.0);
-            p.play();
-        }
         let image = p
             .frame_bgra()
             .map(|(w, h, bgra)| match mask {
@@ -258,6 +247,7 @@ fn start(m: &mut Media, source: Option<&str>, video: bool) {
         if m.rate > 0.0 {
             p.set_rate(m.rate);
         }
+        p.set_loop(m.repeat);
         p.play();
     }
 }
@@ -837,7 +827,12 @@ fn more_menu(id: &str, url: &str, rate: f64, repeat: bool, cx: &mut Context<Clie
     }
     items.push(rule());
     let i = id.to_string();
-    items.push(check_item("audio-more-loop", "Loop", repeat, move |_, on| with(&i, |m| m.repeat = on), cx));
+    items.push(check_item("audio-more-loop", "Loop", repeat, move |_, on| with(&i, |m| {
+        m.repeat = on;
+        if let Some(p) = &m.player {
+            p.set_loop(on);
+        }
+    }), cx));
     let spring = gpui::Animation::new(t::once(std::time::Duration::from_millis(t::DUR_SPRING_MS))).with_easing(t::ease_spring);
     use gpui::AnimationExt;
     Some(
