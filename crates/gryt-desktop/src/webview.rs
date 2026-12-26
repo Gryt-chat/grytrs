@@ -12,6 +12,7 @@ use gryt_core::embeds::XEvent;
 
 static NOT_FOUND: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SIZES: LazyLock<Mutex<HashMap<String, (u32, u32)>>> = LazyLock::new(Default::default);
+static LOADED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 const X_ORIGIN: &str = "https://platform.twitter.com";
 // A scrollbar inside a player's frame steals width; X then reports itself 15px narrower, again and again.
@@ -21,8 +22,15 @@ const X_FORWARD: &str = "if (window.top === window) window.addEventListener('mes
 struct Live {
     view: Rc<WebView>,
     seen: bool,
-    visible_at: Option<Bounds<Pixels>>,
-    placed: Option<Bounds<Pixels>>,
+    visible_at: Option<Spot>,
+    placed: Option<Spot>,
+}
+
+// A webview can't be clipped, so it covers only the part on screen and our page shifts the player inside it.
+#[derive(Clone, Copy, PartialEq)]
+struct Spot {
+    shown: Bounds<Pixels>,
+    full: Bounds<Pixels>,
 }
 
 thread_local! {
@@ -34,7 +42,7 @@ thread_local! {
 // WebView2 pumps messages on start/move/show/close; mid-paint that re-enters GPUI and panics.
 enum Op {
     Build(String, Player, wry::raw_window_handle::RawWindowHandle),
-    Place(Rc<WebView>, Option<Bounds<Pixels>>),
+    Place(Rc<WebView>, Option<Spot>),
     Close(Rc<WebView>),
 }
 
@@ -69,8 +77,11 @@ fn queue(op: Op, cx: &mut gpui::App) {
                         }
                     }
                     Op::Place(view, at) => {
-                        if let Some(b) = at {
-                            let _ = view.set_bounds(rect(b));
+                        if let Some(spot) = at {
+                            let _ = view.set_bounds(rect(spot.shown));
+                            let (x, y) = (f32::from(spot.full.origin.x - spot.shown.origin.x), f32::from(spot.full.origin.y - spot.shown.origin.y));
+                            let (w, h) = (f32::from(spot.full.size.width), f32::from(spot.full.size.height));
+                            let _ = view.evaluate_script(&format!("window.place&&place({x},{y},{w},{h})"));
                         }
                         let _ = view.set_visible(at.is_some());
                     }
@@ -110,11 +121,12 @@ pub fn play(key: String) {
 
 pub fn frame(key: String, player: Player) -> AnyElement {
     canvas(|_, _, _| {}, move |bounds, _, window, cx| {
-        let visible = window.content_mask().bounds.intersect(&bounds) == bounds;
+        let shown = window.content_mask().bounds.intersect(&bounds);
+        let visible = shown.size.width > gpui::px(1.0) && shown.size.height > gpui::px(1.0);
         let built = LIVE.with_borrow_mut(|live| {
             let Some(l) = live.get_mut(&key) else { return false };
             l.seen = true;
-            l.visible_at = visible.then_some(bounds);
+            l.visible_at = visible.then_some(Spot { shown, full: bounds });
             true
         });
         let queued = PENDING.with_borrow(|p| p.iter().any(|op| matches!(op, Op::Build(k, ..) if *k == key)));
@@ -139,7 +151,8 @@ pub fn sweep(covered: bool) -> AnyElement {
                     return false;
                 }
                 let want = l.visible_at.filter(|_| !covered);
-                if want != l.placed {
+                let reloaded = LOADED.lock().expect("embed loads").remove(key);
+                if want != l.placed || reloaded {
                     ops.push(Op::Place(l.view.clone(), want));
                     l.placed = want;
                 }
@@ -207,6 +220,15 @@ fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWi
         });
     }
     builder
+        .with_on_page_load_handler({
+            let key = key.to_string();
+            move |event, _| {
+                if matches!(event, wry::PageLoadEvent::Finished) {
+                    LOADED.lock().expect("embed loads").insert(key.clone());
+                    crate::wake();
+                }
+            }
+        })
         .with_navigation_handler(move |url| url.starts_with(&origin) || local.as_deref().is_some_and(|l| url.starts_with(l)) || url == "about:blank")
         .with_new_window_req_handler(|url, _| {
             to_browser(&url);
@@ -263,7 +285,7 @@ mod page {
         let (r, g, b) = background();
         let radius = crate::theme::radius_md();
         format!(
-            "<!doctype html><meta name=referrer content=strict-origin-when-cross-origin><style>html,body{{margin:0;height:100%;overflow:hidden;background:rgb({r},{g},{b})}}iframe{{display:block;border:0;width:100%;height:100%;border-radius:{radius}px;overflow:hidden}}</style><iframe src=\"{src}\" allow=\"autoplay; fullscreen; encrypted-media; clipboard-write; picture-in-picture\" allowfullscreen></iframe>"
+            "<!doctype html><meta name=referrer content=strict-origin-when-cross-origin><style>html,body{{margin:0;height:100%;overflow:hidden;background:rgb({r},{g},{b})}}iframe{{display:block;position:absolute;left:0;top:0;border:0;width:100%;height:100%;border-radius:{radius}px;overflow:hidden}}</style><script>function place(x,y,w,h){{const f=document.querySelector('iframe');if(f)Object.assign(f.style,{{left:x+'px',top:y+'px',width:w+'px',height:h+'px'}})}}</script><iframe src=\"{src}\" allow=\"autoplay; fullscreen; encrypted-media; clipboard-write; picture-in-picture\" allowfullscreen></iframe>"
         )
     }
 
@@ -300,7 +322,7 @@ mod tests {
     fn a_wrapper_page_escapes_the_src_it_frames() {
         let html = super::page::html("https://player.twitch.tv/?channel=a&parent=localhost\"><script>");
         assert!(html.contains("&amp;parent=localhost&quot;>&lt;script>"));
-        assert!(!html.contains("<script"));
+        assert_eq!(html.matches("<script").count(), 1, "only the page's own place() script");
     }
 
     #[test]
