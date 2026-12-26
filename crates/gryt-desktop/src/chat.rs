@@ -1170,7 +1170,38 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
                 ));
             let chip = crate::ui::scaled(if live { 0.6 + 0.4 * a } else { 1.0 }, chip);
             div().h(px(28.0)).flex().items_center().opacity(a.clamp(0.0, 1.0)).child(chip)
-        }));
+        }))
+        .when(can_react, |d| {
+            let shown = crate::chat_motion::amount(&format!("add:{id}"), crate::chat_motion::hovered(&id) || view.picking_for.as_deref() == Some(id.as_str()), gryt_core::spring::QUICK);
+            let on = id.clone();
+            d.child(
+                crate::fade::fill(div().id("react-add"), rgb(t::NEUTRAL_3), rgb(t::NEUTRAL_4))
+                    .border(rgb(t::NEUTRAL_5), rgb(t::NEUTRAL_6))
+                    .child(crate::probe::probe(format!("react-add:{id}")))
+                    .aria_label("Add reaction")
+                    .tooltip(crate::ui::tip("Add reaction".to_string()))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(28.0))
+                    .min_h(px(28.0))
+                    .rounded(px(t::radius_md()))
+                    .border_1()
+                    .cursor_pointer()
+                    .text_size(px(16.0))
+                    .text_color(rgb(t::NEUTRAL_10))
+                    .opacity(shown.clamp(0.0, 1.0))
+                    .when(shown <= 0.0, |d| d.invisible())
+                    .child("+")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.toggle_picker(&on, window, cx);
+                            cx.notify();
+                        }),
+                    ),
+            )
+        });
     let full = crate::probe::bounds(&probe).map_or(32.0, |b| f32::from(b.size.height));
     Some(if room != 1.0 { div().h(px(full * room.max(0.0))).overflow_hidden().child(row).into_any_element() } else { row.into_any_element() })
 }
@@ -1378,10 +1409,10 @@ fn picker(
         .unwrap_or(0);
     let rail: Vec<(&'static str, usize)> = sections.iter().zip(&starts).map(|(s, &ix)| (s.1, ix)).collect();
 
-    let trigger = if card { CARD_EMOJI.to_string() } else if message_id == COMPOSER_EMOJI { COMPOSER_EMOJI.to_string() } else { format!("msg-box:{message_id}") };
+    let triggers = if card { vec![CARD_EMOJI.to_string()] } else if message_id == COMPOSER_EMOJI { vec![COMPOSER_EMOJI.to_string()] } else { vec![format!("msg-bar:{message_id}"), format!("react-add:{message_id}")] };
     div()
         .on_mouse_down_out(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-            if crate::probe::bounds(&trigger).is_some_and(|b| b.contains(&e.position)) {
+            if triggers.iter().any(|k| crate::probe::bounds(k).is_some_and(|b| b.contains(&e.position))) {
                 return;
             }
             this.shared.lock().expect("ui state").picking_for = None;
