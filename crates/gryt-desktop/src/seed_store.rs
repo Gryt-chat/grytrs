@@ -16,7 +16,12 @@ pub fn dev_seed_file() -> Option<std::ffi::OsString> {
 
 #[cfg(not(test))]
 pub fn dev_seed_file() -> Option<std::ffi::OsString> {
-    seed_file_override(std::env::var_os(DEV_SEED_FILE), cfg!(debug_assertions))
+    let mut file = seed_file_override(std::env::var_os(DEV_SEED_FILE), cfg!(debug_assertions))?;
+    match crate::accounts::active().as_str() {
+        crate::accounts::FIRST => {}
+        id => file.push(format!(".{id}")),
+    }
+    Some(file)
 }
 
 fn seed_file_override(value: Option<std::ffi::OsString>, debug_build: bool) -> Option<std::ffi::OsString> {
@@ -114,7 +119,7 @@ fn read_imported() -> Result<Option<String>, String> {
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     #[cfg(target_os = "macos")]
     if dev_seed_file().is_none() {
-        return match security_framework::passwords::get_generic_password(SERVICE, IMPORTED) {
+        return match security_framework::passwords::get_generic_password(&crate::accounts::service(), IMPORTED) {
             Ok(bytes) => Ok(Some(text(bytes))),
             Err(e) if e.code() == NOT_FOUND => Ok(None),
             Err(e) => Err(e.to_string()),
@@ -146,8 +151,8 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     if dev_seed_file().is_none() {
         let saved = match text {
-            None => security_framework::passwords::delete_generic_password(SERVICE, IMPORTED).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e) }),
-            Some(t) => security_framework::passwords::set_generic_password(SERVICE, IMPORTED, t.as_bytes()),
+            None => security_framework::passwords::delete_generic_password(&crate::accounts::service(), IMPORTED).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e) }),
+            Some(t) => security_framework::passwords::set_generic_password(&crate::accounts::service(), IMPORTED, t.as_bytes()),
         };
         return saved.map_err(|e| format!("Couldn't save your identity to the keychain: {e}"));
     }
@@ -170,6 +175,23 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
     let _ = std::fs::remove_file(&next);
     write_private(&next, text.as_bytes())?;
     std::fs::rename(&next, path).map_err(|e| format!("Couldn't save your identity: {e}"))
+}
+
+// Uncached, for an account that isn't the one in use. iCloud's copy stays: the phone uses it.
+pub fn erase() -> Result<(), String> {
+    write_imported(None)?;
+    if let Some(p) = dev_seed_file() {
+        return match std::fs::remove_file(p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    #[cfg(target_os = "macos")]
+    return security_framework::passwords::delete_generic_password(&crate::accounts::service(), ACCOUNT).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e.to_string()) });
+    #[cfg(target_os = "linux")]
+    return crate::secret_service::save(ACCOUNT, &path()?, None, true);
+    #[cfg(windows)]
+    return crate::dpapi::save(&path()?, None, true).map_err(|e| e.to_string());
 }
 
 pub fn identity_for(seed: &[u8; SEED_BYTES], scope: &str) -> Result<Identity, String> {
@@ -246,8 +268,6 @@ fn wipe(bytes: &mut [u8]) {
     bytes.iter_mut().for_each(|b| unsafe { std::ptr::write_volatile(b, 0) });
 }
 
-#[cfg(target_os = "macos")]
-const SERVICE: &str = "gryt-rs";
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const ACCOUNT: &str = "identity-seed";
 #[cfg(target_os = "macos")]
@@ -264,6 +284,10 @@ fn synced_options() -> security_framework::passwords_options::PasswordOptions {
 
 #[cfg(target_os = "macos")]
 fn synced() -> Option<[u8; SEED_BYTES]> {
+    // iCloud holds one identity, the phone's, so only the first account here is that person.
+    if crate::accounts::active() != crate::accounts::FIRST {
+        return None;
+    }
     from_hex(security_framework::passwords::generic_password(synced_options()).ok()?).ok()
 }
 
@@ -274,12 +298,15 @@ fn synced() -> Option<[u8; SEED_BYTES]> {
 
 #[cfg(target_os = "macos")]
 fn write_synced(seed: &[u8]) {
+    if crate::accounts::active() != crate::accounts::FIRST {
+        return;
+    }
     let _ = security_framework::passwords::set_generic_password_options(to_hex(seed).as_bytes(), synced_options());
 }
 
 #[cfg(target_os = "macos")]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
-    match security_framework::passwords::get_generic_password(SERVICE, ACCOUNT) {
+    match security_framework::passwords::get_generic_password(&crate::accounts::service(), ACCOUNT) {
         Ok(text) => from_hex(text).map(Some),
         Err(e) if e.code() == NOT_FOUND => Ok(None),
         Err(_) => Err(LOCKED.into()),
@@ -288,7 +315,7 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
 
 #[cfg(target_os = "macos")]
 fn write(seed: &[u8]) -> Result<(), String> {
-    security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, to_hex(seed).as_bytes())
+    security_framework::passwords::set_generic_password(&crate::accounts::service(), ACCOUNT, to_hex(seed).as_bytes())
         .map_err(|e| format!("Couldn't save your identity to the keychain: {e}"))
 }
 

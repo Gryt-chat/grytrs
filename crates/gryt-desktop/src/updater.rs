@@ -501,6 +501,7 @@ pub fn start() {
 
 // Like Electron's updater: a downloaded update waits for "Restart now", or goes in on quit.
 pub fn tick(window: gpui::WindowBounds, host: &str) {
+    *SHOWN_AT.lock().unwrap() = Some(window);
     if !NOW.load(Ordering::Relaxed) {
         return;
     }
@@ -592,14 +593,27 @@ pub fn apply_on_quit() {
     crate::local_store::set_item(UPDATED_TO, version);
 }
 
+static SHOWN_AT: Mutex<Option<gpui::WindowBounds>> = Mutex::new(None);
+
+// For a start that isn't an update, like switching account.
+pub fn keep_window() {
+    if let Some(window) = *SHOWN_AT.lock().unwrap() {
+        keep(window, "");
+    }
+}
+
 fn remember(window: gpui::WindowBounds, host: &str, version: String) {
+    keep(window, host);
+    crate::local_store::set_item(UPDATED_TO, version);
+}
+
+fn keep(window: gpui::WindowBounds, host: &str) {
     let (kind, b) = match window {
         gpui::WindowBounds::Windowed(b) => ("windowed", b),
         gpui::WindowBounds::Maximized(b) => ("maximized", b),
         gpui::WindowBounds::Fullscreen(b) => ("fullscreen", b),
     };
     crate::local_store::set_item(RESUME, serde_json::json!({ "kind": kind, "bounds": bounds_json(b), "host": host }).to_string());
-    crate::local_store::set_item(UPDATED_TO, version);
 }
 
 #[cfg(target_os = "macos")]

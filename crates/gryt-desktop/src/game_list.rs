@@ -16,7 +16,7 @@ fn bundled() -> &'static HashMap<String, gl::Listed> {
 }
 
 fn cache_path() -> Option<std::path::PathBuf> {
-    Some(crate::local_store::config_base()?.join("gryt-rs").join(gl::CACHE_FILE))
+    Some(crate::local_store::root()?.join("gryt-rs").join(gl::CACHE_FILE))
 }
 
 pub fn name(app_id: &str, ours: Option<String>) -> Option<String> {

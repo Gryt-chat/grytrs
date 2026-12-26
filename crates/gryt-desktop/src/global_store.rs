@@ -1,7 +1,7 @@
 use serde_json::{Map, Value};
 
 fn path() -> Option<std::path::PathBuf> {
-    let base = crate::local_store::config_base()?;
+    let base = crate::local_store::root()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("gryt-global.json"))
 }
 

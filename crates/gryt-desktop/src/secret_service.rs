@@ -8,7 +8,6 @@ use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use crate::{icons, theme as t, ui, Client};
 
-const SERVICE: &str = "gryt-rs";
 const IN_FILE: &str = "Your keys are saved in a private file on this computer, not in the system keyring.";
 const LEFT_OVER: &str = "An older copy of your keys is still in a file on this computer. The keyring's copy is the one in use.";
 const UNREADABLE: &str = "Couldn't open the system keyring, so your identity can't be read.";
@@ -60,7 +59,8 @@ fn block<T>(f: impl std::future::Future<Output = oo7::Result<T>>) -> Result<T, F
 
 fn get(item: &str) -> Result<Option<Vec<u8>>, Fail> {
     let keyring = keyring()?;
-    let mut found = block(keyring.search_items(&[("service", SERVICE), ("account", item)]))?;
+    let service = crate::accounts::service();
+    let mut found = block(keyring.search_items(&[("service", service.as_str()), ("account", item)]))?;
     if found.len() > 1 {
         return Err(Fail::Other(format!("{} items match {item}", found.len())));
     }
@@ -74,7 +74,8 @@ fn get(item: &str) -> Result<Option<Vec<u8>>, Fail> {
 
 fn set(item: &str, value: &[u8]) -> Result<(), Fail> {
     let keyring = keyring()?;
-    block(keyring.create_item(&format!("GrytRS {item}"), &[("service", SERVICE), ("account", item)], oo7::Secret::blob(value), true))?;
+    let service = crate::accounts::service();
+    block(keyring.create_item(&format!("GrytRS {item}"), &[("service", service.as_str()), ("account", item)], oo7::Secret::blob(value), true))?;
     match get(item)? {
         Some(back) if back == value => Ok(()),
         _ => Err(Fail::Other("what came back isn't what was saved".into())),
@@ -83,7 +84,8 @@ fn set(item: &str, value: &[u8]) -> Result<(), Fail> {
 
 fn remove(item: &str) -> Result<(), Fail> {
     let keyring = keyring()?;
-    block(keyring.delete(&[("service", SERVICE), ("account", item)]))
+    let service = crate::accounts::service();
+    block(keyring.delete(&[("service", service.as_str()), ("account", item)]))
 }
 
 fn marker(file: &Path) -> PathBuf {

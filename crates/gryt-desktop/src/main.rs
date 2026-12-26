@@ -133,6 +133,8 @@ mod mpv_player;
 #[cfg(windows)]
 mod mf_player;
 mod account_menu;
+#[allow(dead_code)] // shortcut: the account menu that uses the rest comes in the next PR
+mod accounts;
 mod local_store;
 mod channel_drafts;
 mod prefs;
@@ -12532,6 +12534,7 @@ impl Render for Client {
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| {
             account::renew(self.shared.clone());
+            accounts::finish_removing();
             first_run::launched(&mut self.shared.lock().expect("ui state"), now_ms());
             service_watch::start(self.shared.clone());
         });

@@ -877,7 +877,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
 }
 
 pub fn token_path(port: u16) -> Option<std::path::PathBuf> {
-    Some(crate::local_store::config_base()?.join("gryt-rs").join(format!("debug-{port}.token")))
+    Some(crate::local_store::root()?.join("gryt-rs").join(format!("debug-{port}.token")))
 }
 
 // Only this user can read the file, and a browser POSTing here never sends the token as its first line.
