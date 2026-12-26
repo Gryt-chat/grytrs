@@ -232,6 +232,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (host, leaving) = view.leave_server.clone()?;
     let name = if view.host == host && !view.server.is_empty() { view.server.clone() } else { host.clone() };
     let verb = id::leave_title_verb(leaving);
+    let dms = if leaving { id::leave_dms(&crate::dm_feeds::store().for_host(&host)) } else { None };
     let heading = div()
         .text_size(px(t::TEXT_BASE))
         .font_family(t::font_body_semibold())
@@ -240,6 +241,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let p = popup(448.0)
         .child(heading)
         .child(div().mt_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(id::leave_body(&name, leaving)))
+        .children(dms.map(|text| div().mt_2().text_size(px(t::TEXT_SM)).child(text)))
         .child(
             div()
                 .flex()
