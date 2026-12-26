@@ -35,7 +35,7 @@ RUN cd svtav1 \
  && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF \
       -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/opt/svtav1 -DCMAKE_INSTALL_LIBDIR=lib \
  && cmake --build build && cmake --install build
-# The Node worker's configure line, plus h264_metadata only so filter_units can read H.264.
+# The Node worker's configure line, plus h264_metadata so filter_units can read H.264, and null with its encoders for the probe.
 RUN cd ffmpeg \
  && PKG_CONFIG_PATH=/opt/dav1d/lib/pkgconfig:/opt/svtav1/lib/pkgconfig ./configure \
       --enable-pic --pkg-config-flags=--static --extra-ldexeflags=-static-pie \
@@ -48,10 +48,11 @@ RUN cd ffmpeg \
       --enable-demuxer=mov,matroska \
       --enable-decoder=h264,hevc,vp8,vp9,libdav1d,aac,mp3,mp3float,opus,vorbis,flac,pcm_s16le,pcm_f32le \
       --enable-parser=h264,hevc,vp8,vp9,av1,aac,mpegaudio,opus,vorbis,flac \
-      --enable-encoder=png,libsvtav1,aac --enable-muxer=image2pipe,mp4 \
+      --enable-encoder=png,libsvtav1,aac,wrapped_avframe,pcm_s16le --enable-muxer=image2pipe,mp4,null \
       --enable-filter=scale,fps,crop,setsar,format,aresample,aformat,anull \
       --enable-bsf=filter_units,h264_metadata \
  && make -j"$(nproc)" ffmpeg \
+ && ./ffmpeg -hide_banner -h muxer=null | grep -q "^Muxer null" \
  && mkdir /out && strip -o /out/ffmpeg ffmpeg
 RUN gcc -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -static-pie \
       -o /out/ffjail /build/ffjail.c
