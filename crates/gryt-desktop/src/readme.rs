@@ -530,14 +530,19 @@ fn order_tools(channel: &crate::ChannelRow, book: &Book, page: &Page, cx: &mut C
 fn banner(view: &Shared, book: &Book, page: Option<&Page>, height: f32) -> AnyElement {
     let chosen = book.banner_of(page);
     let round = |i: gpui::Img| i.absolute().inset_0().size_full().rounded(px(t::radius_lg())).object_fit(gpui::ObjectFit::Cover);
-    let picture = match chosen.and_then(|b| b.file.as_deref()) {
-        Some(file) => view.file_url(file, false).and_then(|u| crate::images::cache().get(&u)),
-        None => {
-            let scene = chosen.and_then(|b| b.scene.as_deref()).or(view.overview.invite_scene.as_deref()).unwrap_or(gryt_core::invite_scenes::DEFAULT);
-            pictures::drawn(scene, pictures::tint(view, &view.overview), 900)
-        }
-    };
-    div().relative().w_full().h(px(height)).flex_none().overflow_hidden().rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)).children(picture.map(|p| round(gpui::img(p)))).into_any_element()
+    let frame = div().relative().w_full().h(px(height)).flex_none().overflow_hidden().rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3));
+    if let Some((b, url)) = chosen.and_then(|b| Some((b, view.file_url(b.file.as_deref()?, false)?))) {
+        let video = b.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
+        let picture = (!video).then(|| crate::images::cache().get(&url)).flatten();
+        let size = b.width.zip(b.height).filter(|&(w, h)| w > 0 && h > 0).or(Some((16, 5)));
+        return frame
+            .children(crate::images::revealing(Some(&url), picture, &b.palette, size, round))
+            .when(video, |d| d.child(div().absolute().inset_0().child(crate::member_card::card_video(&url, None, round))))
+            .into_any_element();
+    }
+    let scene = chosen.and_then(|b| b.scene.as_deref()).or(view.overview.invite_scene.as_deref()).unwrap_or(gryt_core::invite_scenes::DEFAULT);
+    let picture = pictures::drawn(scene, pictures::tint(view, &view.overview), 900);
+    frame.children(picture.map(|p| round(gpui::img(p)))).into_any_element()
 }
 
 fn empty(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>) -> AnyElement {

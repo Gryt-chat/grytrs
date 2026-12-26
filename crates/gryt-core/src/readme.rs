@@ -10,6 +10,14 @@ pub struct Banner {
     pub scene: Option<String>,
     #[serde(default)]
     pub file: Option<String>,
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default, deserialize_with = "crate::links::palette")]
+    pub palette: Vec<crate::links::PalettePoint>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
