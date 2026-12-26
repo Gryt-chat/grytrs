@@ -1065,6 +1065,26 @@ pub(crate) fn moving_face(view: &Shared, row: &crate::Row, still: Option<std::sy
     )
 }
 
+thread_local!(static SPOKE: std::cell::RefCell<std::collections::HashMap<String, i64>> = std::cell::RefCell::new(std::collections::HashMap::new()));
+
+// Keeps playing a moment past the last word, so a face doesn't restart at every pause.
+const SPOKE_HOLD_MS: i64 = 1500;
+
+pub(crate) fn talking_face(view: &Shared, row: &crate::Row, still: Option<std::sync::Arc<gpui::Image>>, speaking: bool) -> Option<AnyElement> {
+    let now = crate::now_ms();
+    let since = SPOKE.with_borrow_mut(|spoke| {
+        if speaking {
+            spoke.insert(row.id.clone(), now);
+        }
+        spoke.get(&row.id).copied()
+    })?;
+    if now - since >= SPOKE_HOLD_MS {
+        return None;
+    }
+    crate::ANIMATE_UNTIL.fetch_max(since + SPOKE_HOLD_MS, std::sync::atomic::Ordering::Relaxed);
+    moving_face(view, row, still)
+}
+
 pub(crate) fn hovered(id: &str) -> bool {
     HOVERED.with_borrow(|h| h.contains(id))
 }
