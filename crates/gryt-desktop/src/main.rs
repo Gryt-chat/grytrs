@@ -13125,14 +13125,21 @@ impl Render for Client {
                     } else {
                         (0.0, 0.0)
                     };
+                    let editing_page = view.readme.edit.is_some();
+                    let droppable = editing_page || !view.open.as_deref().is_some_and(|id| view.book(id).is_some());
                     let chat_slot = div()
                         .relative()
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
-                        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                        .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, window, cx| {
                             let paths = paths.paths().to_vec();
-                            this.composer.update(cx, |c, cx| c.stage(paths, cx));
+                            if editing_page {
+                                this.readme_body.update(cx, |b, cx| b.stage(paths, cx));
+                                this.page_files(window, cx);
+                            } else if droppable {
+                                this.composer.update(cx, |c, cx| c.stage(paths, cx));
+                            }
                         }))
                         .child(chat)
                         .child(probe::probe("thread-slot"))
@@ -13150,7 +13157,7 @@ impl Render for Client {
                                 .bg(gpui::Rgba { a: 0.85, ..rgb(t::ACCENT_3) })
                                 .opacity(0.0)
                                 // Its own hitbox: GPUI only applies drag-over styles to an element that has one.
-                                .drag_over::<gpui::ExternalPaths>(|s, _, _, _| s.opacity(1.0))
+                                .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| if droppable { s.opacity(1.0) } else { s })
                                 .child(
                                     div()
                                         .flex()
