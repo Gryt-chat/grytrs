@@ -12231,7 +12231,7 @@ fn server_rail(
                     div()
                         .id(account_menu::TRIGGER)
                         .role(gpui::Role::Button)
-                        .aria_label("Settings and account")
+                        .aria_label(if whats_new::unread() { "Settings and account, something new" } else { "Settings and account" })
                         .relative()
                         .size(px(40.0))
                         .my(px(-4.0))
@@ -12244,6 +12244,7 @@ fn server_rail(
                             member_card::row_hovered(account_menu::TRIGGER, *on);
                             window.refresh();
                         })
+                        .children(whats_new::unread().then(|| whats_new::unread_dot().size(px(14.0)).border_2().border_color(rgb(t::NEUTRAL_1)).absolute().top(px(-1.0)).right(px(-1.0))))
                         .child(tour::anchor("profile"))
                         .child(probe::probe(account_menu::TRIGGER))
                         .on_mouse_down(
