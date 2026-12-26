@@ -526,30 +526,51 @@ fn remember(version: &str) {
     }
 }
 
+fn seen() -> Option<String> {
+    seen_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+static UNREAD: AtomicBool = AtomicBool::new(false);
+
+pub fn unread() -> bool {
+    UNREAD.load(Ordering::Relaxed)
+}
+
+pub fn unread_dot() -> gpui::Div {
+    div().size(px(10.0)).rounded_full().bg(rgb(t::ACCENT_9))
+}
+
 pub fn at_launch(c: &Client) {
-    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    use std::sync::atomic::Ordering::Relaxed;
-    if DONE.load(Relaxed) {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Ordering::Relaxed) {
         return;
     }
     let running = env!("CARGO_PKG_VERSION");
-    let seen = seen_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let seen = seen();
     if seen.as_deref() == Some(running) {
-        DONE.store(true, Relaxed);
+        DONE.store(true, Ordering::Relaxed);
         return;
     }
     if seen.is_none() && c.servers.is_empty() {
         remember(running);
-        DONE.store(true, Relaxed);
+        DONE.store(true, Ordering::Relaxed);
         return;
     }
     crate::notices::load();
     let Some((app, _)) = crate::notices::releases() else { return };
-    DONE.store(true, Relaxed);
-    let picked = wn::releases_to_show(&app, seen.as_deref(), running, running.contains('-'));
-    if picked.releases.is_empty() && seen.is_none() {
+    DONE.store(true, Ordering::Relaxed);
+    UNREAD.store(!wn::releases_to_show(&app, seen.as_deref(), running, running.contains('-')).releases.is_empty(), Ordering::Relaxed);
+}
+
+pub fn open_from_menu(c: &Client) {
+    let running = env!("CARGO_PKG_VERSION");
+    let seen = seen().filter(|_| unread());
+    let mut st = c.shared.lock().expect("ui state");
+    if open(&mut st, Some(running), seen.as_deref()).or_else(|_| open(&mut st, None, None)).is_err() {
+        crate::notices::load();
+        crate::toasts::push(&mut st, crate::toasts::line("whats-new", "Couldn\u{2019}t load what\u{2019}s new. Try again in a moment.", crate::toasts::Tone::Bad, crate::now_ms()));
         return;
     }
-    c.shared.lock().expect("ui state").whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None, jump: seen.map(|s| (s, running.to_string())) });
+    UNREAD.store(false, Ordering::Relaxed);
     remember(running);
 }
