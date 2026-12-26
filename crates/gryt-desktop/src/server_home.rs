@@ -95,7 +95,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .rounded_full()
         .overflow_hidden()
         .bg(rgb(t::NEUTRAL_3))
-        .child(crate::server_face(picture, video.as_deref(), |i| i.rounded_full()))
+        .child(crate::server_face(picture, video.as_deref(), true, |i| i.rounded_full()))
         .when(can_edit, |d| {
             d.group("home-icon")
                 .role(gpui::Role::Button)

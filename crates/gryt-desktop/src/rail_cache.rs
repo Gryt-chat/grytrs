@@ -54,6 +54,7 @@ mod tests {
             call: None,
             icon: None,
             video: None,
+            moving: false,
         }
     }
 

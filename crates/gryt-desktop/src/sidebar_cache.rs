@@ -38,12 +38,12 @@ pub fn key(i: &Inputs) -> u64 {
     h.finish()
 }
 
-pub fn wrap(id: &str, content: AnyElement, key: u64, cx: &mut App) -> AnyElement {
+pub fn wrap(id: &str, content: AnyElement, key: u64, live: bool, cx: &mut App) -> AnyElement {
     let probe = format!("channel-row:{id}");
     let height = crate::probe::bounds(&probe).map(|b| f32::from(b.size.height)).filter(|h| *h > 0.0);
     let fixed = height.map(|h| StyleRefinement::default().w_full().h(px(h)).flex_none());
     let wrapped = gpui::div().relative().w_full().child(content).child(crate::probe::probe(probe)).into_any_element();
-    ROWS.with_borrow_mut(|rows| rows.entry(id.to_string()).or_insert_with(|| Cache::new("")).wrap(wrapped, key, false, fixed, cx))
+    ROWS.with_borrow_mut(|rows| rows.entry(id.to_string()).or_insert_with(|| Cache::new("")).wrap(wrapped, key, live, fixed, cx))
 }
 
 pub fn retain(ids: &std::collections::HashSet<String>) {

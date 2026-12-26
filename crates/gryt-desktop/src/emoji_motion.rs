@@ -54,6 +54,12 @@ fn place(delays: &[i64], now: i64) -> (usize, i64) {
     (0, 1)
 }
 
+// Remembered by id: the rail asks for every server on every frame, and a GIF has to be decoded to tell.
+pub fn image_moves(image: &gpui::Image) -> bool {
+    thread_local!(static SEEN: std::cell::RefCell<std::collections::HashMap<u64, bool>> = Default::default());
+    SEEN.with_borrow_mut(|seen| *seen.entry(image.id).or_insert_with(|| moves(&image.bytes)))
+}
+
 // Whether a file moves, from its bytes: a GIF with more than one frame, or a WebP that says so.
 pub fn moves(bytes: &[u8]) -> bool {
     if bytes.starts_with(b"GIF8") {

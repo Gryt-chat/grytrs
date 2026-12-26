@@ -10558,6 +10558,9 @@ fn sidebar(
     for (n, row) in rows.into_iter().enumerate() {
         let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx);
         let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
+        // A server emoji in the name plays while the channel is open or pointed at, so that row is drawn every frame.
+        let plays = channels.iter().any(|c| c.id == row_id && c.name.matches(':').count() > 1)
+            && (open.as_deref() == Some(row_id.as_str()) || in_voice.as_deref() == Some(row_id.as_str()) || emoji_motion::pointed(&row_id));
         let drawn = sidebar_cache::wrap(
             &row.item.id,
             drawn,
@@ -10577,6 +10580,7 @@ fn sidebar(
                 icons,
                 width: view.list_width(),
             }),
+            plays,
             cx,
         );
         seen_rows.insert(row.item.id.clone());
@@ -11887,9 +11891,14 @@ pub fn server_icon_video(host: &str, secure: bool, icon_url: Option<&str>) -> Op
     Some(format!("{}://{host}/icon/video?v={v}", if secure { "https" } else { "http" }))
 }
 
-pub fn server_face(still: Arc<gpui::Image>, video: Option<&str>, shape: impl Fn(gpui::Img) -> gpui::Img) -> gpui::AnyElement {
+pub fn server_face(still: Arc<gpui::Image>, video: Option<&str>, play: bool, shape: impl Fn(gpui::Img) -> gpui::Img) -> gpui::AnyElement {
     match video {
         Some(url) => member_card::card_video(url, Some(still), shape),
+        // An img only plays a GIF or WebP when it has an id to keep its frame under.
+        None if play => {
+            let id = gpui::ElementId::NamedInteger("server-face".into(), still.id);
+            shape(gpui::img(still)).id(id).size_full().into_any_element()
+        }
         None => shape(gpui::img(still)).size_full().into_any_element(),
     }
 }
@@ -11897,6 +11906,7 @@ pub fn server_face(still: Arc<gpui::Image>, video: Option<&str>, shape: impl Fn(
 pub struct RailItem {
     pub icon: Option<Arc<gpui::Image>>,
     pub video: Option<String>,
+    pub moving: bool,
     pub host: String,
     pub name: String,
     pub unread: usize,
@@ -12008,7 +12018,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                                         ]))
                                         .cursor_pointer()
                                         .opacity(opacity)
-                                        .child(server_face(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)), item.video.as_deref(), |i| {
+                                        .child(server_face(item.icon.clone().unwrap_or_else(|| crate::owls::for_server(&item.name)), item.video.as_deref(), item.moving, |i| {
                                             i.rounded(px(corner)).grayscale(grey)
                                         })),
                                 )
@@ -12572,9 +12582,12 @@ impl Render for Client {
                 let st = s.shared.lock().expect("ui state");
                 let (unread, mentions) = notify_prefs::rail_counts(&st);
                 remember_server_look(&s.host, st.secure, st.server_icon.as_deref());
+                let playing = (ix == self.active && !dms_open) || rail_hover::over(&s.host);
+                let icon = server_icon_image(&s.host, st.secure, st.server_icon.as_deref());
                 RailItem {
-                    icon: server_icon_image(&s.host, st.secure, st.server_icon.as_deref()),
-                    video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()).filter(|_| (ix == self.active && !dms_open) || rail_hover::over(&s.host)),
+                    icon: icon.clone(),
+                    video: server_icon_video(&s.host, st.secure, st.server_icon.as_deref()).filter(|_| playing),
+                    moving: playing && icon.as_deref().is_some_and(emoji_motion::image_moves),
                     host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread,
@@ -12630,7 +12643,7 @@ impl Render for Client {
             zoom: window.zoom(),
             dragging: cx.has_active_drag(),
         });
-        let top_live = view.tour.is_some() || drag_list::busy(rail_order::LIST) || items.iter().any(|i| i.video.is_some() || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
+        let top_live = view.tour.is_some() || drag_list::busy(rail_order::LIST) || items.iter().any(|i| i.video.is_some() || i.moving || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
         let me_face = {
             let me = view.members.iter().find(|m| m.id == view.me);
             let picture = view.avatar_url(&view.me).and_then(|url| images::cache().get(&url));
