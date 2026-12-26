@@ -16,7 +16,8 @@ pub const REVERT: &str = "Revert";
 pub const REVERT_TIP: &str = "Revert (Esc)";
 pub const SAVE: &str = "Save and use it";
 pub const PREVIEW: &str = "Preview";
-pub const USE_IT: &str = "Use it";
+pub const APPLY: &str = "Apply";
+pub const APPLIED: &str = "Applied";
 pub const NO_THEME_TITLE: &str = "Theme link";
 pub const NO_THEME: &str = "There is no theme in this link.";
 
@@ -197,20 +198,21 @@ pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &
     let key = format!("{ix}:{n}:{url}");
     let copied = COPIED.lock().expect("copied").as_ref().is_some_and(|(k, at)| *k == key && crate::now_ms() - at < COPIED_MS);
     let nth = (ix * 8 + n) as u64;
-    let alone = trying || using;
     let copy_button = {
         let url = url.to_string();
         ui::button(("theme-copy", nth), ui::Tone::Neutral, ui::Size::Medium)
             .gap_2()
-            .when(alone, |d| d.flex_1())
             .child(icons::icon(icons::COPY_FILL, 16.0, t::TEXT))
             .child(ui::lift(if copied { "Copied" } else { "Copy link" }))
             .on_release(cx.listener(move |_, _, _, cx| copy(key.clone(), url.clone(), cx)))
     };
-    let main_button = (!alone).then(|| {
+    let label = if using { APPLIED } else if saved { APPLY } else { PREVIEW };
+    let main = ui::button(("theme-main", nth), ui::Tone::Primary, ui::Size::Medium).flex_1().child(ui::lift(label));
+    let main_button = if trying || using {
+        ui::off(main)
+    } else {
         let (url, theme) = (url.to_string(), theme.clone());
-        let label = if saved { USE_IT } else { PREVIEW };
-        ui::button(("theme-main", nth), ui::Tone::Primary, ui::Size::Medium).flex_1().child(ui::lift(label)).on_release(cx.listener(move |_, _, _, cx| {
+        main.on_release(cx.listener(move |_, _, _, cx| {
             if saved {
                 if let Some(id) = saved_id(&theme) {
                     crate::theme_library::use_theme(Some(&id));
@@ -220,7 +222,7 @@ pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &
             }
             cx.refresh_windows();
         }))
-    });
+    };
 
     shell()
         .child(crate::theme_library::card_preview(&theme, width + 2.0))
@@ -233,7 +235,7 @@ pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &
                 .pt(px(14.0))
                 .pb_4()
                 .child(div().flex().flex_col().min_w(px(0.0)).child(title(name_of(&theme))).child(status))
-                .child(div().flex().gap_2().children(main_button).child(copy_button)),
+                .child(div().flex().gap_2().child(main_button).child(copy_button)),
         )
         .into_any_element()
 }
