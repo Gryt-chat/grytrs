@@ -10,7 +10,7 @@ use crate::{icons, theme as t, ui, Client};
 
 const FRESH_MS: i64 = 5 * 60_000;
 const COPIED_MS: i64 = 1_500;
-const WIDTH: f32 = 420.0;
+pub const WIDTH: f32 = 420.0;
 const FACE: f32 = 64.0;
 
 #[derive(Clone)]

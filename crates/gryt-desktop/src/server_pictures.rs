@@ -9,7 +9,7 @@ use gryt_core::server_overview as so;
 
 use crate::theme::rgb;
 use crate::ui::Release;
-use crate::{icons, theme as t, toasts, ui, Client, Shared};
+use crate::{theme as t, toasts, ui, Client, Shared};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Which {
@@ -69,6 +69,10 @@ impl Client {
             Ok(bytes) => self.change_server_picture(which, Change::Picture { name, bytes }),
             Err(why) => toasts::push(&mut self.shared.lock().expect("ui state"), toasts::line("server-picture", &why, toasts::Tone::Bad, crate::now_ms())),
         }
+    }
+
+    pub fn remove_server_picture(&self, which: Which) {
+        self.change_server_picture(which, Change::Remove);
     }
 
     fn change_server_picture(&self, which: Which, change: Change) {
@@ -140,18 +144,7 @@ fn change_picture(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc::Unb
     });
 }
 
-pub fn rows(view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
-    let mut out = Vec::new();
-    if let Some(banner) = &s.banner {
-        out.push(row(Which::Banner, so::BANNER, so::BANNER_NOTE, banner.as_deref(), view, s, can_edit, cx));
-    }
-    if let Some(background) = &s.invite_background {
-        out.push(row(Which::InviteBackground, so::INVITE_BACKGROUND, so::INVITE_BACKGROUND_NOTE, background.as_deref(), view, s, can_edit, cx));
-    }
-    out
-}
-
-fn tint(view: &Shared, s: &crate::Overview) -> u32 {
+pub fn tint(view: &Shared, s: &crate::Overview) -> u32 {
     let picked = crate::colour_picker::live(COLOUR_KEY).or_else(|| s.banner_colour.clone());
     if let Some(c) = picked.as_deref().and_then(gryt_core::links::parse_hex) {
         return c;
@@ -176,83 +169,45 @@ fn drawn(name: &str, tint: u32, width: u32) -> Option<Arc<gpui::Image>> {
     Some(held.1.entry((name, width)).or_insert_with(|| Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, scenes::svg(name, tint, width).unwrap_or_default().into_bytes()))).clone())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn row(which: Which, label: &str, note: &str, version: Option<&str>, view: &Shared, s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> AnyElement {
-    let url = version.map(|v| format!("{}/{}?v={v}", view.http_base(), which.path()));
-    let tint = tint(view, s);
-    let scene = (which == Which::InviteBackground && version.is_none()).then(|| s.invite_scene.as_deref().unwrap_or(scenes::DEFAULT));
-    let moving = version.filter(|v| so::art_is_video(v)).map(|v| format!("{}/{}/video?v={v}", view.http_base(), which.path()));
-    let picture = match scene {
-        Some(name) => drawn(name, tint, 420),
-        None => url.as_deref().and_then(|u| crate::images::cache().get(u)),
+// The uploaded picture or video, or the ready-made one, filling its parent.
+pub fn background(view: &Shared, s: &crate::Overview, scene: &str, tint: u32, aspect: f32, round: fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    let version = s.invite_background.as_ref().and_then(|b| b.as_deref());
+    let path = Which::InviteBackground.path();
+    if let Some(v) = version.filter(|v| so::art_is_video(v)) {
+        return crate::member_card::card_video_faded(&format!("{}/{path}/video?v={v}", view.http_base()), aspect, "none", round);
+    }
+    let picture = match version {
+        Some(v) => crate::images::cache().get(&format!("{}/{path}?v={v}", view.http_base())),
+        None => drawn(scene, tint, 900),
     };
-    let busy = s.sending_picture == Some(which.path());
-    let strip = which == Which::Banner;
-    let height = if which == Which::Banner { 96.0 } else { 160.0 };
-    let empty = picture.is_none() && !busy;
-    let tile = div()
-        .id(("server-picture", which as u64))
-        .relative()
-        .w_full()
-        .max_w(px(420.0))
-        .h(px(height))
-        .rounded(px(t::radius_md()))
-        .overflow_hidden()
-        .border_1()
-        .border_color(rgb(t::NEUTRAL_6))
-        .bg(if strip { gpui::rgb(tint) } else { rgb(t::NEUTRAL_3) })
+    div().size_full().children(picture.map(|p| round(gpui::img(p).size_full().object_fit(gpui::ObjectFit::Cover)))).into_any_element()
+}
+
+pub fn busy(s: &crate::Overview, which: Which) -> Option<AnyElement> {
+    (s.sending_picture == Some(which.path())).then(|| div().absolute().inset_0().flex().items_center().justify_center().child(ui::spinner("server-picture-busy", 24.0)).into_any_element())
+}
+
+pub fn scene_grid(picked: Option<&str>, tint: u32, cx: &mut Context<Client>) -> AnyElement {
+    div()
         .flex()
-        .items_center()
-        .justify_center()
-        .children(picture.filter(|_| moving.is_none()).map(|p| gpui::img(p).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
-        .children(moving.map(|url| crate::member_card::card_video_faded(&url, 420.0 / height, "none", |i| i.rounded(px(t::radius_md())))))
-        .when(busy, |d| d.child(div().absolute().child(ui::spinner("server-picture-busy", 20.0))))
-        .when(empty && !strip, |d| d.child(icons::icon(icons::CAMERA_FILL, 20.0, t::MUTED)))
-        .when(can_edit && !busy, |d| d.cursor_pointer().on_release(cx.listener(move |this, _, _, cx| this.choose_server_picture(which, cx))));
-    let buttons = can_edit.then(|| {
-        div()
-            .flex()
-            .gap_2()
-            .child(
-                ui::button(("server-picture-set", which as u64), ui::Tone::Neutral, ui::Size::Small)
-                    .child(ui::lift(if version.is_some() { "Change file" } else { "Upload picture or video" }))
-                    .on_release(cx.listener(move |this, _, _, cx| this.choose_server_picture(which, cx))),
-            )
-            .children(version.is_some().then(|| {
-                ui::button(("server-picture-remove", which as u64), ui::Tone::Danger, ui::Size::Small)
-                    .child(ui::lift("Remove"))
-                    .on_release(cx.listener(move |this, _, _, cx| {
-                        this.change_server_picture(which, Change::Remove);
-                        cx.notify();
-                    }))
-            }))
-    });
-    crate::server_overview::section(label)
-        .child(div().max_w(px(420.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{note} {}", so::PICTURE_LIMITS)))
-        .child(tile)
-        .children(buttons)
-        .children((can_edit && which == Which::InviteBackground).then(|| {
-            div().flex().flex_wrap().gap_3().max_w(px(420.0)).children(scenes::SCENES.iter().enumerate().map(|(i, s)| {
-                let picked = scene == Some(s.name);
-                div()
-                    .id(("invite-scene", i))
-                    .size(px(124.0))
-                    .h(px(78.0))
-                    .p(px(3.0))
-                    .rounded(px(t::radius_md()))
-                    .border_2()
-                    .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
-                    .cursor_pointer()
-                    .tooltip(ui::tip(s.label))
-                    .children(drawn(s.name, tint, 124).map(|p| gpui::img(p).size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover)))
-                    .on_release(cx.listener(move |this, _, _, cx| {
-                        this.change_server_picture(which, Change::Scene(s.name));
-                        cx.notify();
-                    }))
-            }))
-        }))
-        .children((can_edit && which == Which::Banner).then(|| {
-            crate::channel_look::swatches(COLOUR_KEY, s.banner_colour.as_deref(), true, pick_colour, cx)
+        .flex_wrap()
+        .gap_3()
+        .children(scenes::SCENES.iter().enumerate().map(|(i, s)| {
+            div()
+                .id(("invite-scene", i))
+                .size(px(124.0))
+                .h(px(78.0))
+                .p(px(3.0))
+                .rounded(px(t::radius_md()))
+                .border_2()
+                .border_color(if picked == Some(s.name) { rgb(t::TEXT) } else { gpui::transparent_black().into() })
+                .cursor_pointer()
+                .tooltip(ui::tip(s.label))
+                .children(drawn(s.name, tint, 124).map(|p| gpui::img(p).size_full().rounded(px(t::radius_sm())).object_fit(gpui::ObjectFit::Cover)))
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    this.change_server_picture(Which::InviteBackground, Change::Scene(s.name));
+                    cx.notify();
+                }))
         }))
         .into_any_element()
 }

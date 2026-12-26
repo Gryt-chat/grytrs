@@ -211,6 +211,8 @@ pub struct Composer {
     icon: Option<&'static str>,
     pub roomy: bool,
     bare: bool,
+    // Written straight on a picture of the page it shows on: no fill, a dashed edge, and the page's own size.
+    pub on_page: Option<f32>,
     masked: bool,
     pub keys: Option<(Keyed, Keyed)>,
     pub on_enter: Option<Keyed>,
@@ -464,6 +466,7 @@ impl Composer {
             roomy: false,
             masked: false,
             bare: false,
+            on_page: None,
             dismissed: None,
             keys: None,
             on_enter: None,
@@ -2410,6 +2413,10 @@ impl Render for Composer {
                         .border_color(rgb(t::BORDER))
                         .shadow(ring)
                 })
+                .when(self.on_page.is_some(), |d| {
+                    let edge = if has_focus { rgb(t::ACCENT_9).into() } else { gpui::white().opacity(0.28) };
+                    d.px(px(10.0)).rounded(px(t::radius_sm())).border_1().when(!has_focus, |d| d.border_dashed()).border_color(edge).hover(|s| s.bg(gpui::white().opacity(0.05)))
+                })
                 .when(!apple && !self.bare, |d| {
                     d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
                         .pr(px(self.pad_right.unwrap_or(if plain && !small { 16.0 } else { 12.0 })))
@@ -2425,6 +2432,8 @@ impl Render for Composer {
                         .min_w(px(0.0))
                         .text_size(px(if apple { 13.0 } else if plain || self.roomy { t::TEXT_SM } else { 15.0 }))
                         .when(self.min_rows > 0, |d| d.line_height(px(if apple { 16.0 } else { 20.0 })))
+                        .when_some(self.on_page, |d, size| d.text_size(px(size)))
+                        .when(self.on_page.is_some_and(|s| s > 20.0), |d| d.line_height(px(36.0)).font_family(t::font_body_extrabold()).font_weight(gpui::FontWeight::EXTRA_BOLD))
                         .child(Line { composer: cx.entity() }),
                 )
                 .into_any_element();
