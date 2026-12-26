@@ -16,6 +16,7 @@ pub struct Open {
 pub struct Target {
     pub contact: gryt_core::contact_prefs::Stored,
     pub open_join: bool,
+    pub owner: bool,
     pub waiting: usize,
 }
 
@@ -23,10 +24,17 @@ impl Target {
     pub fn of(st: &Shared) -> Target {
         Target {
             contact: st.contact_prefs.clone(),
+            owner: st.is_owner,
             open_join: st.overview.join == gryt_core::server_overview::JoinPolicy::Open,
             waiting: gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(st)),
         }
     }
+}
+
+// An owner can't leave their own server, so theirs only goes off the sidebar.
+pub fn way_out(id: &'static str, icon: Option<(&'static str, f32, f32)>, host: String, owner: bool, close: fn(&Client), cx: &mut Context<Client>) -> AnyElement {
+    let ink = if owner { t::TEXT } else { t::DANGER_11 };
+    item_in(id, icon, gryt_core::invite_dialog::leave_confirm(!owner).into(), ink, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((host.clone(), !owner)), cx)
 }
 
 pub fn menu(view: &Shared, target: &Target, hosts: &[String], cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -89,13 +97,7 @@ pub fn menu(view: &Shared, target: &Target, hosts: &[String], cx: &mut Context<C
     items.push(rule());
 
     let h = host.clone();
-    items.push(item_in("rail-menu-remove", None, "Remove from sidebar".into(), t::TEXT, true, close, move |this, _, _| {
-        this.shared.lock().expect("ui state").leave_server = Some((h.clone(), false));
-    }, cx));
-    let h = host.clone();
-    items.push(item_in("rail-menu-leave", None, "Leave server".into(), t::DANGER_11, true, close, move |this, _, _| {
-        this.shared.lock().expect("ui state").leave_server = Some((h.clone(), true));
-    }, cx));
+    items.push(way_out("rail-menu-leave", None, h, target.owner, close, cx));
     items.push(rule());
     items.push(item_in("rail-menu-address", None, "Copy server address".into(), t::TEXT, true, close, move |this, _, cx| this.copy_server_address(&host, cx), cx));
 

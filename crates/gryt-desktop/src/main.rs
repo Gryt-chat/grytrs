@@ -5252,8 +5252,14 @@ impl Client {
 
     pub fn leave_server(&self, host: &str) {
         let Some(server) = self.servers.iter().find(|s| s.host == host) else { return };
-        server.shared.lock().expect("ui state").leaving = Some((1, now_ms()));
-        let _ = server.commands.send(Command::LeaveServer);
+        let mut st = server.shared.lock().expect("ui state");
+        let up = st.link == gryt_core::server_ring::Link::Up;
+        // Nothing to ask when it's offline: settle_leaves takes it off the sidebar on the next pass.
+        st.leaving = Some(if up { (1, now_ms()) } else { (5, 0) });
+        drop(st);
+        if up {
+            let _ = server.commands.send(Command::LeaveServer);
+        }
     }
 
     // As the web's leaveServer: off the sidebar on `server:left`, or after five tries six seconds apart.
