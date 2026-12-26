@@ -165,6 +165,10 @@ impl Player {
         }
     }
 
+    pub fn set_loop(&self, on: bool) {
+        let _ = unsafe { self.engine.SetLoop(on) };
+    }
+
     pub fn set_rate(&self, rate: f64) {
         unsafe {
             let _ = self.engine.SetDefaultPlaybackRate(rate);
