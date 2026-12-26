@@ -1424,15 +1424,24 @@ pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Comp
     let anchor = if id == COMPOSER_EMOJI {
         crate::probe::bounds(COMPOSER_EMOJI)?
     } else {
-        crate::probe::bounds(&format!("msg-box:{id}"))?
+        // The button that opened it; the bubble's hover menu and the debug socket have none.
+        view.picking_from.as_deref().and_then(crate::probe::bounds).map_or_else(|| crate::probe::bounds(&format!("msg-box:{id}")), Some)?
     };
     let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
     let above = top >= 520.0 || top >= view.real_height - bottom;
-    let at = if above { gpui::point(anchor.right(), anchor.top() - px(6.0)) } else { gpui::point(anchor.right(), anchor.bottom() + px(6.0)) };
+    let left = f32::from(anchor.center().x) < view.real_width.unwrap_or(1600) as f32 / 2.0;
+    let x = if left { anchor.left() } else { anchor.right() };
+    let at = if above { gpui::point(x, anchor.top() - px(6.0)) } else { gpui::point(x, anchor.bottom() + px(6.0)) };
+    let corner = match (above, left) {
+        (true, true) => gpui::Anchor::BottomLeft,
+        (true, false) => gpui::Anchor::BottomRight,
+        (false, true) => gpui::Anchor::TopLeft,
+        (false, false) => gpui::Anchor::TopRight,
+    };
     Some(
         gpui::anchored()
             .position(at)
-            .anchor(if above { gpui::Anchor::BottomRight } else { gpui::Anchor::TopRight })
+            .anchor(corner)
             .snap_to_window_with_margin(px(8.0))
             .child(picker(&id, view, search, scroll, cx))
             .into_any_element(),
@@ -3588,26 +3597,6 @@ fn row_inner(
                 .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
                 .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
         })
-        .child({
-            let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
-            let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
-            let short = !wide && !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
-            let shown = crate::chat_motion::amount(&format!("bar:{probe_id}"), held || crate::chat_motion::hovered(&probe_id), gryt_core::spring::BOUNCY);
-            let bar_id = probe_id.clone();
-            div()
-                .id(("msg-bar", ix))
-                // The bar overhangs the row above; without this that row counts as hovered too and takes the bar away.
-                .block_mouse_except_scroll()
-                .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
-                .absolute()
-                .when(wide, |d| d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)))
-                .when(!wide, |d| d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)))
-                .when(short, |d| d.left_0())
-                .when(!short && !wide, |d| d.right_0())
-                .opacity(shown.clamp(0.0, 1.0))
-                .when(shown <= 0.0, |d| d.invisible())
-                .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
-        })
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m) && !view.dm_open.as_deref().is_some_and(|id| crate::not_encrypted::marks_hidden(&view.host, id))).then(|| unencrypted_dot(ix, align_right)))
         .when(compact || bubbles, |d| d.children(reply_quote(&m, messages, &seen, cx)))
         .map(|d| {
@@ -3670,7 +3659,28 @@ fn row_inner(
         .children(webhook_cards(ix, &m, actions, view, cx))
         .children(link_cards(ix, &m, mine, draws_text, false, view, cx).map(|cards| div().flex().flex_col().gap_1().py(px(2.0)).children(cards)))
         .children(reaction_pills(&m, view, cx))
-        .children(thread_button(&m, view, cx));
+        .children(thread_button(&m, view, cx))
+        // Last, so it paints over link cards and banners in the body.
+        .child({
+            let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
+            let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
+            let short = !wide && !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
+            let shown = crate::chat_motion::amount(&format!("bar:{probe_id}"), held || crate::chat_motion::hovered(&probe_id), gryt_core::spring::BOUNCY);
+            let bar_id = probe_id.clone();
+            div()
+                .id(("msg-bar", ix))
+                // The bar overhangs the row above; without this that row counts as hovered too and takes the bar away.
+                .block_mouse_except_scroll()
+                .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
+                .absolute()
+                .when(wide, |d| d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)))
+                .when(!wide, |d| d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)))
+                .when(short, |d| d.left_0())
+                .when(!short && !wide, |d| d.right_0())
+                .opacity(shown.clamp(0.0, 1.0))
+                .when(shown <= 0.0, |d| d.invisible())
+                .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
+        });
     let content = div()
         .flex()
         .flex_col()

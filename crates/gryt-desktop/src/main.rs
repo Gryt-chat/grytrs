@@ -703,6 +703,7 @@ pub struct Shared {
     pub panel: Panel,
     pub search: search_panel::State,
     pub picking_for: Option<String>,
+    pub picking_from: Option<String>,
     pub hovering: Option<String>,
     pub picker_group: usize,
     pub unfolded: std::collections::HashSet<String>,
@@ -9776,6 +9777,10 @@ impl Client {
                 _ if message_id.is_empty() => None,
                 _ => Some(message_id.to_string()),
             };
+            let mouse = window.mouse_position();
+            st.picking_from = st.picking_for.as_ref().and_then(|id| {
+                [format!("react-add:{id}"), format!("msg-bar:{id}")].into_iter().find(|k| crate::probe::bounds(k).is_some_and(|b| b.contains(&mouse)))
+            });
             st.picking_for.is_some()
         };
         self.emoji_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
