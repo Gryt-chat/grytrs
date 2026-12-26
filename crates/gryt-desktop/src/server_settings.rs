@@ -102,10 +102,14 @@ pub fn dialog(
         } else {
             div().flex().gap_4().flex_1().min_h(px(0.0)).min_w(px(0.0)).child(rail).child(page).into_any_element()
         });
+        if open.is_some_and(|(_, p)| p.shows == "settings-profile") {
+            card = card.children(crate::server_details::save_bar(view, overview, cx));
+        }
     }
 
     Some(
-        crate::ui::scrim("server-settings-backdrop")
+        crate::ui::scrim_layer("server-settings-backdrop")
+            .occlude()
             .child(card)
             .into_any_element(),
     )
