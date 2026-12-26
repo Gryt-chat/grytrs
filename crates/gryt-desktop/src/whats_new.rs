@@ -556,10 +556,19 @@ pub fn at_launch(c: &Client) {
         DONE.store(true, Ordering::Relaxed);
         return;
     }
+    // Waits while the crash form is due or any report form is up, so it never covers one.
+    if crate::crash::reopened() || c.shared.lock().expect("ui state").bug_report.is_some() {
+        return;
+    }
     crate::notices::load();
     let Some((app, _)) = crate::notices::releases() else { return };
     DONE.store(true, Ordering::Relaxed);
-    UNREAD.store(!wn::releases_to_show(&app, seen.as_deref(), running, running.contains('-')).releases.is_empty(), Ordering::Relaxed);
+    let picked = wn::releases_to_show(&app, seen.as_deref(), running, running.contains('-'));
+    if picked.releases.is_empty() && seen.is_none() {
+        return;
+    }
+    c.shared.lock().expect("ui state").whats_new = Some(Shown { releases: picked.releases, since: picked.since, capped: picked.capped, ahead: None, jump: seen.map(|s| (s, running.to_string())) });
+    remember(running);
 }
 
 pub fn open_from_menu(c: &Client) {
