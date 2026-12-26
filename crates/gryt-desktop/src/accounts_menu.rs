@@ -214,12 +214,9 @@ pub fn submenu(cx: &mut Context<Client>) -> AnyElement {
         page(|p| p.ask = Some(ask));
     }, cx);
     let known = known();
-    if known.len() == 1 {
-        return add;
-    }
     let rows: Vec<AnyElement> = known.iter().enumerate().map(|(ix, k)| row(ix, k, cx)).collect();
     let list = div().id("accounts-list").w_full().max_h(px(TALLEST)).overflow_y_scroll().flex().flex_col().children(rows).into_any_element();
-    // The row is the last one, so the popup ends where the menu does and grows upwards.
+    // The row sits near the bottom of the menu, so the popup grows upwards from it.
     submenu_with("account-menu-switch", crate::sidebar_menu::ACCOUNTS, Some((icons::ARROWS_LEFT_RIGHT_FILL, 14.0, 4.0)), "Switch account", |d| d.bottom(px(-9.0)).ml(px(12.0)).w(px(WIDTH)), vec![list, rule(), add], cx)
 }
 

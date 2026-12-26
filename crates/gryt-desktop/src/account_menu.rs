@@ -38,10 +38,13 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         rule(),
     ];
     let mut items = items;
-    if crate::account::profile().is_none() {
+    items.push(crate::accounts_menu::submenu(cx));
+    // Sign in and Sign out share the last row, so the menu keeps its shape either way.
+    if crate::account::profile().is_some() {
+        items.push(item_in("account-menu-sign-out", Some((icons::SIGN_OUT_FILL, 14.0, 4.0)), "Sign out".into(), t::TEXT, true, close, |this, _, _| crate::account::sign_out(this.shared.clone()), cx));
+    } else {
         items.push(anchored(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx), "menu-sign-in"));
     }
-    items.push(crate::accounts_menu::submenu(cx));
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_account_menu());
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
