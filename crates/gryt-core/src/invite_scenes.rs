@@ -36,6 +36,12 @@ pub fn svg(name: &str, colour: u32, width: u32) -> Option<String> {
     Some(out.replacen("viewBox=\"-1200 0 4000 1000\"", &format!("width=\"{width}\" height=\"{}\" viewBox=\"0 0 1600 1000\"", width * 5 / 8), 1))
 }
 
+// The Open button on gryt.chat's invite page: `oklch(0.76 chroma*0.62 hue)`.
+pub fn button(colour: u32) -> u32 {
+    let (_, c, h) = oklch(colour);
+    from_oklch(0.76, c.min(0.26) * 0.62, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
