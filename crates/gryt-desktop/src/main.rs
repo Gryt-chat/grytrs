@@ -12194,6 +12194,9 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
         .into_any_element()
 }
 
+// Room each side of the scrolling server list for selection pills and badges, which sit past the 40 px column.
+const RAIL_BLEED: f32 = 16.0;
+
 fn server_rail(
     items: &[RailItem],
     active: usize,
@@ -12219,7 +12222,20 @@ fn server_rail(
         .items_center()
         .justify_between()
         .relative()
-        .child(rail_cache::wrap(rail_top(items, active, dms_open, discovery_button, cx), rail_key, top_live, cx))
+        // The scroll sits outside the cached view, since a cached view doesn't repaint for its own scrolling.
+        .child(
+            ui::with_bar(
+                "server-rail",
+                div()
+                    .id("server-rail-scroll")
+                    .size_full()
+                    .px(px(RAIL_BLEED))
+                    .overflow_y_scroll()
+                    .child(rail_cache::wrap(rail_top(items, active, dms_open, discovery_button, cx), rail_key, top_live, cx)),
+            )
+            .flex_1()
+            .mx(px(-RAIL_BLEED)),
+        )
         .children(items.is_empty().then(|| dms_later::popover(cx)).flatten())
         .child(
             div()

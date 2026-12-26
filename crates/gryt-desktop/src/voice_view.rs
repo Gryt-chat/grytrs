@@ -1394,6 +1394,8 @@ fn tile(
 ) -> AnyElement {
     let speaking = m.level > 0.25;
     let avatar = voice_layout::avatar_size_for_height(h);
+    let still = crate::owls::designed_for(&m.name, m.worn.as_deref()).or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)));
+    let talking = view.members.iter().find(|r| r.id == m.id).and_then(|r| crate::member_card::talking_face(view, r, still.clone(), speaking));
     let corner = radius.unwrap_or_else(|| voice_layout::tile_radius(h));
     let dragging = view.dragging.as_deref() == Some(m.id.as_str());
     let ghost = Ghost {
@@ -1432,15 +1434,14 @@ fn tile(
         .children(glow)
         .child(halo(&m.id, tint.hue, m.target, avatar))
         .child(div().relative().flex_none().size(px(avatar)).rounded(px(avatar / 2.0)).shadow(ui::avatar_ring()).child(
-            match crate::owls::designed_for(&m.name, m.worn.as_deref())
-                .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
-            {
-                Some(image) => img(image)
+            match (talking, still) {
+                (Some(face), _) => div().flex_none().size(px(avatar)).rounded(px(avatar / 2.0)).overflow_hidden().child(face).into_any_element(),
+                (None, Some(image)) => img(image)
                     .flex_none()
                     .size(px(avatar))
                     .rounded(px(avatar / 2.0))
                     .into_any_element(),
-                None => div()
+                (None, None) => div()
                     .flex()
                     .items_center()
                     .justify_center()

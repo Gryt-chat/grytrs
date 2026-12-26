@@ -137,9 +137,11 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
     let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
     let live = hidden.then(|| crate::voice_view::camera_underlay(view, &seat.user)).flatten();
     let card = live.is_some() && card_open(&seat.client);
-    let face = match picture {
-        Some(image) => img(image).size(px(AVATAR)).rounded(px(AVATAR / 2.0)).into_any_element(),
-        None => crate::ui::avatar_for(&seat.name, worn.as_deref(), None, AVATAR).into_any_element(),
+    let talking = member.and_then(|m| crate::member_card::talking_face(view, m, picture.clone(), speaking));
+    let face = match (talking, picture) {
+        (Some(face), _) => div().size(px(AVATAR)).rounded(px(AVATAR / 2.0)).overflow_hidden().child(face).into_any_element(),
+        (None, Some(image)) => img(image).size(px(AVATAR)).rounded(px(AVATAR / 2.0)).into_any_element(),
+        (None, None) => crate::ui::avatar_for(&seat.name, worn.as_deref(), None, AVATAR).into_any_element(),
     };
     let ring = div()
         .absolute()
