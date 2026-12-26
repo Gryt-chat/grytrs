@@ -1650,7 +1650,8 @@ impl Client {
                 R::GripAt(what) => match what.split_once(' ') {
                     Some(("drag", x)) => {
                         if let Ok(at) = x.trim().parse::<f32>() {
-                            self.grip_dragged(at + self.shared.lock().expect("ui state").middle_left() + 8.0);
+                            let left = self.shared.lock().expect("ui state").middle_left();
+                            self.grip_dragged(at + left + 8.0);
                         }
                     }
                     _ => match what.trim() {
@@ -13175,9 +13176,8 @@ impl Render for Client {
                     let column = div().relative().flex().flex_1().min_w(px(0.0))
                         // The voice panel's gutter is the row's gap, so the column takes that gap back and the chat stops short of it.
                         .mr(px(-16.0));
-                    // The grip goes last so the chat doesn't cover its right half; popups still paint over it.
                     if behind {
-                        column.children(voice_panel).child(chat_layer).children(grip).into_any_element()
+                        column.children(voice_panel).children(grip).child(chat_layer).into_any_element()
                     } else {
                         column.child(chat_layer).children(voice_panel).children(grip).into_any_element()
                     }
