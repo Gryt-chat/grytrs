@@ -27,7 +27,6 @@ const READ_W: f32 = 680.0;
 const TOC_W: f32 = 190.0;
 const EM: f32 = 16.0;
 const BANNER_H: f32 = 180.0;
-const FRONT_BANNER_H: f32 = 240.0;
 const PANE: &str = "readme-pane";
 // Ids of what a page draws, clear of the message list's.
 const IX: usize = 20_000;
@@ -221,7 +220,7 @@ pub fn pane(view: &Shared, channel: &crate::ChannelRow, book: &Book, fields: &Fi
         (Some(edit), _) => editor(view, edit, fields, width, cx),
         (None, Some(page)) => article(view, channel, book, at.unwrap_or(0), page, width, &scroll, &fields.actions, cx),
         (None, None) if book.pages.is_empty() => empty(view, channel, cx),
-        (None, None) => front(view, channel, book, cx),
+        (None, None) => front(view, channel, book, width, f32::from(window.viewport_size().height), cx),
     };
     let header = header(view, channel, book, page, editing, f32::from(window.viewport_size().height), cx);
     chat::card(view.tiny())
@@ -371,7 +370,7 @@ fn menu(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&P
         Some(p) => {
             if p.is_rules() {
                 let (id, page) = (id.clone(), p.id.clone());
-                items.push(switch_row("readme-gate".into(), "Agree before writing".into(), Some("New members can read, but not write or talk"), p.gate, move |this, on| this.set_readme(&id, json!({ "gate": { "pageId": page, "on": on } })), cx));
+                items.push(switch_row("readme-gate".into(), "Agree before writing".into(), Some("New members can only read until they agree"), p.gate, move |this, on| this.set_readme(&id, json!({ "gate": { "pageId": page, "on": on } })), cx));
             }
             for (key, label) in core::PAGE_SWITCHES {
                 let on = book.on(Some(p), key);
@@ -560,21 +559,26 @@ fn empty(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>) -
         .into_any_element()
 }
 
-fn front(view: &Shared, channel: &crate::ChannelRow, book: &Book, cx: &mut Context<Client>) -> AnyElement {
+// 800 wide with 28 around; cards sit two to a row when the panel is wider than 620.
+fn front(view: &Shared, channel: &crate::ChannelRow, book: &Book, width: f32, window_h: f32, cx: &mut Context<Client>) -> AnyElement {
     let about = |p: &Page| view.readme.messages.iter().find(|m| m.message_id == p.id).map(|m| words(&core::summary(m.body()), view)).unwrap_or_default();
+    let inner = width.min(800.0) - 56.0;
+    let card_w = if width > 620.0 { ((inner - 12.0) / 2.0).floor() } else { inner };
+    let banner_h = (window_h * 0.26).clamp(150.0, 280.0);
+    let cover = book.on(None, "cover");
     div()
         .flex()
         .flex_col()
         .w_full()
-        .max_w(px(760.0))
+        .max_w(px(800.0))
         .mx_auto()
-        .px_5()
-        .pt_6()
-        .pb(px(48.0))
-        .children(book.on(None, "cover").then(|| div().mb_6().child(banner(view, book, None, FRONT_BANNER_H))))
-        .child(heading(&channel.name, 38.0))
-        .children((!channel.description.is_empty()).then(|| div().mt_2().text_size(px(17.0)).line_height(px(26.0)).text_color(rgb(t::NEUTRAL_11)).child(crate::emoji::shortcodes(&channel.description).into_owned())))
-        .child(div().flex().flex_col().mt_6().children(book.pages.iter().map(|p| {
+        .px(px(28.0))
+        .pt(px(28.0))
+        .pb(px(60.0))
+        .children(cover.then(|| div().mb(px(28.0)).child(banner(view, book, None, banner_h))))
+        .child(heading(&channel.name, 46.0).line_height(px(55.0)))
+        .children((!channel.description.is_empty()).then(|| div().mt_2().max_w(px(653.0)).text_size(px(18.0)).line_height(px(27.0)).text_color(rgb(t::MUTED)).child(crate::emoji::shortcodes(&channel.description).into_owned())))
+        .child(div().flex().flex_wrap().gap(px(12.0)).mt(px(28.0)).children(book.pages.iter().map(|p| {
             let (channel_id, id) = (channel.id.clone(), p.id.clone());
             let about = about(p);
             div()
@@ -582,25 +586,24 @@ fn front(view: &Shared, channel: &crate::ChannelRow, book: &Book, cx: &mut Conte
                 .role(gpui::Role::Button)
                 .flex()
                 .items_center()
-                .gap_4()
-                .min_h(px(64.0))
-                .px_3()
-                .py_2()
-                .when(p.nested, |d| d.pl(px(44.0)))
-                .rounded(px(t::radius_md()))
+                .gap(px(14.0))
+                .w(px(card_w))
+                .p_4()
+                .rounded(px(16.0))
+                .bg(rgb(t::NEUTRAL_4))
                 .cursor_pointer()
-                .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
-                .child(icons::icon(glyph(p), 20.0, t::ACCENT_11))
+                .hover(|d| d.bg(rgb(t::NEUTRAL_6)))
+                .child(div().flex().flex_none().justify_center().w(px(40.0)).child(icons::icon(glyph(p), 22.0, t::ACCENT_11)))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(bold(clip(div())).text_size(px(17.0)).child(crate::emoji::shortcodes(&p.title).into_owned()))
-                        .children((!about.is_empty()).then(|| clip(div()).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(crate::emoji::shortcodes(&about).into_owned()))),
+                        .child(clip(div()).font_family(t::font_body_semibold()).text_size(px(17.0)).line_height(px(25.5)).text_color(rgb(t::NEUTRAL_12)).child(crate::emoji::shortcodes(&p.title).into_owned()))
+                        .children((!about.is_empty()).then(|| clip(div()).text_size(px(14.0)).line_height(px(21.0)).text_color(rgb(t::MUTED)).child(crate::emoji::shortcodes(&about).into_owned()))),
                 )
-                .child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::NEUTRAL_10))
+                .child(div().flex_none().w(px(16.0)).child(icons::icon(icons::CARET_RIGHT_BOLD, 16.0, t::MUTED)))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     this.open_page(&channel_id, Some(id.clone()));
                     cx.notify();
@@ -760,7 +763,7 @@ fn agree(view: &Shared, page: &Page, cx: &mut Context<Client>) -> Option<AnyElem
             .p_4()
             .rounded(px(t::radius_lg()))
             .bg(rgb(t::ACCENT_3))
-            .child(div().flex_1().min_w(px(200.0)).text_size(px(t::TEXT_SM)).line_height(px(21.0)).child("You can read everything here. To write or talk, agree to these first."))
+            .child(div().flex_1().min_w(px(200.0)).text_size(px(t::TEXT_SM)).line_height(px(21.0)).child("To use this server, you must agree to the rules."))
             .child(ui::button("readme-agree", Tone::Primary, Size::Medium).child(ui::lift("I agree")).on_release(cx.listener(move |this, _, _, cx| {
                 let _ = this.commands.send(Command::Readme(ev::README_AGREE, json!({ "pageId": id })));
                 cx.notify();
@@ -835,26 +838,39 @@ fn rule_list(list: &[(String, String)], m: &Message, ix: usize, view: &Shared, a
         .flex()
         .flex_col()
         .my_2()
-        .gap_2()
+        .gap(px(12.0))
         .children(list.iter().enumerate().map(|(n, (title, about))| {
             div()
                 .flex()
-                .gap_4()
+                .items_start()
+                .gap(px(14.0))
                 .p_4()
-                .rounded(px(t::radius_md()))
-                .bg(rgb(t::NEUTRAL_2))
-                .border_1()
-                .border_color(rgb(t::NEUTRAL_5))
-                .child(bold(div()).flex_none().w(px(24.0)).text_size(px(20.0)).line_height(px(24.0)).text_color(rgb(t::ACCENT_11)).child((n + 1).to_string()))
+                .rounded(px(16.0))
+                .bg(rgb(t::NEUTRAL_4))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(40.0))
+                        .rounded_full()
+                        .bg(rgb(t::ACCENT_5))
+                        .font_family(t::font_body_extrabold())
+                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                        .text_size(px(16.5))
+                        .text_color(rgb(t::NEUTRAL_12))
+                        .child((n + 1).to_string()),
+                )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(2.0))
+                        .gap(px(4.0))
                         .flex_1()
                         .min_w(px(0.0))
                         .children(line(&format!("**{}**", title.replace("**", "")), n * 2 + 1, 17.0, t::NEUTRAL_12, cx))
-                        .when(!about.is_empty(), |d| d.children(line(about, n * 2 + 2, 15.5, t::NEUTRAL_11, cx))),
+                        .when(!about.is_empty(), |d| d.children(line(about, n * 2 + 2, 15.0, t::MUTED, cx))),
                 )
         }))
         .into_any_element()
