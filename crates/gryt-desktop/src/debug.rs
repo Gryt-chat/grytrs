@@ -103,6 +103,8 @@ pub enum Request {
     Profile(String),
     Press(String),
     Click(f32, f32),
+    // A held left button, one event a request so the frames between them paint.
+    Mouse(String, f32, f32),
     Wheel(f32, f32, f32),
     Focused,
     Seal(String),
@@ -739,6 +741,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "click" => match rest.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>().as_deref() {
             Ok([x, y]) => send(Request::Click(*x, *y)),
             _ => "usage: click <x> <y>".into(),
+        },
+        "mdown" | "mmove" | "mup" => match rest.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>().as_deref() {
+            Ok([x, y]) => send(Request::Mouse(word.into(), *x, *y)),
+            _ => format!("usage: {word} <x> <y>"),
         },
         "wheel" => match rest.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>().as_deref() {
             Ok([x, y, dy]) => send(Request::Wheel(*x, *y, *dy)),

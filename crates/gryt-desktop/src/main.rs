@@ -2047,6 +2047,15 @@ impl Client {
                     window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
                     window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
                 }),
+                R::Mouse(kind, x, y) => window.defer(cx, move |window, cx| {
+                    let (position, button) = (gpui::point(gpui::px(x), gpui::px(y)), gpui::MouseButton::Left);
+                    let event = match kind.as_str() {
+                        "mdown" => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position, modifiers: Default::default(), click_count: 1, first_mouse: false }),
+                        "mup" => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, modifiers: Default::default(), click_count: 1 }),
+                        _ => gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: Some(button), modifiers: Default::default() }),
+                    };
+                    window.dispatch_event(event, cx);
+                }),
                 R::Wheel(x, y, dy) => window.defer(cx, move |window, cx| {
                     let position = gpui::point(gpui::px(x), gpui::px(y));
                     window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }), cx);
