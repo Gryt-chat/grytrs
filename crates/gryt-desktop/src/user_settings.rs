@@ -1638,7 +1638,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .child(close)
         .child(head)
         .child(body);
-    Some(crate::ui::scrim_layer("user-settings").occlude().child(popup).into_any_element())
+    Some(crate::ui::scrim("user-settings").child(popup).into_any_element())
 }
 
 pub fn close(this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
