@@ -15,6 +15,7 @@ pub struct Draft {
     pub text: String,
     pub files: Vec<Staged>,
     pub reply_to: Option<String>,
+    pub edit: Option<String>,
 }
 
 pub fn restore(shared: &Arc<Mutex<Shared>>, draft: Draft, why: String) {
@@ -39,7 +40,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
                 Err(why) => {
                     eprintln!("attach   a file was refused: {why}");
                     if let Command::Send { conversation_id, thread_id, text, reply_to, .. } = command {
-                        restore(&shared, Draft { dm: false, conversation_id, thread_id, text, reply_to, files }, why);
+                        restore(&shared, Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None }, why);
                     }
                     return;
                 }
@@ -66,10 +67,9 @@ pub fn edit(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
             match f.kept.clone().map_or_else(|| rt.block_on(upload_file(&base, &token, f)), Ok) {
                 Ok(id) => ids.push(id),
                 Err(why) => {
-                    let mut st = shared.lock().expect("ui state");
-                    crate::toasts::push(&mut st, crate::toasts::line("attach", why, crate::toasts::Tone::Bad, crate::now_ms()));
-                    drop(st);
-                    crate::wake();
+                    if let Command::Edit { conversation_id, message_id, text, .. } = command {
+                        restore(&shared, Draft { dm: false, conversation_id, thread_id: None, text, files, reply_to: None, edit: Some(message_id) }, why);
+                    }
                     return;
                 }
             }
@@ -88,7 +88,7 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
         let (ids, keys) = match upload_sealed(&base, &token, &conversation_id, &files) {
             Ok(up) => up,
             Err(why) => {
-                restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files }, why);
+                restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, why);
                 return;
             }
         };
@@ -98,7 +98,34 @@ pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String),
             *attachments = Some(ids.iter().filter_map(|id| Some((id.clone(), keys.get(id)?.clone()))).collect());
         }
         if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
-            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files }, "Disconnected before sending files.".into());
+            restore(&shared, Draft { dm: true, conversation_id, thread_id: None, text, reply_to, files, edit: None }, "Disconnected before sending files.".into());
+        }
+    });
+}
+
+// Kept files reuse the keys they were sent with; only new ones are sealed and uploaded.
+pub fn edit_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String), mls: UnboundedSender<crate::mls_desktop::Job>, conversation_id: String, message_id: String, text: String, files: Vec<Staged>) {
+    let shared = shared.clone();
+    std::thread::spawn(move || {
+        let fail = |why: String| restore(&shared, Draft { dm: true, conversation_id: conversation_id.clone(), thread_id: None, text: text.clone(), files: files.clone(), reply_to: None, edit: Some(message_id.clone()) }, why);
+        let fresh: Vec<Staged> = files.iter().filter(|f| f.kept.is_none()).cloned().collect();
+        let (ids, keys) = match upload_sealed(&base, &token, &conversation_id, &fresh) {
+            Ok(up) => up,
+            Err(why) => return fail(why),
+        };
+        let mut new_ids = ids.iter();
+        let mut attachments = serde_json::Map::new();
+        for f in &files {
+            let entry = match &f.kept {
+                Some(id) => crate::sealed_files::key(id, &conversation_id).map(|k| (id.clone(), serde_json::to_value(k).expect("a key serializes"))),
+                None => new_ids.next().and_then(|id| Some((id.clone(), keys.get(id)?.clone()))),
+            };
+            let Some((id, key)) = entry else { return fail(format!("{} couldn't be kept.", f.name)) };
+            attachments.insert(id, key);
+        }
+        let content = gryt_core::dm_archive::Content::Edit { id: message_id.clone(), text: text.clone(), attachments: Some(attachments) };
+        if mls.send(crate::mls_desktop::Job::Send { conversation_id: conversation_id.clone(), content, attachment_ids: ids }).is_err() {
+            fail("Disconnected before saving the edit.".into());
         }
     });
 }

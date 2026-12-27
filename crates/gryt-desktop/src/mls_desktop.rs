@@ -277,7 +277,7 @@ impl Store {
     // As Gryt's useMlsConversation: the row says why, and its text goes back to the message box.
     fn fail(&mut self, conversation_id: &str, content: Content, code: &str) {
         let Content::Message { text, .. } = &content else { return };
-        self.shared.lock().expect("ui state").returned_uploads.push(crate::attach_upload::Draft { dm: true, conversation_id: conversation_id.into(), thread_id: None, text: text.clone(), files: Vec::new(), reply_to: None });
+        self.shared.lock().expect("ui state").returned_uploads.push(crate::attach_upload::Draft { dm: true, conversation_id: conversation_id.into(), thread_id: None, text: text.clone(), files: Vec::new(), reply_to: None, edit: None });
         let at = self.held.iter().find(|(_, h, _)| h.id() == content.id()).map_or_else(now_ms, |h| h.2);
         self.failed_sends.push((conversation_id.into(), content, at, gryt_core::mls_notice::send_failure(code)));
         self.show(conversation_id);

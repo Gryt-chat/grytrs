@@ -477,14 +477,14 @@ mod tests {
     #[test]
     fn an_edit_carries_its_new_blocks_and_history_says_what_was_edited() {
         let st = ServerState { me: "me".into(), ..Default::default() };
-        let content = Content::Edit { id: "m1".into(), text: "now **bold**".into() };
+        let content = Content::Edit { id: "m1".into(), text: "now **bold**".into(), attachments: None };
         let mut e = event_json(DmEvent::Message { conversation_id: "c".into(), seq: 3, sender: "u".into(), device: "d".into(), at: 0, content, live: true });
         with_blocks(&st, &mut e);
         assert_eq!((&e["type"], &e["id"], &e["content"]["type"], &e["quote"]), (&json!("dm_change"), &json!("m1"), &json!("edit"), &json!("now bold")));
         assert!(e["blocks"].is_array());
         let mut archive = dm_archive::Archive::default();
         archive.apply("c", "u", None, Content::Message { id: "m1".into(), text: "old".into(), reply_to: None, attachments: None }, 1);
-        archive.apply("c", "u", None, Content::Edit { id: "m1".into(), text: "new".into() }, 2);
+        archive.apply("c", "u", None, Content::Edit { id: "m1".into(), text: "new".into(), attachments: None }, 2);
         let messages = archive.conversations.get("c").cloned().unwrap_or_default();
         let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![] });
         assert_eq!((&h["messages"][0]["text"], &h["messages"][0]["edited"]), (&json!("new"), &json!(true)));

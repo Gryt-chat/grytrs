@@ -34,6 +34,11 @@ pub fn register(file_id: &str, conversation_id: &str, key: SealedAttachmentKey, 
     }
 }
 
+pub fn key(file_id: &str, conversation_id: &str) -> Option<SealedAttachmentKey> {
+    let files = FILES.lock().expect("sealed files");
+    files.get(file_id)?.keys.iter().find(|(c, _)| c == conversation_id).map(|(_, k)| k.clone())
+}
+
 pub fn ids() -> Vec<String> {
     FILES.lock().expect("sealed files").keys().cloned().collect()
 }
