@@ -40,6 +40,7 @@ fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Re
         ("inviteScene", crate::server_art::scene(&state.cfg.data_dir).into()),
         ("inviteColour", crate::server_art::invite_colour(&state.cfg.data_dir).into()),
         ("inviteBackground", crate::server_art::Art::InviteBackground.version(&state.cfg.data_dir).into()),
+        ("theme", text("theme")?.into()),
         ("avatarMaxBytes", int("avatar_max_bytes")?.unwrap_or(DEFAULT_AVATAR_MAX).into()),
         ("uploadMaxBytes", int("upload_max_bytes")?.unwrap_or(DEFAULT_UPLOAD_MAX).into()),
         ("emojiMaxBytes", int("emoji_max_bytes")?.unwrap_or(DEFAULT_EMOJI_MAX).into()),
@@ -169,6 +170,11 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
     let host = via == "management";
     let plan_video_max = p.get("planVideoMax").filter(|v| host && (v.is_null() || crate::details::video_ceiling(v.as_str()).is_some())).cloned();
     let plan_mode = one_of(p.get("planMode"), &PLAN_MODES).filter(|_| host);
+    let theme = match p.get("theme") {
+        Some(Value::Null) => Some(Value::Null),
+        Some(Value::String(s)) => gryt_core::server_theme::read(s).map(|t| gryt_core::server_theme::stored(&t).into()),
+        _ => None,
+    };
     let bool_col = |b: Option<bool>| b.map(|b| Value::from(i64::from(b)));
     let int_col = |v: Option<Option<i64>>| v.map(|v| v.map_or(Value::Null, Value::from));
     let cols: Vec<(&str, Option<Value>)> = vec![
@@ -193,6 +199,7 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
         ("plan_mode", plan_mode.map(Value::from)),
         ("external_emojis", bool_col(flag("externalEmojis"))),
         ("keep_emojis", bool_col(flag("keepEmojis"))),
+        ("theme", theme),
         ("is_configured", Some(1.into())),
     ];
     let set: Vec<(&str, Value)> = cols.into_iter().filter_map(|(c, v)| v.map(|v| (c, v))).collect();
@@ -269,6 +276,23 @@ mod tests {
             let view = super::read_view(&state, &state.db.as_ref().unwrap().lock().unwrap(), true).unwrap().unwrap();
             assert_eq!(view["discoverable"], want, "SERVER_DISCOVERABLE={env}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_theme_is_kept_as_colours_and_junk_is_ignored() {
+        let dir = std::env::temp_dir().join(format!("gryt-settings-theme-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        crate::db::members::seed_server_config(&db, 0, None, None, true).unwrap();
+        let cupertino = gryt_core::theme::presets::preset("cupertino").unwrap().theme.clone();
+        super::apply(&db, &serde_json::json!({ "theme": gryt_core::theme::share::theme_json(&cupertino) }), None, "client").unwrap();
+        let kept = crate::db::members::server_config(&db).unwrap().unwrap().theme.unwrap();
+        assert_eq!(gryt_core::server_theme::read(&kept).map(|t| (t.dark, t.look)), Some((cupertino.dark.clone(), None)));
+        super::apply(&db, &serde_json::json!({ "theme": "<script>" }), None, "client").unwrap();
+        assert!(crate::db::members::server_config(&db).unwrap().unwrap().theme.is_some());
+        super::apply(&db, &serde_json::json!({ "theme": null }), None, "client").unwrap();
+        assert!(crate::db::members::server_config(&db).unwrap().unwrap().theme.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
