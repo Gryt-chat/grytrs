@@ -113,6 +113,7 @@ static OUTPUT_SENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32:
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
+mod theme_pictures;
 mod server_theme_ui;
 mod theme_import;
 mod theme_editor;
@@ -3015,8 +3016,14 @@ impl Client {
                     }
                     Some(("info", _)) => dm_info::toggle(&mut self.shared.lock().expect("ui state")),
                     Some(("theme", id)) => dm_theme_sheet::pick(gryt_core::dm_theme::preset(id.trim()).map(gryt_core::dm_theme::of_preset)),
+                    Some(("themes", "off")) => dm_theme_sheet::close(),
                     Some(("themes", _)) => self.open_dm_theme(),
-                    Some(("picture", path)) => dm_theme_sheet::use_picture(&self.shared, path.trim().into()),
+                    Some(("picture", path)) => {
+                        let (mode, path) = path.trim().strip_prefix("dark ").map_or((gryt_core::dm_theme::Mode::Light, path.trim()), |p| (gryt_core::dm_theme::Mode::Dark, p));
+                        theme_pictures::add(&self.shared, mode, path.into());
+                    }
+                    Some(("wear", _)) => theme_pictures::wear(self),
+                    Some(("make", _)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures),
                     Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
@@ -11433,7 +11440,7 @@ pub fn shown(mut s: Shared) -> Shared {
     let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
     let worn = dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored));
-    appearance::set_dm_picture(worn.as_ref().and_then(|d| d.image.as_ref()).and_then(|p| s.file_url(&p.file, false)));
+    appearance::set_dm_picture(worn.as_ref().and_then(|d| d.image.as_ref()).and_then(|p| s.file_url(p.dark.as_ref().filter(|_| appearance::is_dark()).unwrap_or(&p.file), false)));
     appearance::set_dm_theme(worn);
     appearance::set_server_theme(server_theme_ui::worn(&s).filter(|_| s.panel != Panel::Messages));
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {

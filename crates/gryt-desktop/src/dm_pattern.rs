@@ -63,7 +63,7 @@ pub fn fill(key: &'static str, p: &Pattern, surface: &str, mode: Mode, seed: u32
 }
 
 // The picture under a scrim of the surface, faded into it at every edge so it works in both modes.
-pub fn picture(url: &str, palette: &[gryt_core::links::PalettePoint]) -> AnyElement {
+pub fn picture(url: &str) -> AnyElement {
     let surface: gpui::Hsla = t::rgb(t::SURFACE).into();
     let clear = surface.opacity(0.0);
     let edge = |angle: f32| gpui::linear_gradient(angle, gpui::linear_color_stop(surface, 0.0), gpui::linear_color_stop(clear, 1.0));
@@ -73,7 +73,7 @@ pub fn picture(url: &str, palette: &[gryt_core::links::PalettePoint]) -> AnyElem
         .absolute()
         .inset_0()
         .overflow_hidden()
-        .children(crate::images::revealing(Some(url), crate::images::cache().get(url), palette, Some((16, 9)), cover))
+        .children(crate::images::revealing(Some(url), crate::images::cache().get(url), &[], Some((16, 9)), cover))
         .child(div().absolute().inset_0().bg(surface.opacity(if t::is_light() { 0.62 } else { 0.5 })))
         .child(div().absolute().top_0().left_0().right_0().h(side).bg(edge(180.0)))
         .child(div().absolute().bottom_0().left_0().right_0().h(side).bg(edge(0.0)))
@@ -137,12 +137,13 @@ pub fn behind_card(flush: bool) -> Option<AnyElement> {
     let cover = |i: gpui::Img| i.absolute().inset_0().size_full().rounded(radius).object_fit(gpui::ObjectFit::Cover);
     // Bubbles carry their own fill. Cozy and Compact write straight on the picture, so there it stays faint.
     let bubbles = t::cupertino() || crate::message_style::style() == gryt_core::message_style::Style::Bubbles;
+    let veil = if bubbles { crate::appearance::dm_veil() } else { 0.85 };
     Some(
         div()
             .absolute()
             .inset_0()
             .children(crate::images::revealing(Some(&path), crate::images::cache().get(&path), &[], None, cover))
-            .when(!bubbles, |d| d.child(div().absolute().inset_0().rounded(radius).bg(gpui::Hsla::from(t::rgb(t::NEUTRAL_3)).opacity(0.85))))
+            .when(veil > 0.0, |d| d.child(div().absolute().inset_0().rounded(radius).bg(gpui::Hsla::from(t::rgb(t::NEUTRAL_3)).opacity(veil))))
             .into_any_element(),
     )
 }
@@ -163,8 +164,8 @@ pub fn behind_messages() -> Option<AnyElement> {
     if over_art() {
         return None;
     }
-    if let Some(p) = &theme.image {
-        return crate::appearance::dm_picture().map(|url| picture(&url, &crate::dm_theme_sheet::palette_of(&p.file)));
+    if theme.image.is_some() {
+        return crate::appearance::dm_picture().map(|url| picture(&url));
     }
     let p = theme.pattern.as_ref()?;
     let seed = gryt_core::card_pattern::seed_from_id(&theme.id);
