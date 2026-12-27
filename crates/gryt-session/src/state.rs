@@ -304,6 +304,8 @@ pub struct Readme {
     pub edit: Option<PageEdit>,
     pub menu: Option<ReadmeMenu>,
     pub confirm_delete: bool,
+    // Events about editing a page together, waiting for the editor to take them.
+    pub drafts: Vec<(String, serde_json::Value)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

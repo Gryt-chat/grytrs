@@ -242,6 +242,18 @@ pub struct Composer {
     pub link_editing: bool,
     history: gryt_core::text_edit::History<Snap>,
     step: Option<Step>,
+    // Undo and redo go to whoever holds the field, as when a page is edited together.
+    pub shared_history: bool,
+    pub others: Vec<Other>,
+}
+
+// Somebody else's caret and selection, in this field's text.
+#[derive(Clone, PartialEq)]
+pub struct Other {
+    pub anchor: usize,
+    pub head: usize,
+    pub colour: u32,
+    pub name: SharedString,
 }
 
 #[derive(Clone)]
@@ -495,6 +507,8 @@ impl Composer {
             link_editing: false,
             history: Default::default(),
             step: None,
+            shared_history: false,
+            others: Vec::new(),
         }
     }
 
@@ -1378,6 +1392,72 @@ impl Composer {
         reserialize_edit_segments(&segments)
     }
 
+    pub fn anchor_head(&self) -> (usize, usize) {
+        let r = &self.selected_range;
+        if self.selection_reversed { (r.end, r.start) } else { (r.start, r.end) }
+    }
+
+    fn pill_spans(&self) -> Vec<(Range<usize>, usize)> {
+        use gryt_core::edit_mentions::{reserialize_edit_segments, Segment};
+        self.pills.iter().map(|(r, p)| (r.clone(), reserialize_edit_segments(&[Segment::Pill(p.clone())]).len())).collect()
+    }
+
+    // Where a spot in the shown text sits in `wire_text`. Inside a pill counts as after it.
+    pub fn to_wire(&self, at: usize) -> usize {
+        let mut shift = 0isize;
+        for (r, wire) in self.pill_spans() {
+            if at >= r.end {
+                shift += wire as isize - r.len() as isize;
+            } else if at > r.start {
+                return (r.start as isize + shift) as usize + wire;
+            } else {
+                break;
+            }
+        }
+        (at as isize + shift) as usize
+    }
+
+    pub fn from_wire(&self, at: usize) -> usize {
+        let mut shift = 0isize;
+        for (r, wire) in self.pill_spans() {
+            let start = (r.start as isize + shift) as usize;
+            if at >= start + wire {
+                shift += wire as isize - r.len() as isize;
+            } else if at > start {
+                return r.end;
+            } else {
+                break;
+            }
+        }
+        ((at as isize - shift).max(0) as usize).min(self.content.len())
+    }
+
+    // Takes text somebody else changed, keeping the caret where `anchor` and `head` (wire offsets) say and the scroll as it was.
+    pub fn set_shared_text(&mut self, wire: &str, channel_name: &dyn Fn(&str) -> Option<String>, anchor: usize, head: usize, window: &mut Window, cx: &mut Context<Self>) {
+        use gryt_core::edit_mentions::{parse_edit_segments, Segment};
+        let mut content = String::new();
+        let mut pills = Vec::new();
+        for segment in parse_edit_segments(wire, channel_name) {
+            match segment {
+                Segment::Text(t) => content.push_str(&t),
+                Segment::Pill(p) => {
+                    let start = content.len();
+                    content.push_str(&p.text);
+                    pills.push((start..content.len(), p));
+                }
+            }
+        }
+        self.content = content.into();
+        self.pills = pills;
+        self.marked_range = None;
+        let (a, h) = (self.from_wire(anchor), self.from_wire(head));
+        self.selection_reversed = h < a;
+        self.selected_range = a.min(h)..a.max(h);
+        self.wheeled = Some((self.cursor(), self.content.len()));
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
     pub fn set_text_with_mentions(&mut self, text: &str, channel_name: &dyn Fn(&str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         use gryt_core::edit_mentions::{parse_edit_segments, Segment};
         let mut content = String::new();
@@ -1487,6 +1567,9 @@ impl Composer {
         if self.disabled {
             return;
         }
+        if self.shared_history {
+            return cx.propagate();
+        }
         match self.history.undo(self.snap()) {
             Some(back) => self.restore(back, window, cx),
             None => cx.propagate(),
@@ -1496,6 +1579,9 @@ impl Composer {
     fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
             return;
+        }
+        if self.shared_history {
+            return cx.propagate();
         }
         match self.history.redo(self.snap()) {
             Some(forward) => self.restore(forward, window, cx),
@@ -2110,6 +2196,27 @@ struct Prepaint {
     scroll_x: Pixels,
     fade: bool,
     emoji: Vec<(Range<usize>, String)>,
+    others: Vec<OtherPaint>,
+}
+
+struct OtherPaint {
+    bands: Vec<PaintQuad>,
+    caret: Bounds<Pixels>,
+    colour: u32,
+    name: SharedString,
+}
+
+fn bands(laid: &Laid, range: Range<usize>, line_height: Pixels, at: &dyn Fn(gpui::Point<Pixels>) -> gpui::Point<Pixels>, colour: gpui::Hsla) -> Vec<PaintQuad> {
+    let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
+    let mut quads = Vec::new();
+    let mut y = a.y;
+    while y <= b.y {
+        let x0 = if y == a.y { a.x } else { px(0.0) };
+        let x1 = if y == b.y { b.x } else { laid.point_for(laid.index_at(point(px(1.0e6), y + line_height * 0.5))).x + px(4.0) };
+        quads.push(fill(Bounds::from_corners(at(point(x0, y)), at(point(x1, y + line_height))), colour));
+        y += line_height;
+    }
+    quads
 }
 
 impl IntoElement for Line {
@@ -2276,19 +2383,25 @@ impl Element for Line {
         let (selection, cursor) = if selected.is_empty() {
             (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), line_height)), rgb(t::ACCENT))))
         } else {
-            let (a, b) = (laid.point_for(selected.start), laid.point_for(selected.end));
-            let mut quads = Vec::new();
-            let mut y = a.y;
-            while y <= b.y {
-                let x0 = if y == a.y { a.x } else { px(0.0) };
-                let x1 = if y == b.y { b.x } else { laid.point_for(laid.index_at(point(px(1.0e6), y + line_height * 0.5))).x + px(4.0) };
-                quads.push(fill(Bounds::from_corners(at(point(x0, y)), at(point(x1, y + line_height))), highlight));
-                y += line_height;
-            }
-            (quads, None)
+            (bands(&laid, selected.clone(), line_height, &at, highlight.into()), None)
         };
+        let end = laid.text.len();
+        let others = composer
+            .others
+            .iter()
+            .map(|o| {
+                let (a, h) = (o.anchor.min(end), o.head.min(end));
+                let tint = gpui::Hsla::from(rgb(o.colour)).opacity(0.25);
+                OtherPaint {
+                    bands: if a == h { Vec::new() } else { bands(&laid, a.min(h)..a.max(h), line_height, &at, tint) },
+                    caret: Bounds::new(at(laid.point_for(h)), size(px(2.0), line_height)),
+                    colour: o.colour,
+                    name: o.name.clone(),
+                }
+            })
+            .collect();
 
-        Prepaint { laid, cursor, selection, pills, scroll, scroll_x, fade, emoji }
+        Prepaint { laid, cursor, selection, pills, scroll, scroll_x, fade, emoji, others }
     }
 
     fn paint(
@@ -2320,6 +2433,7 @@ impl Element for Line {
         let cursor = prepaint.cursor.take();
         let pills = std::mem::take(&mut prepaint.pills);
         let emoji = std::mem::take(&mut prepaint.emoji);
+        let others = std::mem::take(&mut prepaint.others);
         let font = f32::from(window.text_style().font_size.to_pixels(window.rem_size()));
         let draw = |window: &mut Window, cx: &mut App| {
             for p in &pills {
@@ -2332,6 +2446,9 @@ impl Element for Line {
             }
             for quad in selection {
                 window.paint_quad(quad);
+            }
+            for q in others.iter().flat_map(|o| o.bands.iter()) {
+                window.paint_quad(q.clone());
             }
             for (_, line, y) in &laid.rows {
                 line.paint(point(bounds.origin.x - scroll_x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
@@ -2355,6 +2472,17 @@ impl Element for Line {
                 let top = bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0;
                 let at = Bounds::new(point(px(x), top), size(px(wide), px(side)));
                 let _ = window.paint_image(at, at, gpui::Corners::default(), picture.clone(), crate::emoji_motion::frame(&picture, window), false);
+            }
+            for o in &others {
+                window.paint_quad(fill(o.caret, rgb(o.colour)));
+                let run = TextRun { len: o.name.len(), font: gpui::Font { family: t::font_body_semibold().into(), weight: gpui::FontWeight::SEMIBOLD, ..window.text_style().font() }, color: rgb(0xffffff).into(), ..Default::default() };
+                let label = window.text_system().shape_line(o.name.clone(), px(11.0), &[run], None);
+                let tall = px(16.0);
+                // Above the caret, unless that's off the top of the box.
+                let y = if o.caret.top() - tall < bounds.top() { o.caret.bottom() } else { o.caret.top() - tall };
+                let tag = Bounds::new(point(o.caret.left(), y), size(label.width() + px(8.0), tall));
+                window.paint_quad(fill(tag, rgb(o.colour)).corner_radii(px(3.0)));
+                let _ = label.paint(point(tag.left() + px(4.0), y), tall, gpui::TextAlign::Left, None, window, cx);
             }
             if focus.is_focused(window) && !self.composer.read(cx).disabled {
                 if let Some(cursor) = cursor {
