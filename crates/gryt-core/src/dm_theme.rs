@@ -337,7 +337,7 @@ mod tests {
             }
         }
         assert_eq!(preset("sunset").map(|p| p.name.as_str()), Some("Sunset"));
-        assert_eq!(presets().len(), 58);
+        assert_eq!(presets().len(), 67);
         assert!(preset("default").is_none());
     }
 
