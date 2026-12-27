@@ -473,6 +473,39 @@ jobs:
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: scripts/publish-release.sh dist
 
+  images:
+    name: Release the server images that changed
+    needs: [prepare, build-windows, build-mac, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Start a release for each image whose crates changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          for image in server sfu image-worker; do
+            last=$(git tag --list "$image-v*" --sort=-v:refname | grep -v -- -beta | head -n 1 || true)
+            [[ -n "$last" ]] || { echo "::warning::$image has no stable tag yet"; continue; }
+            # The workspace crates the image builds from, read from cargo so a new dependency is never missed.
+            mapfile -t paths < <(cargo tree -p "gryt-$image" -e normal,build --prefix none --format '{p}' | grep -o '(/[^)]*)' | tr -d '()' | sort -u | sed "s|^$PWD/||")
+            if git diff --quiet "$last" HEAD -- "${paths[@]}"; then
+              echo "$image: nothing changed since $last"
+              continue
+            fi
+            echo "::notice::$image changed since $last, starting its release"
+            gh workflow run images.yml --repo "$GITHUB_REPOSITORY" --ref main -f image="$image" -f channel="$CHANNEL" -f bump=patch
+          done
+
   cleanup:
     name: Clean up a failed release
     needs: [prepare, build-windows, build-mac, build-linux]
