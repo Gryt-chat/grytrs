@@ -397,6 +397,7 @@ pub enum Command {
         reply_to: Option<String>,
         attachments: Vec<String>,
     },
+    EditSealed { conversation_id: String, message_id: String, sealed: String, attachments: Vec<String> },
     // None leaves the files alone; Some is the message's whole new list.
     Edit { conversation_id: String, message_id: String, text: String, attachments: Option<Vec<String>> },
     Delete { conversation_id: String, message_id: String },
@@ -1474,6 +1475,10 @@ impl Session {
                 }
                 self.emit(events::CHAT_SEND, payload)
             }
+            Command::EditSealed { conversation_id, message_id, sealed, attachments } => self.emit(
+                events::CHAT_EDIT,
+                json!({ "conversationId": conversation_id, "messageId": message_id, "text": "", "sealed": sealed, "attachments": attachments }),
+            ),
             Command::Edit { conversation_id, message_id, text, attachments } => {
                 let mut payload = json!({ "conversationId": conversation_id, "messageId": message_id, "text": text });
                 if let Some(files) = attachments {

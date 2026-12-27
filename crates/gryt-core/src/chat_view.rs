@@ -251,6 +251,9 @@ mod tests {
             row(serde_json::json!({ "messageId": "g", "text": "lost", "failed": true, "senderServerUserId": "me" })),
         ];
         assert_eq!(last_editable(&rows, "me").map(|m| m.message_id.as_str()), Some("b"));
+        let mut opened = rows.clone();
+        opened[4].sealed_state = Some(crate::sealed_message::SealedState::Open);
+        assert_eq!(last_editable(&opened, "me").map(|m| m.message_id.as_str()), Some("e"));
         assert_eq!(last_editable(&rows, "u3").map(|m| m.message_id.as_str()), None);
         assert_eq!(last_editable(&rows, "").map(|m| m.message_id.as_str()), None);
     }
@@ -354,6 +357,6 @@ pub fn last_editable<'a>(rows: &'a [crate::protocol::Message], me: &str) -> Opti
         return None;
     }
     rows.iter().rev().find(|m| {
-        m.sender_id.as_deref() == Some(me) && !m.body().is_empty() && m.sealed.is_none() && !m.waiting && !m.failed
+        m.sender_id.as_deref() == Some(me) && !m.body().is_empty() && m.readable() && !m.waiting && !m.failed
     })
 }

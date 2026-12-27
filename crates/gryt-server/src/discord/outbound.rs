@@ -232,6 +232,10 @@ pub(crate) fn edited(state: &State, db: &Connection, m: &Message) {
         let Some(hook) = webhook_for(&b, &text(&m, "conversation_id").unwrap_or_default()).await? else { return Ok(()) };
         let thread = (link.channel_id != hook.channel_id).then(|| format!("?thread_id={}", link.channel_id)).unwrap_or_default();
         let content = cut(&format!("{}{}", b.db(|db| reply_line(db, &m))?, text(&m, "text").unwrap_or_default()), MAX_CONTENT);
+        // An edit down to files only: Discord refuses empty content, and created() never mirrors files.
+        if crate::js::trim(&content).is_empty() {
+            return Ok(());
+        }
         let body = json!({ "content": content, "tts": false, "enforce_nonce": false, "allowed_mentions": { "parse": [] } });
         b.rest.call_text("PATCH", &format!("/webhooks/{}/{}/messages/{}{thread}", hook.id, hook.token, link.message_id), Some(json(&body))).await.map(drop).map_err(|e| e.to_string())
     });
