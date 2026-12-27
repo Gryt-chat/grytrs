@@ -3591,10 +3591,12 @@ fn row_inner(
         .flex_col()
         .when(align_right && !bubbles, |d| d.text_right().items_end())
         .when(bubbles, |d| {
-            d.max_w(px(680.0))
-                .p(px(10.0))
-                .rounded(px(t::radius_md() + 10.0))
-                .bg(dm_bubble.as_ref().map_or_else(|| rgb(if held { bubble_lit } else { bubble_rest }).into(), crate::dm_theme_sheet::paint))
+            let d = d.max_w(px(680.0)).p(px(10.0)).rounded(px(t::radius_md() + 10.0));
+            match dm_bubble.as_ref() {
+                // The fade wrapper keeps one solid colour, so a gradient fill set with .bg() is dropped.
+                Some(f @ gryt_core::dm_theme::Fill::Gradient { .. }) => d.child(div().absolute().inset_0().rounded(px(t::radius_md() + 10.0)).bg(crate::dm_theme_sheet::paint(f))),
+                other => d.bg(other.map_or_else(|| rgb(if held { bubble_lit } else { bubble_rest }).into(), crate::dm_theme_sheet::paint)),
+            }
         })
         .when(!bubbles, |d| {
             d.max_w_full()
