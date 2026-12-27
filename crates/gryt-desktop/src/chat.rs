@@ -2601,6 +2601,11 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
 
     let mut items: Vec<AnyElement> = Vec::new();
 
+    if menu.go_to {
+        let go = id.clone();
+        items.push(menu_item("menu-go-to", icons::ARROW_RIGHT_BOLD, gryt_core::storage::GO_TO.into(), t::TEXT, move |this, _, _| this.jump_to_message(&go), cx));
+        items.push(menu_rule());
+    }
     if let Some(url) = url.clone() {
         let picture = menu.file.as_deref().and_then(|f| m.files().iter().find(|a| a.file_id == f)).is_some_and(|a| a.is_image());
         if let Some(image) = picture.then(|| images::cache().get(&url)).flatten() {
