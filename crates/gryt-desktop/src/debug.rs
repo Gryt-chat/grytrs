@@ -159,6 +159,7 @@ pub enum Request {
     LeaveVoice,
     Mute(bool),
     Deafen(bool),
+    Away(String),
     Step(i32),
     StepServer(i32),
     Quit,
@@ -207,6 +208,7 @@ server next|prev          switch server
 voice join <id>|leave
 mute on|off               mute or unmute
 deafen on|off
+away lock|unlock|sleep    act as if the computer locked, unlocked or went to sleep
 quit                      close the window
 ";
 
@@ -844,6 +846,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "a11y" => send(Request::A11y(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
+        "away" => send(Request::Away(rest.trim().into())),
         "edit" => match rest.split_once(' ') {
             Some((id, text)) => send(Request::Edit {
                 message_id: id.into(),

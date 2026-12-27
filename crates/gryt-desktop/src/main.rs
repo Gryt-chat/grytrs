@@ -275,6 +275,7 @@ mod sticky;
 mod service_banner;
 mod service_watch;
 mod os_online;
+mod os_away;
 mod add_server;
 mod invite_accept;
 mod invite_card;
@@ -1363,6 +1364,8 @@ struct Client {
     devices: Option<(Vec<String>, Vec<String>)>,
     folder_move_asked: i64,
     voice_afk: Option<gryt_core::voice_afk::VoiceAfk>,
+    truly_away: gryt_core::truly_away::TrulyAway,
+    deafened_away: Option<Arc<Mutex<Shared>>>,
     pub(crate) afk_minutes: u32,
     silence: Option<gryt_core::mic_silence::SilenceWatch>,
     warned_silent: bool,
@@ -3675,6 +3678,7 @@ impl Client {
                 R::LeaveVoice => self.hang_up(),
                 R::Mute(on) => self.set_muted(on),
                 R::Deafen(on) => self.set_deafened(on),
+                R::Away(word) => os_away::pretend(&word),
                 R::Step(by) => self.step_channel(by),
                 R::StepServer(by) => self.step_server(by),
                 R::Sound(which) => match which.as_str() {
@@ -3803,6 +3807,7 @@ impl Client {
         if self.voice_afk.as_mut().and_then(|w| w.check(now_ms(), minutes)).is_some() {
             self.push_voice_state();
         }
+        self.tick_truly_away(in_call);
         let verdict = {
             let mut st = self.shared.lock().expect("ui state");
             let waiting = st.folder_move.as_ref().is_some_and(|m| !m.asking);
@@ -10094,9 +10099,51 @@ impl Client {
             let st = call.lock().expect("ui state");
             (st.muted, st.deafened)
         };
-        let afk = self.voice_afk.is_some_and(|w| w.afk());
+        let afk = self.voice_afk.is_some_and(|w| w.afk()) || (self.voice_afk.is_some() && self.truly_away.away());
         VOICE_AFK.store(afk, std::sync::atomic::Ordering::Relaxed);
         let _ = commands.send(Command::VoiceState { muted, deafened, afk });
+    }
+
+    fn tick_truly_away(&mut self, in_call: bool) {
+        use gryt_core::truly_away::{Act, IDLE_MS};
+        if os_away::slept() {
+            self.truly_away.suspended();
+        }
+        self.truly_away.lock(os_away::locked());
+        if let Some(input_ms) = away::idle_ms() {
+            let silent_ms = self.voice_afk.map_or(i64::MAX, |w| w.silent_for(now_ms()));
+            let watching = input_ms >= IDLE_MS && !share_ui::watched().is_empty();
+            self.truly_away.idle(input_ms, silent_ms, watching);
+        }
+        let call = self.call_server().0;
+        let deafened = call.lock().expect("ui state").deafened;
+        match self.truly_away.settle(in_call, deafened) {
+            Some(Act::Deafen) => {
+                self.deafened_away = Some(call);
+                self.set_deafened(true);
+            }
+            Some(Act::Undeafen) => self.undeafen_after_away(),
+            None => {}
+        }
+        let afk = self.voice_afk.is_some_and(|w| w.afk()) || self.truly_away.away();
+        if in_call && afk != VOICE_AFK.load(std::sync::atomic::Ordering::Relaxed) {
+            self.push_voice_state();
+        }
+    }
+
+    fn undeafen_after_away(&mut self) {
+        let Some(shared) = self.deafened_away.take() else { return };
+        if Arc::ptr_eq(&shared, &self.call_server().0) {
+            if shared.lock().expect("ui state").deafened {
+                self.set_deafened(false);
+            }
+            return;
+        }
+        let mut st = shared.lock().expect("ui state");
+        if st.deafened {
+            st.deafened = false;
+            st.muted = st.muted_before_deafen;
+        }
     }
 
     fn voice_activity(&mut self) {
@@ -11018,6 +11065,7 @@ fn a11y_tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
 }
 
 fn start_away(cx: &mut Context<Client>) {
+    os_away::watch();
     cx.spawn(async move |this, cx| {
         loop {
             let wait = gryt_core::desktop_away::TICK_MS as u64;
@@ -13451,18 +13499,22 @@ impl Render for Client {
             .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| {
                 this.away_flip(away::input());
                 this.voice_activity();
+                this.truly_away.input();
             }))
             .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, _| {
                 this.away_flip(away::input());
                 this.voice_activity();
+                this.truly_away.input();
             }))
             .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, _, _| {
                 this.away_flip(away::input());
                 this.voice_activity();
+                this.truly_away.input();
             }))
             .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 this.away_flip(away::input());
                 this.voice_activity();
+                this.truly_away.input();
                 if e.keystroke.key == "escape" {
                     let mut st = this.shared.lock().expect("ui state");
                     tour::escape(&mut st);
@@ -15727,6 +15779,8 @@ fn main() {
                     devices: None,
                     folder_move_asked: 0,
                     voice_afk: None,
+                    truly_away: Default::default(),
+                    deafened_away: None,
                     afk_minutes: user_store_file::afk_minutes(),
                     silence: None,
                     warned_silent: false,
