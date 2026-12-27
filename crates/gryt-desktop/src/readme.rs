@@ -864,7 +864,7 @@ fn text_blocks(text: &str, m: &Message, ix: usize, heads: &mut Vec<String>, view
         .enumerate()
         .map(|(b, (block, gap))| {
             let head = matches!(block.kind, Kind::Heading(_));
-            let drawn = chat::block(ix, b, block, &m.message_id, rgb(t::NEUTRAL_12), if head { EM * 1.2 } else { EM }, actions, true, cx);
+            let drawn = chat::block(ix, b, block, &m.message_id, rgb(t::NEUTRAL_12), chat::imessage::code(), if head { EM * 1.2 } else { EM }, actions, true, cx);
             // The first block after a video or a file has no block above it to keep clear of.
             let gap = if head && (gap > 0.0 || ix > IX) { gap.max(1.6) } else { gap };
             let drawn = if block.kind == Kind::Table { div().flex().child(drawn).into_any_element() } else { drawn };
@@ -879,7 +879,7 @@ fn text_blocks(text: &str, m: &Message, ix: usize, heads: &mut Vec<String>, view
 
 fn rule_list(list: &[(String, String)], m: &Message, ix: usize, view: &Shared, actions: &Actions, cx: &mut Context<Client>) -> AnyElement {
     let line = |text: &str, at: usize, em: f32, ink: u32, cx: &mut Context<Client>| {
-        chat::parsed(text, m, view).iter().enumerate().map(|(b, block)| chat::block(ix, at + b, block, &m.message_id, rgb(ink), em, actions, true, cx)).collect::<Vec<_>>()
+        chat::parsed(text, m, view).iter().enumerate().map(|(b, block)| chat::block(ix, at + b, block, &m.message_id, rgb(ink), chat::imessage::code(), em, actions, true, cx)).collect::<Vec<_>>()
     };
     div()
         .flex()

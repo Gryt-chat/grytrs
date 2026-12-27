@@ -96,7 +96,7 @@ fn row(
     let quiet = crate::notify_prefs::prefs().conversation_setting(&entry.host, &id, None) == gryt_core::notification_prefs::Level::None;
     let unread = if quiet { 0 } else { unread };
     let muted = if selected {
-        rgba(0x0c0a20b3)
+        rgba((t::ON_ACCENT << 8) | 0xff)
     } else if unread > 0 {
         rgba((t::NEUTRAL_11 << 8) | 0xff)
     } else {
