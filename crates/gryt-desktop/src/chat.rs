@@ -1708,74 +1708,6 @@ fn compact_time(m: &Message, align_right: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
-    let left = m.body().contains(" left");
-    let glyph = if left { icons::DOOR_OPEN_BOLD } else { icons::SIGN_IN_BOLD };
-    if crate::message_style::style() == gryt_core::message_style::Style::Compact {
-        return div()
-            .id(ix)
-            .role(gpui::Role::ListItem)
-            .flex()
-            .items_baseline()
-            .gap(px(8.0))
-            .w_full()
-            .py(px(4.0))
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(t::NEUTRAL_11))
-            .child(compact_time(m, false))
-            .child(div().flex_none().relative().top(px(2.0)).child(icons::icon(glyph, 13.0, t::NEUTRAL_9)))
-            .child(div().flex().flex_col().min_w(px(0.0)).children(text))
-            .into_any_element();
-    }
-    let probe_id = m.message_id.clone();
-    div()
-        .id(ix)
-        .role(gpui::Role::ListItem)
-        .relative()
-        .child(crate::probe::probe(format!("sys-row:{probe_id}")))
-        .flex()
-        .items_center()
-        .gap_3()
-        .w_full()
-        .px(px(6.0))
-        .pt(px(3.0 + 4.0))
-        .pb(px(3.0))
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .justify_center()
-                .w(px(51.0))
-                .child(icons::icon(
-                    if left {
-                        icons::DOOR_OPEN_BOLD
-                    } else {
-                        icons::SIGN_IN_BOLD
-                    },
-                    13.0,
-                    t::NEUTRAL_9,
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .flex_1()
-                .min_w(px(0.0))
-                .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::NEUTRAL_11))
-                .child(crate::dm_pattern::pill_on(div().flex().flex_col().min_w(px(0.0)).children(text)))
-                .child(
-                    div()
-                        .text_size(px(t::TEXT_XS))
-                        .child(clock(m)),
-                ),
-        )
-        .into_any_element()
-}
-
 pub(crate) fn poll_card(
     ix: usize,
     m: &Message,
@@ -3385,15 +3317,17 @@ fn row_inner(
     let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let apple = t::cupertino();
+    if system && !apple {
+        return bubbles::system_row(ix, &m, &view.me, cx);
+    }
     let look = crate::message_style::style();
     let compact = look == gryt_core::message_style::Style::Compact;
     let dm_bubble = crate::appearance::dm_look().filter(|_| bubbles::on() && !system).map(|l| if mine { l.sent } else { gryt_core::dm_theme::Fill::Solid { color: l.received } });
     let ink = match (apple, system, &dm_bubble) {
         (true, true, _) => imessage::secondary().into(),
         (true, false, _) => imessage::ink(mine),
-        (false, true, _) => rgb(t::NEUTRAL_11),
-        (false, false, Some(f)) => crate::dm_theme_sheet::colour(gryt_core::dm_theme::text(f)),
-        (false, false, None) => rgb(t::NEUTRAL_12),
+        (false, _, Some(f)) => crate::dm_theme_sheet::colour(gryt_core::dm_theme::text(f)),
+        (false, _, None) => rgb(t::NEUTRAL_12),
     };
     let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
     let group = gpui::SharedString::from(format!("m{ix}"));
@@ -3474,19 +3408,13 @@ fn row_inner(
             .zip(markdown::gaps(&blocks))
             .enumerate()
             .map(|(b, (blk, gap))| {
-                let drawn = block(ix, b, blk, &m.message_id, if system && !apple { rgb(t::MUTED) } else { ink }, code, em, actions, large(view), cx);
+                let drawn = block(ix, b, blk, &m.message_id, ink, code, em, actions, large(view), cx);
                 if gap > 0.0 { div().mt(px(em * gap)).child(drawn).into_any_element() } else { drawn }
             })
             .collect()
     };
     if system {
-        return if apple {
-            imessage::system_row(ix, lines)
-        } else if bubbles::on() {
-            bubbles::system_row(ix, &m, &view.me, cx)
-        } else {
-            system_row(ix, &m, lines)
-        };
+        return imessage::system_row(ix, lines);
     }
     let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
     let hidden = if hidden < WORTH_FOLDING_LINES { 0 } else { hidden };
@@ -3613,12 +3541,8 @@ fn row_inner(
                         } else {
                             t::NEUTRAL_12
                         })))
-                        .child(crate::ui::lift(if system {
-                            "system".to_string()
-                        } else {
-                            m.who().to_string()
-                        }));
-                    if system { name.into_any_element() } else { name_link(&m, view, format!("chat-name:{}", m.message_id), name, cx) }
+                        .child(crate::ui::lift(m.who().to_string()));
+                    name_link(&m, view, format!("chat-name:{}", m.message_id), name, cx)
                 })
                 .children(who_tags(ix, &m, view))
                 .child(
