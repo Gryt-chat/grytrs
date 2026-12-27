@@ -23,6 +23,10 @@ impl VoiceAfk {
         self.afk
     }
 
+    pub fn silent_for(&self, now: i64) -> i64 {
+        now - self.last_activity
+    }
+
     pub fn activity(&mut self, now: i64) -> Option<bool> {
         self.last_activity = now;
         if self.afk {

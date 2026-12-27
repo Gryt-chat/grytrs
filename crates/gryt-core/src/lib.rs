@@ -197,6 +197,7 @@ pub mod tour;
 pub mod guide_owl;
 pub mod phone_tour;
 pub mod tray;
+pub mod truly_away;
 pub mod update_toast;
 pub mod user_settings;
 pub mod video_assembly;
