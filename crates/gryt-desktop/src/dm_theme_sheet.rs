@@ -15,6 +15,7 @@ const CUSTOM: &str = "Custom";
 const COLOURS: &str = "Colours";
 const PATTERNS: &str = "Patterns";
 const APP_THEMES: &str = "App themes";
+const SETS: [&str; 3] = ["Couples", "Friends", "Games"];
 const COLLECTIONS: [&str; 10] = ["Gryt", "Owl", "Midnight", "Winter", "Spring", "Summer", "Autumn", "Nature", "Pastel", "Brands"];
 
 struct Picking {
@@ -306,6 +307,9 @@ pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
     let mut first = make(yours, cx);
     first.push(custom_tile(custom, title, &base, !dark, cx));
     let mut sections = vec![section(None, None, first), section(None, Some(COLOURS), make(group("colours", None), cx)), section(None, Some(PATTERNS), make(group("patterns", None), cx))];
+    for col in SETS {
+        sections.push(section(None, Some(col), make(group("sets", Some(col)), cx)));
+    }
     for (i, col) in COLLECTIONS.iter().enumerate() {
         sections.push(section((i == 0).then_some(APP_THEMES), Some(col), make(group("app", Some(col)), cx)));
     }
