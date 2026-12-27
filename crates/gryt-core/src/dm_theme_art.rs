@@ -13,13 +13,18 @@ macro_rules! painted {
 }
 
 // Name, the whole picture and a small one for a tile.
-pub const PICTURES: [(&str, &[u8], &[u8]); 90] = painted![
+pub const PICTURES: [(&str, &[u8], &[u8]); 150] = painted![
     "rooftop-cat", "good-dog", "rainy-window", "sky-islands", "deep-blue", "greenhouse", "arcade", "doodles",
     "margins", "paper-hearts", "full-court", "game-plan", "cloud-nine", "dunes", "citrus-slices", "pixel-village",
     "block-party", "picnic", "night-drive", "festival", "bubble-tea", "googly-rocks", "clover", "ribbons",
     "moonlit-charms", "cafe-table", "love-letters", "paint-day", "pool-lanes", "rally", "snack-table", "duck-family",
     "frozen-pond", "ballpark", "two-owls", "kick-off", "pizza-night", "avocados", "candy-jar",
     "vinyl", "balloons", "tea-and-blanket", "star-map", "cottage", "marbled-ink",
+    "campfire", "origami-cranes", "lighthouse", "rose-garden-owl", "honey-hive", "autumn-picnic",
+    "owl-library", "tree-hollow", "snowy-owl", "ski-lift", "frosted-window", "northern-lights",
+    "pine-cones", "knitting-basket", "lone-satellite", "volcanic-glass", "black-sun", "workshop-wall",
+    "cherry-branch", "wildflower-meadow", "umbrellas", "tulip-fields", "quiet-lagoon", "beach-sunset",
+    "lemon-tree", "city-rooftops", "pumpkin-patch", "falling-leaves", "blackberries", "foggy-forest",
 ];
 
 pub fn picture(art: &str) -> Option<&'static [u8]> {
