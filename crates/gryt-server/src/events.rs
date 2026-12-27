@@ -179,6 +179,12 @@ impl Handler for State {
             "readme:set" => crate::readme::set(self, conn, &payload),
             "readme:delete" => crate::readme::delete(self, conn, &payload),
             "readme:agree" => crate::readme::agree_event(self, conn, &payload),
+            "readme:draft:join" => crate::readme_draft::join(self, conn, &payload),
+            "readme:draft:op" => crate::readme_draft::op(self, conn, &payload),
+            "readme:draft:cursor" => crate::readme_draft::cursor(self, conn, &payload),
+            "readme:draft:title" => crate::readme_draft::title(self, conn, &payload),
+            "readme:draft:files" => crate::readme_draft::files(self, conn, &payload),
+            "readme:draft:leave" => crate::readme_draft::leave(self, conn, &payload),
             "forum:topics" => crate::forum::topics(self, conn, &payload),
             "forum:topic:create" => crate::forum::create_topic(self, conn, &payload),
             "session:restore" => {
@@ -194,6 +200,7 @@ impl Handler for State {
     fn disconnected(&self, conn: &Conn) {
         crate::metrics::socket_closed();
         self.sockets.lock().unwrap().remove(&conn.id);
+        crate::readme_draft::gone(self, &conn.id);
         let gone = self.clients.lock().unwrap().get(&conn.id).cloned();
         let Some(c) = gone else {
             self.rooms.lock().unwrap().remove(&conn.id);

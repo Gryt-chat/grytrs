@@ -171,6 +171,7 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
         };
         match crate::files::read_verdict(&db, &file_id, Some(&sid), Some(&gryt)) {
             crate::files::Verdict::Undetermined => return json(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "unavailable", "message": "Could not check that just now. Try again in a moment." })),
+            crate::files::Verdict::Denied if crate::readme_draft::shares(&state, &file_id, &sid) => file(&db, &file_id).ok().flatten(),
             crate::files::Verdict::Denied => None,
             crate::files::Verdict::Allowed => file(&db, &file_id).ok().flatten(),
         }

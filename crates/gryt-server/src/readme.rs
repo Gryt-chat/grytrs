@@ -29,7 +29,8 @@ pub(crate) fn attach(db: &Connection, data_dir: &std::path::Path) -> rusqlite::R
            kind TEXT NOT NULL DEFAULT 'page', nested INTEGER NOT NULL DEFAULT 0, own TEXT NOT NULL DEFAULT '{}', banner TEXT, gate_since TEXT,
            changed_by TEXT, changed_at TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS readme.agreed (server_user_id TEXT NOT NULL, page_id TEXT NOT NULL, agreed_at TEXT NOT NULL, PRIMARY KEY (server_user_id, page_id));",
-    )
+    )?;
+    crate::readme_draft::attach(db)
 }
 
 // Tests open gryt.db's tables alone, and have no pages.
@@ -144,14 +145,15 @@ pub(crate) fn describe(db: &Connection, channel_id: &str) -> rusqlite::Result<Op
     }
     let (defaults, banner): (String, Option<String>) = db.query_row("SELECT defaults, banner FROM readme.books WHERE channel_id = ?", [channel_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let mut stmt = db.prepare(
-        "SELECT p.page_id, p.title, p.kind, p.nested, p.own, p.banner, p.gate_since IS NOT NULL, p.changed_by, p.changed_at FROM readme.pages p
+        "SELECT p.page_id, p.title, p.kind, p.nested, p.own, p.banner, p.gate_since IS NOT NULL, p.changed_by, p.changed_at,
+           EXISTS (SELECT 1 FROM readme.drafts d WHERE d.page_id = p.page_id) FROM readme.pages p
          JOIN main.messages m ON m.conversation_id = p.channel_id AND m.message_id = p.page_id WHERE p.channel_id = ? ORDER BY p.position",
     )?;
     let pages: Vec<Value> = stmt
         .query_map([channel_id], |r| {
             Ok(json!({
                 "id": r.get::<_, String>(0)?, "title": r.get::<_, String>(1)?, "kind": r.get::<_, String>(2)?, "nested": r.get::<_, bool>(3)?,
-                "own": parsed(r.get(4)?), "banner": banner_out(db, r.get(5)?), "gate": r.get::<_, bool>(6)?, "changedBy": r.get::<_, Option<String>>(7)?, "changedAt": r.get::<_, String>(8)?,
+                "own": parsed(r.get(4)?), "banner": banner_out(db, r.get(5)?), "gate": r.get::<_, bool>(6)?, "changedBy": r.get::<_, Option<String>>(7)?, "changedAt": r.get::<_, String>(8)?, "draft": r.get::<_, bool>(9)?,
             }))
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -205,15 +207,19 @@ fn files_of(message: &msgs::Message) -> Vec<String> {
     message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect()
 }
 
-fn readable(db: &Connection, file: &str, sid: &str, gryt: &str) -> rusqlite::Result<bool> {
-    Ok(msgs::file_row(db, file)?.is_some() && crate::files::read_verdict(db, file, Some(sid), Some(gryt)) == crate::files::Verdict::Allowed)
+fn readable(state: &State, db: &Connection, file: &str, sid: &str, gryt: &str) -> rusqlite::Result<bool> {
+    let allowed = crate::files::read_verdict(db, file, Some(sid), Some(gryt)) == crate::files::Verdict::Allowed || crate::readme_draft::shares(state, file, sid);
+    Ok(msgs::file_row(db, file)?.is_some() && allowed)
 }
 
-// `poll` left out keeps the page's poll, null takes it away, and an object is a new one.
+// `poll` left out keeps the poll, null removes it, an object replaces it. A shared draft wins over `text`.
 pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
     let channel_id = channel_of(p);
-    let title = p["title"].as_str().map(crate::js::trim).unwrap_or("").to_string();
-    let text = p["text"].as_str().map(crate::js::trim).unwrap_or("");
+    let draft = p["id"].as_str().and_then(|id| crate::readme_draft::current(state, id));
+    let title = draft.as_ref().map_or(p["title"].as_str().unwrap_or(""), |d| d.1.as_str());
+    let title = crate::js::trim(title).to_string();
+    let text = draft.as_ref().map_or(p["text"].as_str().unwrap_or(""), |d| d.0.as_str());
+    let text = crate::js::trim(text);
     if title.is_empty() || crate::js::len(&title) > TITLE_MAX {
         return fail(conn, "page_title", &format!("Give the page a title of up to {TITLE_MAX} characters."));
     }
@@ -257,7 +263,7 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
         };
         let had = old.as_ref().map(|(_, m)| files_of(m)).unwrap_or_default();
         for f in files.iter().filter(|f| !had.contains(f)) {
-            if !readable(db, f, sid, gryt)? {
+            if !readable(state, db, f, sid, gryt)? {
                 fail(conn, "attachment_not_found", "One of the files is gone. Add it again.");
                 return Ok(false);
             }
@@ -307,6 +313,9 @@ pub(crate) fn save(state: &State, conn: &Conn, p: &Value) {
         }
         crate::link_preview::warm(state, db, &auth, &text);
         crate::moderation::audit(db, Some(sid), if old.is_some() { "readme_edit" } else { "readme_add" }, Some(&channel_id), Some(json!({ "page": title })));
+        if old.is_some() {
+            crate::readme_draft::published(state, db, &id, &conn.id);
+        }
         conn.emit("readme:saved", json!({ "channelId": channel_id, "pageId": id }));
         Ok(true)
     });
@@ -321,6 +330,7 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
         let Some((title, banner)) = row else { return Ok(false) };
         db.execute("DELETE FROM readme.agreed WHERE page_id = ?", [&page_id])?;
         db.execute("DELETE FROM readme.pages WHERE page_id = ?", [&page_id])?;
+        crate::readme_draft::deleted(state, db, &page_id);
         if let Some(m) = msgs::message_by_id(db, &channel_id, &page_id)? {
             crate::edits::delete_everywhere(state, db, &channel_id, &page_id, &m, false)?;
         }
@@ -361,7 +371,7 @@ pub(crate) fn set(state: &State, conn: &Conn, p: &Value) {
             let value = &b["value"];
             let next = banner_value(value);
             let file_ok = match next.as_ref().and_then(|n| n["file"].as_str()) {
-                Some(f) => readable(db, f, &auth.server_user_id, &auth.gryt_user_id)?,
+                Some(f) => readable(state, db, f, &auth.server_user_id, &auth.gryt_user_id)?,
                 None => next.is_some() || value.is_null(),
             };
             if !file_ok {
