@@ -167,7 +167,7 @@ pub fn to_page(shared: &Arc<Mutex<Shared>>, files: Vec<Staged>) {
 }
 
 // One picture, then what to do with it.
-pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl FnOnce(String) + Send + 'static) {
+pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl FnOnce(Option<String>) + Send + 'static) {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mime = gryt_core::attach_files::mime_for(&name);
     let (base, token) = {
@@ -183,10 +183,10 @@ pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl
         } else {
             Err("Pick a picture or a video for the banner.".to_string())
         };
-        match sent {
-            Ok(id) => done(id),
-            Err(why) => toasts::push(&mut shared.lock().expect("ui state"), toasts::line("attach", why, toasts::Tone::Bad, crate::now_ms())),
+        if let Err(why) = &sent {
+            toasts::push(&mut shared.lock().expect("ui state"), toasts::line("attach", why.clone(), toasts::Tone::Bad, crate::now_ms()));
         }
+        done(sent.ok());
         crate::wake();
     });
 }

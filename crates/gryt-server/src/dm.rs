@@ -230,8 +230,8 @@ fn set_icon(db: &Connection, conversation_id: &str, file_id: Option<&str>) -> ru
 
 // gryt-core's dm_theme::MAX_BYTES, in UTF-16 units like the TS server's JSON.stringify(..).length.
 const MAX_THEME_LEN: usize = 1024;
-// gryt-core's dm_theme::KEYS: a stored theme carries nothing past its colours and pattern.
-const THEME_KEYS: [&str; 5] = ["id", "sent", "received", "background", "pattern"];
+// gryt-core's dm_theme::KEYS: a stored theme carries nothing past its colours, pattern and picture.
+const THEME_KEYS: [&str; 6] = ["id", "sent", "received", "background", "pattern", "image"];
 // The card's ranges, as in member_card.
 const PATTERN_INTS: [(&str, i64, i64); 5] = [("scale", 50, 300), ("rotate", 0, 359), ("opacity", 3, 40), ("stroke", 40, 300), ("seed", 0, 65535)];
 const PATTERN_FADES: [&str; 6] = ["none", "top", "bottom", "left", "right", "radial"];
@@ -289,6 +289,10 @@ pub(crate) fn read_theme(v: &Value) -> Option<Value> {
     let mut theme = json!({ "id": id, "sent": theme_fill(&v["sent"])?, "received": theme_colour(&v["received"])?, "background": background });
     if let Some(p) = v.get("pattern") {
         theme["pattern"] = theme_pattern(p)?;
+    }
+    if let Some(image) = v.get("image") {
+        let o = image.as_object().filter(|o| o.len() == 1)?;
+        theme["image"] = json!({ "file": o.get("file")?.as_str().filter(|f| crate::card::is_file_id(f))? });
     }
     Some(theme)
 }
@@ -618,6 +622,14 @@ pub(crate) fn theme_set(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         }
         let before: Option<String> = db.query_row("SELECT theme FROM conversations WHERE conversation_id = ?", [conversation_id], |r| r.get(0))?;
+        if let Some(file) = theme.as_deref().and_then(stored_theme).and_then(|t| t["image"]["file"].as_str().map(str::to_string)) {
+            let kept = before.as_deref().and_then(stored_theme).is_some_and(|t| t["image"]["file"] == file.as_str());
+            let mine: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM files WHERE file_id = ? AND uploaded_by_server_user_id = ?)", [file.as_str(), me], |r| r.get(0))?;
+            if !kept && !mine {
+                err(conn, "invalid_theme", "That theme can't be used");
+                return Ok(());
+            }
+        }
         set_theme(db, conversation_id, theme.as_deref(), me)?;
         crate::send::announce_conversation(state, db, conversation_id, &members);
         if let Some(what) = theme_line(before.as_deref(), theme.as_deref()) {
@@ -733,6 +745,31 @@ mod tests {
         }
         super::set_theme(&db, "dm_x", Some("{not json"), "u2").unwrap();
         assert_eq!(super::view_for(&db, "u1", "dm_x").unwrap().unwrap()["theme"], serde_json::Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_theme_picture_is_kept_and_only_members_may_fetch_it() {
+        use crate::files::{read_verdict, Verdict};
+        let file = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let dir = std::env::temp_dir().join(format!("gryt-dm-theme-picture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::open(&dir).unwrap();
+        db.execute_batch(&format!(
+            "INSERT INTO conversations (conversation_id, kind, created_at) VALUES ('dm_x', 'dm', '2026-01-01T00:00:00.000Z');
+             INSERT INTO conversation_members (conversation_id, server_user_id, created_at) VALUES ('dm_x', 'u1', ''), ('dm_x', 'u2', '');
+             INSERT INTO files (file_id, s3_key, original_name, uploaded_by_server_user_id, created_at) VALUES ('{file}', 'k1', 'us.jpg', 'u1', 'x');"
+        ))
+        .unwrap();
+        let base = serde_json::json!({ "id": "picture", "sent": { "kind": "solid", "color": "#262626" }, "received": "#333333", "background": { "kind": "none" } });
+        let with = |image: serde_json::Value| super::read_theme(&serde_json::json!({ "image": image }).as_object().unwrap().iter().chain(base.as_object().unwrap()).map(|(k, v)| (k.clone(), v.clone())).collect());
+        assert_eq!(with(serde_json::json!({ "file": "nope" })), None);
+        assert_eq!(with(serde_json::json!({ "file": file, "x": 1 })), None);
+        let theme = with(serde_json::json!({ "file": file })).unwrap();
+        assert_eq!(read_verdict(&db, file, Some("u2"), None), Verdict::Denied);
+        super::set_theme(&db, "dm_x", Some(&theme.to_string()), "u1").unwrap();
+        assert_eq!((read_verdict(&db, file, Some("u2"), None), read_verdict(&db, file, Some("u3"), None)), (Verdict::Allowed, Verdict::Denied));
+        assert!(crate::db::messages::referenced_by_messages(&db).unwrap().contains(file));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1295,7 +1295,9 @@ impl Client {
         crate::attach_upload::picture(&self.shared, path, {
             let commands = self.commands.clone();
             move |file| {
-                let _ = commands.send(Command::Readme(ev::README_SET, json!({ "channelId": channel_id, "banner": { "pageId": page_id, "value": { "file": file } } })));
+                if let Some(file) = file {
+                    let _ = commands.send(Command::Readme(ev::README_SET, json!({ "channelId": channel_id, "banner": { "pageId": page_id, "value": { "file": file } } })));
+                }
             }
         });
     }

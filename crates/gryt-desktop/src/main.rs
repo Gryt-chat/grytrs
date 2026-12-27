@@ -2989,6 +2989,7 @@ impl Client {
                         }
                     }
                     Some(("info", _)) => dm_info::toggle(&mut self.shared.lock().expect("ui state")),
+                    Some(("picture", path)) => dm_theme_sheet::use_picture(&self.shared, path.trim().into()),
                     Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
@@ -11384,7 +11385,9 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> 
 pub fn shown(mut s: Shared) -> Shared {
     let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
-    appearance::set_dm_theme(dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored)));
+    let worn = dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored));
+    appearance::set_dm_picture(worn.as_ref().and_then(|d| d.image.as_ref()).and_then(|p| s.file_url(&p.file, false)));
+    appearance::set_dm_theme(worn);
     appearance::set_server_theme(server_theme_ui::worn(&s).filter(|_| s.panel != Panel::Messages));
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         if let Some(c) = group_dm::group(&s.host, &id) {
