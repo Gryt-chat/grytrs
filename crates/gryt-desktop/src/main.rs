@@ -10996,7 +10996,10 @@ fn pop(
     let overlays = overlays.get_or_insert_with(std::collections::HashMap::new);
     let below = ui::scrims_drawn();
     if let Some(open) = draw(view) {
-        overlays.insert(id, (view.clone(), None));
+        let fresh = overlays.insert(id, (view.clone(), None)).is_none_or(|(_, shut)| shut.is_some());
+        if fresh && ui::scrims_drawn() > below {
+            ui::dialog_opened();
+        }
         return Some(ui::over_nested(id, below, None, ui::appear(id, open)));
     }
     let (last, shut) = overlays.get_mut(id)?;
@@ -12575,6 +12578,7 @@ impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
         ui::dialog_focus_pool(cx);
+        ui::focus_opened(window, cx);
         // Focus on nothing, or on something no longer drawn (a closed dialog), leaves keys short of the window's actions.
         window.defer(cx, |window, cx| {
             let root = text_select::focus_handle(cx);

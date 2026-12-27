@@ -1551,6 +1551,35 @@ pub fn top_dialog_focus() -> Option<gpui::FocusHandle> {
     DIALOG_FOCUS.with(|p| p.borrow().get(level).cloned())
 }
 
+thread_local! {
+    static FIELDS: std::cell::RefCell<Vec<gpui::FocusHandle>> = const { std::cell::RefCell::new(Vec::new()) };
+    static OPENED: std::cell::RefCell<Vec<gpui::FocusHandle>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn field_drawn(handle: &gpui::FocusHandle) {
+    FIELDS.with(|f| f.borrow_mut().push(handle.clone()));
+}
+
+pub fn dialog_opened() {
+    if let Some(dialog) = top_dialog_focus() {
+        OPENED.with(|o| o.borrow_mut().push(dialog));
+        crate::wake();
+    }
+}
+
+// Runs before this frame's fields draw, so it reads the frame the dialog first appeared in.
+pub fn focus_opened(window: &mut gpui::Window, cx: &mut gpui::App) {
+    let fields = FIELDS.with(|f| std::mem::take(&mut *f.borrow_mut()));
+    for dialog in OPENED.with(|o| std::mem::take(&mut *o.borrow_mut())) {
+        if dialog.contains_focused(window, cx) && !dialog.is_focused(window) {
+            continue;
+        }
+        if let Some(field) = fields.iter().find(|f| dialog.contains(f, window)).cloned() {
+            window.defer(cx, move |window, cx| window.focus(&field, cx));
+        }
+    }
+}
+
 const NESTED_MS: f32 = 160.0;
 
 // `.gryt-dialog[data-nested-dialog-open]` on the dialog underneath; outside the upper one's spring.
