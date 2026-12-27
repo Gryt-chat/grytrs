@@ -3025,8 +3025,8 @@ impl Client {
                         let (mode, path) = path.trim().strip_prefix("dark ").map_or((gryt_core::dm_theme::Mode::Light, path.trim()), |p| (gryt_core::dm_theme::Mode::Dark, p));
                         theme_pictures::add(&self.shared, mode, path.into());
                     }
-                    Some(("wear", _)) => theme_pictures::wear(self),
-                    Some(("make", _)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures),
+                    Some(("wear", _)) => theme_pictures::wear(self, cx),
+                    Some(("make", to)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures, to == "server"),
                     Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
@@ -11447,7 +11447,7 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> 
 pub fn shown(mut s: Shared) -> Shared {
     let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
-    let worn = dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored));
+    let worn = dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored)).or_else(|| server_theme_ui::worn_chat(&s).filter(|_| s.panel != Panel::Messages));
     appearance::set_dm_picture(worn.as_ref().and_then(|d| d.image.as_ref()).and_then(|p| s.file_url(p.dark.as_ref().filter(|_| appearance::is_dark()).unwrap_or(&p.file), false)));
     appearance::set_dm_theme(worn);
     appearance::set_server_theme(server_theme_ui::worn(&s).filter(|_| s.panel != Panel::Messages));
