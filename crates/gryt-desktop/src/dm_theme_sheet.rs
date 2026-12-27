@@ -61,7 +61,7 @@ fn picture_tile(on: bool, who: String, cx: &mut Context<Client>) -> AnyElement {
         )
         .child(div().text_size(px(t::TEXT_XS)).when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(PICTURE))
         .on_release(cx.listener(move |_, _, _, cx| {
-            crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Pictures);
+            crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Pictures, false);
             cx.notify();
         }))
         .into_any_element()
@@ -322,7 +322,7 @@ fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BT
         .child(inner)
         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
-            crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Colours);
+            crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Colours, false);
             cx.notify();
         }))
         .into_any_element()

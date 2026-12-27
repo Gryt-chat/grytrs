@@ -9,7 +9,7 @@ use crate::theme::{self as t, rgb};
 use crate::ui::Release;
 use crate::{icons, ui, Client};
 
-const TITLE: &str = "Make a theme";
+pub const TITLE: &str = "Make a theme";
 const PICTURES: &str = "Pictures";
 const COLOUR: &str = "Colours";
 const PATTERN: &str = "Pattern";
@@ -51,6 +51,7 @@ struct Custom {
     pane: Pane,
     light: bool,
     who: String,
+    server: bool,
 }
 
 static CUSTOM: Mutex<Option<Custom>> = Mutex::new(None);
@@ -125,8 +126,26 @@ fn apply(c: &mut Custom) {
     if readable(&now.sent) {
         c.applied = Some(now.clone());
     }
-    let worn = c.applied.clone().unwrap_or(DmTheme { sent: Fill::Solid { color: FALLBACK.into() }, ..now });
-    crate::dm_theme_sheet::pick(Some(worn));
+    if !c.server {
+        crate::dm_theme_sheet::pick(Some(c.applied.clone().unwrap_or(DmTheme { sent: Fill::Solid { color: FALLBACK.into() }, ..now })));
+    }
+}
+
+// A server's theme is everyone's, so it changes once and on a button. A chat follows along while you edit.
+pub fn wear(c: &mut Client, theme: DmTheme) {
+    let server = CUSTOM.lock().expect("custom theme").as_ref().filter(|c| c.server).map(|c| c.who.clone());
+    match server {
+        Some(name) => {
+            let theme = gryt_core::server_theme::of_chat(&theme, &name);
+            if !c.save_overview([("theme".to_string(), theme.into())].into_iter().collect()) {
+                return;
+            }
+            let host = c.shared.lock().expect("ui state").host.clone();
+            crate::server_theme_ui::choose_from_menu(&host, true);
+        }
+        None => crate::dm_theme_sheet::pick(Some(theme)),
+    }
+    close();
 }
 
 // Looking at pictures changes nothing in the chat until they're used.
@@ -139,11 +158,7 @@ fn edit(f: impl FnOnce(&mut Custom)) {
     }
 }
 
-pub fn is_open() -> bool {
-    CUSTOM.lock().expect("custom theme").is_some()
-}
-
-pub fn open(from: Option<&DmTheme>, who: String, pane: Pane) {
+pub fn open(from: Option<&DmTheme>, who: String, pane: Pane, server: bool) {
     let light = t::is_light();
     let mode = if light { Mode::Light } else { Mode::Dark };
     let look = from.map(|d| dt::look(d, mode));
@@ -159,7 +174,7 @@ pub fn open(from: Option<&DmTheme>, who: String, pane: Pane) {
         _ => (Bg::Yours, base(light, t::SURFACE), base(light, t::SURFACE)),
     };
     let p = from.and_then(|d| d.pattern.clone()).unwrap_or_else(|| Pattern { id: "none".into(), ..Default::default() });
-    let mut c = Custom { gradient, a, b, bg, bg1, bg2, p, applied: None, pane, light, who };
+    let mut c = Custom { gradient, a, b, bg, bg1, bg2, p, applied: None, pane, light, who, server };
     if pane != Pane::Pictures {
         apply(&mut c);
     }
@@ -430,8 +445,8 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
     let pictured = (c.pane == Pane::Pictures).then(|| crate::theme_pictures::preview(mode)).flatten();
     let worn = pictured.as_ref().map(|p| p.0.clone()).or_else(|| c.applied.clone()).unwrap_or_else(|| theme(c));
     let look = dt::look(&worn, mode);
-    let face = c.who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
-    let who = c.who.clone();
+    let who = if c.server { "general".to_string() } else { c.who.clone() };
+    let face = who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     let stages = ui::tab_list()
         .child(ui::tab("dm-stage-light", "Light app", c.light).on_release(cx.listener(|_, _, _, cx| {
             edit(|c| c.light = true);
@@ -495,7 +510,7 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
                             .child(bubble("are we still on for tonight?", crate::dm_theme_sheet::colour(&look.received).into(), dt::text(&Fill::Solid { color: look.received.clone() }), false))
                             .child(bubble("yes! 8 at the usual place", crate::dm_theme_sheet::paint(&look.sent), dt::text(&look.sent), true))
                             .child(pill_text("Today", true))
-                            .child(pill_text("You changed the theme", false))
+                            .children((!c.server).then(|| pill_text("You changed the theme", false)))
                             .child(bubble("ooh, nice", crate::dm_theme_sheet::colour(&look.received).into(), dt::text(&Fill::Solid { color: look.received.clone() }), false)),
                     )
                     .child(div().flex_none().px_3().pb_3().child(div().flex().items_center().h(px(36.0)).px(px(14.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::dm_theme_sheet::colour(&bg)).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!("Message {who}")))),
@@ -522,13 +537,12 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
 }
 
 pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if !crate::dm_theme_sheet::picking() {
-        if is_open() {
-            close();
-        }
+    let c = CUSTOM.lock().expect("custom theme").clone()?;
+    if !c.server && !crate::dm_theme_sheet::picking() {
+        close();
         return None;
     }
-    let c = CUSTOM.lock().expect("custom theme").clone()?;
+    let done = c.applied.clone().filter(|_| c.server && c.pane != Pane::Pictures);
     let header = div()
         .flex()
         .flex_none()
@@ -540,10 +554,21 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
         .border_b_1()
         .border_color(rgb(t::BORDER))
         .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(TITLE))
-        .child(button("dm-custom-close", ce::CLOSE).on_release(cx.listener(|_, _, _, cx| {
-            close();
-            cx.notify();
-        })));
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .children(done.map(|theme| {
+                    ui::button("dm-custom-use", ui::Tone::Primary, ui::Size::Small).child(crate::theme_pictures::USE).on_release(cx.listener(move |this, _, _, cx| {
+                        wear(this, theme.clone());
+                        cx.notify();
+                    }))
+                }))
+                .child(button("dm-custom-close", ce::CLOSE).on_release(cx.listener(|_, _, _, cx| {
+                    close();
+                    cx.notify();
+                }))),
+        );
     let pane_tab = |id: &'static str, glyph: &'static str, label: &'static str, pane: Pane, cx: &mut Context<Client>| {
         ui::tab_with_icon(id, glyph, label, c.pane == pane).on_release(cx.listener(move |_, _, _, cx| {
             edit(|c| c.pane = pane);
@@ -552,7 +577,7 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
         }))
     };
     let content = match c.pane {
-        Pane::Pictures => crate::theme_pictures::pane(cx),
+        Pane::Pictures => crate::theme_pictures::pane(c.server, cx),
         Pane::Colours => colour_pane(&c, cx),
         Pane::Pattern => pattern_pane(&c, cx),
     };

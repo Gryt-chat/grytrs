@@ -167,6 +167,10 @@ pub fn refresh() {
     if let Some(muted) = worn.get("--gryt-neutral-11") {
         vars.extend(["--gryt-neutral-9", "--gryt-neutral-10"].map(|k| (k.to_string(), muted.clone())));
     }
+    // Hovered rows and pills take the chat's own surface, where its grey text is known to read.
+    if let Some(surface) = worn.get("--gryt-surface") {
+        vars.extend(["--gryt-neutral-4", "--gryt-surface-hover"].map(|k| (k.to_string(), surface.clone())));
+    }
     vars.extend(worn);
     t::apply(&vars);
     DARK.store(dark, Ordering::Relaxed);

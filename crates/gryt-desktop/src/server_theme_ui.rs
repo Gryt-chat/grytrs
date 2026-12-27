@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
+use gryt_core::dm_theme::DmTheme;
 use gryt_core::server_theme::{self as st, Choice, Follow};
 use gryt_core::theme::document::GrytTheme;
 use serde_json::{Map, Value};
@@ -16,6 +17,7 @@ const CHOICES_KEY: &str = "serverThemes.choices";
 const KNOWN_KEY: &str = "serverThemes.known";
 
 static PARSED: Mutex<BTreeMap<String, Option<GrytTheme>>> = Mutex::new(BTreeMap::new());
+static CHATS: Mutex<BTreeMap<String, Option<DmTheme>>> = Mutex::new(BTreeMap::new());
 static LATER: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static SEEN: Mutex<Option<(String, String, Option<String>)>> = Mutex::new(None);
 
@@ -104,6 +106,17 @@ pub fn worn(s: &Shared) -> Option<GrytTheme> {
     offered(s).filter(|_| st::wears(follow(), choice(&s.host)) == Some(true))
 }
 
+// The chat theme that comes with it, worn in every channel.
+pub fn worn_chat(s: &Shared) -> Option<DmTheme> {
+    worn(s)?;
+    chat(s.server_theme.as_deref()?)
+}
+
+pub fn chat(raw: &str) -> Option<DmTheme> {
+    let mut cache = CHATS.lock().expect("server chat themes");
+    cache.entry(raw.to_string()).or_insert_with(|| st::chat(raw)).clone()
+}
+
 fn later(host: &str) -> bool {
     LATER.lock().expect("server theme later").as_ref().is_some_and(|l| l.contains(host))
 }
@@ -133,6 +146,23 @@ fn tile(theme: &GrytTheme, label: impl Into<gpui::SharedString>, width: f32, lig
         .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(label.into()))
 }
 
+// A theme made from pictures is shown as its pictures, since the colours alone say little.
+fn pictured(s: &Shared, label: impl Into<gpui::SharedString>, width: f32, light: bool) -> Option<gpui::Div> {
+    let image = chat(s.server_theme.as_deref()?)?.image?;
+    let url = s.file_url(image.dark.as_ref().filter(|_| !light).unwrap_or(&image.file), false)?;
+    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover);
+    let shown = crate::images::revealing(Some(&url), crate::images::cache().get(&url), &[], Some((8, 5)), cover);
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .child(div().relative().w(px(width)).h(px(width * 0.625)).rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).children(shown))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(label.into())),
+    )
+}
+
 pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let server = offered(view)?;
     let host = view.host.clone();
@@ -159,7 +189,7 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(pick(1, st::NOT_THIS, ui::Tone::Neutral, Box::new(|h| set_choice(h, Some(Choice::Mine))), cx))
         .child(pick(2, st::YES, ui::Tone::Primary, Box::new(|h| set_choice(h, Some(Choice::Use))), cx));
     let body = crate::confirm_dialog::popup(560.0, st::ask(&name).into())
-        .child(div().flex().gap_3().child(tile(&own, st::YOURS, 254.0, light)).child(tile(&st::over(&own, &server), name, 254.0, light)))
+        .child(div().flex().gap_3().child(tile(&own, st::YOURS, 254.0, light)).child(pictured(view, name.clone(), 254.0, light).unwrap_or_else(|| tile(&st::over(&own, &server), name, 254.0, light))))
         .child(buttons)
         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(st::LATER));
     let h = host.clone();
@@ -265,7 +295,8 @@ pub fn overview(view: &Shared, can_edit: bool, cx: &mut Context<Client>) -> AnyE
     if let Some(server) = &server {
         let worn = st::over(&own, server);
         let name = server.name.clone().unwrap_or_else(|| name_of(view));
-        section = section.child(div().flex().gap_3().child(tile(&worn, format!("{name}, dark"), 200.0, false)).child(tile(&worn, format!("{name}, light"), 200.0, true)));
+        let show = |label: String, light: bool| pictured(view, label.clone(), 200.0, light).unwrap_or_else(|| tile(&worn, label, 200.0, light));
+        section = section.child(div().flex().gap_3().child(show(format!("{name}, dark"), false)).child(show(format!("{name}, light"), true)));
     }
     let choose = ui::button("server-theme-choose", ui::Tone::Neutral, ui::Size::Small).child(st::CHOOSE);
     let mut buttons = div().flex().flex_wrap().gap_2().child(if can_edit {
@@ -276,6 +307,13 @@ pub fn overview(view: &Shared, can_edit: bool, cx: &mut Context<Client>) -> AnyE
     } else {
         ui::off(choose)
     });
+    if can_edit {
+        let (from, name) = (view.server_theme.as_deref().and_then(chat), name_of(view));
+        buttons = buttons.child(ui::button("server-theme-make", ui::Tone::Neutral, ui::Size::Small).child(crate::dm_theme_custom::TITLE).on_release(cx.listener(move |_, _, _, cx| {
+            crate::dm_theme_custom::open(from.as_ref(), name.clone(), crate::dm_theme_custom::Pane::Pictures, true);
+            cx.refresh_windows();
+        })));
+    }
     if server.is_some() && can_edit {
         buttons = buttons.child(ui::button("server-theme-remove", ui::Tone::Danger, ui::Size::Small).child(st::REMOVE).on_release(cx.listener(|this, _, _, cx| {
             let mut patch = Map::new();
