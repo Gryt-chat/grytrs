@@ -104,7 +104,7 @@ pub fn slice(colors: &[String], b: gpui::Bounds<gpui::Pixels>) -> gpui::Backgrou
 }
 
 // A bubble's fill: GPUI blends two colours at a time, so each pair of stops paints its own band of the same rounded box.
-pub fn window_onto(colors: Vec<String>, radius: f32) -> AnyElement {
+pub fn window_onto(colors: Vec<String>, corners: gpui::Corners<gpui::Pixels>) -> AnyElement {
     gpui::canvas(
         |_, _, _| {},
         move |b, _, window, _| {
@@ -121,7 +121,7 @@ pub fn window_onto(colors: Vec<String>, radius: f32) -> AnyElement {
                 }
                 let stop = |t: f32| gpui::linear_color_stop(crate::dm_theme_sheet::colour(&dt::screen_at(&colors, t.into())), (t - top) / height);
                 let band = gpui::Bounds::from_corners(gpui::point(b.left(), y0), gpui::point(b.right(), y1));
-                window.with_content_mask(Some(gpui::ContentMask { bounds: band }), |w| w.paint_quad(gpui::fill(b, gpui::linear_gradient(180.0, stop(from), stop(to))).corner_radii(px(radius))));
+                window.with_content_mask(Some(gpui::ContentMask { bounds: band }), |w| w.paint_quad(gpui::fill(b, gpui::linear_gradient(180.0, stop(from), stop(to))).corner_radii(corners)));
             }
         },
     )
@@ -130,32 +130,38 @@ pub fn window_onto(colors: Vec<String>, radius: f32) -> AnyElement {
     .into_any_element()
 }
 
-// Bubbles carry their own fill, so the picture shows as drawn. Cozy and Compact write straight on it, so it stays faint.
-fn art(path: &str) -> AnyElement {
+// The open DM's picture, filling the whole conversation card like it fills a phone's screen.
+pub fn behind_card(flush: bool) -> Option<AnyElement> {
+    let path = crate::appearance::dm_look()?.art?;
+    let radius = px(if flush { 0.0 } else { t::radius_lg() });
+    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().rounded(radius).object_fit(gpui::ObjectFit::Cover);
+    // Bubbles carry their own fill. Cozy and Compact write straight on the picture, so there it stays faint.
     let bubbles = t::cupertino() || crate::message_style::style() == gryt_core::message_style::Style::Bubbles;
-    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover);
-    let under: gpui::Hsla = if t::cupertino() { crate::chat::imessage::transcript().into() } else { t::rgb(t::NEUTRAL_3).into() };
-    let edge = |angle: f32| gpui::linear_gradient(angle, gpui::linear_color_stop(under, 0.0), gpui::linear_color_stop(under.opacity(0.0), 1.0));
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        // Out over the panel's own padding, to both its sides.
-        .left(px(-12.0))
-        .right(px(-12.0))
-        .overflow_hidden()
-        .children(crate::images::revealing(Some(path), crate::images::cache().get(path), &[], None, cover))
-        .when(!bubbles, |d| d.child(div().absolute().inset_0().bg(gpui::Hsla::from(t::rgb(t::SURFACE)).opacity(0.85))))
-        .child(div().absolute().top_0().left_0().right_0().h(px(20.0)).bg(edge(180.0)))
-        .child(div().absolute().bottom_0().left_0().right_0().h(px(20.0)).bg(edge(0.0)))
-        .into_any_element()
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .children(crate::images::revealing(Some(&path), crate::images::cache().get(&path), &[], None, cover))
+            .when(!bubbles, |d| d.child(div().absolute().inset_0().rounded(radius).bg(gpui::Hsla::from(t::rgb(t::NEUTRAL_3)).opacity(0.85))))
+            .into_any_element(),
+    )
+}
+
+// Under the header, solid, since its grey text has no contrast to spare for a picture showing through.
+pub fn header_slab(flush: bool) -> gpui::Div {
+    let d = div().flex_none().relative();
+    if !over_art() {
+        return d;
+    }
+    let d = d.mx(px(-12.0)).mt(px(-12.0)).px(px(12.0)).pt(px(12.0)).bg(t::rgb(t::NEUTRAL_3));
+    if flush { d } else { d.rounded_t(px(t::radius_lg())) }
 }
 
 // The open DM's picture or pattern behind its messages, if it has one.
 pub fn behind_messages() -> Option<AnyElement> {
     let theme = crate::appearance::dm_theme()?;
-    if let Some(path) = crate::appearance::dm_look().and_then(|l| l.art) {
-        return Some(art(&path));
+    if over_art() {
+        return None;
     }
     if let Some(p) = &theme.image {
         return crate::appearance::dm_picture().map(|url| picture(&url, &crate::dm_theme_sheet::palette_of(&p.file)));

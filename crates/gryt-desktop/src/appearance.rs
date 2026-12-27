@@ -148,7 +148,12 @@ pub fn refresh() {
     let mode = if dark { gryt_core::dm_theme::Mode::Dark } else { gryt_core::dm_theme::Mode::Light };
     let dm = DM_THEME.lock().expect("dm theme").clone();
     *DM_LOOK.write().expect("dm look") = dm.as_ref().map(|d| gryt_core::dm_theme::look(d, mode));
-    vars.extend(dm.map(|d| gryt_core::dm_theme::app_vars(&d, mode)).unwrap_or_default());
+    let worn = dm.map(|d| gryt_core::dm_theme::app_vars(&d, mode)).unwrap_or_default();
+    // The fainter greys belong to the app's own surfaces; on a chat's they'd fall under 4.5:1.
+    if let Some(muted) = worn.get("--gryt-neutral-11") {
+        vars.extend(["--gryt-neutral-9", "--gryt-neutral-10"].map(|k| (k.to_string(), muted.clone())));
+    }
+    vars.extend(worn);
     t::apply(&vars);
     DARK.store(dark, Ordering::Relaxed);
     crate::addons::theme_changed();

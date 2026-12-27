@@ -12,6 +12,7 @@ use crate::previews;
 use crate::markdown::{self, Kind};
 
 const MD_BODY: f32 = 16.0;
+mod bubbles;
 pub(crate) mod imessage;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared};
@@ -145,12 +146,14 @@ pub(crate) fn block(
     blk: &markdown::Block,
     message: &str,
     colour: gpui::Rgba,
+    // Set inside a coloured bubble, where everything is drawn in its one ink.
+    code: Option<gpui::Hsla>,
     em: f32,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     large: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let apple = t::cupertino();
+    let inked = code.is_some();
     let size = match blk.kind {
         Kind::Heading(1) => em * 1.4,
         Kind::Heading(2) => em * 1.2,
@@ -162,7 +165,7 @@ pub(crate) fn block(
         Kind::Rule => {
             return div().w_full().h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
         }
-        Kind::Table => return table(ix, b, blk, message, actions, em),
+        Kind::Table => return table(ix, b, blk, message, actions, em, inked.then_some(colour)),
         Kind::Image => {
             let src = blk.line.text.clone();
             let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
@@ -205,20 +208,20 @@ pub(crate) fn block(
             .px(px(12.0))
             .py(px(10.0))
             .rounded(px(t::radius_md()))
-            .when(!apple, |d| d.bg(rgb(t::NEUTRAL_2)).border_1().border_color(rgb(t::NEUTRAL_5)))
-            .when(apple, |d| d.my(px(2.0)).bg(imessage::code_fill()))
+            .when(!inked, |d| d.bg(rgb(t::NEUTRAL_2)).border_1().border_color(rgb(t::NEUTRAL_5)))
+            .when_some(code, |d, fill| d.my(px(2.0)).bg(fill))
             .font_family(t::font_mono())
             .child(row.child(body))
             .into_any_element(),
         Kind::Quote => div()
             .flex()
-            .child(div().w(px(3.0)).flex_none().bg(if apple { colour } else { rgb(t::ACCENT_9) }))
+            .child(div().w(px(3.0)).flex_none().bg(if inked { colour } else { rgb(t::ACCENT_9) }))
             .child(
                 div()
                     .pl_3()
                     .flex_1()
                     .min_w(px(0.0))
-                    .child(row.text_color(if apple { colour } else { rgb(t::NEUTRAL_11) }).child(body)),
+                    .child(row.text_color(if inked { colour } else { rgb(t::NEUTRAL_11) }).child(body)),
             )
             .into_any_element(),
         Kind::Bullet => div()
@@ -230,7 +233,7 @@ pub(crate) fn block(
                     .w(px(12.0))
                     .ml(px(-12.0))
                     .text_size(px(em))
-                    .text_color(if apple { colour } else { rgb(t::NEUTRAL_12) })
+                    .text_color(if inked { colour } else { rgb(t::NEUTRAL_12) })
                     .child("\u{2022}"),
             )
             .child(row.flex_1().min_w(px(0.0)).child(body))
@@ -247,17 +250,19 @@ fn table(
     message: &str,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     em: f32,
+    ink: Option<gpui::Rgba>,
 ) -> AnyElement {
+    let line = ink.map_or_else(|| rgb(t::NEUTRAL_6).into(), |c| gpui::Hsla::from(c).opacity(0.35));
     let width = blk.cells.first().map_or(0, Vec::len);
     let mut grid = div()
         .flex()
         .max_w_full()
         .border_1()
-        .border_color(rgb(t::NEUTRAL_6))
+        .border_color(line)
         .text_size(px(em * 0.9))
-        .text_color(rgb(t::NEUTRAL_12));
+        .text_color(ink.unwrap_or_else(|| rgb(t::NEUTRAL_12)));
     for c in 0..width {
-        let mut column = div().flex().flex_col().flex_none().when(c > 0, |d| d.border_l_1().border_color(rgb(t::NEUTRAL_6)));
+        let mut column = div().flex().flex_col().flex_none().when(c > 0, |d| d.border_l_1().border_color(line));
         for (r, cells) in blk.cells.iter().enumerate() {
             let head = r == 0;
             let id = (1u64 << 40) + (((ix * 64 + b) as u64) << 16) + ((r as u64) << 8) + c as u64;
@@ -268,8 +273,8 @@ fn table(
                     .px(px(8.0))
                     .py(px(4.0))
                     .whitespace_nowrap()
-                    .when(r > 0, |d| d.border_t_1().border_color(rgb(t::NEUTRAL_6)))
-                    .when(head, |d| d.bg(rgb(t::NEUTRAL_3)))
+                    .when(r > 0, |d| d.border_t_1().border_color(line))
+                    .when(head && ink.is_none(), |d| d.bg(rgb(t::NEUTRAL_3)))
                     .child(line_element(id, cell, head.then_some(t::font_body_semibold()), message, actions)),
             );
         }
@@ -2177,7 +2182,7 @@ fn webhook_card(
                     markdown::parse_with(&description, &markdown::Ctx { server_base: &view.http_base(), ..Default::default() })
                         .iter()
                         .enumerate()
-                        .map(|(b, blk)| block((crate::text_select::card_line(n, crate::text_select::CARD_BODY) / 64) as usize, b, blk, message, rgb(t::NEUTRAL_12), body_px(false), actions, large(view), cx))
+                        .map(|(b, blk)| block((crate::text_select::card_line(n, crate::text_select::CARD_BODY) / 64) as usize, b, blk, message, rgb(t::NEUTRAL_12), imessage::code(), body_px(false), actions, large(view), cx))
                         .collect::<Vec<_>>(),
                 ),
         );
@@ -3105,6 +3110,8 @@ pub fn row_of(
         .and_then(crate::local_day);
     let divider = if t::cupertino() {
         imessage::stamp(messages, ix)
+    } else if bubbles::on() {
+        bubbles::stamp(messages, ix)
     } else {
         (day.is_some() && day != prev_day)
             .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
@@ -3295,6 +3302,77 @@ pub(crate) fn parsed(text: &str, m: &Message, view: &Shared) -> Vec<markdown::Bl
     markdown::parse_with(text, &ctx)
 }
 
+pub(super) enum BarAt {
+    // Over the top right corner of a full-width row.
+    Over,
+    Right,
+    // From the left edge while the message is narrower than the bar.
+    Left,
+}
+
+// The react and reply bar over the message under the pointer.
+fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> AnyElement {
+    let shown = bar_shown(id, held);
+    let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
+    let bar = width(format!("msg-bar:{id}")).unwrap_or(330.0);
+    let from_left = matches!(at, BarAt::Left) && width(format!("msg-box:{id}")).is_none_or(|w| w < bar);
+    let bar_id = id.to_string();
+    div()
+        .id(("msg-bar", ix))
+        // The bar overhangs the row above. Shown, it keeps that row from taking the bar; hidden, it must not cover that row's hover.
+        .when(shown > 0.0, |d| d.block_mouse_except_scroll().on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on)))
+        .absolute()
+        .map(|d| match at {
+            BarAt::Over => d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)),
+            _ if from_left => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).left_0(),
+            _ => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).right_0(),
+        })
+        .opacity(shown.clamp(0.0, 1.0))
+        .when(shown <= 0.0, |d| d.invisible())
+        .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{id}")))))
+        .into_any_element()
+}
+
+fn bar_shown(id: &str, held: bool) -> f32 {
+    crate::chat_motion::amount(&format!("bar:{id}"), held || crate::chat_motion::hovered(id), gryt_core::spring::BOUNCY)
+}
+
+// Beside a sender's name: their tag, and whether they're a bot or a webhook.
+fn who_tags(ix: usize, m: &Message, view: &Shared) -> Vec<AnyElement> {
+    let tag = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id)).and_then(|r| r.tag.clone());
+    let webhook = m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:"));
+    tag.map(|tag| name_tag(&tag, MD_BODY)).into_iter().chain(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false))).chain(webhook.then(webhook_tag)).collect()
+}
+
+// Where a message came from when nobody sent it here.
+fn origin_tags(ix: usize, m: &Message) -> Vec<AnyElement> {
+    let discord = m.imported_from.is_some().then(|| {
+        div()
+            .id(("discord-tag", ix))
+            .tooltip(crate::ui::tip(gryt_core::chat_view::DISCORD_TAG_TIP))
+            .px(px(6.0))
+            .rounded_full()
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_7))
+            .text_size(px(10.0))
+            .font_family(t::font_body_bold())
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(rgb(t::NEUTRAL_10))
+            .child(gryt_core::chat_view::DISCORD_TAG)
+            .into_any_element()
+    });
+    let shared = m.shared_by.as_ref().map(|by| {
+        div()
+            .id(("shared-by", ix))
+            .tooltip(crate::ui::tip(format!("From {by}\u{2019}s copy of this conversation")))
+            .text_size(px(10.0))
+            .text_color(rgb(t::NEUTRAL_8))
+            .child(format!("shared by {by}"))
+            .into_any_element()
+    });
+    discord.into_iter().chain(shared).collect()
+}
+
 fn row_inner(
     messages: &[Message],
     ix: usize,
@@ -3308,8 +3386,8 @@ fn row_inner(
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let apple = t::cupertino();
     let look = crate::message_style::style();
-    let (compact, bubbles) = (look == gryt_core::message_style::Style::Compact, look == gryt_core::message_style::Style::Bubbles);
-    let dm_bubble = crate::appearance::dm_look().filter(|_| bubbles && !system).map(|l| if mine { l.sent } else { gryt_core::dm_theme::Fill::Solid { color: l.received } });
+    let compact = look == gryt_core::message_style::Style::Compact;
+    let dm_bubble = crate::appearance::dm_look().filter(|_| bubbles::on() && !system).map(|l| if mine { l.sent } else { gryt_core::dm_theme::Fill::Solid { color: l.received } });
     let ink = match (apple, system, &dm_bubble) {
         (true, true, _) => imessage::secondary().into(),
         (true, false, _) => imessage::ink(mine),
@@ -3320,12 +3398,6 @@ fn row_inner(
     let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
-    let sender_tag = m.sender_id.as_deref().and_then(|id| {
-        view.members
-            .iter()
-            .find(|r| r.id == id)
-            .and_then(|r| r.tag.clone())
-    });
 
     let open = view.unfolded.contains(&m.message_id);
     let flagged: Vec<(usize, usize)> = if !crate::prefs::get(&crate::prefs::BLUR_PROFANITY) {
@@ -3349,7 +3421,7 @@ fn row_inner(
     let mut lead_inline = false;
     let sealed_note = m.sealed.as_ref().and_then(|_| gryt_core::sealed_message::placeholder(m.sealed_state.unwrap_or(gryt_core::sealed_message::SealedState::Opening)));
     let lines: Vec<AnyElement> = if let Some(note) = sealed_note {
-        vec![div().text_size(px(body_px(false))).line_height(leading()).italic().text_color(rgb(t::NEUTRAL_8)).child(note).into_any_element()]
+        vec![div().text_size(px(body_px(false))).line_height(leading()).italic().text_color(if dm_bubble.is_some() { ink } else { rgb(t::NEUTRAL_8) }).child(note).into_any_element()]
     } else if !draws_text {
         Vec::new()
     } else if crate::emoji::is_emoji_only(m.body()) {
@@ -3383,8 +3455,15 @@ fn row_inner(
         let mut blocks = parsed(&marked, &m, view);
         blocks.retain(|b| b.kind != markdown::Kind::Image || images::cache().get(&b.line.text).is_some());
         if apple && !system {
-            blocks.iter_mut().for_each(|b| imessage::restyle(&mut b.line, mine));
+            blocks.iter_mut().for_each(|b| imessage::restyle(&mut b.line, mine, imessage::code_fill()));
+        } else if dm_bubble.is_some() {
+            let restyle = |l: &mut markdown::Line| imessage::restyle(l, true, bubbles::code_fill(ink));
+            blocks.iter_mut().for_each(|b| {
+                restyle(&mut b.line);
+                b.cells.iter_mut().flatten().for_each(restyle);
+            });
         }
+        let code = imessage::code().or_else(|| dm_bubble.as_ref().map(|_| bubbles::code_fill(ink)));
         if let Some(first) = blocks.first_mut().filter(|b| mini && !m.sender_is_bot && b.kind == markdown::Kind::Body) {
             first.line = led(&first.line, &lead_time, m.who(), name_colour, lead_member);
             lead_inline = true;
@@ -3395,13 +3474,19 @@ fn row_inner(
             .zip(markdown::gaps(&blocks))
             .enumerate()
             .map(|(b, (blk, gap))| {
-                let drawn = block(ix, b, blk, &m.message_id, if system && !apple { rgb(t::MUTED) } else { ink }, em, actions, large(view), cx);
+                let drawn = block(ix, b, blk, &m.message_id, if system && !apple { rgb(t::MUTED) } else { ink }, code, em, actions, large(view), cx);
                 if gap > 0.0 { div().mt(px(em * gap)).child(drawn).into_any_element() } else { drawn }
             })
             .collect()
     };
     if system {
-        return if apple { imessage::system_row(ix, lines) } else { system_row(ix, &m, lines) };
+        return if apple {
+            imessage::system_row(ix, lines)
+        } else if bubbles::on() {
+            bubbles::system_row(ix, &m, &view.me, cx)
+        } else {
+            system_row(ix, &m, lines)
+        };
     }
     let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
     let hidden = if hidden < WORTH_FOLDING_LINES { 0 } else { hidden };
@@ -3417,7 +3502,6 @@ fn row_inner(
     let id_picker = m.message_id.clone();
     let attachments = m.attachment_count();
     let edited = m.was_edited();
-    let webhook = m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:"));
     let can_react = may_react(view, &m);
 
     let mut toolbar = div()
@@ -3508,9 +3592,12 @@ fn row_inner(
         let parts = imessage::Parts { body, hidden, open, emoji_only: crate::emoji::is_emoji_only(m.body()), draws_text, toolbar, channels: seen };
         return imessage::row(messages, ix, &m, parts, view, actions, cx);
     }
+    if bubbles::on() {
+        let parts = imessage::Parts { body, hidden, open, emoji_only: false, draws_text, toolbar, channels: seen };
+        return bubbles::row(messages, ix, &m, parts, view, actions, cx);
+    }
     let name_line = first_in_group.then(|| {
             div()
-                .map(|d| if bubbles && crate::dm_pattern::over_art() { crate::dm_pattern::pill_on(d) } else { d })
                 .flex()
                 .when(align_right, |d| d.justify_end())
                 .items_baseline()
@@ -3533,9 +3620,7 @@ fn row_inner(
                         }));
                     if system { name.into_any_element() } else { name_link(&m, view, format!("chat-name:{}", m.message_id), name, cx) }
                 })
-                .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
-                .children(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false)))
-                .children(webhook.then(webhook_tag))
+                .children(who_tags(ix, &m, view))
                 .child(
                     div()
                         .id(("sent-at", ix))
@@ -3545,31 +3630,9 @@ fn row_inner(
                         .text_color(rgb(t::NEUTRAL_11))
                         .child(crate::ui::lift(clock(&m))),
                 )
-                .children(m.imported_from.is_some().then(|| {
-                    div()
-                        .id(("discord-tag", ix))
-                        .tooltip(crate::ui::tip(gryt_core::chat_view::DISCORD_TAG_TIP))
-                        .px(px(6.0))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(rgb(t::NEUTRAL_7))
-                        .text_size(px(10.0))
-                        .font_family(t::font_body_bold())
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(t::NEUTRAL_10))
-                        .child(gryt_core::chat_view::DISCORD_TAG)
-                }))
-                .children(m.shared_by.clone().map(|by| {
-                    div()
-                        .id(("shared-by", ix))
-                        .tooltip(crate::ui::tip(format!("From {by}\u{2019}s copy of this conversation")))
-                        .text_size(px(10.0))
-                        .text_color(rgb(t::NEUTRAL_8))
-                        .child(format!("shared by {by}"))
-                }))
+                .children(origin_tags(ix, &m))
                 .children(edited.then(|| edited_note(ix, &m)))
         });
-    let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
     let roles = gryt_core::permissions::held_role_ids(&view.role, view.role_ids.as_deref());
     let mentioned = gryt_core::mentions::mentions_viewer(
         m.body(),
@@ -3580,9 +3643,9 @@ fn row_inner(
     );
     let probe_id = m.message_id.clone();
     let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
-    let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
+    let box_radius = t::radius_md() + 8.0;
     let dim = 1.0 - 0.3 * crate::chat_motion::amount(&format!("failed:{probe_id}"), m.failed, gryt_core::spring::QUICK);
-    let wide = !bubbles && !align_right;
+    let wide = !align_right;
     let inner = div()
         .id(("msg-box", ix))
         .relative()
@@ -3590,27 +3653,16 @@ fn row_inner(
         .child(crate::probe::probe(format!("msg-box:{probe_id}")))
         .flex()
         .flex_col()
-        .when(align_right && !bubbles, |d| d.text_right().items_end())
-        .when(bubbles, |d| {
-            let d = d.max_w(px(680.0)).p(px(10.0)).rounded(px(t::radius_md() + 10.0));
-            match dm_bubble.as_ref() {
-                Some(gryt_core::dm_theme::Fill::Screen { colors }) => d.child(crate::dm_pattern::window_onto(colors.clone(), t::radius_md() + 10.0)),
-                // The fade wrapper keeps one solid colour, so a gradient fill set with .bg() is dropped.
-                Some(f @ gryt_core::dm_theme::Fill::Gradient { .. }) => d.child(div().absolute().inset_0().rounded(px(t::radius_md() + 10.0)).bg(crate::dm_theme_sheet::paint(f))),
-                other => d.bg(other.map_or_else(|| rgb(if held { bubble_lit } else { bubble_rest }).into(), crate::dm_theme_sheet::paint)),
-            }
-        })
-        .when(!bubbles, |d| {
-            d.max_w_full()
-                .mt(px(-2.0))
-                .mb(px(box_bottom(messages, ix, compact)))
-                .p_2()
-                .rounded(px(t::radius_md() + 8.0))
-                .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
-                .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
-        })
+        .when(align_right, |d| d.text_right().items_end())
+        .max_w_full()
+        .mt(px(-2.0))
+        .mb(px(box_bottom(messages, ix, compact)))
+        .p_2()
+        .rounded(px(t::radius_md() + 8.0))
+        .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
+        .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
         .children((view.dm_group && gryt_core::chat_view::marked_unencrypted(&m) && !view.dm_open.as_deref().is_some_and(|id| crate::not_encrypted::marks_hidden(&view.host, id))).then(|| unencrypted_dot(ix, align_right)))
-        .when(compact || bubbles, |d| d.children(reply_quote(&m, messages, &seen, cx)))
+        .when(compact, |d| d.children(reply_quote(&m, messages, &seen, cx)))
         .map(|d| {
             if hidden == 0 {
                 return d.children(body);
@@ -3673,30 +3725,12 @@ fn row_inner(
         .children(reaction_pills(&m, view, cx))
         .children(thread_button(&m, view, cx))
         // Last, so it paints over link cards and banners in the body.
-        .child({
-            let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
-            let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
-            let short = !wide && !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
-            let shown = crate::chat_motion::amount(&format!("bar:{probe_id}"), held || crate::chat_motion::hovered(&probe_id), gryt_core::spring::BOUNCY);
-            let bar_id = probe_id.clone();
-            div()
-                .id(("msg-bar", ix))
-                // The bar overhangs the row above. Shown, it keeps that row from taking the bar; hidden, it must not cover that row's hover.
-                .when(shown > 0.0, |d| d.block_mouse_except_scroll().on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on)))
-                .absolute()
-                .when(wide, |d| d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)))
-                .when(!wide, |d| d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)))
-                .when(short, |d| d.left_0())
-                .when(!short && !wide, |d| d.right_0())
-                .opacity(shown.clamp(0.0, 1.0))
-                .when(shown <= 0.0, |d| d.invisible())
-                .child(crate::ui::scaled(0.9 + 0.1 * shown, toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}")))))
-        });
+        .child(hover_bar(ix, &probe_id, held, toolbar, if wide { BarAt::Over } else { BarAt::Right }));
     let content = div()
         .flex()
         .flex_col()
         .self_stretch()
-        .when(!bubbles, |d| d.mx(px(-8.0)))
+        .mx(px(-8.0))
         .when(align_right, |d| d.items_end())
         .when(!align_right && !wide, |d| d.items_start())
         .child(
@@ -3704,10 +3738,9 @@ fn row_inner(
                 .flex()
                 .flex_col()
                 .when(align_right, |d| d.items_end())
-                .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
-                .when(!bubbles, |d| d.max_w_full())
+                .max_w_full()
                 .when(wide, |d| d.w_full())
-                .child(crate::fade::over(inner, rgb(if bubbles { bubble_lit } else { t::NEUTRAL_4 }), None).lit(crate::chat_motion::on_bar(&probe_id))),
+                .child(crate::fade::over(inner, rgb(t::NEUTRAL_4), None).lit(crate::chat_motion::on_bar(&probe_id))),
         );
 
     let has_text = !m.body().trim().is_empty();
@@ -3715,8 +3748,6 @@ fn row_inner(
     let column = div()
         .flex()
         .flex_col()
-        .when(bubbles && align_right, |d| d.items_end())
-        .when(bubbles && !align_right, |d| d.items_start())
         .flex_1()
         .min_w(px(0.0))
         .children(name_line.filter(|_| !compact))
@@ -3768,19 +3799,19 @@ fn row_inner(
                 .items_start()
                 .w_full()
                 .when(align_right, |d| d.flex_row_reverse())
-                .when(!(bubbles && align_right), |d| d.child(avatar(&m, view, 51.0, cx)))
+                .child(avatar(&m, view, 51.0, cx))
                 .child(column)
         } else {
             div()
                 .flex()
                 .w_full()
-                .when(align_right, |d| d.pr(px(if bubbles { 0.0 } else { 63.0 })))
+                .when(align_right, |d| d.pr(px(63.0)))
                 .when(!align_right, |d| d.pl(px(63.0)))
                 .child(column)
         }
     });
 
-    let reply = (!compact && !bubbles && !align_right).then(|| reply_row(&m, messages, &seen, view, cx)).flatten();
+    let reply = (!compact && !align_right).then(|| reply_row(&m, messages, &seen, view, cx)).flatten();
     let hovered = div().flex().flex_col().w_full().children(reply).children(cozy_row).children(compact_row).children(mini_row);
 
     let menu_for = m.message_id.clone();
@@ -3796,15 +3827,9 @@ fn row_inner(
         .flex_col()
         .w_full()
         .pr(px(14.0))
-        .when(!bubbles && ix + 1 == messages.len(), |d| d.pb(px(2.0)))
+        .when(ix + 1 == messages.len(), |d| d.pb(px(2.0)))
         // Padding, not margin: `list` measures an item without its root's margin.
-        .pt(px(match (compact, first_in_group, bubbles) {
-            (true, ..) => 0.0,
-            (false, true, true) => 14.0,
-            (false, true, false) => 12.0,
-            (false, false, true) => 4.0,
-            (false, false, false) => 0.0,
-        }))
+        .pt(px(if !compact && first_in_group { 12.0 } else { 0.0 }))
         .child(hovered)
         .on_mouse_down(
             MouseButton::Right,
@@ -4999,7 +5024,7 @@ fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'st
         .pb(px(4.0))
         .child(crate::probe::probe(key))
         .children(first)
-        .child(div().text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
+        .child(crate::dm_pattern::pill_on(div()).text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
     Some(div().flex_none().overflow_hidden().h(px(full * v.clamp(0.0, 1.0))).opacity(v.clamp(0.0, 1.0)).child(line).into_any_element())
 }
 
@@ -5025,12 +5050,11 @@ fn mute_line(view: &Shared) -> Option<AnyElement> {
     let mute = view.text_mutes.mute_for(&view.host, now as f64)?;
     let at = mute.until.map(|u| crate::mute_lifts_at(u as i64, now));
     Some(
-        div()
+        crate::dm_pattern::pill_on(div().px_1())
             .mb(px(6.0))
             .flex()
             .items_start()
             .gap(px(6.0))
-            .px_1()
             .text_size(px(t::TEXT_XS))
             .line_height(px(t::TEXT_XS * 1.375))
             .text_color(rgb(t::NEUTRAL_11))
@@ -5280,7 +5304,7 @@ pub fn pane(
     }
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
-    let floating = t::cupertino() && !hidden && !empty;
+    let floating = (t::cupertino() || crate::dm_pattern::over_art()) && !hidden && !empty;
     let mut jump = jump_to_present(new_below, view.present.is_some() || far, cx);
     let mut dock = Some(
         div()
@@ -5309,11 +5333,15 @@ pub fn pane(
             }),
     );
     card(view.tiny())
-        .child(header(view, cx))
-        .children(crate::server_notice::panel(view, cx))
-        .children(
-            (open_dm_title(view).is_some() && view.dm_seal != gryt_core::dm_privacy::Decision::Plaintext)
-                .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
+        .children(crate::dm_pattern::behind_card(view.tiny()))
+        .child(
+            crate::dm_pattern::header_slab(view.tiny())
+                .child(header(view, cx))
+                .children(crate::server_notice::panel(view, cx))
+                .children(
+                    (open_dm_title(view).is_some() && view.dm_seal != gryt_core::dm_privacy::Decision::Plaintext)
+                        .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
+                ),
         )
         .child(if hidden {
             div()
@@ -5450,11 +5478,11 @@ fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<An
             .absolute()
             .left_0()
             .right_0()
-            .bottom(px(8.0))
+            .bottom(px(if t::cupertino() { 8.0 } else { 0.0 }))
             .flex()
             .flex_col()
             .children(jump)
-            .child(crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure))
+            .child(if t::cupertino() { crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure) } else { dock.relative().child(measure) })
             .into_any_element(),
     )
 }

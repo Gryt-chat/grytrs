@@ -3015,12 +3015,7 @@ impl Client {
                     }
                     Some(("info", _)) => dm_info::toggle(&mut self.shared.lock().expect("ui state")),
                     Some(("theme", id)) => dm_theme_sheet::pick(gryt_core::dm_theme::preset(id.trim()).map(gryt_core::dm_theme::of_preset)),
-                    Some(("themes", _)) => {
-                        let (host, open) = { let st = self.shared.lock().expect("ui state"); (st.host.clone(), st.dm_open.clone()) };
-                        if let Some(c) = dm_feeds::store().for_host(&host).into_iter().find(|c| Some(&c.conversation_id) == open.as_ref()) {
-                            dm_theme_sheet::open(self, &host, &c);
-                        }
-                    }
+                    Some(("themes", _)) => self.open_dm_theme(),
                     Some(("picture", path)) => dm_theme_sheet::use_picture(&self.shared, path.trim().into()),
                     Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
@@ -4936,6 +4931,16 @@ impl Client {
         let order = gryt_core::voice_order::ordered(&st.tile_order, &present);
         if let Some(next) = gryt_core::voice_order::drag_end(&order, active, Some(over)) {
             st.tile_order = next;
+        }
+    }
+
+    pub fn open_dm_theme(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.dm_info_shut = false;
+        let (host, open) = (st.host.clone(), st.dm_open.clone());
+        drop(st);
+        if let Some(c) = dm_feeds::store().for_host(&host).into_iter().find(|c| Some(&c.conversation_id) == open.as_ref()) {
+            dm_theme_sheet::open(self, &host, &c);
         }
     }
 
