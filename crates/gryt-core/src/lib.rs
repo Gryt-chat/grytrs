@@ -233,6 +233,7 @@ pub mod rail_card;
 pub mod server_confirm;
 pub mod server_roles;
 pub mod server_settings;
+pub mod server_theme;
 pub mod server_home;
 pub mod server_error;
 pub mod storage;

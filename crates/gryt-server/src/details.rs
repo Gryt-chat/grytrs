@@ -225,6 +225,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let (mut is_owner, mut role, mut role_ids, mut perms) = (false, members::FALLBACK_ROLE_ID.to_string(), Vec::new(), Vec::new());
     let mut role_defs = Vec::new();
     let mut gate = None;
+    let mut theme = None;
     if let Ok(cfg) = members::server_config(&db) {
         if let Some(c) = &cfg {
             name = c.display_name.clone().filter(|s| !s.is_empty()).unwrap_or(name);
@@ -237,6 +238,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
             plan_mode = c.plan_mode;
             stored_video_max = c.plan_video_max.clone();
             video_profiles = c.video_profiles_enabled;
+            theme = c.theme.clone();
         }
         is_owner = cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && Some(o) == gryt);
         if !sid.is_empty() && !sid.starts_with("temp_") {
@@ -259,6 +261,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("name", name.into()),
         ("description", description.into()),
         ("icon_url", icon.into()),
+        ("theme", theme.into()),
         ("is_owner", is_owner.into()),
         ("role", role.clone().into()),
         ("role_ids", if role_ids.is_empty() { json!([role]) } else { json!(role_ids) }),
