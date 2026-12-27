@@ -31,6 +31,7 @@ pub struct ServerConfig {
     pub spam_sensitivity: &'static str,
     pub profanity_mode: crate::profanity::ProfanityMode,
     pub censor_style: crate::profanity::CensorStyle,
+    pub theme: Option<String>,
 }
 
 pub fn normalize_role_id(role: Option<&str>) -> String {
@@ -74,6 +75,7 @@ fn row_to_config(r: &Row) -> rusqlite::Result<ServerConfig> {
         spam_filter_enabled: r.get::<_, Option<i64>>("spam_filter")? != Some(0),
         profanity_mode: crate::profanity::ProfanityMode::from_setting(&text("profanity_mode")?.unwrap_or_default()),
         censor_style: crate::profanity::CensorStyle::from_setting(&text("profanity_censor_style")?.unwrap_or_default()),
+        theme: text("theme")?,
         spam_sensitivity: match text("spam_sensitivity")?.as_deref() {
             Some("low") => "low",
             Some("high") => "high",
