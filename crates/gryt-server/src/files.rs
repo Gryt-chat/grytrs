@@ -23,6 +23,7 @@ fn ownership(db: &Connection, file_id: &str) -> rusqlite::Result<Option<Ownershi
            f.uploaded_by_server_user_id AS uploader,
            EXISTS (SELECT 1 FROM users u WHERE u.avatar_file_id = f.file_id OR u.banner_file_id = f.file_id) AS user_avatar,
            EXISTS (SELECT 1 FROM webhooks w WHERE w.avatar_file_id = f.file_id) AS webhook_avatar,
+           EXISTS (SELECT 1 FROM server_config s WHERE CASE WHEN json_valid(s.theme) THEN f.file_id IN (json_extract(s.theme, '$.chat.image.file'), json_extract(s.theme, '$.chat.image.dark')) END) AS server_theme,
            (SELECT json_group_array(DISTINCT t.conversation_id) FROM (
               SELECT a.conversation_id FROM message_attachments a WHERE a.file_id = f.file_id
               UNION SELECT g.conversation_id FROM mls_attachments m JOIN mls_groups g ON g.group_id = m.group_id
@@ -39,7 +40,7 @@ fn ownership(db: &Connection, file_id: &str) -> rusqlite::Result<Option<Ownershi
             };
             Ok(Ownership {
                 uploaded_by: r.get("uploader")?,
-                is_avatar: r.get::<_, i64>("user_avatar")? != 0 || r.get::<_, i64>("webhook_avatar")? != 0,
+                is_avatar: r.get::<_, i64>("user_avatar")? != 0 || r.get::<_, i64>("webhook_avatar")? != 0 || r.get::<_, i64>("server_theme")? != 0,
                 attached_to: list("attached_to")?,
                 group_icon_of: list("icon_of")?,
                 theme_of: list("theme_of")?,

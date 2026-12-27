@@ -157,6 +157,18 @@ fn one_of(v: Option<&Value>, list: &[&'static str]) -> Option<&'static str> {
     list.iter().find(|x| **x == s).copied()
 }
 
+fn pictures(theme: &str) -> Vec<String> {
+    let image = gryt_core::server_theme::chat(theme).and_then(|c| c.image);
+    image.into_iter().flat_map(|i| [Some(i.file), i.dark]).flatten().collect()
+}
+
+// Everyone on the server gets to see a theme's pictures, so they're the sender's own or already in the theme.
+fn may_show(db: &Connection, theme: &str, actor: Option<&str>) -> bool {
+    let before = crate::db::members::server_config(db).ok().flatten().and_then(|c| c.theme).map(|t| pictures(&t)).unwrap_or_default();
+    let mine = |f: &String| db.query_row("SELECT EXISTS (SELECT 1 FROM files WHERE file_id = ? AND uploaded_by_server_user_id = ?)", [Some(f.as_str()), actor], |r| r.get(0)).unwrap_or(false);
+    pictures(theme).iter().all(|f| before.contains(f) || mine(f))
+}
+
 pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) -> rusqlite::Result<()> {
     let text = |k: &str, n: usize| p.get(k).and_then(Value::as_str).map(|s| crate::js::slice(crate::js::trim(s), n).to_string());
     let flag = |k: &str| p.get(k).and_then(Value::as_bool);
@@ -172,7 +184,7 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
     let plan_mode = one_of(p.get("planMode"), &PLAN_MODES).filter(|_| host);
     let theme = match p.get("theme") {
         Some(Value::Null) => Some(Value::Null),
-        Some(Value::String(s)) => gryt_core::server_theme::read(s).map(|t| gryt_core::server_theme::stored(&t).into()),
+        Some(Value::String(s)) => gryt_core::server_theme::kept(s).filter(|t| may_show(db, t, actor)).map(Value::from),
         _ => None,
     };
     let bool_col = |b: Option<bool>| b.map(|b| Value::from(i64::from(b)));
@@ -291,7 +303,24 @@ mod tests {
         assert_eq!(gryt_core::server_theme::read(&kept).map(|t| (t.dark, t.look)), Some((cupertino.dark.clone(), None)));
         super::apply(&db, &serde_json::json!({ "theme": "<script>" }), None, "client").unwrap();
         assert!(crate::db::members::server_config(&db).unwrap().unwrap().theme.is_some());
+        let (day, night) = ("0f8fad5b-d9cb-469f-a165-70867728950e", "7c9e6679-7425-40de-944b-e07fc1f90ae7");
+        let mut chat = gryt_core::dm_theme::of_preset(gryt_core::dm_theme::preset("ocean").unwrap());
+        chat.image = Some(gryt_core::dm_theme::Picture { file: day.into(), dark: Some(night.into()) });
+        let pictured = serde_json::json!({ "theme": gryt_core::server_theme::of_chat(&chat, "Den") });
+        let theme = || crate::db::members::server_config(&db).unwrap().unwrap().theme.unwrap();
+        for (file, by) in [(day, "u1"), (night, "u2")] {
+            db.execute("INSERT INTO files (file_id, s3_key, uploaded_by_server_user_id, created_at) VALUES (?1, ?1, ?2, '2020-01-01T00:00:00.000Z')", [file, by]).unwrap();
+        }
+        super::apply(&db, &pictured, Some("u1"), "client").unwrap();
+        assert!(super::pictures(&theme()).is_empty(), "somebody else's picture isn't theirs to show");
+        db.execute("UPDATE files SET uploaded_by_server_user_id = 'u1'", []).unwrap();
+        super::apply(&db, &pictured, Some("u1"), "client").unwrap();
+        assert_eq!(super::pictures(&theme()), [day, night]);
+        super::apply(&db, &pictured, Some("u2"), "client").unwrap();
+        assert_eq!(super::pictures(&theme()), [day, night], "another admin can save it again");
+        assert_eq!(crate::files::read_verdict(&db, night, Some("u3"), None), crate::files::Verdict::Allowed);
         super::apply(&db, &serde_json::json!({ "theme": null }), None, "client").unwrap();
+        assert_eq!(crate::files::read_verdict(&db, night, Some("u3"), None), crate::files::Verdict::Denied);
         assert!(crate::db::members::server_config(&db).unwrap().unwrap().theme.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
