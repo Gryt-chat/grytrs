@@ -12176,7 +12176,7 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     )
 }
 
-fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
+fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usize, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
                 .flex()
                 .flex_col()
@@ -12186,12 +12186,13 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, discovery_button:
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
-                        .aria_label("Direct messages")
+                        .aria_label(if dms_waiting > 0 { format!("Direct messages, {dms_waiting} waiting") } else { "Direct messages".into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Direct messages"), *over))
                         .child(rail_hover::anchor(&rail_hover::Target::Tip("Direct messages")))
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
+                        .children((dms_waiting > 0).then(|| div().absolute().top(px(-4.0)).right(px(-4.0)).child(ui::badge(dms_waiting, false))))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.open_panel(Panel::Messages);
@@ -12323,6 +12324,7 @@ fn server_rail(
     items: &[RailItem],
     active: usize,
     dms_open: bool,
+    dms_waiting: usize,
     in_call: bool,
     live_call: bool,
     capsule_face: Option<gpui::AnyElement>,
@@ -12353,7 +12355,7 @@ fn server_rail(
                     .size_full()
                     .px(px(RAIL_BLEED))
                     .overflow_y_scroll()
-                    .child(rail_cache::wrap(rail_top(items, active, dms_open, discovery_button, cx), rail_key, top_live, cx)),
+                    .child(rail_cache::wrap(rail_top(items, active, dms_open, dms_waiting, discovery_button, cx), rail_key, top_live, cx)),
             )
             .flex_1()
             .mx(px(-RAIL_BLEED)),
@@ -12854,6 +12856,14 @@ impl Render for Client {
                 }
             })
             .collect();
+        let dm_unread: std::collections::HashMap<(String, String), usize> = self
+            .servers
+            .iter()
+            .flat_map(|s| notify_prefs::dm_unread(&s.shared.lock().expect("ui state")).into_iter().map(|(id, n)| ((s.host.clone(), id), n)))
+            .collect();
+        let (incoming, unconfirmed, _) = friends::store().groups();
+        let dms_waiting = dm_unread.values().sum::<usize>() + incoming.len() + unconfirmed.len();
+        dm_list::set_unread(dm_unread);
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         {
             let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();
@@ -12890,6 +12900,7 @@ impl Render for Client {
             items: &items,
             active: if dms_open { usize::MAX } else { self.active },
             dms_open,
+            dms_waiting,
             discovery: (view.discovery_opened.is_some(), discovery::new_count(&hosts)),
             zoom: window.zoom(),
             dragging: cx.has_active_drag(),
@@ -12908,6 +12919,7 @@ impl Render for Client {
             &items,
             if dms_open { usize::MAX } else { self.active },
             dms_open,
+            dms_waiting,
             rail_call,
             rail_live,
             rail_face,
