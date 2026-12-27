@@ -1150,8 +1150,17 @@ impl Composer {
                     use crate::mls_desktop::Job;
                     let reply_to = st.replying_to.take().map(|m| m.message_id);
                     match st.editing.take() {
+                        Some(id) if self.editing_files || !self.staged.is_empty() => {
+                            let auth = (st.http_base(), st.token.clone());
+                            drop(st);
+                            self.editing_files = false;
+                            let files = std::mem::take(&mut self.staged);
+                            if !text_empty || !files.is_empty() {
+                                crate::attach_upload::edit_sealed(&target.shared, auth, mls, conversation_id, id, text.clone(), files);
+                            }
+                        }
                         Some(id) if !text_empty => {
-                            let _ = mls.send(Job::Send { conversation_id, content: gryt_core::dm_archive::Content::Edit { id, text: text.clone() }, attachment_ids: Vec::new() });
+                            let _ = mls.send(Job::Send { conversation_id, content: gryt_core::dm_archive::Content::Edit { id, text: text.clone(), attachments: None }, attachment_ids: Vec::new() });
                         }
                         Some(_) => {}
                         None if self.staged.is_empty() => {

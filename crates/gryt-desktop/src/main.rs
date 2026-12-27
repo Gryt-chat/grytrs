@@ -1468,7 +1468,7 @@ impl Client {
                 R::React { message_id, src } => self.react(&message_id, &src),
                 R::Edit { message_id, text } => {
                     if let Some((conversation_id, mls)) = self.dm_shown() {
-                        let content = gryt_core::dm_archive::Content::Edit { id: message_id, text };
+                        let content = gryt_core::dm_archive::Content::Edit { id: message_id, text, attachments: None };
                         let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
                     } else if let Some(conversation_id) =
                         self.shared.lock().expect("ui state").open.clone()
@@ -9658,7 +9658,7 @@ impl Client {
             Some((text, files))
         });
         if let Some((text, files)) = parked {
-            shared.lock().expect("ui state").returned_uploads.push(attach_upload::Draft { dm, conversation_id, thread_id: None, text, files, reply_to: None });
+            shared.lock().expect("ui state").returned_uploads.push(attach_upload::Draft { dm, conversation_id, thread_id: None, text, files, reply_to: None, edit: None });
         }
     }
 
@@ -9740,9 +9740,9 @@ impl Client {
             st.replying_to = None;
             st.picking_for = None;
             let names: Vec<(String, String)> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-            // A DM edit goes out over MLS, which carries text only.
-            let in_dms = st.panel == Panel::Messages;
-            let files: Vec<composer::Staged> = m.files().iter().filter(|f| !f.deleted && !in_dms).map(|f| composer::Staged::kept(f, st.file_url(&f.file_id, false))).collect();
+            // A sealed group DM's edit carries text only.
+            let sealed = st.panel == Panel::Messages && st.dm_open.as_deref().is_some_and(|c| crate::group_dm::group(&st.host, c).is_some());
+            let files: Vec<composer::Staged> = m.files().iter().filter(|f| !f.deleted && !sealed).map(|f| composer::Staged::kept(f, st.file_url(&f.file_id, false))).collect();
             (m.body().to_string(), names, files)
         };
         let (text, names, files) = text;
@@ -12688,15 +12688,16 @@ impl Render for Client {
                 let Some((dm, id, thread_id)) = composer_target(&st, thread) else { continue };
                 let occupied = !editor.text().is_empty() || !editor.staged.is_empty();
                 let saved = (!dm && !host.is_empty()).then(|| channel_drafts::key(&host, &id, thread_id.as_deref())).and_then(|key| self.disk_drafts.first_load(&key, occupied));
-                let from_disk = saved.map(|text| attach_upload::Draft { dm, conversation_id: id.clone(), thread_id: thread_id.clone(), text, files: vec![], reply_to: None });
+                let from_disk = saved.map(|text| attach_upload::Draft { dm, conversation_id: id.clone(), thread_id: thread_id.clone(), text, files: vec![], reply_to: None, edit: None });
                 let Some(draft) = take_draft(&mut st, &id, thread_id.as_deref(), dm, occupied).or(from_disk) else { continue };
+                st.editing = draft.edit.clone();
                 st.replying_to = draft.reply_to.as_deref().and_then(|id| shown_message(&st, id));
                 let names: Vec<_> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
                 (draft, names)
             };
             field.update(cx, |c, cx| {
-                c.staged = draft.files;
                 c.set_text_with_mentions(&draft.text, &|id| names.iter().find(|(k, _)| k == id).map(|(_, name)| name.clone()), window, cx);
+                if draft.edit.is_some() { c.edit_files(draft.files) } else { c.staged = draft.files }
             });
         }
         for (thread, field) in [(false, &self.composer), (true, &self.thread_composer)] {
@@ -13987,7 +13988,7 @@ pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command
 fn send_with_files(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command, files: Vec<composer::Staged>) {
     let Command::Send { thread_id: None, conversation_id, text, reply_to, .. } = &command else {
         if let Err(tokio::sync::mpsc::error::SendError(Command::Send { conversation_id, thread_id, text, reply_to, .. })) = commands.send(command) {
-            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files }, "Disconnected before sending.".into());
+            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None }, "Disconnected before sending.".into());
         }
         return;
     };
@@ -14050,7 +14051,7 @@ fn drop_failed_send(st: &mut Shared, nonce: &str) {
 fn give_back(st: &mut Shared, nonce: String, send: Command) {
     if let Command::Send { conversation_id, text, thread_id, reply_to, .. } = send {
         let files = st.pending_files.remove(&nonce).unwrap_or_default();
-        st.returned_uploads.push(attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files });
+        st.returned_uploads.push(attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None });
     }
     st.failed_sends.insert(nonce);
 }
