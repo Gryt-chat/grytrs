@@ -291,6 +291,7 @@ mod previews;
 mod scope_picker;
 mod server_notice;
 mod plan_mode;
+mod server_colour;
 mod server_details;
 mod server_home;
 mod storage_files;
@@ -10625,7 +10626,15 @@ fn sidebar(
     });
     let moving = view.overview.banner.clone().flatten().filter(|v| !view.host.is_empty() && gryt_core::server_overview::art_is_video(v)).map(|v| format!("{}/banner/video?v={v}", view.http_base()));
     let on_art = banner.is_some();
-    let (name_colour, muted_colour) = if on_art { (0xffffff, 0xffffff) } else { (t::TEXT, t::MUTED) };
+    let colour = view.overview.banner_colour.as_deref().filter(|_| !on_art && !view.host.is_empty()).and_then(gryt_core::links::parse_hex);
+    let (name_colour, muted_colour) = match colour {
+        _ if on_art => (0xffffff, 0xffffff),
+        Some(c) => {
+            let ink = gryt_core::links::parse_hex(&gryt_core::theme::editor::readable_on(&format!("#{c:06x}"))).unwrap_or(0xffffff);
+            (ink, ink)
+        }
+        None => (t::TEXT, t::MUTED),
+    };
     let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         let open = !this.shared.lock().expect("ui state").server_menu;
         this.close_row_menu();
@@ -10820,6 +10829,7 @@ fn sidebar(
                         .gap_2()
                         .rounded(px(if t::cupertino() { 10.0 } else { t::radius_lg() }))
                         .cursor_pointer()
+                        .when_some(colour, |d, c| d.fills(rgb(c), rgb(t::mix(0xffffff, c, 0.12))))
                         .when_some(banner, |d, art| {
                             let r = px(if t::cupertino() { 10.0 } else { t::radius_lg() });
                             let shade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::rgba(0x0000_0010), 0.3), gpui::linear_color_stop(gpui::rgba(0x0000_00b8), 1.0));

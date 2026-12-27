@@ -226,6 +226,7 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, range: Option<&str
 }
 
 const COLOUR: &str = "server-art/banner-colour";
+const INVITE_COLOUR: &str = "server-art/invite-colour";
 const SCENE: &str = "server-art/invite-scene";
 
 fn hex(v: &str) -> Option<String> {
@@ -236,6 +237,11 @@ fn hex(v: &str) -> Option<String> {
 // The banner colour the owner picked. An app takes one from the icon when there's none.
 pub(crate) fn colour(data_dir: &std::path::Path) -> Option<String> {
     hex(&std::fs::read_to_string(crate::storage::path(data_dir, COLOUR)).ok()?)
+}
+
+// What the ready-made invite background is drawn in. Without one it takes the banner's.
+pub(crate) fn invite_colour(data_dir: &std::path::Path) -> Option<String> {
+    hex(&std::fs::read_to_string(crate::storage::path(data_dir, INVITE_COLOUR)).ok()?)
 }
 
 // The ready-made background the owner picked. Only a name: the drawings are in the apps and on gryt.chat.
@@ -251,6 +257,7 @@ fn scene_name(v: &str) -> Option<String> {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Pick {
     Colour,
+    InviteColour,
     Scene,
 }
 
@@ -258,6 +265,7 @@ impl Pick {
     pub(crate) fn at(path: &str) -> Option<Pick> {
         match path {
             "/banner-colour" => Some(Pick::Colour),
+            "/invite-colour" => Some(Pick::InviteColour),
             "/invite-scene" => Some(Pick::Scene),
             _ => None,
         }
@@ -275,13 +283,14 @@ pub(crate) async fn put(state: Arc<State>, req: Request<Incoming>, host: String,
     };
     let (field, key, replaces, action, wrong) = match pick {
         Pick::Colour => ("colour", COLOUR, Art::Banner, "banner_colour", "Send a colour like #8c3cfa."),
+        Pick::InviteColour => ("colour", INVITE_COLOUR, Art::InviteBackground, "invite_colour", "Send a colour like #8c3cfa."),
         Pick::Scene => ("scene", SCENE, Art::InviteBackground, "invite_scene", "Send the name of a background."),
     };
     let Ok(body) = http_body_util::Limited::new(req.into_body(), 1024).collect().await else {
         return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", wrong);
     };
     let asked = serde_json::from_slice::<serde_json::Value>(&body.to_bytes()).unwrap_or_default();
-    let read = if pick == Pick::Colour { hex } else { scene_name };
+    let read = if pick == Pick::Scene { scene_name } else { hex };
     let dir = &state.cfg.data_dir;
     let done = match (asked.get(field), asked[field].as_str().and_then(read)) {
         // One or the other, so picking one takes the uploaded picture away.
@@ -307,6 +316,7 @@ mod tests {
         for bad in ["8c3cfa", "#fff", "#8c3cfa00", "red", "#8c3cfg", ""] {
             assert_eq!(hex(bad), None, "{bad}");
         }
+        assert!(Pick::at("/invite-colour") == Some(Pick::InviteColour));
         assert_eq!(scene_name("hills\n"), Some("hills".into()));
         for bad in ["", "../x", "Hills", "a b", &"a".repeat(33)] {
             assert_eq!(scene_name(bad), None, "{bad}");
