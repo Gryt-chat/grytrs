@@ -9,8 +9,9 @@ use crate::theme::{self as t, rgb};
 use crate::ui::Release;
 use crate::{icons, ui, Client};
 
-const TITLE: &str = "Custom theme";
-const COLOUR: &str = "Colour";
+const TITLE: &str = "Make a theme";
+const PICTURES: &str = "Pictures";
+const COLOUR: &str = "Colours";
 const PATTERN: &str = "Pattern";
 const BUBBLES: &str = "Your bubbles";
 const BACKGROUND: &str = "Background";
@@ -30,6 +31,13 @@ enum Bg {
     Gradient,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pane {
+    Pictures,
+    Colours,
+    Pattern,
+}
+
 #[derive(Clone)]
 struct Custom {
     gradient: bool,
@@ -40,7 +48,7 @@ struct Custom {
     bg2: String,
     p: Pattern,
     applied: Option<DmTheme>,
-    pattern_pane: bool,
+    pane: Pane,
     light: bool,
     who: String,
 }
@@ -121,10 +129,13 @@ fn apply(c: &mut Custom) {
     crate::dm_theme_sheet::pick(Some(worn));
 }
 
+// Looking at pictures changes nothing in the chat until they're used.
 fn edit(f: impl FnOnce(&mut Custom)) {
     if let Some(c) = CUSTOM.lock().expect("custom theme").as_mut() {
         f(c);
-        apply(c);
+        if c.pane != Pane::Pictures {
+            apply(c);
+        }
     }
 }
 
@@ -132,7 +143,7 @@ pub fn is_open() -> bool {
     CUSTOM.lock().expect("custom theme").is_some()
 }
 
-pub fn open(from: Option<&DmTheme>, who: String) {
+pub fn open(from: Option<&DmTheme>, who: String, pane: Pane) {
     let light = t::is_light();
     let mode = if light { Mode::Light } else { Mode::Dark };
     let look = from.map(|d| dt::look(d, mode));
@@ -148,13 +159,16 @@ pub fn open(from: Option<&DmTheme>, who: String) {
         _ => (Bg::Yours, base(light, t::SURFACE), base(light, t::SURFACE)),
     };
     let p = from.and_then(|d| d.pattern.clone()).unwrap_or_else(|| Pattern { id: "none".into(), ..Default::default() });
-    let mut c = Custom { gradient, a, b, bg, bg1, bg2, p, applied: None, pattern_pane: false, light, who };
-    apply(&mut c);
+    let mut c = Custom { gradient, a, b, bg, bg1, bg2, p, applied: None, pane, light, who };
+    if pane != Pane::Pictures {
+        apply(&mut c);
+    }
     *CUSTOM.lock().expect("custom theme") = Some(c);
 }
 
 pub fn close() {
     *CUSTOM.lock().expect("custom theme") = None;
+    crate::theme_pictures::clear();
     crate::colour_picker::close();
     crate::select::close();
 }
@@ -413,7 +427,8 @@ fn bubble(text: &'static str, bg: gpui::Background, ink: &str, mine: bool) -> gp
 
 fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
     let mode = if c.light { Mode::Light } else { Mode::Dark };
-    let worn = c.applied.clone().unwrap_or_else(|| theme(c));
+    let pictured = (c.pane == Pane::Pictures).then(|| crate::theme_pictures::preview(mode)).flatten();
+    let worn = pictured.as_ref().map(|p| p.0.clone()).or_else(|| c.applied.clone()).unwrap_or_else(|| theme(c));
     let look = dt::look(&worn, mode);
     let face = c.who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     let who = c.who.clone();
@@ -427,19 +442,19 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
             cx.notify();
         })));
     let card = t::scoped(&crate::appearance::vars(c.light), c.light, || {
-        let surface = stage_surface(c, mode);
-        let bg = match &look.background {
-            Background::Solid { color } | Background::Gradient { from: color, .. } => color.clone(),
-            Background::None => t::hex(t::BG),
+        let (bg, surface) = match &look.background {
+            Background::Solid { color } => (color.clone(), color.clone()),
+            Background::Gradient { from, to } => (from.clone(), to.clone()),
+            Background::None => (t::hex(t::BG), t::hex(t::SURFACE)),
         };
-        let pill = worn.pattern.as_ref().map(|_| {
+        let pill = (worn.pattern.is_some() || pictured.is_some()).then(|| {
             let b = dt::backdrop(&surface, mode);
             gpui::Rgba { a: b.alpha as f32, ..crate::dm_theme_sheet::colour(&b.color) }
         });
         let pill_text = |s: &'static str, centre: bool| {
             div().when(centre, |d| d.self_center()).when(!centre, |d| d.self_start()).px(px(10.0)).py(px(2.0)).rounded_full().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).when_some(pill, |d, p| d.bg(p)).child(s)
         };
-        let accent = stops(&look.sent)[0].to_string();
+        let accent = dt::tokens(&worn, mode)[0].1.clone();
         let disc = |size: f32| div().flex().flex_none().items_center().justify_center().size(px(size)).rounded_full().bg(rgb(0xf9a8d4)).text_color(rgb(0x111318)).text_size(px(11.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(face.clone());
         div()
             .flex()
@@ -460,6 +475,13 @@ fn preview(c: &Custom, cx: &mut Context<Client>) -> AnyElement {
                     .overflow_hidden()
                     .bg(crate::dm_theme_sheet::colour(&surface))
                     .children(worn.pattern.as_ref().map(|p| crate::dm_pattern::fill("dm-custom-preview", p, &surface, mode, 1)))
+                    .children(pictured.as_ref().map(|(_, file, veil)| {
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(gpui::img(file.clone()).absolute().inset_0().size_full().rounded(px(15.0)).object_fit(gpui::ObjectFit::Cover))
+                            .child(div().absolute().inset_0().rounded(px(15.0)).bg(gpui::Hsla::from(crate::dm_theme_sheet::colour(&surface)).opacity(*veil)))
+                    }))
                     .child(div().flex().flex_none().items_center().gap_2().h(px(44.0)).px_3().bg(crate::dm_theme_sheet::colour(&surface)).text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(disc(24.0)).child(who.clone()))
                     .child(
                         div()
@@ -522,14 +544,18 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
             close();
             cx.notify();
         })));
-    let pane_tab = |id: &'static str, glyph: &'static str, label: &'static str, on: bool, pattern: bool, cx: &mut Context<Client>| {
-        ui::tab_with_icon(id, glyph, label, on).on_release(cx.listener(move |_, _, _, cx| {
-            edit(|c| c.pattern_pane = pattern);
+    let pane_tab = |id: &'static str, glyph: &'static str, label: &'static str, pane: Pane, cx: &mut Context<Client>| {
+        ui::tab_with_icon(id, glyph, label, c.pane == pane).on_release(cx.listener(move |_, _, _, cx| {
+            edit(|c| c.pane = pane);
             crate::select::close();
             cx.notify();
         }))
     };
-    let content = if c.pattern_pane { pattern_pane(&c, cx) } else { colour_pane(&c, cx) };
+    let content = match c.pane {
+        Pane::Pictures => crate::theme_pictures::pane(cx),
+        Pane::Colours => colour_pane(&c, cx),
+        Pane::Pattern => pattern_pane(&c, cx),
+    };
     let editor = div()
         .flex()
         .flex_col()
@@ -543,8 +569,13 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .justify_between()
                 .px_4()
                 .pt_3()
-                .child(ui::tab_list().child(pane_tab("dm-pane-colour", icons::PALETTE_FILL, COLOUR, !c.pattern_pane, false, cx)).child(pane_tab("dm-pane-pattern", icons::SQUARES_FOUR_FILL, PATTERN, c.pattern_pane, true, cx)))
-                .child(ui::button("dm-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(ce::SURPRISE).on_release(cx.listener(|_, _, _, cx| {
+                .child(
+                    ui::tab_list()
+                        .child(pane_tab("dm-pane-pictures", icons::IMAGE_FILL, PICTURES, Pane::Pictures, cx))
+                        .child(pane_tab("dm-pane-colour", icons::PALETTE_FILL, COLOUR, Pane::Colours, cx))
+                        .child(pane_tab("dm-pane-pattern", icons::SQUARES_FOUR_FILL, PATTERN, Pane::Pattern, cx)),
+                )
+                .children((c.pane != Pane::Pictures).then(|| ui::button("dm-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(ce::SURPRISE).on_release(cx.listener(|_, _, _, cx| {
                     let n = crate::now_ms() as usize;
                     let ids: Vec<&str> = dt::pattern_ids().collect();
                     edit(|c| {
@@ -553,10 +584,10 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
                         c.p.rotate = Some(((n / 7) % 4) as i64 * 15);
                     });
                     cx.notify();
-                }))),
+                })))),
         )
         .child(ui::with_bar("dm-custom-pane", div().id("dm-custom-pane").flex().flex_col().flex_1().min_h(px(0.0)).gap_6().p_4().overflow_y_scroll().children(content)).flex_1());
-    let figure = div().id("dm-custom-figure").overflow_y_scroll().flex_none().w(px(384.0)).p_4().border_l_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).child(preview(&c, cx));
+    let figure = div().id("dm-custom-figure").overflow_y_scroll().flex_none().w(px(384.0)).p_4().rounded_br(px(t::radius_surface())).border_l_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).child(preview(&c, cx));
     Some(
         ui::scrim("dm-theme-custom")
             .occlude()
