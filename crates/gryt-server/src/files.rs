@@ -14,6 +14,7 @@ struct Ownership {
     is_avatar: bool,
     attached_to: Vec<String>,
     group_icon_of: Vec<String>,
+    theme_of: Vec<String>,
 }
 
 fn ownership(db: &Connection, file_id: &str) -> rusqlite::Result<Option<Ownership>> {
@@ -26,7 +27,9 @@ fn ownership(db: &Connection, file_id: &str) -> rusqlite::Result<Option<Ownershi
               SELECT a.conversation_id FROM message_attachments a WHERE a.file_id = f.file_id
               UNION SELECT g.conversation_id FROM mls_attachments m JOIN mls_groups g ON g.group_id = m.group_id
                WHERE m.file_id = f.file_id) t) AS attached_to,
-           (SELECT json_group_array(c.conversation_id) FROM conversations c WHERE c.icon_file_id = f.file_id) AS icon_of
+           (SELECT json_group_array(c.conversation_id) FROM conversations c WHERE c.icon_file_id = f.file_id) AS icon_of,
+           (SELECT json_group_array(c.conversation_id) FROM conversations c
+             WHERE CASE WHEN json_valid(c.theme) THEN json_extract(c.theme, '$.image.file') END = f.file_id) AS theme_of
          FROM files f WHERE f.file_id = ?",
         [file_id],
         |r| {
@@ -39,6 +42,7 @@ fn ownership(db: &Connection, file_id: &str) -> rusqlite::Result<Option<Ownershi
                 is_avatar: r.get::<_, i64>("user_avatar")? != 0 || r.get::<_, i64>("webhook_avatar")? != 0,
                 attached_to: list("attached_to")?,
                 group_icon_of: list("icon_of")?,
+                theme_of: list("theme_of")?,
             })
         },
     )
@@ -64,10 +68,10 @@ fn decide(db: &Connection, file_id: &str, sid: &str, gryt: Option<&str>) -> rusq
     if o.is_avatar || o.uploaded_by.as_deref() == Some(sid) {
         return Ok(Verdict::Allowed);
     }
-    if o.uploaded_by.is_none() && o.attached_to.is_empty() && o.group_icon_of.is_empty() {
+    if o.uploaded_by.is_none() && o.attached_to.is_empty() && o.group_icon_of.is_empty() && o.theme_of.is_empty() {
         return Ok(Verdict::Allowed);
     }
-    for c in &o.group_icon_of {
+    for c in o.group_icon_of.iter().chain(&o.theme_of) {
         if crate::db::messages::is_conversation_member(db, c, sid)? {
             return Ok(Verdict::Allowed);
         }

@@ -73,6 +73,15 @@ pub fn own_theme() -> gryt_core::theme::document::GrytTheme {
 static DARK: AtomicBool = AtomicBool::new(true);
 static DM_THEME: std::sync::Mutex<Option<gryt_core::dm_theme::DmTheme>> = std::sync::Mutex::new(None);
 static DM_LOOK: std::sync::RwLock<Option<gryt_core::dm_theme::Look>> = std::sync::RwLock::new(None);
+static DM_PICTURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_dm_picture(url: Option<String>) {
+    *DM_PICTURE.lock().expect("dm picture") = url;
+}
+
+pub fn dm_picture() -> Option<String> {
+    DM_PICTURE.lock().expect("dm picture").clone()
+}
 
 // The open DM's theme, laid over the app theme on the next refresh; None takes it off.
 pub fn set_dm_theme(theme: Option<gryt_core::dm_theme::DmTheme>) {

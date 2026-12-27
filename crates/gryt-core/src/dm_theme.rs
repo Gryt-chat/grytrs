@@ -53,6 +53,12 @@ pub struct Pattern {
     pub emoji: Option<String>,
 }
 
+// A picture behind the messages. Only the conversation's members may fetch it, and it is not end-to-end encrypted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    pub file: String,
+}
+
 // What the server stores, the same in both modes; a preset's colours are a fallback for a client without it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DmTheme {
@@ -62,6 +68,8 @@ pub struct DmTheme {
     pub background: Background,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<Pattern>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<Picture>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,7 +93,7 @@ pub enum Mode {
 }
 
 // The only keys a stored theme has: the server refuses others and the parser keeps no others.
-pub const KEYS: [&str; 5] = ["id", "sent", "received", "background", "pattern"];
+pub const KEYS: [&str; 6] = ["id", "sent", "received", "background", "pattern", "image"];
 pub const PATTERN_KEYS: [&str; 10] = ["id", "scale", "rotate", "opacity", "fade", "ink", "stroke", "seed", "icon", "emoji"];
 pub const PATTERN_FADES: [&str; 6] = ["none", "top", "bottom", "left", "right", "radial"];
 // The card's ranges; opacity is percent and the card's 40 is the most a pattern gets.
@@ -114,7 +122,7 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
 }
 
 pub fn of_preset(p: &Preset) -> DmTheme {
-    DmTheme { id: p.id.clone(), sent: p.dark.sent.clone(), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone() }
+    DmTheme { id: p.id.clone(), sent: p.dark.sent.clone(), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone(), image: None }
 }
 
 pub fn pattern_ids() -> impl Iterator<Item = &'static str> {
@@ -206,7 +214,41 @@ pub fn parse(v: &Value) -> Option<DmTheme> {
         Some(Fill::Gradient { from, to }) => Background::Gradient { from, to },
         None => Background::None,
     };
-    Some(DmTheme { id: id.into(), sent, received, background, pattern: pattern(&v["pattern"]) })
+    Some(DmTheme { id: id.into(), sent, received, background, pattern: pattern(&v["pattern"]), image: picture(&v["image"]) })
+}
+
+pub fn is_file_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
+}
+
+fn picture(v: &Value) -> Option<Picture> {
+    let file = v.as_object()?.get("file")?.as_str().filter(|f| is_file_id(f))?;
+    Some(Picture { file: file.into() })
+}
+
+fn chroma(hex: &str) -> f64 {
+    let ch = |i: usize| f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0));
+    let c = [ch(1), ch(3), ch(5)];
+    c.iter().cloned().fold(f64::MIN, f64::max) - c.iter().cloned().fold(f64::MAX, f64::min)
+}
+
+// Mixed towards black until white text reads on it.
+fn under_white(hex: &str) -> String {
+    (0..=100).map(|i| mix(hex, "#000000", f64::from(i) / 100.0)).find(|c| contrast(c, "#ffffff") >= MIN_CONTRAST).unwrap_or_else(|| "#000000".into())
+}
+
+// A theme built around a picture: bubbles from the two colours that stay most vivid once white reads on them.
+pub fn from_picture(file: &str, colours: &[u32]) -> DmTheme {
+    let mut hex: Vec<String> = colours.iter().map(|c| under_white(&format!("#{:06x}", c & 0xff_ffff))).collect();
+    hex.sort_by(|a, b| chroma(b).total_cmp(&chroma(a)));
+    let first = hex.first().cloned().unwrap_or_else(|| under_white("#4338ca"));
+    let second = hex.iter().skip(1).find(|c| chroma(c) > 24.0 && contrast(c, &first) > 1.15).cloned();
+    let sent = match second {
+        Some(to) => Fill::Gradient { from: first.clone(), to },
+        None => Fill::Solid { color: first.clone() },
+    };
+    let received = (0..=100).map(|i| mix(&mix(&first, "#000000", 0.7), "#000000", f64::from(i) / 100.0)).find(|c| contrast(c, "#ffffff") >= MIN_CONTRAST).unwrap_or_else(|| "#1c1c1c".into());
+    DmTheme { id: "picture".into(), sent, received, background: Background::None, pattern: None, image: Some(Picture { file: file.into() }) }
 }
 
 fn ink(mode: Mode) -> &'static str {
@@ -382,6 +424,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_picture_theme_reads_in_both_modes_and_round_trips() {
+        let file = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        for colours in [vec![0xff_d6_e0, 0xf4_a2_c0, 0x36_2a_6b], vec![0xff_ff_ff; 6], vec![0x00_00_00], vec![]] {
+            let d = from_picture(file, &colours);
+            assert_eq!(parse(&serde_json::to_value(&d).unwrap()), Some(d.clone()), "{colours:?}");
+            for mode in [Mode::Light, Mode::Dark] {
+                let l = look(&d, mode);
+                assert!(contrast(&l.received, ink(mode)) >= MIN_CONTRAST, "{colours:?} {mode:?}");
+            }
+        }
+        assert_eq!(parse(&json!({ "id": "picture", "sent": { "kind": "solid", "color": "#262626" }, "received": "#333333", "background": { "kind": "none" }, "image": { "file": "../etc" } })).unwrap().image, None);
     }
 
     #[test]

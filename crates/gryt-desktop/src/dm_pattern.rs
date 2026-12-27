@@ -81,9 +81,32 @@ pub fn fill(key: &'static str, p: &Pattern, surface: &str, mode: Mode, seed: u32
         .into_any_element()
 }
 
-// The open DM's pattern behind its messages, if it has one.
+// The picture under a scrim of the surface, faded into it at every edge so it works in both modes.
+pub fn picture(url: &str, palette: &[gryt_core::links::PalettePoint]) -> AnyElement {
+    let surface: gpui::Hsla = t::rgb(t::SURFACE).into();
+    let clear = surface.opacity(0.0);
+    let edge = |angle: f32| gpui::linear_gradient(angle, gpui::linear_color_stop(surface, 0.0), gpui::linear_color_stop(clear, 1.0));
+    let side = px(72.0);
+    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover);
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .children(crate::images::revealing(Some(url), crate::images::cache().get(url), palette, Some((16, 9)), cover))
+        .child(div().absolute().inset_0().bg(surface.opacity(if t::is_light() { 0.62 } else { 0.5 })))
+        .child(div().absolute().top_0().left_0().right_0().h(side).bg(edge(180.0)))
+        .child(div().absolute().bottom_0().left_0().right_0().h(side).bg(edge(0.0)))
+        .child(div().absolute().top_0().bottom_0().left_0().w(side).bg(edge(90.0)))
+        .child(div().absolute().top_0().bottom_0().right_0().w(side).bg(edge(270.0)))
+        .into_any_element()
+}
+
+// The open DM's picture or pattern behind its messages, if it has one.
 pub fn behind_messages() -> Option<AnyElement> {
     let theme = crate::appearance::dm_theme()?;
+    if let Some(p) = &theme.image {
+        return crate::appearance::dm_picture().map(|url| picture(&url, &crate::dm_theme_sheet::palette_of(&p.file)));
+    }
     let p = theme.pattern.as_ref()?;
     let seed = gryt_core::card_pattern::seed_from_id(&theme.id);
     Some(fill("dm-messages", p, &t::hex(t::SURFACE), mode(), seed))
@@ -91,7 +114,10 @@ pub fn behind_messages() -> Option<AnyElement> {
 
 // The pill behind bare text on the chat background, only while a pattern is on.
 pub fn pill() -> Option<gpui::Rgba> {
-    crate::appearance::dm_theme()?.pattern?;
+    let theme = crate::appearance::dm_theme()?;
+    if theme.pattern.is_none() && theme.image.is_none() {
+        return None;
+    }
     let b = dt::backdrop(&t::hex(t::SURFACE), mode());
     let c = crate::member_card::css_colour(&b.color)?;
     Some(gpui::Rgba { a: b.alpha as f32, ..c })
