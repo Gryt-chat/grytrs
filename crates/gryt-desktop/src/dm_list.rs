@@ -9,6 +9,15 @@ use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 const FACE: f32 = 40.0;
 
+thread_local! {
+    static UNREAD: std::cell::RefCell<std::collections::HashMap<(String, String), usize>> = Default::default();
+}
+
+// Every server's counts, since the list mixes conversations from all of them.
+pub fn set_unread(counts: std::collections::HashMap<(String, String), usize>) {
+    UNREAD.with(|u| *u.borrow_mut() = counts);
+}
+
 fn stamp(last_message_at: Option<&str>, now_ms: i64) -> String {
     let Some(at) = last_message_at else { return String::new() };
     let Some(ms) = gryt_core::protocol::iso_to_ms(at) else {
@@ -80,7 +89,7 @@ fn row(
     let title = conversation_title(c);
     let id = c.conversation_id.clone();
     let selected = view.dm_open.as_deref() == Some(id.as_str());
-    let unread = view.unread.get(&id).copied().unwrap_or(0);
+    let unread = UNREAD.with(|u| u.borrow().get(&(entry.host.clone(), id.clone())).copied().unwrap_or(0));
     let pin = dm_rows::pin_for(entry, &view.me);
     let pinned = crate::dm_menu::pins().is_pinned(&pin);
 
