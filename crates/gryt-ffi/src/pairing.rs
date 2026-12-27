@@ -424,7 +424,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                 (None, Some(store)) if envelope.account.is_some() => Some(Box::new(move || {
                     Box::pin(async move {
                         let seed = seed_or_create(&*store).ok()?.bytes;
-                        Some(gryt_session::account::fresh(&*store, &seed).await?.tokens.access_token)
+                        Some(gryt_session::account::just_refreshed(&*store, &seed).await?.tokens.access_token)
                     })
                 })),
                 _ => None,
