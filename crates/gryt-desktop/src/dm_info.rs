@@ -445,7 +445,8 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
         .map(|list| list.iter().rev().flat_map(|m| m.files().iter().map(|f| (m.message_id.clone(), f.clone()))).collect())
         .unwrap_or_default();
     let files: Vec<gryt_core::protocol::Attachment> = shared.iter().map(|(_, f)| f.clone()).collect();
-    let gallery = crate::chat::message_gallery(&files, true);
+    let is_media = |f: &gryt_core::protocol::Attachment| f.is_image() || f.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
+    let media: Vec<String> = shared.iter().rev().filter(|(_, f)| is_media(f)).map(|(_, f)| f.file_id.clone()).collect();
     let cell = ((room - FILE_GAP * 2.0) / 3.0).floor();
     div()
         .flex()
@@ -470,26 +471,23 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
                 .children(shared.iter().take(info::THUMBS).map(|(message_id, f)| {
                     let picture = f.is_image().then(|| view.file_url(&f.file_id, false)).flatten().and_then(|url| crate::images::cache().get(&url));
                     let (file_id, message_id) = (f.file_id.clone(), message_id.clone());
-                    let shown = gallery.contains(&file_id).then(|| crate::chat::gallery_at(&gallery, &file_id));
-                    let url = view.file_url(&f.file_id, false);
+                    let video = f.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
+                    let shown = media.iter().position(|id| *id == file_id).map(|at| (media.clone(), at));
+                    let jump = message_id.clone();
                     let cell_div = div()
                         .id(gpui::SharedString::from(format!("dm-shared-{file_id}")))
                         .cursor_pointer()
                         .on_release(cx.listener(move |this, _, _, cx| {
                             match &shown {
                                 Some((list, at)) => this.open_lightbox(list.clone(), *at),
-                                None => {
-                                    if let Some(url) = &url {
-                                        crate::sealed_files::open_url(cx, url);
-                                    }
-                                }
+                                None => this.jump_to_message(&jump),
                             }
                             cx.notify();
                         }))
                         .on_mouse_down(
                             gpui::MouseButton::Right,
                             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                                this.open_menu(e.position, &message_id, Some(file_id.clone()));
+                                this.open_go_to_menu(e.position, &message_id, file_id.clone());
                                 cx.stop_propagation();
                                 cx.notify();
                             }),
@@ -503,7 +501,7 @@ fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElemen
                         .bg(rgb(t::NEUTRAL_4));
                     match picture {
                         Some(image) => cell_div.child(gpui::img(image).size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)),
-                        None => cell_div.child(icons::icon(icons::FILE_FILL, 20.0, t::ACCENT_11)),
+                        None => cell_div.child(icons::icon(if video { icons::PLAY_FILL } else { icons::FILE_FILL }, 20.0, t::ACCENT_11)),
                     }
                 }))
                 .into_any_element()
