@@ -3521,13 +3521,10 @@ fn row_inner(
             ),
     );
 
-    if apple {
+    if apple || bubbles::on() {
         let parts = imessage::Parts { body, hidden, open, emoji_only: crate::emoji::is_emoji_only(m.body()), draws_text, toolbar, channels: seen };
-        return imessage::row(messages, ix, &m, parts, view, actions, cx);
-    }
-    if bubbles::on() {
-        let parts = imessage::Parts { body, hidden, open, emoji_only: false, draws_text, toolbar, channels: seen };
-        return bubbles::row(messages, ix, &m, parts, view, actions, cx);
+        let draw = if apple { imessage::row } else { bubbles::row };
+        return draw(messages, ix, &m, parts, view, actions, cx);
     }
     let name_line = first_in_group.then(|| {
             div()

@@ -190,6 +190,10 @@ pub fn row(
     let round = move |d: gpui::Div| d.rounded_tl(corners.top_left).rounded_tr(corners.top_right).rounded_bl(corners.bottom_left).rounded_br(corners.bottom_right);
     let fill = crate::appearance::dm_look().map(|l| if mine { l.sent } else { Fill::Solid { color: l.received } });
     let bubble = (!p.body.is_empty()).then(|| {
+        // Emoji on their own stand on the chat like a picture.
+        if p.emoji_only {
+            return div().max_w_full().children(p.body);
+        }
         let d = round(div().relative().flex().flex_col().max_w_full().px(px(13.0)).py(px(8.0)));
         let d = match &fill {
             Some(Fill::Screen { colors }) => d.child(crate::dm_pattern::window_onto(colors.clone(), corners)),
