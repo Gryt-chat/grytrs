@@ -18,6 +18,9 @@ pub const PICTURE_SAVED: &str = "Saved";
 pub const PICTURE_FORMAT: &str = "Use a PNG, JPEG, WebP, GIF or AVIF picture, or an MP4 or WebM video.";
 pub const PICTURE_TOO_LARGE: &str = "File too large (max 25MB).";
 pub const COLOUR: &str = "Colour";
+pub const AUTOMATIC_COLOUR: &str = "From the icon";
+pub const BANNER_COLOUR: &str = "Same as the banner";
+pub const CUSTOM_COLOUR: &str = "Custom\u{2026}";
 pub const ON_THE_WEB: &str = "On gryt.chat";
 pub const IN_CHAT: &str = "In chat";
 pub const OPEN_IN_GRYT: &str = "Open in Gryt";
@@ -358,6 +361,7 @@ pub struct Settings {
     pub banner_colour: Option<String>,
     pub invite_background: Option<Option<String>>,
     pub invite_scene: Option<String>,
+    pub invite_colour: Option<Option<String>>,
     pub message_count: Option<u64>,
 }
 
@@ -397,6 +401,7 @@ impl Settings {
             banner: v.get("banner").map(|b| b.as_str().map(str::to_string)),
             banner_colour: text("bannerColour").map(str::to_string),
             invite_scene: text("inviteScene").map(str::to_string),
+            invite_colour: v.get("inviteColour").map(|c| c.as_str().map(str::to_string)),
             invite_background: v.get("inviteBackground").map(|b| b.as_str().map(str::to_string)),
         })
     }
@@ -570,6 +575,16 @@ mod tests {
         assert!(!s.wire().contains_key("linkHistory"));
         assert_eq!(s.media, None);
         assert_eq!(s.system_channel, None);
+    }
+
+    #[test]
+    fn an_invite_colour_is_unset_or_missing_from_an_older_server() {
+        let mut p = payload();
+        assert_eq!(Settings::from_value(&p).unwrap().invite_colour, None);
+        p["inviteColour"] = Value::Null;
+        assert_eq!(Settings::from_value(&p).unwrap().invite_colour, Some(None));
+        p["inviteColour"] = json!("#4ea954");
+        assert_eq!(Settings::from_value(&p).unwrap().invite_colour, Some(Some("#4ea954".into())));
     }
 
     #[test]

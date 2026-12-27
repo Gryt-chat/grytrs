@@ -285,7 +285,6 @@ pub fn cancel(this: &mut Client) {
 
 fn custom(this: &mut Client, key: &'static str, hex: String, cx: &mut Context<Client>) {
     match key {
-        crate::server_pictures::COLOUR_KEY => crate::server_pictures::pick_colour(this, Some(hex)),
         "look-c1" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c1": hex })))),
         "look-c2" => change(this, |p, _| *p = Some(cp::patched(p.as_ref(), json!({ "c2": hex })))),
         _ => change(this, |_, colour| *colour = Some(hex)),
