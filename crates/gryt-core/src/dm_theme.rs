@@ -62,6 +62,25 @@ pub struct Pattern {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Picture {
     pub file: String,
+    // The one for dark mode; without it both modes show the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<String>,
+}
+
+// One mode's own colours in a theme made from pictures. veil is how many percent of the ground covers the picture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeLook {
+    pub sent: Vec<String>,
+    pub received: String,
+    pub background: [String; 2],
+    #[serde(default)]
+    pub veil: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Modes {
+    pub light: ModeLook,
+    pub dark: ModeLook,
 }
 
 // What the server stores, the same in both modes; a preset's colours are a fallback for a client without it.
@@ -75,6 +94,8 @@ pub struct DmTheme {
     pub pattern: Option<Pattern>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<Picture>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes: Option<Modes>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,7 +121,7 @@ pub enum Mode {
 }
 
 // The only keys a stored theme has: the server refuses others and the parser keeps no others.
-pub const KEYS: [&str; 6] = ["id", "sent", "received", "background", "pattern", "image"];
+pub const KEYS: [&str; 7] = ["id", "sent", "received", "background", "pattern", "image", "modes"];
 pub const PATTERN_KEYS: [&str; 10] = ["id", "scale", "rotate", "opacity", "fade", "ink", "stroke", "seed", "icon", "emoji"];
 pub const PATTERN_FADES: [&str; 6] = ["none", "top", "bottom", "left", "right", "radial"];
 // The card's ranges; opacity is percent and the card's 40 is the most a pattern gets.
@@ -161,7 +182,7 @@ pub fn screen_at(colors: &[String], t: f64) -> String {
     mix(&colors[i], &colors[(i + 1).min(last)], at - i as f64)
 }
 
-fn reads_throughout(colors: &[String], ink: &str) -> bool {
+pub(crate) fn reads_throughout(colors: &[String], ink: &str) -> bool {
     let n = (colors.len().max(2) - 1) * 16;
     (0..=n).all(|i| contrast(&screen_at(colors, i as f64 / n as f64), ink) >= MIN_CONTRAST)
 }
@@ -206,7 +227,7 @@ pub fn sections() -> Vec<Section> {
 }
 
 pub fn of_preset(p: &Preset) -> DmTheme {
-    DmTheme { id: p.id.clone(), sent: fallback(&p.dark.sent), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone(), image: None }
+    DmTheme { id: p.id.clone(), sent: fallback(&p.dark.sent), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone(), image: None, modes: None }
 }
 
 pub fn pattern_ids() -> impl Iterator<Item = &'static str> {
@@ -299,7 +320,7 @@ pub fn parse(v: &Value) -> Option<DmTheme> {
         Some(Fill::Gradient { from, to }) => Background::Gradient { from, to },
         Some(Fill::Screen { .. }) | None => Background::None,
     };
-    Some(DmTheme { id: id.into(), sent, received, background, pattern: pattern(&v["pattern"]), image: picture(&v["image"]) })
+    Some(DmTheme { id: id.into(), sent, received, background, pattern: pattern(&v["pattern"]), image: picture(&v["image"]), modes: modes(&v["modes"]) })
 }
 
 pub fn is_file_id(id: &str) -> bool {
@@ -308,7 +329,18 @@ pub fn is_file_id(id: &str) -> bool {
 
 fn picture(v: &Value) -> Option<Picture> {
     let file = v.as_object()?.get("file")?.as_str().filter(|f| is_file_id(f))?;
-    Some(Picture { file: file.into() })
+    Some(Picture { file: file.into(), dark: v["dark"].as_str().filter(|f| is_file_id(f)).map(String::from) })
+}
+
+fn mode_look(v: &Value, mode: Mode) -> Option<ModeLook> {
+    let sent = v["sent"].as_array().filter(|s| (1..=2).contains(&s.len()))?.iter().map(colour).collect::<Option<_>>()?;
+    let look = ModeLook { sent, received: colour(&v["received"])?, background: [colour(&v["background"][0])?, colour(&v["background"][1])?], veil: int(&v["veil"], (0, 100))? as u8 };
+    crate::theme_picture::reads(&look, mode).then_some(look)
+}
+
+// Both modes or neither, and only when every text in them reads. The server keeps exactly what this returns.
+pub fn modes(v: &Value) -> Option<Modes> {
+    Some(Modes { light: mode_look(&v["light"], Mode::Light)?, dark: mode_look(&v["dark"], Mode::Dark)? })
 }
 
 fn chroma(hex: &str) -> f64 {
@@ -333,7 +365,14 @@ pub fn from_picture(file: &str, colours: &[u32]) -> DmTheme {
         None => Fill::Solid { color: first.clone() },
     };
     let received = (0..=100).map(|i| mix(&mix(&first, "#000000", 0.7), "#000000", f64::from(i) / 100.0)).find(|c| contrast(c, "#ffffff") >= MIN_CONTRAST).unwrap_or_else(|| "#1c1c1c".into());
-    DmTheme { id: "picture".into(), sent, received, background: Background::None, pattern: None, image: Some(Picture { file: file.into() }) }
+    DmTheme { id: "picture".into(), sent, received, background: Background::None, pattern: None, image: Some(Picture { file: file.into(), dark: None }), modes: None }
+}
+
+// A theme from a light and a dark picture. An app that doesn't know modes shows the light picture and these plain colours.
+pub fn from_pictures(light: &str, dark: &str, [day, night]: [ModeLook; 2]) -> DmTheme {
+    let sent = fallback(&Fill::Screen { colors: day.sent.clone() });
+    let image = Some(Picture { file: light.into(), dark: Some(dark.into()) });
+    DmTheme { id: "picture".into(), sent, received: night.received.clone(), background: Background::None, pattern: None, image, modes: Some(Modes { light: day, dark: night }) }
 }
 
 fn ink(mode: Mode) -> &'static str {
@@ -409,6 +448,9 @@ fn fit_background(bg: &Background, mode: Mode) -> Background {
 pub fn look(theme: &DmTheme, mode: Mode) -> Look {
     if let Some(p) = preset(&theme.id) {
         return if mode == Mode::Dark { p.dark.clone() } else { p.light.clone() };
+    }
+    if let Some(m) = &theme.modes {
+        return if mode == Mode::Dark { &m.dark } else { &m.light }.look();
     }
     let received = fit(&theme.received, mode).unwrap_or_else(|| theme.received.clone());
     Look { sent: theme.sent.clone(), received, background: fit_background(&theme.background, mode), art: None }
