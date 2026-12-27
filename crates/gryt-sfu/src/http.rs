@@ -370,7 +370,7 @@ where
 
 fn gate(sfu: &Arc<Sfu>) {
     let w = Arc::downgrade(sfu);
-    let _ = sfu.audio.may_send.set(Box::new(move |room, peer, _| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer))));
+    let _ = sfu.audio.may_send.set(Box::new(move |room, peer, b| w.upgrade().is_some_and(|s| s.rooms.may_speak(room, peer, b.get(1).is_some_and(|f| f & crate::hub::PROBE_FLAG != 0)))));
     if let Some(video) = &sfu.video {
         let w = Arc::downgrade(sfu);
         let cap = |b: &[u8]| if b[2] == 0 { crate::token::CAP_SHARE_VIDEO } else { crate::token::CAP_SHARE_SCREEN };
@@ -564,6 +564,10 @@ mod tests {
         sfu.rooms.add_peer("s_r", "cb", "ub", crate::conn::Conn::detached("cb"), caps(&[])).unwrap();
         let (gate_a, gate_v) = (audio.may_send.get().unwrap(), video.may_send.get().unwrap());
         assert!(gate_a("s_r", "ca", &[1, 0, 0]) && !gate_a("s_r", "cb", &[1, 0, 0]));
+        sfu.rooms.set_deafened("s_r", "ua", true);
+        assert!(!gate_a("s_r", "ca", &[1, 0, 0]) && gate_a("s_r", "ca", &[1, 2, 0]), "a deafened mic still went out, or its probes stopped");
+        sfu.rooms.set_deafened("s_r", "ua", false);
+        assert!(gate_a("s_r", "ca", &[1, 0, 0]));
         assert!(!gate_v("s_r", "ca", &[2, 0, 0]) && gate_v("s_r", "ca", &[2, 0, 1]) && gate_v("s_r", "ca", &[2, 0, 0x81]), "camera needs share_video, the rest share_screen");
 
         sfu.rooms.set_deafened("s_r", "ub", true);
