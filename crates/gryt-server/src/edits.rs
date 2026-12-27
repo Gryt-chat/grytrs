@@ -307,16 +307,11 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             crate::mentions::canonicalize(text, &rights).text
         };
         let stored = Some(edited.as_str()).filter(|t| !t.is_empty());
-        let changed = match &wanted {
-            None => db.execute(
-                "UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
-                rusqlite::params![stored, crate::time::iso(now), conversation_id, message_id],
-            )?,
-            Some(files) => db.execute(
-                "UPDATE messages SET text = ?, attachments = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
-                rusqlite::params![stored, (!files.is_empty()).then(|| json!(files).to_string()), crate::time::iso(now), conversation_id, message_id],
-            )?,
-        };
+        let files = wanted.as_ref().filter(|w| !w.is_empty()).map(|w| json!(w).to_string());
+        let changed = db.execute(
+            "UPDATE messages SET text = ?1, attachments = CASE WHEN ?2 THEN ?3 ELSE attachments END, edited_at = ?4 WHERE conversation_id = ?5 AND message_id = ?6",
+            rusqlite::params![stored, wanted.is_some(), files, crate::time::iso(now), conversation_id, message_id],
+        )?;
         let removed: Vec<String> = wanted.as_ref().map(|w| old.iter().filter(|id| !w.contains(id)).cloned().collect()).unwrap_or_default();
         for id in &removed {
             db.execute("DELETE FROM message_attachments WHERE file_id = ? AND conversation_id = ? AND message_id = ?", [id, &conversation_id, &message_id])?;
