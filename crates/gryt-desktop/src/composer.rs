@@ -2749,6 +2749,7 @@ impl Render for Composer {
         let empty = self.content.trim().is_empty() && self.staged.is_empty();
         let _ = self.focus_handle.clone().tab_stop(true);
         if self.role == Role::Field {
+            crate::ui::field_drawn(&self.focus_handle);
             let plain = self.icon.is_none() && !self.bare;
             let small = self.height == Some(SMALL_FIELD);
             let apple = t::cupertino();
