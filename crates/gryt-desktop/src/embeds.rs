@@ -410,14 +410,15 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                     .child(one_line("There's no Twitch channel with this name.".into(), 12.0, t::NEUTRAL_11).mt(px(2.0))),
             )
     } else if s.live || playing.is_some() {
-        let mut media = div().relative().w_full().h(px((width * 9.0 / 16.0).round())).bg(rgb(t::NEUTRAL_4)).overflow_hidden();
+        let r = t::inner(t::radius_md());
+        let mut media = div().relative().w_full().h(px((width * 9.0 / 16.0).round())).bg(rgb(t::NEUTRAL_4)).rounded_t(r).overflow_hidden();
         if let Some(src) = playing.clone() {
             let backdrop = crate::webview::Backdrop { image: s.thumb.clone(), cover: true, square_bottom: true };
             media = media.child(div().absolute().inset_0().child(crate::webview::frame(key.to_string(), src, backdrop)));
         } else {
             let watching = s.viewers.clone().map(|v| format!("{v} watching"));
             media = media
-                .children(images::revealing(s.thumb.as_deref(), picture(&s.thumb), &[], Some((16, 9)), |i| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover)))
+                .children(images::revealing(s.thumb.as_deref(), picture(&s.thumb), &[], Some((16, 9)), |i| i.absolute().inset_0().size_full().rounded_t(r).object_fit(gpui::ObjectFit::Cover)))
                 .child(div().absolute().top(px(8.0)).left(px(8.0)).flex().gap(px(6.0)).child(pill("LIVE".into(), rgb(LIVE_RED))).children(watching.map(|w| pill(w, rgba(0x111318b8)))))
                 .child(
                     div()
@@ -439,7 +440,7 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                 .px(px(12.0))
                 .pt(px(10.0))
                 .pb(px(12.0))
-                .child(div().flex_none().p(px(2.0)).rounded_full().border_2().border_color(rgb(LIVE_RED)).child(face(36.0)))
+                .child(div().flex_none().child(face(40.0)))
                 .child(
                     div()
                         .flex()
@@ -453,13 +454,15 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
         )
     } else {
         let has_strip = s.banner.is_some() || s.colour.is_some();
+        let r = t::inner(t::radius_md());
         let strip = div()
             .relative()
             .w_full()
             .h(px((width * 2.0 / 5.0).round().min(STRIP_MAX)))
             .bg(rgb(s.colour.unwrap_or(t::NEUTRAL_4)))
+            .rounded_t(r)
             .overflow_hidden()
-            .children(images::revealing(s.banner.as_deref(), picture(&s.banner), &[], Some((5, 2)), |i| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover)));
+            .children(images::revealing(s.banner.as_deref(), picture(&s.banner), &[], Some((5, 2)), |i| i.absolute().inset_0().size_full().rounded_t(r).object_fit(gpui::ObjectFit::Cover)));
         div().flex().flex_col().when(has_strip, |d| d.child(strip)).child(
             div()
                 .px(px(12.0))
