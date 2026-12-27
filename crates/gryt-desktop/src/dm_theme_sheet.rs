@@ -4,7 +4,6 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 use gryt_core::dm::Conversation;
 use gryt_core::dm_theme::{self as dt, Background, DmTheme, Fill, Look, Mode};
 use gryt_core::dm_theme_art::thumb;
-use gryt_core::links::PalettePoint;
 use gryt_core::session::Command;
 
 use crate::theme::{self as t, rgb};
@@ -14,8 +13,7 @@ use crate::{icons, Client};
 pub const TITLE: &str = "Theme";
 const DEFAULT: &str = "Default";
 const CUSTOM: &str = "Custom";
-const PICTURE: &str = "Picture";
-const NOT_READ: &str = "That picture couldn\u{2019}t be read.";
+const PICTURE: &str = "Pictures";
 pub const NOT_ENCRYPTED: &str = "Theme pictures aren\u{2019}t end-to-end encrypted.";
 
 struct Picking {
@@ -27,66 +25,12 @@ struct Picking {
 }
 
 static PICKING: Mutex<Option<Picking>> = Mutex::new(None);
-static UPLOADING: Mutex<Option<Vec<PalettePoint>>> = Mutex::new(None);
-static PALETTES: Mutex<Option<std::collections::HashMap<String, Vec<PalettePoint>>>> = Mutex::new(None);
-
-// Colours of a picture this device put in a theme, for the placeholder while the server checks it.
-pub fn palette_of(file: &str) -> Vec<PalettePoint> {
-    PALETTES.lock().expect("theme palettes").as_ref().and_then(|m| m.get(file).cloned()).unwrap_or_default()
-}
-
-// Six placed colours for the placeholder, and sixteen to pick bubble colours from.
-fn colours_of(path: &std::path::Path) -> Option<(Vec<PalettePoint>, Vec<u32>)> {
-    let picture = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
-    let pack = |p: &image::Rgba<u8>| u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]);
-    let (cols, rows) = if picture.width() >= picture.height() { (3, 2) } else { (2, 3) };
-    let at = |i: u32, n: u32| (2 * i + 1) as f32 / (2 * n) as f32;
-    let points = picture.thumbnail_exact(cols, rows).to_rgba8().enumerate_pixels().map(|(x, y, p)| PalettePoint { x: at(x, cols), y: at(y, rows), colour: pack(p) }).collect();
-    let colours = picture.thumbnail_exact(4, 4).to_rgba8().pixels().map(pack).collect();
-    Some((points, colours))
-}
-
-fn choose_picture(c: &mut Client, cx: &mut Context<Client>) {
-    if UPLOADING.lock().expect("theme upload").is_some() {
-        return;
-    }
-    let shared = c.shared.clone();
-    let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-    cx.spawn(async move |_, _| {
-        let Ok(Ok(Some(paths))) = picked.await else { return };
-        if let Some(path) = paths.into_iter().next() {
-            use_picture(&shared, path);
-        }
-    })
-    .detach();
-}
-
-pub fn use_picture(shared: &std::sync::Arc<std::sync::Mutex<crate::Shared>>, path: std::path::PathBuf) {
-    let Some((points, colours)) = colours_of(&path) else {
-        let mut st = shared.lock().expect("ui state");
-        crate::toasts::push(&mut st, crate::toasts::line("attach", NOT_READ, crate::toasts::Tone::Bad, crate::now_ms()));
-        crate::wake();
-        return;
-    };
-    *UPLOADING.lock().expect("theme upload") = Some(points.clone());
-    crate::wake();
-    crate::attach_upload::picture(shared, path, move |file| {
-        UPLOADING.lock().expect("theme upload").take();
-        if let Some(file) = file {
-            PALETTES.lock().expect("theme palettes").get_or_insert_with(Default::default).insert(file.clone(), points);
-            pick(Some(dt::from_picture(&file, &colours)));
-        }
-    });
-}
-
-fn picture_tile(on: bool, cx: &mut Context<Client>) -> AnyElement {
-    let uploading = UPLOADING.lock().expect("theme upload").clone();
+fn picture_tile(on: bool, who: String, cx: &mut Context<Client>) -> AnyElement {
     let shown = if on { crate::appearance::dm_picture() } else { None };
     let cover = |i: gpui::Img| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover);
-    let face = match (&uploading, &shown) {
-        (Some(points), _) => crate::images::revealing(Some("dm-theme-uploading"), None, points, Some((16, 9)), cover),
-        (None, Some(url)) => crate::images::revealing(Some(url), crate::images::cache().get(url), &palette_of(draft().and_then(|d| d.image).map(|p| p.file).as_deref().unwrap_or("")), Some((16, 9)), cover),
-        (None, None) => vec![icons::icon(icons::IMAGE_FILL, 18.0, t::MUTED).into_any_element()],
+    let face = match &shown {
+        Some(url) => crate::images::revealing(Some(url), crate::images::cache().get(url), &[], None, cover),
+        None => vec![icons::icon(icons::IMAGE_FILL, 18.0, t::MUTED).into_any_element()],
     };
     div()
         .id("dm-theme-picture")
@@ -105,7 +49,7 @@ fn picture_tile(on: bool, cx: &mut Context<Client>) -> AnyElement {
                 .rounded(px(12.0))
                 .overflow_hidden()
                 .border_1()
-                .when(shown.is_none() && uploading.is_none(), |d| d.border_dashed())
+                .when(shown.is_none(), |d| d.border_dashed())
                 .border_color(rgb(t::MUTED))
                 .children(face)
                 .when(on, |d| {
@@ -116,8 +60,8 @@ fn picture_tile(on: bool, cx: &mut Context<Client>) -> AnyElement {
                 }),
         )
         .child(div().text_size(px(t::TEXT_XS)).when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(PICTURE))
-        .on_release(cx.listener(|this, _, _, cx| {
-            choose_picture(this, cx);
+        .on_release(cx.listener(move |_, _, _, cx| {
+            crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Pictures);
             cx.notify();
         }))
         .into_any_element()
@@ -378,7 +322,7 @@ fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BT
         .child(inner)
         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
-            crate::dm_theme_custom::open(draft().as_ref(), who.clone());
+            crate::dm_theme_custom::open(draft().as_ref(), who.clone(), crate::dm_theme_custom::Pane::Colours);
             cx.notify();
         }))
         .into_any_element()
@@ -427,8 +371,8 @@ pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
     let yours = vec![Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None, credit: None }];
     let custom = current.clone().filter(|d| dt::preset(&d.id).is_none() && d.image.is_none());
     let mut first = make(yours, cx);
-    first.push(custom_tile(custom, title, &base, !dark, cx));
-    first.push(picture_tile(current_key == "picture", cx));
+    first.push(custom_tile(custom, title.clone(), &base, !dark, cx));
+    first.push(picture_tile(current_key == "picture", title, cx));
     let mut sections = vec![section(None, None, None, first)];
     if current_key == "picture" {
         sections.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NOT_ENCRYPTED).into_any_element());

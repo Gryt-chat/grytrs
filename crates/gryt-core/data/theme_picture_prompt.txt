@@ -1,0 +1,21 @@
+Make two square pictures for the background of a chat app: a day version and a night version of the same scene.
+
+What it shows: (write what you want here)
+
+Both pictures
+- Square, 2048 x 2048 or as large as you can.
+- Flat vector illustration with clean shapes, soft grain and four or five colours that belong together.
+- Calm and low contrast. Most of the picture is empty, because messages sit on top of it.
+- Everything important is inside the middle half. A phone cuts off the sides and a wide window cuts off the top and bottom.
+- No text, no logos, no frame and no border.
+
+Day version
+- Pale and bright all over. Only small details may be dark.
+
+Night version
+- Exactly the same composition, with the same objects in the same places and the same style.
+- Dark, deep colours all over, with a few small, soft lights. Nothing bright in the middle.
+
+Make the day version first, then edit that picture into the night version, so they match.
+
+An example that works well: "A small campfire with a few logs around it and a kettle hanging over the flames, low and centred. Thin smoke rises into a wide, empty evening sky, with dark fir tops along the bottom edge." The day version uses cream, peach and warm brown. The night version uses near-black browns with a small orange glow.

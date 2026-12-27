@@ -75,8 +75,18 @@ static DM_THEME: std::sync::Mutex<Option<gryt_core::dm_theme::DmTheme>> = std::s
 static DM_LOOK: std::sync::RwLock<Option<gryt_core::dm_theme::Look>> = std::sync::RwLock::new(None);
 static DM_PICTURE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+// The open DM's own picture for this mode.
 pub fn set_dm_picture(url: Option<String>) {
-    *DM_PICTURE.lock().expect("dm picture") = url;
+    let changed = std::mem::replace(&mut *DM_PICTURE.lock().expect("dm picture"), url.clone()) != url;
+    if changed && dm_theme().is_some_and(|d| d.modes.is_some()) {
+        refresh();
+    }
+}
+
+// How much of the ground covers a theme's picture so the chat reads on it.
+pub fn dm_veil() -> f32 {
+    let modes = dm_theme().and_then(|d| d.modes);
+    modes.map_or(0.0, |m| f32::from(if is_dark() { m.dark.veil } else { m.light.veil }) / 100.0)
 }
 
 pub fn dm_picture() -> Option<String> {
@@ -147,7 +157,11 @@ pub fn refresh() {
     vars.extend(crate::addons::theme_vars());
     let mode = if dark { gryt_core::dm_theme::Mode::Dark } else { gryt_core::dm_theme::Mode::Light };
     let dm = DM_THEME.lock().expect("dm theme").clone();
-    *DM_LOOK.write().expect("dm look") = dm.as_ref().map(|d| gryt_core::dm_theme::look(d, mode));
+    *DM_LOOK.write().expect("dm look") = dm.as_ref().map(|d| {
+        let look = gryt_core::dm_theme::look(d, mode);
+        // A theme made from pictures shows them whole, like Gryt's own artwork.
+        if d.modes.is_some() { gryt_core::dm_theme::Look { art: dm_picture(), ..look } } else { look }
+    });
     let worn = dm.map(|d| gryt_core::dm_theme::app_vars(&d, mode)).unwrap_or_default();
     // The fainter greys belong to the app's own surfaces; on a chat's they'd fall under 4.5:1.
     if let Some(muted) = worn.get("--gryt-neutral-11") {

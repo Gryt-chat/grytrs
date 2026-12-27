@@ -343,31 +343,6 @@ pub fn modes(v: &Value) -> Option<Modes> {
     Some(Modes { light: mode_look(&v["light"], Mode::Light)?, dark: mode_look(&v["dark"], Mode::Dark)? })
 }
 
-fn chroma(hex: &str) -> f64 {
-    let ch = |i: usize| f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0));
-    let c = [ch(1), ch(3), ch(5)];
-    c.iter().cloned().fold(f64::MIN, f64::max) - c.iter().cloned().fold(f64::MAX, f64::min)
-}
-
-// Mixed towards black until white text reads on it.
-fn under_white(hex: &str) -> String {
-    (0..=100).map(|i| mix(hex, "#000000", f64::from(i) / 100.0)).find(|c| contrast(c, "#ffffff") >= MIN_CONTRAST).unwrap_or_else(|| "#000000".into())
-}
-
-// A theme built around a picture: bubbles from the two colours that stay most vivid once white reads on them.
-pub fn from_picture(file: &str, colours: &[u32]) -> DmTheme {
-    let mut hex: Vec<String> = colours.iter().map(|c| under_white(&format!("#{:06x}", c & 0xff_ffff))).collect();
-    hex.sort_by(|a, b| chroma(b).total_cmp(&chroma(a)));
-    let first = hex.first().cloned().unwrap_or_else(|| under_white("#4338ca"));
-    let second = hex.iter().skip(1).find(|c| chroma(c) > 24.0 && contrast(c, &first) > 1.15).cloned();
-    let sent = match second {
-        Some(to) => Fill::Gradient { from: first.clone(), to },
-        None => Fill::Solid { color: first.clone() },
-    };
-    let received = (0..=100).map(|i| mix(&mix(&first, "#000000", 0.7), "#000000", f64::from(i) / 100.0)).find(|c| contrast(c, "#ffffff") >= MIN_CONTRAST).unwrap_or_else(|| "#1c1c1c".into());
-    DmTheme { id: "picture".into(), sent, received, background: Background::None, pattern: None, image: Some(Picture { file: file.into(), dark: None }), modes: None }
-}
-
 // A theme from a light and a dark picture. An app that doesn't know modes shows the light picture and these plain colours.
 pub fn from_pictures(light: &str, dark: &str, [day, night]: [ModeLook; 2]) -> DmTheme {
     let sent = fallback(&Fill::Screen { colors: day.sent.clone() });
@@ -590,16 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_theme_reads_in_both_modes_and_round_trips() {
-        let file = "0f8fad5b-d9cb-469f-a165-70867728950e";
-        for colours in [vec![0xff_d6_e0, 0xf4_a2_c0, 0x36_2a_6b], vec![0xff_ff_ff; 6], vec![0x00_00_00], vec![]] {
-            let d = from_picture(file, &colours);
-            assert_eq!(parse(&serde_json::to_value(&d).unwrap()), Some(d.clone()), "{colours:?}");
-            for mode in [Mode::Light, Mode::Dark] {
-                let l = look(&d, mode);
-                assert!(contrast(&l.received, ink(mode)) >= MIN_CONTRAST, "{colours:?} {mode:?}");
-            }
-        }
+    fn a_picture_that_is_no_file_id_is_dropped() {
         assert_eq!(parse(&json!({ "id": "picture", "sent": { "kind": "solid", "color": "#262626" }, "received": "#333333", "background": { "kind": "none" }, "image": { "file": "../etc" } })).unwrap().image, None);
     }
 

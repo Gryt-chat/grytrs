@@ -5,6 +5,9 @@ use crate::theme::oklch::{contrast, hex_to_oklch, oklch_to_hex, rgb_to_hex, Oklc
 // A picture is judged from a square this many pixels wide, cover-cropped from its middle.
 pub const SIDE: usize = 64;
 
+// For an image generator, with one of Gryt's own themes as the example.
+pub const PROMPT: &str = include_str!("../data/theme_picture_prompt.txt");
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hue {
     pub h: f64,
