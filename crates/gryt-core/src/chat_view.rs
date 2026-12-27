@@ -101,6 +101,16 @@ pub fn header_glyph(forum: bool, automated: bool, voice: bool) -> Glyph {
 mod tests {
     use super::*;
 
+    #[test]
+    fn says_who_replied_to_whom() {
+        let to = |who| Some((Some(who), "Wren"));
+        assert_eq!(replied(Some("me"), "Otter", to("me"), "me", false), "You replied to yourself");
+        assert_eq!(replied(Some("me"), "Otter", to("w"), "me", false), "You replied");
+        assert_eq!(replied(Some("w"), "Wren", to("me"), "me", false), "Replied to you");
+        assert_eq!(replied(Some("f"), "Finch", to("w"), "me", true), "Finch replied to Wren");
+        assert_eq!(replied(Some("f"), "Finch", None, "me", true), "Finch replied to a message");
+    }
+
     fn base() -> Placeholder<'static> {
         Placeholder {
             offline_line: None,
@@ -288,6 +298,19 @@ pub fn has_older(of: &crate::protocol::PageOf, got: usize, page: usize) -> bool 
 
 pub fn archive_page(len: usize, shown: usize) -> (usize, bool) {
     (len.saturating_sub(shown), len <= shown)
+}
+
+// Above a reply in Bubbles: who answered whom, the way the phones say it.
+pub fn replied(sender: Option<&str>, name: &str, to: Option<(Option<&str>, &str)>, me: &str, group: bool) -> String {
+    let mine = sender == Some(me);
+    let who = if mine { "You replied".to_string() } else if group { format!("{name} replied") } else { "Replied".into() };
+    match to {
+        None => format!("{who} to a message"),
+        Some((to, _)) if to == sender => format!("{who} to {}", if mine { "yourself" } else { "themself" }),
+        Some((to, _)) if to == Some(me) => format!("{who} to you"),
+        Some((_, author)) if group => format!("{who} to {author}"),
+        Some(_) => who,
+    }
 }
 
 pub const DELETE_TITLE: &str = "Delete message?";

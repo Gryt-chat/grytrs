@@ -72,14 +72,18 @@ pub fn code_fill() -> gpui::Hsla {
     gpui::black().opacity(0.12)
 }
 
-pub fn restyle(line: &mut markdown::Line, sent: bool) {
+pub fn code() -> Option<gpui::Hsla> {
+    t::cupertino().then(code_fill)
+}
+
+pub fn restyle(line: &mut markdown::Line, sent: bool, code: gpui::Hsla) {
     let mentions = std::mem::take(&mut line.pills);
     for (r, h) in line.highlights.iter_mut() {
         if h.color.is_some() && h.color == h.background_color {
             continue;
         }
         if h.background_color.is_some() {
-            h.background_color = Some(code_fill());
+            h.background_color = Some(code);
         }
         if mentions.iter().any(|(m, _)| m.start < r.end && r.start < m.end) {
             h.font_weight = Some(gpui::FontWeight::BOLD);
@@ -395,7 +399,7 @@ pub fn row(
             .py(px(7.0 * s))
             .rounded(px(15.0 * s))
             .map(|d| match screen {
-                Some(colors) => d.child(crate::dm_pattern::window_onto(colors, 15.0 * s)),
+                Some(colors) => d.child(crate::dm_pattern::window_onto(colors, gpui::Corners::all(px(15.0 * s)))),
                 None if glass => d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })),
                 None => d.bg(if sent { sent_paint() } else { fill.into() }),
             })
@@ -415,21 +419,7 @@ pub fn row(
     let dim = 1.0 - 0.5 * crate::chat_motion::amount(&format!("failed:{id}"), m.failed, gryt_core::spring::QUICK);
     let edited = m.was_edited();
     let attachments = m.attachment_count();
-    let bar = {
-        let shown = crate::chat_motion::amount(&format!("bar:{id}"), held || crate::chat_motion::hovered(&id), gryt_core::spring::BOUNCY);
-        let bar_id = id.clone();
-        div()
-            .id(("msg-bar", ix))
-            .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&bar_id, 2, *on))
-            .absolute()
-            .bottom(gpui::relative(1.0))
-            .pb(px(4.0 * shown))
-            .when(sent, |d| d.right_0())
-            .when(!sent, |d| d.left_0())
-            .opacity(shown.clamp(0.0, 1.0))
-            .when(shown <= 0.0, |d| d.invisible())
-            .child(crate::ui::scaled(0.9 + 0.1 * shown, p.toolbar.child(crate::probe::probe(format!("msg-bar:{id}")))))
-    };
+    let bar = super::hover_bar(ix, &id, held, p.toolbar, if sent { super::BarAt::Right } else { super::BarAt::Left });
 
     let column = div()
         .id(("msg-box", ix))
