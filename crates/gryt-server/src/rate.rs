@@ -33,6 +33,8 @@ const EDIT: Rule = rule(20, 60_000, 1.0, 10.0, 2_000);
 pub(crate) const FETCH: Rule = rule(15, 10_000, 0.3, 8.0, 1_500);
 pub(crate) const SEARCH: Rule = rule(20, 10_000, 0.4, 8.0, 1_500);
 pub(crate) const TYPING: Rule = rule(30, 10_000, 0.2, 6.0, 1_500);
+// Every keystroke and caret move while editing a page together.
+const DRAFT: Rule = rule(600, 10_000, 0.05, 30.0, 1_500);
 pub(crate) const LIST: Rule = rule(20, 30_000, 0.5, 8.0, 2_000);
 pub(crate) const SEEN: Rule = rule(60, 60_000, 0.3, 10.0, 1_500);
 const DM_OPEN: Rule = rule(10, 60_000, 1.0, 10.0, 3_000);
@@ -122,7 +124,8 @@ fn admin_rule(event: &str) -> Option<&'static Rule> {
         | "server:bots:revoke" | "server:bots:policy:set" | "server:channels:upsert" | "server:channels:look" | "server:channels:delete" | "server:channels:reorder"
         | "server:channels:scope:set" | "server:channels:scope:follow" | "server:folders:scope:set" | "server:permissions:template:save"
         | "server:permissions:template:delete" | "server:sidebar:item:upsert" | "server:sidebar:item:delete" | "server:sidebar:reorder"
-        | "readme:get" | "readme:save" | "readme:set" | "readme:delete" | "readme:agree" => &SETTINGS,
+        | "readme:get" | "readme:save" | "readme:set" | "readme:delete" | "readme:agree" | "readme:draft:join" | "readme:draft:files" => &SETTINGS,
+        "readme:draft:op" | "readme:draft:cursor" | "readme:draft:title" | "readme:draft:leave" => &DRAFT,
         _ => return None,
     })
 }

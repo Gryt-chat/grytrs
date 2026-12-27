@@ -71,6 +71,7 @@ mod roles_admin;
 mod search;
 mod send;
 mod readme;
+mod readme_draft;
 mod server_art;
 mod server_icon;
 mod sfu;
