@@ -509,6 +509,11 @@ pub async fn fresh_access_token() -> Option<String> {
     fresh_tokens().await.map(|t| t.access_token)
 }
 
+// Approving a new device takes a token at most a minute old, so this always asks for a new one.
+pub async fn new_access_token() -> Option<String> {
+    refresh_stored(&stored()?, &oidc::token_url(&issuer())).await.ok().map(|t| t.access_token)
+}
+
 fn keep_fresh() {
     std::thread::spawn(|| {
         let mut failures = 0;

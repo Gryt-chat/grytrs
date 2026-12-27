@@ -294,7 +294,7 @@ pub fn approve(c: &Client) {
         }
     };
     let access_token: Option<Box<dyn FnOnce() -> pa::BoxFuture<Option<String>> + Send>> =
-        envelope.account.as_ref().map(|_| Box::new(|| Box::pin(async { crate::account::fresh_access_token().await }) as pa::BoxFuture<Option<String>>) as _);
+        envelope.account.as_ref().map(|_| Box::new(|| Box::pin(async { crate::account::new_access_token().await }) as pa::BoxFuture<Option<String>>) as _);
     let _ = tx.send(Approval { envelope, access_token });
 }
 
