@@ -15360,7 +15360,7 @@ fn main() {
                 });
                 let readme_body = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), "Write like in chat. Paste a link or a file, or type @ # :");
-                    (f.min_rows, f.writes_page) = (18, true);
+                    (f.min_rows, f.writes_page, f.live) = (18, true, true);
                     f
                 });
                 let create_tag = cx.new(|cx| {

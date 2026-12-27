@@ -245,6 +245,8 @@ pub struct Composer {
     // Undo and redo go to whoever holds the field, as when a page is edited together.
     pub shared_history: bool,
     pub others: Vec<Other>,
+    // Draws markdown as the page will show it, with the marks hidden off the caret's lines.
+    pub live: bool,
 }
 
 // Somebody else's caret and selection, in this field's text.
@@ -509,6 +511,7 @@ impl Composer {
             step: None,
             shared_history: false,
             others: Vec::new(),
+            live: false,
         }
     }
 
@@ -949,7 +952,7 @@ impl Composer {
     fn step_row(&mut self, rows: f32, select: bool, cx: &mut Context<Self>) -> bool {
         let Some(laid) = self.last_layout.as_ref().filter(|l| l.text == self.content) else { return false };
         let at = laid.point_for(self.cursor());
-        let y = at.y + laid.line_height * (rows + 0.5);
+        let y = at.y + laid.lh_at(self.cursor()) * (rows + 0.5);
         if y < px(0.0) || y > laid.height() {
             return false;
         }
@@ -961,7 +964,7 @@ impl Composer {
     fn row_edge(&self, end: bool) -> Option<usize> {
         let laid = self.last_layout.as_ref().filter(|l| l.text == self.content && self.multiline())?;
         let at = laid.point_for(self.cursor());
-        Some(laid.index_at(point(if end { px(1.0e6) } else { px(0.0) }, at.y + laid.line_height * 0.5)))
+        Some(laid.index_at(point(if end { px(1.0e6) } else { px(0.0) }, at.y + laid.lh_at(self.cursor()) * 0.5)))
     }
 
     fn typing_target(&self) -> Option<(String, Option<String>)> {
@@ -2091,7 +2094,7 @@ impl EntityInputHandler for Composer {
         let top = bounds.top() - self.scroll_y;
         Some(Bounds::from_corners(
             point(bounds.left() + a.x - self.scroll_x, top + a.y),
-            point(bounds.left() + b.x - self.scroll_x, top + b.y + laid.line_height),
+            point(bounds.left() + b.x - self.scroll_x, top + b.y + laid.lh_at(range.end)),
         ))
     }
 
@@ -2125,40 +2128,96 @@ impl Focusable for Composer {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Deco {
+    None,
+    Bullet,
+    Quote,
+    Code,
+    Rule,
+}
+
+struct Row {
+    start: usize,
+    len: usize,
+    y: Pixels,
+    x: Pixels,
+    lh: Pixels,
+    lift: Pixels,
+    // (offset in the text, offset in the line drawn, length) of each piece shown; None shows the text as it is.
+    shown: Option<Vec<(usize, usize, usize)>>,
+    deco: Deco,
+    line: WrappedLine,
+}
+
+impl Row {
+    fn shown_at(&self, local: usize) -> usize {
+        let Some(shown) = &self.shown else { return local.min(self.line.len()) };
+        let mut end = 0;
+        for &(c, s, n) in shown {
+            if local < c {
+                return s;
+            }
+            if local <= c + n {
+                return s + local - c;
+            }
+            end = s + n;
+        }
+        end
+    }
+
+    fn text_at(&self, at: usize) -> usize {
+        let Some(shown) = &self.shown else { return at.min(self.len) };
+        shown.iter().find(|&&(_, s, n)| at < s + n).map_or(self.len, |&(c, s, _)| c + at.saturating_sub(s))
+    }
+
+    fn height(&self) -> Pixels {
+        self.line.size(self.lh).height
+    }
+}
+
 struct Laid {
     text: SharedString,
-    rows: Vec<(usize, WrappedLine, Pixels)>,
+    rows: Vec<Row>,
     line_height: Pixels,
 }
 
 impl Laid {
-    fn row_of(&self, ix: usize) -> Option<&(usize, WrappedLine, Pixels)> {
-        self.rows.iter().rev().find(|(start, _, _)| *start <= ix).or(self.rows.first())
+    fn row_of(&self, ix: usize) -> Option<&Row> {
+        self.rows.iter().rev().find(|r| r.start <= ix).or(self.rows.first())
+    }
+
+    fn lh_at(&self, ix: usize) -> Pixels {
+        self.row_of(ix).map_or(self.line_height, |r| r.lh)
     }
 
     fn point_for(&self, ix: usize) -> gpui::Point<Pixels> {
-        let Some((start, line, y)) = self.row_of(ix) else { return point(px(0.0), px(0.0)) };
-        let at = line.position_for_index(ix.saturating_sub(*start).min(line.len()), self.line_height).unwrap_or_default();
-        point(at.x, at.y + *y)
+        let Some(r) = self.row_of(ix) else { return point(px(0.0), px(0.0)) };
+        let at = r.line.position_for_index(r.shown_at(ix.saturating_sub(r.start)), r.lh).unwrap_or_default();
+        point(r.x + at.x, r.y + at.y)
     }
 
     fn index_at(&self, at: gpui::Point<Pixels>) -> usize {
-        let Some((start, line, y)) = self.rows.iter().rev().find(|(_, _, y)| *y <= at.y).or(self.rows.first()) else { return 0 };
-        let local = point(at.x, (at.y - *y).max(px(0.0)).min(line.size(self.line_height).height - px(1.0)));
-        let ix = match line.closest_index_for_position(local, self.line_height) {
+        let Some(r) = self.rows.iter().rev().find(|r| r.y <= at.y).or(self.rows.first()) else { return 0 };
+        let local = point(at.x - r.x, (at.y - r.y).max(px(0.0)).min(r.height() - px(1.0)));
+        let ix = match r.line.closest_index_for_position(local, r.lh) {
             Ok(ix) | Err(ix) => ix,
         };
-        (start + ix.min(line.len())).min(self.text.len())
+        (r.start + r.text_at(ix.min(r.line.len()))).min(self.text.len())
     }
 
     fn height(&self) -> Pixels {
-        self.rows.last().map_or(self.line_height, |(_, line, y)| *y + line.size(self.line_height).height)
+        self.rows.last().map_or(self.line_height, |r| r.y + r.height())
+    }
+
+    // Top, height and left edge of each line on screen, wrapped ones included.
+    fn visual(&self) -> impl Iterator<Item = (Pixels, Pixels, Pixels)> + '_ {
+        self.rows.iter().flat_map(|r| (0..r.line.wrap_boundaries.len() + 1).map(move |k| (r.y + r.lh * k as f32, r.lh, r.x)))
     }
 }
 
 // Puts the middle of the capitals on the middle of the line box, from the font's own metrics.
-fn optical_lift(laid: &Laid, window: &Window) -> Pixels {
-    let Some((_, line, _)) = laid.rows.first() else { return px(0.0) };
+fn optical_lift(line: &WrappedLine, window: &Window) -> Pixels {
     let l = &line.unwrapped_layout;
     let font = window.text_system().resolve_font(&window.text_style().font());
     (l.ascent - l.descent - window.text_system().cap_height(font, l.font_size)) / 2.0
@@ -2170,13 +2229,131 @@ fn shape(text: SharedString, runs: &[TextRun], font_size: Pixels, wrap: Option<P
     let rows = lines
         .into_iter()
         .map(|line| {
-            let (at, top) = (start, y);
-            start += line.len() + 1;
-            y += line.size(line_height).height;
-            (at, line, top)
+            let row = Row { start, len: line.len(), y, x: px(0.0), lh: line_height, lift: optical_lift(&line, window), shown: None, deco: Deco::None, line };
+            start += row.len + 1;
+            y += row.height();
+            row
         })
         .collect();
     Laid { text, rows, line_height }
+}
+
+struct Look {
+    font: gpui::Font,
+    colour: gpui::Hsla,
+    size: Pixels,
+    line_height: Pixels,
+}
+
+// The page as it reads, one row per source line. Lines the selection touches keep their marks, faded.
+fn shape_live(text: &SharedString, active: Range<usize>, pills: &[Range<usize>], marked: Option<&Range<usize>>, look: &Look, wrap: Option<Pixels>, window: &Window) -> Laid {
+    use gryt_core::md_live::Block;
+    let mut rows = Vec::new();
+    let mut y = px(0.0);
+    for l in gryt_core::md_live::lines(text) {
+        let on = l.range.start <= active.end && active.start <= l.range.end;
+        let heading = match l.block {
+            Block::Heading(n) => Some(n),
+            _ => None,
+        };
+        let (scale, deco, indent) = match l.block {
+            Block::Heading(1) => (1.68, Deco::None, 0.0),
+            Block::Heading(2) => (1.44, Deco::None, 0.0),
+            Block::Heading(_) => (1.32, Deco::None, 0.0),
+            Block::Bullet => (1.0, Deco::Bullet, 22.0),
+            Block::Quote => (1.0, Deco::Quote, 14.0),
+            Block::Code | Block::Fence => (0.9, Deco::Code, 12.0),
+            Block::Rule if !on => (1.0, Deco::Rule, 0.0),
+            Block::Rule | Block::Body => (1.0, Deco::None, 0.0),
+        };
+        let size = look.size * scale;
+        let lh = if heading.is_some() { size * 1.4 } else { look.line_height };
+        let mut cuts = vec![l.range.start, l.range.end];
+        for r in l.marks.iter().chain(l.spans.iter().map(|(r, _)| r)).chain(pills).chain(marked) {
+            cuts.extend([r.start, r.end]);
+        }
+        cuts.retain(|c| (l.range.start..=l.range.end).contains(c));
+        cuts.sort_unstable();
+        cuts.dedup();
+        let (mut drawn, mut runs, mut shown, mut lead) = (String::new(), Vec::new(), Vec::<(usize, usize, usize)>::new(), None);
+        for w in cuts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let mark = l.marks.iter().any(|m| m.start <= a && b <= m.end);
+            if mark && !on {
+                continue;
+            }
+            let st = l.spans.iter().rev().find(|(r, _)| r.start <= a && b <= r.end).map(|(_, s)| *s).unwrap_or_default();
+            let mono = st.code || matches!(l.block, Block::Code | Block::Fence);
+            let bold = st.bold || heading.is_some_and(|n| n < 3);
+            let family = if mono {
+                t::font_mono()
+            } else if heading == Some(3) && !bold && !st.italic {
+                t::font_body_semibold()
+            } else {
+                t::face(bold, st.italic)
+            };
+            let weight = if bold { gpui::FontWeight::BOLD } else if heading.is_some() { gpui::FontWeight::SEMIBOLD } else { look.font.weight };
+            let style = if st.italic { gpui::FontStyle::Italic } else { gpui::FontStyle::Normal };
+            let mut run = TextRun { len: b - a, font: gpui::Font { family: family.into(), weight, style, ..look.font.clone() }, color: look.colour, ..Default::default() };
+            if mark || l.block == Block::Fence {
+                run.color = rgb(t::NEUTRAL_10).into();
+            } else if pills.iter().any(|p| p.start <= a && b <= p.end) {
+                run.font = gpui::Font { family: t::font_body_semibold().into(), weight: gpui::FontWeight::SEMIBOLD, ..look.font.clone() };
+                run.color = rgb(t::ACCENT_11).into();
+            } else {
+                if l.block == Block::Quote {
+                    run.color = rgb(t::NEUTRAL_11).into();
+                }
+                if st.link {
+                    run.color = rgb(t::ACCENT_11).into();
+                    run.underline = Some(UnderlineStyle { color: None, thickness: px(1.0), wavy: false });
+                }
+                if st.code || st.spoiler {
+                    run.background_color = Some(rgb(if st.code { t::NEUTRAL_6 } else { t::NEUTRAL_7 }).into());
+                }
+                if st.strike {
+                    run.strikethrough = Some(gpui::StrikethroughStyle { thickness: px(1.0), color: None });
+                }
+            }
+            if marked.is_some_and(|m| m.start <= a && b <= m.end) {
+                run.underline = Some(UnderlineStyle { color: Some(run.color), thickness: px(1.0), wavy: false });
+            }
+            if mark && a == l.range.start && matches!(l.block, Block::Bullet | Block::Quote) {
+                lead = Some(b - a);
+            }
+            let (c, at) = (a - l.range.start, drawn.len());
+            match shown.last_mut() {
+                Some((pc, ps, n)) if *pc + *n == c && *ps + *n == at => *n += b - a,
+                _ => shown.push((c, at, b - a)),
+            }
+            drawn.push_str(&text[a..b]);
+            runs.push(run);
+        }
+        let wrap = wrap.map(|w| (w - px(indent)).max(px(40.0)));
+        let Some(line) = window.text_system().shape_text(drawn.into(), size, &runs, wrap, None).ok().and_then(|v| v.into_iter().next()) else { continue };
+        // A shown "- " or "> " hangs left of the text, so the words stay where they were.
+        let (x, deco) = match lead {
+            Some(n) => ((px(indent) - line.position_for_index(n, lh).unwrap_or_default().x).max(px(0.0)), Deco::None),
+            None => (px(indent), deco),
+        };
+        if heading.is_some() && !rows.is_empty() {
+            y += size * 0.4;
+        }
+        let row = Row { start: l.range.start, len: l.range.len(), y, x, lh, lift: optical_lift(&line, window), shown: Some(shown), deco, line };
+        y += row.height();
+        rows.push(row);
+    }
+    Laid { text: text.clone(), rows, line_height: look.line_height }
+}
+
+// Dark text on the light cursor colours, white on the rest.
+fn ink(colour: u32) -> u32 {
+    let lin = |c: u32| {
+        let c = (c & 0xff) as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let l = 0.2126 * lin(colour >> 16) + 0.7152 * lin(colour >> 8) + 0.0722 * lin(colour);
+    if l > 0.4 { 0x21201c } else { 0xffffff }
 }
 
 fn grow(state: &mut Option<crate::transition::Transition>, natural: f32) -> f32 {
@@ -2206,17 +2383,17 @@ struct OtherPaint {
     name: SharedString,
 }
 
-fn bands(laid: &Laid, range: Range<usize>, line_height: Pixels, at: &dyn Fn(gpui::Point<Pixels>) -> gpui::Point<Pixels>, colour: gpui::Hsla) -> Vec<PaintQuad> {
+fn bands(laid: &Laid, range: Range<usize>, at: &dyn Fn(gpui::Point<Pixels>) -> gpui::Point<Pixels>, colour: gpui::Hsla) -> Vec<PaintQuad> {
     let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
-    let mut quads = Vec::new();
-    let mut y = a.y;
-    while y <= b.y {
-        let x0 = if y == a.y { a.x } else { px(0.0) };
-        let x1 = if y == b.y { b.x } else { laid.point_for(laid.index_at(point(px(1.0e6), y + line_height * 0.5))).x + px(4.0) };
-        quads.push(fill(Bounds::from_corners(at(point(x0, y)), at(point(x1, y + line_height))), colour));
-        y += line_height;
-    }
-    quads
+    let near = |p: Pixels, q: Pixels| (p - q).abs() < px(0.5);
+    laid.visual()
+        .filter(|&(top, _, _)| top > a.y - px(0.5) && top < b.y + px(0.5))
+        .map(|(top, lh, x)| {
+            let x0 = if near(top, a.y) { a.x } else { x };
+            let x1 = if near(top, b.y) { b.x } else { laid.point_for(laid.index_at(point(px(1.0e6), top + lh * 0.5))).x + px(4.0) };
+            fill(Bounds::from_corners(at(point(x0, top)), at(point(x1, top + lh))), colour)
+        })
+        .collect()
 }
 
 impl IntoElement for Line {
@@ -2255,8 +2432,11 @@ impl Element for Line {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
         let rows = self.composer.read(cx).min_rows;
+        let live = self.composer.read(cx).live;
         let folded = self.composer.update(cx, |c, cx| c.folded(window, cx));
-        let (least, most) = if rows > 0 {
+        let (least, most) = if rows > 0 && live {
+            (line_height * rows as f32, px(1.0e6))
+        } else if rows > 0 {
             (line_height * rows as f32, line_height * rows as f32)
         } else if folded {
             (line_height, line_height)
@@ -2271,8 +2451,13 @@ impl Element for Line {
             });
             let c = composer.read(cx);
             let text = if c.content.is_empty() { c.placeholder.clone() } else { c.content.clone() };
-            let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, ..Default::default() };
-            let laid = shape(text, &[run], font_size, width, line_height, window);
+            let laid = if live && !c.content.is_empty() && !c.masked {
+                let look = Look { font: text_style.font(), colour: text_style.color, size: font_size, line_height };
+                shape_live(&c.content, c.selected_range.clone(), &[], None, &look, width, window)
+            } else {
+                let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, ..Default::default() };
+                shape(text, &[run], font_size, width, line_height, window)
+            };
             let natural = laid.height().min(most).max(least);
             if rows > 0 {
                 return size(width.unwrap_or_default(), natural);
@@ -2353,20 +2538,27 @@ impl Element for Line {
         }
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
-        let mut laid = shape(display, &runs, font_size, wrap, line_height, window);
+        let live = composer.live && composer.multiline() && !composer.content.is_empty() && !composer.masked;
+        let mut laid = if live {
+            let look = Look { font: style.font(), colour: style.color, size: font_size, line_height };
+            shape_live(&display, selected.clone(), &pills, marked.as_ref(), &look, wrap, window)
+        } else {
+            shape(display, &runs, font_size, wrap, line_height, window)
+        };
         if composer.masked && !real.is_empty() {
             laid.text = real;
         }
 
         let caret = laid.point_for(cursor);
+        let caret_lh = laid.lh_at(cursor);
         // Rounding can leave the box a hair under one line, and the scroll would then flip every frame.
         let room = bounds.size.height.max(line_height);
         let mut scroll = composer.scroll_y;
         let follow = composer.wheeled != Some((cursor, composer.content.len()));
         if follow && caret.y < scroll {
             scroll = caret.y;
-        } else if follow && caret.y + line_height > scroll + room {
-            scroll = caret.y + line_height - room;
+        } else if follow && caret.y + caret_lh > scroll + room {
+            scroll = caret.y + caret_lh - room;
         }
         let fade = composer.fold && laid.height() > line_height + px(0.5);
         let scroll = if composer.fold { px(0.0) } else { scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0)) };
@@ -2381,9 +2573,9 @@ impl Element for Line {
 
         let highlight = t::selection();
         let (selection, cursor) = if selected.is_empty() {
-            (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), line_height)), rgb(t::ACCENT))))
+            (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), caret_lh)), rgb(t::ACCENT))))
         } else {
-            (bands(&laid, selected.clone(), line_height, &at, highlight.into()), None)
+            (bands(&laid, selected.clone(), &at, highlight.into()), None)
         };
         let end = laid.text.len();
         let others = composer
@@ -2393,8 +2585,8 @@ impl Element for Line {
                 let (a, h) = (o.anchor.min(end), o.head.min(end));
                 let tint = gpui::Hsla::from(rgb(o.colour)).opacity(0.25);
                 OtherPaint {
-                    bands: if a == h { Vec::new() } else { bands(&laid, a.min(h)..a.max(h), line_height, &at, tint) },
-                    caret: Bounds::new(at(laid.point_for(h)), size(px(2.0), line_height)),
+                    bands: if a == h { Vec::new() } else { bands(&laid, a.min(h)..a.max(h), &at, tint) },
+                    caret: Bounds::new(at(laid.point_for(h)), size(px(2.0), laid.lh_at(h))),
                     colour: o.colour,
                     name: o.name.clone(),
                 }
@@ -2428,7 +2620,6 @@ impl Element for Line {
         let scroll_x = prepaint.scroll_x;
         let multiline = self.composer.read(cx).multiline();
         let laid = std::mem::replace(&mut prepaint.laid, Laid { text: SharedString::default(), rows: Vec::new(), line_height });
-        let lift = optical_lift(&laid, window);
         let selection = std::mem::take(&mut prepaint.selection);
         let cursor = prepaint.cursor.take();
         let pills = std::mem::take(&mut prepaint.pills);
@@ -2436,12 +2627,29 @@ impl Element for Line {
         let others = std::mem::take(&mut prepaint.others);
         let font = f32::from(window.text_style().font_size.to_pixels(window.rem_size()));
         let draw = |window: &mut Window, cx: &mut App| {
+            let left = bounds.origin.x - scroll_x;
+            for r in &laid.rows {
+                let top = bounds.origin.y + r.y - scroll;
+                match r.deco {
+                    Deco::Code => window.paint_quad(fill(Bounds::new(point(left, top), size(bounds.size.width, r.height())), rgb(t::NEUTRAL_1))),
+                    Deco::Quote => window.paint_quad(fill(Bounds::new(point(left, top), size(px(3.0), r.height())), rgb(t::ACCENT_9))),
+                    Deco::Rule => window.paint_quad(fill(Bounds::new(point(left, top + r.lh / 2.0), size(bounds.size.width, px(1.0))), rgb(t::NEUTRAL_6))),
+                    Deco::Bullet => {
+                        let run = TextRun { len: '\u{2022}'.len_utf8(), font: window.text_style().font(), color: rgb(t::NEUTRAL_12).into(), ..Default::default() };
+                        let dot = window.text_system().shape_line("\u{2022}".into(), px(font), &[run], None);
+                        let _ = dot.paint(point(left + px(8.0), top - r.lift), r.lh, gpui::TextAlign::Left, None, window, cx);
+                    }
+                    Deco::None => {}
+                }
+                let _ = r.line.paint_background(point(left + r.x, top - r.lift), r.lh, gpui::TextAlign::Left, None, window, cx);
+            }
             for p in &pills {
                 let (a, b) = (laid.point_for(p.start), laid.point_for(p.end));
                 if a.y != b.y {
                     continue;
                 }
-                let pill = Bounds::new(point(bounds.origin.x + a.x - scroll_x - px(2.0), bounds.origin.y + a.y - scroll - lift), gpui::size(b.x - a.x + px(4.0), line_height));
+                let lift = laid.row_of(p.start).map_or(px(0.0), |r| r.lift);
+                let pill = Bounds::new(point(bounds.origin.x + a.x - scroll_x - px(2.0), bounds.origin.y + a.y - scroll - lift), gpui::size(b.x - a.x + px(4.0), laid.lh_at(p.start)));
                 window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::radius_sm())));
             }
             for quad in selection {
@@ -2450,8 +2658,8 @@ impl Element for Line {
             for q in others.iter().flat_map(|o| o.bands.iter()) {
                 window.paint_quad(q.clone());
             }
-            for (_, line, y) in &laid.rows {
-                line.paint(point(bounds.origin.x - scroll_x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
+            for r in &laid.rows {
+                r.line.paint(point(left + r.x, bounds.origin.y + r.y - scroll - r.lift), r.lh, gpui::TextAlign::Left, None, window, cx)
                     .expect("painting a shaped line");
             }
             for (range, url) in &emoji {
@@ -2462,27 +2670,30 @@ impl Element for Line {
                 let side = font * 1.4;
                 let Some(picture) = crate::chat::emoji_picture(url, cx) else {
                     let x = f32::from(bounds.origin.x - scroll_x + (a.x + b.x) / 2.0) - side / 2.0;
-                    let at = Bounds::new(point(px(x), bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0), size(px(side), px(side)));
+                    let at = Bounds::new(point(px(x), bounds.origin.y + a.y - scroll + (laid.lh_at(range.start) - px(side)) / 2.0), size(px(side), px(side)));
                     window.paint_quad(gpui::fill(at, rgb(t::NEUTRAL_4)).corner_radii(px(side / 2.0)));
                     continue;
                 };
                 let dims = picture.size(0);
                 let wide = side * dims.width.0 as f32 / (dims.height.0 as f32).max(1.0);
                 let x = f32::from(bounds.origin.x - scroll_x + (a.x + b.x) / 2.0) - wide / 2.0;
-                let top = bounds.origin.y + a.y - scroll + (line_height - px(side)) / 2.0;
+                let top = bounds.origin.y + a.y - scroll + (laid.lh_at(range.start) - px(side)) / 2.0;
                 let at = Bounds::new(point(px(x), top), size(px(wide), px(side)));
                 let _ = window.paint_image(at, at, gpui::Corners::default(), picture.clone(), crate::emoji_motion::frame(&picture, window), false);
             }
             for o in &others {
                 window.paint_quad(fill(o.caret, rgb(o.colour)));
-                let run = TextRun { len: o.name.len(), font: gpui::Font { family: t::font_body_semibold().into(), weight: gpui::FontWeight::SEMIBOLD, ..window.text_style().font() }, color: rgb(0xffffff).into(), ..Default::default() };
+                let run = TextRun { len: o.name.len(), font: gpui::Font { family: t::font_body_semibold().into(), weight: gpui::FontWeight::SEMIBOLD, ..window.text_style().font() }, color: rgb(ink(o.colour)).into(), ..Default::default() };
                 let label = window.text_system().shape_line(o.name.clone(), px(11.0), &[run], None);
-                let tall = px(16.0);
+                let tall = px(17.0);
                 // Above the caret, unless that's off the top of the box.
-                let y = if o.caret.top() - tall < bounds.top() { o.caret.bottom() } else { o.caret.top() - tall };
-                let tag = Bounds::new(point(o.caret.left(), y), size(label.width() + px(8.0), tall));
-                window.paint_quad(fill(tag, rgb(o.colour)).corner_radii(px(3.0)));
-                let _ = label.paint(point(tag.left() + px(4.0), y), tall, gpui::TextAlign::Left, None, window, cx);
+                let above = o.caret.top() - tall >= bounds.top();
+                let y = if above { o.caret.top() - tall } else { o.caret.bottom() };
+                let tag = Bounds::new(point(o.caret.left(), y), size(label.width() + px(10.0), tall));
+                let (r, flat) = (px(4.0), px(0.0));
+                let corners = if above { gpui::Corners { top_left: r, top_right: r, bottom_right: r, bottom_left: flat } } else { gpui::Corners { top_left: flat, top_right: r, bottom_right: r, bottom_left: r } };
+                window.paint_quad(fill(tag, rgb(o.colour)).corner_radii(corners));
+                let _ = label.paint(point(tag.left() + px(5.0), y), tall, gpui::TextAlign::Left, None, window, cx);
             }
             if focus.is_focused(window) && !self.composer.read(cx).disabled {
                 if let Some(cursor) = cursor {

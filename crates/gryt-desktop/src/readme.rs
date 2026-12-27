@@ -24,7 +24,7 @@ pub struct Fields {
 
 // A page being edited together: who else is in it, and whether it says something other than what's published.
 pub struct Draft {
-    pub faces: Vec<(gpui::SharedString, u32)>,
+    pub faces: Vec<(gpui::SharedString, u32, String)>,
     pub differs: bool,
     pub published: (String, String),
 }
@@ -284,7 +284,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
                     cx.notify();
                 }))
             }))
-            .children(draft.map(faces))
+            .children(draft.map(|d| faces(d, view)))
             .children(draft.filter(|d| d.differs).map(|d| {
                 let published = d.published.clone();
                 icon_text("readme-discard", Tone::Neutral, icons::ARROW_COUNTER_CLOCKWISE_BOLD, "Discard changes").on_release(cx.listener(move |this, _, window, cx| {
@@ -338,25 +338,26 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
         .into_any_element()
 }
 
-// The other people editing, as coloured initials.
-fn faces(d: &Draft) -> gpui::AnyElement {
+// The other people editing, ringed in the colour of their cursor.
+fn faces(d: &Draft, view: &Shared) -> gpui::AnyElement {
     div()
         .flex()
         .items_center()
         .gap_1()
-        .children(d.faces.iter().enumerate().map(|(i, (name, colour))| {
-            let first: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+        .children(d.faces.iter().enumerate().map(|(i, (name, colour, id))| {
+            let member = view.members.iter().find(|m| &m.id == id);
+            let picture = member.and_then(|m| m.avatar.as_deref()).and_then(|f| view.file_url(f, true)).and_then(|url| crate::images::cache().get(&url));
             div()
                 .id(gpui::SharedString::from(format!("readme-face-{i}")))
-                .size(px(24.0))
+                .size(px(26.0))
+                .flex_none()
                 .rounded_full()
+                .border_2()
+                .border_color(rgb(*colour))
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgb(*colour))
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(0xffffff))
-                .child(first)
+                .child(ui::avatar_for(name, member.and_then(|m| m.worn.as_deref()), picture, 20.0))
                 .tooltip(ui::tip(format!("{name} is editing")))
         }))
         .into_any_element()
@@ -970,12 +971,13 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
     let (title, body) = (&fields.title, &fields.body);
     let wide = width > 940.0;
     let has_poll = edit.poll.is_some();
+    let live = body.read(cx).live;
     let mut shown = view.readme.messages.iter().find(|m| Some(&m.message_id) == edit.page_id.as_ref()).cloned().unwrap_or_else(blank);
     shown.conversation_id = edit.channel_id.clone();
     if shown.message_id.is_empty() {
         shown.message_id = "readme-draft".into();
     }
-    shown.text = Some(page_text(body, edit.rules, cx));
+    shown.text = Some(if live { String::new() } else { page_text(body, edit.rules, cx) });
     shown.enriched_attachments = Some(edit.files.clone());
     if edit.poll_changed {
         shown.poll = edit.poll.as_ref().and_then(gryt_core::polls::preview);
@@ -986,6 +988,18 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
             cx.notify();
         }))
     })));
+    let modes = ui::toggle_group().children([(true, "Live"), (false, "Markdown")].map(|(on, label)| {
+        let body = body.clone();
+        ui::toggle(gpui::SharedString::from(format!("readme-mode-{label}")), label, live == on, false).on_release(cx.listener(move |_, _, window, cx| {
+            body.update(cx, |b, cx| {
+                b.live = on;
+                cx.notify();
+            });
+            let focus = body.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+            cx.notify();
+        }))
+    }));
     let insert = |id: &'static str, icon: &'static str, label: &'static str, text: &'static str, cx: &mut Context<Client>| {
         let body = body.clone();
         ui::icon_button(id, Tone::Neutral, Size::Small).aria_label(label).tooltip(ui::tip(label)).child(icons::icon(icon, 16.0, t::TEXT)).on_release(cx.listener(move |_, _, window, cx| {
@@ -1049,7 +1063,7 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
         .flex_1()
         .min_w(px(0.0))
         .children(kinds.map(|k| div().flex().child(k)))
-        .child(title.clone())
+        .child(div().flex().items_center().gap_3().child(div().flex_1().min_w(px(0.0)).child(title.clone())).child(div().flex_none().child(modes)))
         .child(formats)
         .child(
             div()
@@ -1061,6 +1075,21 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
         .children(edit.rules.then(|| rules_rows(view, cx)))
         .child(tools);
     let (drawn, _) = content(&shown, edit.rules, view, &fields.actions, cx);
+    if live {
+        return div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .px_4()
+            .pt_5()
+            .pb(px(48.0))
+            .max_w(px(READ_W + 32.0))
+            .on_action(cx.listener(|this, _: &crate::composer::Undo, window, cx| this.draft_history(false, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::composer::Redo, window, cx| this.draft_history(true, window, cx)))
+            .child(write)
+            .children((!drawn.is_empty()).then(|| div().flex().flex_col().children(drawn)))
+            .into_any_element();
+    }
     let name = title.read(cx).text().trim().to_string();
     let preview = div()
         .flex()
