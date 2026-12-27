@@ -132,7 +132,9 @@ const TEXT_KEYS: [&str; 5] = ["displayName", "description", "avatarMaxBytes", "u
 
 pub fn dirty(view: &Shared, fields: &Fields, cx: &gpui::App) -> bool {
     let staged = view.details.host == view.host && (changes(view).iter().any(Option::is_some) || view.details.invite_colour.is_some() || !view.details.settings.is_empty());
-    staged || typed(fields, cx) != saved_text(&view.overview)
+    // The fields fill when the Settings tab draws, so a dialog opened on Overview has nothing typed.
+    let filled = fields.filled_with.borrow().0 == view.host;
+    staged || (filled && typed(fields, cx) != saved_text(&view.overview))
 }
 
 impl Client {
