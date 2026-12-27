@@ -77,9 +77,6 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
             Panel::NoMatch => note(&dm_rows::no_match_note(&query), false),
             Panel::List => groups(view, &pinned, &unpinned, &shown_hidden, cx),
         })
-        .children(
-            (!friends_tab && !listed.is_empty()).then(footer),
-        )
         .children(crate::filtered_contacts::strip(view, cx))
         .into_any_element()
 }
@@ -305,21 +302,3 @@ fn groups(
     body.into_any_element()
 }
 
-fn footer() -> AnyElement {
-    div()
-        .mt_auto()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.0))
-        .border_t_1()
-        .border_color(rgb(t::BORDER))
-        .px(px(18.0))
-        .pt(px(10.0))
-        .pb(px(14.0))
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::MUTED))
-        .child(icons::icon(icons::SHIELD_CHECK_FILL, 12.0, t::MUTED))
-        .child(dm_rows::PREVIEW_NOTE)
-        .into_any_element()
-}
