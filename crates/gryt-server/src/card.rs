@@ -110,7 +110,7 @@ pub fn poster(value: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-fn is_file_id(id: &str) -> bool {
+pub(crate) fn is_file_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
 }
 

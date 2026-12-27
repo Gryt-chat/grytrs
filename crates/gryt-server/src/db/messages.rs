@@ -354,5 +354,9 @@ pub fn referenced_by_messages(db: &Connection) -> rusqlite::Result<std::collecti
         ids.insert(id?);
     }
     ids.extend(crate::readme::banner_channels(db, None)?.into_iter().map(|(_, f)| f));
+    let themed = "SELECT f FROM (SELECT CASE WHEN json_valid(theme) THEN json_extract(theme, '$.image.file') END AS f FROM conversations) WHERE f IS NOT NULL";
+    for id in db.prepare(themed)?.query_map([], |r| r.get::<_, String>(0))? {
+        ids.insert(id?);
+    }
     Ok(ids)
 }
