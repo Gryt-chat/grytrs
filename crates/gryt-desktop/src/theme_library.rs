@@ -99,7 +99,11 @@ fn preview_size(width: f32) -> gpui::Size<gpui::Pixels> {
 
 // The settings picture of the whole app in this theme, square at the bottom so it can sit atop a card.
 pub(crate) fn card_preview(theme: &GrytTheme, width: f32) -> crate::lazy::Lazy {
-    let swatch = Swatch::of(theme, !crate::appearance::is_dark());
+    preview(theme, width, !crate::appearance::is_dark())
+}
+
+pub(crate) fn preview(theme: &GrytTheme, width: f32, light: bool) -> crate::lazy::Lazy {
+    let swatch = Swatch::of(theme, light);
     crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width, false))
 }
 

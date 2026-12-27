@@ -60,6 +60,10 @@ pub fn menu(view: &Shared, target: &Target, hosts: &[String], cx: &mut Context<C
     items.push(check_item("rail-menu-hide-muted", "Hide muted channels", crate::notify_prefs::hide_muted(&host), move |_, on| crate::notify_prefs::set_hide_muted(&h, on), cx));
     let h = host.clone();
     items.push(check_item("rail-menu-suppress", "Suppress @everyone and @here", crate::notify_prefs::suppress_everyone(&host), move |this, on| this.set_suppress_everyone(&h, on), cx));
+    if crate::server_theme_ui::has_theme(&host) {
+        let h = host.clone();
+        items.push(check_item("rail-menu-theme", gryt_core::server_theme::MENU_ITEM, crate::server_theme_ui::wearing(&host), move |_, on| crate::server_theme_ui::choose_from_menu(&h, on), cx));
+    }
     let h = host.clone();
     items.push(item_in("rail-menu-read", None, "Mark as read".into(), t::TEXT, target.waiting > 0, close, move |this, _, _| this.mark_host_read(&h), cx));
     items.push(rule());

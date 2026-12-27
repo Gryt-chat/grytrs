@@ -113,6 +113,7 @@ static OUTPUT_SENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32:
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
+mod server_theme_ui;
 mod theme_import;
 mod theme_editor;
 mod addons_page;
@@ -671,6 +672,7 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 #[derive(Default, Clone)]
 pub struct Shared {
     pub server_icon: Option<String>,
+    pub server_theme: Option<String>,
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
@@ -11383,6 +11385,7 @@ pub fn shown(mut s: Shared) -> Shared {
     let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
     appearance::set_dm_theme(dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored)));
+    appearance::set_server_theme(server_theme_ui::worn(&s).filter(|_| s.panel != Panel::Messages));
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         if let Some(c) = group_dm::group(&s.host, &id) {
             (s.dm_seal, s.dm_blocked) = group_dm::shown(&group_dm::decision(&s, &c));
@@ -13463,6 +13466,8 @@ impl Render for Client {
                 "profile_discard" => profile::discard_confirm(self, cx),
                 "theme_library_delete_dialog" => pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)),
                 "theme_import_dialog" => pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)),
+                "server_theme_prompt" => pop("server_theme_prompt", &view, |view| server_theme_ui::prompt(view, cx)),
+                "server_theme_chooser" => pop("server_theme_chooser", &view, |_view| server_theme_ui::chooser(cx)),
                 "ptt_modal_dialog" => pop("ptt_modal_dialog", &view, |_view| ptt_modal::dialog(self, cx)),
                 "share_ui_dialog" => pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))),
                 "share_ui_audio_dialog" => share_ui::audio_dialog(cx),
@@ -14088,6 +14093,7 @@ fn spawn_session(
                         Event::InfoUpdated => {
                             if let Some(info) = s.info() {
                                 st.server_icon = info.icon_url.clone();
+                                st.server_theme = info.theme.clone();
                                 st.state.apply_info(info);
                                 addons::announce(&st.host, &st.plugins);
                             }
@@ -14126,6 +14132,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::GetServerSettings);
                                 st.server_id = info.server_id.clone();
                                 st.server_icon = info.icon_url.clone();
+                                st.server_theme = info.theme.clone();
                                 st.state.apply_info(info);
                                 if st.overview.display_name.is_empty() {
                                     st.overview.display_name = info.name.clone();

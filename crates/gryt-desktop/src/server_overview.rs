@@ -270,6 +270,7 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
         .gap_4();
     if shows("profile") {
         page = page.child(crate::server_details::page(view, fields, can_edit, cx));
+        page = page.child(crate::server_theme_ui::overview(view, can_edit, cx));
     }
 
     if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
