@@ -34,8 +34,10 @@ fn dm_fill(sent: bool) -> Option<gryt_core::dm_theme::Fill> {
 
 // A gradient's last stop, where the tail sits at 135 degrees.
 pub fn sent_fill() -> gpui::Rgba {
-    if let Some(gryt_core::dm_theme::Fill::Solid { color: c } | gryt_core::dm_theme::Fill::Gradient { to: c, .. }) = dm_fill(true) {
-        return hex(&c);
+    match dm_fill(true) {
+        Some(gryt_core::dm_theme::Fill::Solid { color: c } | gryt_core::dm_theme::Fill::Gradient { to: c, .. }) => return hex(&c),
+        Some(gryt_core::dm_theme::Fill::Screen { colors }) => return hex(colors.last().map_or("#000000", String::as_str)),
+        None => {}
     }
     gpui::rgb(if t::is_light() { 0x0088ff } else { 0x0091ff })
 }
@@ -139,6 +141,7 @@ pub fn system_row(ix: usize, text: Vec<AnyElement>) -> AnyElement {
 
 // Over glass the tail paints only outside the bubble, plus the gap its round corner leaves, so no spot is tinted twice.
 fn tail(sent: bool, fill: gpui::Rgba, glass: Option<f32>) -> AnyElement {
+    let screen = crate::dm_pattern::screen().filter(|_| sent);
     gpui::canvas(
         |_, _, _| {},
         move |b, _, window, _| {
@@ -155,6 +158,9 @@ fn tail(sent: bool, fill: gpui::Rgba, glass: Option<f32>) -> AnyElement {
             p.line_to(at(-14.0, 0.0));
             p.close();
             let Ok(path) = p.build() else { return };
+            if let Some(colors) = &screen {
+                return window.paint_path(path.clone(), crate::dm_pattern::slice(colors, path.bounds));
+            }
             let Some(a) = glass else { return window.paint_path(path, fill) };
             let (side, below) = if sent { (b.right(), b.left()) } else { (b.left() - px(20.0 * s), b.left()) };
             let beside = gpui::Bounds::new(gpui::point(side, b.top()), gpui::size(px(20.0 * s), b.size.height + px(10.0 * s)));
@@ -365,7 +371,8 @@ pub fn row(
     let people = !sent && (!dm || view.dm_group);
     let s = scale();
     let fill = if sent { sent_fill() } else { received_fill() };
-    let glass = crate::ui::over_picture();
+    let screen = crate::dm_pattern::screen().filter(|_| sent);
+    let glass = crate::ui::over_picture() && screen.is_none();
     let id = m.message_id.clone();
     let held = view.hovering.as_deref() == Some(id.as_str());
     let group = gpui::SharedString::from(format!("m{ix}"));
@@ -387,7 +394,11 @@ pub fn row(
             .px(px(12.0 * s))
             .py(px(7.0 * s))
             .rounded(px(15.0 * s))
-            .map(|d| if glass { d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })) } else { d.bg(if sent { sent_paint() } else { fill.into() }) })
+            .map(|d| match screen {
+                Some(colors) => d.child(crate::dm_pattern::window_onto(colors, 15.0 * s)),
+                None if glass => d.backdrop_glass(crate::ui::bubble_glass(fill, if sent { 0.8 } else { 0.5 })),
+                None => d.bg(if sent { sent_paint() } else { fill.into() }),
+            })
             .text_color(ink(sent))
             .when(has_reactions && quoted, |d| d.mt(px(12.0)))
             .children((tail_after && cards.is_none()).then(|| tail(sent, fill, glass.then_some(if sent { 0.8 } else { 0.5 }))))

@@ -1,0 +1,1671 @@
+[
+ {
+  "id": "rooftop-cat",
+  "name": "Rooftop cat",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c2410c",
+     "#9a3412"
+    ]
+   },
+   "received": "#fff6ee",
+   "background": {
+    "kind": "gradient",
+    "from": "#bfd1e5",
+    "to": "#e19884"
+   },
+   "art": "rooftop-cat-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba74",
+     "#fb923c"
+    ]
+   },
+   "received": "#2b2350",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b0f2e",
+    "to": "#28182d"
+   },
+   "art": "rooftop-cat-dark.webp"
+  }
+ },
+ {
+  "id": "good-dog",
+  "name": "Good dog",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#b91c1c",
+     "#9f1239"
+    ]
+   },
+   "received": "#fdfcf3",
+   "background": {
+    "kind": "gradient",
+    "from": "#dedfc4",
+    "to": "#c2c395"
+   },
+   "art": "good-dog-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fca5a5",
+     "#fda4af"
+    ]
+   },
+   "received": "#2c3a38",
+   "background": {
+    "kind": "gradient",
+    "from": "#111824",
+    "to": "#192427"
+   },
+   "art": "good-dog-dark.webp"
+  }
+ },
+ {
+  "id": "rainy-window",
+  "name": "Rainy window",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#5b4b8a",
+     "#43366b"
+    ]
+   },
+   "received": "#f6f3fb",
+   "background": {
+    "kind": "gradient",
+    "from": "#9398a6",
+    "to": "#9a95a8"
+   },
+   "art": "rainy-window-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c4b5fd",
+     "#a5b4fc"
+    ]
+   },
+   "received": "#2f2c50",
+   "background": {
+    "kind": "gradient",
+    "from": "#101628",
+    "to": "#15182c"
+   },
+   "art": "rainy-window-dark.webp"
+  }
+ },
+ {
+  "id": "sky-islands",
+  "name": "Sky islands",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be3455",
+     "#a83279"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#b2e1e9",
+    "to": "#c6ebe9"
+   },
+   "art": "sky-islands-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fbcfe8",
+     "#fecdd3"
+    ]
+   },
+   "received": "#22315f",
+   "background": {
+    "kind": "gradient",
+    "from": "#091732",
+    "to": "#122445"
+   },
+   "art": "sky-islands-dark.webp"
+  }
+ },
+ {
+  "id": "deep-blue",
+  "name": "Deep blue",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#0e7490",
+     "#155e75"
+    ]
+   },
+   "received": "#fff8e8",
+   "background": {
+    "kind": "gradient",
+    "from": "#c5ecda",
+    "to": "#eed7ae"
+   },
+   "art": "deep-blue-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#67e8f9",
+     "#5eead4"
+    ]
+   },
+   "received": "#0f3b54",
+   "background": {
+    "kind": "gradient",
+    "from": "#062130",
+    "to": "#132f3b"
+   },
+   "art": "deep-blue-dark.webp"
+  }
+ },
+ {
+  "id": "greenhouse",
+  "name": "Greenhouse",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#3f6212",
+     "#166534"
+    ]
+   },
+   "received": "#fffdf5",
+   "background": {
+    "kind": "gradient",
+    "from": "#ddd9c7",
+    "to": "#e0b798"
+   },
+   "art": "greenhouse-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#bef264",
+     "#86efac"
+    ]
+   },
+   "received": "#24392c",
+   "background": {
+    "kind": "gradient",
+    "from": "#152329",
+    "to": "#262323"
+   },
+   "art": "greenhouse-dark.webp"
+  }
+ },
+ {
+  "id": "arcade",
+  "name": "Arcade",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#7e22ce",
+     "#a21caf"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#c7abdf",
+    "to": "#babbd9"
+   },
+   "art": "arcade-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#f0abfc",
+     "#a5b4fc"
+    ]
+   },
+   "received": "#34225f",
+   "background": {
+    "kind": "gradient",
+    "from": "#110c2e",
+    "to": "#181c3a"
+   },
+   "art": "arcade-dark.webp"
+  }
+ },
+ {
+  "id": "doodles",
+  "name": "Doodles",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#4f46e5",
+     "#2563eb"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#dbebfb",
+    "to": "#dcecfc"
+   },
+   "art": "doodles-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#a5b4fc",
+     "#93c5fd"
+    ]
+   },
+   "received": "#232c4d",
+   "background": {
+    "kind": "gradient",
+    "from": "#08122d",
+    "to": "#08112c"
+   },
+   "art": "doodles-dark.webp"
+  }
+ },
+ {
+  "id": "margins",
+  "name": "Margins",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c81e3a",
+     "#9f1239"
+    ]
+   },
+   "received": "#ece7da",
+   "background": {
+    "kind": "gradient",
+    "from": "#f7ebdf",
+    "to": "#efe6dc"
+   },
+   "art": "margins-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fda4af",
+     "#fdba74"
+    ]
+   },
+   "received": "#2b2d34",
+   "background": {
+    "kind": "gradient",
+    "from": "#0a111e",
+    "to": "#0a1220"
+   },
+   "art": "margins-dark.webp"
+  }
+ },
+ {
+  "id": "paper-hearts",
+  "name": "Paper hearts",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#db2777",
+     "#9d174d"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#f4c9bf",
+    "to": "#f4cdc3"
+   },
+   "art": "paper-hearts-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fbcfe8",
+     "#f9a8d4"
+    ]
+   },
+   "received": "#3b1428",
+   "background": {
+    "kind": "gradient",
+    "from": "#301024",
+    "to": "#290d1f"
+   },
+   "art": "paper-hearts-dark.webp"
+  }
+ },
+ {
+  "id": "full-court",
+  "name": "Full court",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#9a3412",
+     "#7c2d12"
+    ]
+   },
+   "received": "#fff8ec",
+   "background": {
+    "kind": "gradient",
+    "from": "#d9925f",
+    "to": "#d7915e"
+   },
+   "art": "full-court-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#ddd6fe",
+     "#c4b5fd"
+    ]
+   },
+   "received": "#2c3349",
+   "background": {
+    "kind": "gradient",
+    "from": "#1b0d0a",
+    "to": "#1d0e0b"
+   },
+   "art": "full-court-dark.webp"
+  }
+ },
+ {
+  "id": "game-plan",
+  "name": "Game plan",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#166534",
+     "#14532d"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#899f75",
+    "to": "#8a9e76"
+   },
+   "art": "game-plan-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#bbf7d0",
+     "#86efac"
+    ]
+   },
+   "received": "#20382d",
+   "background": {
+    "kind": "gradient",
+    "from": "#041705",
+    "to": "#041606"
+   },
+   "art": "game-plan-dark.webp"
+  }
+ },
+ {
+  "id": "cloud-nine",
+  "name": "Cloud nine",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#0369a1",
+     "#1d4ed8",
+     "#6d28d9"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#bbdbf4",
+    "to": "#f6e5e6"
+   },
+   "art": "cloud-nine-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#bae6fd",
+     "#c7d2fe",
+     "#ddd6fe"
+    ]
+   },
+   "received": "#262a55",
+   "background": {
+    "kind": "gradient",
+    "from": "#030b24",
+    "to": "#151a39"
+   },
+   "art": "cloud-nine-dark.webp"
+  }
+ },
+ {
+  "id": "dunes",
+  "name": "Dunes",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be123c",
+     "#c2410c",
+     "#92400e"
+    ]
+   },
+   "received": "#fff7ee",
+   "background": {
+    "kind": "gradient",
+    "from": "#ec9886",
+    "to": "#d2837c"
+   },
+   "art": "dunes-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fda4af",
+     "#fdba74",
+     "#fde68a"
+    ]
+   },
+   "received": "#3a2447",
+   "background": {
+    "kind": "gradient",
+    "from": "#05071e",
+    "to": "#0d0921"
+   },
+   "art": "dunes-dark.webp"
+  }
+ },
+ {
+  "id": "citrus-slices",
+  "name": "Citrus slices",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c2410c",
+     "#4d7c0f"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#f8ecc9",
+    "to": "#fcf1da"
+   },
+   "art": "citrus-slices-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba74",
+     "#bef264"
+    ]
+   },
+   "received": "#22382c",
+   "background": {
+    "kind": "gradient",
+    "from": "#251e15",
+    "to": "#171412"
+   },
+   "art": "citrus-slices-dark.webp"
+  }
+ },
+ {
+  "id": "pixel-village",
+  "name": "Pixel village",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#7c3aed",
+     "#0f766e"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#9ddade",
+    "to": "#9fdadf"
+   },
+   "art": "pixel-village-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c4b5fd",
+     "#99f6e4"
+    ]
+   },
+   "received": "#26305c",
+   "background": {
+    "kind": "gradient",
+    "from": "#081029",
+    "to": "#08102a"
+   },
+   "art": "pixel-village-dark.webp"
+  }
+ },
+ {
+  "id": "block-party",
+  "name": "Block party",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be3f34",
+     "#2b6393"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#fdf3e6",
+    "to": "#fdf3e8"
+   },
+   "art": "block-party-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba9b",
+     "#93c5fd"
+    ]
+   },
+   "received": "#233a56",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b182b",
+    "to": "#0b182a"
+   },
+   "art": "block-party-dark.webp"
+  }
+ },
+ {
+  "id": "picnic",
+  "name": "Picnic",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#b91c1c",
+     "#9f1239"
+    ]
+   },
+   "received": "#fffdf5",
+   "background": {
+    "kind": "gradient",
+    "from": "#a1bf5a",
+    "to": "#a0bd59"
+   },
+   "art": "picnic-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fca5a5",
+     "#fcd9a5"
+    ]
+   },
+   "received": "#20383b",
+   "background": {
+    "kind": "gradient",
+    "from": "#09191d",
+    "to": "#09191d"
+   },
+   "art": "picnic-dark.webp"
+  }
+ },
+ {
+  "id": "night-drive",
+  "name": "Night drive",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#6d28d9",
+     "#be185d"
+    ]
+   },
+   "received": "#fff5fb",
+   "background": {
+    "kind": "gradient",
+    "from": "#a592d4",
+    "to": "#9695b0"
+   },
+   "art": "night-drive-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c4b5fd",
+     "#f9a8d4"
+    ]
+   },
+   "received": "#1c2560",
+   "background": {
+    "kind": "gradient",
+    "from": "#01032b",
+    "to": "#080e2e"
+   },
+   "art": "night-drive-dark.webp"
+  }
+ },
+ {
+  "id": "festival",
+  "name": "Festival",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be123c",
+     "#b45309"
+    ]
+   },
+   "received": "#fff7f0",
+   "background": {
+    "kind": "gradient",
+    "from": "#eaaaae",
+    "to": "#9fb693"
+   },
+   "art": "festival-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fda4af",
+     "#fdba74"
+    ]
+   },
+   "received": "#2a3156",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b1128",
+    "to": "#0b1e28"
+   },
+   "art": "festival-dark.webp"
+  }
+ },
+ {
+  "id": "bubble-tea",
+  "name": "Bubble tea",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#6b4a9e",
+     "#4d7c0f"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#f7e2d2",
+    "to": "#f7e2d2"
+   },
+   "art": "bubble-tea-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#d8b4fe",
+     "#bef264"
+    ]
+   },
+   "received": "#4a2c42",
+   "background": {
+    "kind": "gradient",
+    "from": "#2e1727",
+    "to": "#2e1727"
+   },
+   "art": "bubble-tea-dark.webp"
+  }
+ },
+ {
+  "id": "googly-rocks",
+  "name": "Googly rocks",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#0f6b8a",
+     "#475569"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#fcebd3",
+    "to": "#fcebd4"
+   },
+   "art": "googly-rocks-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba74",
+     "#fcd9a5"
+    ]
+   },
+   "received": "#2c4560",
+   "background": {
+    "kind": "gradient",
+    "from": "#152333",
+    "to": "#132231"
+   },
+   "art": "googly-rocks-dark.webp"
+  }
+ },
+ {
+  "id": "clover",
+  "name": "Clover",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#3f6212",
+     "#166534"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#fae1df",
+    "to": "#fde1e1"
+   },
+   "art": "clover-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#bbe39a",
+     "#86efac"
+    ]
+   },
+   "received": "#501f3f",
+   "background": {
+    "kind": "gradient",
+    "from": "#340f26",
+    "to": "#330c24"
+   },
+   "art": "clover-dark.webp"
+  }
+ },
+ {
+  "id": "ribbons",
+  "name": "Ribbons",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#7e22ce",
+     "#6d28d9"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#fdedd4",
+    "to": "#faede3"
+   },
+   "art": "ribbons-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#d8b4fe",
+     "#fcd34d"
+    ]
+   },
+   "received": "#362a57",
+   "background": {
+    "kind": "gradient",
+    "from": "#1d151f",
+    "to": "#0e0a20"
+   },
+   "art": "ribbons-dark.webp"
+  }
+ },
+ {
+  "id": "moonlit-charms",
+  "name": "Moonlit charms",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#6b2140",
+     "#4a2545"
+    ]
+   },
+   "received": "#f7f3f7",
+   "background": {
+    "kind": "gradient",
+    "from": "#c1b7bd",
+    "to": "#c0b5bc"
+   },
+   "art": "moonlit-charms-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#f0abbf",
+     "#d8b4d8"
+    ]
+   },
+   "received": "#43293a",
+   "background": {
+    "kind": "gradient",
+    "from": "#261722",
+    "to": "#251722"
+   },
+   "art": "moonlit-charms-dark.webp"
+  }
+ },
+ {
+  "id": "cafe-table",
+  "name": "Café table",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#7c4a21",
+     "#5b3318"
+    ]
+   },
+   "received": "#fffaf2",
+   "background": {
+    "kind": "gradient",
+    "from": "#d7b694",
+    "to": "#dab896"
+   },
+   "art": "cafe-table-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#f5c78b",
+     "#e8a867"
+    ]
+   },
+   "received": "#46301f",
+   "background": {
+    "kind": "gradient",
+    "from": "#21120c",
+    "to": "#1e100c"
+   },
+   "art": "cafe-table-dark.webp"
+  }
+ },
+ {
+  "id": "love-letters",
+  "name": "Love letters",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be3a4b",
+     "#9f1239"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#fbeee4",
+    "to": "#faece2"
+   },
+   "art": "love-letters-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fda4af",
+     "#f9a8d4"
+    ]
+   },
+   "received": "#4a1a26",
+   "background": {
+    "kind": "gradient",
+    "from": "#320910",
+    "to": "#32080f"
+   },
+   "art": "love-letters-dark.webp"
+  }
+ },
+ {
+  "id": "paint-day",
+  "name": "Paint day",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#b45309",
+     "#1d5f8a"
+    ]
+   },
+   "received": "#fffaf2",
+   "background": {
+    "kind": "gradient",
+    "from": "#fde7d2",
+    "to": "#fde7d3"
+   },
+   "art": "paint-day-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba74",
+     "#93c5fd"
+    ]
+   },
+   "received": "#2f3b4f",
+   "background": {
+    "kind": "gradient",
+    "from": "#1c2534",
+    "to": "#1c2534"
+   },
+   "art": "paint-day-dark.webp"
+  }
+ },
+ {
+  "id": "pool-lanes",
+  "name": "Pool lanes",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#0e7490",
+     "#0f5f73"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#7cdfdd",
+    "to": "#7ddfde"
+   },
+   "art": "pool-lanes-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fde68a",
+     "#67e8f9"
+    ]
+   },
+   "received": "#0e4a4e",
+   "background": {
+    "kind": "gradient",
+    "from": "#012225",
+    "to": "#012528"
+   },
+   "art": "pool-lanes-dark.webp"
+  }
+ },
+ {
+  "id": "rally",
+  "name": "Rally",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#3f5f4a",
+     "#2f4b6b"
+    ]
+   },
+   "received": "#f7f4ea",
+   "background": {
+    "kind": "gradient",
+    "from": "#839ca8",
+    "to": "#92a7ad"
+   },
+   "art": "rally-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c5dcb8",
+     "#b6cbe3"
+    ]
+   },
+   "received": "#2f4254",
+   "background": {
+    "kind": "gradient",
+    "from": "#1a2934",
+    "to": "#1f2e37"
+   },
+   "art": "rally-dark.webp"
+  }
+ },
+ {
+  "id": "snack-table",
+  "name": "Snack table",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c2410c",
+     "#b91c1c"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#f9e5c5",
+    "to": "#fae8d1"
+   },
+   "art": "snack-table-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fcd34d",
+     "#fca5a5"
+    ]
+   },
+   "received": "#33302b",
+   "background": {
+    "kind": "gradient",
+    "from": "#2d281e",
+    "to": "#201d1b"
+   },
+   "art": "snack-table-dark.webp"
+  }
+ },
+ {
+  "id": "duck-family",
+  "name": "Duck family",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#0f766e",
+     "#3f6212"
+    ]
+   },
+   "received": "#fffdf0",
+   "background": {
+    "kind": "gradient",
+    "from": "#bcdcdd",
+    "to": "#badadd"
+   },
+   "art": "duck-family-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fde68a",
+     "#a7f3d0"
+    ]
+   },
+   "received": "#12355c",
+   "background": {
+    "kind": "gradient",
+    "from": "#03192f",
+    "to": "#061c31"
+   },
+   "art": "duck-family-dark.webp"
+  }
+ },
+ {
+  "id": "frozen-pond",
+  "name": "Frozen pond",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#1d4e89",
+     "#1e3a5f"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#aabecc",
+    "to": "#c4d6e5"
+   },
+   "art": "frozen-pond-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#bfdbfe",
+     "#a5f3fc"
+    ]
+   },
+   "received": "#1d3a63",
+   "background": {
+    "kind": "gradient",
+    "from": "#0d1e32",
+    "to": "#152b46"
+   },
+   "art": "frozen-pond-dark.webp"
+  }
+ },
+ {
+  "id": "ballpark",
+  "name": "Ballpark",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#9a3412",
+     "#7c2d12"
+    ]
+   },
+   "received": "#fffaf0",
+   "background": {
+    "kind": "gradient",
+    "from": "#89a75e",
+    "to": "#88a75e"
+   },
+   "art": "ballpark-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba74",
+     "#f5c09a"
+    ]
+   },
+   "received": "#1f3f29",
+   "background": {
+    "kind": "gradient",
+    "from": "#0c2010",
+    "to": "#0c2010"
+   },
+   "art": "ballpark-dark.webp"
+  }
+ },
+ {
+  "id": "two-owls",
+  "name": "Two owls",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#6d28d9",
+     "#9a3d14"
+    ]
+   },
+   "received": "#fff6f2",
+   "background": {
+    "kind": "gradient",
+    "from": "#a98fb4",
+    "to": "#9f93a9"
+   },
+   "art": "two-owls-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c4b5fd",
+     "#fdba74"
+    ]
+   },
+   "received": "#2f2465",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b082b",
+    "to": "#130f31"
+   },
+   "art": "two-owls-dark.webp"
+  }
+ },
+ {
+  "id": "kick-off",
+  "name": "Kick-off",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#166534",
+     "#14532d"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#8db668",
+    "to": "#8bb467"
+   },
+   "art": "kick-off-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#ffffff",
+     "#bbf7d0"
+    ]
+   },
+   "received": "#143d1c",
+   "background": {
+    "kind": "gradient",
+    "from": "#071d09",
+    "to": "#071d09"
+   },
+   "art": "kick-off-dark.webp"
+  }
+ },
+ {
+  "id": "pizza-night",
+  "name": "Pizza night",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#b91c1c",
+     "#4d7c0f"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#f9ddb5",
+    "to": "#fde3bb"
+   },
+   "art": "pizza-night-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fca5a5",
+     "#fcd34d"
+    ]
+   },
+   "received": "#43271c",
+   "background": {
+    "kind": "gradient",
+    "from": "#321d10",
+    "to": "#2c190e"
+   },
+   "art": "pizza-night-dark.webp"
+  }
+ },
+ {
+  "id": "avocados",
+  "name": "Avocados",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#4d6b14",
+     "#6b4423"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#dfe4bb",
+    "to": "#e0e4bd"
+   },
+   "art": "avocados-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#d9f99d",
+     "#bef264"
+    ]
+   },
+   "received": "#163f45",
+   "background": {
+    "kind": "gradient",
+    "from": "#07191b",
+    "to": "#06171b"
+   },
+   "art": "avocados-dark.webp"
+  }
+ },
+ {
+  "id": "candy-jar",
+  "name": "Candy jar",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be185d",
+     "#0f766e"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#e2f2e5",
+    "to": "#dff0e2"
+   },
+   "art": "candy-jar-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#f9a8d4",
+     "#99f6e4"
+    ]
+   },
+   "received": "#2b3354",
+   "background": {
+    "kind": "gradient",
+    "from": "#0f1f2b",
+    "to": "#0e1e2a"
+   },
+   "art": "candy-jar-dark.webp"
+  }
+ },
+ {
+  "id": "vinyl",
+  "name": "Vinyl",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#7c3f1d",
+     "#1f5f5b"
+    ]
+   },
+   "received": "#fffaf0",
+   "background": {
+    "kind": "gradient",
+    "from": "#d4a257",
+    "to": "#b69261"
+   },
+   "art": "vinyl-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fdba74",
+     "#99d5c9"
+    ]
+   },
+   "received": "#1d3a40",
+   "background": {
+    "kind": "gradient",
+    "from": "#0e1b1d",
+    "to": "#10191a"
+   },
+   "art": "vinyl-dark.webp"
+  }
+ },
+ {
+  "id": "balloons",
+  "name": "Balloons",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#c2413a",
+     "#0f766e"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#eedcc0",
+    "to": "#fdf0de"
+   },
+   "art": "balloons-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fca5a5",
+     "#fcd34d"
+    ]
+   },
+   "received": "#12305a",
+   "background": {
+    "kind": "gradient",
+    "from": "#111b23",
+    "to": "#03121f"
+   },
+   "art": "balloons-dark.webp"
+  }
+ },
+ {
+  "id": "tea-and-blanket",
+  "name": "Tea and blanket",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#9d4a5f",
+     "#4d5b34"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#e9d5c2",
+    "to": "#e9d5c2"
+   },
+   "art": "tea-and-blanket-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#f0b8c4",
+     "#c5d6a8"
+    ]
+   },
+   "received": "#2f3048",
+   "background": {
+    "kind": "gradient",
+    "from": "#111723",
+    "to": "#111823"
+   },
+   "art": "tea-and-blanket-dark.webp"
+  }
+ },
+ {
+  "id": "star-map",
+  "name": "Star map",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#3b4f73",
+     "#6b4e1f"
+    ]
+   },
+   "received": "#fffaf0",
+   "background": {
+    "kind": "gradient",
+    "from": "#a0a19b",
+    "to": "#bdb3a2"
+   },
+   "art": "star-map-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fde68a",
+     "#e8c98a"
+    ]
+   },
+   "received": "#16334d",
+   "background": {
+    "kind": "gradient",
+    "from": "#0b1721",
+    "to": "#0b1722"
+   },
+   "art": "star-map-dark.webp"
+  }
+ },
+ {
+  "id": "cottage",
+  "name": "Cottage",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#a8455f",
+     "#3f6212"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#fae9dc",
+    "to": "#bab57e"
+   },
+   "art": "cottage-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fbcfe8",
+     "#d9f99d"
+    ]
+   },
+   "received": "#1e2c5c",
+   "background": {
+    "kind": "gradient",
+    "from": "#08132b",
+    "to": "#182527"
+   },
+   "art": "cottage-dark.webp"
+  }
+ },
+ {
+  "id": "marbled-ink",
+  "name": "Marbled ink",
+  "group": "art",
+  "light": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#be4a5a",
+     "#4f5bb5"
+    ]
+   },
+   "received": "#ffffff",
+   "background": {
+    "kind": "gradient",
+    "from": "#f3eced",
+    "to": "#fce8e6"
+   },
+   "art": "marbled-ink-light.webp"
+  },
+  "dark": {
+   "sent": {
+    "kind": "screen",
+    "colors": [
+     "#fda4af",
+     "#a5b4fc"
+    ]
+   },
+   "received": "#2a2a5a",
+   "background": {
+    "kind": "gradient",
+    "from": "#191c34",
+    "to": "#241d36"
+   },
+   "art": "marbled-ink-dark.webp"
+  }
+ }
+]

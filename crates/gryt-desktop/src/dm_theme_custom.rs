@@ -55,6 +55,7 @@ fn stops(f: &Fill) -> Vec<&str> {
     match f {
         Fill::Solid { color } => vec![color],
         Fill::Gradient { from, to } => vec![from, to],
+        Fill::Screen { colors } => colors.iter().map(String::as_str).collect(),
     }
 }
 
@@ -138,6 +139,7 @@ pub fn open(from: Option<&DmTheme>, who: String) {
     let (gradient, a, b) = match look.as_ref().map(|l| &l.sent) {
         Some(Fill::Gradient { from, to }) => (true, from.clone(), to.clone()),
         Some(Fill::Solid { color }) => (false, color.clone(), color.clone()),
+        Some(Fill::Screen { colors }) => (colors.len() > 1, colors[0].clone(), colors[colors.len() - 1].clone()),
         None => (false, base(light, t::ACCENT), base(light, t::ACCENT)),
     };
     let (bg, bg1, bg2) = match look.map(|l| l.background) {

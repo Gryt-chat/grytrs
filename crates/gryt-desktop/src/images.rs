@@ -403,6 +403,9 @@ impl Images {
     }
 
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
+        if let Some(art) = url.strip_prefix(crate::theme_art::PREFIX) {
+            return crate::theme_art::image(art);
+        }
         let key = gryt_core::files::cache_key(url);
         if let Some(slot) = self.held.lock().expect("images").get(&key) {
             if let Some(used) = self.used.lock().expect("images").get_mut(&key) {

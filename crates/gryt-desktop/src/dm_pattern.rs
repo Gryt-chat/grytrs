@@ -6,21 +6,17 @@ use gryt_core::dm_theme::{self as dt, Mode, Pattern};
 
 use crate::theme as t;
 
-pub const OPACITY: i64 = 28;
+pub use dt::PATTERN_OPACITY as OPACITY;
 
 fn mode() -> Mode {
     if t::is_light() { Mode::Light } else { Mode::Dark }
 }
 
-// The ink and strength a pattern gets on this surface, held down so muted text on the pill stays readable.
 pub fn ink_and_alpha(p: &Pattern, surface: &str, mode: Mode) -> (String, f64) {
-    let ink = dt::pattern_ink(Some(p), mode);
-    let alpha = dt::pattern_alpha(surface, &ink, &t::hex(t::MUTED), mode, p.opacity.unwrap_or(OPACITY) as f64 / 100.0);
-    (ink, alpha)
+    dt::pattern_ink_and_alpha(p, surface, &t::hex(t::MUTED), mode)
 }
 
 pub fn image(p: &Pattern, ink: &str, alpha: f64, seed: u32, (w, h, density): (f32, f32, f32)) -> Option<Arc<gpui::Image>> {
-    use gryt_core::card_pattern as cp;
     static CACHE: Mutex<Option<HashMap<String, Arc<gpui::Image>>>> = Mutex::new(None);
     if alpha <= 0.0 {
         return None;
@@ -31,22 +27,7 @@ pub fn image(p: &Pattern, ink: &str, alpha: f64, seed: u32, (w, h, density): (f3
     if let Some(img) = cache.get(&key) {
         return Some(img.clone());
     }
-    let style = gryt_core::card_style::CardStyle { pattern: p.id.clone(), p_icon: p.icon.clone(), p_emoji: p.emoji.clone(), ..Default::default() };
-    let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&style, "", None, &|_| None);
-    let fade = dt::PATTERN_FADES.into_iter().find(|f| Some(*f) == p.fade.as_deref()).unwrap_or("none");
-    let d = cp::Draw {
-        ink: ink.into(),
-        alpha,
-        scale: p.scale.unwrap_or(100) as f64 / 100.0,
-        rotate: p.rotate.unwrap_or(0) as f64,
-        fade,
-        seed: p.seed.map_or(seed, |s| s as u32),
-        stroke: Some(p.stroke.unwrap_or(100) as f64 / 100.0),
-        tile,
-        mark: mark.as_ref(),
-    };
-    let svg = cp::svg_from_url(&cp::pattern_layers(&p.id, &d, ink, ink, ink).image?)?;
-    let svg = cp::banner_svg(&svg, w.into(), h.into(), density.into(), None);
+    let svg = dt::pattern_svg(p, ink, alpha, seed, (w.into(), h.into(), density.into()))?;
     let img = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
     if cache.len() > 64 {
         cache.drain().for_each(|(_, img)| crate::images::retire(img));
@@ -101,9 +82,81 @@ pub fn picture(url: &str, palette: &[gryt_core::links::PalettePoint]) -> AnyElem
         .into_any_element()
 }
 
+// The open DM's gradient over the whole message area, when its theme has one.
+pub fn screen() -> Option<Vec<String>> {
+    match crate::appearance::dm_look()?.sent {
+        dt::Fill::Screen { colors } => Some(colors),
+        _ => None,
+    }
+}
+
+// Where b sits in the message area as last laid out, 0 at its top and 1 at its bottom.
+fn place(b: gpui::Bounds<gpui::Pixels>) -> (f32, f32) {
+    let area = crate::probe::bounds(crate::chat::MESSAGES_PROBE).unwrap_or(b);
+    let at = |y: gpui::Pixels| f32::from(y - area.top()) / f32::from(area.size.height).max(1.0);
+    (at(b.top()), at(b.bottom()))
+}
+
+pub fn slice(colors: &[String], b: gpui::Bounds<gpui::Pixels>) -> gpui::Background {
+    let (top, bottom) = place(b);
+    let at = |t: f32| crate::dm_theme_sheet::colour(&dt::screen_at(colors, t.into()));
+    gpui::linear_gradient(180.0, gpui::linear_color_stop(at(top), 0.0), gpui::linear_color_stop(at(bottom), 1.0))
+}
+
+// A bubble's fill: GPUI blends two colours at a time, so each pair of stops paints its own band of the same rounded box.
+pub fn window_onto(colors: Vec<String>, radius: f32) -> AnyElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |b, _, window, _| {
+            let (top, bottom) = place(b);
+            let (n, height, scale) = ((colors.len().max(2) - 1) as f32, (bottom - top).max(f32::EPSILON), window.scale_factor());
+            // On whole pixels, so two bands neither overlap nor leave a line.
+            let edge = |t: f32| px(((f32::from(b.top()) + (t - top) / height * f32::from(b.size.height)) * scale).round() / scale);
+            for i in 0..n as usize {
+                let (from, to) = (i as f32 / n, (i + 1) as f32 / n);
+                let y0 = if i == 0 { b.top() } else { edge(from).clamp(b.top(), b.bottom()) };
+                let y1 = if i + 1 == n as usize { b.bottom() } else { edge(to).clamp(b.top(), b.bottom()) };
+                if y1 <= y0 {
+                    continue;
+                }
+                let stop = |t: f32| gpui::linear_color_stop(crate::dm_theme_sheet::colour(&dt::screen_at(&colors, t.into())), (t - top) / height);
+                let band = gpui::Bounds::from_corners(gpui::point(b.left(), y0), gpui::point(b.right(), y1));
+                window.with_content_mask(Some(gpui::ContentMask { bounds: band }), |w| w.paint_quad(gpui::fill(b, gpui::linear_gradient(180.0, stop(from), stop(to))).corner_radii(px(radius))));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+// Bubbles carry their own fill, so the picture shows as drawn. Cozy and Compact write straight on it, so it stays faint.
+fn art(path: &str) -> AnyElement {
+    let bubbles = t::cupertino() || crate::message_style::style() == gryt_core::message_style::Style::Bubbles;
+    let cover = |i: gpui::Img| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover);
+    let under: gpui::Hsla = if t::cupertino() { crate::chat::imessage::transcript().into() } else { t::rgb(t::NEUTRAL_3).into() };
+    let edge = |angle: f32| gpui::linear_gradient(angle, gpui::linear_color_stop(under, 0.0), gpui::linear_color_stop(under.opacity(0.0), 1.0));
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        // Out over the panel's own padding, to both its sides.
+        .left(px(-12.0))
+        .right(px(-12.0))
+        .overflow_hidden()
+        .children(crate::images::revealing(Some(path), crate::images::cache().get(path), &[], None, cover))
+        .when(!bubbles, |d| d.child(div().absolute().inset_0().bg(gpui::Hsla::from(t::rgb(t::SURFACE)).opacity(0.85))))
+        .child(div().absolute().top_0().left_0().right_0().h(px(20.0)).bg(edge(180.0)))
+        .child(div().absolute().bottom_0().left_0().right_0().h(px(20.0)).bg(edge(0.0)))
+        .into_any_element()
+}
+
 // The open DM's picture or pattern behind its messages, if it has one.
 pub fn behind_messages() -> Option<AnyElement> {
     let theme = crate::appearance::dm_theme()?;
+    if let Some(path) = crate::appearance::dm_look().and_then(|l| l.art) {
+        return Some(art(&path));
+    }
     if let Some(p) = &theme.image {
         return crate::appearance::dm_picture().map(|url| picture(&url, &crate::dm_theme_sheet::palette_of(&p.file)));
     }
@@ -112,15 +165,21 @@ pub fn behind_messages() -> Option<AnyElement> {
     Some(fill("dm-messages", p, &t::hex(t::SURFACE), mode(), seed))
 }
 
+pub fn over_art() -> bool {
+    crate::appearance::dm_look().is_some_and(|l| l.art.is_some())
+}
+
 // The pill behind bare text on the chat background, only while a pattern is on.
 pub fn pill() -> Option<gpui::Rgba> {
     let theme = crate::appearance::dm_theme()?;
-    if theme.pattern.is_none() && theme.image.is_none() {
+    let art = over_art();
+    if theme.pattern.is_none() && theme.image.is_none() && !art {
         return None;
     }
     let b = dt::backdrop(&t::hex(t::SURFACE), mode());
     let c = crate::member_card::css_colour(&b.color)?;
-    Some(gpui::Rgba { a: b.alpha as f32, ..c })
+    // Full-strength art shows through more than a pattern does, so its pills are nearly solid.
+    Some(gpui::Rgba { a: if art { 0.96 } else { b.alpha as f32 }, ..c })
 }
 
 pub fn pill_on(d: gpui::Div) -> gpui::Div {
