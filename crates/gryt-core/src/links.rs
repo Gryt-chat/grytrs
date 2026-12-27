@@ -1,5 +1,26 @@
 use serde::Deserialize;
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TwitchInfo {
+    pub login: String,
+    pub name: String,
+    pub live: bool,
+    pub missing: bool,
+    pub title: Option<String>,
+    pub game: Option<String>,
+    pub viewers: Option<u64>,
+    pub started_at: Option<String>,
+    pub bio: Option<String>,
+    pub colour: Option<String>,
+    pub followers: Option<u64>,
+    pub last_game: Option<String>,
+    pub last_streamed_at: Option<String>,
+    pub avatar_id: Option<String>,
+    pub banner_id: Option<String>,
+    pub thumbnail_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Preview {
     #[serde(default)]
@@ -32,6 +53,8 @@ pub struct Preview {
     pub image_id: Option<String>,
     #[serde(rename = "faviconId", default)]
     pub favicon_id: Option<String>,
+    #[serde(default)]
+    pub twitch: Option<TwitchInfo>,
     #[serde(rename = "imagePalette", default, deserialize_with = "palette")]
     pub image_palette: Vec<PalettePoint>,
 }
