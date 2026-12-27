@@ -293,8 +293,12 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
         .into_any_element()
 }
 
-const TWITCH_PURPLE: u32 = 0x9146ff;
 const LIVE_RED: u32 = 0xeb0400;
+const STRIP_MAX: f32 = 180.0;
+
+fn tag(text: &'static str) -> gpui::Div {
+    div().flex_none().px(px(7.0)).rounded(px(4.0)).bg(rgb(t::NEUTRAL_4)).text_size(px(11.5)).line_height(px(18.0)).text_color(rgb(t::NEUTRAL_11)).child(text)
+}
 
 fn pill(text: String, bg: gpui::Rgba) -> gpui::Div {
     div()
@@ -313,86 +317,182 @@ fn one_line(text: String, size: f32, colour: u32) -> gpui::Div {
     div().text_size(px(size)).text_color(rgb(colour)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::ui::lift(text))
 }
 
+struct Stream {
+    name: String,
+    live: bool,
+    missing: bool,
+    title: Option<String>,
+    game: Option<String>,
+    viewers: Option<String>,
+    uptime: Option<String>,
+    bio: Option<String>,
+    colour: Option<u32>,
+    offline: Option<String>,
+    avatar: Option<String>,
+    banner: Option<String>,
+    thumb: Option<String>,
+}
+
+fn capitalised(s: String) -> Option<String> {
+    let mut chars = s.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect())
+}
+
+fn stream_of(login: &str, data: Option<&gryt_core::links::Preview>, ok: bool, view: &Shared) -> Stream {
+    use gryt_core::embeds::{compact_count, twitch_last_streamed, twitch_uptime};
+    let served = |id: Option<&str>| id.and_then(|id| view.preview_image_url(id));
+    let now = crate::now_ms();
+    if let Some(info) = data.and_then(|d| d.twitch.as_ref()) {
+        let followers = info.followers.map(|f| format!("{} {}", compact_count(f), if f == 1 { "follower" } else { "followers" }));
+        let last = twitch_last_streamed(info.last_game.as_deref(), info.last_streamed_at.as_deref(), now);
+        return Stream {
+            name: Some(info.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| login.to_string()),
+            live: info.live,
+            missing: info.missing,
+            title: info.title.clone(),
+            game: info.game.clone(),
+            viewers: info.viewers.map(compact_count),
+            uptime: info.started_at.as_deref().and_then(|at| twitch_uptime(at, now)),
+            bio: info.bio.clone(),
+            colour: info.colour.as_deref().and_then(|c| u32::from_str_radix(c, 16).ok()),
+            offline: capitalised([followers, last].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")),
+            avatar: served(info.avatar_id.as_deref()),
+            banner: served(info.banner_id.as_deref()),
+            thumb: served(info.thumbnail_id.as_deref()),
+        };
+    }
+    let channel = gryt_core::embeds::twitch_channel(login, data.and_then(|d| d.title.as_deref()), data.and_then(|d| d.description.as_deref()));
+    let direct = data.and_then(|d| direct_picture(&d.image)).filter(|_| ok);
+    Stream {
+        live: channel.live,
+        missing: false,
+        title: channel.line.clone().filter(|_| channel.live),
+        bio: channel.line.clone().filter(|_| !channel.live),
+        game: channel.game,
+        viewers: channel.viewers,
+        uptime: None,
+        colour: None,
+        offline: None,
+        avatar: served(data.and_then(|d| d.image_id.as_deref())).or(direct),
+        banner: None,
+        thumb: gryt_core::embeds::twitch_live_thumbnail(login).filter(|_| channel.live && ok),
+        name: channel.name,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
     let ok = own || asked(view, url, provider);
-    let channel = gryt_core::embeds::twitch_channel(login, data.as_ref().and_then(|d| d.title.as_deref()), data.as_ref().and_then(|d| d.description.as_deref()));
-    let direct = data.as_ref().and_then(|d| direct_picture(&d.image)).filter(|_| ok);
-    let avatar_src = data.as_ref().and_then(|d| d.image_id.as_deref()).and_then(|id| view.preview_image_url(id)).or_else(|| direct.clone());
-    let avatar = avatar_src.as_deref().and_then(|src| images::cache().get(src));
-    let thumb_src = gryt_core::embeds::twitch_live_thumbnail(login).filter(|_| channel.live && ok);
-    let thumb = thumb_src.as_deref().and_then(|src| images::cache().get(src));
+    let s = stream_of(login, data.as_ref(), ok, view);
+    let picture = |src: &Option<String>| src.as_deref().and_then(|src| images::cache().get(src));
+    let avatar = picture(&s.avatar);
+    let face = |side: f32| crate::ui::avatar_for(&s.name, None, avatar.clone(), side);
     let large = crate::chat::large(view);
     let width = max_width(large);
-    let tall = (width * 9.0 / 16.0).round();
-    let r = t::inner(t::radius_md());
-    let live = crate::webview::player(url, large).filter(|_| crate::webview::supported());
-    let plays_here = live.is_some();
-    let face = |side: f32| crate::ui::avatar_for(&channel.name, None, avatar.clone(), side);
-    let playing = live.clone().filter(|_| crate::webview::playing(key));
-    let shows_media = channel.live || playing.is_some();
-    let mut media = div().relative().w_full().h(px(tall)).bg(rgb(t::NEUTRAL_3)).rounded_t(r).overflow_hidden();
-    if let Some(src) = playing {
-        let backdrop = crate::webview::Backdrop { image: thumb_src.clone(), cover: true, square_bottom: true };
-        media = media.child(div().absolute().inset_0().child(crate::webview::frame(key.to_string(), src, backdrop)));
-    } else {
-        let viewers = channel.viewers.clone().map(|v| format!("{v} viewers"));
-        media = media
-            .children(images::revealing(thumb_src.as_deref(), thumb, &[], Some((16, 9)), |i| i.absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover)))
-            .child(div().absolute().top(px(10.0)).left(px(10.0)).flex().gap(px(6.0)).child(pill("LIVE".into(), rgb(LIVE_RED))).children(viewers.map(|v| pill(v, rgba(0x000000a6)))))
+    let player = crate::webview::player(url, large).filter(|_| crate::webview::supported());
+    let playing = player.clone().filter(|_| crate::webview::playing(key));
+    let plays_here = player.is_some() && s.live;
+    let name = div().min_w(px(0.0)).text_size(px(14.0)).font_family(t::font_body_semibold()).text_color(rgb(t::NEUTRAL_12)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::ui::lift(s.name.clone()));
+    let body = if s.missing {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .p(px(12.0))
+            .child(div().flex_none().child(face(40.0)))
             .child(
                 div()
-                    .absolute()
-                    .inset_0()
                     .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().flex().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgba(0x000000a6)).child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff))),
-            );
-    }
-    let detail = if channel.live {
-        [channel.game.clone(), Some(format!("Live on {}", provider.name)).filter(|_| channel.game.is_none())].into_iter().flatten().next()
-    } else {
-        None
-    };
-    let footer = div()
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .px(px(14.0))
-        .py(px(10.0))
-        .child(div().flex_none().child(face(if channel.live { 32.0 } else { 44.0 })))
-        .child(
+                    .flex_col()
+                    .min_w(px(0.0))
+                    .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).child(name).child(tag("Not found")))
+                    .child(one_line("There's no Twitch channel with this name.".into(), 12.0, t::NEUTRAL_11).mt(px(2.0))),
+            )
+    } else if s.live || playing.is_some() {
+        let r = t::inner(t::radius_md());
+        let mut media = div().relative().w_full().h(px((width * 9.0 / 16.0).round())).bg(rgb(t::NEUTRAL_4)).rounded_t(r).overflow_hidden();
+        if let Some(src) = playing.clone() {
+            let backdrop = crate::webview::Backdrop { image: s.thumb.clone(), cover: true, square_bottom: true };
+            media = media.child(div().absolute().inset_0().child(crate::webview::frame(key.to_string(), src, backdrop)));
+        } else {
+            let watching = s.viewers.clone().map(|v| format!("{v} watching"));
+            media = media
+                .children(images::revealing(s.thumb.as_deref(), picture(&s.thumb), &[], Some((16, 9)), |i| i.absolute().inset_0().size_full().rounded_t(r).object_fit(gpui::ObjectFit::Cover)))
+                .child(div().absolute().top(px(8.0)).left(px(8.0)).flex().gap(px(6.0)).child(pill("LIVE".into(), rgb(LIVE_RED))).children(watching.map(|w| pill(w, rgba(0x111318b8)))))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().flex().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgba(0x111318b8)).child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff))),
+                );
+        }
+        let pace = if playing.is_some() { s.viewers.clone().map(|v| format!("{v} watching")) } else { s.uptime.clone() };
+        let meta = [s.game.clone(), pace].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        div().flex().flex_col().child(media).child(
             div()
                 .flex()
-                .flex_col()
-                .flex_1()
-                .min_w(px(0.0))
+                .items_center()
+                .gap(px(10.0))
+                .px(px(12.0))
+                .pt(px(10.0))
+                .pb(px(12.0))
+                .child(div().flex_none().child(face(40.0)))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(div().min_w(px(0.0)).text_size(px(14.0)).font_family(t::font_body_semibold()).text_color(rgb(t::NEUTRAL_12)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::ui::lift(channel.name.clone())))
-                        .when(!channel.live, |d| d.child(div().flex_none().px(px(6.0)).rounded(px(4.0)).bg(rgb(t::NEUTRAL_4)).text_size(px(11.5)).line_height(px(18.0)).text_color(rgb(t::NEUTRAL_11)).child("Offline"))),
-                )
-                .children(channel.line.clone().map(|l| one_line(l, 12.5, t::NEUTRAL_11)))
-                .children(detail.map(|d| one_line(d, 12.0, t::NEUTRAL_10))),
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(name)
+                        .children(s.title.clone().map(|l| one_line(l, 13.0, t::NEUTRAL_12).mt(px(2.0))))
+                        .when(!meta.is_empty(), |d| d.child(one_line(meta, 12.0, t::NEUTRAL_11).mt(px(2.0)))),
+                ),
         )
-        .children(crate::chat::provider_logo(url, TWITCH_PURPLE).map(|logo| gpui::img(logo).flex_none().size(px(18.0))));
+    } else {
+        let has_strip = s.banner.is_some() || s.colour.is_some();
+        let r = t::inner(t::radius_md());
+        let strip = div()
+            .relative()
+            .w_full()
+            .h(px((width * 2.0 / 5.0).round().min(STRIP_MAX)))
+            .bg(rgb(s.colour.unwrap_or(t::NEUTRAL_4)))
+            .rounded_t(r)
+            .overflow_hidden()
+            .children(images::revealing(s.banner.as_deref(), picture(&s.banner), &[], Some((5, 2)), |i| i.absolute().inset_0().size_full().rounded_t(r).object_fit(gpui::ObjectFit::Cover)));
+        div().flex().flex_col().when(has_strip, |d| d.child(strip)).child(
+            div()
+                .px(px(12.0))
+                .pb(px(12.0))
+                .when(!has_strip, |d| d.pt(px(12.0)))
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(px(10.0))
+                        .when(has_strip, |d| d.mt(px(-22.0)))
+                        .child(div().flex_none().p(px(3.0)).rounded_full().bg(rgb(t::NEUTRAL_2)).child(face(if has_strip { 52.0 } else { 44.0 })))
+                        .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).pb(px(4.0)).child(name).child(tag("Offline"))),
+                )
+                .children(s.bio.clone().map(|b| div().mt(px(8.0)).text_size(px(13.0)).line_height(px(18.0)).text_color(rgb(t::NEUTRAL_12)).line_clamp(2).child(crate::ui::lift(b))))
+                .children(s.offline.clone().map(|m| one_line(m, 12.0, t::NEUTRAL_11).mt(px(6.0)))),
+        )
+    };
     let open = url.to_string();
     let start = key.to_string();
     container(large)
         .id(("embed-player", n as u64))
         .w(px(width))
         .max_w_full()
-        .cursor_pointer()
+        .when(playing.is_none(), |d| d.cursor_pointer())
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
         .border_color(rgb(t::NEUTRAL_5))
-        .when(shows_media, |d| d.child(media))
-        .child(footer)
+        .hover(|d| d.border_color(rgb(t::NEUTRAL_7)))
+        .child(body)
         .on_release(cx.listener(move |_, _, _, cx| {
             if plays_here {
                 crate::webview::play(start.clone());
