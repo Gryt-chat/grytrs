@@ -590,3 +590,46 @@ async fn a_new_member_reads_the_rules_and_agrees_before_writing() {
     let freed = wait_for(&mut third, "chat:react", react, "server:details").await;
     assert_eq!(freed["server_info"]["agree_first"], json!(null), "a reaction agrees too");
 }
+
+#[tokio::test]
+async fn an_edit_can_drop_and_add_files() {
+    let dir = scratch();
+    let (mut ws, _, _) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    let token = joined["accessToken"].clone();
+    let db = gryt_server::db::open(&dir).unwrap();
+    let me: String = db.query_row("SELECT server_user_id FROM users", [], |r| r.get(0)).unwrap();
+    for f in ["f1", "f2", "f3"] {
+        db.execute("INSERT INTO files (file_id, s3_key, original_name, mime, uploaded_by_server_user_id, created_at) VALUES (?, ?, 'a.png', 'image/png', ?, 'x')", [f, f, &me]).unwrap();
+    }
+    let sent = act(&mut ws, "chat:send", json!({ "conversationId": "general", "accessToken": token, "text": "two", "attachments": ["f1", "f2"] }), "chat:new").await;
+    let at = json!({ "conversationId": "general", "messageId": sent["message_id"], "accessToken": token });
+    let carried = |db: &rusqlite::Connection| -> Vec<String> {
+        db.prepare("SELECT file_id FROM message_attachments ORDER BY file_id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+
+    let mut edit = at.clone();
+    edit["text"] = json!("");
+    edit["attachments"] = json!(["f1"]);
+    let edited = act(&mut ws, "chat:edit", edit.clone(), "chat:edited").await;
+    assert_eq!((&edited["attachments"], &edited["text"]), (&json!(["f1"]), &Value::Null));
+    assert_eq!(carried(&db), ["f1"]);
+
+    edit["attachments"] = json!(["f1", "f3"]);
+    act(&mut ws, "chat:edit", edit.clone(), "chat:edited").await;
+    assert_eq!(carried(&db), ["f1", "f3"]);
+
+    edit["attachments"] = json!(["f1", "nope"]);
+    let (event, refusal) = emit(&mut ws, "chat:edit", edit.clone()).await;
+    assert_eq!((event.as_str(), refusal.as_str()), ("chat:error", Some("Attachment not found: nope")));
+
+    edit["attachments"] = json!([]);
+    let (event, refusal) = emit(&mut ws, "chat:edit", edit).await;
+    assert_eq!((event.as_str(), refusal.as_str()), ("chat:error", Some("Edited message cannot be empty")));
+
+    let mut text_only = at;
+    text_only["text"] = json!("still here");
+    let kept = act(&mut ws, "chat:edit", text_only, "chat:edited").await;
+    assert_eq!(kept["attachments"], json!(["f1", "f3"]), "no attachments key leaves the files alone");
+}

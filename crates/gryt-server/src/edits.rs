@@ -223,8 +223,25 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
     if crate::js::len(text) > MESSAGE_MAX_LEN {
         return conn.emit("chat:error", json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
     }
-    if text.is_empty() {
+    // Absent means the files stay as they are; a list is the message's whole new set.
+    let wanted = match p.get("attachments") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(a)) if a.iter().all(Value::is_string) => {
+            let mut ids: Vec<String> = Vec::new();
+            for id in a.iter().filter_map(Value::as_str) {
+                if !ids.iter().any(|i| i == id) {
+                    ids.push(id.to_string());
+                }
+            }
+            Some(ids)
+        }
+        Some(_) => return conn.emit("chat:error", "Invalid edit payload".into()),
+    };
+    if text.is_empty() && wanted.as_ref().is_none_or(Vec::is_empty) {
         return conn.emit("chat:error", "Edited message cannot be empty".into());
+    }
+    if wanted.as_ref().is_some_and(|w| w.len() > crate::send::MAX_ATTACHMENTS) {
+        return conn.emit("chat:error", json!({ "error": "too_many_attachments", "message": format!("A message can carry at most {} files.", crate::send::MAX_ATTACHMENTS) }));
     }
     run(state, conn, "Failed to edit message", |db| {
         let now = crate::time::now_ms();
@@ -271,12 +288,42 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to edit messages here.", "permission": "edit_own_messages" }));
             return Ok(());
         }
-        let rights = crate::send::mention_rights(db, &conversation_id, sid, gryt, is_dm, text)?;
-        let edited = crate::mentions::canonicalize(text, &rights).text;
-        let changed = db.execute(
-            "UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
-            rusqlite::params![edited, crate::time::iso(now), conversation_id, message_id],
-        )?;
+        let old: Vec<String> = message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let added: Vec<Value> = wanted.iter().flatten().filter(|id| !old.contains(id)).map(|id| Value::from(id.as_str())).collect();
+        if !added.is_empty() {
+            if !permissions::may_in_channel(db, &conversation_id, Some(sid), "attach_files", Some(gryt)) {
+                conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
+                return Ok(());
+            }
+            if let Some(why) = crate::send::file_refusal(db, members::server_config(db).ok().flatten().as_ref(), sid, gryt, &added)? {
+                conn.emit("chat:error", why);
+                return Ok(());
+            }
+        }
+        let edited = if text.is_empty() {
+            String::new()
+        } else {
+            let rights = crate::send::mention_rights(db, &conversation_id, sid, gryt, is_dm, text)?;
+            crate::mentions::canonicalize(text, &rights).text
+        };
+        let stored = Some(edited.as_str()).filter(|t| !t.is_empty());
+        let changed = match &wanted {
+            None => db.execute(
+                "UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
+                rusqlite::params![stored, crate::time::iso(now), conversation_id, message_id],
+            )?,
+            Some(files) => db.execute(
+                "UPDATE messages SET text = ?, attachments = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
+                rusqlite::params![stored, (!files.is_empty()).then(|| json!(files).to_string()), crate::time::iso(now), conversation_id, message_id],
+            )?,
+        };
+        let removed: Vec<String> = wanted.as_ref().map(|w| old.iter().filter(|id| !w.contains(id)).cloned().collect()).unwrap_or_default();
+        for id in &removed {
+            db.execute("DELETE FROM message_attachments WHERE file_id = ? AND conversation_id = ? AND message_id = ?", [id, &conversation_id, &message_id])?;
+        }
+        for id in added.iter().filter_map(Value::as_str) {
+            db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", [id, &conversation_id, &message_id])?;
+        }
         crate::message_cache::changed(state, db, &conversation_id, &message_id);
         let Some(updated) = (changed > 0).then(|| msgs::message_by_id(db, &conversation_id, &message_id)).transpose()?.flatten() else {
             conn.emit("chat:error", "Failed to edit message".into());
@@ -301,6 +348,9 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         }
         if !is_dm {
             crate::discord::outbound::edited(state, db, &record);
+        }
+        if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &removed) {
+            eprintln!("attachment cleanup after edit failed {e}");
         }
         Ok(())
     });

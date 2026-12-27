@@ -574,6 +574,7 @@ async fn main() {
                         conversation_id: conversation_id.clone(),
                         message_id: message_id.clone(),
                         text: text.clone(),
+                        attachments: None,
                     });
                 }
                 if let Some(text) = &reply_last {
