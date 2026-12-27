@@ -2471,19 +2471,21 @@ fn link_card(
     if layout == Layout::Large && show_image {
         let tallest = if large(view) { 300.0 } else { 200.0 };
         let r = t::inner(t::radius_md());
-        let frame = div().relative().overflow_hidden().flex().items_center().justify_center().bg(rgb(t::NEUTRAL_3)).rounded_br(r);
-        inner = inner.child(match sized.filter(|_| reserve) {
-            // Sized from the picture's own shape, so the card is as wide before it lands as after.
+        let widest = crate::embeds::max_width(large(view)) - 2.0;
+        let frame = div().w_full().overflow_hidden().flex().items_center().justify_center().bg(rgb(t::NEUTRAL_3)).rounded_b(r);
+        inner = match sized.filter(|_| reserve) {
+            // The empty line keeps the card as wide before the picture lands as after.
             Some((w, h)) => {
-                let wide = (crate::embeds::max_width(large(view)) - 6.0).min(tallest * w as f32 / h as f32).round();
-                frame
-                    .w(px(wide))
-                    .max_w_full()
-                    .h(px((wide * h as f32 / w as f32).min(tallest).round()))
-                    .children(images::revealing(src.as_deref(), picture, &data.image_palette, sized, |i| i.size_full().rounded_br(r).object_fit(gpui::ObjectFit::Cover)))
+                let shape = w as f32 / h as f32;
+                let wide = widest.min(tallest * shape).round();
+                inner.child(div().w(px(wide)).max_w_full()).child(
+                    frame
+                        .h(px((wide / shape).round()))
+                        .children(images::revealing(src.as_deref(), picture, &data.image_palette, sized, |i| i.size_full().rounded_b(r).object_fit(gpui::ObjectFit::Cover))),
+                )
             }
-            None => frame.w_full().max_h(px(tallest)).children(images::revealing(src.as_deref(), picture, &[], None, |i| i.w_full().rounded_br(r))),
-        });
+            None => inner.child(frame.max_h(px(tallest)).children(images::revealing(src.as_deref(), picture, &[], None, |i| i.w_full().rounded_b(r)))),
+        };
     }
 
     let open = url.to_string();
@@ -2495,7 +2497,6 @@ fn link_card(
             .flex()
             .border_1()
             .cursor_pointer()
-            .child(crate::ui::edge_stripe(rgb(accent), 4.0, t::inner(t::radius_md())).w(px(4.0)).flex_none())
             .child(inner)
             .on_release(
                 cx.listener(move |_, _, _, cx| cx.open_url(&open)),
@@ -2573,7 +2574,6 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
         .border_color(rgb(t::NEUTRAL_5))
-        .child(crate::ui::edge_stripe(rgb(accent), 4.0, t::inner(t::radius_md())).w(px(4.0)).flex_none())
         .child(
             div()
                 .flex()

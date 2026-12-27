@@ -1404,23 +1404,6 @@ impl gpui::Render for Tip {
     }
 }
 
-// A coloured edge on a rounded box, cut to the box's curve the way CSS clipping cuts it.
-pub fn edge_stripe(colour: gpui::Rgba, width: f32, radius: gpui::Pixels) -> gpui::Canvas<()> {
-    gpui::canvas(|_, _, _| {}, move |b, _, window, _| {
-        let (x0, y0, h) = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.height));
-        let r = f32::from(radius).min(h / 2.0).max(0.0);
-        let dy = |x: f32| r - (r * r - (r - x.min(r)).powi(2)).max(0.0).sqrt();
-        let xs: Vec<f32> = (0..=8).map(|i| width * i as f32 / 8.0).collect();
-        let mut pts: Vec<_> = xs.iter().map(|&x| gpui::point(px(x0 + x), px(y0 + dy(x)))).collect();
-        pts.extend(xs.iter().rev().map(|&x| gpui::point(px(x0 + x), px(y0 + h - dy(x)))));
-        let mut path = gpui::PathBuilder::fill();
-        path.add_polygon(&pts, true);
-        if let Ok(path) = path.build() {
-            window.paint_path(path, colour);
-        }
-    })
-}
-
 // Paints the four corners outside a rounded box's curve in the colour behind it, for content that can't round itself.
 pub fn corner_caps(radius: f32, behind: gpui::Rgba) -> gpui::Canvas<()> {
     gpui::canvas(|_, _, _| {}, move |b, _, window, _| {

@@ -111,6 +111,8 @@ pub const OWNER_ASK: &str = "Want me to show you around your server?";
 pub const OWNER_LATER: &str = "Okay! The tour is in server settings if you want it later.";
 pub const NOT_NOW: &str = "Not now";
 pub const OWNER_BYE: &str = "That's the tour. Have fun with your server!";
+// The server remembers this one, so the owner's other devices don't ask again.
+pub const OWNER_TIP: &str = "owner_tour";
 pub const OWNER_SEEN_KEY: &str = "gryt.hasSeenOwnerTour";
 pub const OWNER_TOUR_FOR_KEY: &str = "gryt.ownerTourFor";
 pub const SHOW_ME_AROUND: &str = "Show me around";

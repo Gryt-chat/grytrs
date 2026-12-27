@@ -57,6 +57,8 @@ impl Handler for State {
             "user:blocks:list" => crate::friends::blocks_list(self, conn, &payload),
             "contact:prefs:get" => crate::friends::prefs_get(self, conn, &payload),
             "contact:prefs:set" => crate::friends::prefs_set(self, conn, &payload),
+            "tips:get" => crate::tips::get(self, conn, &payload),
+            "tips:set" => crate::tips::set(self, conn, &payload),
             "contact:reachable" => crate::friends::reachable(self, conn, &payload),
             "dm:key:publish" => crate::keys::dm_publish(self, conn, &payload, ack),
             "mls:person:publish" => crate::keys::person_publish(self, conn, &payload, ack),

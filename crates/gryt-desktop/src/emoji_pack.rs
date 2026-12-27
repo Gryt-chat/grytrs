@@ -42,7 +42,12 @@ pub fn bytes(url: &str) -> Option<&'static [u8]> {
     PACK.get(INDEX.blobs + offset..INDEX.blobs + offset + len)
 }
 
+// In a text, a lone \u{a9} or \u{2122} is a letter; picked as a reaction it's an emoji.
 pub fn at_start(text: &str) -> Option<(usize, String)> {
+    find(text).filter(|(n, _)| text.chars().next().is_some_and(|c| *n > c.len_utf8() || gryt_core::emoji_props::drawn_alone(c)))
+}
+
+fn find(text: &str) -> Option<(usize, String)> {
     if !GRYT_EMOJI.load(Ordering::Relaxed) {
         return None;
     }
@@ -70,12 +75,12 @@ pub fn at_start(text: &str) -> Option<(usize, String)> {
 }
 
 pub fn in_pack(text: &str) -> bool {
-    at_start(text).is_some_and(|(n, _)| n == text.len())
+    find(text).is_some_and(|(n, _)| n == text.len())
 }
 
 pub fn picture(text: &str, size: f32, cx: &mut gpui::App) -> Option<gpui::AnyElement> {
     use gpui::{px, IntoElement, StyledImage, Styled};
-    let (_, url) = at_start(text).filter(|(n, _)| *n == text.len())?;
+    let (_, url) = find(text).filter(|(n, _)| *n == text.len())?;
     let image = crate::chat::emoji_picture(&url, cx)?;
     Some(gpui::img(image).flex_none().size(px(size)).object_fit(gpui::ObjectFit::Contain).into_any_element())
 }
@@ -100,6 +105,11 @@ mod tests {
         assert_eq!(at_start("🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} x").map(|(n, _)| n), Some(28));
         assert_eq!(at_start("🏴 x").map(|(n, _)| n), Some("🏴".len()));
         assert_eq!(at_start("hello"), None);
+        for letters in ["\u{a9} 2026", "\u{2122}", "\u{2194} x", "1"] {
+            assert_eq!(at_start(letters), None, "{letters}");
+        }
+        assert_eq!(at_start("\u{a9}\u{fe0f} x").map(|(n, _)| n), Some(5));
+        assert!(in_pack("\u{2764}") && at_start("\u{26a1}").is_some());
         assert!(bytes(&at_start("🔥").unwrap().1).is_some_and(|b| &b[4..8] == b"ftyp"));
     }
 }
