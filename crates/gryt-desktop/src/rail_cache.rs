@@ -61,7 +61,7 @@ mod tests {
     }
 
     fn inputs(items: &[RailItem]) -> Inputs<'_> {
-        Inputs { items, active: 0, dms_open: false, discovery: (false, 0), zoom: 1.0, dragging: false }
+        Inputs { items, active: 0, dms_open: false, dms_waiting: 0, discovery: (false, 0), zoom: 1.0, dragging: false }
     }
 
     #[test]
@@ -78,5 +78,6 @@ mod tests {
         assert_ne!(key(&inputs(&a)), key(&Inputs { active: 1, ..inputs(&a) }));
         assert_ne!(key(&inputs(&a)), key(&Inputs { dragging: true, ..inputs(&a) }));
         assert_ne!(key(&inputs(&a)), key(&Inputs { discovery: (false, 2), ..inputs(&a) }));
+        assert_ne!(key(&inputs(&a)), key(&Inputs { dms_waiting: 1, ..inputs(&a) }));
     }
 }
