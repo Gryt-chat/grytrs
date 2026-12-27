@@ -205,7 +205,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
     let keys = KEYS.lock().expect("dm keys").get(&host).map(|(_, k, _)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
     let Held { conversation_id, text, reply_to, files, edit, .. } = held;
     if let Some(message_id) = edit {
-        let _ = commands.send(Command::Edit { conversation_id, message_id, text });
+        let _ = commands.send(Command::Edit { conversation_id, message_id, text, attachments: None });
         return;
     }
     let keys = match (&decision, keys) {

@@ -1439,7 +1439,7 @@ impl Client {
                             leave_window(&mut self.shared.lock().expect("ui state"));
                         }
                         send_chat(&self.shared, &self.commands, match editing {
-                            Some(message_id) => Command::Edit { conversation_id, message_id, text },
+                            Some(message_id) => Command::Edit { conversation_id, message_id, text, attachments: None },
                             None => Command::Send {
                                 thread_id,
                                 conversation_id,
@@ -1477,6 +1477,7 @@ impl Client {
                             conversation_id,
                             message_id,
                             text,
+                            attachments: None,
                         });
                     }
                 }
@@ -9739,12 +9740,18 @@ impl Client {
             st.replying_to = None;
             st.picking_for = None;
             let names: Vec<(String, String)> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-            (m.body().to_string(), names)
+            // A DM edit goes out over MLS, which carries text only.
+            let in_dms = st.panel == Panel::Messages;
+            let files: Vec<composer::Staged> = m.files().iter().filter(|f| !f.deleted && !in_dms).map(|f| composer::Staged::kept(f, st.file_url(&f.file_id, false))).collect();
+            (m.body().to_string(), names, files)
         };
-        let (text, names) = text;
+        let (text, names, files) = text;
         let composer = self.composer.clone();
         let name = move |id: &str| names.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone());
-        composer.update(cx, |c, cx| c.set_text_with_mentions(&text, &name, window, cx));
+        composer.update(cx, |c, cx| {
+            c.set_text_with_mentions(&text, &name, window, cx);
+            c.edit_files(files);
+        });
         window.focus(&composer.read(cx).focus_handle.clone(), cx);
     }
 
@@ -16081,7 +16088,7 @@ mod send_queue_tests {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         drop(rx);
-        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain" };
+        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain", kept: None, url: None };
         super::send_with_files(&shared, &tx, Command::Send {
             conversation_id: "c".into(), thread_id: Some("t".into()), text: String::new(),
             reply_to: Some("parent".into()), attachments: vec![],

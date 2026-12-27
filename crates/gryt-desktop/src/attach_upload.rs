@@ -53,6 +53,35 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
     });
 }
 
+pub fn edit(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, files: Vec<Staged>, mut command: Command) {
+    let (base, token) = {
+        let st = shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    let shared = shared.clone();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let mut ids = Vec::with_capacity(files.len());
+        for f in &files {
+            match f.kept.clone().map_or_else(|| rt.block_on(upload_file(&base, &token, f)), Ok) {
+                Ok(id) => ids.push(id),
+                Err(why) => {
+                    let mut st = shared.lock().expect("ui state");
+                    crate::toasts::push(&mut st, crate::toasts::line("attach", why, crate::toasts::Tone::Bad, crate::now_ms()));
+                    drop(st);
+                    crate::wake();
+                    return;
+                }
+            }
+        }
+        if let Command::Edit { attachments, .. } = &mut command {
+            *attachments = Some(ids);
+        }
+        crate::send_chat(&shared, &commands, command);
+        crate::wake();
+    });
+}
+
 pub fn send_sealed(shared: &Arc<Mutex<Shared>>, (base, token): (String, String), mls: UnboundedSender<crate::mls_desktop::Job>, conversation_id: String, files: Vec<Staged>, text: String, reply_to: Option<String>) {
     let shared = shared.clone();
     std::thread::spawn(move || {
@@ -179,7 +208,7 @@ pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
         let sent = if mime.starts_with("image/") || matches!(mime, "video/mp4" | "video/webm") {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-            rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime }))
+            rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime, kept: None, url: None }))
         } else {
             Err("Pick a picture or a video for the banner.".to_string())
         };

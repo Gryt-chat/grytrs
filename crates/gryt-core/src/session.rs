@@ -397,7 +397,8 @@ pub enum Command {
         reply_to: Option<String>,
         attachments: Vec<String>,
     },
-    Edit { conversation_id: String, message_id: String, text: String },
+    // None leaves the files alone; Some is the message's whole new list.
+    Edit { conversation_id: String, message_id: String, text: String, attachments: Option<Vec<String>> },
     Delete { conversation_id: String, message_id: String },
     ReportMessage { conversation_id: String, message_id: String },
     // The server has no copy of an MLS message, so the reporter sends theirs; it's shown as unverified.
@@ -1473,14 +1474,13 @@ impl Session {
                 }
                 self.emit(events::CHAT_SEND, payload)
             }
-            Command::Edit { conversation_id, message_id, text } => self.emit(
-                events::CHAT_EDIT,
-                json!({
-                    "conversationId": conversation_id,
-                    "messageId": message_id,
-                    "text": text
-                }),
-            ),
+            Command::Edit { conversation_id, message_id, text, attachments } => {
+                let mut payload = json!({ "conversationId": conversation_id, "messageId": message_id, "text": text });
+                if let Some(files) = attachments {
+                    payload["attachments"] = json!(files);
+                }
+                self.emit(events::CHAT_EDIT, payload)
+            }
             Command::Delete { conversation_id, message_id } => self.emit(
                 events::CHAT_DELETE,
                 json!({ "conversationId": conversation_id, "messageId": message_id }),

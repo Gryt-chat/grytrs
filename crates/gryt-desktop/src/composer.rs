@@ -234,6 +234,7 @@ pub struct Composer {
     disabled: bool,
     pub on_button: Option<Keyed>,
     pub staged: Vec<Staged>,
+    editing_files: bool,
     mass_ok: bool,
     pub link_field: Option<gpui::Entity<Composer>>,
     pub back_to: Option<FocusHandle>,
@@ -272,6 +273,16 @@ pub struct Staged {
     pub name: String,
     pub size: u64,
     pub mime: &'static str,
+    pub kept: Option<String>,
+    pub url: Option<String>,
+}
+
+impl Staged {
+    pub fn kept(f: &gryt_core::protocol::Attachment, url: Option<String>) -> Self {
+        let name = f.name().to_string();
+        let mime = gryt_core::attach_files::mime_for(&name);
+        Self { path: std::path::PathBuf::new(), name, size: f.size.unwrap_or(0), mime, kept: Some(f.file_id.clone()), url }
+    }
 }
 
 pub type Keyed = std::rc::Rc<dyn Fn(&str)>;
@@ -501,6 +512,7 @@ impl Composer {
             disabled: false,
             on_button: None,
             staged: Vec::new(),
+            editing_files: false,
             mass_ok: false,
             link_field: None,
             back_to: None,
@@ -1053,6 +1065,11 @@ impl Composer {
         crate::wake();
     }
 
+    pub fn edit_files(&mut self, files: Vec<Staged>) {
+        self.staged = files;
+        self.editing_files = true;
+    }
+
     pub fn stage(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
         let limit = self.target.lock().expect("active target").shared.lock().expect("ui state").upload_max_bytes.filter(|l| *l > 0.0);
         for path in paths {
@@ -1066,7 +1083,7 @@ impl Composer {
                 continue;
             }
             let mime = gryt_core::attach_files::mime_for(&name);
-            self.staged.push(Staged { path, name, size: meta.len(), mime });
+            self.staged.push(Staged { path, name, size: meta.len(), mime, kept: None, url: None });
         }
         cx.notify();
     }
@@ -1187,7 +1204,7 @@ impl Composer {
                     None => None,
                     Some(conversation_id) => match st.editing.take() {
                         Some(message_id) => {
-                            Some(Command::Edit { conversation_id, message_id, text })
+                            Some(Command::Edit { conversation_id, message_id, text, attachments: None })
                         }
                         None => {
                             let reply_to = st.replying_to.take().map(|m| m.message_id);
@@ -1207,7 +1224,8 @@ impl Composer {
             return;
         };
         let with_files = matches!(command, Command::Send { .. }) && !self.staged.is_empty();
-        if text_empty && !with_files {
+        let edit_files = matches!(command, Command::Edit { .. }) && (self.editing_files || !self.staged.is_empty());
+        if text_empty && !with_files && !(edit_files && !self.staged.is_empty()) {
             return;
         }
         if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
@@ -1225,6 +1243,9 @@ impl Composer {
         }
         if with_files {
             crate::attach_upload::send(&target.shared, target.commands.clone(), std::mem::take(&mut self.staged), command);
+        } else if edit_files {
+            self.editing_files = false;
+            crate::attach_upload::edit(&target.shared, target.commands.clone(), std::mem::take(&mut self.staged), command);
         } else {
             crate::send_chat(&target.shared, &target.commands, command);
         }
@@ -2745,6 +2766,11 @@ impl Element for Line {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Many places end an edit by clearing `editing`, so the edit's files leave here.
+        if self.editing_files && self.target.lock().expect("active target").shared.lock().expect("ui state").editing.is_none() {
+            self.editing_files = false;
+            self.staged.clear();
+        }
         let has_focus = self.focus_handle.is_focused(window);
         let empty = self.content.trim().is_empty() && self.staged.is_empty();
         let _ = self.focus_handle.clone().tab_stop(true);
@@ -3074,7 +3100,11 @@ impl Composer {
         let tall = 36.0 + 34.0 * crate::transition::css("staged-tall", if has_focus { 1.0 } else { 0.0 }, 360.0, crate::transition::STANDARD);
         let n = self.staged.len();
         let tiles: Vec<AnyElement> = self.staged.iter().enumerate().map(|(ix, f)| {
-            let top = if f.mime.starts_with("image/") {
+            let picture = match &f.url {
+                Some(url) => crate::images::cache().get(url).map(gpui::ImageSource::from),
+                None => Some(gpui::ImageSource::from(f.path.clone())),
+            };
+            let top = if let Some(picture) = picture.filter(|_| f.mime.starts_with("image/")) {
                 // GPUI doesn't clip to the tile's corners, so the picture rounds its own.
                 div()
                     .id(("staged-open", ix))
@@ -3084,8 +3114,8 @@ impl Composer {
                     .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, _cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
                         let at = pictures.iter().position(|s| std::ptr::eq(*s, &this.staged[ix])).unwrap_or(0);
-                        let paths: Vec<String> = pictures.iter().map(|s| s.path.to_string_lossy().into_owned()).collect();
-                        paths.iter().for_each(|p| crate::images::allow_local(p));
+                        let paths: Vec<String> = pictures.iter().map(|s| s.kept.clone().unwrap_or_else(|| s.path.to_string_lossy().into_owned())).collect();
+                        pictures.iter().filter(|s| s.kept.is_none()).for_each(|s| crate::images::allow_local(&s.path.to_string_lossy()));
                         let shared = this.target.lock().expect("active target").shared.clone();
                         let mut st = shared.lock().expect("ui state");
                         st.lightbox = paths;
@@ -3093,7 +3123,7 @@ impl Composer {
                         drop(st);
                         crate::wake();
                     }))
-                    .child(gpui::img(f.path.clone()).w_full().h(px(tall)).rounded_t(px(t::radius_md() - 1.0)).object_fit(gpui::ObjectFit::Cover))
+                    .child(gpui::img(picture).w_full().h(px(tall)).rounded_t(px(t::radius_md() - 1.0)).object_fit(gpui::ObjectFit::Cover))
                     .into_any_element()
             } else {
                 div()
@@ -3106,7 +3136,7 @@ impl Composer {
                     .into_any_element()
             };
             let group = gpui::SharedString::from(format!("staged-{ix}"));
-            let key = f.path.to_string_lossy().into_owned();
+            let key = f.kept.clone().unwrap_or_else(|| f.path.to_string_lossy().into_owned());
             let tile = div()
                 .id(("staged", ix))
                 .group(group.clone())

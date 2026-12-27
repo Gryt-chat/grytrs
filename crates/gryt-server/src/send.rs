@@ -14,7 +14,7 @@ const NONCE_MAX_LEN: usize = 128;
 const NONCE_NAMESPACE: [u8; 16] = [0x5a, 0x0c, 0x5d, 0x3e, 0x8f, 0x63, 0x4b, 0x8e, 0x9d, 0x0a, 0x6b, 0x1f, 0x4c, 0x2e, 0x7a, 0x19];
 const MESSAGE_MAX_LEN: usize = 4000;
 const SEALED_MAX_LEN: usize = 64 * 1024;
-const MAX_ATTACHMENTS: usize = 50;
+pub(crate) const MAX_ATTACHMENTS: usize = 50;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 
 pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) -> String {
@@ -201,6 +201,23 @@ pub(crate) fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&membe
         return Ok(None);
     }
     crate::moderation::time_out_spammer(state, db, &user.server_user_id, &verdict, sensitivity, if is_dm { "dm" } else { "channel" }, now).map(Some)
+}
+
+pub(crate) fn file_refusal(db: &Connection, cfg: Option<&members::ServerConfig>, sid: &str, gryt: &str, files: &[Value]) -> rusqlite::Result<Option<Value>> {
+    let max_bytes = cfg.and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX_BYTES);
+    for f in files {
+        let id = crate::js::string(f);
+        let row = f.as_str().map(|i| msgs::file_row(db, i)).transpose()?.flatten();
+        let readable = row.is_some() && crate::files::read_verdict(db, &id, Some(sid), Some(gryt)) == crate::files::Verdict::Allowed;
+        let Some(row) = row.filter(|_| readable) else {
+            return Ok(Some(format!("Attachment not found: {id}").into()));
+        };
+        if max_bytes > 0 && row.size.is_some_and(|n| n > max_bytes) {
+            let name = row.original_name.filter(|n| !n.is_empty()).unwrap_or(id);
+            return Ok(Some(format!("File \"{name}\" is too large. Max {:.1}MB.", max_bytes as f64 / 1_048_576.0).into()));
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
@@ -410,20 +427,9 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             return Ok(());
         }
     }
-    let max_bytes = cfg.as_ref().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX_BYTES);
-    for f in &files {
-        let id = crate::js::string(f);
-        let row = f.as_str().map(|i| msgs::file_row(db, i)).transpose()?.flatten();
-        let readable = row.is_some() && crate::files::read_verdict(db, &id, Some(sid), Some(gryt)) == crate::files::Verdict::Allowed;
-        let Some(row) = row.filter(|_| readable) else {
-            refuse(format!("Attachment not found: {id}").into());
-            return Ok(());
-        };
-        if max_bytes > 0 && row.size.is_some_and(|n| n > max_bytes) {
-            let name = row.original_name.filter(|n| !n.is_empty()).unwrap_or(id);
-            refuse(format!("File \"{name}\" is too large. Max {:.1}MB.", max_bytes as f64 / 1_048_576.0).into());
-            return Ok(());
-        }
+    if let Some(why) = file_refusal(db, cfg.as_ref(), sid, gryt, &files)? {
+        refuse(why);
+        return Ok(());
     }
     let Some(user) = members::user_by_server_id(db, sid)? else {
         refuse("User not found. Please rejoin.".into());
