@@ -268,6 +268,9 @@ pub(crate) fn qr_code_sized(text: &str, size: f32) -> AnyElement {
 }
 
 pub fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Client) + 'static, body: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
+    let close = std::rc::Rc::new(close);
+    let on_escape = close.clone();
+    crate::confirm_dialog::escape_closes(cx, move |c, _, _| on_escape(c));
     let x = ui::icon_button(gpui::SharedString::from(format!("{id}-x")), ui::Tone::Ghost, ui::Size::Small)
         .aria_label("Close")
         .absolute()
@@ -288,8 +291,11 @@ fn close_link(c: &mut Client) {
     edit(c, |s| s.link = None);
 }
 
+static CLEAR_CODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn close_approve(c: &mut Client) {
     crate::pairing_run::stop("cancelled");
+    CLEAR_CODE.store(true, std::sync::atomic::Ordering::Relaxed);
     edit(c, |s| s.approve = None);
 }
 
@@ -395,6 +401,9 @@ fn code_boxes(code: &Entity<crate::composer::Composer>, wrong: bool, cx: &Contex
 
 pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = view.linking.approve.clone()?;
+    if CLEAR_CODE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        code.update(cx, |f, cx| f.set_text_quietly("", cx));
+    }
     let heading = if matches!(state, Approver::Confirming { .. }) { p::APPROVE_CONFIRM_TITLE } else { p::APPROVE_TITLE };
     let history = view.linking.history.clone();
     let again = |c: &mut Client| edit(c, |s| s.approve = Some(Approver::Code { wrong: false }));
@@ -447,6 +456,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                     col(8.0)
                         .children(full.iter().map(|s| div().child(p::device_cap_line(s))))
                         .child(row().child(button("approve-devices", ui::Tone::Neutral, ui::Size::XSmall, p::LINKED_YOUR_DEVICES, |c| {
+                            CLEAR_CODE.store(true, std::sync::atomic::Ordering::Relaxed);
                             c.shared.lock().expect("ui state").linking.approve = None;
                             c.open_user_settings("security");
                         }, cx))),
