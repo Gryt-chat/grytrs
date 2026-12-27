@@ -3,7 +3,7 @@ use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
 use gryt_core::dm::{conversation_title, Entry};
-use gryt_core::dm_rows::{self, Stamp};
+use gryt_core::dm_rows;
 
 use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
@@ -18,19 +18,6 @@ pub fn set_unread(counts: std::collections::HashMap<(String, String), usize>) {
     UNREAD.with(|u| *u.borrow_mut() = counts);
 }
 
-fn stamp(last_message_at: Option<&str>, now_ms: i64) -> String {
-    let Some(at) = last_message_at else { return String::new() };
-    let Some(ms) = gryt_core::protocol::iso_to_ms(at) else {
-        return String::new();
-    };
-    match dm_rows::stamp_kind(last_message_at, now_ms) {
-        Stamp::Time => crate::at_format(ms, "%H:%M"),
-        Stamp::Weekday => crate::at_format(ms, "%a"),
-        Stamp::Date => crate::at_format(ms, "%-d %b"),
-        Stamp::None => String::new(),
-    }
-}
-
 pub fn list(
     view: &Shared,
     entries: &[Entry],
@@ -38,7 +25,6 @@ pub fn list(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let clashes = gryt_core::dm_rows::clashes(entries);
-    let now = crate::now_ms();
     div()
         .flex()
         .flex_col()
@@ -46,7 +32,7 @@ pub fn list(
         .children(
             entries
                 .iter()
-                .map(|e| row(view, e, hidden, clashes.contains(&conversation_title(&e.conversation)), now, cx))
+                .map(|e| row(view, e, hidden, clashes.contains(&conversation_title(&e.conversation)), cx))
                 .collect::<Vec<_>>(),
         )
         .into_any_element()
@@ -54,13 +40,12 @@ pub fn list(
 
 pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> AnyElement {
     let clashes = gryt_core::dm_rows::clashes(entries);
-    let now = crate::now_ms();
     let n = entries.len();
     let rows: Vec<AnyElement> = entries
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            let face = row(view, e, false, clashes.contains(&conversation_title(&e.conversation)), now, cx);
+            let face = row(view, e, false, clashes.contains(&conversation_title(&e.conversation)), cx);
             let key = format!("{}/{}", e.host, e.conversation.conversation_id);
             crate::drag_list::row("dm-pins", crate::drag_list::Axis::Y, i, n, &key, true, face, |d| d, cx)
         })
@@ -82,7 +67,6 @@ fn row(
     entry: &Entry,
     hidden: bool,
     clash: bool,
-    now: i64,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let c = &entry.conversation;
@@ -104,10 +88,6 @@ fn row(
     };
     let ink = if selected { t::ON_ACCENT } else { t::TEXT };
 
-    let preview = crate::dm_feeds::store()
-        .preview(&dm_rows::preview_key(&entry.host, &id))
-        .unwrap_or_else(|| dm_rows::no_preview_line(entry));
-
     let open_id = id.clone();
     let menu = crate::dm_menu::Open { at: Default::default(), host: entry.host.clone(), conversation_id: id.clone(), title: title.clone(), pin };
     ui::button(
@@ -128,13 +108,13 @@ fn row(
     .child(
         div()
             .flex()
-            .flex_col()
             .flex_1()
             .min_w(px(0.0))
-            .gap(px(2.0))
             .child(
                 div()
                     .flex()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .items_center()
                     .gap(px(6.0))
                     .child(
@@ -178,26 +158,8 @@ fn row(
                                 icons::icon(icons::PUSH_PIN_FILL, 12.0, t::MUTED)
                             }))
                             .children(quiet.then(|| icons::icon(icons::BELL_SLASH_FILL, 12.0, t::MUTED)))
-                            .child(stamp(c.last_message_at.as_deref(), now)),
+                            .children((unread > 0).then(|| ui::badge(unread, false))),
                     ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(px(13.0))
-                            .text_color(muted)
-                            .child(emoji::shortcodes(&preview).into_owned()),
-                    )
-                    .children((unread > 0).then(|| ui::badge(unread, false))),
             ),
     )
     .on_release(
