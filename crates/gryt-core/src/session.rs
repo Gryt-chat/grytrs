@@ -127,6 +127,7 @@ pub enum Event {
     Blocks(Vec<crate::report_user::BlockedPerson>),
     VersionStatus(crate::protocol::VersionStatus),
     ReadList { counts: crate::unread::Counts, marked: Vec<String> },
+    TipsSeen(Vec<String>),
     MentionCounts(crate::unread::Counts, Vec<crate::unread::MentionRow>),
     MentionNew(String, Option<String>, Option<String>),
     ServerNotice(Value),
@@ -342,6 +343,8 @@ pub enum Command {
     ListFriends,
     ListRead,
     ListMentions,
+    ListTips,
+    SeeTip(&'static str),
     ContactReachable(Vec<String>),
     Friend { action: String, server_user_id: String },
     MarkRead(crate::mark_read::Emit),
@@ -1232,6 +1235,8 @@ impl Session {
             ),
             Command::ListRead => self.emit(events::READ_LIST, json!({})),
             Command::ListMentions => self.emit(events::MENTIONS_LIST, json!({})),
+            Command::ListTips => self.emit(events::TIPS_GET, json!({ "accessToken": self.access_token })),
+            Command::SeeTip(tip) => self.emit(events::TIPS_SET, json!({ "accessToken": self.access_token, "tip": tip })),
             Command::ContactReachable(ids) => self.emit(events::CONTACT_REACHABLE, json!({ "ids": ids })),
             Command::SetContactPrefs(prefs) => {
                 self.contact_prefs = Some(prefs);
@@ -2056,6 +2061,10 @@ impl Session {
                     .map(|ms| ms.iter().filter_map(|m| m.get("conversation_id")?.as_str().map(str::to_string)).collect())
                     .unwrap_or_default();
                 vec![Action::Event(Event::ReadList { counts, marked })]
+            }
+            events::TIPS_SEEN => {
+                let seen = first.get("seen").and_then(Value::as_array).into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect();
+                vec![Action::Event(Event::TipsSeen(seen))]
             }
             events::MENTIONS_LIST => {
                 let rows = first

@@ -801,7 +801,7 @@ async fn main() {
             println!("unread   {what}");
             true
         }
-        Event::PinsChanged(_) => true,
+        Event::PinsChanged(_) | Event::TipsSeen(_) => true,
         Event::IdentityLog(line) => {
             println!("identity {line}");
             true

@@ -663,3 +663,10 @@ CREATE TABLE link_previews (
     );
 
 CREATE INDEX idx_link_previews_image ON link_previews(image_id);
+
+CREATE TABLE tips_seen (
+      gryt_user_id TEXT NOT NULL,
+      tip TEXT NOT NULL,
+      seen_at TEXT NOT NULL,
+      PRIMARY KEY (gryt_user_id, tip)
+    );

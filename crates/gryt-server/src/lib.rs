@@ -85,6 +85,7 @@ mod system_messages;
 mod threads;
 pub mod socket;
 mod time;
+mod tips;
 mod typing;
 mod upload_media;
 mod upload_post;

@@ -36,7 +36,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .gap_3()
             .mx_3()
             .mt_2()
-            .pl(px(16.0 + 2.0))
+            .pl_4()
             .pr_4()
             .py_3()
             .rounded(px(t::radius_md()))
@@ -44,7 +44,6 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::WARNING_3))
             .overflow_hidden()
-            .child(crate::ui::edge_stripe(rgb(t::WARNING_11), 3.0, t::inner(t::radius_md())).absolute().left_0().top_0().bottom_0().w(px(3.0)))
             .child(div().flex_none().mt(px(2.0)).child(icons::icon(icons::WARNING_FILL, 16.0, t::WARNING_11)))
             .child(
                 div()

@@ -145,7 +145,19 @@ fn just_created(host: &str) -> bool {
     true
 }
 
+static TELL_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// True once after the tour was seen, so the server can keep it from the owner's other devices.
+pub fn take_owner_seen() -> bool {
+    TELL_SERVER.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn owner_seen_here() -> bool {
+    crate::local_store::get_item(tr::OWNER_SEEN_KEY).as_deref() == Some("true")
+}
+
 fn mark_owner_seen() {
+    TELL_SERVER.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::local_store::set_item(tr::OWNER_SEEN_KEY, "true".into());
 }
 
