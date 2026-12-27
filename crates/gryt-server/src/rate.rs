@@ -95,7 +95,7 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "friend:request" => (event, &FRIEND_REQUEST, Friend),
         "friend:accept" | "friend:decline" | "friend:cancel" | "friend:remove" => ("friend:answer", &FRIEND_ANSWER, Friend),
         "user:block" | "user:unblock" => (event, &BLOCK, Bare),
-        "contact:prefs:set" => (event, &PREFS, Bare),
+        "contact:prefs:set" | "tips:get" | "tips:set" => (event, &PREFS, Bare),
         "contact:reachable" => (event, &REACHABLE, Bare),
         "chat:report" | "user:report" => (event, &REPORT, Emit("chat:error")),
         "reports:list" | "reports:resolve" | "reports:resolve_user" => (event, &REPORT_ADMIN, Emit("server:error")),

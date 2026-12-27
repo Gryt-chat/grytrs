@@ -123,6 +123,9 @@ pub mod events {
     pub const DM_GROUP_LEAVE: &str = "dm:group:leave";
     pub const DM_THEME_SET: &str = "dm:theme:set";
     pub const FRIEND_LIST: &str = "friend:list";
+    pub const TIPS_GET: &str = "tips:get";
+    pub const TIPS_SET: &str = "tips:set";
+    pub const TIPS_SEEN: &str = "tips:seen";
     pub const CONTACT_PREFS_SET: &str = "contact:prefs:set";
     pub const FRIEND_REQUEST: &str = "friend:request";
     pub const FRIEND_ACCEPT: &str = "friend:accept";

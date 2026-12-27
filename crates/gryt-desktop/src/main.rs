@@ -3736,6 +3736,9 @@ impl Client {
                 toasts::expire(&mut st, now_ms());
             }
             tour::tick(&mut st);
+            if tour::take_owner_seen() {
+                let _ = self.commands.send(Command::SeeTip(gryt_core::tour::OWNER_TIP));
+            }
             let opened = if st.new_message_deadline.is_some() { settle_new_message(&mut st) } else { None };
             if !st.report_waiting.is_empty() {
                 for _ in st.report_waiting.expired(now_ms()) {
@@ -14138,6 +14141,7 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListFriends);
                                 let _ = auto_tx.send(Command::ListRead);
                                 let _ = auto_tx.send(Command::ListMentions);
+                                let _ = auto_tx.send(Command::ListTips);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 let _ = auto_tx.send(Command::GetServerSettings);
                                 st.server_id = info.server_id.clone();
@@ -14623,6 +14627,14 @@ fn spawn_session(
                         Event::Blocks(list) => st.blocked = list,
                         Event::VersionStatus(status) => (st.version_status, st.version_checking) = (Some(status), false),
                         Event::ReadList { counts, marked } => st.state.apply_read_list(&counts, &marked),
+                        // Seen here before servers remembered it, or it was seen on another device.
+                        Event::TipsSeen(seen) => match (seen.iter().any(|t| t == gryt_core::tour::OWNER_TIP), tour::owner_seen_here()) {
+                            (false, true) if st.is_owner => {
+                                let _ = auto_tx.send(Command::SeeTip(gryt_core::tour::OWNER_TIP));
+                            }
+                            (true, false) => crate::local_store::set_item(gryt_core::tour::OWNER_SEEN_KEY, "true".into()),
+                            _ => {}
+                        },
                         Event::MentionCounts(counts, rows) => {
                             let suppress = notify_prefs::suppress_everyone(&st.host);
                             st.state.apply_thread_mentions(&rows, suppress);

@@ -245,11 +245,11 @@ pub(crate) fn remove(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-fn server_error(conn: &Conn, v: Value) {
+pub(crate) fn server_error(conn: &Conn, v: Value) {
     conn.emit("server:error", v);
 }
 
-fn run_server(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
+pub(crate) fn run_server(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
     let Some(db) = &state.db else { return server_error(conn, json!({ "error": failed })) };
     if let Err(e) = f(&db.lock().unwrap()) {
         eprintln!("{failed} {e}");
