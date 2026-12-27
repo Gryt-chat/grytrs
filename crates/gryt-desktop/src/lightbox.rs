@@ -213,7 +213,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         .lightbox
         .iter()
         .map(|id| {
-            let dm = view.dm_open.as_ref().and_then(|d| view.dm_messages.get(d)).into_iter().flatten();
+            let dm = crate::open_dm_rows(view).iter();
             view.messages.iter().chain(dm).flat_map(|m| m.files()).find(|a| &a.file_id == id).cloned()
         })
         .collect();
