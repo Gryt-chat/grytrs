@@ -51,8 +51,8 @@ fn file_json(f: &gryt_core::protocol::Attachment) -> Value {
 
 impl Collab {
     // Other editors, for the header.
-    pub fn faces(&self) -> Vec<(SharedString, u32)> {
-        self.peers.values().map(|p| (SharedString::from(p.name.clone()), colour(&p.sid))).collect()
+    pub fn faces(&self) -> Vec<(SharedString, u32, String)> {
+        self.peers.values().map(|p| (SharedString::from(p.name.clone()), colour(&p.sid), p.sid.clone())).collect()
     }
 
     pub fn ready(&self) -> bool {
