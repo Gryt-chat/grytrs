@@ -1220,6 +1220,7 @@ pub struct ContextMenu {
     pub message: String,
     pub file: Option<String>,
     pub emoji: bool,
+    pub go_to: bool,
 }
 
 pub use gryt_session::state::MemberRow as Row;
@@ -4906,7 +4907,12 @@ impl Client {
 
     fn open_menu(&self, at: gpui::Point<gpui::Pixels>, message: &str, file: Option<String>) {
         let mut st = self.shared.lock().expect("ui state");
-        st.menu = Some(ContextMenu { at, message: message.to_string(), file, emoji: false });
+        st.menu = Some(ContextMenu { at, message: message.to_string(), file, emoji: false, go_to: false });
+    }
+
+    pub fn open_go_to_menu(&self, at: gpui::Point<gpui::Pixels>, message: &str, file: String) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.menu = Some(ContextMenu { at, message: message.to_string(), file: Some(file), emoji: false, go_to: true });
     }
 
     fn open_row_menu(&self, open: sidebar_menu::Open) {

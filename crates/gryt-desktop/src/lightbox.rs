@@ -212,7 +212,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let files: Vec<Option<gryt_core::protocol::Attachment>> = view
         .lightbox
         .iter()
-        .map(|id| view.messages.iter().flat_map(|m| m.files()).find(|a| &a.file_id == id).cloned())
+        .map(|id| {
+            let dm = view.dm_open.as_ref().and_then(|d| view.dm_messages.get(d)).into_iter().flatten();
+            view.messages.iter().chain(dm).flat_map(|m| m.files()).find(|a| &a.file_id == id).cloned()
+        })
         .collect();
     let is_video = |i: usize| files[i].as_ref().is_some_and(|a| a.mime.as_deref().unwrap_or("").starts_with("video/"));
 
