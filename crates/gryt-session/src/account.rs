@@ -165,8 +165,18 @@ async fn refresh(tokens: &Tokens, token_url: &str) -> Result<Tokens, RefreshFail
 }
 
 pub async fn fresh(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Account> {
+    let now = load(store)?;
+    renewed(store, seed, oidc::needs_refresh(&now.tokens, now_ms())).await
+}
+
+// Approving a new device takes a token at most a minute old, so this always asks for a new one.
+pub async fn just_refreshed(store: &dyn Storage, seed: &[u8; SEED_BYTES]) -> Option<Account> {
+    renewed(store, seed, true).await
+}
+
+async fn renewed(store: &dyn Storage, seed: &[u8; SEED_BYTES], refresh_tokens: bool) -> Option<Account> {
     let mut a = load(store)?;
-    if oidc::needs_refresh(&a.tokens, now_ms()) {
+    if refresh_tokens {
         let started = a.tokens.refresh_token.clone();
         match refresh(&a.tokens, &oidc::token_url(&a.at.issuer)).await {
             Ok(tokens) => a.tokens = tokens,
@@ -331,6 +341,31 @@ mod tests {
         assert!(fresh(&store, &seed).await.is_none());
         served.join().unwrap();
         assert_eq!(status(&store)["signed_in"], false);
+    }
+
+    #[tokio::test]
+    async fn approving_a_device_never_reuses_the_saved_token() {
+        let seed: [u8; SEED_BYTES] = std::array::from_fn(|i| i as u8);
+        let tokens = Tokens { access_token: jwt(json!({ "sub": "u1" })), refresh_token: "r1".into(), id_token: String::new(), expires_at_ms: now_ms() + 600_000 };
+        let (origin, served) = serve(|r| {
+            let sent: Value = serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap();
+            (200, json!({ "certificate": jwt(json!({ "sub": "u1", "exp": now_ms() / 1000 + 864_000, "jwk": sent["jwk"] })) }).to_string())
+        });
+        let at = Where { issuer: origin.clone(), identity_service: origin, ..Where::new("Phone", "iPhone") };
+        let mut account = certify(at, tokens, &seed).await.unwrap();
+        served.join().unwrap();
+        let new = jwt(json!({ "sub": "u1", "iat": 2 }));
+        let (origin, served) = serve({
+            let new = new.clone();
+            move |_| (200, json!({ "access_token": new, "refresh_token": "r2", "expires_in": 300 }).to_string())
+        });
+        account.at.issuer = origin;
+        let store = Memory::default();
+        save(&store, Some(&account)).unwrap();
+        assert_eq!(fresh(&store, &seed).await.unwrap().tokens.refresh_token, "r1", "still good");
+        assert_eq!(just_refreshed(&store, &seed).await.unwrap().tokens.access_token, new);
+        served.join().unwrap();
+        assert_eq!(load(&store).unwrap().tokens.refresh_token, "r2");
     }
 
     #[tokio::test]
