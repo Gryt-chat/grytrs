@@ -95,6 +95,16 @@ pub fn rail_counts(st: &Shared) -> (usize, usize) {
     gryt_core::unread::rail_totals(unread, &st.mentions, |id| direct.contains(id), |id| prefs.conversation_setting(&st.host, id, Some(&placement(st, id))))
 }
 
+pub fn dm_unread(st: &Shared) -> Vec<(String, usize)> {
+    let prefs = prefs();
+    crate::dm_feeds::store()
+        .for_host(&st.host)
+        .into_iter()
+        .filter(|c| prefs.conversation_setting(&st.host, &c.conversation_id, None) != Level::None)
+        .filter_map(|c| st.unread.get(&c.conversation_id).copied().filter(|n| *n > 0).map(|n| (c.conversation_id, n)))
+        .collect()
+}
+
 fn intern(id: String) -> &'static str {
     static SEEN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let mut seen = SEEN.lock().expect("select ids");
