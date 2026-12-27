@@ -357,6 +357,8 @@ use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
+// Messages covers the open channel, so new messages there stay unread.
+static SHOWN_DMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Frames before the last view is restored show server 0 to nobody, so they read nothing.
 static VIEW_RESTORED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -12813,10 +12815,12 @@ impl Render for Client {
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::shown_in(&if view.panel == Panel::Messages { format!("dm {:?}", view.dm_open) } else { format!("{} {:?}", view.host, view.open) });
         crash::ask(self, window, cx);
-        if *SHOWN_HOST.lock().expect("shown host") != view.host {
+        let in_dms = view.panel == Panel::Messages;
+        if *SHOWN_HOST.lock().expect("shown host") != view.host || SHOWN_DMS.load(std::sync::atomic::Ordering::Relaxed) != in_dms {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
+            SHOWN_DMS.store(in_dms, std::sync::atomic::Ordering::Relaxed);
             for s in self.servers.iter().filter(|_| VIEW_RESTORED.load(std::sync::atomic::Ordering::Relaxed)) {
-                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host) {
+                for read in s.shared.lock().expect("ui state").state.set_hidden(s.host != view.host || in_dms) {
                     let _ = s.commands.send(read);
                 }
             }
