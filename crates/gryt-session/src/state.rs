@@ -2138,7 +2138,7 @@ mod tests {
         st.apply_message(line);
         assert!(!st.unread.contains_key("dm_1"));
         st.apply_dm_arrival("dm_1", "kari", &Content::Reaction { id: "m1".into(), emoji: "👍".into(), add: true }, false);
-        st.apply_dm_arrival("dm_1", "kari", &Content::Edit { id: "m1".into(), text: "edited".into() }, false);
+        st.apply_dm_arrival("dm_1", "kari", &Content::Edit { id: "m1".into(), text: "edited".into(), attachments: None }, false);
         st.apply_dm_arrival("dm_1", "kari", &Content::Delete { id: "m1".into() }, false);
         assert!(!st.unread.contains_key("dm_1"));
         let new = |id: &str| Content::Message { id: id.into(), text: "hei".into(), reply_to: None, attachments: None };

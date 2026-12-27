@@ -40,7 +40,8 @@ pub struct ImportEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
     Message { id: String, text: String, reply_to: Option<String>, attachments: Option<Map<String, Value>> },
-    Edit { id: String, text: String },
+    // None keeps the files; Some is the whole new set, and an empty map removes them all.
+    Edit { id: String, text: String, attachments: Option<Map<String, Value>> },
     Delete { id: String },
     Reaction { id: String, emoji: String, add: bool },
     History { id: String, entries: Vec<HistoryEntry> },
@@ -226,7 +227,13 @@ fn from_raw(raw: &Value) -> Option<Content> {
             let attachments = read_attachments(&raw["attachments"]).filter(|a| a.len() == 1)?;
             Some(Content::ImportBundle { id, attachments })
         }
-        "edit" => Some(Content::Edit { id, text: is_text(&raw["text"])? }),
+        "edit" => {
+            let attachments = match raw.get("attachments") {
+                None => None,
+                Some(a) => Some(read_attachments(a)?),
+            };
+            Some(Content::Edit { id, text: is_text(&raw["text"])?, attachments })
+        }
         "delete" => Some(Content::Delete { id }),
         "reaction" => {
             let add = match raw["action"].as_str()? {
@@ -295,7 +302,13 @@ pub fn encode(content: &Content) -> Vec<u8> {
             }
             b
         }
-        Content::Edit { id, text } => json!({ "v": VERSION, "type": "edit", "id": id, "text": text }),
+        Content::Edit { id, text, attachments } => {
+            let mut b = json!({ "v": VERSION, "type": "edit", "id": id, "text": text });
+            if let Some(a) = attachments {
+                b["attachments"] = Value::Object(a.clone());
+            }
+            b
+        }
         Content::Delete { id } => json!({ "v": VERSION, "type": "delete", "id": id }),
         Content::Reaction { id, emoji, add } => json!({ "v": VERSION, "type": "reaction", "id": id, "emoji": emoji, "action": if *add { "add" } else { "remove" } }),
         Content::Import { id, entries } => json!({ "v": VERSION, "type": "import", "id": id, "source": "discord", "entries": entries.iter().map(import_body).collect::<Vec<_>>() }),
@@ -513,9 +526,12 @@ impl Archive {
                 };
                 self.put(conversation_id, m);
             }
-            Content::Edit { id, text } => {
+            Content::Edit { id, text, attachments } => {
                 if let Some(mut m) = find(self, &id).filter(|m| m.sender_id == sender_id) {
                     m.text = text;
+                    if let Some(a) = attachments {
+                        m.attachments = (!a.is_empty()).then_some(a);
+                    }
                     m.edited_at = Some(at);
                     self.put(conversation_id, m);
                 }
@@ -637,7 +653,7 @@ mod tests {
             (m("  ", &[Some("image/png"), Some("image/jpeg")]), Some("Sent 2 pictures")),
             (m("", &[Some("image/png"), None]), Some("Sent 2 files")),
             (m("", &[]), None),
-            (Content::Edit { id: "a".into(), text: "x".into() }, None),
+            (Content::Edit { id: "a".into(), text: "x".into(), attachments: None }, None),
             (m("\u{a0}nbsp\u{3000}", &[]), Some("nbsp")),
         ];
         for (content, want) in cases {
@@ -668,7 +684,7 @@ mod tests {
 
     #[test]
     fn content_round_trips_and_reads_what_gryt_writes() {
-        for c in [msg("m1", "hei"), Content::Edit { id: "m1".into(), text: "hallo".into() }, Content::Delete { id: "m1".into() }, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }] {
+        for c in [msg("m1", "hei"), Content::Edit { id: "m1".into(), text: "hallo".into(), attachments: None }, Content::Delete { id: "m1".into() }, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }] {
             assert_eq!(read(&encode(&c)), Read::Content(c));
         }
         let gryt = br#"{"v":1,"type":"message","id":"a1","text":"hi","replyTo":"a0"}"#;
@@ -683,12 +699,34 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_can_replace_or_keep_a_messages_files() {
+        let key = serde_json::to_value(crate::sealed_attachment::seal(b"x", "dm", None, None, None).1).unwrap();
+        let files = |ids: &[&str]| ids.iter().map(|i| (i.to_string(), key.clone())).collect::<Map<String, Value>>();
+        let edit = |text: &str, a: Option<Map<String, Value>>| Content::Edit { id: "m1".into(), text: text.into(), attachments: a };
+        for c in [edit("", Some(files(&["f1"]))), edit("x", Some(Map::new()))] {
+            assert_eq!(read(&encode(&c)), Read::Content(c));
+        }
+        let mut a = Archive::default();
+        a.apply("c", "me", None, Content::Message { id: "m1".into(), text: "hei".into(), reply_to: None, attachments: Some(files(&["f1", "f2"])) }, 1);
+        let ids = |a: &Archive| a.messages("c")[0].attachments.iter().flatten().map(|(k, _)| k.clone()).collect::<Vec<_>>();
+        a.apply("c", "me", None, edit("hei", None), 2);
+        assert_eq!(ids(&a), ["f1", "f2"]);
+        a.apply("c", "them", None, edit("", Some(files(&["f3"]))), 3);
+        assert_eq!(ids(&a), ["f1", "f2"], "only the sender can edit");
+        a.apply("c", "me", None, edit("", Some(files(&["f2", "f3"]))), 4);
+        assert_eq!((ids(&a), a.messages("c")[0].text.as_str()), (vec!["f2".to_string(), "f3".to_string()], ""));
+        a.apply("c", "me", None, edit("bare", Some(Map::new())), 5);
+        assert_eq!(a.messages("c")[0].attachments, None);
+        assert_eq!(read(br#"{"v":1,"type":"edit","id":"m1","text":"x","attachments":{"f1":{"id":"nope"}}}"#), Read::Junk);
+    }
+
+    #[test]
     fn the_archive_follows_gryts_rules_for_edits_deletes_and_reactions() {
         let mut a = Archive::default();
         a.apply("c", "me", Some("d1"), msg("m1", "hei"), 10);
         a.apply("c", "them", None, msg("m2", "hallo"), 5);
         assert_eq!(a.messages("c").iter().map(|m| m.message_id.as_str()).collect::<Vec<_>>(), ["m2", "m1"]);
-        a.apply("c", "them", None, Content::Edit { id: "m1".into(), text: "x".into() }, 11);
+        a.apply("c", "them", None, Content::Edit { id: "m1".into(), text: "x".into(), attachments: None }, 11);
         a.apply("c", "them", None, Content::Delete { id: "m1".into() }, 11);
         a.apply("c", "them", None, msg("m1", "hijacked"), 11);
         assert_eq!(a.messages("c")[1].text, "hei");
@@ -696,7 +734,7 @@ mod tests {
         a.apply("c", "me", None, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }, 12);
         a.apply("c", "me", None, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }, 12);
         assert_eq!(a.messages("c")[1].reactions[0].amount, 2);
-        a.apply("c", "me", None, Content::Edit { id: "m1".into(), text: "heisann".into() }, 13);
+        a.apply("c", "me", None, Content::Edit { id: "m1".into(), text: "heisann".into(), attachments: None }, 13);
         a.apply("c", "me", None, msg("m1", "heisann"), 99);
         assert_eq!((a.messages("c")[1].text.as_str(), a.messages("c")[1].sent_at, a.messages("c")[1].reactions.len()), ("heisann", 10, 1));
         a.apply("c", "me", None, Content::Delete { id: "m1".into() }, 14);
