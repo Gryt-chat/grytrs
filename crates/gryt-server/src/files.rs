@@ -29,7 +29,7 @@ fn ownership(db: &Connection, file_id: &str) -> rusqlite::Result<Option<Ownershi
                WHERE m.file_id = f.file_id) t) AS attached_to,
            (SELECT json_group_array(c.conversation_id) FROM conversations c WHERE c.icon_file_id = f.file_id) AS icon_of,
            (SELECT json_group_array(c.conversation_id) FROM conversations c
-             WHERE CASE WHEN json_valid(c.theme) THEN json_extract(c.theme, '$.image.file') END = f.file_id) AS theme_of
+             WHERE CASE WHEN json_valid(c.theme) THEN f.file_id IN (json_extract(c.theme, '$.image.file'), json_extract(c.theme, '$.image.dark')) END) AS theme_of
          FROM files f WHERE f.file_id = ?",
         [file_id],
         |r| {
