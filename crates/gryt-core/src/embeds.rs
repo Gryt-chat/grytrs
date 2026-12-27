@@ -99,6 +99,38 @@ pub fn twitch(url: &str) -> Option<Twitch> {
     (!NOT_A_CHANNEL.contains(&first)).then(|| Twitch::Channel(first.to_string()))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
+    pub name: String,
+    pub live: bool,
+    pub line: Option<String>,
+    pub game: Option<String>,
+    pub viewers: Option<String>,
+}
+
+// Twitch's page title is "Name - Twitch", or "Name - Live on Twitch" with "Title | Streaming Game for 370 viewers." while live.
+pub fn twitch_channel(login: &str, title: Option<&str>, description: Option<&str>) -> Channel {
+    let title = title.map(str::trim).unwrap_or("");
+    let (name, live, own_page) = match title.strip_suffix(" - Live on Twitch") {
+        Some(n) => (n.trim(), true, true),
+        None => title.strip_suffix(" - Twitch").map_or(("", false, false), |n| (n.trim(), false, true)),
+    };
+    let text = description.map(str::trim).filter(|d| own_page && !d.is_empty());
+    let mut channel = Channel { name: if name.is_empty() { login.to_string() } else { name.to_string() }, live, line: text.map(str::to_string), game: None, viewers: None };
+    if let Some((head, tail)) = text.filter(|_| live).and_then(|d| d.rsplit_once(" | Streaming ")) {
+        let tail = tail.trim_end_matches('.');
+        let (game, viewers) = tail.rsplit_once(" for ").map_or((tail, None), |(g, v)| (g, v.strip_suffix(" viewers").or_else(|| v.strip_suffix(" viewer"))));
+        channel.line = Some(head.trim().to_string()).filter(|l| !l.is_empty());
+        channel.game = Some(game.trim().to_string()).filter(|g| !g.is_empty());
+        channel.viewers = viewers.map(|v| v.trim().to_string());
+    }
+    channel
+}
+
+pub fn twitch_live_thumbnail(login: &str) -> Option<String> {
+    safe(login).then(|| format!("https://static-cdn.jtvnw.net/previews-ttv/live_user_{}-640x360.jpg", login.to_ascii_lowercase()))
+}
+
 pub fn youtube(url: &str) -> Option<String> {
     let host = host(url);
     let parts = parts(url);
@@ -489,6 +521,24 @@ mod tests {
             embed_type("https://youtube.com/watch?v=x&thumb=a.png"),
             Embed::YouTube
         );
+    }
+
+    #[test]
+    fn a_twitch_page_says_whether_the_channel_is_live() {
+        let live = twitch_channel("lofigirl", Some("LofiGirl - Live on Twitch"), Some("lofi hip hop radio | beats to relax/study to | Streaming music for 370 viewers."));
+        assert_eq!(live, Channel {
+            name: "LofiGirl".into(),
+            live: true,
+            line: Some("lofi hip hop radio | beats to relax/study to".into()),
+            game: Some("music".into()),
+            viewers: Some("370".into()),
+        });
+        let off = twitch_channel("someone", Some("Someone - Twitch"), Some("Bio text"));
+        assert_eq!((off.name.as_str(), off.live, off.line.as_deref(), off.game), ("Someone", false, Some("Bio text"), None));
+        let generic = twitch_channel("someone", Some("Twitch"), Some("Twitch is the leading video platform."));
+        assert_eq!((generic.name.as_str(), generic.line), ("someone", None), "Twitch's own page, not the channel's");
+        assert_eq!(twitch_live_thumbnail("Some_One").as_deref(), Some("https://static-cdn.jtvnw.net/previews-ttv/live_user_some_one-640x360.jpg"));
+        assert_eq!(twitch_live_thumbnail("a/b"), None);
     }
 
     #[test]

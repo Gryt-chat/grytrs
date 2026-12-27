@@ -6,6 +6,13 @@ pub fn supported() -> bool {
 
 pub use gryt_core::embeds::Player;
 
+#[derive(Clone, Default)]
+pub struct Backdrop {
+    pub image: Option<String>,
+    pub cover: bool,
+    pub square_bottom: bool,
+}
+
 pub fn player(_: &str, _: bool) -> Option<Player> {
     None
 }
@@ -24,7 +31,7 @@ pub fn playing(_: &str) -> bool {
 
 pub fn play(_: String) {}
 
-pub fn frame(_: String, _: Player) -> AnyElement {
+pub fn frame(_: String, _: Player, _: Backdrop) -> AnyElement {
     div().into_any_element()
 }
 
