@@ -6,6 +6,7 @@ use gryt_core::identity_backup;
 use gryt_core::pairing_approver::{self as pa, Approval, Claim, State};
 use gryt_core::pairing_envelope::{Account, Envelope, Server};
 use gryt_core::pairing_relay::Relay;
+use gryt_core::pairing_steps::Step;
 use tokio::sync::{oneshot, watch};
 
 use crate::linking::{Approver, Device};
@@ -51,7 +52,7 @@ fn shown(state: &State) -> Approver {
         State::Browser { device, .. } => Approver::Browser(device.name.clone()),
         State::WaitingReady { device } => Approver::WaitingReady(device.name.clone()),
         State::Adding { device, devices } => Approver::Adding { name: device.name.clone(), done: 0, total: devices.len() as u32 },
-        State::Sending { .. } => Approver::Sending,
+        State::Sending { device } => Approver::Sending(device.name.clone()),
         State::Done { device } => Approver::Done { name: device.name.clone(), failed: 0 },
         State::Ended { reason } => Approver::Ended(reason.clone()),
     }
@@ -111,6 +112,15 @@ pub fn start(c: &Client, claim: Claim) {
                     }
                     let on = shared.now();
                     let mut st = on.lock().expect("ui state");
+                    match s {
+                        State::SigningIn { .. } | State::Browser { .. } => st.linking.reach(Step::SigningIn, |_| {}),
+                        State::WaitingReady { .. } => st.linking.reach(Step::Joining, |_| {}),
+                        State::Adding { .. } => st.linking.reach(Step::Chats, |_| {}),
+                        State::Sending { .. } => st.linking.reach(Step::Messages, |_| {}),
+                        State::Done { .. } => st.linking.reach(Step::Done, |_| {}),
+                        State::Ended { .. } => crate::linking::over(),
+                        _ => st.linking.steps = None,
+                    }
                     if !(matches!(s, State::Adding { .. }) && matches!(st.linking.approve, Some(Approver::Adding { total, .. }) if total > 0)) {
                         st.linking.approve = Some(shown);
                     }
@@ -167,6 +177,7 @@ fn show(counts: &Counts, shared: &Window) {
     if let Some(Approver::Adding { done: d, total: t, .. }) = &mut on.lock().expect("ui state").linking.approve {
         (*d, *t) = (done as u32, total as u32);
     }
+    on.lock().expect("ui state").linking.reach(Step::Chats, |l| l.chats = Some((done as u32, total as u32)));
     crate::wake();
 }
 
@@ -272,13 +283,18 @@ fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mute
     });
     let on_progress = Box::new(move |p: &gryt_core::pairing::HistoryProgress| {
         println!("pairing  history {} of {:?} messages, complete {}, missing {}, refused {}", p.messages, p.total, p.complete, p.missing, p.refused);
-        window.now().lock().expect("ui state").linking.history = Some(p.clone());
+        let on = window.now();
+        let mut st = on.lock().expect("ui state");
+        st.linking.history = Some(p.clone());
+        st.linking.reach(Step::SigningIn, |l| l.history = Some(p.clone()));
+        drop(st);
         crate::wake();
     });
     pa::HistorySource { records, choose, on_progress, positions, noted }
 }
 
 pub fn stop(reason: &'static str) {
+    crate::linking::over();
     if let Some(r) = APPROVING.lock().unwrap().take() {
         let _ = r.stop.send(Some(reason));
     }
@@ -375,10 +391,10 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
         pn::State::Opening => N::Opening,
         pn::State::Showing { qr, code, renewed, .. } => N::Showing { qr: qr.clone(), code: code.clone(), renewed: renewed.is_some() },
         pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms, matched: false },
-        pn::State::SigningIn { username, .. } => N::SigningIn(username.clone()),
-        pn::State::Joining { servers, .. } => N::Joining(servers.len()),
-        pn::State::Linked { from } => N::Linked { from: from.clone(), done: false },
-        pn::State::Done { from } => N::Linked { from: from.clone(), done: true },
+        pn::State::SigningIn { .. } => N::SigningIn,
+        pn::State::Joining { .. } => N::Joining,
+        pn::State::Linked { .. } => N::Linked { done: false },
+        pn::State::Done { .. } => N::Linked { done: true },
         pn::State::Ended { reason } => N::Ended(reason.clone()),
     }
 }
@@ -440,9 +456,10 @@ pub fn start_link(c: &Client) {
                 println!("pairing  new device {}", variant(s));
                 if let pn::State::Joining { servers, .. } = s {
                     if let Some(tx) = ready_tx.lock().unwrap().take() {
+                        let window = window.clone();
                         let hosts: Vec<String> = servers.iter().map(|s| s.host.clone()).collect();
                         std::thread::spawn(move || {
-                            let _ = tx.send(if fresh { joined(hosts) } else { Vec::new() });
+                            let _ = tx.send(if fresh { joined(hosts, &window) } else { Vec::new() });
                         });
                     }
                 }
@@ -450,6 +467,14 @@ pub fn start_link(c: &Client) {
                 let mut st = shared.lock().expect("ui state");
                 if LINK_RUN.load(std::sync::atomic::Ordering::SeqCst) == run {
                     st.linking.link = Some(shown_link(s));
+                    match s {
+                        pn::State::SigningIn { username, .. } => st.linking.reach(Step::SigningIn, |l| l.account = Some(username.clone())),
+                        pn::State::Joining { servers, .. } => st.linking.reach(Step::Joining, |l| l.servers = Some((0, if fresh { servers.len() as u32 } else { 0 }))),
+                        pn::State::Linked { .. } => st.linking.reach(Step::Chats, |_| {}),
+                        pn::State::Done { .. } => st.linking.reach(Step::Done, |_| {}),
+                        pn::State::Ended { .. } => crate::linking::over(),
+                        _ => st.linking.steps = None,
+                    }
                 }
                 drop(st);
                 crate::wake();
@@ -473,7 +498,7 @@ pub fn start_link(c: &Client) {
         .ok();
 }
 
-fn joined(hosts: Vec<String>) -> Vec<ServerDevice> {
+fn joined(hosts: Vec<String>, window: &Window) -> Vec<ServerDevice> {
     TO_JOIN.lock().unwrap().extend(hosts.iter().cloned());
     crate::wake();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -482,6 +507,10 @@ fn joined(hosts: Vec<String>) -> Vec<ServerDevice> {
             let devices = DEVICES.lock().unwrap();
             hosts.iter().filter_map(|h| Some(ServerDevice { host: h.clone(), device_id: devices.get(h)?.clone() })).collect()
         };
+        if let Some(l) = &mut window.now().lock().expect("ui state").linking.steps {
+            l.servers = Some((found.len() as u32, hosts.len() as u32));
+        }
+        crate::wake();
         if found.len() == hosts.len() || std::time::Instant::now() > until {
             return found;
         }
@@ -527,13 +556,18 @@ fn history_needs(window: Window) -> pn::HistoryNeeds {
     });
     let on_progress = Box::new(move |p: &gryt_core::pairing::HistoryProgress| {
         println!("pairing  history {} of {:?} messages, complete {}, missing {}, refused {}", p.messages, p.total, p.complete, p.missing, p.refused);
-        window.now().lock().expect("ui state").linking.history = Some(p.clone());
+        let on = window.now();
+        let mut st = on.lock().expect("ui state");
+        st.linking.history = Some(p.clone());
+        st.linking.reach(Step::SigningIn, |l| l.history = Some(p.clone()));
+        drop(st);
         crate::wake();
     });
     pn::HistoryNeeds { store_for, sink, on_progress }
 }
 
 pub fn stop_link(reason: &'static str) {
+    crate::linking::over();
     if let Some(tx) = LINKING.lock().unwrap().take() {
         if reason == "cancelled" {
             LINK_RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

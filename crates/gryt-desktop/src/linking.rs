@@ -5,6 +5,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
 use crate::theme::{rgb};
 use gryt_core::pairing::{self as p, HistoryProgress};
+use gryt_core::pairing_steps::{self as ps, Linking, Step};
 use std::sync::{Arc, Mutex};
 
 pub type Emoji = Vec<(String, String)>;
@@ -15,9 +16,9 @@ pub enum NewDevice {
     Opening,
     Showing { qr: String, code: String, renewed: bool },
     Comparing { emoji: Emoji, deadline: i64, matched: bool },
-    SigningIn(String),
-    Joining(usize),
-    Linked { from: String, done: bool },
+    SigningIn,
+    Joining,
+    Linked { done: bool },
     Ended(String),
 }
 
@@ -38,10 +39,17 @@ pub enum Approver {
     Browser(String),
     WaitingReady(String),
     Adding { name: String, done: u32, total: u32 },
-    Sending,
+    Sending(String),
     Done { name: String, failed: usize },
     Ended(String),
     Failure(String),
+}
+
+// What the "Still linking" question goes on to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Quit,
+    Stop,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -49,6 +57,8 @@ pub struct State {
     pub link: Option<NewDevice>,
     pub replaces: usize,
     pub history: Option<HistoryProgress>,
+    pub steps: Option<Linking>,
+    pub asking: Option<Ask>,
     pub approve: Option<Approver>,
     pub inline: bool,
     pub copied: Option<String>,
@@ -62,7 +72,37 @@ pub fn dialog_open(s: &State) -> bool {
     }
 }
 
+// Set from the pictures matching until the link ends, so quitting can ask first.
+static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ASK_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn over() {
+    RUNNING.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+// True when a link is running and the question is up instead of quitting.
+pub fn holds_quit() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !RUNNING.load(Relaxed) {
+        return false;
+    }
+    ASK_QUIT.store(true, Relaxed);
+    crate::wake();
+    true
+}
+
 impl State {
+    pub fn reach(&mut self, at: Step, change: impl FnOnce(&mut Linking)) {
+        let l = self.steps.get_or_insert_with(|| Linking::new(at, self.link.is_some()));
+        l.at = l.at.max(at);
+        change(l);
+        let running = l.at != Step::Done;
+        RUNNING.store(running, std::sync::atomic::Ordering::Relaxed);
+        if !running {
+            self.asking = None;
+        }
+    }
+
     pub fn ticking(&self) -> bool {
         matches!(self.link, Some(NewDevice::Comparing { .. })) || matches!(self.approve, Some(Approver::Confirming { .. }))
     }
@@ -213,6 +253,79 @@ fn progress(share: Option<f32>) -> gpui::Div {
         .child(div().h_full().rounded_full().bg(rgb(t::ACCENT_9)).w(gpui::relative(share.unwrap_or(0.33).clamp(0.0, 1.0))))
 }
 
+fn keep_open() -> gpui::Div {
+    div()
+        .flex()
+        .gap_3()
+        .p(px(14.0))
+        .rounded(px(t::radius_surface()))
+        .bg(gpui::Hsla::from(rgb(t::WARNING_9)).opacity(0.14))
+        .child(icons::icon(icons::WARNING_FILL, 24.0, t::WARNING_11))
+        .child(
+            col(2.0)
+                .min_w(px(0.0))
+                .child(div().text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ps::KEEP_OPEN_TITLE))
+                .child(div().text_size(px(t::TEXT_SM)).child(ps::KEEP_OPEN)),
+        )
+}
+
+fn step_rows(rows: Vec<ps::Row>) -> gpui::Div {
+    col(0.0).children(rows.into_iter().map(|r| {
+        let mark = match r.state {
+            ps::State::Done => icons::icon(icons::CHECK_CIRCLE_FILL, 22.0, t::SUCCESS_9).into_any_element(),
+            ps::State::Now => ui::spinner("link-step", 18.0).into_any_element(),
+            ps::State::Next => div().size(px(18.0)).rounded_full().border_2().border_color(rgb(t::BORDER)).into_any_element(),
+        };
+        let ink = if r.state == ps::State::Next { t::MUTED } else { t::TEXT };
+        let title = div().flex_1().text_size(px(15.0)).text_color(rgb(ink)).when(r.state == ps::State::Now, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)).child(r.title);
+        div()
+            .flex()
+            .gap_3()
+            .py(px(9.0))
+            .child(div().flex_none().size(px(22.0)).flex().items_center().justify_center().child(mark))
+            .child(
+                col(6.0)
+                    .flex_1()
+                    .child(div().flex().items_center().min_h(px(22.0)).child(title).children(r.detail.map(|d| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(d))))
+                    .children(r.share.map(|s| progress(Some(s)))),
+            )
+    }))
+}
+
+// The same list on both devices, from the pictures matching until the link is done.
+fn steps(view: &Shared) -> gpui::Div {
+    let l = view.linking.steps.clone().unwrap_or(Linking::new(Step::SigningIn, true));
+    let running = l.at != Step::Done;
+    col(12.0).children(running.then(keep_open)).child(step_rows(l.rows()))
+}
+
+pub fn still_linking(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let ask = view.linking.asking?;
+    let go = if ask == Ask::Quit { ps::QUIT_ANYWAY } else { ps::STOP };
+    let body = col(16.0).mt_3().child(div().text_size(px(t::TEXT_SM)).child(ps::STOP_BODY)).child(
+        row()
+            .child(button("still-linking-stay", ui::Tone::Primary, ui::Size::Medium, ps::QUIT_STAY, |c| edit(c, |s| s.asking = None), cx))
+            .child(ui::button("still-linking-go", ui::Tone::Neutral, ui::Size::Medium).child(ui::lift(go)).on_release(cx.listener(move |c, _, _, cx| {
+                if ask == Ask::Quit {
+                    crate::tray::stop();
+                    return cx.quit();
+                }
+                edit(c, |s| s.asking = None);
+                close_link(c);
+                close_approve(c);
+                cx.notify();
+            }))),
+    );
+    Some(backdrop("still-linking", popup(400.0).child(title(ps::QUIT_TITLE)).child(body)))
+}
+
+// Brings the question up in the window once something tried to quit.
+pub fn take_quit(st: &mut Shared) {
+    if ASK_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        st.linking.asking = Some(Ask::Quit);
+    }
+}
+
 fn muted_xs(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text.into())
 }
@@ -306,10 +419,13 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = view.linking.link.clone()?;
     let replaces = view.linking.replaces;
     let heading = match state {
-        NewDevice::Showing { .. } => p::CODE_TITLE,
-        NewDevice::Comparing { .. } => p::LINK_COMPARING_TITLE,
-        _ => p::LINK_TITLE,
+        NewDevice::Showing { .. } => p::CODE_TITLE.to_string(),
+        NewDevice::Comparing { .. } => p::LINK_COMPARING_TITLE.to_string(),
+        NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false } => ps::heading(None, false),
+        NewDevice::Linked { done: true } => ps::heading(None, true),
+        _ => p::LINK_TITLE.to_string(),
     };
+    let running = matches!(state, NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false });
     let start = |c: &mut Client| crate::pairing_run::start_link(c);
     let body: AnyElement = match state {
         NewDevice::Warn => col(12.0)
@@ -330,23 +446,16 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)),
             )
             .into_any_element(),
-        NewDevice::SigningIn(user) => waiting("link-signing", p::signing_in_as(&user)),
-        NewDevice::Joining(n) => waiting("link-joining", p::joining(n)),
-        NewDevice::Linked { from, done } => {
-            let lines = p::history_lines(view.linking.history.as_ref(), crate::short_month_date);
-            let history = view.linking.history.as_ref().filter(|_| !lines.is_empty()).map(|h| {
-                let share = h.total.filter(|&t| t > 0).map(|t| h.messages.min(t) as f32 / t as f32);
-                col(8.0)
-                    .children(lines.into_iter().map(|l| div().text_size(px(t::TEXT_SM)).child(l)))
-                    .children((!h.complete).then(|| progress(share)))
-            });
+        NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false } => steps(view).into_any_element(),
+        NewDevice::Linked { done: true } => {
+            let lost = view.linking.history.as_ref().filter(|h| h.truncated || h.missing + h.refused > 0);
+            let notes = lost.map(|h| col(4.0).children(p::history_lines(Some(h), crate::short_month_date).into_iter().map(description)));
             let action = if replaces > 0 {
-                let restart = small("link-restart", ui::Tone::Primary, p::RESTART, |_| crate::crash::relaunch(), cx);
-                if done { restart } else { restart.opacity(0.5) }
+                small("link-restart", ui::Tone::Primary, p::RESTART, |_| crate::crash::relaunch(), cx)
             } else {
                 small("link-done", ui::Tone::Primary, p::DONE, close_link, cx)
             };
-            col(12.0).child(description(p::linked_to(&from, !done))).children(history).child(row().child(action)).into_any_element()
+            steps(view).children(notes).child(row().child(action)).into_any_element()
         }
         NewDevice::Ended(reason) => col(12.0)
             .child(ended_alert(&reason, p::new_device_end_text(&reason).into()))
@@ -361,7 +470,10 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .into_any_element(),
     };
-    Some(frame("link-device", 448.0, heading.into(), close_link, body, cx))
+    if running {
+        return Some(frame("link-device", 448.0, heading, |c| edit(c, |s| s.asking = Some(Ask::Stop)), body, cx));
+    }
+    Some(frame("link-device", 448.0, heading, close_link, body, cx))
 }
 
 const CODE_LENGTH: usize = 8;
@@ -404,7 +516,12 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
     if CLEAR_CODE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         code.update(cx, |f, cx| f.set_text_quietly("", cx));
     }
-    let heading = if matches!(state, Approver::Confirming { .. }) { p::APPROVE_CONFIRM_TITLE } else { p::APPROVE_TITLE };
+    let (heading, running) = match &state {
+        Approver::Confirming { .. } => (p::APPROVE_CONFIRM_TITLE.to_string(), false),
+        Approver::SigningIn(name) | Approver::Browser(name) | Approver::WaitingReady(name) | Approver::Adding { name, .. } | Approver::Sending(name) => (ps::heading(Some(name), false), true),
+        Approver::Done { name, .. } => (ps::heading(Some(name), true), false),
+        _ => (p::APPROVE_TITLE.to_string(), false),
+    };
     let history = view.linking.history.clone();
     let again = |c: &mut Client| edit(c, |s| s.approve = Some(Approver::Code { wrong: false }));
     let body: AnyElement = match state {
@@ -486,22 +603,10 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                 )
                 .into_any_element()
         }
-        Approver::SigningIn(name) => waiting("approve-signing", p::signing_in_device(&name)),
-        Approver::Browser(name) => col(12.0).child(description(p::BROWSER)).child(waiting("approve-browser", p::waiting_sign_in(&name))).into_any_element(),
-        Approver::WaitingReady(name) => waiting("approve-ready", p::waiting_ready(&name)),
-        Approver::Adding { name, done, total } => col(8.0)
-            .child(div().text_size(px(t::TEXT_SM)).child(p::adding(&name, done, total)))
-            .child(progress((total > 0).then(|| done as f32 / total as f32)))
-            .into_any_element(),
-        Approver::Sending => {
-            let share = history.as_ref().and_then(|h| h.total.filter(|&t| t > 0).map(|t| h.messages.min(t) as f32 / t as f32));
-            col(8.0)
-                .child(div().text_size(px(t::TEXT_SM)).child(p::sending_history_text(history.as_ref())))
-                .child(progress(share))
-                .into_any_element()
-        }
-        Approver::Done { name, failed } => col(12.0)
-            .child(description(p::approver_done(&name, p::sent_history_text(history.as_ref()).as_deref(), failed)))
+        Approver::Browser(_) => steps(view).child(description(p::BROWSER)).into_any_element(),
+        Approver::SigningIn(_) | Approver::WaitingReady(_) | Approver::Adding { .. } | Approver::Sending(_) => steps(view).into_any_element(),
+        Approver::Done { name, failed } => steps(view)
+            .children((failed > 0).then(|| description(p::approver_done(&name, p::sent_history_text(history.as_ref()).as_deref(), failed))))
             .child(row().child(small("approve-done", ui::Tone::Primary, p::DONE, close_approve, cx)))
             .into_any_element(),
         Approver::Ended(reason) => col(12.0)
@@ -509,7 +614,10 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
             .child(row().child(small("approve-again", ui::Tone::Primary, p::TRY_AGAIN_BUTTON, again, cx)).child(small("approve-close", ui::Tone::Neutral, p::CLOSE, close_approve, cx)))
             .into_any_element(),
     };
-    Some(frame("approve-device", 448.0, heading.into(), close_approve, body, cx))
+    if running {
+        return Some(frame("approve-device", 448.0, heading, |c| edit(c, |s| s.asking = Some(Ask::Stop)), body, cx));
+    }
+    Some(frame("approve-device", 448.0, heading, close_approve, body, cx))
 }
 
 pub fn sample_emoji() -> Emoji {
