@@ -383,12 +383,15 @@ fn stream_of(login: &str, data: Option<&gryt_core::links::Preview>, ok: bool, vi
 #[allow(clippy::too_many_arguments)]
 fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
+    let large = crate::chat::large(view);
+    if data.is_none() && !view.token.is_empty() && !crate::previews::cache().refused(&view.http_base(), url) {
+        return twitch_loading(n, max_width(large), large);
+    }
     let ok = own || asked(view, url, provider);
     let s = stream_of(login, data.as_ref(), ok, view);
     let picture = |src: &Option<String>| src.as_deref().and_then(|src| images::cache().get(src));
     let avatar = picture(&s.avatar);
     let face = |side: f32| crate::ui::avatar_for(&s.name, None, avatar.clone(), side);
-    let large = crate::chat::large(view);
     let width = max_width(large);
     let player = crate::webview::player(url, large).filter(|_| crate::webview::supported());
     let playing = player.clone().filter(|_| crate::webview::playing(key));
@@ -501,6 +504,51 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                 cx.open_url(&open);
             }
         }))
+        .into_any_element()
+}
+
+fn twitch_loading(n: usize, width: f32, large: bool) -> AnyElement {
+    use gpui::{linear_color_stop as stop, linear_gradient as ramp, AnimationExt};
+    let shape = rgb(t::NEUTRAL_4);
+    let bar = |w: f32, h: f32| div().w(gpui::relative(w)).h(px(h)).rounded(px(t::radius_sm())).bg(shape);
+    let (clear, lit) = (rgba(0xffffff00), rgba(0xffffff1f));
+    let sweep = div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w_full()
+        .flex()
+        .child(div().h_full().w(gpui::relative(0.5)).bg(ramp(90.0, stop(clear, 0.0), stop(lit, 1.0))))
+        .child(div().h_full().w(gpui::relative(0.5)).bg(ramp(90.0, stop(lit, 0.0), stop(clear, 1.0))))
+        .with_animation(
+            ("twitch-loading-sweep", n as u64),
+            gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat().with_easing(|x| t::cubic_bezier(0.42, 0.0, 0.58, 1.0, x)),
+            |d, v| d.left(gpui::relative(2.0 * v - 1.0)),
+        );
+    container(large)
+        .id(("twitch-loading", n as u64))
+        .w(px(width))
+        .max_w_full()
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .child(div().w_full().h(px((width * 2.0 / 5.0).round().min(STRIP_MAX))).bg(shape))
+        .child(
+            div()
+                .px(px(12.0))
+                .pb(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(px(10.0))
+                        .mt(px(-22.0))
+                        .child(div().flex_none().p(px(3.0)).rounded_full().bg(rgb(t::NEUTRAL_2)).child(div().size(px(52.0)).rounded_full().bg(shape)))
+                        .child(div().flex_1().pb(px(8.0)).child(bar(0.35, 14.0))),
+                )
+                .child(div().mt(px(10.0)).flex().flex_col().gap(px(6.0)).child(bar(0.9, 12.0)).child(bar(0.6, 12.0))),
+        )
+        .when(!gryt_core::spring::reduced(), |d| d.child(sweep))
         .into_any_element()
 }
 
