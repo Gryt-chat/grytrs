@@ -539,7 +539,7 @@ impl GrytSession {
             (Some("edit"), Some(l)) => match (text("conversation_id"), text("message_id"), text("text")) {
                 (Some(conversation_id), Some(message_id), Some(text)) => {
                     let text = restored(&l.state, command["original"].as_str(), text);
-                    let _ = l.commands.send(Command::Edit { conversation_id, message_id, text });
+                    let _ = l.commands.send(Command::Edit { conversation_id, message_id, text, attachments: None });
                     None
                 }
                 _ => Some(json!({ "type": "error", "message": "edit needs a conversation_id, message_id and text" })),
