@@ -2159,7 +2159,7 @@ mod tests {
             m
         };
         let noticed = |st: &ServerState, m: &Message| st.message_notice(m, Level::All, false, false, false).is_some();
-        for (id, text) in [("1", "[@Kari](mention:kari) changed the theme"), ("2", "[@Kari](mention:kari) removed the theme")] {
+        for (id, text) in [("1", "[@Kari](mention:kari) changed the theme"), ("0", "[@Kari](mention:kari) changed the theme to Dunes"), ("2", "[@Kari](mention:kari) removed the theme")] {
             let m = line("dm_2", id, "system", text);
             assert!(!noticed(&st, &m));
             st.apply_message(m);

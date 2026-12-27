@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use gryt_core::dm::Conversation;
 use gryt_core::dm_theme::{self as dt, Background, DmTheme, Fill, Look, Mode};
+use gryt_core::dm_theme_art::thumb;
 use gryt_core::links::PalettePoint;
 use gryt_core::session::Command;
 
@@ -16,11 +17,6 @@ const CUSTOM: &str = "Custom";
 const PICTURE: &str = "Picture";
 const NOT_READ: &str = "That picture couldn\u{2019}t be read.";
 pub const NOT_ENCRYPTED: &str = "Theme pictures aren\u{2019}t end-to-end encrypted.";
-const COLOURS: &str = "Colours";
-const PATTERNS: &str = "Patterns";
-const APP_THEMES: &str = "App themes";
-const SETS: [&str; 3] = ["Couples", "Friends", "Games"];
-const COLLECTIONS: [&str; 10] = ["Gryt", "Owl", "Midnight", "Winter", "Spring", "Summer", "Autumn", "Nature", "Pastel", "Brands"];
 
 struct Picking {
     host: String,
@@ -105,7 +101,7 @@ fn picture_tile(on: bool, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .h(px(58.0))
+                .h(px(TILE_H))
                 .rounded(px(12.0))
                 .overflow_hidden()
                 .border_1()
@@ -119,7 +115,7 @@ fn picture_tile(on: bool, cx: &mut Context<Client>) -> AnyElement {
                     ])
                 }),
         )
-        .child(div().text_size(px(t::TEXT_XS)).text_center().when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(PICTURE))
+        .child(div().text_size(px(t::TEXT_XS)).when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(PICTURE))
         .on_release(cx.listener(|this, _, _, cx| {
             choose_picture(this, cx);
             cx.notify();
@@ -202,6 +198,10 @@ pub fn paint(fill: &Fill) -> gpui::Background {
     match fill {
         Fill::Solid { color } => colour(color).into(),
         Fill::Gradient { from, to } => gpui::linear_gradient(135.0, gpui::linear_color_stop(colour(from), 0.0), gpui::linear_color_stop(colour(to), 1.0)),
+        Fill::Screen { colors } => {
+            let at = |t: f64| colour(&dt::screen_at(colors, t));
+            gpui::linear_gradient(180.0, gpui::linear_color_stop(at(0.0), 0.0), gpui::linear_color_stop(at(1.0), 1.0))
+        }
     }
 }
 
@@ -269,7 +269,15 @@ struct Tile {
     name: String,
     look: Option<Look>,
     theme: Option<DmTheme>,
+    credit: Option<String>,
 }
+
+// Tall like a phone. A picture speaks for itself; a theme that's only colours needs bubbles to show them.
+const TILE_H: f32 = 180.0;
+
+// A small chat without words: whose bubble, how wide, and whether it starts a new group. The phones draw the same one.
+const CHAT: [(bool, f32, bool); 9] =
+    [(false, 0.58, false), (false, 0.4, false), (true, 0.62, true), (true, 0.46, false), (false, 0.5, true), (true, 0.66, true), (true, 0.52, false), (true, 0.36, false), (false, 0.44, true)];
 
 fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
     let preview = t::scoped(base, light, || {
@@ -277,29 +285,44 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
             Some(l) => (ground(&l.background).unwrap_or_else(|| rgb(t::BG).into()), colour(&l.received).into(), paint(&l.sent)),
             None => (rgb(t::BG).into(), rgb(t::NEUTRAL_4).into(), rgb(t::ACCENT_4).into()),
         };
-        let bar = |w: f32, fill: gpui::Background| div().w(gpui::relative(w)).h(px(12.0)).rounded(px(6.0)).bg(fill);
+        let screen = tile.look.as_ref().and_then(|l| match &l.sent {
+            Fill::Screen { colors } => Some(colors.clone()),
+            _ => None,
+        });
+        let mut y = 0.06;
+        let chat: Vec<_> = CHAT
+            .iter()
+            .map(|&(mine, wide, apart)| {
+                y += if apart { 0.04 } else { 0.018 };
+                let (top, end) = (y, y + 0.07);
+                y = end;
+                // One gradient runs down the whole chat, so each bubble shows the part it sits on.
+                let slice = screen.as_ref().map(|c| gpui::linear_gradient(180.0, gpui::linear_color_stop(colour(&dt::screen_at(c, top)), 0.0), gpui::linear_color_stop(colour(&dt::screen_at(c, end)), 1.0)));
+                let fill = if mine { slice.unwrap_or(sent) } else { recv };
+                let d = div().absolute().top(px(TILE_H * top as f32)).h(px(TILE_H * 0.07)).w(gpui::relative(wide * 0.88)).rounded_full().bg(fill);
+                if mine { d.right(gpui::relative(0.06)) } else { d.left(gpui::relative(0.06)) }
+            })
+            .collect();
         let surface = match tile.look.as_ref().map(|l| &l.background) {
             Some(Background::Solid { color } | Background::Gradient { to: color, .. }) => color.clone(),
             _ => t::hex(t::SURFACE),
         };
         let pattern = tile.theme.as_ref().and_then(|d| d.pattern.as_ref()).map(|p| crate::dm_pattern::fill("dm-theme-tile", p, &surface, mode(), gryt_core::card_pattern::seed_from_id(&tile.key)));
+        let art = tile.look.as_ref().and_then(|l| l.art.as_deref()).map(thumb);
+        let pictured = art.is_some();
+        let cover = |i: gpui::Img| i.absolute().inset_0().size_full().rounded(px(11.0)).object_fit(gpui::ObjectFit::Cover);
+        let art = art.map(|a| crate::images::revealing(Some(&a), crate::images::cache().get(&a), &[], None, cover)).unwrap_or_default();
         div()
             .relative()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .gap(px(4.0))
-            .h(px(58.0))
-            .px_2()
+            .h(px(TILE_H))
             .rounded(px(12.0))
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(bg)
             .overflow_hidden()
             .children(pattern)
-            .child(bar(0.46, recv).self_start())
-            .child(bar(0.56, sent).self_end())
-            .child(bar(0.36, sent).self_end())
+            .children(art)
+            .children((!pictured).then_some(chat).into_iter().flatten())
     });
     let picked = tile.theme;
     div()
@@ -309,6 +332,7 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
         .gap(px(5.0))
         .min_w(px(0.0))
         .cursor_pointer()
+        .when_some(tile.credit, |d, c| d.tooltip(crate::ui::tip(c)))
         .child(
             preview
                 .when(on, |d| {
@@ -322,7 +346,6 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
         .child(
             div()
                 .text_size(px(t::TEXT_XS))
-                .text_center()
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
@@ -339,14 +362,14 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
 fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
     let look = custom.as_ref().map(|d| dt::look(d, mode()));
     let inner = match custom.clone() {
-        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d) }, true, base, light, cx),
+        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d), credit: None }, true, base, light, cx),
         None => div()
             .flex()
             .flex_col()
             .gap(px(5.0))
             .min_w(px(0.0))
-            .child(div().flex().items_center().justify_center().h(px(58.0)).rounded(px(12.0)).border_1().border_dashed().border_color(rgb(t::MUTED)).child(icons::icon(icons::PLUS, 18.0, t::MUTED)))
-            .child(div().text_size(px(t::TEXT_XS)).text_center().child(CUSTOM))
+            .child(div().flex().items_center().justify_center().h(px(TILE_H)).rounded(px(12.0)).border_1().border_dashed().border_color(rgb(t::MUTED)).child(icons::icon(icons::PLUS, 18.0, t::MUTED)))
+            .child(div().text_size(px(t::TEXT_XS)).child(CUSTOM))
             .into_any_element(),
     };
     div()
@@ -361,15 +384,15 @@ fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BT
         .into_any_element()
 }
 
-fn section(kicker: Option<&str>, title: Option<&str>, tiles: Vec<AnyElement>) -> AnyElement {
+fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, tiles: Vec<AnyElement>) -> AnyElement {
     let label = |s: &str| div().text_size(px(13.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(s.to_string());
     let rows: Vec<AnyElement> = {
         let mut tiles = tiles.into_iter().peekable();
         let mut rows = Vec::new();
         while tiles.peek().is_some() {
-            let cells: Vec<AnyElement> = tiles.by_ref().take(4).map(|c| div().flex_1().min_w(px(0.0)).child(c).into_any_element()).collect();
-            let pad = 4 - cells.len();
-            rows.push(div().flex().gap(px(8.0)).children(cells).children((0..pad).map(|_| div().flex_1())).into_any_element());
+            let cells: Vec<AnyElement> = tiles.by_ref().take(3).map(|c| div().flex_1().min_w(px(0.0)).child(c).into_any_element()).collect();
+            let pad = 3 - cells.len();
+            rows.push(div().flex().gap(px(12.0)).children(cells).children((0..pad).map(|_| div().flex_1())).into_any_element());
         }
         rows
     };
@@ -389,7 +412,8 @@ fn section(kicker: Option<&str>, title: Option<&str>, tiles: Vec<AnyElement>) ->
                 .child(k.to_uppercase())
         }))
         .children(title.map(label))
-        .child(div().flex().flex_col().gap(px(10.0)).children(rows))
+        .children(note.map(|n| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(n.to_string())))
+        .child(div().flex().flex_col().gap(px(14.0)).children(rows))
         .into_any_element()
 }
 
@@ -398,23 +422,19 @@ pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
     let current_key = current.as_ref().map_or("default".to_string(), |d| if dt::preset(&d.id).is_some() { d.id.clone() } else if d.image.is_some() { "picture".into() } else { "custom".into() });
     let dark = crate::appearance::is_dark();
     let base = crate::appearance::vars(!dark);
-    let of_preset = |p: &dt::Preset| Tile { key: p.id.clone(), name: p.name.clone(), look: Some(if dark { p.dark.clone() } else { p.light.clone() }), theme: Some(dt::of_preset(p)) };
+    let of_preset = |p: &dt::Preset| Tile { key: p.id.clone(), name: p.name.clone(), look: Some(if dark { p.dark.clone() } else { p.light.clone() }), theme: Some(dt::of_preset(p)), credit: p.credit.clone() };
     let make = |tiles: Vec<Tile>, cx: &mut Context<Client>| -> Vec<AnyElement> { tiles.into_iter().map(|x| { let on = x.key == current_key; tile(x, on, &base, !dark, cx) }).collect() };
-    let yours = vec![Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None }];
+    let yours = vec![Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None, credit: None }];
     let custom = current.clone().filter(|d| dt::preset(&d.id).is_none() && d.image.is_none());
-    let group = |g: &str, col: Option<&str>| dt::presets().iter().filter(|p| p.group == g && (col.is_none() || p.collection.as_deref() == col)).map(of_preset).collect::<Vec<_>>();
     let mut first = make(yours, cx);
     first.push(custom_tile(custom, title, &base, !dark, cx));
     first.push(picture_tile(current_key == "picture", cx));
-    let mut sections = vec![section(None, None, first), section(None, Some(COLOURS), make(group("colours", None), cx)), section(None, Some(PATTERNS), make(group("patterns", None), cx))];
-    for col in SETS {
-        sections.push(section(None, Some(col), make(group("sets", Some(col)), cx)));
-    }
+    let mut sections = vec![section(None, None, None, first)];
     if current_key == "picture" {
-        sections.insert(1, div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NOT_ENCRYPTED).into_any_element());
+        sections.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NOT_ENCRYPTED).into_any_element());
     }
-    for (i, col) in COLLECTIONS.iter().enumerate() {
-        sections.push(section((i == 0).then_some(APP_THEMES), Some(col), make(group("app", Some(col)), cx)));
+    for s in dt::sections() {
+        sections.push(section(s.over, Some(s.title), s.note, make(s.presets.into_iter().map(of_preset).collect(), cx)));
     }
     crate::ui::with_bar(
         "dm-theme-grid",

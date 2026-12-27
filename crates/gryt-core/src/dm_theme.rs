@@ -12,6 +12,8 @@ use crate::theme::oklch::contrast;
 pub enum Fill {
     Solid { color: String },
     Gradient { from: String, to: String },
+    // One gradient as tall as the message area; each bubble shows the slice behind it. Presets only: a server stores fallback().
+    Screen { colors: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +29,9 @@ pub struct Look {
     pub sent: Fill,
     pub received: String,
     pub background: Background,
+    // A picture that fills the message area and stays put while messages scroll.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<String>,
 }
 
 // A card pattern behind the messages: the card's fields without the p, the same in both modes.
@@ -80,6 +85,8 @@ pub struct Preset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<Pattern>,
     pub light: Look,
     pub dark: Look,
@@ -117,12 +124,89 @@ pub fn presets() -> &'static [Preset] {
     PRESETS.get_or_init(|| serde_json::from_str(include_str!("../data/dm_theme_presets.json")).expect("the preset data"))
 }
 
+// Themes only this app can draw in full. A client without them shows the stored fallback colours.
+pub fn with_art() -> &'static [Preset] {
+    static WITH_ART: OnceLock<Vec<Preset>> = OnceLock::new();
+    WITH_ART.get_or_init(crate::dm_theme_art::presets)
+}
+
+pub fn read_art(json: &str, dir: &str) -> Result<Vec<Preset>, serde_json::Error> {
+    let mut found: Vec<Preset> = serde_json::from_str(json)?;
+    for l in found.iter_mut().flat_map(|p| [&mut p.light, &mut p.dark]) {
+        l.art = l.art.take().map(|a| format!("{dir}/{a}"));
+        if let Fill::Screen { colors } = &mut l.sent {
+            *colors = readable(colors);
+        }
+    }
+    Ok(found)
+}
+
 pub fn preset(id: &str) -> Option<&'static Preset> {
-    presets().iter().find(|p| p.id == id)
+    presets().iter().chain(with_art()).find(|p| p.id == id)
+}
+
+fn fallback(fill: &Fill) -> Fill {
+    match fill {
+        Fill::Screen { colors } if colors.len() > 1 => Fill::Gradient { from: colors[0].clone(), to: colors[colors.len() - 1].clone() },
+        Fill::Screen { colors } => Fill::Solid { color: colors.first().cloned().unwrap_or_else(|| "#000000".into()) },
+        f => f.clone(),
+    }
+}
+
+// The colour at t, 0 at the top of the message area and 1 at the bottom, with the stops evenly spaced.
+pub fn screen_at(colors: &[String], t: f64) -> String {
+    let Some(last) = colors.len().checked_sub(1) else { return "#000000".into() };
+    let at = t.clamp(0.0, 1.0) * last as f64;
+    let i = (at as usize).min(last.saturating_sub(1));
+    mix(&colors[i], &colors[(i + 1).min(last)], at - i as f64)
+}
+
+fn reads_throughout(colors: &[String], ink: &str) -> bool {
+    let n = (colors.len().max(2) - 1) * 16;
+    (0..=n).all(|i| contrast(&screen_at(colors, i as f64 / n as f64), ink) >= MIN_CONTRAST)
+}
+
+// Any bubble can land anywhere, so the stops move just until one ink reads over the whole gradient, whichever moves less.
+pub fn readable(colors: &[String]) -> Vec<String> {
+    let shifted = |ink: &str, away: &str| {
+        let least = |c: &String| (0..=100).find(|i| contrast(&mix(c, away, f64::from(*i) / 100.0), ink) >= MIN_CONTRAST).unwrap_or(100);
+        let own: Vec<i32> = colors.iter().map(least).collect();
+        (0..=100).find_map(|extra| {
+            let moved: Vec<String> = colors.iter().zip(&own).map(|(c, i)| mix(c, away, f64::from((i + extra).min(100)) / 100.0)).collect();
+            reads_throughout(&moved, ink).then(|| (own.iter().max().unwrap_or(&0) + extra, moved))
+        })
+    };
+    let (white, black) = (shifted("#ffffff", "#000000"), shifted("#000000", "#ffffff"));
+    match (white, black) {
+        (Some(w), Some(b)) => if w.0 <= b.0 { w.1 } else { b.1 },
+        (w, b) => w.or(b).map_or_else(|| colors.to_vec(), |x| x.1),
+    }
+}
+
+const COLLECTIONS: [&str; 10] = ["Gryt", "Owl", "Midnight", "Winter", "Spring", "Summer", "Autumn", "Nature", "Pastel", "Brands"];
+
+pub const ART_NOTE: &str = "These backgrounds are made with AI for now. We\u{2019}re working with an artist to replace them.";
+
+pub struct Section {
+    pub over: Option<&'static str>,
+    pub title: &'static str,
+    pub note: Option<&'static str>,
+    pub presets: Vec<&'static Preset>,
+}
+
+// The theme list in the order both apps show it. Pattern themes aren't offered, but a chat can still wear one.
+pub fn sections() -> Vec<Section> {
+    let of = |group: &str, collection: Option<&str>| presets().iter().chain(with_art()).filter(|p| p.group == group && (collection.is_none() || p.collection.as_deref() == collection)).collect();
+    let one = |over, title, group: &str, collection| Section { over, title, note: (group == "art").then_some(ART_NOTE), presets: of(group, collection) };
+    let mut out = vec![one(None, "Artwork", "art", None)];
+    out.push(one(None, "Colours", "colours", None));
+    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some("App themes"), c, "app", Some(c))));
+    out.retain(|s| !s.presets.is_empty());
+    out
 }
 
 pub fn of_preset(p: &Preset) -> DmTheme {
-    DmTheme { id: p.id.clone(), sent: p.dark.sent.clone(), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone(), image: None }
+    DmTheme { id: p.id.clone(), sent: fallback(&p.dark.sent), received: p.dark.received.clone(), background: p.dark.background.clone(), pattern: p.pattern.clone(), image: None }
 }
 
 pub fn pattern_ids() -> impl Iterator<Item = &'static str> {
@@ -133,6 +217,7 @@ fn stops(fill: &Fill) -> Vec<&str> {
     match fill {
         Fill::Solid { color } => vec![color],
         Fill::Gradient { from, to } => vec![from, to],
+        Fill::Screen { colors } => colors.iter().map(String::as_str).collect(),
     }
 }
 
@@ -212,7 +297,7 @@ pub fn parse(v: &Value) -> Option<DmTheme> {
     let background = match fill(&v["background"]) {
         Some(Fill::Solid { color }) => Background::Solid { color },
         Some(Fill::Gradient { from, to }) => Background::Gradient { from, to },
-        None => Background::None,
+        Some(Fill::Screen { .. }) | None => Background::None,
     };
     Some(DmTheme { id: id.into(), sent, received, background, pattern: pattern(&v["pattern"]), image: picture(&v["image"]) })
 }
@@ -281,6 +366,34 @@ pub fn pattern_ink(pattern: Option<&Pattern>, mode: Mode) -> String {
     if contrast(&flipped, paper) >= MIN_CONTRAST { flipped } else { ink(mode).into() }
 }
 
+pub const PATTERN_OPACITY: i64 = 28;
+
+// The ink and strength a pattern gets on this surface, held down so muted text on the pill stays readable.
+pub fn pattern_ink_and_alpha(p: &Pattern, surface: &str, muted: &str, mode: Mode) -> (String, f64) {
+    let ink = pattern_ink(Some(p), mode);
+    let alpha = pattern_alpha(surface, &ink, muted, mode, p.opacity.unwrap_or(PATTERN_OPACITY) as f64 / 100.0);
+    (ink, alpha)
+}
+
+pub fn pattern_svg(p: &Pattern, ink: &str, alpha: f64, seed: u32, (w, h, density): (f64, f64, f64)) -> Option<String> {
+    use crate::card_pattern as cp;
+    let style = crate::card_style::CardStyle { pattern: p.id.clone(), p_icon: p.icon.clone(), p_emoji: p.emoji.clone(), ..Default::default() };
+    let (tile, mark) = crate::card_marks::pattern_assets_with(&style, "", None, &|_| None);
+    let d = cp::Draw {
+        ink: ink.into(),
+        alpha,
+        scale: p.scale.unwrap_or(100) as f64 / 100.0,
+        rotate: p.rotate.unwrap_or(0) as f64,
+        fade: PATTERN_FADES.into_iter().find(|f| Some(*f) == p.fade.as_deref()).unwrap_or("none"),
+        seed: p.seed.map_or(seed, |s| s as u32),
+        stroke: Some(p.stroke.unwrap_or(100) as f64 / 100.0),
+        tile,
+        mark: mark.as_ref(),
+    };
+    let svg = cp::svg_from_url(&cp::pattern_layers(&p.id, &d, ink, ink, ink).image?)?;
+    Some(cp::banner_svg(&svg, w, h, density, None))
+}
+
 fn fit_background(bg: &Background, mode: Mode) -> Background {
     match bg {
         Background::None => Background::None,
@@ -298,13 +411,16 @@ pub fn look(theme: &DmTheme, mode: Mode) -> Look {
         return if mode == Mode::Dark { p.dark.clone() } else { p.light.clone() };
     }
     let received = fit(&theme.received, mode).unwrap_or_else(|| theme.received.clone());
-    Look { sent: theme.sent.clone(), received, background: fit_background(&theme.background, mode) }
+    Look { sent: theme.sent.clone(), received, background: fit_background(&theme.background, mode), art: None }
 }
 
 // The app tokens to lay over the app theme while the conversation is open, in TOKENS order and nothing else.
 pub fn tokens(theme: &DmTheme, mode: Mode) -> Vec<(&'static str, String)> {
     let l = look(theme, mode);
-    let accent = stops(&l.sent)[0].to_string();
+    let accent = match (&l.sent, stops(&l.sent)) {
+        (Fill::Screen { .. }, s) => s.last().copied().unwrap_or("#000000").to_string(),
+        (_, s) => s[0].to_string(),
+    };
     let on_accent = text(&Fill::Solid { color: accent.clone() }).to_string();
     let mut out = vec![("accent", accent), ("onAccent", on_accent)];
     let (bg, surface) = match l.background {
@@ -320,7 +436,12 @@ pub fn tokens(theme: &DmTheme, mode: Mode) -> Vec<(&'static str, String)> {
 
 // Grey text tinted by the theme: the surface moved towards the mode's ink just until it reads 4.5:1 on all three.
 fn muted(under: &[&str; 3], mode: Mode) -> String {
-    (0..=100).map(|i| mix(under[1], ink(mode), f64::from(i) / 100.0)).find(|c| under.iter().all(|u| contrast(c, u) >= MIN_CONTRAST)).unwrap_or_else(|| ink(mode).into())
+    reading(under[1], under, mode)
+}
+
+// A colour moved towards the mode's ink just until it reads 4.5:1 on everything under it.
+pub fn reading(color: &str, under: &[&str], mode: Mode) -> String {
+    (0..=100).map(|i| mix(color, ink(mode), f64::from(i) / 100.0)).find(|c| under.iter().all(|u| contrast(c, u) >= MIN_CONTRAST)).unwrap_or_else(|| ink(mode).into())
 }
 
 // The app variables to lay over the app theme: only what create_gryt_theme moves for TOKENS.
@@ -438,6 +559,56 @@ mod tests {
             }
         }
         assert_eq!(parse(&json!({ "id": "picture", "sent": { "kind": "solid", "color": "#262626" }, "received": "#333333", "background": { "kind": "none" }, "image": { "file": "../etc" } })).unwrap().image, None);
+    }
+
+    #[test]
+    fn a_screen_gradient_blends_evenly_and_one_ink_reads_all_the_way_down() {
+        let hex = |c: &[&str]| c.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let three = hex(&["#fb45de", "#841dd5", "#3a1d8a"]);
+        assert_eq!([0.0, 0.25, 0.5, 1.0].map(|t| screen_at(&three, t)), ["#fb45de", "#c031da", "#841dd5", "#3a1d8a"]);
+        assert_eq!(screen_at(&hex(&["#123456"]), 0.7), "#123456");
+        for colors in [three, hex(&["#ff0018", "#ffff41", "#008018", "#0000f9"]), hex(&["#ffaa00", "#0000ff"]), hex(&["#777777"]), hex(&["#ffffff", "#000000"])] {
+            let fixed = readable(&colors);
+            assert!(reads_throughout(&fixed, text(&Fill::Screen { colors: fixed.clone() })), "{fixed:?}");
+        }
+        assert_eq!(readable(&hex(&["#2000b3"])), hex(&["#2000b3"]));
+    }
+
+    #[test]
+    fn the_app_takes_its_colours_from_the_picture_and_still_reads() {
+        for p in crate::dm_theme_art::presets() {
+            for (mode, app) in [(Mode::Light, "#1f2129"), (Mode::Dark, "#e0e0e6")] {
+                let t = tokens(&of_preset(&p), mode);
+                for k in ["bg", "surface", "surfaceRaised"] {
+                    let c = &t.iter().find(|(n, _)| *n == k).unwrap_or_else(|| panic!("{} has no {k}, run scripts/art-ground.mjs", p.id)).1;
+                    let muted = &t.iter().find(|(n, _)| *n == "muted").unwrap().1;
+                    assert!(contrast(c, app) >= MIN_CONTRAST && contrast(c, muted) >= MIN_CONTRAST, "{} {mode:?} {k} {c}", p.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn themes_with_art_store_colours_anyone_can_draw() {
+        let look = |c: &str| json!({ "sent": { "kind": "screen", "colors": [c, "#ff7b01", "#3a1d8a"] }, "received": "#efefef", "background": { "kind": "none" }, "art": "art/x.jpg" });
+        let set = json!([{ "id": "x", "name": "X", "group": "art", "light": look("#fb45de"), "dark": look("#841dd5") }]);
+        assert_eq!(read_art(&set.to_string(), "/d").unwrap()[0].dark.art.as_deref(), Some("/d/art/x.jpg"));
+        for p in with_art() {
+            let stored = of_preset(p);
+            assert_eq!(parse(&serde_json::to_value(&stored).unwrap()), Some(stored.clone()));
+            assert!(matches!(stored.sent, Fill::Gradient { .. }));
+            assert_eq!(Some(&tokens(&stored, Mode::Dark)[0].1.as_str()), stops(&p.dark.sent).last());
+        }
+    }
+
+    #[test]
+    fn the_list_has_every_theme_once() {
+        let mut listed: Vec<&str> = sections().iter().flat_map(|s| s.presets.iter().map(|p| p.id.as_str())).collect();
+        listed.sort_unstable();
+        let mut all: Vec<&str> = presets().iter().filter(|p| p.pattern.is_none()).chain(with_art()).map(|p| p.id.as_str()).collect();
+        all.sort_unstable();
+        assert_eq!(listed, all);
+        assert_eq!(sections()[0].title, "Artwork");
     }
 
     #[test]

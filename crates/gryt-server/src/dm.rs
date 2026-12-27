@@ -302,9 +302,15 @@ fn stored_theme(raw: &str) -> Option<Value> {
 }
 
 // The system line for a change, or None when the theme is the one already stored.
-fn theme_line(stored: Option<&str>, next: Option<&str>) -> Option<&'static str> {
+fn theme_line(stored: Option<&str>, next: Option<&str>) -> Option<String> {
     let before = stored.and_then(stored_theme).map(|t| t.to_string());
-    (before.as_deref() != next).then_some(if next.is_none() { "removed the theme" } else { "changed the theme" })
+    if before.as_deref() == next {
+        return None;
+    }
+    let Some(next) = next else { return Some("removed the theme".into()) };
+    // Only names Gryt ships, so nobody can put their own words in a system line.
+    let name = serde_json::from_str::<Value>(next).ok().and_then(|t| gryt_core::dm_theme::preset(t["id"].as_str()?)).map(|p| format!(" to {}", p.name));
+    Some(format!("changed the theme{}", name.unwrap_or_default()))
 }
 
 fn set_theme(db: &Connection, conversation_id: &str, theme: Option<&str>, changed_by: &str) -> rusqlite::Result<()> {
@@ -718,11 +724,13 @@ mod tests {
     #[test]
     fn only_a_real_change_gets_a_line() {
         let mono = r##"{"id":"mono","sent":{"kind":"solid","color":"#262626"},"received":"#e5e5e5","background":{"kind":"none"}}"##;
-        assert_eq!(super::theme_line(None, Some(mono)), Some("changed the theme"));
+        assert_eq!(super::theme_line(None, Some(mono)), Some("changed the theme to Mono".into()));
         assert_eq!(super::theme_line(Some(mono), Some(mono)), None);
-        assert_eq!(super::theme_line(Some(mono), None), Some("removed the theme"));
+        assert_eq!(super::theme_line(Some(mono), None), Some("removed the theme".into()));
         assert_eq!(super::theme_line(None, None), None);
         assert_eq!(super::theme_line(Some("{not json"), None), None);
+        let own = mono.replace("\"mono\"", "\"custom\"");
+        assert_eq!(super::theme_line(Some(mono), Some(&own)), Some("changed the theme".into()));
     }
 
     #[test]

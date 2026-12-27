@@ -239,6 +239,7 @@ mod dm_info;
 mod dm_theme_sheet;
 mod dm_pattern;
 mod dm_theme_custom;
+mod theme_art;
 mod dm_list;
 mod dm_menu;
 mod drag_list;
@@ -2991,6 +2992,13 @@ impl Client {
                         }
                     }
                     Some(("info", _)) => dm_info::toggle(&mut self.shared.lock().expect("ui state")),
+                    Some(("theme", id)) => dm_theme_sheet::pick(gryt_core::dm_theme::preset(id.trim()).map(gryt_core::dm_theme::of_preset)),
+                    Some(("themes", _)) => {
+                        let (host, open) = { let st = self.shared.lock().expect("ui state"); (st.host.clone(), st.dm_open.clone()) };
+                        if let Some(c) = dm_feeds::store().for_host(&host).into_iter().find(|c| Some(&c.conversation_id) == open.as_ref()) {
+                            dm_theme_sheet::open(self, &host, &c);
+                        }
+                    }
                     Some(("picture", path)) => dm_theme_sheet::use_picture(&self.shared, path.trim().into()),
                     Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),

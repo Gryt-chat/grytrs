@@ -3510,6 +3510,7 @@ fn row_inner(
     }
     let name_line = first_in_group.then(|| {
             div()
+                .map(|d| if bubbles && crate::dm_pattern::over_art() { crate::dm_pattern::pill_on(d) } else { d })
                 .flex()
                 .when(align_right, |d| d.justify_end())
                 .items_baseline()
@@ -3593,6 +3594,7 @@ fn row_inner(
         .when(bubbles, |d| {
             let d = d.max_w(px(680.0)).p(px(10.0)).rounded(px(t::radius_md() + 10.0));
             match dm_bubble.as_ref() {
+                Some(gryt_core::dm_theme::Fill::Screen { colors }) => d.child(crate::dm_pattern::window_onto(colors.clone(), t::radius_md() + 10.0)),
                 // The fade wrapper keeps one solid colour, so a gradient fill set with .bg() is dropped.
                 Some(f @ gryt_core::dm_theme::Fill::Gradient { .. }) => d.child(div().absolute().inset_0().rounded(px(t::radius_md() + 10.0)).bg(crate::dm_theme_sheet::paint(f))),
                 other => d.bg(other.map_or_else(|| rgb(if held { bubble_lit } else { bubble_rest }).into(), crate::dm_theme_sheet::paint)),
@@ -5421,7 +5423,7 @@ fn row_view(this: &Client) -> std::rc::Rc<Shared> {
         }
     })
 }
-const MESSAGES_PROBE: &str = "messages-column";
+pub(crate) const MESSAGES_PROBE: &str = "messages-column";
 
 fn dock_room() -> f32 {
     match DOCK_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) {
