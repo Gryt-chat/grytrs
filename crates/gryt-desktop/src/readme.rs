@@ -19,6 +19,14 @@ pub struct Fields {
     pub title: Field,
     pub body: Field,
     pub actions: Actions,
+    pub draft: Option<Draft>,
+}
+
+// A page being edited together: who else is in it, and whether it says something other than what's published.
+pub struct Draft {
+    pub faces: Vec<(gpui::SharedString, u32)>,
+    pub differs: bool,
+    pub published: (String, String),
 }
 
 type Actions = tokio::sync::mpsc::UnboundedSender<crate::debug::Request>;
@@ -222,7 +230,7 @@ pub fn pane(view: &Shared, channel: &crate::ChannelRow, book: &Book, fields: &Fi
         (None, None) if book.pages.is_empty() => empty(view, channel, cx),
         (None, None) => front(view, channel, book, width, f32::from(window.viewport_size().height), cx),
     };
-    let header = header(view, channel, book, page, editing, f32::from(window.viewport_size().height), cx);
+    let header = header(view, channel, book, page, editing, fields.draft.as_ref(), f32::from(window.viewport_size().height), cx);
     chat::card(view.tiny())
         .child(header)
         .children(crate::server_notice::panel(view, cx))
@@ -240,7 +248,7 @@ pub fn pane(view: &Shared, channel: &crate::ChannelRow, book: &Book, fields: &Fi
         .into_any_element()
 }
 
-fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&Page>, editing: Option<&PageEdit>, tall: f32, cx: &mut Context<Client>) -> AnyElement {
+fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<&Page>, editing: Option<&PageEdit>, draft: Option<&Draft>, tall: f32, cx: &mut Context<Client>) -> AnyElement {
     let name = crate::emoji::shortcodes(&channel.name).into_owned();
     let id = channel.id.clone();
     let crumb = match editing {
@@ -276,11 +284,19 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
                     cx.notify();
                 }))
             }))
-            .child(ui::button("readme-cancel", Tone::Neutral, Size::Small).child(ui::lift("Cancel")).on_release(cx.listener(|this, _, _, cx| {
+            .children(draft.map(faces))
+            .children(draft.filter(|d| d.differs).map(|d| {
+                let published = d.published.clone();
+                icon_text("readme-discard", Tone::Neutral, icons::ARROW_COUNTER_CLOCKWISE_BOLD, "Discard changes").on_release(cx.listener(move |this, _, window, cx| {
+                    this.discard_draft(published.clone(), window, cx);
+                    cx.notify();
+                }))
+            }))
+            .child(ui::button("readme-cancel", Tone::Neutral, Size::Small).child(ui::lift(if draft.is_some() { "Close" } else { "Cancel" })).on_release(cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").readme.edit = None;
                 cx.notify();
             })))
-            .child(ui::button("readme-save", Tone::Primary, Size::Small).child(ui::lift(if edit.saving { "Saving\u{2026}" } else { "Save" })).on_release(cx.listener(|this, _, _, cx| {
+            .child(ui::button("readme-save", Tone::Primary, Size::Small).child(ui::lift(if edit.saving { "Publishing\u{2026}" } else { "Publish" })).on_release(cx.listener(|this, _, _, cx| {
                 this.save_page(cx);
                 cx.notify();
             }))),
@@ -301,6 +317,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
                         cx.notify();
                     }))
                 }))
+                .children(page.filter(|p| p.draft == Some(true)).map(|_| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child("Unpublished changes")))
                 .children(page_id.map(|id| {
                     icon_text("readme-edit", Tone::Neutral, icons::PENCIL_SIMPLE_FILL, "Edit").on_release(cx.listener(move |this, _, window, cx| {
                         this.edit_page(&channel_id, Some(&id), window, cx);
@@ -318,6 +335,30 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
         .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
         .child(lead)
         .child(tools)
+        .into_any_element()
+}
+
+// The other people editing, as coloured initials.
+fn faces(d: &Draft) -> gpui::AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .children(d.faces.iter().enumerate().map(|(i, (name, colour))| {
+            let first: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+            div()
+                .id(gpui::SharedString::from(format!("readme-face-{i}")))
+                .size(px(24.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(*colour))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(0xffffff))
+                .child(first)
+                .tooltip(ui::tip(format!("{name} is editing")))
+        }))
         .into_any_element()
 }
 
@@ -939,12 +980,12 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
     if edit.poll_changed {
         shown.poll = edit.poll.as_ref().and_then(gryt_core::polls::preview);
     }
-    let kinds = ui::toggle_group().children([(false, "Page"), (true, "Rules")].map(|(rules, label)| {
+    let kinds = fields.draft.is_none().then(|| ui::toggle_group()).map(|g| g.children([(false, "Page"), (true, "Rules")].map(|(rules, label)| {
         ui::toggle(gpui::SharedString::from(format!("readme-kind-{label}")), label, edit.rules == rules, false).on_release(cx.listener(move |this, _, window, cx| {
             this.set_page_kind(rules, window, cx);
             cx.notify();
         }))
-    }));
+    })));
     let insert = |id: &'static str, icon: &'static str, label: &'static str, text: &'static str, cx: &mut Context<Client>| {
         let body = body.clone();
         ui::icon_button(id, Tone::Neutral, Size::Small).aria_label(label).tooltip(ui::tip(label)).child(icons::icon(icon, 16.0, t::TEXT)).on_release(cx.listener(move |_, _, window, cx| {
@@ -1007,7 +1048,7 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
         .gap_4()
         .flex_1()
         .min_w(px(0.0))
-        .child(div().flex().child(kinds))
+        .children(kinds.map(|k| div().flex().child(k)))
         .child(title.clone())
         .child(formats)
         .child(
@@ -1031,7 +1072,19 @@ fn editor(view: &Shared, edit: &PageEdit, fields: &Fields, width: f32, cx: &mut 
         .when(!wide, |d| d.pt_5().border_t_1().border_color(rgb(t::NEUTRAL_5)))
         .children((!name.is_empty()).then(|| heading(&name, 32.0)))
         .child(div().flex().flex_col().mt_4().children(drawn));
-    div().flex().when(!wide, |d| d.flex_col()).items_start().gap_6().px_4().pt_5().pb(px(48.0)).child(write.when(!wide, |d| d.w_full())).child(preview.when(!wide, |d| d.w_full())).into_any_element()
+    div()
+        .flex()
+        .when(!wide, |d| d.flex_col())
+        .items_start()
+        .gap_6()
+        .px_4()
+        .pt_5()
+        .pb(px(48.0))
+        .on_action(cx.listener(|this, _: &crate::composer::Undo, window, cx| this.draft_history(false, window, cx)))
+        .on_action(cx.listener(|this, _: &crate::composer::Redo, window, cx| this.draft_history(true, window, cx)))
+        .child(write.when(!wide, |d| d.w_full()))
+        .child(preview.when(!wide, |d| d.w_full()))
+        .into_any_element()
 }
 
 pub fn delete_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1145,7 +1198,7 @@ impl Client {
     }
 
     pub fn edit_page(&mut self, channel_id: &str, page_id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let (title, text) = {
+        let (title, text, together) = {
             let mut st = self.shared.lock().expect("ui state");
             let page = page_id.and_then(|id| st.book(channel_id)?.pages.iter().find(|p| p.id == id).cloned());
             let message = page_id.and_then(|id| st.readme.messages.iter().find(|m| m.message_id == id).cloned());
@@ -1166,7 +1219,8 @@ impl Client {
             if let Some(id) = page_id {
                 st.readme.picked.insert(channel_id.to_string(), Some(id.to_string()));
             }
-            (page.map(|p| p.title).unwrap_or_default(), message.body().to_string())
+            let together = page.as_ref().is_some_and(|p| p.draft.is_some());
+            (page.map(|p| p.title).unwrap_or_default(), message.body().to_string(), together)
         };
         if self.shared.lock().expect("ui state").open.as_deref() != Some(channel_id) {
             let edit = self.shared.lock().expect("ui state").readme.edit.clone();
@@ -1178,9 +1232,20 @@ impl Client {
         self.load_page_text(&text, rules, window, cx);
         let focus = if page_id.is_some() { &self.readme_body } else { &self.readme_title }.read(cx).focus_handle.clone();
         window.focus(&focus, cx);
+        match page_id.filter(|_| together && !rules) {
+            Some(id) => self.join_draft(channel_id, id, cx),
+            None => self.end_draft(cx),
+        }
     }
 
-    fn channel_names(&self) -> std::collections::HashMap<String, String> {
+    pub fn draft_info(&self, view: &Shared, cx: &gpui::App) -> Option<Draft> {
+        let c = self.readme_collab.as_ref().filter(|c| c.ready())?;
+        let text = view.readme.messages.iter().find(|m| m.message_id == c.page_id).map(|m| m.body().to_string()).unwrap_or_default();
+        let title = view.book(&c.channel_id).and_then(|b| b.pages.iter().find(|p| p.id == c.page_id)).map(|p| p.title.clone()).unwrap_or_default();
+        Some(Draft { faces: c.faces(), differs: self.draft_differs(&text, &title, cx), published: (title, text) })
+    }
+
+    pub(crate) fn channel_names(&self) -> std::collections::HashMap<String, String> {
         self.shared.lock().expect("ui state").channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect()
     }
 

@@ -250,6 +250,7 @@ mod doctor;
 use gryt_core::emoji;
 mod forum;
 mod readme;
+mod readme_collab;
 mod friend_button;
 mod dm_privacy;
 mod friends;
@@ -1302,6 +1303,7 @@ struct Client {
     topic_body: gpui::Entity<composer::Composer>,
     readme_title: gpui::Entity<composer::Composer>,
     readme_body: gpui::Entity<composer::Composer>,
+    readme_collab: Option<readme_collab::Collab>,
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
     kick_reason: gpui::Entity<composer::Composer>,
@@ -12581,6 +12583,7 @@ impl Render for Client {
             }
         });
         self.page_files(window, cx);
+        self.sync_draft(window, cx);
         ui::scrims_begin();
         call_motion::next_frame();
         let _timed = frame_timing::Timed::start();
@@ -13064,7 +13067,7 @@ impl Render for Client {
                 &self.composer.clone(),
                 &self.topic_title.clone(),
                 &self.topic_body.clone(),
-                &readme::Fields { title: self.readme_title.clone(), body: self.readme_body.clone(), actions: self.actions.clone() },
+                &readme::Fields { title: self.readme_title.clone(), body: self.readme_body.clone(), actions: self.actions.clone(), draft: self.draft_info(&view, cx) },
                 self.messages.clone(),
                 self.new_below,
                 self.far_from_bottom(),
@@ -14172,7 +14175,10 @@ fn spawn_session(
                         Event::Topics(list) => st.state.apply_topics(list),
                         Event::ReadmePages { channel_id, messages } => st.state.apply_readme(&channel_id, messages),
                         Event::ReadmeSaved { page_id } => st.state.apply_readme_saved(page_id),
-                        Event::ReadmeDraft { .. } => {}
+                        Event::ReadmeDraft { event, data } => {
+                            st.state.readme.drafts.push((event, data));
+                            crate::wake();
+                        }
                         Event::TopicCreated => {
                             st.state.apply_topic_created();
                             if let Some(id) = st.open.clone() {
@@ -15753,6 +15759,7 @@ fn main() {
                     topic_body,
                     readme_title,
                     readme_body,
+                    readme_collab: None,
                     create_tag,
                     edit_tag,
                     edit_icon_search,
