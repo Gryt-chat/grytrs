@@ -36,7 +36,30 @@ pub fn set_draft(draft: Option<gryt_core::theme::document::GrytTheme>) {
     refresh();
 }
 
+static SERVER_THEME: std::sync::Mutex<Option<gryt_core::theme::document::GrytTheme>> = std::sync::Mutex::new(None);
+
+pub fn set_server_theme(theme: Option<gryt_core::theme::document::GrytTheme>) {
+    let mut current = SERVER_THEME.lock().expect("server theme");
+    if *current == theme {
+        return;
+    }
+    *current = theme;
+    drop(current);
+    refresh();
+}
+
 fn shown_theme() -> gryt_core::theme::document::GrytTheme {
+    if let Some(d) = DRAFT.lock().expect("theme draft").clone() {
+        return d;
+    }
+    let own = own_theme();
+    match SERVER_THEME.lock().expect("server theme").as_ref() {
+        Some(server) => gryt_core::server_theme::over(&own, server),
+        None => own,
+    }
+}
+
+pub fn own_theme() -> gryt_core::theme::document::GrytTheme {
     if let Some(d) = DRAFT.lock().expect("theme draft").clone() {
         return d;
     }
@@ -171,6 +194,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
                 .child(div().flex().flex_col().gap_2().children(radios)),
         )
+        .child(crate::server_theme_ui::settings(cx))
         .child(
             crate::user_settings::group(THEME_GROUP.0, THEME_GROUP.1).child(crate::theme_library::library(cx)).child(
                 div()
