@@ -33,7 +33,6 @@ fn dot(size: f32, colour: Option<u32>) -> gpui::Div {
     }
 }
 
-// `shown` is what the slot is drawn in now, `held` the colour the owner picked, if there is one.
 pub fn button(which: Which, shown: u32, held: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     let key = key(which);
     let open = *OPEN.lock().expect("colour menu") == Some(which);
