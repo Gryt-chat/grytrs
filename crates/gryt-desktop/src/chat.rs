@@ -2513,7 +2513,7 @@ fn card_detail(text: String) -> gpui::Div {
         .child(text)
 }
 
-fn provider_logo(url: &str, colour: u32) -> Option<std::sync::Arc<gpui::Image>> {
+pub(crate) fn provider_logo(url: &str, colour: u32) -> Option<std::sync::Arc<gpui::Image>> {
     static CACHE: std::sync::Mutex<Vec<(&'static str, u32, std::sync::Arc<gpui::Image>)>> = std::sync::Mutex::new(Vec::new());
     let id = gryt_core::links::provider_for(url)?.id;
     let path = gryt_core::link_logos::provider_logo(id)?;

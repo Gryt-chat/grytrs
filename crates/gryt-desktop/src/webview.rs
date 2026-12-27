@@ -13,6 +13,15 @@ use gryt_core::embeds::XEvent;
 static NOT_FOUND: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SIZES: LazyLock<Mutex<HashMap<String, (u32, u32)>>> = LazyLock::new(Default::default);
 static LOADED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static TO_OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+// What the page shows behind the player until it fades in, matching the card it replaces.
+#[derive(Clone, Default, Hash, PartialEq)]
+pub struct Backdrop {
+    pub image: Option<String>,
+    pub cover: bool,
+    pub square_bottom: bool,
+}
 
 const X_ORIGIN: &str = "https://platform.twitter.com";
 // A scrollbar inside a player's frame steals width; X then reports itself 15px narrower, again and again.
@@ -41,7 +50,7 @@ thread_local! {
 
 // WebView2 pumps messages on start/move/show/close; mid-paint that re-enters GPUI and panics.
 enum Op {
-    Build(String, Player, wry::raw_window_handle::RawWindowHandle),
+    Build(String, Player, Backdrop, wry::raw_window_handle::RawWindowHandle),
     Place(Rc<WebView>, Option<Spot>),
     Close(Rc<WebView>),
 }
@@ -63,11 +72,11 @@ fn queue(op: Op, cx: &mut gpui::App) {
         cx.spawn(async move |cx| {
             for op in PENDING.with_borrow_mut(std::mem::take) {
                 match op {
-                    Op::Build(key, player, parent) => {
+                    Op::Build(key, player, backdrop, parent) => {
                         if LIVE.with_borrow(|live| live.contains_key(&key)) {
                             continue;
                         }
-                        match build(&key, &player, &Parent(parent)) {
+                        match build(&key, &player, &backdrop, &Parent(parent)) {
                             Some(view) => {
                                 LIVE.with_borrow_mut(|live| live.insert(key, Live { view: Rc::new(view), seen: false, visible_at: None, placed: None }));
                             }
@@ -119,7 +128,7 @@ pub fn play(key: String) {
     STARTED.with_borrow_mut(|s| s.insert(key));
 }
 
-pub fn frame(key: String, player: Player) -> AnyElement {
+pub fn frame(key: String, player: Player, backdrop: Backdrop) -> AnyElement {
     canvas(|_, _, _| {}, move |bounds, _, window, cx| {
         let shown = window.content_mask().bounds.intersect(&bounds);
         let visible = shown.size.width > gpui::px(1.0) && shown.size.height > gpui::px(1.0);
@@ -132,7 +141,7 @@ pub fn frame(key: String, player: Player) -> AnyElement {
         let queued = PENDING.with_borrow(|p| p.iter().any(|op| matches!(op, Op::Build(k, ..) if *k == key)));
         if !built && !queued {
             if let Ok(parent) = wry::raw_window_handle::HasWindowHandle::window_handle(window) {
-                queue(Op::Build(key.clone(), player.clone(), parent.as_raw()), cx);
+                queue(Op::Build(key.clone(), player.clone(), backdrop.clone(), parent.as_raw()), cx);
             }
         }
     })
@@ -142,6 +151,9 @@ pub fn frame(key: String, player: Player) -> AnyElement {
 
 pub fn sweep(covered: bool) -> AnyElement {
     canvas(|_, _, _| {}, move |_, _, _, cx| {
+        for url in std::mem::take(&mut *TO_OPEN.lock().expect("links to open")) {
+            cx.defer(move |cx| cx.open_url(&url));
+        }
         let mut ops = Vec::new();
         LIVE.with_borrow_mut(|live| {
             live.retain(|key, l| {
@@ -188,7 +200,7 @@ fn user_agent() -> Option<String> {
     None
 }
 
-fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWindowHandle) -> Option<WebView> {
+fn build(key: &str, player: &Player, backdrop: &Backdrop, window: &impl wry::raw_window_handle::HasWindowHandle) -> Option<WebView> {
     let origin = origin_of(&player.src);
     let local = page::origin();
     let (r, g, b) = page::background();
@@ -197,7 +209,7 @@ fn build(key: &str, player: &Player, window: &impl wry::raw_window_handle::HasWi
         .with_visible(false)
         .with_incognito(true)
         .with_background_color((r, g, b, 255))
-        .with_url(page::serve(&player.src)?)
+        .with_url(page::serve(&player.src, backdrop)?)
         .with_initialization_script_for_main_only(UNSCROLL, false);
     if let Some(agent) = user_agent() {
         builder = builder.with_user_agent(&agent);
@@ -266,11 +278,11 @@ mod page {
         port().map(|p| format!("http://{}:{p}/", gryt_core::embeds::PAGE_HOST))
     }
 
-    pub fn serve(src: &str) -> Option<String> {
+    pub fn serve(src: &str, backdrop: &super::Backdrop) -> Option<String> {
         let mut hasher = DefaultHasher::new();
-        src.hash(&mut hasher);
+        (src, backdrop).hash(&mut hasher);
         let path = format!("p{:x}", hasher.finish());
-        PAGES.lock().expect("embed pages").insert(format!("/{path}"), html(src));
+        PAGES.lock().expect("embed pages").insert(format!("/{path}"), html(src, backdrop));
         origin().map(|o| format!("{o}{path}"))
     }
 
@@ -280,13 +292,25 @@ mod page {
     }
 
     // Players are framed in our own page so YouTube sees a referrer, and so their corners round onto the chat's colour.
-    pub fn html(src: &str) -> String {
+    pub fn html(src: &str, backdrop: &super::Backdrop) -> String {
         let src = src.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
         let (r, g, b) = background();
         let radius = crate::theme::radius_md();
+        let corners = if backdrop.square_bottom { format!("{radius}px {radius}px 0 0") } else { format!("{radius}px") };
+        let picture = backdrop.image.as_deref().filter(|u| plain_url(u)).map_or(String::new(), |u| {
+            if backdrop.cover {
+                format!("body{{background:url(\"{u}\") center/cover no-repeat}}")
+            } else {
+                format!("body::before{{content:'';position:absolute;left:50%;top:50%;width:72px;height:72px;margin:-48px 0 0 -36px;border-radius:50%;background:url(\"{u}\") center/cover}}")
+            }
+        });
         format!(
-            "<!doctype html><meta name=referrer content=strict-origin-when-cross-origin><style>html,body{{margin:0;height:100%;overflow:hidden;background:rgb({r},{g},{b})}}iframe{{display:block;position:absolute;left:0;top:0;border:0;width:100%;height:100%;border-radius:{radius}px;overflow:hidden}}</style><script>function place(x,y,w,h){{const f=document.querySelector('iframe');if(f)Object.assign(f.style,{{left:x+'px',top:y+'px',width:w+'px',height:h+'px'}})}}</script><iframe src=\"{src}\" allow=\"autoplay; fullscreen; encrypted-media; clipboard-write; picture-in-picture\" allowfullscreen></iframe>"
+            "<!doctype html><meta name=referrer content=strict-origin-when-cross-origin><style>html,body{{margin:0;height:100%;overflow:hidden;background:rgb({r},{g},{b})}}{picture}iframe{{display:block;position:absolute;left:0;top:0;border:0;width:100%;height:100%;border-radius:{corners};overflow:hidden;opacity:0;transition:opacity .3s ease-out}}</style><script>function place(x,y,w,h){{const f=document.querySelector('iframe');if(f)Object.assign(f.style,{{left:x+'px',top:y+'px',width:w+'px',height:h+'px'}})}}</script><iframe src=\"{src}\" onload=\"this.style.opacity=1\" allow=\"autoplay; fullscreen; encrypted-media; clipboard-write; picture-in-picture\" allowfullscreen></iframe>"
         )
+    }
+
+    fn plain_url(u: &str) -> bool {
+        u.starts_with("https://") && u.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~:/?=&%".contains(&b))
     }
 
     fn answer(mut stream: TcpStream) {
@@ -304,9 +328,11 @@ mod page {
     }
 }
 
+// `explorer <url>` opens a folder window for many URLs, so links go through GPUI's own opener.
 fn to_browser(url: &str) {
     if url.starts_with("https://") {
-        let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" }).arg(url).spawn();
+        TO_OPEN.lock().expect("links to open").push(url.to_string());
+        crate::wake();
     }
 }
 
@@ -320,9 +346,17 @@ fn rect(b: Bounds<Pixels>) -> Rect {
 mod tests {
     #[test]
     fn a_wrapper_page_escapes_the_src_it_frames() {
-        let html = super::page::html("https://player.twitch.tv/?channel=a&parent=localhost\"><script>");
+        let html = super::page::html("https://player.twitch.tv/?channel=a&parent=localhost\"><script>", &Default::default());
         assert!(html.contains("&amp;parent=localhost&quot;>&lt;script>"));
         assert_eq!(html.matches("<script").count(), 1, "only the page's own place() script");
+    }
+
+    #[test]
+    fn a_backdrop_only_takes_a_plain_https_address() {
+        let shown = |image: &str| super::page::html("https://a", &super::Backdrop { image: Some(image.into()), cover: true, square_bottom: false }).contains("url(");
+        assert!(shown("https://static-cdn.jtvnw.net/previews-ttv/live_user_a-640x360.jpg"));
+        assert!(!shown("https://a/x\");}body{color:red"));
+        assert!(!shown("http://a/x.jpg"));
     }
 
     #[test]
