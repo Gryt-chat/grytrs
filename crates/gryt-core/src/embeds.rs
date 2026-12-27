@@ -115,7 +115,7 @@ pub fn twitch_channel(login: &str, title: Option<&str>, description: Option<&str
         Some(n) => (n.trim(), true, true),
         None => title.strip_suffix(" - Twitch").map_or(("", false, false), |n| (n.trim(), false, true)),
     };
-    let text = description.map(str::trim).filter(|d| own_page && !d.is_empty());
+    let text = description.map(str::trim).filter(|_| own_page).and_then(bio_only);
     let mut channel = Channel { name: if name.is_empty() { login.to_string() } else { name.to_string() }, live, line: text.map(str::to_string), game: None, viewers: None };
     if let Some((head, tail)) = text.filter(|_| live).and_then(|d| d.rsplit_once(" | Streaming ")) {
         let tail = tail.trim_end_matches('.');
@@ -125,6 +125,15 @@ pub fn twitch_channel(login: &str, title: Option<&str>, description: Option<&str
         channel.viewers = viewers.map(|v| v.trim().to_string());
     }
     channel
+}
+
+// Twitch ends every bio with " — Name streams live on Twitch! Check out…", and uses that line alone when there's no bio.
+fn bio_only(text: &str) -> Option<&str> {
+    let bio = match text.find(" streams live on Twitch!") {
+        Some(at) => text[..at].rsplit_once(" \u{2014} ").map_or("", |(bio, _)| bio),
+        None => text,
+    };
+    Some(bio.trim()).filter(|b| !b.is_empty())
 }
 
 pub fn compact_count(n: u64) -> String {
@@ -592,6 +601,10 @@ mod tests {
         });
         let off = twitch_channel("someone", Some("Someone - Twitch"), Some("Bio text"));
         assert_eq!((off.name.as_str(), off.live, off.line.as_deref(), off.game), ("Someone", false, Some("Bio text"), None));
+        let tail = "Simpvert streams live on Twitch! Check out their videos, sign up to chat, and join their community.";
+        let bio = twitch_channel("simpvert", Some("Simpvert - Twitch"), Some(&format!("Variety streamer from Norway. \u{2014} {tail}")));
+        assert_eq!(bio.line.as_deref(), Some("Variety streamer from Norway."));
+        assert_eq!(twitch_channel("simpvert", Some("Simpvert - Twitch"), Some(tail)).line, None, "no bio, only Twitch's line");
         let generic = twitch_channel("someone", Some("Twitch"), Some("Twitch is the leading video platform."));
         assert_eq!((generic.name.as_str(), generic.line), ("someone", None), "Twitch's own page, not the channel's");
         assert_eq!(twitch_live_thumbnail("Some_One").as_deref(), Some("https://static-cdn.jtvnw.net/previews-ttv/live_user_some_one-640x360.jpg"));
