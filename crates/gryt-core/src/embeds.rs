@@ -127,6 +127,49 @@ pub fn twitch_channel(login: &str, title: Option<&str>, description: Option<&str
     channel
 }
 
+pub fn compact_count(n: u64) -> String {
+    let short = |v: f64, unit: &str| format!("{}{unit}", format!("{v:.1}").trim_end_matches(".0"));
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=9_999 => short((n / 100) as f64 / 10.0, "K"),
+        10_000..=999_999 => format!("{}K", n / 1000),
+        _ => short((n / 100_000) as f64 / 10.0, "M"),
+    }
+}
+
+pub fn twitch_uptime(started_at: &str, now_ms: i64) -> Option<String> {
+    let mins = (now_ms - crate::protocol::iso_to_ms(started_at)?) / 60_000;
+    match mins {
+        ..0 => None,
+        0..60 => Some(format!("live for {} min", mins.max(1))),
+        _ => Some(format!("live for {} h", mins / 60)),
+    }
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+pub fn twitch_last_streamed(game: Option<&str>, at: Option<&str>, now_ms: i64) -> Option<String> {
+    let date = at.filter(|a| crate::protocol::iso_to_ms(a).is_some()).and_then(|a| {
+        let (year, month, day) = (a.get(0..4)?, a.get(5..7)?.parse::<usize>().ok()?, a.get(8..10)?.parse::<u32>().ok()?);
+        let month = MONTHS.get(month.checked_sub(1)?)?;
+        let this_year = crate::js::iso_string(now_ms).get(0..4).is_some_and(|y| y == year);
+        Some(if this_year { format!("{day} {month}") } else { format!("{day} {month} {year}") })
+    });
+    match (game.filter(|g| !g.is_empty()), date) {
+        (Some(g), Some(d)) => Some(format!("last streamed {g}, {d}")),
+        (Some(g), None) => Some(format!("last streamed {g}")),
+        (None, Some(d)) => Some(format!("last streamed {d}")),
+        (None, None) => None,
+    }
+}
+
+pub fn twitch_channel_login(url: &str) -> Option<String> {
+    match twitch(url)? {
+        Twitch::Channel(login) if safe(&login) => Some(login.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
 pub fn twitch_live_thumbnail(login: &str) -> Option<String> {
     safe(login).then(|| format!("https://static-cdn.jtvnw.net/previews-ttv/live_user_{}-640x360.jpg", login.to_ascii_lowercase()))
 }
@@ -521,6 +564,20 @@ mod tests {
             embed_type("https://youtube.com/watch?v=x&thumb=a.png"),
             Embed::YouTube
         );
+    }
+
+    #[test]
+    fn twitch_counts_and_times_read_short() {
+        assert_eq!([0, 117, 999, 1000, 1500, 9999, 78_121, 1_250_000].map(super::compact_count), ["0", "117", "999", "1K", "1.5K", "9.9K", "78K", "1.2M"]);
+        let now = crate::protocol::iso_to_ms("2026-12-27T11:18:14Z").unwrap();
+        assert_eq!(super::twitch_uptime("2026-12-26T12:18:14Z", now).as_deref(), Some("live for 23 h"));
+        assert_eq!(super::twitch_uptime("2026-12-27T11:17:50Z", now).as_deref(), Some("live for 1 min"));
+        assert_eq!(super::twitch_uptime("2026-12-28T00:00:00Z", now), None);
+        assert_eq!(super::twitch_last_streamed(Some("Counter-Strike"), Some("2026-02-08T21:17:03.967134Z"), now).as_deref(), Some("last streamed Counter-Strike, 8 Feb"));
+        assert_eq!(super::twitch_last_streamed(None, Some("2025-11-30T10:00:00Z"), now).as_deref(), Some("last streamed 30 Nov 2025"));
+        assert_eq!(super::twitch_last_streamed(None, Some("soon"), now), None);
+        assert_eq!(super::twitch_channel_login("https://www.twitch.tv/Simpvert").as_deref(), Some("simpvert"));
+        assert_eq!(super::twitch_channel_login("https://www.twitch.tv/videos/123"), None);
     }
 
     #[test]

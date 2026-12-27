@@ -237,18 +237,28 @@ pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply
 const OVERALL: std::time::Duration = std::time::Duration::from_secs(60);
 
 pub(crate) async fn get_as(start: &str, accept: &str, limit: Limit, agent: &str) -> Result<Reply, Failure> {
-    tokio::time::timeout(OVERALL, fetch_as(start, accept, limit, agent)).await.unwrap_or_else(|_| Err(Failure::Failed("timed out".into())))
+    tokio::time::timeout(OVERALL, fetch_as(start, accept, limit, agent, &[])).await.unwrap_or_else(|_| Err(Failure::Failed("timed out".into())))
 }
 
-async fn fetch_as(start: &str, accept: &str, limit: Limit, agent: &str) -> Result<Reply, Failure> {
+// Extra headers go to the first host only, never to wherever it redirects.
+pub(crate) async fn get_with(start: &str, accept: &str, limit: Limit, headers: &[(&str, &str)]) -> Result<Reply, Failure> {
+    if headers.iter().any(|(k, v)| !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || v.bytes().any(|b| b < 0x20 || b == 0x7f)) {
+        return Err(Failure::Blocked);
+    }
+    tokio::time::timeout(OVERALL, fetch_as(start, accept, limit, USER_AGENT, headers)).await.unwrap_or_else(|_| Err(Failure::Failed("timed out".into())))
+}
+
+async fn fetch_as(start: &str, accept: &str, limit: Limit, agent: &str, headers: &[(&str, &str)]) -> Result<Reply, Failure> {
     let mut current = url::Url::parse(start).map_err(|_| Failure::Blocked)?;
+    let origin = current.origin();
     for _ in 0..=MAX_REDIRECTS {
         let addr = resolve(&current).await?;
         let host = current.host_str().unwrap_or("").to_string();
         let authority = current.port().map_or(host.clone(), |p| format!("{host}:{p}"));
         let path = current.query().map_or(current.path().to_string(), |q| format!("{}?{q}", current.path()));
+        let extra: String = if current.origin() == origin { headers.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect() } else { String::new() };
         let request = format!(
-            "GET {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: {agent}\r\naccept: {accept}\r\naccept-encoding: gzip, deflate\r\naccept-language: en;q=0.9,*;q=0.5\r\nconnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: {agent}\r\naccept: {accept}\r\naccept-encoding: gzip, deflate\r\naccept-language: en;q=0.9,*;q=0.5\r\n{extra}connection: close\r\n\r\n"
         );
         let tcp = tokio::net::TcpStream::connect(addr).await.map_err(|e| Failure::Failed(e.to_string()))?;
         let (head, body) = if current.scheme() == "https" {

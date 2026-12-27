@@ -16,6 +16,9 @@ use crate::http::{Res, State, full, json};
 use crate::safe_fetch::{Failure, Limit};
 
 const FRESH: Duration = Duration::from_secs(3600);
+const TWITCH_FRESH: Duration = Duration::from_secs(120);
+// The client id Twitch's own website sends; the public Helix API has no banner and needs a key.
+const TWITCH_CLIENT: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
 pub(crate) const FAILED_FRESH: Duration = Duration::from_secs(300);
 const MAX_AGE: Duration = Duration::from_secs(24 * 3600);
 const CACHE_MAX: usize = 2000;
@@ -200,7 +203,70 @@ async fn from_oembed(url: &str) -> Option<Map<String, Value>> {
     Some(card)
 }
 
+fn https(v: Option<&Value>) -> Option<String> {
+    text(v?).filter(|u| u.starts_with("https://"))
+}
+
+async fn twitch(url: &str) -> Option<Map<String, Value>> {
+    let login = gryt_core::embeds::twitch_channel_login(url)?;
+    let query = format!(
+        "query{{user(login:\"{login}\"){{displayName description primaryColorHex profileImageURL(width:300) bannerImageURL followers{{totalCount}} lastBroadcast{{startedAt game{{displayName}}}} stream{{title viewersCount createdAt game{{displayName}} previewImageURL(width:640,height:360)}}}}}}"
+    );
+    let mut endpoint = url::Url::parse("https://gql.twitch.tv/gql").ok()?;
+    endpoint.query_pairs_mut().append_pair("query", &query);
+    let reply = tokio::time::timeout(Duration::from_secs(5), crate::safe_fetch::get_with(endpoint.as_str(), "application/json", Limit::Refuse(JSON_MAX), &[("client-id", TWITCH_CLIENT)])).await.ok()?.ok()?;
+    if !(200..300).contains(&reply.status) {
+        return None;
+    }
+    let body: Value = serde_json::from_slice(&reply.body).ok()?;
+    let user = body.pointer("/data/user")?;
+    if user.is_null() && body.get("errors").is_none() {
+        let mut card = empty(url, Some(200));
+        card.insert("twitch".into(), json!({ "login": login, "name": login, "missing": true }));
+        return Some(card);
+    }
+    let at = |p: &str| user.pointer(p).and_then(text);
+    let name = at("/displayName").unwrap_or_else(|| login.clone());
+    let stream = user.get("stream").filter(|s| s.is_object());
+    let live = stream.is_some();
+    let colour = at("/primaryColorHex").filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()));
+    let info = json!({
+        "login": login,
+        "name": name,
+        "live": live,
+        "title": at("/stream/title"),
+        "game": at("/stream/game/displayName"),
+        "viewers": user.pointer("/stream/viewersCount").and_then(Value::as_u64),
+        "startedAt": at("/stream/createdAt"),
+        "bio": at("/description"),
+        "colour": colour,
+        "followers": user.pointer("/followers/totalCount").and_then(Value::as_u64),
+        "lastGame": at("/lastBroadcast/game/displayName"),
+        "lastStreamedAt": at("/lastBroadcast/startedAt"),
+        "avatar": https(user.get("profileImageURL")),
+        "banner": https(user.get("bannerImageURL")),
+        "thumbnail": https(user.pointer("/stream/previewImageURL")),
+    });
+    let description = if live {
+        let viewers = info["viewers"].as_u64().unwrap_or(0);
+        let game = info["game"].as_str().map(|g| format!(" | Streaming {g} for {viewers} viewers.")).unwrap_or_default();
+        Some(format!("{}{game}", info["title"].as_str().unwrap_or("")))
+    } else {
+        info["bio"].as_str().map(String::from)
+    };
+    let mut card = empty(url, Some(200));
+    let title = if live { format!("{name} - Live on Twitch") } else { format!("{name} - Twitch") };
+    for (k, v) in [("title", json!(title)), ("description", json!(description)), ("image", info["avatar"].clone()), ("siteName", "Twitch".into()), ("favicon", "https://www.twitch.tv/favicon.ico".into()), ("type", "video.other".into())] {
+        card.insert(k.into(), v);
+    }
+    card.insert("twitch".into(), info);
+    Some(card)
+}
+
 async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
+    if let Some(card) = twitch(url).await {
+        return Ok(card);
+    }
     if let Some(card) = from_oembed(url).await {
         return Ok(card);
     }
@@ -242,6 +308,14 @@ async fn fetch_preview(url: &str) -> Result<Map<String, Value>, String> {
 
 fn answered(card: &Map<String, Value>) -> bool {
     card["status"].as_u64().is_some_and(|s| (200..300).contains(&s))
+}
+
+fn fresh_for(card: &Map<String, Value>) -> Duration {
+    match (answered(card), card.contains_key("twitch")) {
+        (false, _) => FAILED_FRESH,
+        (true, true) => TWITCH_FRESH,
+        (true, false) => FRESH,
+    }
 }
 
 type Pending = watch::Receiver<Answer>;
@@ -309,7 +383,7 @@ pub(crate) fn remember_url(url: &str) -> String {
 
 fn hot(url: &str) -> Option<Map<String, Value>> {
     let lock = PREVIEWS.lock().unwrap();
-    let fresh = lock.as_ref()?.entries.iter().find(|(u, card, at)| u == url && at.elapsed() < if answered(card) { FRESH } else { FAILED_FRESH });
+    let fresh = lock.as_ref()?.entries.iter().find(|(u, card, at)| u == url && at.elapsed() < fresh_for(card));
     fresh.map(|(_, card, _)| card.clone())
 }
 
@@ -457,7 +531,10 @@ pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, quer
     if let Some(card) = hot(&url) {
         return reply(card, &asked);
     }
-    if let Some((card, at)) = crate::link_store::load(state, &url) {
+    let stored = crate::link_store::load(state, &url);
+    let is_channel = gryt_core::embeds::twitch_channel_login(&url).is_some();
+    let live_stale = |card: &Map<String, Value>, at: i64| is_channel && (!card.contains_key("twitch") || crate::time::now_ms() - at >= TWITCH_FRESH.as_millis() as i64);
+    if let Some((card, at)) = stored.clone().filter(|(c, at)| !live_stale(c, *at)) {
         if crate::time::now_ms() - at >= crate::link_store::STALE_MS {
             drop(begin(state, &url, false));
         }
@@ -477,6 +554,7 @@ pub(crate) async fn get(state: &Arc<State>, auth: Option<&str>, host: &str, quer
             let lock = PREVIEWS.lock().unwrap();
             let previous = lock.as_ref().and_then(|p| p.entries.iter().find(|(u, card, at)| *u == url && answered(card) && at.elapsed() < MAX_AGE).map(|e| e.1.clone()));
             drop(lock);
+            let previous = previous.or(stored.map(|(card, _)| card));
             match previous {
                 Some(card) => {
                     eprintln!("[link-preview] refresh failed, serving the previous card {url}");
@@ -498,6 +576,12 @@ fn reply(mut card: Map<String, Value>, url: &str) -> Res {
     card.entry("imagePalette").or_insert(Value::Null);
     card.insert("imageId".into(), image);
     card.insert("faviconId".into(), favicon);
+    if let Some(Value::Object(info)) = card.get_mut("twitch") {
+        for k in ["avatar", "banner", "thumbnail"] {
+            let id = remember(info.get(k).unwrap_or(&Value::Null));
+            info.insert(format!("{k}Id"), id);
+        }
+    }
     json(StatusCode::OK, &Value::Object(card))
 }
 
@@ -505,7 +589,23 @@ async fn fetch_image(url: &str) -> Option<(Bytes, String)> {
     let fetched = tokio::time::timeout(Duration::from_secs(8), crate::safe_fetch::get(url, "image/avif,image/webp,image/png,image/jpeg,image/gif,image/x-icon", Limit::Refuse(IMAGE_MAX))).await;
     let reply = fetched.ok()?.ok()?;
     let ty = reply.header("content-type").unwrap_or("").split(';').next().map(crate::js::trim).unwrap_or("").to_lowercase();
-    ((200..300).contains(&reply.status) && SERVABLE.contains(&ty.as_str())).then(|| (Bytes::from(reply.body), ty))
+    let ty = if SERVABLE.contains(&ty.as_str()) { ty } else { sniffed(&reply.body, &ty)?.to_string() };
+    (200..300).contains(&reply.status).then(|| (Bytes::from(reply.body), ty))
+}
+
+// Some CDNs, Twitch's among them, label every file binary/octet-stream.
+fn sniffed(body: &[u8], ty: &str) -> Option<&'static str> {
+    if !matches!(ty, "" | "application/octet-stream" | "binary/octet-stream") {
+        return None;
+    }
+    match image::guess_format(body).ok()? {
+        image::ImageFormat::Png => Some("image/png"),
+        image::ImageFormat::Jpeg => Some("image/jpeg"),
+        image::ImageFormat::Gif => Some("image/gif"),
+        image::ImageFormat::WebP => Some("image/webp"),
+        image::ImageFormat::Avif => Some("image/avif"),
+        _ => None,
+    }
 }
 
 pub(crate) async fn image(state: &Arc<State>, id: &str, host: &str, query: Option<&str>) -> Res {
