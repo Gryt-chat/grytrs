@@ -185,6 +185,8 @@ pub enum Event {
     Topics(protocol::ForumTopics),
     ReadmePages { channel_id: String, messages: Vec<protocol::Message> },
     ReadmeSaved { page_id: String },
+    // Everything about editing a page together, handled where the editor is.
+    ReadmeDraft { event: String, data: Value },
     TopicCreated,
     ForumError(String),
     ThreadChanged(protocol::Thread),
@@ -1759,6 +1761,7 @@ impl Session {
                 messages: serde_json::from_value(first["messages"].clone()).unwrap_or_default(),
             })],
             events::README_SAVED => vec![Action::Event(Event::ReadmeSaved { page_id: first["pageId"].as_str().unwrap_or_default().to_string() })],
+            e if e.starts_with("readme:draft:") => vec![Action::Event(Event::ReadmeDraft { event: e.to_string(), data: first })],
             events::FORUM_TOPICS_LIST => {
                 match serde_json::from_value::<protocol::ForumTopics>(first) {
                     Ok(list) => vec![Action::Event(Event::Topics(list))],

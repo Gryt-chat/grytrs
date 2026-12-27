@@ -631,6 +631,10 @@ async fn main() {
             println!("readme   {page_id} saved");
             true
         }
+        Event::ReadmeDraft { event, .. } => {
+            println!("readme   {event}");
+            true
+        }
         Event::TopicCreated => {
             println!("forum    a topic was made");
             true
