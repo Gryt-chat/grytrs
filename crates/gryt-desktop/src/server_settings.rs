@@ -108,8 +108,7 @@ pub fn dialog(
     }
 
     Some(
-        crate::ui::scrim_layer("server-settings-backdrop")
-            .occlude()
+        crate::ui::scrim("server-settings-backdrop")
             .child(card)
             .into_any_element(),
     )
