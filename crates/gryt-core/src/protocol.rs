@@ -174,6 +174,12 @@ pub mod events {
     pub const README_AGREE: &str = "readme:agree";
     pub const README_PAGES: &str = "readme:pages";
     pub const README_SAVED: &str = "readme:saved";
+    pub const README_DRAFT_JOIN: &str = "readme:draft:join";
+    pub const README_DRAFT_OP: &str = "readme:draft:op";
+    pub const README_DRAFT_CURSOR: &str = "readme:draft:cursor";
+    pub const README_DRAFT_TITLE: &str = "readme:draft:title";
+    pub const README_DRAFT_FILES: &str = "readme:draft:files";
+    pub const README_DRAFT_LEAVE: &str = "readme:draft:leave";
     pub const SIDEBAR_ITEM_UPSERT: &str = "server:sidebar:item:upsert";
     pub const READ_SET: &str = "read:set";
     pub const MENTIONS_SEEN: &str = "mentions:seen";

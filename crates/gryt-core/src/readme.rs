@@ -32,6 +32,8 @@ pub struct Page {
     pub gate: bool,
     pub changed_by: Option<String>,
     pub changed_at: Option<String>,
+    // Some(true): somebody left unpublished changes. None: the server can't edit together.
+    pub draft: Option<bool>,
 }
 
 impl Page {
