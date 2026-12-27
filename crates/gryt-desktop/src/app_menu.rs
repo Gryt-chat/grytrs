@@ -13,6 +13,9 @@ pub fn bind_keys(cx: &mut App) {
 
 pub fn install(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| {
+        if crate::linking::holds_quit() {
+            return;
+        }
         crate::tray::stop();
         cx.quit();
     });

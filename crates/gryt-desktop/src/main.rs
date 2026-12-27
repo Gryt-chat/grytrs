@@ -2245,6 +2245,7 @@ impl Client {
                     }
                 }
                 R::Link(rest) => {
+                    use gryt_core::pairing_steps::Step;
                     use linking::{Approver, Device, NewDevice};
                     let now = now_ms();
                     let mut st = self.shared.lock().expect("ui state");
@@ -2291,13 +2292,20 @@ impl Client {
                             })
                         }
                         ("new", "comparing") => l.link = Some(NewDevice::Comparing { emoji: linking::sample_emoji(), deadline: now + 60_000, matched: false }),
-                        ("new", "signing") => l.link = Some(NewDevice::SigningIn("sivert".into())),
-                        ("new", "joining") => l.link = Some(NewDevice::Joining(arg.parse().unwrap_or(1))),
+                        ("new", "signing") => {
+                            l.reach(Step::SigningIn, |s| s.account = Some("sam".into()));
+                            l.link = Some(NewDevice::SigningIn);
+                        }
+                        ("new", "joining") => {
+                            l.reach(Step::Joining, |s| s.servers = Some((1, arg.parse().unwrap_or(3))));
+                            l.link = Some(NewDevice::Joining);
+                        }
                         ("new", "linked" | "done") => {
                             let done = verb == "done";
                             l.replaces = if arg == "replaces" { 1 } else { 0 };
                             l.history = Some(history(done));
-                            l.link = Some(NewDevice::Linked { from: "Pixel 8".into(), done });
+                            l.reach(if done { Step::Done } else { Step::Messages }, |s| s.history = Some(history(done)));
+                            l.link = Some(NewDevice::Linked { done });
                         }
                         ("new", "ended") => l.link = Some(NewDevice::Ended(if arg.is_empty() { "mismatch".into() } else { arg.into() })),
                         ("approve", "code") => l.approve = Some(Approver::Code { wrong: arg == "wrong" }),
@@ -2313,21 +2321,35 @@ impl Client {
                                 full: if arg == "full" { vec![server.clone()] } else { Vec::new() },
                             })
                         }
-                        ("approve", "signing") => l.approve = Some(Approver::SigningIn("Pixel 8".into())),
+                        ("approve", "signing") => {
+                            l.reach(Step::SigningIn, |_| {});
+                            l.approve = Some(Approver::SigningIn("Pixel 8".into()));
+                        }
                         ("approve", "browser") => l.approve = Some(Approver::Browser("Pixel 8".into())),
-                        ("approve", "ready") => l.approve = Some(Approver::WaitingReady("Pixel 8".into())),
-                        ("approve", "adding") => l.approve = Some(Approver::Adding { name: "Pixel 8".into(), done: 3, total: 8 }),
+                        ("approve", "ready") => {
+                            l.reach(Step::Joining, |_| {});
+                            l.approve = Some(Approver::WaitingReady("Pixel 8".into()));
+                        }
+                        ("approve", "adding") => {
+                            l.reach(Step::Chats, |s| s.chats = Some((3, 8)));
+                            l.approve = Some(Approver::Adding { name: "Pixel 8".into(), done: 3, total: 8 });
+                        }
                         ("approve", "sending") => {
                             l.history = Some(history(false));
-                            l.approve = Some(Approver::Sending);
+                            l.reach(Step::Messages, |s| s.history = Some(history(false)));
+                            l.approve = Some(Approver::Sending("Pixel 8".into()));
                         }
                         ("approve", "done") => {
                             l.history = Some(history(true));
+                            l.reach(Step::Done, |s| s.history = Some(history(true)));
                             l.approve = Some(Approver::Done { name: "Pixel 8".into(), failed: arg.parse().unwrap_or(0) });
                         }
                         ("approve", "ended") => l.approve = Some(Approver::Ended(if arg.is_empty() { "unknown_code".into() } else { arg.into() })),
                         ("approve", "failure") => l.approve = Some(Approver::Failure("Couldn't reach the linking service.".into())),
-                        (_, "off") | ("off", _) => *l = linking::State::default(),
+                        (_, "off") | ("off", _) => {
+                            linking::over();
+                            *l = linking::State::default();
+                        }
                         _ => println!("link     usage: link new warn|opening|showing [renewed]|comparing|signing|joining [n]|linked|done [replaces]|ended [reason] | link approve code [wrong]|claiming|waiting|confirm [full]|signing|browser|ready|adding|sending|done [failed]|ended [reason]|failure | link off"),
                     }
                 }
@@ -4613,6 +4635,9 @@ impl Client {
                 if tray::keep_on_close() && tray::hide_window() {
                     return false;
                 }
+                if linking::holds_quit() {
+                    return false;
+                }
                 tray::stop();
                 if cfg!(target_os = "macos") {
                     cx.defer(|cx| cx.quit());
@@ -4644,6 +4669,7 @@ impl Client {
                 }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
+                gryt_core::tray::Command::Quit if linking::holds_quit() => {}
                 gryt_core::tray::Command::Quit => {
                     tray::stop();
                     cx.quit();
@@ -12488,6 +12514,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 watched_programs::sync(client);
                 client.tick_tray(cx);
                 crate::pairing::drop_unseen_scan(client);
+                linking::take_quit(&mut client.shared.lock().expect("ui state"));
                 client.poll_engine();
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
@@ -13499,6 +13526,7 @@ impl Render for Client {
                 "first_run_welcome" => pop("first_run_welcome", &view, |view| (no_servers && view.discovery_opened.is_none()).then(|| first_run::welcome(&view, cx)).flatten()),
                 "linking_link" => pop("linking_link", &view, |view| linking::link(&view, cx)),
                 "linking_approve" => pop("linking_approve", &view, |view| linking::approve(&view, &self.approve_code.clone(), cx)),
+                "linking_still" => pop("linking_still", &view, |view| linking::still_linking(&view, cx)),
             })
             .children(lightbox::render(&view, window, cx))
             .children(debug_overlay::mic(&view, self, window))
