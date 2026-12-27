@@ -294,8 +294,10 @@ impl Manager {
         self.state.lock().unwrap().rooms.get(room_id).is_some_and(|r| r.peers.iter().any(|(c, _)| c == client_id))
     }
 
-    pub fn may_speak(&self, room_id: &str, client_id: &str) -> bool {
-        self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(c, _)| c == client_id)).is_some_and(|(_, p)| p.claims.can(token::CAP_SPEAK))
+    // A deafened member's mic goes nowhere, but probes pass so their round trip still measures.
+    pub fn may_speak(&self, room_id: &str, client_id: &str, probe: bool) -> bool {
+        let s = self.state.lock().unwrap();
+        s.rooms.get(room_id).is_some_and(|r| r.peers.iter().any(|(c, p)| c == client_id && p.claims.can(token::CAP_SPEAK) && (probe || !r.deafened.contains(&p.user_id))))
     }
 
     pub fn video_max_bps(&self, room_id: &str, client_id: &str) -> i64 {
