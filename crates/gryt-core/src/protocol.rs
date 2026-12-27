@@ -806,7 +806,8 @@ impl Message {
 
     // A DM theme change only shows in the DM: no unread, no badge, no sound.
     pub fn is_theme_line(&self) -> bool {
-        self.is_system_line() && [") changed the theme", ") removed the theme"].iter().any(|end| self.body().ends_with(end))
+        let did = |b: &str| b.strip_prefix("[@")?.split_once("](mention:")?.1.split_once(')').map(|(_, did)| did.to_string());
+        self.is_system_line() && did(self.body()).is_some_and(|d| d == " removed the theme" || d == " changed the theme" || d.starts_with(" changed the theme to "))
     }
 
     pub fn who(&self) -> &str {
