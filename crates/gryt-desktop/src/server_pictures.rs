@@ -37,6 +37,7 @@ pub enum Change {
 }
 
 pub const COLOUR_KEY: &str = "server-banner-colour";
+pub const INVITE_COLOUR_KEY: &str = "server-invite-colour";
 static DRAFTS: AtomicU64 = AtomicU64::new(0);
 
 impl Client {
@@ -111,11 +112,29 @@ pub fn pick_colour(c: &mut Client, colour: Option<String>) {
     c.stage_picture(Which::Banner, Change::Colour(colour));
 }
 
+// Kept apart from the scene, since the drawing takes both. Saved before an upload, which then shows over it.
+pub fn pick_invite_colour(c: &mut Client, colour: Option<String>) {
+    let mut st = c.shared.lock().expect("ui state");
+    if st.details.saving {
+        return;
+    }
+    if st.details.host != st.host {
+        st.details = crate::server_details::Draft { host: st.host.clone(), ..Default::default() };
+    }
+    let slot = &mut st.details.changes[Which::InviteBackground as usize];
+    if colour.is_some() && matches!(slot, Some(Change::Picture { .. })) {
+        *slot = None;
+    }
+    st.details.invite_colour = Some(colour);
+}
+
 // Sent one at a time, in order. Whatever the server refused stays in the draft to try again.
 pub(crate) fn send_all(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>) {
     let (base, token, changes) = {
         let mut st = shared.lock().expect("ui state");
-        let changes: Vec<(Which, Change)> = [Which::Banner, Which::InviteBackground, Which::Icon].into_iter().filter_map(|w| Some((w, st.details.changes[w as usize].clone()?))).collect();
+        let colour = st.details.invite_colour.clone().map(|c| (Which::InviteBackground, Change::Colour(c)));
+        let pictures = [Which::Banner, Which::InviteBackground, Which::Icon].into_iter().filter_map(|w| Some((w, st.details.changes[w as usize].clone()?)));
+        let changes: Vec<(Which, Change)> = colour.into_iter().chain(pictures).collect();
         if changes.is_empty() {
             st.details.saving = false;
             return;
@@ -130,6 +149,7 @@ pub(crate) fn send_all(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc
             shared.lock().expect("ui state").overview.sending_picture = Some(which.path());
             crate::wake();
             match send(&rt, &base, &token, which, &change) {
+                None if which == Which::InviteBackground && matches!(change, Change::Colour(_)) => shared.lock().expect("ui state").details.invite_colour = None,
                 None => shared.lock().expect("ui state").details.changes[which as usize] = None,
                 Some(why) => failed = failed.or(Some(why)),
             }
@@ -155,7 +175,7 @@ fn send(rt: &tokio::runtime::Runtime, base: &str, token: &str, which: Which, cha
         }
         Change::Remove => send("DELETE", &at, None),
         Change::Scene(s) => send("PUT", &format!("{base}/api/server/invite-scene"), Some(&Body::json(serde_json::json!({ "scene": s }).to_string().as_bytes()))),
-        Change::Colour(c) => send("PUT", &format!("{at}-colour"), Some(&Body::json(serde_json::json!({ "colour": c }).to_string().as_bytes()))),
+        Change::Colour(c) => send("PUT", &format!("{base}/api/server/{}-colour", if which == Which::Banner { "banner" } else { "invite" }), Some(&Body::json(serde_json::json!({ "colour": c }).to_string().as_bytes()))),
     };
     match sent {
         Some(r) if (200..300).contains(&r.status) => None,
@@ -173,6 +193,11 @@ pub fn tint(view: &Shared, s: &crate::Overview) -> u32 {
     let icon = crate::server_icon_image(&view.host, view.secure, version.as_deref()).filter(|_| s.has_icon).unwrap_or_else(|| crate::owls::for_server(&view.server));
     let key = format!("{}:{}", view.host, version.as_deref().unwrap_or_default());
     crate::invite_card::strip_colour(&key, &icon).unwrap_or(t::ACCENT_9)
+}
+
+pub fn invite_tint(view: &Shared, s: &crate::Overview) -> u32 {
+    let picked = crate::colour_picker::live(INVITE_COLOUR_KEY).or_else(|| s.invite_colour.clone().flatten());
+    picked.as_deref().and_then(gryt_core::links::parse_hex).unwrap_or_else(|| tint(view, s))
 }
 
 type Drawn = (Option<u32>, std::collections::HashMap<(&'static str, u32), Arc<gpui::Image>>);

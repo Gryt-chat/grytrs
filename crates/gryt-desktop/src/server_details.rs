@@ -24,6 +24,7 @@ const FACE: f32 = 88.0;
 pub struct Draft {
     pub host: String,
     pub changes: [Option<Change>; 3],
+    pub invite_colour: Option<Option<String>>,
     pub settings: serde_json::Map<String, serde_json::Value>,
     pub saving: bool,
     pub confirm_close: bool,
@@ -37,6 +38,12 @@ fn changes(view: &Shared) -> &[Option<Change>; 3] {
 // The saved settings with the draft laid over them, the way they'll be after Save.
 pub fn shown(view: &Shared) -> crate::Overview {
     let mut o = view.overview.clone();
+    if let Some(c) = view.details.invite_colour.as_ref().filter(|_| view.details.host == view.host) {
+        if c.is_some() {
+            o.invite_background = Some(None);
+        }
+        o.invite_colour = Some(c.clone());
+    }
     for (i, change) in changes(view).iter().enumerate() {
         let Some(change) = change else { continue };
         let draft = |n: &u64| Some(Some(format!("draft-{n}")));
@@ -124,7 +131,7 @@ fn saved_text(o: &crate::Overview) -> [String; 5] {
 const TEXT_KEYS: [&str; 5] = ["displayName", "description", "avatarMaxBytes", "uploadMaxBytes", "emojiMaxBytes"];
 
 pub fn dirty(view: &Shared, fields: &Fields, cx: &gpui::App) -> bool {
-    let staged = view.details.host == view.host && (changes(view).iter().any(Option::is_some) || !view.details.settings.is_empty());
+    let staged = view.details.host == view.host && (changes(view).iter().any(Option::is_some) || view.details.invite_colour.is_some() || !view.details.settings.is_empty());
     staged || typed(fields, cx) != saved_text(&view.overview)
 }
 
@@ -314,7 +321,7 @@ fn note(text: String) -> gpui::Div {
 }
 
 fn on_the_web(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: bool, narrow: bool, cx: &mut Context<Client>) -> AnyElement {
-    let tint = pictures::tint(view, s);
+    let tint = pictures::invite_tint(view, s);
     let scene = s.invite_scene.as_deref().unwrap_or(scenes::DEFAULT);
     let version = s.invite_background.as_ref().and_then(|b| b.as_deref());
     let write = |text: &str, size: f32| div().text_size(px(size)).child(text.to_string());
@@ -351,6 +358,7 @@ fn on_the_web(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: boo
     let tools = (can_edit && s.invite_background.is_some()).then(|| {
         tools()
             .bottom(px(12.0))
+            .children(s.invite_colour.as_ref().map(|held| crate::server_colour::button(Which::InviteBackground, tint, held.as_deref(), cx)))
             .child(ui::button("scenes-open", ui::Tone::Neutral, ui::Size::Small).gap_2().child(icons::icon(icons::IMAGE_FILL, 14.0, t::TEXT)).child(ui::lift(so::BACKGROUNDS)).on_release(cx.listener(|_, _, _, cx| {
                 SCENES_OPEN.fetch_xor(true, Relaxed);
                 cx.notify();
@@ -418,7 +426,10 @@ fn in_chat(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: bool, 
                 .children((!description.trim().is_empty()).then(|| div().text_size(px(t::TEXT_SM)).child(description))),
         )
         .children(pictures::busy(s, Which::Banner))
-        .children((can_edit && s.banner.is_some()).then(|| tools().top(px(12.0)).children(upload(Which::Banner, version, cx))));
+        .children((can_edit && s.banner.is_some()).then(|| {
+            let colour = crate::server_colour::button(Which::Banner, pictures::tint(view, s), s.banner_colour.as_deref(), cx);
+            tools().top(px(12.0)).child(colour).children(upload(Which::Banner, version, cx))
+        }));
     section(so::IN_CHAT)
         .child(
             div()
@@ -427,22 +438,7 @@ fn in_chat(view: &Shared, fields: &Fields, s: &crate::Overview, can_edit: bool, 
                 .when(!narrow, |d| d.items_center())
                 .gap_5()
                 .child(card)
-                .children(s.banner.is_some().then(|| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .max_w(px(300.0))
-                        .children(can_edit.then(|| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).child(so::COLOUR))
-                                .child(crate::channel_look::swatches(pictures::COLOUR_KEY, s.banner_colour.as_deref(), true, pictures::pick_colour, cx))
-                        }))
-                        .child(note(format!("{} {}", so::BANNER_NOTE, so::PICTURE_LIMITS)))
-                })),
+                .children(s.banner.is_some().then(|| note(format!("{} {}", so::BANNER_NOTE, so::PICTURE_LIMITS)).max_w(px(300.0)))),
         )
         .into_any_element()
 }

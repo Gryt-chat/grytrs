@@ -675,6 +675,9 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
     if let Some(s) = crate::server_art::scene(&cfg.data_dir) {
         body["inviteScene"] = s.into();
     }
+    if let Some(c) = crate::server_art::invite_colour(&cfg.data_dir) {
+        body["inviteColour"] = c.into();
+    }
     body["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     body["linkHistory"] = (!cfg.uploads_disabled && row.as_ref().is_none_or(|r| r.link_history_enabled)).into();
     json(StatusCode::OK, &body)
