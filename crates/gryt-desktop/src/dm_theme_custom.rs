@@ -108,7 +108,7 @@ fn theme(c: &Custom) -> DmTheme {
         Bg::Gradient => dt::mix(&c.bg2, if light { "#000000" } else { "#ffffff" }, 0.1),
     };
     let pattern = (c.p.id != "none").then(|| c.p.clone());
-    DmTheme { id: "custom".into(), sent: sent(c), received, background, pattern, image: None }
+    DmTheme { id: "custom".into(), sent: sent(c), received, background, pattern, image: None, modes: None }
 }
 
 // An unreadable pick stays on screen in the editor but the DM keeps the last readable look.
