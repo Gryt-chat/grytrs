@@ -65,6 +65,10 @@ pub fn slot(view: &Shared, cx: &mut Context<Client>) -> (AnyElement, Option<AnyE
     }
     let open = !view.dm_info_shut;
     let a = crate::chat_motion::follow("dm-info", open, gryt_core::spring::PANEL);
+    // A zero-width clip still lets the card's edge pixel through, so a shut panel draws nothing.
+    if !open && a <= 0.0 {
+        return (div().flex_none().ml(px(-16.0)).into_any_element(), None);
+    }
     let slot = match panel(view, cx) {
         Some(panel) => div()
             .flex()
