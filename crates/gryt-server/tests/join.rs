@@ -670,3 +670,44 @@ async fn a_sealed_message_is_edited_only_by_a_new_seal() {
     let (event, refusal) = emit(&mut ws, "chat:edit", sneaky).await;
     assert_eq!((event.as_str(), refusal.as_str()), ("chat:error", Some("A message is sealed or it is not.")));
 }
+
+#[tokio::test]
+async fn an_edit_is_held_to_what_a_new_message_is() {
+    let dir = scratch();
+    let (mut ws, addr, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("JWT_SECRET", "s")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    let db = gryt_server::db::open(&dir).unwrap();
+    db.execute_batch("UPDATE server_config SET join_policy = 'open', profanity_mode = 'block'").unwrap();
+    let mut other = open(&url).await;
+    join_as(&mut other, &gryt_core::identity::Identity::generate(), "Nils").await;
+    until(&mut other, "members:list").await;
+    until(&mut ws, "chat:new").await;
+    let token = joined["accessToken"].clone();
+    let id_of = |nick: &str| db.query_row("SELECT server_user_id, gryt_user_id FROM users WHERE nickname = ?", [nick], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap();
+    let ((me, _), (peer, peer_gryt)) = (id_of("Kari"), id_of("Nils"));
+
+    let sent = act(&mut ws, "chat:send", json!({ "conversationId": "general", "accessToken": token, "text": "hi" }), "chat:new").await;
+    let refused = wait_for(&mut ws, "chat:edit", json!({ "conversationId": "general", "messageId": sent["message_id"], "accessToken": token, "text": "shit" }), "chat:error").await;
+    assert_eq!(refused, "Message blocked: contains profanity.");
+
+    db.execute_batch("INSERT INTO conversations (conversation_id, kind, created_at) VALUES ('dm_x', 'dm', '2026-01-01T00:00:00.000Z')").unwrap();
+    for sid in [&me, &peer] {
+        db.execute("INSERT INTO conversation_members (conversation_id, server_user_id, created_at) VALUES ('dm_x', ?, '2026-01-01T00:00:00.000Z')", [sid]).unwrap();
+    }
+    db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('dm_x', 'm1', ?, 'hi', '2026-01-01T00:00:00.000Z')", [&me]).unwrap();
+    let edit = |text: &str| json!({ "conversationId": "dm_x", "messageId": "m1", "accessToken": token, "text": text });
+    db.execute("INSERT OR REPLACE INTO contact_prefs (gryt_user_id, messages, calls, updated_at) VALUES (?, 'nobody', 'nobody', 'x')", [&peer_gryt]).unwrap();
+    assert_eq!(wait_for(&mut ws, "chat:edit", edit("hello"), "chat:error").await["error"], "contact_refused");
+    db.execute("UPDATE contact_prefs SET messages = 'everyone' WHERE gryt_user_id = ?", [&peer_gryt]).unwrap();
+    assert_eq!(act(&mut ws, "chat:edit", edit("hello"), "chat:edited").await["text"], "hello");
+    assert_eq!(until(&mut other, "chat:edited").await.pop().unwrap().1["text"], "hello");
+    db.execute_batch("UPDATE server_config SET allow_dms = 0").unwrap();
+    assert_eq!(wait_for(&mut ws, "chat:edit", edit("again"), "chat:error").await["error"], "dms_disabled");
+
+    db.execute("UPDATE messages SET poll = ? WHERE message_id = 'm1'", [json!({ "question": "q", "options": ["a", "b"], "anonymous": true, "votes": { &me: [0], &peer: [1] } }).to_string()]).unwrap();
+    let (status, page) = http(&addr, "GET", "/api/messages/dm_x", token.as_str(), "").await;
+    assert_eq!(status, 200);
+    assert!(page["items"][0]["poll"].is_object() && !page.to_string().contains(&format!("\"{peer}\"")), "{page}");
+    assert_eq!(http(&addr, "GET", "/api/members", token.as_str(), "").await.0, 200);
+}

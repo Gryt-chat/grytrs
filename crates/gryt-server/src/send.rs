@@ -185,6 +185,26 @@ pub(crate) fn attempted_mentions(db: &Connection, text: &str, rights: Option<&cr
     Ok((users, f64::from(u8::from(tried.everyone) + u8::from(tried.here)), tried.role_ids.len() as f64, r.everyone))
 }
 
+pub(crate) fn match_list(matches: Vec<crate::profanity::Span>) -> Value {
+    matches.iter().map(|s| json!({ "startIndex": s.start_index, "endIndex": s.end_index })).collect()
+}
+
+// Why this person's words don't go into this direct message now, new or edited.
+pub(crate) fn dm_refusal(db: &Connection, cfg: Option<&members::ServerConfig>, conversation_id: &str, dm_members: &[String], sid: &str, gryt: &str) -> rusqlite::Result<Option<Value>> {
+    if cfg.is_some_and(|c| !c.allow_dms) {
+        return Ok(Some(json!({ "error": "dms_disabled", "message": "Direct messages are turned off on this server" })));
+    }
+    if !permissions::effective_standing(db, sid, Some(gryt)).has("send_direct_messages") {
+        return Ok(Some(json!({ "error": "forbidden", "message": "You do not have permission to send direct messages here.", "permission": "send_direct_messages" })));
+    }
+    let group = msgs::conversation_kind(db, conversation_id)?.as_deref() == Some("group");
+    let peer = dm_members.iter().find(|m| *m != sid);
+    if !group && let Some(peer) = peer && !crate::dm::may_message(db, sid, peer)? {
+        return Ok(Some(json!({ "error": "contact_refused", "message": "They're not taking messages from you on this server." })));
+    }
+    Ok(None)
+}
+
 const SPAM_EXEMPT: &[&str] = &["kick_members", "ban_members", "mute_members", "manage_messages", "manage_roles", "manage_server"];
 
 pub(crate) fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&members::ServerConfig>, user: &members::User, gryt: &str, send: &crate::spam::Send, is_dm: bool, now: i64) -> rusqlite::Result<Option<i64>> {
@@ -407,26 +427,14 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Ok(());
     }
     let cfg = members::server_config(db).ok().flatten();
-    if is_dm && cfg.as_ref().is_some_and(|c| !c.allow_dms) {
-        refuse(json!({ "error": "dms_disabled", "message": "Direct messages are turned off on this server" }));
-        return Ok(());
-    }
     if sealed.is_some() && !is_dm {
         refuse(json!({ "error": "sealed_not_allowed", "message": "Only direct messages can be encrypted." }));
         return Ok(());
     }
     let dm_members = if is_dm { crate::dm::member_ids(db, conversation_id)? } else { Vec::new() };
-    if is_dm {
-        if !permissions::effective_standing(db, sid, Some(gryt)).has("send_direct_messages") {
-            refuse(json!({ "error": "forbidden", "message": "You do not have permission to send direct messages here.", "permission": "send_direct_messages" }));
-            return Ok(());
-        }
-        let group = msgs::conversation_kind(db, conversation_id)?.as_deref() == Some("group");
-        let peer = dm_members.iter().find(|m| *m != sid);
-        if !group && let Some(peer) = peer && !crate::dm::may_message(db, sid, peer)? {
-            refuse(json!({ "error": "contact_refused", "message": "They're not taking messages from you on this server." }));
-            return Ok(());
-        }
+    if is_dm && let Some(why) = dm_refusal(db, cfg.as_ref(), conversation_id, &dm_members, sid, gryt)? {
+        refuse(why);
+        return Ok(());
     }
     if let Some(why) = file_refusal(db, cfg.as_ref(), sid, gryt, &files)? {
         refuse(why);
@@ -457,7 +465,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             }
             Outcome::Pass { text: t, matches } => {
                 stored = t;
-                profanity_matches = matches.map(|m| m.iter().map(|s| json!({ "startIndex": s.start_index, "endIndex": s.end_index })).collect::<Vec<_>>());
+                profanity_matches = matches.map(match_list);
             }
         }
     }
@@ -525,7 +533,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let record = created.clone();
     let mut with = with_sender(created, Some(&user));
     if let Some(m) = profanity_matches {
-        with.insert("profanity_matches".into(), Value::Array(m));
+        with.insert("profanity_matches".into(), m);
     }
     let live = crate::chat::poll_for_viewer(with, None, now);
     let enriched = Value::Object(crate::chat::enrich_attachments(state, db, vec![live])?.pop().unwrap_or_default());
