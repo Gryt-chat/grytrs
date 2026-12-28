@@ -61,8 +61,8 @@ struct MembersList: View {
                     ForEach(members, id: \.id) { member in
                         MemberRow(member: member)
                             .contentShape(Rectangle())
-                            .onTapGesture { if let host = shell.activeHost { shell.card = CardOpen(host: host, member: member) { held = member } } }
-                            .onLongPressGesture { held = member }
+                            .onTapGesture { if let host = shell.activeHost { shell.card = CardOpen(host: host, member: member) } }
+                            .holds { held = member }
                             .accessibilityAction(named: "Actions") { held = member }
                     }
                 }
@@ -83,7 +83,7 @@ private struct MemberRow: View {
                     .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
                     .offset(x: 1, y: 1)
             }
-            Text(member.name).font(Theme.font(15, 500)).foregroundStyle(Theme.text).lineLimit(1)
+            EmojiText(member.name, size: 15).font(Theme.font(15, 500)).foregroundStyle(Theme.text).lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)

@@ -11,7 +11,7 @@ struct ChannelPermissions: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button { connection.scopeChannel = nil } label: {
-                    IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).background(Theme.surfaceRaised, in: Circle())
+                    IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel("Back")

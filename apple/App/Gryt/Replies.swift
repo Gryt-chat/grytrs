@@ -1,7 +1,7 @@
 import Gryt
 import SwiftUI
 
-private let replyAt: CGFloat = 64
+private let replyAt = DmPull.replyAt
 private let maxPull: CGFloat = 96
 
 extension Message {
@@ -22,39 +22,17 @@ extension Message {
     }
 }
 
-struct ReplyPull {
-    var accepted: Bool?
-    var distance: CGFloat = 0
-
-    mutating func update(start: CGFloat, translation: CGSize) {
-        if accepted == nil {
-            if start < 56 || abs(translation.height) > 12 || translation.width < -14 {
-                accepted = false
-            } else if translation.width > 14 {
-                accepted = true
-            }
-        }
-        if accepted == true { distance = min(max(translation.width, 0), maxPull) }
-    }
-}
-
 // Drag a message right to reply, the quick version of hold, then Reply.
-// Simultaneous so the list still scrolls; a drag that starts mostly vertical never moves the row.
 struct SwipeToReply: ViewModifier {
     let enabled: Bool
     let onReply: () -> Void
-    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.6)))
-    private var pull = ReplyPull()
+    @State private var dx: CGFloat = 0
 
-    private var dx: CGFloat { pull.distance }
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if !enabled {
-            content
-        } else {
-            content
-                .offset(x: dx)
-                .background(alignment: .leading) {
+    func body(content: Content) -> some View {
+        content
+            .offset(x: dx)
+            .background(alignment: .leading) {
+                if dx > 0 {
                     IconView(.arrowBendUpLeftBold, size: 18, color: Theme.text)
                         .frame(width: 32, height: 32)
                         .background(Theme.surfaceRaised, in: Circle())
@@ -63,16 +41,11 @@ struct SwipeToReply: ViewModifier {
                         .padding(.leading, 12)
                         .accessibilityHidden(true)
                 }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 12)
-                        .updating($pull) { drag, state, _ in
-                            state.update(start: drag.startLocation.x, translation: drag.translation)
-                        }
-                        .onEnded { drag in
-                            if pull.accepted == true && drag.translation.width >= replyAt { onReply() }
-                        }
-                )
-        }
+            }
+            .dmPan(left: false, enabled: enabled) { dx = min($0, maxPull) } ended: { done in
+                if done, dx >= replyAt { onReply() }
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { dx = 0 }
+            }
     }
 }
 
@@ -86,8 +59,8 @@ struct ReplyStub: View {
         let quote = parent?.quote.flatMap { $0.isEmpty ? nil : $0 } ?? "a message"
         HStack(spacing: 6) {
             IconView(.arrowBendUpLeftBold, size: 12, color: Theme.muted)
-            Text(verbatim: author).font(Theme.font(12.5, 600)).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(1)
-            Text(verbatim: quote).font(Theme.font(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+            EmojiText(author, size: 12.5).font(Theme.font(12.5, 600)).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(1)
+            EmojiText(quote, size: 12.5).font(Theme.font(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
         }
         .padding(.bottom, 2)
         .contentShape(Rectangle())
@@ -99,39 +72,61 @@ struct ReplyStub: View {
 
 struct ReplyBar: View {
     let parent: Message
+    let mine: Bool
     let cancel: () -> Void
 
     var body: some View {
-        ComposerContext(icon: .arrowBendUpLeftBold, label: "Replying to \(parent.author)", quote: parent.quote, cancelLabel: "Cancel reply", cancel: cancel)
+        ComposerContext(label: mine ? "Replying to yourself" : "Replying to \(parent.author)", quote: parent.quote, picture: parent.files?.first { $0.state == "image" }?.url.flatMap(URL.init(string:)), cancelLabel: "Cancel reply", cancel: cancel)
     }
 }
 
 struct ComposerContext: View {
-    let icon: Icon
     let label: String
     let quote: String?
+    var picture: URL?
     let cancelLabel: String
     let cancel: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            IconView(icon, size: 15, color: Theme.accent)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: label).font(Theme.font(13, 600)).foregroundStyle(Theme.accent).lineLimit(1)
-                if let quote, !quote.isEmpty {
-                    Text(verbatim: quote).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
-                }
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                EmojiText(label, size: 14).font(Theme.font(14)).foregroundStyle(Theme.text).lineLimit(1)
+                if let quote, !quote.isEmpty { EmojiText(quote, size: 14).font(Theme.font(14)).foregroundStyle(Theme.text).lineLimit(1) }
             }
             Spacer(minLength: 0)
+            if let picture {
+                ServerImage(url: picture) { $0.resizable().scaledToFill() } waiting: { _ in Theme.surfaceHover }
+                    .frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
+            }
             Button(action: cancel) {
-                IconView(.xBold, size: 15, color: Theme.muted).frame(width: 28, height: 28).contentShape(Circle())
+                IconView(.xBold, size: 18, color: Theme.text).frame(width: 40, height: 40).contentShape(Rectangle())
             }
             .accessibilityLabel(cancelLabel)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.border))
+        .padding(.leading, 8)
+        .frame(minHeight: 44)
+    }
+}
+
+extension View {
+    // Solid from the middle of the box down, so messages show in the curve above it. While replying or editing it covers the line above too.
+    func composerGround(_ on: Bool, middle: CGFloat) -> some View { modifier(ComposerGround(on: on, middle: middle)) }
+}
+
+private struct ComposerGround: ViewModifier {
+    @Environment(\.dmLook) private var look
+    let on: Bool
+    let middle: CGFloat
+
+    func body(content: Content) -> some View {
+        // A painted theme's surface is the colour at the bottom of its picture.
+        let ground = look?.art == true ? Theme.surface : Theme.bg
+        content.padding(.top, on ? 8 : 0).background(alignment: .bottom) {
+            if on {
+                ground.overlay(alignment: .top) { Theme.border.frame(height: 1) }.ignoresSafeArea(edges: .bottom)
+            } else {
+                ground.ignoresSafeArea(edges: .bottom).frame(height: middle)
+            }
+        }
     }
 }

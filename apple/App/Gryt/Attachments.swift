@@ -1,9 +1,12 @@
 import AVKit
 import Gryt
+import Photos
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Attachments: View {
     let files: [MessageFile]
+    var report: (() -> Void)?
     @State private var openAt: Int?
 
     var body: some View {
@@ -15,6 +18,8 @@ struct Attachments: View {
                     // Two or more pictures go in one gallery, where the first of them would be.
                     if pictures.count < 2 { Picture(file: file) { openAt = 0 } }
                     else if file.id == pictures[0].id { Gallery(files: pictures) { openAt = $0 } }
+                case "voice":
+                    if let note = file.voice { VoiceNoteView(file: file, note: note).padding(.leading, 6).padding(.trailing, 12).padding(.vertical, 6).background(Theme.surfaceRaised, in: Capsule()) }
                 case "video": Clip(file: file).id(file.full)
                 case "image_deleted", "deleted": DeletedFile(file: file)
                 case "checking": Checking(file: file)
@@ -25,7 +30,7 @@ struct Attachments: View {
         }
         .padding(.top, 8)
         .fullScreenCover(isPresented: Binding(get: { openAt != nil }, set: { if !$0 { openAt = nil } })) {
-            Lightbox(files: pictures, start: openAt ?? 0)
+            Lightbox(files: pictures, start: openAt ?? 0, report: report).presentationBackground(.clear)
         }
     }
 }
@@ -39,19 +44,69 @@ private func box(_ file: MessageFile, available: CGFloat = 300) -> CGSize {
     return CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
 }
 
-// A video plays in the row with the system's own controls, and goes full screen from there.
+// A still with a play button. A tap plays it in the row with the system's own controls, and full screen from there.
 private struct Clip: View {
+    @Environment(Shell.self) private var shell
     let file: MessageFile
     @State private var player: AVPlayer?
+    @State private var still: UIImage?
+    @State private var failed = false
 
     var body: some View {
-        let size = (file.width ?? 0) > 0 && (file.height ?? 0) > 0 ? box(file) : CGSize(width: 300, height: 169)
-        Player(player: player)
+        let known = (file.width ?? 0) > 0 && (file.height ?? 0) > 0
+        let size = known ? box(file) : still.map { fit($0.size) } ?? CGSize(width: 300, height: 169)
+        if failed { FileCard(file: file, note: "This phone can’t play it") } else {
+            Group {
+                if let player { Player(player: player) } else {
+                    ZStack {
+                        Color.black
+                        if let still { Image(uiImage: still).resizable().scaledToFill() }
+                        else if let url = file.url, url != file.full { ServerImage(url: URL(string: url)) { $0.resizable().scaledToFill() } waiting: { _ in Color.clear } }
+                        IconView(.playFill, size: 24, color: .white).frame(width: 56, height: 56).background(.black.opacity(0.55), in: Circle())
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { Task { await play() } }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Play \(file.name)").accessibilityAddTraits(.isButton)
+                }
+            }
             .frame(width: size.width, height: size.height)
-            .background(Theme.surfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
-            .accessibilityLabel(file.name)
-            .onAppear { if player == nil { player = file.full.flatMap(URL.init(string:)).map(AVPlayer.init(url:)) } }
+            .task { if file.url == nil || file.url == file.full { await firstFrame() } }
+            .onDisappear { player?.pause() }
+        }
+    }
+
+    private func link() async -> URL? {
+        guard let url = file.full.flatMap(URL.init(string:)) else { return nil }
+        return await ServerFiles.shared.fresh(url) ?? url
+    }
+
+    private func fit(_ s: CGSize) -> CGSize {
+        let scale = min(300 / max(s.width, 1), 320 / max(s.height, 1))
+        return CGSize(width: (s.width * scale).rounded(), height: (s.height * scale).rounded())
+    }
+
+    private func firstFrame() async {
+        guard still == nil, let url = await link() else { return }
+        let maker = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        maker.appliesPreferredTrackTransform = true
+        maker.maximumSize = CGSize(width: 900, height: 960)
+        if let made = try? await maker.image(at: .zero).image { still = UIImage(cgImage: made) }
+    }
+
+    private func play() async {
+        guard let url = await link() else { return shell.show("Still getting it") }
+        let asset = AVURLAsset(url: url)
+        guard (try? await asset.load(.isPlayable)) == true else { return failed = true }
+        // In a call the call owns the audio session. Otherwise it plays with the silent switch on, as in other apps.
+        if shell.inCall == nil {
+            shell.voicePlayer.stop()
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        let made = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        player = made
+        made.play()
     }
 }
 
@@ -66,29 +121,17 @@ struct Picture: View {
     let file: MessageFile
     var size: CGSize?
     let onTap: () -> Void
-    @State private var tries = 0
 
     var body: some View {
         let size = size ?? box(file)
-        let placeholder = RoundedRectangle(cornerRadius: Theme.radiusMd).fill(Theme.surfaceRaised).frame(width: size.width, height: size.height)
-        AsyncImage(url: file.url.flatMap(URL.init(string:))) { phase in
-            if let image = phase.image {
-                Button(action: onTap) {
-                    image.resizable().scaledToFill().frame(width: size.width, height: size.height)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
-                }
-                .buttonStyle(.plain)
+        let shape = RoundedRectangle(cornerRadius: Theme.radiusMd)
+        ServerImage(url: file.url.flatMap(URL.init(string:)), moves: true, fades: true) { image in
+            Button(action: onTap) { image.resizable().scaledToFill().frame(width: size.width, height: size.height).clipShape(shape) }
+                .buttonStyle(TapOnly())
                 .accessibilityLabel(file.name)
-            } else if (phase.error as? URLError)?.code == .cancelled, tries < 3 {
-                // A lazy stack cancels loads while it lays out, and AsyncImage never starts them again.
-                placeholder.onAppear { tries += 1 }
-            } else if phase.error != nil {
-                FileCard(file: file, note: "Could not load")
-            } else {
-                placeholder
-            }
+        } waiting: { failed in
+            if failed { FileCard(file: file, note: "Could not load") } else { Blur(png: file.blur).frame(width: size.width, height: size.height).clipShape(shape) }
         }
-        .id(tries)
     }
 }
 
@@ -199,23 +242,26 @@ private struct DeletedFile: View {
 
 private struct Lightbox: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(Shell.self) private var shell
     let files: [MessageFile]
+    let report: (() -> Void)?
     @State private var page: Int
     @State private var zoomed = false
+    @State private var fallen: CGFloat = 0
     @State private var shared: URL?
 
-    init(files: [MessageFile], start: Int) {
-        self.files = files
+    init(files: [MessageFile], start: Int, report: (() -> Void)?) {
+        (self.files, self.report) = (files, report)
         _page = State(initialValue: start)
     }
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
+            Color.black.opacity(1 - min(fallen / 500, 1)).ignoresSafeArea()
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(Array(files.enumerated()), id: \.element.id) { i, file in
-                        Zoomable(file: file, active: page == i, zoomed: $zoomed, close: { dismiss() })
+                        Zoomable(file: file, active: page == i, zoomed: $zoomed, fallen: $fallen, close: drop)
                             .containerRelativeFrame([.horizontal, .vertical])
                             .id(i)
                     }
@@ -234,9 +280,16 @@ private struct Lightbox: View {
                     Text(verbatim: "\(page + 1) of \(files.count)").font(Theme.font(12)).foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer()
-                chrome(.shareFill, "Share") { Task { shared = await downloaded(files[page]) } }
+                Menu {
+                    Button("Copy image") { shell.copyPicture(files[page]) }
+                    Button("Save image") { shell.savePictures([files[page]]) }
+                    Button("Share") { Task { shared = await downloaded(files[page]) } }
+                    if let report { Button("Report", role: .destructive) { dismiss(); report() } }
+                } label: { round(.dotsThreeVerticalBold) }
+                .accessibilityLabel("More for this picture")
             }
             .padding(16)
+            .opacity(fallen > 0 ? 0 : 1)
             .zIndex(1)
         }
         .sheet(isPresented: Binding(get: { shared != nil }, set: { if !$0 { shared = nil } })) {
@@ -244,17 +297,51 @@ private struct Lightbox: View {
         }
     }
 
+    // The picture falls off the screen and the black fades with it. Only then does the cover, by now empty, go.
+    private func drop() {
+        withAnimation(.easeOut(duration: 0.22)) { fallen = 1000 } completion: { dismiss() }
+    }
+
     private func chrome(_ icon: Icon, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            IconView(icon, size: 20, color: .white).frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
+        Button(action: action) { round(icon) }.accessibilityLabel(label)
+    }
+
+    private func round(_ icon: Icon) -> some View {
+        IconView(icon, size: 20, color: .white).frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
+    }
+}
+
+extension Shell {
+    func copyPicture(_ file: MessageFile) {
+        Task {
+            guard let url = await downloaded(file), url.isFileURL, let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return show("Couldn’t copy the image") }
+            // Other apps read these as they are, and a GIF keeps moving. The rest go over as pixels.
+            let known: [UTType] = [.gif, .png, .jpeg]
+            if let type = CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap({ UTType($0 as String) }), known.contains(type) {
+                UIPasteboard.general.setData(data, forPasteboardType: type.identifier)
+            } else { UIPasteboard.general.image = image }
+            show("Image copied")
         }
-        .accessibilityLabel(label)
+    }
+
+    func savePictures(_ files: [MessageFile]) {
+        Task {
+            guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { return show("Gryt can’t save to your photos", "Turn it on for Gryt in Settings.") }
+            var saved = 0
+            for file in files {
+                guard let url = await downloaded(file), url.isFileURL else { continue }
+                let done: Void? = try? await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil) }
+                if done != nil { saved += 1 }
+            }
+            show(saved == 0 ? "Couldn’t save the image" : saved < files.count ? "Saved \(saved) of \(files.count) images" : saved == 1 ? "Image saved" : "\(saved) images saved")
+        }
     }
 }
 
 // The bytes go to the sheet so its Save Image works; a failed download shares the link instead.
 private func downloaded(_ file: MessageFile) async -> URL? {
-    guard let link = file.full.flatMap(URL.init(string:)) else { return nil }
+    guard let first = file.full.flatMap(URL.init(string:)) else { return nil }
+    let link = await ServerFiles.shared.fresh(first) ?? first
     guard let (temp, _) = try? await URLSession.shared.download(from: link) else { return link }
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent(file.name)
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -271,19 +358,20 @@ private struct Zoomable: View {
     let file: MessageFile
     let active: Bool
     @Binding var zoomed: Bool
+    @Binding var fallen: CGFloat
     let close: () -> Void
     @State private var fitted: CGSize = .zero
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @GestureState private var magnification: CGFloat = 1
     @GestureState private var pan: CGSize = .zero
-    @GestureState private var vertical: Bool?
     @GestureState private var drop: CGFloat = 0
+    @State private var leaving = false
 
     var body: some View {
         GeometryReader { page in
             let zoom = min(max(scale * magnification, 1), 4)
-            AsyncImage(url: file.full.flatMap(URL.init(string:))) { image in
+            ServerImage(url: file.full.flatMap(URL.init(string:)), moves: true) { image in
                 image.resizable().scaledToFit()
                     .overlay {
                         GeometryReader { picture in
@@ -291,12 +379,12 @@ private struct Zoomable: View {
                                 .onChange(of: picture.size, initial: true) { _, size in fitted = size }
                         }
                     }
-            } placeholder: {
-                ProgressView().tint(.white)
+            } waiting: { failed in
+                if failed { Text("Could not load").font(Theme.font(15)).foregroundStyle(.white) } else { ProgressView().tint(.white) }
             }
             .scaleEffect(zoom)
             .offset(bounded(pan, zoom, page.size))
-            .offset(y: zoom == 1 ? drop : 0)
+            .offset(y: zoom == 1 && active ? fallen : 0)
             .frame(width: page.size.width, height: page.size.height)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { withAnimation { reset(scale > 1 ? 1 : 2.4) } }
@@ -316,6 +404,7 @@ private struct Zoomable: View {
             .accessibilityLabel(file.name)
         }
         .onChange(of: scale) { _, value in if active { zoomed = value > 1 } }
+        .onChange(of: drop) { _, drop in if active, !leaving { withAnimation(drop == 0 ? .easeOut(duration: 0.2) : nil) { fallen = drop } } }
         .onChange(of: active) { _, visible in if !visible { reset(1) } }
     }
 
@@ -325,14 +414,14 @@ private struct Zoomable: View {
 
     private var dismissDrag: some Gesture {
         DragGesture(minimumDistance: 12)
-            .updating($vertical) { value, state, _ in
-                if state == nil { state = abs(value.translation.width) < 12 && value.translation.height > 0 }
-            }
             .updating($drop) { value, state, _ in
-                if vertical == true { state = max(0, value.translation.height) }
+                // Once it falls it keeps falling, however the finger wanders.
+                if state > 0 || value.translation.height > abs(value.translation.width) { state = max(1, value.translation.height) }
             }
+            // The gesture's own state is cleared by now, so this goes by where the finger went.
             .onEnded { value in
-                if active && vertical == true && magnification == 1 && (value.translation.height > 120 || value.velocity.height > 800) { close() }
+                guard active, value.translation.height > abs(value.translation.width) else { return }
+                if value.translation.height > 100 || value.predictedEndTranslation.height > 300 { leaving = true; close() }
             }
     }
 

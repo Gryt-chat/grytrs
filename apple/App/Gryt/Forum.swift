@@ -113,12 +113,12 @@ private struct TopicRow: View {
         Button { open(topic.summary) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(topic.title).font(Theme.font(16, unread + mentions > 0 ? 700 : 600)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                    EmojiText(topic.title, size: 16).font(Theme.font(16, unread + mentions > 0 ? 700 : 600)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     UnreadPill(count: unread, mentions: mentions)
                 }
                 if let preview = topic.preview {
-                    Text(preview).font(Theme.font(14)).lineSpacing(3).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                    EmojiText(preview, size: 14).font(Theme.font(14)).lineSpacing(3).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 let shown = topic.tags.compactMap { tags[$0] }
                 if !shown.isEmpty || topic.status != "open" {
@@ -206,10 +206,9 @@ struct NewTopicSheet: View {
                     connection.ask(.forumCreate(title: title, text: text, tagIds: tags))
                 }
             }
-            .padding(20)
+            .padding(20).padding(.top, 8)
         }
-        .background(Theme.surface.ignoresSafeArea())
-        .presentationDetents([.large])
+        .sheetLook([.large])
     }
 
     private func field(_ tag: Int, _ input: some View) -> some View {

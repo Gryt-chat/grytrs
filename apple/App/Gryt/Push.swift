@@ -32,8 +32,10 @@ extension Shell {
         set { UserDefaults.standard.set(newValue, forKey: "gryt.pushChoice") }
     }
 
+    // Only about the server on screen, and never over linking a device, which a prompt would stop.
     var pushAsking: JoinedServer? {
-        pushAsks.lazy.compactMap { host in self.servers.first { $0.host == host } }.first
+        guard welcomeSeen, tab == .server, !linking, let server, pushAsks.contains(server.host) else { return nil }
+        return server
     }
 
     func pushReady(_ connection: ServerConnection) {
@@ -79,8 +81,9 @@ extension Shell {
     func openPushed(_ opened: PushOpened) {
         guard let host = opened.host, servers.contains(where: { $0.host == host }) else { return }
         activeHost = host
+        if let id = opened.open?.id, let message = opened.open?.at { jumpTo = Spot(conversation: id, message: message) }
         switch (opened.open?.to, opened.open?.id) {
-        case ("friends", _): (tab, friendsTab) = (.messages, true)
+        case ("friends", _): (tab, requestsOpen) = (.notices, true)
         case ("you", _): tab = .you
         case let ("conversation", id?): (openDm, tab) = (DmTarget(host: host, id: id), .messages)
         case let ("channel", id?): (openChannels[host], tab) = (id, .server)

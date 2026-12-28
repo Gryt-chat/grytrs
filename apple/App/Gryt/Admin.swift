@@ -70,7 +70,7 @@ struct ServerSettingsScreen: View {
         }
         HStack(spacing: 8) {
             stat("Members", "\(connection.members.count)")
-            if let count = connection.overview?.messageCount { stat("Messages", count.formatted()) }
+            if let count = connection.overview?.messageCount { stat("Messages", count.formatted(.number.locale(Lang.locale))) }
             stat("Online", "\(connection.members.filter { $0.presence != "offline" }.count)")
         }
         let tabs = (connection.rights?.tabs ?? []).compactMap { tab in AdminPage.entry(tab).map { (tab.label, $0, tab.value) } }
@@ -81,7 +81,7 @@ struct ServerSettingsScreen: View {
             AdminRow(icon: tab.icon, label: label, hint: tab.hint) { shell.settingsPath.append(tab.page) }.tourTarget("server-settings-\(value)")
         }
         if connection.rights?.owner == true {
-            Button("Show me around") { shell.touring = .owner }
+            Button("Show me around") { (shell.tourAsks, shell.touring) = (false, .owner) }
                 .font(Theme.font(14, 600)).foregroundStyle(Theme.accent).padding(.vertical, 4)
         }
     }

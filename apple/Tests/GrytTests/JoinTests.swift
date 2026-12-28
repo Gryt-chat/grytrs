@@ -45,7 +45,7 @@ final class JoinTests: XCTestCase {
 
         let secret = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
         try session.send(.connect(host: host, nickname: "swift", secret: secret))
-        let channel = try await next { if case let .channels(cs, _, _) = $0 { cs.first { $0.kind == "text" } } else { nil } }
+        let channel = try await next { if case let .channels(cs, _, _, _) = $0 { cs.first { $0.kind == "text" } } else { nil } }
         try session.send(.join(conversationId: channel.id))
         _ = try await next { if case let .history(id, ms, _, _, _) = $0, id == channel.id { ms } else { nil } }
         let said = "swift \(UUID().uuidString)"

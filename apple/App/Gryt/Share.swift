@@ -67,31 +67,23 @@ struct ShareSheet: View {
     let share: IncomingShare
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Theme.scrim.ignoresSafeArea().onTapGesture { shell.share = nil }.accessibilityLabel("Close")
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Share to").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
-                    Spacer()
-                    Button { shell.share = nil } label: {
-                        IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Share to").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                Spacer()
+                Button { shell.share = nil } label: {
+                    IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
                 }
-                preview
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) { destinations }
-                }
-                .frame(maxHeight: 340)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
             }
-            .padding(20)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
-            .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.border))
-            .padding(.horizontal, 14)
-            .padding(.bottom, 14)
+            preview
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) { destinations }
+            }
         }
-        .transition(.opacity)
+        .padding([.horizontal, .top], 20).padding(.top, 8)
+        .sheetLook([.fraction(0.6), .large])
     }
 
     private var preview: some View {

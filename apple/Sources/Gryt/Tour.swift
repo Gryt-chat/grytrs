@@ -19,6 +19,11 @@ public struct TourScript: Decodable, Sendable {
     public let ownerSteps: [TourStep]
     public let ownerHello: String
     public let ownerBye: String
+    public let ownerLater: String
+    public let firstAsk: String
+    public let firstLater: String
+    public let notNow: String
+    public let show: String
     public let halo: Double
     public let settleMs: Int
     public let pollMs: Int
@@ -34,6 +39,7 @@ public struct TourScript: Decodable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case steps, hello, bye, halo, size, viewbox, owl
+        case show, notNow = "not_now", ownerLater = "later", firstAsk = "first_ask", firstLater = "first_later"
         case ownerSteps = "owner_steps", ownerHello = "owner_hello", ownerBye = "owner_bye", settleMs = "settle_ms", pollMs = "poll_ms"
         case targetWaitMs = "target_wait_ms", promptGraceMs = "prompt_grace_ms", helloMs = "hello_ms", byeMs = "bye_ms", flyMs = "fly_ms", forceMs = "force_ms"
     }
@@ -106,6 +112,25 @@ private struct Drawn: Decodable { let shapes: [OwlShape] }
               let json = gryt_session_poll_event_json(handle) else { return nil }
         defer { gryt_string_free(json) }
         return try? JSONDecoder().decode(T.self, from: Data(String(cString: json).utf8))
+    }
+
+    public struct Typed: Decodable { public let host, code: String; public let secure: Bool? }
+    public static func server(_ input: String) -> Typed? { ask(["type": "server_input", "input": input], Typed.self) }
+
+    private struct Formatted: Decodable { let text: String; let start, end: Int }
+    public static func format(_ text: String, _ selection: NSRange, _ format: String) -> (text: String, selection: NSRange)? {
+        ask(["type": "editor_format", "text": text, "start": selection.location, "end": NSMaxRange(selection), "format": format], Formatted.self)
+            .map { ($0.text, NSRange(location: $0.start, length: $0.end - $0.start)) }
+    }
+
+    public struct TextLook: Decodable, Equatable { public let at, len: Int; public let size: Double; public let bold, italic, strike, code, link, mark: Bool }
+    private struct Looks: Decodable { let runs: [TextLook] }
+    public static func look(_ text: String) -> [TextLook] { ask(["type": "editor_look", "text": text], Looks.self)?.runs ?? [] }
+
+    private struct Linked: Decodable { let at: [Int] }
+    // Where the chain with this message is among links, each a message's id and the one it answers.
+    public static func replyChain(_ id: String, _ links: [(String, String?)]) -> [Int] {
+        ask(["type": "reply_chain", "id": id, "links": links.map { [$0.0, $0.1 ?? NSNull()] as [Any] }], Linked.self)?.at ?? []
     }
 
     public static func script() -> TourScript? { ask(["type": "tour_script"], TourScript.self) }

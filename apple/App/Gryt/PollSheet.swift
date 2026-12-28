@@ -32,7 +32,7 @@ struct PollSheet: View {
                 Button("Post", action: send).font(Theme.font(16, 700)).foregroundStyle(problem == nil ? Theme.accent : Theme.muted)
                     .accessibilityHint(problem ?? "")
             }
-            .padding(16)
+            .padding(16).padding(.top, 8)
             if tried, let problem {
                 Text(problem).font(Theme.font(13)).foregroundStyle(Theme.danger).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 12)
             }
@@ -85,7 +85,7 @@ struct PollSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(Theme.surfaceRaised.ignoresSafeArea())
+        .sheetLook([.large])
         .onAppear { focus = 0 }
     }
 
@@ -128,7 +128,7 @@ struct PollSheet: View {
             .accessibilityLabel(name)
             .padding(.horizontal, 14).frame(minHeight: 44)
             .contentShape(Rectangle()).onTapGesture { focus = tag }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
     }
 

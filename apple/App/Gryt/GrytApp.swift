@@ -1,3 +1,4 @@
+import Gryt
 import SwiftUI
 
 @main
@@ -10,7 +11,7 @@ struct GrytApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ShellView().environment(delegate.shell)
+            ShellView().id(delegate.shell.language).environment(delegate.shell)
         }
     }
 }
@@ -25,7 +26,16 @@ struct ShellView: View {
         let twoPane = window.width >= TwoPane.minWidth && !shell.servers.isEmpty
         content(tab: $shell.tab, twoPane: twoPane)
             .preferredColorScheme(shell.appearance == "light" ? .light : shell.appearance == "dark" ? .dark : nil)
+            .onChange(of: shell.worn, initial: true) {
+                if shell.worn != nil || shell.openDm != nil { return Palette.shared.worn = shell.worn }
+                // The page keeps its colours until it has slid away.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if shell.worn == nil { withAnimation(.easeOut(duration: 0.15)) { Palette.shared.worn = nil } }
+                }
+            }
             .environment(\.twoPane, twoPane)
+            .environment(\.emojiServer, shell.connection)
             .environment(\.membersColumn, twoPane && window.width >= TwoPane.membersMinWidth)
             .environment(\.sideways, window.width > window.height)
             .background {
@@ -37,9 +47,9 @@ struct ShellView: View {
                 shell.background = phase == .background
                 if phase == .active { shell.takeShare() }
             }
-            .onChange(of: shell.servers.isEmpty) { was, now in if was && !now && !shell.tourSeen { shell.touring = .first } }
-            .onChange(of: shell.connection?.rights?.owner == true && shell.touring == nil && !shell.ownerTourSeen, initial: true) { _, due in
-                if due { shell.touring = .owner }
+            .task(id: shell.tourDue) {
+                guard let due = shell.tourDue, (try? await Task.sleep(for: .seconds(1.5))) != nil, shell.tourDue == due else { return }
+                (shell.tourAsks, shell.touring) = (true, due)
             }
             .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
                 Button("Not now", role: .cancel) { shell.answerPush(server.host, false) }
@@ -59,13 +69,16 @@ struct ShellView: View {
         ZStack(alignment: .bottom) {
             Theme.bg.ignoresSafeArea()
             TabView(selection: tab) {
-                ServerTab().tag(Tab.server)
+                ServerTab().background { NoBounce() }.tag(Tab.server)
                 MessagesTab().tag(Tab.messages)
-                SearchScreen().tag(Tab.search)
+                InboxScreen().tag(Tab.notices)
                 YouScreen().tag(Tab.you)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            if (shell.openChannel == nil || twoPane) && (shell.openDm == nil || shell.tab != .messages) { TabBar().ignoresSafeArea(.all, edges: .bottom) }
+            // Under the chats, so it's there behind one that slides away.
+            TabBar().ignoresSafeArea(.all, edges: .bottom)
+            if !twoPane { ChannelLayer() }
+            DmLayer()
         }
         .overlay(alignment: twoPane ? .bottomLeading : .bottomTrailing) {
             if !shell.callOpen, let c = shell.inCall, let call = c.call {
@@ -73,44 +86,54 @@ struct ShellView: View {
             }
         }
         .overlay { MembersDrawer() }
-        .overlay { if let open = shell.card, let c = shell.connections[open.host] { MemberCardSheet(open: open, connection: c).transition(.opacity) } }
         .overlay { ServerSwitcher() }
-        .overlay { if shell.addServerOpen { AddServerSheet() } }
-        .overlay { if shell.newMessageOpen { NewMessageSheet() } }
-        .overlay { if let share = shell.share { ShareSheet(share: share) } }
-        .overlay {
-            if let t = shell.groupSettings, let c = shell.connections[t.host], let group = c.conversations.first(where: { $0.id == t.id }) {
-                GroupSettingsSheet(connection: c, group: group)
-            }
-        }
+        .overlay { if let held = shell.heldDm { ChatRowMenu(row: held) } }
+        .animation(.easeOut(duration: 0.15), value: shell.heldDm != nil)
+        .overlay { if shell.friendsOpen { FriendsScreen().swipeBack { shell.friendsOpen = false }.transition(.move(edge: .trailing)) } }
+        .overlay { if shell.requestsOpen { RequestsScreen().swipeBack { shell.requestsOpen = false }.transition(.move(edge: .trailing)) } }
+        .overlay { if shell.messageRequestsOpen { MessageRequestsScreen().swipeBack { shell.messageRequestsOpen = false }.transition(.move(edge: .trailing)) } }
+        .overlay { if shell.newMessageOpen { NewMessageScreen().transition(.move(edge: .trailing)) } }
         .overlay {
             if shell.settingsOpen, let server = shell.server, let c = shell.connection {
-                ServerSettingsScreen(server: server, connection: c).transition(.move(edge: .trailing))
+                ServerSettingsScreen(server: server, connection: c).swipeBack(enabled: shell.settingsPath.isEmpty) { shell.settingsOpen = false }.transition(.move(edge: .trailing))
             }
         }
-        .overlay { if !shell.welcomeSeen { Welcome() } }
         .overlay { if let kind = shell.touring { TourOverlay(kind: kind).id(kind) } }
-        .overlay { if let m = shell.moderating, let c = shell.connection { ModerationSheet(connection: c, target: m) } }
-        .overlay {
-            if shell.callOpen, let c = shell.inCall, let call = c.call {
-                CallSheet(connection: c, call: call).transition(.move(edge: .bottom))
-            }
-        }
-        .overlay(alignment: .top) {
-            if let c = shell.connections.values.first(where: { $0.ringing != nil }), let ring = c.ringing {
-                IncomingCallCard(connection: c, ring: ring).transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .overlay(alignment: .top) { ToastView() }
-        .animation(.easeOut(duration: 0.25), value: shell.callOpen)
-        .animation(.easeOut(duration: 0.2), value: shell.addServerOpen)
-        .animation(.easeOut(duration: 0.2), value: shell.newMessageOpen)
-        .animation(.easeOut(duration: 0.2), value: shell.share)
-        .animation(.easeOut(duration: 0.2), value: shell.groupSettings)
-        .animation(.easeOut(duration: 0.2), value: shell.welcomeSeen)
+        .background { NoticesWindow(shell: shell) }
+        .background { ShellSheets() }
+        .animation(.easeOut(duration: 0.25), value: shell.newMessageOpen)
+        .animation(.easeOut(duration: 0.25), value: shell.requestsOpen)
+        .animation(.easeOut(duration: 0.25), value: shell.messageRequestsOpen)
+        .animation(.easeOut(duration: 0.25), value: shell.friendsOpen)
         .animation(.easeOut(duration: 0.25), value: shell.settingsOpen)
         .modifier(ServerMenu())
     }
+}
+
+// The sheets any screen can open.
+private struct ShellSheets: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        @Bindable var shell = shell
+        Color.clear
+            .sheet(isPresented: Binding { !shell.welcomeSeen } set: { if !$0 { shell.welcomeSeen = true } }) { Welcome() }
+            .sheet(isPresented: present($shell.card)) {
+                if let open = shell.card, let c = shell.connections[open.host] { MemberCardSheet(open: open, connection: c) }
+            }
+            .sheet(isPresented: $shell.addServerOpen) { AddServerSheet() }
+            .sheet(isPresented: present($shell.share)) { if let share = shell.share { ShareSheet(share: share) } }
+            .sheet(isPresented: present($shell.groupSettings)) {
+                if let t = shell.groupSettings, let c = shell.connections[t.host], let group = c.conversations.first(where: { $0.id == t.id }) { GroupSettingsSheet(connection: c, group: group) }
+            }
+            .sheet(item: $shell.channelEditing) { editing in if let c = shell.connection { ChannelEditor(connection: c, editing: editing) } }
+            .sheet(isPresented: Binding { shell.callOpen && shell.inCall?.call != nil } set: { if !$0 { shell.callOpen = false } }) {
+                if let c = shell.inCall, let call = c.call { CallSheet(connection: c, call: call) }
+            }
+            .sheet(isPresented: present($shell.termsWaiting)) { TermsPrompt() }
+    }
+
+    private func present<T>(_ item: Binding<T?>) -> Binding<Bool> { Binding { item.wrappedValue != nil } set: { if !$0 { item.wrappedValue = nil } } }
 }
 
 struct TabBar: View {
@@ -121,15 +144,20 @@ struct TabBar: View {
     var body: some View {
         GeometryReader { geo in
             let slot = geo.size.width / 4
+            let waiting = shell.dmsWaiting
             let index = CGFloat(Tab.allCases.firstIndex(of: shell.tab) ?? 0)
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.glassCapsule)
                     .frame(width: slot - 12, height: Self.height - 12)
                     .offset(x: 6 + index * slot)
                 HStack(spacing: 0) {
-                    slotButton(.server, "Server") { IconView(.houseLine, size: 21.33, color: tint(.server)) }
-                    slotButton(.messages, "Messages") { IconView(.chatTeardropText, size: 21.33, color: tint(.messages)) }
-                    slotButton(.search, "Search") { IconView(.magnifyingGlass, size: 21.33, color: tint(.search)) }
+                    slotButton(.server, "Server") { icon(.server, .houseLine, .houseLineFill) }
+                    slotButton(.messages, waiting > 0 ? "Messages, \(waiting) unread" : "Messages") {
+                        icon(.messages, .chatTeardropText, .chatTeardropTextFill).overlay(alignment: .topTrailing) { TabCount(count: waiting) }
+                    }
+                    slotButton(.notices, shell.inbox.unseen > 0 ? "Notifications, \(shell.inbox.unseen) new" : "Notifications") {
+                        icon(.notices, .bell, .bellFill).overlay(alignment: .topTrailing) { TabCount(count: shell.inbox.unseen) }
+                    }
                     slotButton(.you, "You") {
                         Avatar(size: 25.33, image: shell.owl, picture: shell.picture).overlay(Circle().strokeBorder(Theme.glassRing, lineWidth: 1.33))
                             .onChange(of: shell.shownName, initial: true) { shell.drawOwl() }
@@ -139,12 +167,15 @@ struct TabBar: View {
             .animation(.spring(duration: 0.3), value: shell.tab)
         }
         .frame(height: Self.height)
-        .glass()
+        .glass(in: Capsule(), tint: shell.themeId == nil ? nil : Theme.surface.opacity(0.6))
         .padding(.horizontal, 21)
         .padding(.bottom, 21)
     }
 
-    private func tint(_ tab: Tab) -> Color { shell.tab == tab ? Theme.accent : Theme.text }
+    private func icon(_ tab: Tab, _ line: Icon, _ fill: Icon) -> some View {
+        let on = shell.tab == tab
+        return IconView(on ? fill : line, size: 21.33, color: on ? Theme.accent : Theme.text)
+    }
 
     private func slotButton(_ tab: Tab, _ label: String, @ViewBuilder content: () -> some View) -> some View {
         Button {
@@ -163,42 +194,45 @@ struct TabBar: View {
     }
 }
 
-private extension View {
-    @ViewBuilder func glass() -> some View {
+private struct TabCount: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Text(count > 99 ? "99+" : "\(count)").font(Theme.font(11, 700)).monospacedDigit().foregroundStyle(Theme.onUnread)
+                .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.unread, in: Capsule())
+                .fixedSize().offset(x: 10, y: -7)
+        }
+    }
+}
+
+// For controls that float over content, never for the content itself.
+extension View {
+    @ViewBuilder func glass(in shape: some InsettableShape, interactive: Bool = true, tint: Color? = nil) -> some View {
         if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: Capsule())
+            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+            background(tint ?? .clear, in: shape).background(.regularMaterial, in: shape).overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
         }
     }
 }
 
 // Keyed by path, since the member list re-signs picture links every few minutes.
-@MainActor private var avatars: [String: UIImage] = [:]
 
 struct Avatar: View {
     var size: CGFloat
     var image: UIImage?
     var picture: URL?
-    @State private var loaded: UIImage?
+    var initial: String?
+    // Still in lists, moving where it's the main thing, like on desktop.
+    var moves: Bool?
 
     var body: some View {
-        if let picture {
-            Group {
-                if let shown = loaded ?? avatars[picture.path] { Image(uiImage: shown).resizable().scaledToFill() } else { Avatar(size: size, image: image) }
-            }
-            .frame(width: size, height: size).clipShape(Circle())
-            .task(id: picture) {
-                guard avatars[picture.path] == nil, let (data, response) = try? await URLSession.shared.data(from: picture),
-                      (response as? HTTPURLResponse)?.statusCode == 200, let got = UIImage(data: data) else { return }
-                avatars[picture.path] = got
-                loaded = got
-            }
-        } else if let image {
-            Image(uiImage: image).resizable().frame(width: size, height: size).clipShape(Circle())
-        } else {
-            Circle().fill(Theme.surfaceHover).frame(width: size, height: size)
+        let moves = moves ?? (size > 56)
+        ServerImage(url: picture, moves: moves, side: moves ? ServerFiles.whole : ServerFiles.face) { $0.resizable().scaledToFill() } waiting: { _ in
+            if let image { Image(uiImage: image).resizable() } else { Theme.surfaceHover.overlay { if let initial { Text(verbatim: initial).font(Theme.font(size * 0.42, 600)).foregroundStyle(Theme.text) } } }
         }
+        .frame(width: size, height: size).clipShape(Circle())
     }
 }
 
@@ -248,7 +282,59 @@ struct PressScale: ButtonStyle {
     }
 }
 
-struct ToastView: View {
+// An incoming call and the latest toast, in a window of their own: a sheet covers everything in the app's.
+private struct Notices: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let c = shell.connections.values.first(where: { $0.ringing != nil }), let ring = c.ringing {
+                IncomingCallCard(connection: c, ring: ring).transition(.move(edge: .top).combined(with: .opacity))
+            }
+            ToastView()
+        }
+    }
+}
+
+private struct NoticesWindow: UIViewRepresentable {
+    let shell: Shell
+
+    final class Anchor: UIView {
+        var over: UIWindow?
+        // No taller than what it shows, so touches and the status bar stay with the app under it.
+        func fit(_ shown: Bool) {
+            guard let window, let scene = window.windowScene else { return }
+            let over = over ?? UIWindow(windowScene: scene)
+            self.over = over
+            over.overrideUserInterfaceStyle = window.traitCollection.userInterfaceStyle
+            over.backgroundColor = .clear
+            over.windowLevel = .normal + 1
+            if over.rootViewController == nil { over.rootViewController = host }
+            over.isHidden = false
+            let width = window.bounds.width
+            over.frame = CGRect(x: 0, y: window.safeAreaInsets.top, width: width, height: shown ? host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height : 0)
+        }
+        lazy var host: UIHostingController<AnyView> = {
+            let host = UIHostingController(rootView: AnyView(EmptyView()))
+            host.view.backgroundColor = .clear
+            host.safeAreaRegions = []
+            return host
+        }()
+    }
+
+    func makeUIView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.host.rootView = AnyView(Notices().environment(shell))
+        return view
+    }
+
+    func updateUIView(_ view: Anchor, context: Context) {
+        let shown = shell.toast != nil || shell.connections.values.contains { $0.ringing != nil }
+        DispatchQueue.main.async { view.fit(shown) }
+    }
+}
+
+private struct ToastView: View {
     @Environment(Shell.self) private var shell
 
     var body: some View {
@@ -258,11 +344,8 @@ struct ToastView: View {
                 if let detail = toast.detail { Text(detail).font(Theme.font(13)).foregroundStyle(Theme.muted) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
-            .overlay(alignment: .leading) { Rectangle().fill(Theme.accent).frame(width: 3) }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(in: RoundedRectangle(cornerRadius: Theme.radiusLg), interactive: false)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .onTapGesture { shell.toast = nil }

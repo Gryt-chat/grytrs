@@ -15,15 +15,15 @@ struct ReactionChips: View {
             ForEach(reactions) { r in
                 chip(r.src, r.count, on: r.mine, label: 15, emoji: emoji(r.src))
                     .onTapGesture { toggle?(r.src) }
-                    .onLongPressGesture { shown = r.src }
+                    .holds { shown = r.src }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(r.label)
-                    .accessibilityHint("Hold to see who reacted")
+                    .accessibilityHint(tr("Hold to see who reacted"))
                     .accessibilityAddTraits(r.mine ? [.isButton, .isSelected] : .isButton)
             }
             if let add {
                 IconView(.smiley, size: 16, color: Theme.muted).frame(width: 30, height: 30).overlay(Circle().strokeBorder(Theme.border)).contentShape(Circle())
-                    .onTapGesture(perform: add).accessibilityLabel("Add a reaction").accessibilityAddTraits(.isButton)
+                    .onTapGesture(perform: add).accessibilityLabel(tr("Add a reaction")).accessibilityAddTraits(.isButton)
             }
         }
         .padding(.top, 6)
@@ -47,23 +47,23 @@ private struct ReactionPeople: View {
                     chip(x.src, x.count, on: x.src == r.src, label: 16, emoji: emoji(x.src))
                         .onTapGesture { tab = x.src }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(x.src), \(x.count)")
+                        .accessibilityLabel(trf("{emoji}, {count}", ["emoji": x.src, "count": x.count]))
                         .accessibilityAddTraits(x.src == r.src ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 16)
+            .padding(.horizontal, 12).padding(.top, 28).padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(r.people, id: \.id) { p in
                         HStack(spacing: 12) {
                             Avatar(size: 32, picture: picture(p.id))
-                            Text(p.name).font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(1)
+                            EmojiText(p.name, size: 15).font(Theme.font(15)).foregroundStyle(Theme.text).lineLimit(1)
                         }
                         .padding(.vertical, 8)
                     }
                     let unnamed = r.count - r.people.count
                     if unnamed > 0 {
-                        Text(r.people.isEmpty ? "\(unnamed) \(unnamed == 1 ? "person" : "people")" : "and \(unnamed) more")
+                        Text(r.people.isEmpty ? trn(unnamed, "{count} person", "{count} people") : trf("and {count} more", ["count": unnamed]))
                             .font(Theme.font(14)).foregroundStyle(Theme.muted).padding(.vertical, 10)
                     }
                 }
@@ -71,8 +71,7 @@ private struct ReactionPeople: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background(Theme.surface.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .sheetLook([.medium, .large])
     }
 }
 
@@ -84,10 +83,29 @@ struct EmojiGlyph: View {
 
     var body: some View {
         if let picture {
-            AsyncImage(url: picture) { $0.resizable().scaledToFit() } placeholder: { Color.clear }.frame(width: size * 1.2, height: size * 1.2)
+            ServerImage(url: picture, moves: true, side: ServerFiles.emoji) { $0.resizable().scaledToFit() } waiting: { _ in Color.clear }.frame(width: size * 1.2, height: size * 1.2)
+        } else if GrytEmoji.shared.on, src.count == 1, let emoji = src.first, GrytEmoji.shared.has(emoji) {
+            GrytEmojiView(emoji: emoji, side: size * 1.2)
         } else {
             Text(verbatim: src).font(.system(size: size))
         }
+    }
+}
+
+// Decoded off the main thread, so a page of them doesn't stop the scroll.
+struct GrytEmojiView: View {
+    let emoji: Character
+    let side: CGFloat
+    // Held here too, so a full cache can't take away one that's on screen.
+    @State private var mine: (emoji: Character, picture: CGImage)?
+
+    var body: some View {
+        Group {
+            if let picture = mine?.emoji == emoji ? mine?.picture : GrytEmoji.shared.ready(emoji) { Image(decorative: picture, scale: 1).resizable().scaledToFit() } else { Color.clear }
+        }
+        .frame(width: side, height: side)
+        .task(id: emoji) { mine = await GrytEmoji.shared.load(emoji).map { (emoji, $0) } }
+        .onDisappear { mine = nil }
     }
 }
 
@@ -115,11 +133,11 @@ struct QuickReactions: View {
                 Button { pick(src) } label: { EmojiGlyph(src: src, size: 22, picture: emoji(src)).frame(width: 40, height: 40).contentShape(Circle()) }
                     .buttonStyle(RowPress())
                     .clipShape(Circle())
-                    .accessibilityLabel("React with \(src)")
+                    .accessibilityLabel(trf("React with {emoji}", ["emoji": src]))
             }
             if let more {
                 Button(action: more) { IconView(.plusBold, size: 18, color: Theme.text).frame(width: 40, height: 40).background(Theme.surface, in: Circle()).contentShape(Circle()) }
-                    .buttonStyle(RowPress()).clipShape(Circle()).accessibilityLabel("More emoji")
+                    .buttonStyle(RowPress()).clipShape(Circle()).accessibilityLabel(tr("More emoji"))
             }
         }
         .padding(4)

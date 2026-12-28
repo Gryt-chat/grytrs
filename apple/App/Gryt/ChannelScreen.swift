@@ -10,7 +10,7 @@ struct ChannelScreen: View {
     let connection: ServerConnection
     let channel: Channel
     @State private var pinsOpen = false
-    @State private var held: Message?
+    @State private var held: HeldMessage?
     @State private var jump: String?
     @State private var deleting: Message?
     @State private var info = false
@@ -18,25 +18,25 @@ struct ChannelScreen: View {
     @State private var top = false
     @State private var near = true
     @State private var far = false
-    @State private var moving = false
-    @State private var parked: String?
+    @State private var glide = Glide()
+    @State private var posterGone = true
 
     private func may(_ permission: String) -> Bool { connection.may(channel.id, permission) }
+    private func pinned(_ id: String) -> Bool { connection.pins[channel.id]?.contains { $0.messageId == id } == true }
 
-    // The channel's list stays out of the hierarchy while a thread is open.
     var body: some View {
         ZStack {
-            if let open = connection.thread {
-                ThreadScreen(server: server, connection: connection, channel: channel, open: open).transition(.move(edge: .trailing))
+            if channel.readme == true {
+                ReadmeScreen(server: server, connection: connection, channel: channel)
             } else if channel.forum == true {
                 forumView
             } else {
                 channelView
             }
         }
-        .animation(.easeOut(duration: 0.2), value: connection.thread?.summary.threadId)
+        .modifier(ThreadPages(server: server, connection: connection, channel: channel, pinned: pinned, can: allowed))
         .sheet(isPresented: Binding { connection.picking != nil } set: { if !$0 { connection.picking = nil } }) {
-            EmojiPicker(connection: connection) { src in if let m = connection.picking { connection.react(m, src, record: true) } }
+            EmojiPicker(connection: connection, quick: connection.quickReactions) { src in if let m = connection.picking { connection.react(m, src, record: true) } }
         }
         .task(id: channel.id) { connection.open(channel.id) }
         .onDisappear { connection.close(channel.id) }
@@ -45,28 +45,31 @@ struct ChannelScreen: View {
     private var forumView: some View {
         @Bindable var connection = connection
         return VStack(spacing: 0) {
-            ChannelHeader(server: server, channel: channel, newTopic: may("send_messages") ? { connection.composingTopic = true } : nil) { pinsOpen = true }
+            ChannelHeader(server: server, channel: channel, newTopic: may("send_messages") ? { shell.whenTermsAgreed { connection.composingTopic = true } } : nil) { pinsOpen = true }
             ConnectionNotice(connection: connection)
             ForumTopics(connection: connection, channel: channel)
-            if !may("send_messages") {
-                Text("You can read here, but not post.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(12)
-            }
+            if !may("send_messages") { ReadOnlyLine() }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { _ in } }
+        .overlay { PinsSheet(pins: connection.pins[channel.id], open: $pinsOpen) { _ in } }
         .sheet(isPresented: $connection.composingTopic) { NewTopicSheet(connection: connection, palette: channel.tags ?? []) }
     }
 
     private var channelView: some View {
         VStack(spacing: 0) {
-            ChannelHeader(server: server, channel: channel, openInfo: { info = true }) { pinsOpen = true }
+            ChannelHeader(server: server, channel: channel, poster: posterGone ? connection.poster(channel) : nil, openInfo: { info = true }) { pinsOpen = true }
+                .modifier(AskPoster(channel: channel, server: server, connection: connection))
+                .background(Theme.bg.ignoresSafeArea(edges: .top))
             ConnectionNotice(connection: connection)
-            messages
-            TypingLine(label: connection.typing?.conversationId == channel.id ? connection.typing?.label : nil)
-            Composer(server: server, connection: connection, channel: channel)
+            messages.frame(maxWidth: .infinity, maxHeight: .infinity).safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    TypingLine(label: connection.typing?.conversationId == channel.id ? connection.typing?.label : nil)
+                    if connection.canWrite(channel, key: channel.id) { Composer(server: server, connection: connection, channel: channel) } else { ReadOnlyLine() }
+                }
+            }
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .overlay { PinsDrawer(pins: connection.pins[channel.id], open: $pinsOpen) { id in connection.jumpTo(channel.id, id) { jump = $0 } } }
+        .chatGround()
+        .overlay { PinsSheet(pins: connection.pins[channel.id], open: $pinsOpen) { id in connection.jumpTo(channel.id, id) { jump = $0 } } }
         .sheet(isPresented: $info) {
             ChannelSheet(channel: channel, pins: { pinsOpen = true }, search: { searching = true },
                          notifications: { connection.notifyFromChannel = true; connection.ask(.notifyMenu(conversationId: channel.id)) },
@@ -87,90 +90,85 @@ struct ChannelScreen: View {
             default: shell.show("That message is further back than what’s loaded")
             }
         }
-        .overlay {
-            if let held {
-                let ours = held.canReply && connection.acknowledged(held.messageId)
-                let mine = held.senderId == connection.me
-                let thread = connection.threads[held.messageId]
-                MessageActions(message: held, picture: connection.picture(of: held.senderId), pinned: connection.pins[channel.id]?.contains { $0.messageId == held.messageId } == true,
-                               reply: held.canReply && may("send_messages") ? { connection.replying[channel.id] = held } : nil,
-                               thread: !ours ? nil : thread.map { t in (t.replies > 0 ? "Open thread (\(t.replies))" : "Open thread", { connection.openThread(t) }) }
-                                   ?? (may("send_messages") ? ("Start thread", { connection.startThread(on: held) }) : nil),
-                               edit: ours && mine && !held.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && held.sealedNote == nil && may("edit_own_messages")
-                                   ? { (connection.replying[channel.id], connection.editing[channel.id]) = (nil, held) } : nil,
-                               report: ours && !mine && may("report_messages") ? { connection.report(held) } : nil,
-                               delete: ours && mine && may("delete_own_messages") ? { if (thread?.replies ?? 0) > 0 { deleting = held } else { connection.delete(held) } } : nil,
-                               close: { self.held = nil },
-                               setPinned: ours && may("manage_messages") ? { connection.setPinned(held, $0) } : nil,
-                               quick: connection.quickReactions,
-                               react: ours && may("add_reactions") ? { connection.react(held, $0, record: true) } : nil,
-                               more: ours && may("add_reactions") ? { connection.pickEmoji(for: held) } : nil, emoji: connection.emojiPicture)
-            }
-        }
-        .animation(.easeOut(duration: 0.15), value: held?.messageId)
-        .confirmationDialog("Delete message?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible, presenting: deleting) { m in
+        .modifier(HoldMenu(held: $held, connection: connection, pinned: pinned) { allowed($0) })
+        .alert("Delete message?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { m in
             Button("Delete", role: .destructive) { connection.delete(m) }
             Button("Cancel", role: .cancel) {}
         } message: { m in
             Text("This deletes the message and the \(repliesLabel(connection.threads[m.messageId]?.replies ?? 0)) in its thread. You can’t undo it.")
         }
-        .onChange(of: pinsOpen || held != nil) { _, covered in
+        .onChange(of: pinsOpen) { _, covered in
             if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         }
     }
 
+    private func allowed(_ m: Message, _ key: String? = nil) -> MessageCan {
+        var can = connection.can(m, in: channel.id, key: key)
+        let ours = m.canReply && connection.acknowledged(m.messageId)
+        can.thread = connection.threadItem(m) ?? (ours && connection.chain == nil && may("send_messages") ? ("Start thread", { connection.startThread(on: m) }) : nil)
+        if ours, may("manage_messages") { can.pin = { connection.setPinned(m, $0) } }
+        if let delete = can.delete { can.delete = { if (connection.threads[m.messageId]?.replies ?? 0) > 0 { deleting = m } else { delete() } } }
+        return can
+    }
+
+    @ViewBuilder private var poster: some View {
+        if let poster = connection.poster(channel) {
+            PosterView(channel: channel, poster: poster, connection: connection).onAppear { posterGone = false }.onDisappear { posterGone = true }
+        }
+    }
+
     @ViewBuilder private var messages: some View {
-        let list = connection.messages[channel.id] ?? []
+        let list = connection.unblocked(connection.messages[channel.id] ?? [])
         let detached = connection.detached.contains(channel.id)
         if !connection.loaded.contains(channel.id) {
             ProgressView().tint(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if list.isEmpty {
-            Text("No messages yet. Say something.")
-                .font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                poster
+                Text(may("send_messages") ? "No messages yet. Say something." : "No messages yet.")
+                    .font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    .onPill().padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(.top, 12)
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    let rows = MessageTimes.rows(list)
+                    let places = ChatLayout.places(list)
                     let byId = Dictionary(list.map { ($0.messageId, $0) }) { first, _ in first }
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        if !connection.hasOlder.contains(channel.id) { poster }
                         ForEach(Array(list.enumerated()), id: \.element.messageId) { index, message in
-                            if let day = rows[index].day { DayDivider(label: day) }
-                            MessageRow(message: message, showHeader: rows[index].header, picture: connection.picture(of: message.senderId), mine: message.senderId == connection.me, connection: connection,
-                                       parent: message.replyTo.flatMap { byId[$0] }) { if let id = message.replyTo { connection.jumpTo(channel.id, id) { jump = $0 } } }
-                                .modifier(SwipeToReply(enabled: message.canReply && may("send_messages")) { connection.replying[channel.id] = message })
-                                .background(jump == message.messageId ? Theme.accent.opacity(0.15) : .clear)
-                                .contentShape(Rectangle())
-                                .onLongPressGesture { held = message }
-                                .accessibilityAction(named: "Actions") { held = message }
+                            MessageView(message: message, place: places[index], connection: connection, parent: message.replyTo.flatMap { byId[$0] }, pinned: pinned(message.messageId), lit: jump == message.messageId,
+                                    jump: { if let id = message.replyTo { connection.jumpTo(channel.id, id) { jump = $0 } } },
+                                    reply: message.canReply && may("send_messages") ? { connection.replying[channel.id] = message } : nil) { held = $0 }.equatable()
                                 .id(message.messageId)
                         }
+                        Color.clear.frame(height: 12).id(ScrollViewProxy.end)
                     }
-                    .padding(.vertical, 12)
+                    .padding(.top, 12)
                     .modifier(ListFrame(top: $top, near: $near, far: $far))
+                    .background { GlideFinder(glide: glide) }
                 }
                 .coordinateSpace(.named(ListFrame.space))
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
-                .modifier(ScrollDistance(top: $top, near: $near, far: $far, moving: $moving))
-                .onChange(of: top) { _, top in
-                    if top && connection.hasOlder.contains(channel.id) { connection.ask(.history(.older, conversationId: channel.id)) }
+                .modifier(ScrollDistance(top: $top, near: $near, far: $far))
+                .modifier(KeepsEnd(atEnd: near) { proxy.scrollTo(ScrollViewProxy.end, anchor: .bottom) })
+                // Asked again after each page, since a short one can leave the top still in reach.
+                .onChange(of: top ? list.first?.messageId : nil) { _, first in
+                    if first != nil, connection.hasOlder.contains(channel.id) { connection.ask(.history(.older, conversationId: channel.id)) }
                 }
                 .onChange(of: list.last?.messageId) { old, last in
-                    guard let last else { return }
+                    guard last != nil else { return }
+                    let mine = list.last?.senderId == connection.me
                     if detached, let old { return proxy.scrollTo(old, anchor: .bottom) }
-                    if near { return withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                    if mine { glide.stop() }
+                    if near || mine { return proxy.toEnd(glide: glide) }
                     connection.newBelow[channel.id, default: 0] += 1
                 }
-                .onChange(of: list.first?.messageId) { old, _ in
-                    guard let old, list.dropFirst().contains(where: { $0.messageId == old }) else { return }
-                    if moving { parked = old } else { proxy.scrollTo(old, anchor: .top) }
-                }
-                .onChange(of: moving) { _, moving in
-                    guard !moving, let id = parked else { return }
-                    parked = nil
-                    proxy.scrollTo(id, anchor: .top)
-                }
+                .modifier(NeverBlank(glide: glide, proxy: proxy, elsewhere: detached || jump != nil || shell.jumpTo != nil))
+                .task(id: "\(list.first?.messageId ?? "") \(list.last?.messageId ?? "")") { shell.fetchCards(connection, list) }
+                .modifier(KeepsPlace(first: list.first?.messageId, has: { id in list.contains { $0.messageId == id } }, proxy: proxy))
                 .onChange(of: near) { _, near in
                     if near && detached { connection.ask(.history(.newer, conversationId: channel.id)) }
                     if near && !detached { connection.newBelow[channel.id] = nil }
@@ -183,10 +181,8 @@ struct ChannelScreen: View {
                     if detached || far || fresh > 0 {
                         Button {
                             connection.toPresent(channel.id)
-                            guard let last = list.last?.messageId else { return }
-                            proxy.scrollTo(last, anchor: .bottom)
-                            // Lazy rows above are estimated until drawn, so the first pass can land short.
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { proxy.scrollTo(last, anchor: .bottom) }
+                            glide.stop()
+                            proxy.toEnd(animated: false, glide: glide)
                         } label: {
                             HStack(spacing: 8) {
                                 IconView(.arrowDownBold, size: 16, color: Theme.text)
@@ -201,65 +197,78 @@ struct ChannelScreen: View {
                         .accessibilityLabel(fresh > 0 ? "\(fresh) new. Jump to latest" : "Jump to latest")
                     }
                 }
-                .onChange(of: jump) { _, id in
-                    guard let id else { return }
-                    withAnimation { proxy.scrollTo(id, anchor: .center) }
-                }
-                .task(id: jump) {
-                    try? await Task.sleep(for: .seconds(1.5))
-                    jump = nil
+                .modifier(Jumps(jump: $jump, proxy: proxy))
+                .task(id: shell.jumpTo) {
+                    guard let to = shell.jumpTo, to.conversation == channel.id else { return }
+                    // Opening the chat scrolls to its end first.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    guard shell.jumpTo == to else { return }
+                    if let id = to.thread {
+                        // Kept for the thread, which jumps to it once its replies are in.
+                        guard let thread = connection.threads.values.first(where: { $0.threadId == id }) else { return shell.jumpTo = nil }
+                        return connection.openThread(thread)
+                    }
+                    (shell.jumpTo, connection.thread, connection.chain) = (nil, nil, nil)
+                    connection.jumpTo(channel.id, to.message) { jump = $0 }
                 }
             }
         }
     }
 }
 
-private struct ChannelHeader: View {
+struct ChannelHeader: View {
     @Environment(Shell.self) private var shell
     @Environment(\.twoPane) private var twoPane
     let server: JoinedServer
     let channel: Channel
+    var poster: ChannelPoster? = nil
     var newTopic: (() -> Void)? = nil
     var openInfo: (() -> Void)? = nil
-    let openPins: () -> Void
+    var readme: ReadmeTools? = nil
+    var openPins: (() -> Void)? = nil
 
     var body: some View {
+        let strip = poster?.layout == "quiet" ? nil : poster
+        let about = channel.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         HStack(spacing: 8) {
             if !twoPane {
                 Button { shell.closeChannel() } label: {
                     IconView(.caretLeftBold, size: 20)
-                        .frame(width: 40, height: 40)
-                        .background(Theme.surfaceRaised, in: Circle())
-                        .overlay(Circle().strokeBorder(Theme.border))
+                        .frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale())
                 .accessibilityLabel("Back")
             }
             HStack(spacing: 10) {
-                IconView(channel.forum == true ? .chatsTeardropFill : .hashBold, size: 16, color: Theme.muted)
-                    .frame(width: 32, height: 32)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
+                ServerIcon(server: server, size: 32)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(channel.name).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(server.name).font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                    EmojiText(channel.name, size: 17).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
+                    if !about.isEmpty { EmojiText(about, size: 12.5).font(Theme.font(12.5)).foregroundStyle(strip == nil ? Theme.muted : Theme.text).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }
+            .modifier(PosterPlate(on: strip != nil))
             .contentShape(Rectangle())
             .onTapGesture { openInfo?() }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(openInfo == nil ? [] : .isButton)
             if let newTopic { NewTopicButton(action: newTopic) }
-            Button(action: openPins) {
-                PinnedMessagesIcon(color: Theme.muted).frame(width: 40, height: 40).contentShape(Circle())
+            readme
+            if let openPins {
+                Button(action: openPins) {
+                    PinnedMessagesIcon(color: strip == nil ? Theme.muted : Theme.text).frame(width: 40, height: 40)
+                        .background(Theme.surfaceRaised.opacity(strip == nil ? 0 : 0.88), in: Circle()).contentShape(Circle())
+                }
+                .buttonStyle(PressScale())
+                .accessibilityLabel("Pinned messages")
             }
-            .buttonStyle(PressScale())
-            .accessibilityLabel("Pinned messages")
         }
+        .modifier(PosterStrip(poster: strip))
+        .animation(.easeOut(duration: 0.2), value: strip == nil)
         .padding(.top, 4)
         .padding(.bottom, 8)
         .padding(.leading, 8)
-        .padding(.trailing, 16)
+        .padding(.trailing, strip == nil ? 16 : 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 }
@@ -296,99 +305,73 @@ struct MessageRow: View {
     @Environment(\.colorScheme) private var scheme
     let message: Message
     let showHeader: Bool
-    var picture: URL?
-    var mine = false
-    var connection: ServerConnection?
+    let picture: URL?
+    let mine: Bool
+    let connection: ServerConnection
     var parent: Message?
     var pinned = false
-    var showsThread = true
+    var thread: ThreadSummary?
     var answer = false
     var jump: (() -> Void)?
 
     var body: some View {
-        if message.senderId == "system" {
-            HStack(spacing: 8) {
-                IconView(.signInBold, size: 14, color: Theme.muted)
-                Text(verbatim: message.text.withoutMentionMarkup).font(Theme.font(14)).foregroundStyle(Theme.muted)
-                if let time { Text(time).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-            }
-            .padding(.leading, 16 + 52).padding(.trailing, 16).padding(.vertical, 6)
-        } else {
-            let (compact, bubbles) = (shell.messageLayout == "compact", shell.messageLayout == "bubbles")
-            let right = mine && shell.ownSide == "right"
-            let face = !compact && !(bubbles && right)
-            HStack(alignment: .top, spacing: compact ? 0 : 12) {
-                if face && !right { avatar }
-                VStack(alignment: right ? .trailing : .leading, spacing: bubbles ? 4 : compact ? 2 : 0) {
-                    if answer {
-                        HStack(spacing: 4) {
-                            IconView(.checkBold, size: 12, color: Theme.success)
-                            Text("The answer").font(Theme.font(12, 700)).foregroundStyle(Theme.success)
-                        }
+        let compact = shell.messageLayout == "compact"
+        let right = mine && shell.ownSide == "right"
+        let face = !compact
+        HStack(alignment: .top, spacing: compact ? 0 : 12) {
+            if face && !right { avatar }
+            VStack(alignment: right ? .trailing : .leading, spacing: compact ? 2 : 0) {
+                if answer { AnswerMark() }
+                if message.replyTo != nil { ReplyStub(parent: parent, jump: jump) }
+                if showHeader {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(compact ? name.uppercased() : name)
+                            .font(Theme.font(compact ? 12.5 : 16, 700))
+                            .tracking(compact ? 0.7 : 0)
+                            .foregroundStyle(connection.nameColor(message.senderId, scheme) ?? Theme.text).lineLimit(1)
+                            .onTapGesture(perform: openCard)
+                        if message.bot == true { BotTag() }
+                        if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
                     }
-                    if message.replyTo != nil { ReplyStub(parent: parent, jump: jump) }
-                    if showHeader {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            // Your own bubbles on the right carry only the time.
-                            if !(bubbles && right) {
-                                Text(compact ? name.uppercased() : name)
-                                    .font(Theme.font(bubbles ? 13 : compact ? 12.5 : 16, bubbles ? 600 : 700))
-                                    .tracking(compact ? 0.7 : 0)
-                                    .foregroundStyle(nameColor ?? (bubbles ? Theme.muted : Theme.text)).lineLimit(1)
-                                    .onTapGesture(perform: openCard)
-                            }
-                            if let time { Text(time).font(compact ? .system(size: 11, design: .monospaced) : Theme.font(13)).foregroundStyle(Theme.muted) }
-                        }
-                    }
-                    let body = MessageText(message: message, host: connection?.server.host, size: compact ? 16.5 : 16, lineSpacing: compact ? 8 : 6)
-                    let filesOnly = message.text.isEmpty && (message.files?.isEmpty == false || message.poll != nil)
-                    if bubbles && !filesOnly {
-                        body.padding(10)
-                            .background(mine ? Theme.accent.opacity(0.2) : Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd + 10))
-                            .padding(right ? .leading : .trailing, 40)
-                    } else if !filesOnly {
-                        body.multilineTextAlignment(right ? .trailing : .leading)
-                    }
-                    if let poll = message.poll {
-                        PollCard(poll: poll) { connection?.ask(.pollVote(conversationId: message.conversationId, messageId: message.messageId, choices: $0)) }
-                    }
-                    if let files = message.files, !files.isEmpty { Attachments(files: files) }
-                    if let connection, let links = message.links, !links.isEmpty {
-                        LinkCards(urls: links, conversationId: message.conversationId, connection: connection)
-                    }
-                    let marks = [pinned || connection?.pins[message.conversationId]?.contains { $0.messageId == message.messageId } == true ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
-                    if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted) }
-                    if let connection, let r = message.reactions, !r.isEmpty {
-                        let can = connection.may(message.conversationId, "add_reactions")
-                        ReactionChips(reactions: r, toggle: can ? { connection.react(message, $0) } : nil, add: can ? { connection.pickEmoji(for: message) } : nil, emoji: connection.emojiPicture) { connection.picture(of: $0) }
-                    }
-                    if showsThread, let connection, message.threadId == nil, let t = connection.threads[message.messageId], t.replies > 0 { RepliesLine(thread: t, connection: connection) }
                 }
-                .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
-                if face && right { avatar }
+                let body = MessageText(message: message, host: connection.server.host, size: compact ? 16.5 : 16, lineSpacing: compact ? 8 : 6)
+                let filesOnly = message.cardOnly || message.text.isEmpty && (message.files?.isEmpty == false || message.poll != nil || message.cards != nil)
+                if !filesOnly {
+                    body.multilineTextAlignment(right ? .trailing : .leading)
+                }
+                if let poll = message.poll {
+                    PollCard(poll: poll) { connection.ask(.pollVote(conversationId: message.conversationId, messageId: message.messageId, choices: $0)) }
+                }
+                if let files = message.files, !files.isEmpty { Attachments(files: files, report: connection.can(message, in: message.conversationId).report) }
+                if message.cards != nil { WebhookCards(message: message, connection: connection) }
+                if let links = message.links, !links.isEmpty {
+                    LinkCards(urls: links, message: message, mine: mine, connection: connection)
+                }
+                let marks = [pinned ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
+                if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted).onPill() }
+                if let r = message.reactions, !r.isEmpty {
+                    let can = connection.may(message.conversationId, "add_reactions")
+                    ReactionChips(reactions: r, toggle: can ? { connection.react(message, $0) } : nil, add: can ? { connection.pickEmoji(for: message) } : nil, emoji: connection.emojiPicture) { connection.picture(of: $0) }
+                }
+                if let thread { RepliesLine(thread: thread, connection: connection) }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, showHeader ? (compact ? 12 : 8) : 0)
-            .padding(.bottom, 2)
-            .accessibilityElement(children: .combine)
-            .accessibilityAction(named: "Show card", openCard)
+            .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
+            if face && right { avatar }
         }
+        .padding(.horizontal, 16)
+        .padding(.top, showHeader ? (compact ? 12 : 8) : 0)
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Show card", openCard)
     }
 
     @ViewBuilder private var avatar: some View {
-        if showHeader { Avatar(size: 40, picture: picture).onTapGesture(perform: openCard) } else { Color.clear.frame(width: 40, height: 1) }
+        if showHeader { Avatar(size: 40, picture: picture, initial: message.initial).onTapGesture(perform: openCard) } else { Color.clear.frame(width: 40, height: 1) }
     }
 
-    private func openCard() {
-        guard let connection, let member = connection.members.first(where: { $0.id == message.senderId }) else { return }
-        shell.card = CardOpen(host: connection.server.host, member: member)
-    }
+    private func openCard() { shell.openCard(message.senderId, connection) }
 
     private var name: String { message.nickname ?? message.senderId ?? "" }
-    private var nameColor: Color? {
-        let member = connection?.members.first { $0.id == message.senderId }
-        return (scheme == .dark ? member?.color : member?.colorLight).flatMap(UIColor.init(hex:)).map(Color.init(uiColor:))
-    }
     private var time: String? { message.createdAt.map { MessageTimes.time(MessageTimes.date($0)) } }
 }
 
@@ -400,14 +383,10 @@ struct TypingLine: View {
         VStack(spacing: 0) {
             if let label {
                 HStack(spacing: 8) {
-                    TimelineView(.animation) { t in
-                        HStack(spacing: 3) {
-                            ForEach(0 ..< 3, id: \.self) { i in Circle().fill(Theme.muted).frame(width: 4, height: 4).opacity(breath(t.date, delay: Double(i) * 0.16)) }
-                        }
-                    }
+                    TypingDots(color: UIColor(Theme.muted)).frame(width: 18, height: 4)
                     Text(verbatim: label).font(Theme.font(12.5)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10).padding(.vertical, 2).background(Theme.surface.opacity(0.94), in: Capsule()).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.bottom, 4)
                 .transition(.opacity)
                 .accessibilityElement(children: .ignore).accessibilityLabel(label)
@@ -417,13 +396,39 @@ struct TypingLine: View {
         .animation(.easeInOut(duration: 0.16), value: label == nil)
         .onChange(of: label) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
     }
+}
 
-    private func breath(_ date: Date, delay: Double) -> Double {
-        let p = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.24) - delay
-        guard p > 0, p < 0.76 else { return 0.3 }
-        let x = p < 0.38 ? p / 0.38 : 2 - p / 0.38
-        return 0.3 + 0.7 * (x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2)
+// Core Animation runs these by itself, where a TimelineView draws the line again every frame.
+private struct TypingDots: UIViewRepresentable {
+    let color: UIColor
+
+    final class Dots: UIView {
+        let dots = (0 ..< 3).map { i in UIView(frame: CGRect(x: 7 * i, y: 0, width: 4, height: 4)) }
+
+        // Leaving the screen takes its animations away.
+        override func didMoveToWindow() {
+            guard window != nil else { return }
+            for (i, dot) in dots.enumerated() {
+                let from = Double(i) * 0.16, breath = CAKeyframeAnimation(keyPath: "opacity")
+                breath.values = [0.3, 0.3, 1, 0.3, 0.3]
+                breath.keyTimes = [0, from, from + 0.38, from + 0.76, 1.24].map { NSNumber(value: $0 / 1.24) }
+                breath.timingFunctions = Array(repeating: CAMediaTimingFunction(controlPoints: 0.45, 0, 0.55, 1), count: 4)
+                (breath.duration, breath.repeatCount, breath.isRemovedOnCompletion) = (1.24, .infinity, false)
+                dot.layer.add(breath, forKey: "breath")
+            }
+        }
     }
+
+    func makeUIView(context: Context) -> Dots {
+        let view = Dots()
+        for dot in view.dots {
+            dot.layer.cornerRadius = 2
+            view.addSubview(dot)
+        }
+        return view
+    }
+
+    func updateUIView(_ view: Dots, context: Context) { view.dots.forEach { $0.backgroundColor = color } }
 }
 
 struct Composer: View {
@@ -434,6 +439,7 @@ struct Composer: View {
     let connection: ServerConnection
     let channel: Channel
     var threadId: String?
+    var chain: ChainBox?
     @State private var draft = ""
     @State private var staged: [StagedFile] = []
     @State private var uploading = false
@@ -442,6 +448,7 @@ struct Composer: View {
     @State private var choosingCamera = false
     @State private var choosingFiles = false
     @State private var polling = false
+    @State private var choosingEmoji = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var typedAt: Date?
     @State private var focused = false
@@ -449,11 +456,11 @@ struct Composer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: channel.id) }
+            if focused { ComposerTools(text: $draft, selection: $selection, connection: connection, conversationId: channel.id).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14)) }
             if let editing {
-                ComposerContext(icon: .pencilSimpleFill, label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
+                ComposerContext(label: "Editing message", quote: editing.quote, cancelLabel: "Stop editing", cancel: stopEditing)
             } else if let parent = connection.replying[key] {
-                ReplyBar(parent: parent) { connection.replying[key] = nil }
+                ReplyBar(parent: parent, mine: parent.senderId == connection.me) { connection.replying[key] = nil }
             }
             VStack(spacing: 0) {
                 if !staged.isEmpty {
@@ -469,11 +476,13 @@ struct Composer: View {
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     if editing == nil { add }
-                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: placeholder)
+                    ComposerField(text: $draft, selection: $selection, focused: $focused, label: placeholder, connection: connection)
                         .overlay(alignment: .leading) {
                             if draft.isEmpty { Text(placeholder).font(Theme.font(16)).foregroundStyle(Theme.muted).allowsHitTesting(false).accessibilityHidden(true) }
                         }
                         .padding(.horizontal, 8).padding(.vertical, 8)
+                    Button { connection.ask(.emojiPicker); choosingEmoji = true } label: { IconView(.smileyFill, size: 24).frame(width: 36, height: 36).contentShape(Rectangle()) }
+                        .buttonStyle(PressScale()).accessibilityLabel("Emoji")
                     if !trimmed(draft).isEmpty || !staged.isEmpty {
                         Button(action: send) {
                             Group {
@@ -495,6 +504,7 @@ struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8 + (twoPane && !focused ? TabBar.space : 0))
+        .composerGround(editing != nil || connection.replying[key] != nil, middle: 8 + (twoPane && !focused ? TabBar.space : 0) + 24)
         .disabled(uploading)
         .onChange(of: draftKey, initial: true) { _, _ in
             uploading = draftKey != nil && connection.pendingDrafts[channel.id] == draftKey
@@ -559,6 +569,13 @@ struct Composer: View {
             }
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $choosingEmoji) {
+            EmojiPicker(connection: connection, title: "Emoji") { emoji in
+                var next = ComposerEdit(text: draft, selection: selection)
+                next.replace(selection, with: emoji)
+                (draft, selection, focused) = (next.text, next.selection, true)
+            }
+        }
         .sheet(isPresented: $polling) { PollSheet(roles: connection.pollRoles ?? [], post: { connection.ask($0) }, conversationId: channel.id) }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             let urls = (try? result.get()) ?? []
@@ -586,8 +603,8 @@ struct Composer: View {
                 Button("Camera") { problem = nil; openCamera() }
                 Button("Photos") { problem = nil; choosingPhotos = true }
                 Button("Files") { problem = nil; choosingFiles = true }
-                if threadId == nil, connection.pollRoles != nil, connection.may(channel.id, "send_messages") {
-                    Button("Poll") { problem = nil; polling = true }
+                if threadId == nil, chain == nil, connection.pollRoles != nil, connection.may(channel.id, "send_messages") {
+                    Button("Poll") { problem = nil; shell.whenTermsAgreed { polling = true } }
                 }
             } label: { label }
             .accessibilityLabel("Add a picture or a file")
@@ -603,12 +620,12 @@ struct Composer: View {
     private func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var editing: Message? { connection.editing[key] }
-    private var key: String { threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
-    private var placeholder: String { editing != nil ? "Edit your message" : threadId != nil ? "Reply in thread" : "Message #\(channel.name)" }
+    private var key: String { chain?.key ?? threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
+    private var placeholder: String { editing != nil ? "Edit your message" : key != channel.id ? "Reply in thread" : "Message #\(channel.name.replacing(/:[A-Za-z0-9_]+:\s*/, with: ""))" }
 
     private var draftKey: String? {
         guard let me = connection.me else { return nil }
-        let parts = [server.host, me, channel.id, threadId ?? ""]
+        let parts = [server.host, me, channel.id, threadId ?? chain?.key ?? ""]
         return "gryt.draft." + parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
@@ -646,7 +663,11 @@ struct Composer: View {
             connection.edit(editing, trimmed(draft))
             return stopEditing()
         }
-        let replyTo = connection.replying[key]?.messageId
+        shell.whenTermsAgreed(post)
+    }
+
+    private func post() {
+        let replyTo = connection.replying[key]?.messageId ?? chain?.newest
         if staged.isEmpty {
             connection.send(trimmed(draft), to: channel.id, replyTo: replyTo, threadId: threadId)
             (draft, connection.replying[key]) = ("", nil)
@@ -663,8 +684,19 @@ struct Composer: View {
     }
 }
 
+extension Message {
+    // A webhook with no picture shows its first letter, since it's nobody with an owl.
+    var initial: String? { bot == true ? nickname?.first.map { $0.uppercased() } : nil }
+}
+
 extension String {
     var withoutMentionMarkup: String { replacingOccurrences(of: #"\[([^\]]+)\]\(mention:[^)]*\)"#, with: "$1", options: .regularExpression) }
+}
+
+@available(iOS 18, *)
+private extension ScrollGeometry {
+    // How much of the list is out of sight under the message box. The container is already without what the box and keyboard cover.
+    var below: CGFloat { contentSize.height - contentOffset.y - contentInsets.top - containerSize.height }
 }
 
 // TS NEAR_BOTTOM, FAR_SCREENS and the top trigger: follow new messages, offer Jump to latest, load older.
@@ -672,20 +704,131 @@ private struct ScrollDistance: ViewModifier {
     @Binding var top: Bool
     @Binding var near: Bool
     @Binding var far: Bool
-    @Binding var moving: Bool
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            // scrollTo is dropped while the list still flings or bounces, so the older-page jump waits for idle.
-            content.onScrollPhaseChange { _, phase in moving = phase != .idle }
-            .onScrollGeometryChange(for: [Bool].self) { g in
-                let below = g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height
-                return [below < 120, below > g.containerSize.height * 2, g.contentOffset.y + g.contentInsets.top < g.containerSize.height]
+            content.onScrollGeometryChange(for: [Bool].self) { g in
+                return [g.below < 120, g.below > g.containerSize.height * 2, g.contentOffset.y + g.contentInsets.top < g.containerSize.height]
             } action: { _, now in
                 (near, far, top) = (now[0], now[1], now[2])
             }
         } else {
             content
+        }
+    }
+}
+
+// Older messages land above the one that was on top, which stays where it was. From iOS 18 the list does that itself.
+struct KeepsPlace: ViewModifier {
+    let first: String?
+    let has: (String) -> Bool
+    let proxy: ScrollViewProxy
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+        } else {
+            content.onChange(of: first) { old, new in
+                if let old, old != new, has(old) { proxy.scrollTo(old, anchor: .top) }
+            }
+        }
+    }
+}
+
+// A lazy list can open, or be left by a row that shrank, past its last message, with nothing on screen until it's touched.
+struct NeverBlank: ViewModifier {
+    let glide: Glide
+    let proxy: ScrollViewProxy
+    let elsewhere: Bool
+
+    func body(content: Content) -> some View {
+        watched(content).task {
+            for wait in [60, 250, 600] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                if Task.isCancelled || elsewhere || glide.touched { return }
+                proxy.scrollTo(ScrollViewProxy.end, anchor: .bottom)
+                glide.nudge()
+            }
+        }
+    }
+
+    @ViewBuilder private func watched(_ content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y > -g.contentInsets.top && g.below < -40
+            } action: { _, past in
+                guard past, !glide.moving else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    if !glide.moving, glide.past { proxy.scrollTo(ScrollViewProxy.end, anchor: .bottom); glide.nudge() }
+                }
+            }
+        } else { content }
+    }
+}
+
+struct Spot: Equatable {
+    let conversation, message: String
+    var thread: String?
+}
+
+// Scrolls to a message and lights it up for a moment.
+struct Jumps: ViewModifier {
+    @Binding var jump: String?
+    let proxy: ScrollViewProxy
+
+    func body(content: Content) -> some View {
+        content.task(id: jump) {
+            guard let id = jump else { return }
+            withAnimation { proxy.scrollTo(id, anchor: .center) }
+            // Undrawn rows are estimated, so a second pass lands it.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            withAnimation { proxy.scrollTo(id, anchor: .center) }
+            try? await Task.sleep(for: .seconds(1.6))
+            if jump == id { jump = nil }
+        }
+    }
+}
+
+extension ScrollViewProxy {
+    static let end = "end"
+
+    // The new row has its height a frame later. Undrawn rows are estimated and can leave the list past its end, so a second pass lands it.
+    @MainActor func toEnd(animated: Bool = true, glide: Glide? = nil) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            withAnimation(animated ? .easeOut(duration: 0.2) : nil) { scrollTo(Self.end, anchor: .bottom) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if glide?.moving == true { return }
+            scrollTo(Self.end, anchor: .bottom)
+        }
+    }
+}
+
+// The newest message stays in view when the keyboard or a taller message box covers more of the list.
+struct KeepsEnd: ViewModifier {
+    private struct Covered: Equatable { let room, below: CGFloat }
+    let atEnd: Bool
+    let scroll: () -> Void
+
+    private func follow() {
+        // The box has moved a frame later; scrolling before that stops short.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(.easeOut(duration: 0.25), scroll)
+        }
+    }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Covered.self) { g in
+                Covered(room: g.containerSize.height, below: g.below)
+            } action: { old, now in
+                if now.room < old.room, old.below < 120 { follow() }
+            }
+        } else {
+            content.onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in if atEnd { follow() } }
         }
     }
 }

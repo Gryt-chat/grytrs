@@ -5,7 +5,7 @@ final class MessagesUITests: GrytUITestCase {
         guard let peer = env["GRYT_TEST_PEER"] else { throw XCTSkip("GRYT_TEST_PEER names a member who answers DMs") }
         app.buttons["Messages"].tap()
         app.buttons["New message"].tap()
-        let person = app.buttons["Message \(peer) on Harbour"]
+        let person = app.buttons["\(peer) on Harbour"]
         XCTAssert(person.waitForExistence(timeout: 10), "\(peer) isn't offered")
         shot("new-message")
         person.tap()
@@ -19,7 +19,7 @@ final class MessagesUITests: GrytUITestCase {
         XCTAssert(app.staticTexts["\(peer) got: \(text)"].waitForExistence(timeout: 30), "no answer arrived")
         shot("dm")
         app.buttons["Back"].tap()
-        XCTAssert(app.buttons[peer].waitForExistence(timeout: 3), "the conversation isn't listed")
+        XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", peer)).firstMatch.waitForExistence(timeout: 3), "the conversation isn't listed")
         shot("messages")
     }
 }
@@ -38,10 +38,7 @@ final class FriendsUITests: GrytUITestCase {
             XCTAssert(app.staticTexts["Members"].waitForNonExistence(timeout: 3))
         }
         app.buttons["Messages"].tap()
-        let friends = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Friends'")).firstMatch
-        if !friends.waitForExistence(timeout: 5) { shot("no-friends-tab") }
-        XCTAssert(friends.exists, "the Friends tab isn't there")
-        friends.tap()
+        app.buttons["Friends"].tap()
         XCTAssert(app.buttons["Message \(peer)"].waitForExistence(timeout: 15), "\(peer) never became a friend")
         shot("friends")
         app.buttons["Message \(peer)"].tap()
@@ -56,20 +53,19 @@ final class GroupsUITests: GrytUITestCase {
         }
         app.buttons["Messages"].tap()
         app.buttons["New message"].tap()
-        app.buttons["New group"].tap()
-        for peer in peers.prefix(2) {
-            XCTAssert(app.buttons[peer].waitForExistence(timeout: 10), "\(peer) isn't offered")
-            app.buttons[peer].tap()
-        }
-        app.buttons["Create group"].tap()
-        let name = app.textFields["Name"]
-        XCTAssert(name.waitForExistence(timeout: 15), "the group never arrived")
+        app.buttons["Group chat"].tap()
+        let name = app.textFields["Group name"]
+        XCTAssert(name.waitForExistence(timeout: 5), "the group page never opened")
         name.tap()
         name.typeText("Crew")
+        for peer in peers.prefix(2) {
+            XCTAssert(app.buttons["\(peer) on Harbour"].waitForExistence(timeout: 10), "\(peer) isn't offered")
+            app.buttons["\(peer) on Harbour"].tap()
+        }
         shot("group-name")
-        app.buttons["Done"].tap()
+        app.buttons["Create chat"].tap()
         let field = app.textViews["Message Crew"]
-        XCTAssert(field.waitForExistence(timeout: 10), "the group never opened")
+        XCTAssert(field.waitForExistence(timeout: 15), "the group never opened")
         field.tap()
         let text = "Hi all \(Int(Date().timeIntervalSince1970) % 10000)"
         field.typeText(text)
