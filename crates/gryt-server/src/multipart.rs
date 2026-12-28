@@ -294,27 +294,24 @@ impl Parser {
         if self.complete {
             return Ok(());
         }
-        self.carry.extend_from_slice(chunk);
+        let mut carry = std::mem::take(&mut self.carry);
+        carry.extend_from_slice(chunk);
         let d = self.delimiter.len();
-        loop {
-            let found = self.carry.windows(d).position(|w| w == self.delimiter.as_slice());
-            match found {
-                Some(at) => {
-                    let data: Vec<u8> = self.carry.drain(..at + d).take(at).collect();
-                    self.data(&data, out)?;
-                    self.matched(out);
-                    if self.complete {
-                        return Ok(());
-                    }
-                }
-                None => {
-                    let held = (1..d.min(self.carry.len() + 1)).rev().find(|&k| self.carry.ends_with(&self.delimiter[..k])).unwrap_or(0);
-                    let safe = self.carry.len() - held;
-                    let data: Vec<u8> = self.carry.drain(..safe).collect();
-                    return self.data(&data, out);
-                }
+        let mut from = 0;
+        while let Some(at) = carry[from..].windows(d).position(|w| w == self.delimiter.as_slice()) {
+            self.data(&carry[from..from + at], out)?;
+            from += at + d;
+            self.matched(out);
+            if self.complete {
+                return Ok(());
             }
         }
+        let rest = &carry[from..];
+        let held = (1..d.min(rest.len() + 1)).rev().find(|&k| rest.ends_with(&self.delimiter[..k])).unwrap_or(0);
+        let safe = rest.len() - held;
+        self.data(&rest[..safe], out)?;
+        self.carry = carry.split_off(from + safe);
+        Ok(())
     }
 
     fn matched(&mut self, out: &mut Vec<Event>) {
@@ -595,6 +592,14 @@ mod tests {
             }
         }
         (merged, res, p.complete)
+    }
+
+    #[test]
+    fn many_boundaries_in_one_chunk_are_read_in_one_go() {
+        let body = b"\r\n--xx".repeat(100_000);
+        let began = std::time::Instant::now();
+        assert_eq!(run(&body, body.len()).0, vec![]);
+        assert!(began.elapsed().as_secs() < 2, "{:?}", began.elapsed());
     }
 
     #[test]
