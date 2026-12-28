@@ -1134,13 +1134,16 @@ impl Composer {
                     let editing = st.editing.take();
                     drop(st);
                     match editing {
-                        Some(message_id) if !text_empty => {
-                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to: None, files: Vec::new(), edit: Some(message_id), asked_for: None };
-                            crate::group_dm::send(&target.shared, target.commands.clone(), held, false);
+                        Some(message_id) => {
+                            let edit_files = std::mem::take(&mut self.editing_files) || !self.staged.is_empty();
+                            let files = std::mem::take(&mut self.staged);
+                            if !text_empty || !files.is_empty() {
+                                let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to: None, files, edit: Some(message_id), edit_files, asked_for: None };
+                                crate::group_dm::send(&target.shared, target.commands.clone(), held, false);
+                            }
                         }
-                        Some(_) => {}
                         None => {
-                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to, files: std::mem::take(&mut self.staged), edit: None, asked_for: None };
+                            let held = crate::group_dm::Held { conversation_id, text: text.clone(), reply_to, files: std::mem::take(&mut self.staged), edit: None, edit_files: false, asked_for: None };
                             crate::group_dm::send(&target.shared, target.commands.clone(), held, false);
                         }
                     }

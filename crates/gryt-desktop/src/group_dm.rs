@@ -25,6 +25,7 @@ pub struct Held {
     pub reply_to: Option<String>,
     pub files: Vec<Staged>,
     pub edit: Option<String>,
+    pub edit_files: bool,
     pub asked_for: Option<String>,
 }
 
@@ -170,7 +171,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
     if held.edit.is_none() {
         crate::contact_store::wrote(shared, &held.conversation_id);
     }
-    let (host, decision, sealed_edit) = {
+    let (host, decision, edited) = {
         let mut st = shared.lock().expect("ui state");
         let Some(c) = group(&st.host, &held.conversation_id) else { return };
         if !KEYS.lock().expect("dm keys").contains_key(&st.host) || st.key_states.is_empty() {
@@ -182,11 +183,14 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
             return;
         }
         let row = |id: &String| st.state.cache.get(&held.conversation_id).and_then(|rows| rows.iter().find(|m| &m.message_id == id).cloned());
-        let sealed_edit = held.edit.as_ref().is_some_and(|id| row(id).is_none_or(|m| m.sealed.is_some()));
-        (st.host.clone(), decision(&st, &c), sealed_edit)
+        let edited = held.edit.as_ref().map(row);
+        (st.host.clone(), decision(&st, &c), edited)
     };
-    if sealed_edit {
-        return failed(shared, "Not edited: an encrypted message can't be edited.".into());
+    match edited {
+        Some(None) => return failed(shared, "Not edited: that message isn't loaded.".into()),
+        Some(Some(m)) if !m.readable() => return failed(shared, "Not edited: that message hasn't opened on this device.".into()),
+        Some(Some(m)) if m.sealed.is_some() => return edit_sealed(shared, commands, held, &m, decision, &host),
+        _ => {}
     }
     let gate = gate_key(&held.conversation_id, &decision).or_else(|| held.edit.as_ref().map(|_| format!("{}::edit", held.conversation_id)));
     if let Some(key) = gate {
@@ -203,9 +207,14 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
         }
     }
     let keys = KEYS.lock().expect("dm keys").get(&host).map(|(_, k, _)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
-    let Held { conversation_id, text, reply_to, files, edit, .. } = held;
+    let Held { conversation_id, text, reply_to, files, edit, edit_files, .. } = held;
     if let Some(message_id) = edit {
-        let _ = commands.send(Command::Edit { conversation_id, message_id, text, attachments: None });
+        let command = Command::Edit { conversation_id, message_id, text, attachments: None };
+        if edit_files {
+            crate::attach_upload::edit(shared, commands, files, command);
+        } else {
+            let _ = commands.send(command);
+        }
         return;
     }
     let keys = match (&decision, keys) {
@@ -238,6 +247,49 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut
             }
             Ok(None) => {}
             Err(why) => failed(&shared, format!("Not sent: {why}")),
+        }
+    });
+}
+
+// The envelope holds the only copy of each file's key, so every kept file goes back in.
+fn edit_sealed(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, held: Held, row: &Message, decision: SealDecision, host: &str) {
+    let Held { conversation_id, text, files, edit, edit_files, .. } = held;
+    let Some(message_id) = edit else { return };
+    let files: Vec<Staged> = if edit_files { files } else { row.files().iter().filter(|f| !f.deleted).map(|f| Staged::kept(f, None)).collect() };
+    let draft = crate::attach_upload::Draft { dm: true, conversation_id: conversation_id.clone(), thread_id: None, text: text.clone(), files: files.clone(), reply_to: None, edit: Some(message_id.clone()) };
+    let keys = KEYS.lock().expect("dm keys").get(host).map(|(_, k, _)| DmKeyPair { private_key: k.private_key, public_key: k.public_key });
+    let (SealDecision::Seal(_), Some(keys)) = (&decision, keys) else {
+        return crate::attach_upload::restore(shared, draft, "Not edited: this conversation can't be encrypted right now, and the edit would go out readable.".into());
+    };
+    let shared = shared.clone();
+    let (base, token) = {
+        let st = shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    std::thread::spawn(move || {
+        let fresh: Vec<Staged> = files.iter().filter(|f| f.kept.is_none()).cloned().collect();
+        let (new_ids, new_keys) = match crate::attach_upload::upload_sealed(&base, &token, &conversation_id, &fresh) {
+            Ok(up) => up,
+            Err(why) => return crate::attach_upload::restore(&shared, draft, why),
+        };
+        let mut new = new_ids.iter();
+        let (mut ids, mut keyed) = (Vec::with_capacity(files.len()), BTreeMap::new());
+        for f in &files {
+            let entry = match &f.kept {
+                Some(id) => crate::sealed_files::key(id, &conversation_id).map(|k| (id.clone(), serde_json::to_value(k).expect("a key serializes"))),
+                None => new.next().and_then(|id| Some((id.clone(), new_keys.get(id)?.clone()))),
+            };
+            let Some((id, key)) = entry else { return crate::attach_upload::restore(&shared, draft, format!("Not edited: {} couldn't be kept.", f.name)) };
+            ids.push(id.clone());
+            keyed.insert(id, key);
+        }
+        match sm::seal_for_conversation(&text, &conversation_id, &keys, &decision, &keyed) {
+            Ok(Some(sealed)) => {
+                let _ = commands.send(Command::EditSealed { conversation_id, message_id, sealed, attachments: ids });
+                crate::wake();
+            }
+            Ok(None) => {}
+            Err(why) => crate::attach_upload::restore(&shared, draft, format!("Not edited: {why}")),
         }
     });
 }

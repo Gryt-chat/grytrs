@@ -2711,7 +2711,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
             cx,
         ));
     }
-    if mine && !m.waiting && !m.failed && !m.body().is_empty() && m.sealed.is_none() && view.may_here("edit_own_messages") {
+    if mine && !m.waiting && !m.failed && !m.body().is_empty() && m.readable() && view.may_here("edit_own_messages") {
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,

@@ -839,6 +839,11 @@ impl Message {
         }
     }
 
+    // A sealed message is only edited once it has opened here, or its placeholder would be resealed.
+    pub fn readable(&self) -> bool {
+        self.sealed.is_none() || self.sealed_state == Some(crate::sealed_message::SealedState::Open)
+    }
+
     pub fn files(&self) -> &[Attachment] {
         self.enriched_attachments.as_deref().unwrap_or(&[])
     }

@@ -1415,7 +1415,7 @@ impl Client {
                         {
                             let (reply_to, edit) = (st.replying_to.take().map(|m| m.message_id), st.editing.take());
                             drop(st);
-                            group_dm::send(&self.shared, self.commands.clone(), group_dm::Held { conversation_id, text, reply_to, files: Vec::new(), edit, asked_for: None }, false);
+                            group_dm::send(&self.shared, self.commands.clone(), group_dm::Held { conversation_id, text, reply_to, files: Vec::new(), edit, edit_files: false, asked_for: None }, false);
                             continue;
                         }
                         if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {
@@ -9732,17 +9732,14 @@ impl Client {
     fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = {
             let mut st = self.shared.lock().expect("ui state");
-            // An edit goes out as plain chat:edit, so a sealed message has none.
-            let Some(m) = shown_message(&st, message_id).filter(|m| m.sealed.is_none()) else {
+            let Some(m) = shown_message(&st, message_id).filter(|m| m.readable()) else {
                 return;
             };
             st.editing = Some(message_id.to_string());
             st.replying_to = None;
             st.picking_for = None;
             let names: Vec<(String, String)> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-            // A sealed group DM's edit carries text only.
-            let sealed = st.panel == Panel::Messages && st.dm_open.as_deref().is_some_and(|c| crate::group_dm::group(&st.host, c).is_some());
-            let files: Vec<composer::Staged> = m.files().iter().filter(|f| !f.deleted && !sealed).map(|f| composer::Staged::kept(f, st.file_url(&f.file_id, false))).collect();
+            let files: Vec<composer::Staged> = m.files().iter().filter(|f| !f.deleted).map(|f| composer::Staged::kept(f, st.file_url(&f.file_id, false))).collect();
             (m.body().to_string(), names, files)
         };
         let (text, names, files) = text;

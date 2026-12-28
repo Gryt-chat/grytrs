@@ -143,7 +143,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
                             a.push(ask_id.clone());
                             drop(a);
                             let text = "Could you update Gryt when you get a chance? Our messages here can\u{2019}t be encrypted until your app sets up a key.".to_string();
-                            let held = crate::group_dm::Held { conversation_id: conversation_id.clone(), text, reply_to: None, files: Vec::new(), edit: None, asked_for: None };
+                            let held = crate::group_dm::Held { conversation_id: conversation_id.clone(), text, reply_to: None, files: Vec::new(), edit: None, edit_files: false, asked_for: None };
                             crate::group_dm::send(&this.shared, this.commands.clone(), held, false);
                             cx.notify();
                         }),
