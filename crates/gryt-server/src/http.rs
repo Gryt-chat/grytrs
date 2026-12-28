@@ -70,6 +70,7 @@ pub(crate) struct State {
     pub add_asks: Mutex<HashMap<String, Vec<(String, String, i64)>>>,
     pub approve_asks: Mutex<HashMap<String, Vec<(String, String)>>>,
     pub messages: Mutex<crate::message_cache::Cache>,
+    pub theme_art: Arc<tokio::sync::Semaphore>,
     pub this: std::sync::OnceLock<std::sync::Weak<State>>,
 }
 
@@ -97,6 +98,7 @@ pub(crate) struct Client {
     pub voice: Voice,
     pub latency: Option<Value>,
     pub app_in_background: bool,
+    pub message_requests: bool,
     pub activity: Option<String>,
     pub rich_activity: Option<Value>,
 }
@@ -120,7 +122,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), this: Default::default() }
+        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), theme_art: Arc::new(tokio::sync::Semaphore::new(crate::theme_art::AT_ONCE)), this: Default::default() }
     }
 }
 
@@ -139,6 +141,9 @@ pub async fn serve(listener: TcpListener, mut cfg: Config, db: Option<rusqlite::
             eprintln!("Failed to create the server config: {e}");
         }
         crate::mdns::start(c, &db.lock().unwrap());
+    }
+    if cfg.cfg.theme_art {
+        gryt_core::packs::open(&crate::theme_art::dir(&cfg));
     }
     crate::plugins::start(Arc::downgrade(&cfg));
     crate::sfu::start(&cfg);
@@ -361,6 +366,16 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
+    if state.cfg.theme_art
+        && matches!(*req.method(), Method::GET | Method::HEAD)
+        && let Some(sha256) = mounted(req.uri().path(), "/api/theme-art").and_then(|rest| rest.strip_prefix('/')).filter(|rest| !rest.is_empty() && !rest.contains('/'))
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::theme_art::get(state, sha256, req.uri().query(), host.as_deref().unwrap_or("unknown"), &request_ip(&req, state, peer)).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     if matches!(*req.method(), Method::GET | Method::HEAD)
         && mounted(req.uri().path(), "/api/oembed").is_some_and(|rest| rest.is_empty() || rest == "/")
     {
@@ -466,6 +481,9 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
         return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
     }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
+    if mounted(path, "/api/theme-art").is_some() {
+        return crate::api::limited(state, &ip(), "http:theme-art", &crate::api::API);
+    }
     if mounted(path, "/api/discord/avatar").is_some() || mounted(path, "/api/invites").is_some() {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
     }

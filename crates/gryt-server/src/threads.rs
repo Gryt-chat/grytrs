@@ -35,7 +35,7 @@ fn authorise(db: &Connection, state: &State, conn: &Conn, p: &Value) -> rusqlite
 }
 
 fn readers(state: &State, db: &Connection, conversation_id: &str, is_dm: bool, sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
-    if is_dm { dm_recipients(state, db, &crate::dm::member_ids(db, conversation_id)?, sender) } else { channel_recipients(state, db, conversation_id, sender) }
+    if is_dm { dm_recipients(state, db, conversation_id, &crate::dm::member_ids(db, conversation_id)?, sender) } else { channel_recipients(state, db, conversation_id, sender) }
 }
 
 pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
@@ -128,15 +128,14 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
             None => 50,
         };
         let hidden = msgs::blocked_server_ids_for(&db, &sid)?;
-        let replies = msgs::thread_messages(&db, thread_id, limit, before.as_deref())?;
+        let replies = msgs::thread_messages(&db, thread_id, limit, before.as_deref(), &hidden)?;
         let has_more = replies.len() as i64 >= limit;
         let now = crate::time::now_ms();
         let enrich = |list: Vec<Message>| -> rusqlite::Result<Vec<Message>> {
             let list = crate::chat::enrich_senders(&db, list)?.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&sid), now)).collect();
             crate::chat::enrich_attachments(state, &db, list)
         };
-        let visible: Vec<Message> = replies.into_iter().filter(|m| !hidden.contains(m["sender_server_id"].as_str().unwrap_or(""))).collect();
-        let items = enrich(visible)?;
+        let items = enrich(replies)?;
         let mut root = Value::Null;
         if before.is_none()
             && let Some(r) = msgs::message_by_id(&db, conversation_id, &thread.root_message_id)?

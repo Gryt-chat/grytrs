@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use crate::auth::tokens::TokenPayload;
 use crate::db::members;
 use crate::http::State;
+use crate::message_requests::{Gate, Shown};
 use crate::socket::Conn;
 
 pub fn is_conversation_id(id: &str) -> bool {
@@ -29,7 +30,7 @@ pub(crate) fn messages_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Re
     Ok(rule.filter(|r| ["everyone", "friends", "nobody"].contains(&r.as_str())).unwrap_or("friends".into()))
 }
 
-fn is_friend_of(db: &Connection, recipient: &members::User, sender: &members::User) -> rusqlite::Result<bool> {
+pub(crate) fn is_friend_of(db: &Connection, recipient: &members::User, sender: &members::User) -> rusqlite::Result<bool> {
     let (a, b) = if recipient.gryt_user_id < sender.gryt_user_id { (&recipient.gryt_user_id, &sender.gryt_user_id) } else { (&sender.gryt_user_id, &recipient.gryt_user_id) };
     let exists = |sql: &str, args: &[&dyn rusqlite::ToSql]| db.query_row(sql, args, |_| Ok(())).optional().map(|r| r.is_some());
     if exists("SELECT 1 FROM friendships WHERE a_gryt_user_id = ? AND b_gryt_user_id = ?", &[a, b])? {
@@ -50,34 +51,17 @@ fn calls_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<String> {
 }
 
 pub fn may_call(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Result<bool> {
-    let Some(r) = members::user_by_server_id(db, recipient)? else { return Ok(false) };
-    let s = members::user_by_server_id(db, sender)?;
-    for rule in [messages_rule(db, &r.gryt_user_id)?, calls_rule(db, &r.gryt_user_id)?] {
-        let ok = match rule.as_str() {
-            "everyone" => true,
-            "nobody" => false,
-            _ => match &s {
-                Some(s) => is_friend_of(db, &r, s)?,
-                None => false,
-            },
-        };
-        if !ok {
-            return Ok(false);
-        }
+    let (Some(r), Some(s)) = (members::user_by_server_id(db, recipient)?, members::user_by_server_id(db, sender)?) else { return Ok(false) };
+    match calls_rule(db, &r.gryt_user_id)?.as_str() {
+        _ if !may_message(db, sender, recipient)? => Ok(false),
+        "everyone" => Ok(true),
+        "nobody" => Ok(false),
+        _ => Ok(is_friend_of(db, &r, &s)? || crate::message_requests::accepted(db, &r, &s)?),
     }
-    Ok(true)
 }
 
 pub fn may_message(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Result<bool> {
-    let Some(r) = members::user_by_server_id(db, recipient)? else { return Ok(false) };
-    match messages_rule(db, &r.gryt_user_id)?.as_str() {
-        "everyone" => Ok(true),
-        "nobody" => Ok(false),
-        _ => match members::user_by_server_id(db, sender)? {
-            Some(s) => is_friend_of(db, &r, &s),
-            None => Ok(false),
-        },
-    }
+    Ok(crate::message_requests::gate(db, sender, recipient)? == Gate::Open)
 }
 
 type Row = [Option<String>; 8];
@@ -104,7 +88,7 @@ fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, [kin
         return Ok(None);
     }
     let reiso = |s: Option<String>| s.filter(|s| !s.is_empty()).map(|s| crate::time::reiso(&s));
-    Ok(Some(json!({
+    let mut view = json!({
         "conversation_id": conversation_id,
         "kind": if group { "group" } else { "dm" },
         "name": if group { name } else { None },
@@ -116,7 +100,15 @@ fn build_view(db: &Connection, server_user_id: &str, conversation_id: &str, [kin
         "last_message_at": reiso(last),
         "members": members_out.clone(),
         "other": members_out[0],
-    })))
+    });
+    if !group && let Some(peer) = members_out[0]["server_user_id"].as_str() {
+        match crate::message_requests::gate(db, server_user_id, peer)? {
+            Gate::Request | Gate::TooMany => view["request"] = "first".into(),
+            Gate::Waiting => view["request"] = "waiting".into(),
+            Gate::Open | Gate::Refused => {}
+        }
+    }
+    Ok(Some(view))
 }
 
 const COLUMNS: &str = "c.kind, c.name, c.icon_file_id, c.theme, c.theme_changed_by, c.theme_changed_at, c.created_at, c.last_message_at";
@@ -125,10 +117,13 @@ const LISTED: &str = "(c.kind != 'dm' OR c.last_message_at IS NOT NULL OR c.crea
 pub fn view_in_list(db: &Connection, server_user_id: &str, conversation_id: &str) -> rusqlite::Result<Option<Value>> {
     let sql = format!("SELECT {COLUMNS} FROM conversations c JOIN conversation_members m ON m.conversation_id = c.conversation_id WHERE m.server_user_id = ? AND c.conversation_id = ? AND {LISTED}");
     let Some(r) = db.query_row(&sql, [server_user_id, conversation_id, server_user_id], row).optional()? else { return Ok(None) };
+    if crate::message_requests::shown(db, conversation_id, server_user_id)? != Shown::All {
+        return Ok(None);
+    }
     build_view(db, server_user_id, conversation_id, r)
 }
 
-fn view_for(db: &Connection, server_user_id: &str, conversation_id: &str) -> rusqlite::Result<Option<Value>> {
+pub(crate) fn view_for(db: &Connection, server_user_id: &str, conversation_id: &str) -> rusqlite::Result<Option<Value>> {
     let sql = format!("SELECT {COLUMNS} FROM conversations c JOIN conversation_members m ON m.conversation_id = c.conversation_id WHERE m.server_user_id = ? AND c.conversation_id = ?");
     let Some(r) = db.query_row(&sql, [server_user_id, conversation_id], row).optional()? else { return Ok(None) };
     build_view(db, server_user_id, conversation_id, r)
@@ -145,6 +140,9 @@ fn views(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Value>> 
         .collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::new();
     for (id, r) in rows {
+        if crate::message_requests::shown(db, &id, server_user_id)? != Shown::All {
+            continue;
+        }
         out.extend(build_view(db, server_user_id, &id, r)?);
     }
     Ok(out)
@@ -162,7 +160,7 @@ pub fn is_empty(db: &Connection, conversation_id: &str) -> rusqlite::Result<bool
 const MAX_CONVERSATION_MEMBERS: usize = 10;
 const MESSAGES_REFUSED: &str = "They're not taking messages from you on this server.";
 
-fn err(conn: &Conn, code: &str, message: &str) {
+pub(crate) fn err(conn: &Conn, code: &str, message: &str) {
     conn.emit("dm:error", json!({ "error": code, "message": message }));
 }
 
@@ -375,7 +373,7 @@ pub(crate) fn purge_orphaned(state: &State, db: &Connection) -> rusqlite::Result
     Ok(())
 }
 
-fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
+pub(crate) fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
     let Some(db) = &state.db else { return err(conn, "failed", failed) };
     if let Err(e) = f(&db.lock().unwrap()) {
         eprintln!("{failed}: {e}");
@@ -411,8 +409,9 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
         }
         let id = direct_conversation_id(me, target);
         if kind(db, &id)?.is_none() {
-            if !may_message(db, me, target)? {
-                err(conn, "contact_refused", MESSAGES_REFUSED);
+            let gate = crate::message_requests::gate(db, me, target)?;
+            if let Some(refusal) = gate.refusal(crate::message_requests::takes_requests(state, conn)) {
+                conn.emit("dm:error", refusal);
                 return Ok(());
             }
             let now = crate::time::iso_now();
@@ -420,7 +419,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
             add_member(db, &id, me, &now)?;
             add_member(db, &id, target, &now)?;
         }
-        let audience = if is_empty(db, &id)? { vec![me] } else { vec![me, target] };
+        let audience = if is_empty(db, &id)? || crate::message_requests::shown(db, &id, target)? != Shown::All { vec![me] } else { vec![me, target] };
         for sid in audience {
             if let Some(view) = view_for(db, sid, &id)? {
                 for c in sockets_of(state, sid) {
@@ -548,7 +547,7 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
 }
 
 fn post_system_message(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String], text: &str) {
-    let sent = crate::system_messages::insert(state, db, conversation_id, text).and_then(|msg| Ok((msg, crate::send::dm_recipients(state, db, member_ids, None)?)));
+    let sent = crate::system_messages::insert(state, db, conversation_id, text).and_then(|msg| Ok((msg, crate::send::dm_recipients(state, db, conversation_id, member_ids, None)?)));
     match sent {
         Ok((msg, to)) => {
             for c in to {
@@ -701,7 +700,7 @@ pub(crate) fn history_ask(state: &State, conn: &Conn, p: &Value, ack: Option<u64
         let targets: Vec<&str> = if p.get("own") == Some(&Value::Bool(true)) { vec![asker] } else { everyone.iter().map(String::as_str).filter(|m| *m != asker).collect() };
         let mut delivered = false;
         for m in targets {
-            for c in sockets_of(state, m).into_iter().filter(|c| c.id != conn.id) {
+            for c in crate::message_requests::audience(state, &db, conversation_id, sockets_of(state, m))?.into_iter().filter(|c| c.id != conn.id) {
                 c.emit("dm:history:asked", json!({ "conversationId": conversation_id, "from": asker }));
                 delivered = true;
             }

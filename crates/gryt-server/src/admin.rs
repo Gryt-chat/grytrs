@@ -356,6 +356,9 @@ pub(crate) fn carry_contacts(tx: &Connection, old: &str, new_gryt: &str) -> rusq
     tx.execute("INSERT OR IGNORE INTO friend_requests (from_gryt_user_id, to_gryt_user_id, ignored, created_at) SELECT ?1, to_gryt_user_id, ignored, created_at FROM friend_requests WHERE from_gryt_user_id = ?2 AND to_gryt_user_id <> ?1", [new_gryt, old])?;
     tx.execute("INSERT OR IGNORE INTO friend_requests (from_gryt_user_id, to_gryt_user_id, ignored, created_at) SELECT from_gryt_user_id, ?1, ignored, created_at FROM friend_requests WHERE to_gryt_user_id = ?2 AND from_gryt_user_id <> ?1", [new_gryt, old])?;
     tx.execute("DELETE FROM friend_requests WHERE from_gryt_user_id = ?1 OR to_gryt_user_id = ?1", [old])?;
+    tx.execute("INSERT OR IGNORE INTO message_requests (from_gryt_user_id, to_gryt_user_id, state, sent_at) SELECT ?1, to_gryt_user_id, state, sent_at FROM message_requests WHERE from_gryt_user_id = ?2 AND to_gryt_user_id <> ?1", [new_gryt, old])?;
+    tx.execute("INSERT OR IGNORE INTO message_requests (from_gryt_user_id, to_gryt_user_id, state, sent_at) SELECT from_gryt_user_id, ?1, state, sent_at FROM message_requests WHERE to_gryt_user_id = ?2 AND from_gryt_user_id <> ?1", [new_gryt, old])?;
+    tx.execute("DELETE FROM message_requests WHERE from_gryt_user_id = ?1 OR to_gryt_user_id = ?1", [old])?;
     Ok(())
 }
 

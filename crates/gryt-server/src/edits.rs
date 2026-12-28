@@ -7,12 +7,13 @@ use crate::http::State;
 use crate::permissions;
 use crate::profanity::{Outcome, ProfanityMode};
 use crate::send::{channel_recipients, dm_recipients, require_auth, with_sender};
+use crate::message_requests::Gate;
 use crate::socket::Conn;
 
 const MESSAGE_MAX_LEN: usize = 4000;
 
 pub(crate) fn recipients(state: &State, db: &Connection, conversation_id: &str, is_dm: bool) -> rusqlite::Result<Vec<Conn>> {
-    if is_dm { dm_recipients(state, db, &crate::dm::member_ids(db, conversation_id)?, None) } else { channel_recipients(state, db, conversation_id, None) }
+    if is_dm { dm_recipients(state, db, conversation_id, &crate::dm::member_ids(db, conversation_id)?, None) } else { channel_recipients(state, db, conversation_id, None) }
 }
 
 fn authorise(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<(String, String, bool)>> {
@@ -315,9 +316,17 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         }
         let cfg = members::server_config(db).ok().flatten();
         let dm_members = if is_dm { crate::dm::member_ids(db, &conversation_id)? } else { Vec::new() };
-        if is_dm && let Some(why) = crate::send::dm_refusal(db, cfg.as_ref(), &conversation_id, &dm_members, sid, gryt)? {
-            conn.emit("chat:error", why);
-            return Ok(());
+        if is_dm {
+            let why = match crate::send::dm_gate(db, cfg.as_ref(), &conversation_id, &dm_members, sid, gryt)? {
+                Ok(Gate::Open) => None,
+                Ok(Gate::Request) => Gate::Refused.refusal(true),
+                Ok(gate) => gate.refusal(true),
+                Err(why) => Some(why),
+            };
+            if let Some(why) = why {
+                conn.emit("chat:error", why);
+                return Ok(());
+            }
         }
         let old: Vec<String> = message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         let added: Vec<Value> = wanted.iter().flatten().filter(|id| !old.contains(id)).map(|id| Value::from(id.as_str())).collect();
@@ -399,7 +408,7 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             enriched.insert("profanity_matches".into(), m);
         }
         let enriched = Value::Object(crate::chat::enrich_attachments(state, db, vec![enriched])?.pop().unwrap_or_default());
-        let readers = if is_dm { dm_recipients(state, db, &dm_members, Some(sid))? } else { channel_recipients(state, db, &conversation_id, None)? };
+        let readers = if is_dm { dm_recipients(state, db, &conversation_id, &dm_members, Some(sid))? } else { channel_recipients(state, db, &conversation_id, None)? };
         for r in readers {
             r.emit("chat:edited", enriched.clone());
         }

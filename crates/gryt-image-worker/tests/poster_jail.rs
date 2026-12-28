@@ -33,3 +33,18 @@ fn no_jail_means_no_poster_unless_unjailed_is_allowed() {
     assert!(!refused.refused, "{}", refused.reason);
     assert!(jail::poster_in_jail(&png, None, true).ok().unwrap().starts_with(&[0xff, 0xd8, 0xff]));
 }
+
+#[test]
+fn a_process_that_shut_itself_in_still_decodes_every_format() {
+    let samples: [&[u8]; 5] = [&picture(image::ImageFormat::Png), &picture(image::ImageFormat::Jpeg), &picture(image::ImageFormat::Gif), &picture(image::ImageFormat::WebP), include_bytes!("../src/testdata/irot.avif")];
+    for (i, bytes) in samples.into_iter().enumerate() {
+        let dir = jail::TempDir::new("gryt-self-jail-test-").unwrap();
+        let path = dir.0.join("input");
+        std::fs::write(&path, bytes).unwrap();
+        // The program answers 125 when it can still open a file or a socket after shutting itself in.
+        let args = ["reencode", "upload", gryt_image_worker::sandbox::FLAG].map(String::from);
+        let r = jail::run(env!("CARGO_BIN_EXE_gryt-image-worker").as_ref(), &args, &path, Duration::from_secs(30), 1 << 24).unwrap();
+        assert_eq!(r.code, Some(0), "sample {i}: {}", r.stderr);
+        assert!(jail::unpack(&r.stdout).is_ok(), "sample {i}");
+    }
+}

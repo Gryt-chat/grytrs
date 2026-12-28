@@ -5,7 +5,7 @@ use gryt_image_worker::{storage::Store, worker};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("reencode") {
-        std::process::exit(gryt_image_worker::jail::entry(args.get(1).map(String::as_str)));
+        std::process::exit(gryt_image_worker::jail::entry(&args[1..]));
     }
     let cfg = worker::Config::from_env();
     eprintln!("[ImageWorker] Starting v{}...", cfg.version);

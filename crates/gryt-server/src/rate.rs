@@ -93,9 +93,10 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "dm:open" | "dm:group:create" | "dm:theme:set" => (event, &DM_OPEN, Emit("dm:error")),
         // Each add or rename goes out to every member. Leaving isn't limited: a second leave needs a new add.
         "dm:group:add" | "dm:group:update" => (event, &DM_GROUP, Emit("dm:error")),
-        "dm:list" => (event, &DM_LIST, Emit("dm:error")),
+        "dm:list" | "dm:requests" => (event, &DM_LIST, Emit("dm:error")),
         "friend:request" => (event, &FRIEND_REQUEST, Friend),
         "friend:accept" | "friend:decline" | "friend:cancel" | "friend:remove" => ("friend:answer", &FRIEND_ANSWER, Friend),
+        "dm:request:accept" | "dm:request:delete" => ("friend:answer", &FRIEND_ANSWER, Emit("dm:error")),
         "user:block" | "user:unblock" => (event, &BLOCK, Bare),
         "contact:prefs:set" | "tips:get" | "tips:set" => (event, &PREFS, Bare),
         "contact:reachable" => (event, &REACHABLE, Bare),

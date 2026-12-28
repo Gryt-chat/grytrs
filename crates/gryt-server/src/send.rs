@@ -6,6 +6,7 @@ use crate::auth::tokens::{self, TokenPayload};
 use crate::db::messages::{self as msgs, Message};
 use crate::db::members;
 use crate::http::State;
+use crate::message_requests::Gate;
 use crate::permissions;
 use crate::profanity::{CensorStyle, Outcome, ProfanityMode};
 use crate::socket::Conn;
@@ -140,18 +141,17 @@ pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &st
     Ok(out)
 }
 
-pub(crate) fn dm_recipients(state: &State, db: &Connection, member_ids: &[String], sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
+pub(crate) fn dm_recipients(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String], sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
     let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
     let clients = state.clients.lock().unwrap();
     let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
     sockets.sort_by_key(|c| c.seq);
-    Ok(sockets
-        .into_iter()
-        .filter(|conn| {
-            let sid = clients.get(&conn.id).and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
-            sid.is_some_and(|s| member_ids.contains(&s) && (Some(s.as_str()) == sender || !blockers.contains(&s)))
-        })
-        .collect())
+    sockets.retain(|conn| {
+        let sid = clients.get(&conn.id).and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
+        sid.is_some_and(|s| member_ids.contains(&s) && (Some(s.as_str()) == sender || !blockers.contains(&s)))
+    });
+    drop(clients);
+    crate::message_requests::audience(state, db, conversation_id, sockets)
 }
 
 pub(crate) fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String]) {
@@ -189,20 +189,20 @@ pub(crate) fn match_list(matches: Vec<crate::profanity::Span>) -> Value {
     matches.iter().map(|s| json!({ "startIndex": s.start_index, "endIndex": s.end_index })).collect()
 }
 
-// Why this person's words don't go into this direct message now, new or edited.
-pub(crate) fn dm_refusal(db: &Connection, cfg: Option<&members::ServerConfig>, conversation_id: &str, dm_members: &[String], sid: &str, gryt: &str) -> rusqlite::Result<Option<Value>> {
+// How far this person's words get in this direct message now, new or edited, or why nobody's do.
+pub(crate) fn dm_gate(db: &Connection, cfg: Option<&members::ServerConfig>, conversation_id: &str, dm_members: &[String], sid: &str, gryt: &str) -> rusqlite::Result<Result<Gate, Value>> {
     if cfg.is_some_and(|c| !c.allow_dms) {
-        return Ok(Some(json!({ "error": "dms_disabled", "message": "Direct messages are turned off on this server" })));
+        return Ok(Err(json!({ "error": "dms_disabled", "message": "Direct messages are turned off on this server" })));
     }
     if !permissions::effective_standing(db, sid, Some(gryt)).has("send_direct_messages") {
-        return Ok(Some(json!({ "error": "forbidden", "message": "You do not have permission to send direct messages here.", "permission": "send_direct_messages" })));
+        return Ok(Err(json!({ "error": "forbidden", "message": "You do not have permission to send direct messages here.", "permission": "send_direct_messages" })));
     }
     let group = msgs::conversation_kind(db, conversation_id)?.as_deref() == Some("group");
     let peer = dm_members.iter().find(|m| *m != sid);
-    if !group && let Some(peer) = peer && !crate::dm::may_message(db, sid, peer)? {
-        return Ok(Some(json!({ "error": "contact_refused", "message": "They're not taking messages from you on this server." })));
-    }
-    Ok(None)
+    Ok(Ok(match peer {
+        Some(peer) if !group => crate::message_requests::gate(db, sid, peer)?,
+        _ => Gate::Open,
+    }))
 }
 
 const SPAM_EXEMPT: &[&str] = &["kick_members", "ban_members", "mute_members", "manage_messages", "manage_roles", "manage_server"];
@@ -432,9 +432,20 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Ok(());
     }
     let dm_members = if is_dm { crate::dm::member_ids(db, conversation_id)? } else { Vec::new() };
-    if is_dm && let Some(why) = dm_refusal(db, cfg.as_ref(), conversation_id, &dm_members, sid, gryt)? {
-        refuse(why);
-        return Ok(());
+    let mut gate = Gate::Open;
+    if is_dm {
+        gate = match dm_gate(db, cfg.as_ref(), conversation_id, &dm_members, sid, gryt)? {
+            Ok(gate) => gate,
+            Err(why) => {
+                refuse(why);
+                return Ok(());
+            }
+        };
+        let asks = crate::message_requests::takes_requests(state, conn);
+        if let Some(refusal) = gate.refusal(asks).or_else(|| crate::message_requests::too_much(gate, crate::js::len(text), sealed.map_or(0, str::len), files.len())) {
+            refuse(refusal);
+            return Ok(());
+        }
     }
     if let Some(why) = file_refusal(db, cfg.as_ref(), sid, gryt, &files)? {
         refuse(why);
@@ -551,11 +562,13 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         if let Err(e) = crate::dm::touch(db, conversation_id, &created_at) {
             eprintln!("touchConversation failed {conversation_id}: {e}");
         }
-        if was_empty {
+        let direct = msgs::conversation_kind(db, conversation_id)?.as_deref() != Some("group");
+        let announced = direct && crate::message_requests::written(state, db, conversation_id, sid, &dm_members, gate)?;
+        if was_empty && !announced {
             announce_conversation(state, db, conversation_id, &dm_members);
         }
     }
-    let recipients = if is_dm { dm_recipients(state, db, &dm_members, Some(sid))? } else { channel_recipients(state, db, conversation_id, Some(sid))? };
+    let recipients = if is_dm { dm_recipients(state, db, conversation_id, &dm_members, Some(sid))? } else { channel_recipients(state, db, conversation_id, Some(sid))? };
     let mine = |v: &Value| {
         let mut v = v.clone();
         v["nonce"] = nonce.into();
@@ -580,7 +593,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             eprintln!("{what} push failed {id}: {e}");
         }
     };
-    if is_dm {
+    if is_dm && gate != Gate::Request {
         pushed("dm", (|| {
             let blockers = msgs::blockers_of_sender(db, sid)?;
             let others: Vec<String> = dm_members.iter().filter(|m| *m != sid && !blockers.contains(*m)).cloned().collect();
@@ -595,7 +608,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         }));
         crate::discord::outbound::created(state, db, &record, Some(&user.nickname), user.avatar_file_id.as_deref());
     }
-    if let Some(c) = &canonical {
+    if let Some(c) = canonical.as_ref().filter(|_| gate != Gate::Request) {
         match notify_mentions(state, db, c, &enriched, &recipients, sid, is_dm) {
             Ok(kinds) if !is_dm => pushed("mention", (|| {
                 let blockers = msgs::blockers_of_sender(db, sid)?;

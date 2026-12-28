@@ -32,5 +32,9 @@ weezl = "0.1"
 flate2 = "1"
 getrandom = "0.3"
 
+# The AppContainer a picture is decoded in on Windows. Already in the tree, for the desktop.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Security_Isolation", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [dev-dependencies]
 base64 = "0.22"

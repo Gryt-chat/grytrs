@@ -1,6 +1,4 @@
-#[cfg(unix)]
-use std::io::Read;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::{Command, Stdio};
@@ -12,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::reencode::{Reencoded, Use, reencode};
 
-const JAIL_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub const JAIL_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const JAIL_TIMEOUT_MS: u64 = 60_000;
 const MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_POSTER_BYTES: usize = 4 * 1024 * 1024;
@@ -76,25 +74,34 @@ pub fn unpack(b: &[u8]) -> Result<Reencoded, String> {
     Ok(Reencoded { body: b[start..end].to_vec(), thumb: (thumb_bytes > 0).then(|| b[end..].to_vec()), mime, ext, width, height, animated, thumb_px, colour, palette })
 }
 
-#[cfg(not(unix))]
-pub fn entry(_use_arg: Option<&str>) -> i32 {
-    eprintln!("the image jail needs Unix");
-    1
-}
-
-#[cfg(unix)]
-pub fn entry(use_arg: Option<&str>) -> i32 {
-    let run = || -> Result<Vec<u8>, String> {
-        let video = matches!(use_arg, Some("poster" | EMOJI_VIDEO));
-        let u = if video { None } else { Some(use_arg.and_then(Use::parse).ok_or("unknown use")?) };
+fn read_input(into: &mut Vec<u8>) -> Result<(), String> {
+    #[cfg(unix)]
+    let input = {
         // SAFETY: only reads the descriptor table.
         if unsafe { libc::fcntl(3, libc::F_GETFD) } == -1 {
             return Err("no input on fd 3".into());
         }
-        let mut bytes = Vec::new();
         // SAFETY: the jail hands the upload over as fd 3, and nothing else in this process owns it.
-        let input = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(3) };
-        input.take(crate::reencode::MAX_QUARANTINE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(3) }
+    };
+    #[cfg(not(unix))]
+    let input = std::io::stdin();
+    input.take(crate::reencode::MAX_QUARANTINE_BYTES as u64 + 1).read_to_end(into).map(drop).map_err(|e| e.to_string())
+}
+
+pub fn entry(args: &[String]) -> i32 {
+    let use_arg = args.first().map(String::as_str);
+    if args.get(1).map(String::as_str) == Some(crate::sandbox::FLAG)
+        && let Err(e) = crate::sandbox::enter()
+    {
+        eprintln!("{e}");
+        return JAIL_FAILED;
+    }
+    let run = || -> Result<Vec<u8>, String> {
+        let video = matches!(use_arg, Some("poster" | EMOJI_VIDEO));
+        let u = if video { None } else { Some(use_arg.and_then(Use::parse).ok_or("unknown use")?) };
+        let mut bytes = Vec::new();
+        read_input(&mut bytes)?;
         match u {
             Some(u) => Ok(pack(&reencode(&bytes, u)?)),
             None if use_arg == Some(EMOJI_VIDEO) => Ok(pack(&crate::video::emoji_from_video(&bytes)?)),
@@ -131,10 +138,8 @@ pub struct RunResult {
     pub too_big: bool,
 }
 
-#[cfg(not(unix))]
-pub fn run(_cmd: &Path, _argv: &[String], _input: &Path, _timeout: Duration, _max_bytes: usize) -> std::io::Result<RunResult> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
+#[cfg(windows)]
+pub use crate::app_container::run;
 
 #[cfg(unix)]
 pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_bytes: usize) -> std::io::Result<RunResult> {
@@ -203,6 +208,18 @@ pub fn unjailed_from_env() -> Option<String> {
     unjailed_reason(std::env::var("GRYT_ALLOW_UNJAILED_IMAGES").ok().as_deref(), std::env::var("NODE_ENV").ok().as_deref())
 }
 
+// IMAGEJAIL_SOCKET=self: no jail server, each picture gets a process of this program that shuts itself in first.
+pub const OWN_PROCESS: &str = "self";
+
+// The program that starts the decoder, and what goes in front of `reencode <use>`.
+pub fn starter(socket: &str) -> Option<(PathBuf, Vec<String>)> {
+    if socket == OWN_PROCESS {
+        return Some((std::env::current_exe().ok()?, Vec::new()));
+    }
+    let client = find_executable("ffjail").filter(|_| Path::new(socket).exists())?;
+    Some((client, ["run", socket, &JAIL_MEMORY_BYTES.to_string(), &JAIL_TIMEOUT_MS.to_string(), "--"].map(String::from).to_vec()))
+}
+
 pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, allow_unjailed: bool) -> Result<Reencoded, String> {
     pictures_in_jail(bytes, u.name(), socket, allow_unjailed, |b| reencode(b, u))
 }
@@ -218,8 +235,8 @@ fn pictures_in_jail(bytes: &[u8], what: &str, socket: Option<&str>, allow_unjail
         }
         return std::panic::catch_unwind(|| here(bytes)).unwrap_or_else(|_| Err("The upload could not be decoded".into()));
     };
-    let client = find_executable("ffjail").filter(|_| Path::new(socket).exists()).ok_or("The image jail isn't running, so the upload stays in quarantine")?;
-    unpack(&in_jail(&client, socket, bytes, what, MAX_ANSWER_BYTES)?)
+    let starter = starter(socket).ok_or("The image jail isn't running, so the upload stays in quarantine")?;
+    unpack(&in_jail(starter, bytes, what, MAX_ANSWER_BYTES)?)
 }
 
 // ffmpeg's frame is as untrusted as the video it came from, so the poster is made in the image jail too.
@@ -231,15 +248,15 @@ pub fn poster_in_jail(frame: &[u8], socket: Option<&str>, allow_unjailed: bool) 
         }
         return std::panic::catch_unwind(|| crate::video::poster_from_frame(frame)).unwrap_or_else(|_| Err("The frame could not be decoded".into())).map_err(|e| fail(true, e));
     };
-    let client = find_executable("ffjail").filter(|_| Path::new(socket).exists()).ok_or_else(|| fail(false, "the image jail isn't running".into()))?;
-    let jpeg = in_jail(&client, socket, frame, "poster", MAX_POSTER_BYTES).map_err(|e| fail(true, e))?;
+    let starter = starter(socket).ok_or_else(|| fail(false, "the image jail isn't running".into()))?;
+    let jpeg = in_jail(starter, frame, "poster", MAX_POSTER_BYTES).map_err(|e| fail(true, e))?;
     if !jpeg.starts_with(&[0xff, 0xd8, 0xff]) {
         return Err(fail(true, "Bad poster from the image jail".into()));
     }
     Ok(jpeg)
 }
 
-fn in_jail(client: &Path, socket: &str, bytes: &[u8], what: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+fn in_jail((client, mut argv): (PathBuf, Vec<String>), bytes: &[u8], what: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let dir = TempDir::new("gryt-reencode-").map_err(|e| e.to_string())?;
     let input = dir.0.join("input");
     {
@@ -250,8 +267,12 @@ fn in_jail(client: &Path, socket: &str, bytes: &[u8], what: &str, max_bytes: usi
         let mut f = o.open(&input).map_err(|e| e.to_string())?;
         f.write_all(bytes).map_err(|e| e.to_string())?;
     }
-    let argv: Vec<String> = ["run", socket, &JAIL_MEMORY_BYTES.to_string(), &JAIL_TIMEOUT_MS.to_string(), "--", "reencode", what].iter().map(|s| s.to_string()).collect();
-    let r = run(client, &argv, &input, Duration::from_millis(JAIL_TIMEOUT_MS + 5_000), max_bytes).map_err(|e| e.to_string())?;
+    let own = argv.is_empty();
+    argv.extend(["reencode".into(), what.into()]);
+    if own {
+        argv.push(crate::sandbox::FLAG.into());
+    }
+    let r = run(&client, &argv, &input, Duration::from_millis(JAIL_TIMEOUT_MS + 5_000), max_bytes).map_err(|e| e.to_string())?;
     if r.timed_out {
         return Err("The image jail ran out of time".into());
     }
@@ -275,6 +296,7 @@ impl TempDir {
             let mut name = [0u8; 6];
             getrandom::fill(&mut name).map_err(|e| std::io::Error::other(e.to_string()))?;
             let p = std::env::temp_dir().join(format!("{prefix}{}", name.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            #[cfg_attr(not(unix), allow(unused_mut))]
             let mut dir = std::fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
