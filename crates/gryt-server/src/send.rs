@@ -15,6 +15,7 @@ const NONCE_NAMESPACE: [u8; 16] = [0x5a, 0x0c, 0x5d, 0x3e, 0x8f, 0x63, 0x4b, 0x8
 const MESSAGE_MAX_LEN: usize = 4000;
 pub(crate) const SEALED_MAX_LEN: usize = 64 * 1024;
 pub(crate) const MAX_ATTACHMENTS: usize = 50;
+const MAX_REPLY_ID: usize = 64;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 
 pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) -> String {
@@ -435,7 +436,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         refuse("User not found. Please rejoin.".into());
         return Ok(());
     };
-    let reply_to = payload.get("replyToMessageId").and_then(Value::as_str);
+    let reply_to = payload.get("replyToMessageId").and_then(Value::as_str).filter(|r| crate::js::len(r) <= MAX_REPLY_ID);
     // Before the profanity pass, whose offsets are into the stored text.
     let rights = if text.is_empty() { None } else { Some(mention_rights(db, conversation_id, sid, gryt, is_dm, text)?) };
     let canonical = rights.as_ref().map(|r| crate::mentions::canonicalize(text, r));

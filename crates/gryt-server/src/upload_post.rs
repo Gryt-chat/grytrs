@@ -311,7 +311,7 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
     let mut writing = false;
     let mut events = Vec::new();
     let mut tally = Tally::default();
-    while let Some(frame) = body.frame().await {
+    while let Some(frame) = crate::http::next_frame(&mut body).await {
         let Ok(frame) = frame else {
             failed.get_or_insert_with(|| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Request aborted"));
             break;
