@@ -438,12 +438,8 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 fn shared_files(view: &Shared, room: f32, cx: &mut Context<Client>) -> AnyElement {
-    let shared: Vec<(String, gryt_core::protocol::Attachment)> = view
-        .dm_open
-        .as_ref()
-        .and_then(|id| view.dm_messages.get(id))
-        .map(|list| list.iter().rev().flat_map(|m| m.files().iter().map(|f| (m.message_id.clone(), f.clone()))).collect())
-        .unwrap_or_default();
+    let shared: Vec<(String, gryt_core::protocol::Attachment)> =
+        crate::open_dm_rows(view).iter().rev().flat_map(|m| m.files().iter().map(|f| (m.message_id.clone(), f.clone()))).collect();
     let files: Vec<gryt_core::protocol::Attachment> = shared.iter().map(|(_, f)| f.clone()).collect();
     let is_media = |f: &gryt_core::protocol::Attachment| f.is_image() || f.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
     let media: Vec<String> = shared.iter().rev().filter(|(_, f)| is_media(f)).map(|(_, f)| f.file_id.clone()).collect();

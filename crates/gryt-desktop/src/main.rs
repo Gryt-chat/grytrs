@@ -11484,6 +11484,13 @@ pub fn shown(mut s: Shared) -> Shared {
     s
 }
 
+// Group and sealed_v1 DM rows live in the message cache, not dm_messages.
+pub fn open_dm_rows(st: &Shared) -> &[Message] {
+    let Some(id) = st.dm_open.as_ref() else { return &[] };
+    let rows = if group_dm::group(&st.host, id).is_some() { st.state.cache.get(id) } else { st.dm_messages.get(id) };
+    rows.map_or(&[], Vec::as_slice)
+}
+
 // The rows a jump searches in an open DM: a group's server history, or the 1:1 archive. None outside DMs.
 fn jump_rows(st: &Shared, group: bool) -> Option<&[Message]> {
     let (Panel::Messages, Some(id), true) = (st.panel, st.dm_open.as_ref(), st.mls.is_some()) else { return None };
