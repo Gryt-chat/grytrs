@@ -1,6 +1,5 @@
 use std::io::Write;
 
-use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
@@ -82,7 +81,7 @@ async fn read_bytes(headers: &HeaderMap, body: Incoming, limit: usize) -> Result
     }
     let mut sink = Sink::new(&encoding, limit);
     let mut body = body;
-    while let Some(frame) = body.frame().await {
+    while let Some(frame) = crate::http::next_frame(&mut body).await {
         let Ok(frame) = frame else { return Err(invalid(StatusCode::BAD_REQUEST, "request aborted")) };
         if let Ok(data) = frame.into_data() {
             sink.push(&data)?;

@@ -31,6 +31,14 @@ pub(crate) fn full(b: impl Into<Bytes>) -> Body {
     Full::new(b.into()).map_err(|never| match never {}).boxed()
 }
 
+const BODY_IDLE: Duration = Duration::from_secs(60);
+
+// A slow upload may take as long as it likes while some of it keeps arriving.
+pub(crate) async fn next_frame<B: hyper::body::Body<Data = Bytes> + Unpin>(body: &mut B) -> Option<Result<hyper::body::Frame<Bytes>, ()>> {
+    use http_body_util::BodyExt;
+    tokio::time::timeout(BODY_IDLE, body.frame()).await.map_or(Some(Err(())), |f| f.map(|r| r.map_err(drop)))
+}
+
 const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) struct State {
@@ -42,6 +50,8 @@ pub(crate) struct State {
     pub sockets: Mutex<HashMap<String, socket::Conn>>,
     pub last_clients: Mutex<String>,
     pub last_members: Mutex<String>,
+    pub clients_paced: Mutex<crate::members::Paced>,
+    pub members_paced: Mutex<crate::members::Paced>,
     pub limiter: Mutex<crate::rate::Limiter>,
     pub invite_cooldowns: Mutex<crate::cooldown::Cooldowns>,
     pub push_sent: Mutex<HashMap<String, i64>>,
@@ -110,7 +120,7 @@ pub(crate) struct Voice {
 
 impl State {
     pub(crate) fn new(cfg: Config, db: Option<rusqlite::Connection>) -> State {
-        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), this: Default::default() }
+        State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), clients_paced: Mutex::default(), members_paced: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), drafts: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), unrecognised: Mutex::default(), add_asks: Mutex::default(), messages: Mutex::default(), this: Default::default() }
     }
 }
 

@@ -15,7 +15,26 @@ pub struct Canonical {
 
 pub const CHANNEL_LABEL: &str = "#channel";
 
+use std::collections::{HashMap, HashSet};
+
 use crate::js::is_space as js_space;
+
+fn word(u: u16) -> bool {
+    u < 128 && ((u as u8).is_ascii_alphanumeric() || u == b'_' as u16)
+}
+
+// Lower case with every unit in its old place, so an index into this is an index into the text.
+fn folded(s: &str) -> Vec<u16> {
+    let one = |c: char| {
+        let mut l = c.to_lowercase();
+        match (l.next(), l.next()) {
+            (Some('ς'), None) => 'σ',
+            (Some(l), None) if l.len_utf16() == c.len_utf16() => l,
+            _ => c,
+        }
+    };
+    s.chars().map(one).collect::<String>().encode_utf16().collect()
+}
 
 fn role_id_ok(id: &str) -> bool {
     let b = id.as_bytes();
@@ -122,6 +141,18 @@ enum Candidate {
     Channel(String),
 }
 
+struct Needle {
+    lower: Vec<u16>,
+    len: usize,
+    what: Candidate,
+}
+
+impl Needle {
+    fn new(text: &str, what: Candidate) -> Self {
+        Self { lower: text.to_lowercase().encode_utf16().collect(), len: crate::js::len(text), what }
+    }
+}
+
 struct Rewrite<'a> {
     rights: &'a Rights,
     everyone: bool,
@@ -165,48 +196,30 @@ impl Rewrite<'_> {
         }
     }
 
-    fn plain(&mut self, text: &str, candidates: &[(Vec<u16>, Candidate)]) -> String {
-        if candidates.is_empty() {
-            return text.into();
-        }
+    fn plain(&mut self, text: &str, candidates: &[Needle]) -> String {
         let t: Vec<u16> = text.encode_utf16().collect();
         let lower: Vec<u16> = text.to_lowercase().encode_utf16().collect();
-        let word = |u: u16| u < 128 && ((u as u8).is_ascii_alphanumeric() || u == b'_' as u16);
-        let find = |hay: &[u16], needle: &[u16], from: usize| (from..=hay.len().saturating_sub(needle.len())).find(|&i| hay[i..].starts_with(needle) && i + needle.len() <= hay.len());
         let mut out: Vec<u16> = Vec::new();
-        let mut from = 0;
-        while from < t.len() {
-            let mut best: Option<(usize, usize)> = None;
-            for (ci, (needle, _)) in candidates.iter().enumerate() {
-                let low: Vec<u16> = String::from_utf16_lossy(needle).to_lowercase().encode_utf16().collect();
-                let mut at = if from <= lower.len() { find(&lower, &low, from) } else { None };
-                while let Some(i) = at {
-                    let before = if i > 0 { t.get(i - 1).copied() } else { None };
-                    let after = t.get(i + needle.len()).copied();
-                    let bad_before = before.is_some_and(|u| word(u) || [b'@', b'#', b'&', b'/'].iter().any(|&b| u == b as u16));
-                    if !bad_before && !after.is_some_and(word) {
-                        break;
-                    }
-                    at = find(&lower, &low, i + 1);
-                }
-                if let Some(i) = at
-                    && best.is_none_or(|(b, _)| i < b)
-                {
-                    best = Some((i, ci));
-                }
-            }
-            let Some((at, ci)) = best else { break };
-            out.extend_from_slice(&t[from.min(t.len())..at.min(t.len())]);
-            out.extend(self.apply(&candidates[ci].1).encode_utf16());
-            from = at + candidates[ci].0.len();
+        let (mut from, mut i) = (0, 0);
+        while i < lower.len() && from < t.len() {
+            let before = if i > 0 { t.get(i - 1).copied() } else { None };
+            let joined = before.is_some_and(|u| word(u) || [b'@', b'#', b'&', b'/'].iter().any(|&b| u == b as u16));
+            let marked = lower[i] == b'@' as u16 || lower[i] == b'#' as u16;
+            let hit = candidates.iter().filter(|_| marked && !joined).find(|n| lower[i..].starts_with(&n.lower) && !t.get(i + n.len).copied().is_some_and(word));
+            let Some(n) = hit else {
+                i += 1;
+                continue;
+            };
+            out.extend_from_slice(&t[from..i.min(t.len())]);
+            out.extend(self.apply(&n.what).encode_utf16());
+            i += n.len;
+            from = i;
         }
-        if from < t.len() {
-            out.extend_from_slice(&t[from..]);
-        }
+        out.extend_from_slice(t.get(from..).unwrap_or_default());
         String::from_utf16_lossy(&out)
     }
 
-    fn prose(&mut self, segment: &str, candidates: &[(Vec<u16>, Candidate)]) -> String {
+    fn prose(&mut self, segment: &str, candidates: &[Needle]) -> String {
         let mut out = String::new();
         let mut last = 0;
         while let Some((start, end, label, href)) = next_link(segment, last) {
@@ -307,7 +320,7 @@ fn cut_tail(s: &str) -> String {
 }
 
 pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
-    let mut candidates: Vec<(Vec<u16>, Candidate)> = vec![("@everyone".encode_utf16().collect(), Candidate::Everyone), ("@here".encode_utf16().collect(), Candidate::Here)];
+    let mut candidates = vec![Needle::new("@everyone", Candidate::Everyone), Needle::new("@here", Candidate::Here)];
     for (id, name, mentionable) in &rights.roles {
         let name = crate::js::trim(&safe_label(name)).to_string();
         let low = name.to_lowercase();
@@ -315,15 +328,15 @@ pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
             continue;
         }
         let needle = format!("@{name}");
-        candidates.push((needle.encode_utf16().collect(), Candidate::Role(id.clone(), needle)));
+        candidates.push(Needle::new(&needle, Candidate::Role(id.clone(), needle.clone())));
     }
     for (id, name) in &rights.channels {
         let name = crate::js::trim(name);
         if !name.is_empty() && channel_id_ok(id) {
-            candidates.push((format!("#{name}").encode_utf16().collect(), Candidate::Channel(id.clone())));
+            candidates.push(Needle::new(&format!("#{name}"), Candidate::Channel(id.clone())));
         }
     }
-    candidates.sort_by_key(|c| std::cmp::Reverse(c.0.len()));
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.len));
 
     let mut r = Rewrite { rights, everyone: false, here: false, role_ids: Vec::new(), blanked: Vec::new() };
     let mut result = String::new();
@@ -342,36 +355,41 @@ pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
 }
 
 pub fn find_mentions(text: &str, members: &[(String, String)]) -> Vec<String> {
-    let word = |u: Option<&u16>| u.is_some_and(|&u| u < 128 && ((u as u8).is_ascii_alphanumeric() || u == b'_' as u16));
-    let mut sorted: Vec<&(String, String)> = members.iter().collect();
-    sorted.sort_by_key(|m| std::cmp::Reverse(m.1.encode_utf16().count()));
-    let mut remaining: Vec<u16> = text.encode_utf16().collect();
+    let mut named: HashMap<Vec<u16>, &str> = HashMap::new();
+    for (id, nick) in members.iter().filter(|m| !m.1.is_empty()) {
+        named.entry(folded(nick)).or_insert(id);
+    }
+    let mut lengths: Vec<usize> = named.keys().map(Vec::len).collect();
+    lengths.sort_unstable_by(|a, b| b.cmp(a));
+    lengths.dedup();
+    let lower = folded(text);
     let mut found: Vec<String> = Vec::new();
-    while !remaining.is_empty() {
-        let lower: Vec<u16> = String::from_utf16_lossy(&remaining).to_lowercase().encode_utf16().collect();
-        let mut best: Option<(usize, usize, &str)> = None;
-        for (id, nick) in &sorted {
-            if nick.is_empty() {
-                continue;
-            }
-            let needle: Vec<u16> = format!("@{}", nick.to_lowercase()).encode_utf16().collect();
-            let Some(index) = (0..lower.len()).find(|&i| lower[i..].starts_with(&needle)) else { continue };
-            if index > 0 && word(remaining.get(index - 1)) {
-                continue;
-            }
-            let len = nick.encode_utf16().count();
-            if word(remaining.get(index + 1 + len)) {
-                continue;
-            }
-            if best.is_none_or(|(at, l, _)| index < at || (index == at && len > l)) {
-                best = Some((index, len, id));
+    // A name whose first use since the last mention is inside another word is passed over until the next mention.
+    let mut passed: HashSet<&[u16]> = HashSet::new();
+    let (mut from, mut i) = (0, 0);
+    while i < lower.len() {
+        let mut next = i + 1;
+        if lower[i] == b'@' as u16 {
+            let joined = i > from && word(lower[i - 1]);
+            for len in &lengths {
+                let end = i + 1 + len;
+                let Some((name, id)) = lower.get(i + 1..end).and_then(|n| named.get_key_value(n)) else { continue };
+                if passed.contains(name.as_slice()) {
+                    continue;
+                }
+                if joined || lower.get(end).copied().is_some_and(word) {
+                    passed.insert(name);
+                    continue;
+                }
+                if !found.iter().any(|f| f == id) {
+                    found.push(id.to_string());
+                }
+                passed.clear();
+                (from, next) = (end, end);
+                break;
             }
         }
-        let Some((at, len, id)) = best else { break };
-        if !found.iter().any(|f| f == id) {
-            found.push(id.to_string());
-        }
-        remaining = remaining.get(at + 1 + len..).map(<[u16]>::to_vec).unwrap_or_default();
+        i = next;
     }
     found
 }
@@ -402,5 +420,24 @@ mod tests {
         for f in d["finds"].as_array().unwrap() {
             assert_eq!(json!(super::find_mentions(f["text"].as_str().unwrap(), &members)), f["out"], "{:?}", f["text"]);
         }
+    }
+
+    #[test]
+    fn a_long_list_of_mentions_is_read_in_one_go() {
+        let members: Vec<(String, String)> = (0..2_000).map(|i| (format!("user_{i}"), if i == 0 { "a".into() } else { format!("Kari {i}") })).collect();
+        let began = std::time::Instant::now();
+        assert_eq!(super::find_mentions(&"@a ".repeat(1_333), &members), ["user_0"]);
+        let channels = (0..500).map(|i| (format!("c{i}"), format!("general {i}"))).collect();
+        let rights = super::Rights { everyone: true, roles: Vec::new(), channels };
+        let got = super::canonicalize(&"#general 7 ".repeat(363), &rights);
+        assert_eq!(got.text.matches("(channel:c7)").count(), 363);
+        assert!(began.elapsed().as_secs() < 2, "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn names_match_in_any_case() {
+        let members = [("u1".to_string(), "ΟΔΥΣΣΕΥΣ".to_string()), ("u2".into(), "İda".into()), ("u3".into(), "Ada 😀".into()), ("u4".into(), "Ada".into())];
+        assert_eq!(super::find_mentions("@Οδυσσευς @İda, @ada 😀 @ADA", &members), ["u1", "u2", "u3", "u4"]);
+        assert_eq!(super::find_mentions("x@ada @ada", &members), Vec::<String>::new());
     }
 }
