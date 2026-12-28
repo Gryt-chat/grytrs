@@ -14417,6 +14417,11 @@ fn spawn_session(
                             if appended {
                                 st.appended += 1;
                             }
+                            // Sealed and group DMs arrive here, where the Messages panel counts as hidden.
+                            if viewing && st.panel == Panel::Messages && st.dm_open.as_deref() == Some(id.as_str()) {
+                                st.unread.remove(&id);
+                                st.first_unread.remove(&id);
+                            }
                             if let Some(read) = read {
                                 let _ = auto_tx.send(read);
                             }
