@@ -36,6 +36,7 @@ fn forget_dedupe(state: &State) {
 
 fn evict_hidden(state: &State, only: Option<&str>) {
     let mut out = Vec::new();
+    let mut held = Vec::new();
     if let Some(db) = &state.db {
         let db = db.lock().unwrap();
         let voice: Vec<String> = match only {
@@ -52,11 +53,16 @@ fn evict_hidden(state: &State, only: Option<&str>) {
                 }
             }
         }
+        held = state.stash.lock().unwrap().iter().map(|(sid, s)| (sid.clone(), s.voice_channel_id().to_string())).collect();
+        held.retain(|(sid, ch)| voice.contains(ch) && !crate::permissions::may_view_channel(&db, ch, sid, None).unwrap_or(false));
+    }
+    for (sid, _) in &held {
+        crate::voice::drop_held(state, sid);
     }
     for id in &out {
         crate::voice::leave_channel(state, id, false);
     }
-    if !out.is_empty() {
+    if !out.is_empty() || !held.is_empty() {
         crate::members::sync_all_clients(state);
         crate::members::broadcast_member_list(state);
     }
@@ -343,16 +349,18 @@ pub(crate) fn item_upsert(state: &State, conn: &Conn, p: &Value) {
         let db = db.lock().unwrap();
         let Some((auth, st)) = auth_with(state, &db, conn, p, Some("manage_sidebar"))? else { return Ok(None) };
         let text = |k: &str| p.get(k).filter(|v| !v.is_null()).map(crate::js::string);
-        if let Some(ch) = p.get("channelId").filter(|v| kind == "channel" && crate::js::truthy(Some(v))).map(crate::js::string) {
-            let parent = p.get("parentItemId").and_then(Value::as_str).map(String::from);
-            if moves_change_access(&db, &[(ch, parent)])? && !may_move(conn, &st) {
+        // As they're stored, so what is checked here is what gets written.
+        let kind = channels::sidebar_kind(kind);
+        let (channel_id, parent_item_id) = (text("channelId").map(|c| channels::sidebar_id(&c)), text("parentItemId").map(|p| channels::sidebar_id(&p)));
+        if let Some(ch) = channel_id.clone().filter(|c| kind == "channel" && !c.is_empty()) {
+            if moves_change_access(&db, &[(ch, parent_item_id.clone())])? && !may_move(conn, &st) {
                 return Ok(None);
             }
         }
         let before = scope_map(&db)?;
         let item = ItemWrite {
-            item_id, kind, position: p.get("position").and_then(Value::as_f64), channel_id: text("channelId"),
-            spacer_height: p.get("spacerHeight").filter(|v| !v.is_null()).map(crate::polls::js_number), label: text("label"), parent_item_id: text("parentItemId"),
+            item_id, kind, position: p.get("position").and_then(Value::as_f64), channel_id,
+            spacer_height: p.get("spacerHeight").filter(|v| !v.is_null()).map(crate::polls::js_number), label: text("label"), parent_item_id,
         };
         channels::upsert_sidebar_item(&db, &item, &crate::time::iso_now())?;
         let moved = scopes_differ(&before, &scope_map(&db)?);
@@ -400,7 +408,7 @@ pub(crate) fn sidebar_reorder(state: &State, conn: &Conn, p: &Value) {
             .collect();
         let moves: Vec<(String, Option<String>)> = placed
             .iter()
-            .filter_map(|(it, parent)| it.channel_id.clone().filter(|c| it.kind == "channel" && !c.is_empty()).map(|c| (c, parent.as_ref().and_then(Value::as_str).map(String::from))))
+            .filter_map(|(it, parent)| it.channel_id.clone().filter(|c| it.kind == "channel" && !c.is_empty()).map(|c| (c, parent.as_ref().map(|p| channels::sidebar_id(&crate::js::string(p))))))
             .collect();
         if moves_change_access(&db, &moves)? && !may_move(conn, &st) {
             return Ok(None);
@@ -807,5 +815,46 @@ mod rule_tests {
         let (perm, high) = (rule("member", "manage_messages", true), rule("mod", "send_messages", true));
         assert_eq!(rules_refusal(&[], &[perm.clone(), high.clone()], rank, &st), Some("Cannot allow a permission you do not have."));
         assert_eq!(rules_refusal(&[], &[high, perm], rank, &st), Some("Cannot change channel rules for a role at or above your own."));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_loses_a_channel_leaves_its_call_held_or_live() {
+        let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+        let db = crate::db::open(&dir).unwrap();
+        db.execute_batch(
+            "INSERT INTO channel_permission_scopes (scope_id, created_at, updated_at) VALUES ('s', 'x', 'x');
+             INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s', 'member', 'read_messages', 'deny', 'x');
+             INSERT INTO channels (channel_id, name, type, permission_scope_id, created_at, updated_at) VALUES ('lounge', 'Lounge', 'voice', 's', 'x', 'x'), ('open', 'Open', 'voice', NULL, 'x', 'x');",
+        )
+        .unwrap();
+        let sid = |id: &str| crate::db::members::upsert_user(&db, id, id, None, 0).unwrap().server_user_id;
+        let (ada, kari, nils) = (sid("acct-ada"), sid("acct-kari"), sid("acct-nils"));
+        for s in [&ada, &kari, &nils] {
+            crate::db::members::set_member_roles(&db, s, &["member"], 0).unwrap();
+        }
+        let state = State::new(crate::Config::from_map(&Default::default()), Some(db));
+        let (sfu, _rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu);
+        let call = |sid: &str, room: &str| {
+            let mut c = crate::http::Client { server_user_id: Some(sid.into()), gryt_user_id: Some(format!("acct-{sid}")), ..Default::default() };
+            (c.voice.has_joined_channel, c.voice.voice_channel_id) = (true, room.into());
+            c
+        };
+        for (id, who, room) in [("a", &ada, "lounge"), ("n", &nils, "open")] {
+            state.sockets.lock().unwrap().insert(id.into(), Conn::test(id));
+            state.clients.lock().unwrap().insert(id.into(), call(who, room));
+        }
+        crate::voice::socket_gone(&state, &Conn::test("k"), &call(&kari, "lounge"));
+        refresh_access(&state);
+        let rooms: Vec<String> = ["a", "n"].iter().map(|id| state.clients.lock().unwrap()[*id].voice.voice_channel_id.clone()).collect();
+        assert_eq!(rooms, ["", "open"]);
+        assert_eq!(crate::voice::held_channel(&state, &kari), None);
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -155,6 +155,7 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
             }
         }
     } else if !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
+        eprintln!("Join refused for {}: tier \"{}\" not accepted", proved.cert.gryt_user_id, proved.cert.tier.as_str());
         return refuse(conn, json!({ "error": "identity_tier_refused", "tier": proved.cert.tier.as_str(), "message": "This server requires a Gryt account to join." }));
     }
     let nickname = bot_name.as_deref().unwrap_or_else(|| {
@@ -218,12 +219,14 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
     if members::is_banned(db, gryt_user_id, now)? {
+        eprintln!("Join refused for {gryt_user_id}: banned");
         refused();
         return Ok(false);
     }
     if let Some(prior) = &proved.prior_sub
         && members::is_banned(db, prior, now)?
     {
+        eprintln!("Join refused for {gryt_user_id}: linked identity {prior} is banned");
         refused();
         return Ok(false);
     }

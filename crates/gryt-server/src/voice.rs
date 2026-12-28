@@ -723,7 +723,14 @@ pub(crate) fn disconnect_member(state: &State, conn: &Conn, p: &Value) {
             all.first().map(|(id, c)| ((*id).clone(), (*c).clone()))
         };
         let Some((socket_id, tc)) = found else {
-            conn.emit("server:error", json!({ "error": "not_found", "message": "User is not in a voice channel." }));
+            if !drop_held(state, target) {
+                conn.emit("server:error", json!({ "error": "not_found", "message": "User is not in a voice channel." }));
+                return Ok(());
+            }
+            crate::moderation::audit(&db, Some(&auth.server_user_id), "voice_disconnect", Some(target), None);
+            drop(db);
+            conn.emit("voice:disconnect:success", json!({ "targetServerUserId": target }));
+            crate::members::announce(state);
             return Ok(());
         };
         forget_stash(state, target);
@@ -852,6 +859,33 @@ pub(crate) fn forget_member_voice(state: &State, sid: &str) {
         sfu.disconnect_user(&t.room_id, sid);
         sfu.untrack(sid);
     }
+}
+
+// Somebody whose app has gone but whose sound the SFU still carries has no client to act on, only this.
+pub(crate) fn held_channel(state: &State, sid: &str) -> Option<String> {
+    state.stash.lock().unwrap().get(sid).map(|s| s.voice_channel_id.clone()).filter(|c| !c.is_empty())
+}
+
+pub(crate) fn drop_held(state: &State, sid: &str) -> bool {
+    let Some(held) = state.stash.lock().unwrap().get(sid).cloned() else { return false };
+    forget_member_voice(state, sid);
+    to_whole_room(state, &room_name(state, &held.voice_channel_id), "voice:peer:left", json!({ "clientId": "", "nickname": held.nickname, "channelId": held.voice_channel_id }));
+    true
+}
+
+pub(crate) fn leave_call(state: &State, sid: &str, conversation_id: &str) -> bool {
+    let here = |c: &Client| c.server_user_id.as_deref() == Some(sid) && c.voice.has_joined_channel && c.voice.voice_channel_id == conversation_id;
+    let live = state.clients.lock().unwrap().values().any(here);
+    remove_member_from_voice(state, here);
+    let held = held_channel(state, sid).is_some_and(|c| c == conversation_id) && drop_held(state, sid);
+    live || held
+}
+
+pub(crate) fn push_held_audio(state: &State, db: &Connection, sid: &str) {
+    let (Some(sfu), Some(held)) = (state.sfu.get(), state.stash.lock().unwrap().get(sid).cloned()) else { return };
+    let Ok(Some(user)) = crate::db::members::user_by_server_id(db, sid) else { return };
+    let (muted, deafened) = user.moderation(crate::time::now_ms());
+    sfu.audio_state(&sfu_room_id(state, &held.voice_channel_id), sid, held.is_muted || muted, held.is_deafened || deafened);
 }
 
 pub(crate) fn on_peer_joined(state: &State, room: &str, user: &str) {
@@ -1120,6 +1154,36 @@ mod peer_tests {
         state.clients.lock().unwrap().get_mut("a").unwrap().voice = Default::default();
         super::on_peer_joined(&state, &room("lounge"), "ua");
         assert_eq!(kicked(), [room("lounge|ua")], "a peer kicked from voice got back in");
+    }
+
+    #[test]
+    fn a_held_call_is_muted_and_ended_like_a_live_one() {
+        let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+        let db = crate::db::open(&dir).unwrap();
+        let sid = crate::db::members::upsert_user(&db, "acct-ada", "Ada", None, 0).unwrap().server_user_id;
+        db.execute("UPDATE users SET is_server_muted = 1 WHERE server_user_id = ?", [&sid]).unwrap();
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        let (sfu, mut rx) = crate::sfu::attached(&state.cfg.server_id);
+        let _ = state.sfu.set(sfu.clone());
+        let mut c = Client::default();
+        (c.voice.has_joined_channel, c.voice.voice_channel_id) = (true, "lounge".into());
+        state.stash.lock().unwrap().insert(sid.clone(), super::stash_of(&c, 0));
+        let room = super::sfu_room_id(&state, "lounge");
+        sfu.track(&room, &sid);
+
+        super::push_held_audio(&state, &db, &sid);
+        assert_eq!(super::held_channel(&state, &sid).as_deref(), Some("lounge"));
+        assert!(super::drop_held(&state, &sid) && !super::drop_held(&state, &sid));
+        assert!(super::held_channel(&state, &sid).is_none() && sfu.tracked(&sid).is_none());
+        let mut sent = vec![];
+        while let Ok(m) = rx.try_recv() {
+            let v: serde_json::Value = serde_json::from_str(m.to_text().unwrap()).unwrap();
+            let d: serde_json::Value = serde_json::from_str(v["data"].as_str().unwrap()).unwrap();
+            sent.push((v["event"].as_str().unwrap().to_string(), d["is_muted"].clone(), d["room_id"].clone()));
+        }
+        assert_eq!(sent, [("user_audio_control".into(), json!(true), json!(room)), ("disconnect_user".into(), json!(null), json!(room))]);
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
