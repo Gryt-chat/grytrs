@@ -60,6 +60,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(gpui::anchored().position(gpui::point(anchor.left(), anchor.top() - px(8.0))).anchor(gpui::Anchor::BottomLeft).child(
                 div()
                     .id("plus-menu")
+                    .occlude()
                     .child(crate::ui::popup_mark())
                     .flex()
                     .flex_col()
