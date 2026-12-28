@@ -26,6 +26,13 @@ pub const TINY_MAX_WIDTH: i64 = 520;
 
 pub const THREAD_PANEL_WIDTH: i64 = 380;
 
+// A side panel sits beside the chat only while the chat keeps this much; past that it opens as a drawer over it.
+pub const DRAWER_CHAT_FLOOR: i64 = 480;
+
+pub fn side_panel_fits(chat_width_with_panel: f32) -> bool {
+    chat_width_with_panel >= DRAWER_CHAT_FLOOR as f32
+}
+
 const MIN_CHAT_BESIDE_THREAD: i64 = 440;
 
 pub fn has_room_for_member_list(
@@ -153,6 +160,12 @@ pub fn has_room_for_settings_rail(window_width: i64, chrome: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_panel_fits_while_the_chat_keeps_its_floor() {
+        assert!(side_panel_fits(DRAWER_CHAT_FLOOR as f32));
+        assert!(!side_panel_fits(DRAWER_CHAT_FLOOR as f32 - 1.0));
+    }
 
     #[test]
     fn the_icon_list_stops_at_the_tiny_window_with_a_mouse() {
