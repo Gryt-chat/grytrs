@@ -4204,7 +4204,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             cx,
         )))
         .children(dm_open.then(|| {
-            let on = !view.dm_info_shut && !view.dm_search;
+            let on = crate::dm_info::shown(view);
             action(
                 "dm-info-toggle",
                 "Conversation info",

@@ -681,6 +681,7 @@ pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
+    pub dm_info_drawer: bool,
     pub dm_full_card: bool,
     pub info_before_call: Option<bool>,
     pub hidden_for_chat: bool,
@@ -1046,7 +1047,7 @@ impl Shared {
     }
 
     pub fn middle_left(&self) -> f32 {
-        voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + if self.left_fold.open() { self.list_width() } else { side_fold::HOVER_PX }
+        voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + if self.left_fold.inline() { self.list_width() } else { side_fold::HOVER_PX }
     }
 
     pub fn voice_room(&self) -> i64 {
@@ -1060,7 +1061,7 @@ impl Shared {
             vg::shown_width(self.voice_stop, self.grip_room()),
             self.voice_stop == vg::Stop::Full || vg::forced_full(widest) || self.dragged_past_chat(),
             if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 },
-            self.left_fold.open(),
+            self.left_fold.inline(),
         );
         if let Some(k) = self.members_drag() {
             return (w - left - 32 - (SIDEBAR_WIDTH + (nl::AVATAR_COLUMN_WIDTH as f32 - SIDEBAR_WIDTH) * k) as i64).max(0);
@@ -1072,7 +1073,7 @@ impl Shared {
     pub fn members_drag(&self) -> Option<f32> {
         use gryt_core::{narrow_layout as nl, voice_grip as vg};
         self.grip_target?;
-        let (w, open) = (self.window_width(), self.left_fold.open());
+        let (w, open) = (self.window_width(), self.left_fold.inline());
         let thread = if self.thread.is_some() { nl::THREAD_PANEL_WIDTH } else { 0 };
         let full = |panel: i64| nl::member_list_mode(w, panel, false, thread, open) == nl::MemberListMode::Full;
         if !full(1) {
@@ -1091,7 +1092,7 @@ impl Shared {
     // The room at Full, where the members list is faces or gone: stops measured here stay put as the list folds.
     pub fn grip_room(&self) -> i64 {
         let w = self.window_width();
-        let mode = gryt_core::narrow_layout::member_list_mode(w, 0, true, 0, self.left_fold.open());
+        let mode = gryt_core::narrow_layout::member_list_mode(w, 0, true, 0, self.left_fold.inline());
         (w - self.middle_left() as i64 - Self::members_width(mode)).max(0)
     }
 
@@ -11690,9 +11691,9 @@ fn members_pane_or_panel(
     scroll: &gpui::ScrollHandle,
     window_zoom: f32,
     cx: &mut Context<Client>,
-) -> gpui::AnyElement {
+) -> (gpui::AnyElement, Option<gpui::AnyElement>) {
     match panel {
-        Some(panel) => panel,
+        Some(panel) => (panel, None),
         None if view.panel == Panel::Messages => {
             dm_info::slot(view, cx)
         }
@@ -13112,7 +13113,7 @@ impl Render for Client {
                 if shown { width as i64 } else { 0 },
                 shown && (voice_full || past_chat),
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
-                view.left_fold.open(),
+                view.left_fold.inline(),
             );
             // A thread is what you came to read, so the member list steps aside even when it would fit.
             let room = mode != gryt_core::narrow_layout::MemberListMode::None && view.thread.is_none();
@@ -13122,6 +13123,14 @@ impl Render for Client {
             st.member_faces = faces;
             if st.right_fold.set_room(room, now_ms()) || changed {
                 window.request_animation_frame();
+            }
+            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { view.list_width() };
+            let chat_with_list = view.window_width() as f32 - (voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list_w) - 16.0;
+            if st.left_fold.set_room(gryt_core::narrow_layout::side_panel_fits(chat_with_list), now_ms()) {
+                window.request_animation_frame();
+            }
+            if dm_info::fits(&st) {
+                st.dm_info_drawer = false;
             }
         }
         // The grip is deferred, so it would paint over any open menu or dialog.
@@ -13168,6 +13177,8 @@ impl Render for Client {
         #[cfg(not(target_os = "linux"))]
         let keyring_banner: Option<gpui::AnyElement> = None;
         let no_servers = self.servers.is_empty();
+        let mut drawers: Vec<gpui::AnyElement> = Vec::new();
+        let drawer_cover = view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view));
         let app = div()
             .key_context("Gryt")
             .track_focus(&text_select::focus_handle(cx))
@@ -13265,7 +13276,8 @@ impl Render for Client {
                         } else {
                             (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.list_width()))
                         };
-                        let list = side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx);
+                        let (list, drawer) = side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx);
+                        drawers.extend(drawer);
                         match side_rail {
                             Some(r) => apple_sidebar(r, Some(list)),
                             None => list,
@@ -13348,7 +13360,7 @@ impl Render for Client {
                         .right(px(16.0))
                         .left(px(chat_left))
                         .flex()
-                        .opacity(1.0 - covered)
+                        .opacity((1.0 - covered) * (1.0 - 0.5 * drawer_cover))
                         .child(ui::scaled(1.0 - 0.06 * covered, chat_slot))
                     .into_any_element();
                     let behind = voice_panel.is_some() && voice_drawn < voice_min;
@@ -13374,10 +13386,15 @@ impl Render for Client {
                         column.child(chat_layer).children(voice_panel).children(grip).into_any_element()
                     }
                 }])
-                .chain((!view.tiny()).then(|| members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx)))
+                .chain((!view.tiny()).then(|| {
+                    let (pane, drawer) = members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx);
+                    drawers.extend(drawer);
+                    pane
+                }))
                 .collect();
                 with_banners(&view, row, cx) }
             }})
+            .children(drawers)
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
                 let card = div().on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {

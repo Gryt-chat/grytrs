@@ -28,16 +28,44 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     })
 }
 
+static DRAWER_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 pub fn toggle(st: &mut Shared) {
-    st.dm_info_shut = !st.dm_info_shut && !st.dm_search;
+    if !fits(st) {
+        // The press that reached this button already shut the drawer as a press outside it.
+        if crate::now_ms() - DRAWER_CLOSED.load(std::sync::atomic::Ordering::Relaxed) >= 100 {
+            st.dm_info_drawer = !st.dm_info_drawer || st.dm_search;
+        }
+    } else {
+        st.dm_info_shut = !st.dm_info_shut && !st.dm_search;
+    }
     st.dm_search = false;
     st.dm_full_card = false;
 }
 
-pub fn slot(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn fits(view: &Shared) -> bool {
+    let list = if view.left_fold.inline() { crate::dm_space::WIDTH } else { crate::side_fold::HOVER_PX };
+    let chat = view.window_width() as f32 - (crate::voice_view::MIDDLE_LEFT - crate::SIDEBAR_WIDTH + list) - 16.0;
+    gryt_core::narrow_layout::side_panel_fits(chat - PANEL_WIDTH - 16.0)
+}
+
+pub fn shown(view: &Shared) -> bool {
+    (if fits(view) { !view.dm_info_shut } else { view.dm_info_drawer }) && !view.dm_search
+}
+
+pub fn drawer_amount(view: &Shared) -> f32 {
+    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !fits(view);
+    crate::chat_motion::amount("dm-info-drawer", open, gryt_core::spring::PANEL)
+}
+
+pub fn slot(view: &Shared, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
+    if !fits(view) {
+        let placeholder = div().flex_none().h_full().ml(px(-16.0)).child(crate::probe::probe("dm-info-drawer")).into_any_element();
+        return (placeholder, drawer(view, cx));
+    }
     let open = !view.dm_info_shut;
     let a = crate::chat_motion::follow("dm-info", open, gryt_core::spring::PANEL);
-    match panel(view, cx) {
+    let slot = match panel(view, cx) {
         Some(panel) => div()
             .flex()
             .flex_none()
@@ -48,7 +76,25 @@ pub fn slot(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .child(div().flex().flex_none().h_full().w(px(PANEL_WIDTH)).when(!open, |d| d.occlude()).child(panel))
             .into_any_element(),
         None => div().into_any_element(),
+    };
+    (slot, None)
+}
+
+fn drawer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let a = drawer_amount(view);
+    if a <= 0.0 {
+        return None;
     }
+    let at = crate::probe::bounds("dm-info-drawer")?;
+    let panel = panel(view, cx)?;
+    let x = at.right() - px(PANEL_WIDTH - 16.0 * (1.0 - a));
+    let shut = cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+        DRAWER_CLOSED.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
+        this.shared.lock().expect("ui state").dm_info_drawer = false;
+        cx.notify();
+    });
+    let drawer = crate::side_fold::drawer_box(at.size.height, PANEL_WIDTH, a, panel).id("dm-info-drawer-box").on_mouse_down_out(shut);
+    Some(gpui::anchored().position(gpui::point(x, at.top())).child(drawer).into_any_element())
 }
 
 fn aside() -> gpui::Stateful<gpui::Div> {
