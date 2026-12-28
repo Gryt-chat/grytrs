@@ -34,7 +34,7 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
         return error(conn, "invalid_nickname", "Nickname too long (max 50).");
     }
     let host = conn.host.as_deref().filter(|h| !h.is_empty()).unwrap_or("unknown");
-    let invite = p.get("inviteCode").and_then(Value::as_str).map(|s| js::trim(s).to_string());
+    let invite = p.get("inviteCode").and_then(Value::as_str).map(|s| js::trim(s).to_lowercase());
     let bot = js::truthy(p.get("bot")).then(|| {
         let b = &p["bot"];
         let text = |k: &str| b.get(k).and_then(Value::as_str).map(String::from);

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -20,6 +20,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use crate::auth::identity::Challenges;
 use crate::auth::server_key::ServerKey;
 use crate::db::{self, WriteProbe};
+use crate::lock::Mutex;
 use crate::{Config, cors, socket, time};
 
 pub(crate) type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
@@ -416,7 +417,7 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
 }
 
 fn request_ip(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> String {
-    let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+    let forwarded = req.headers().get_all("x-forwarded-for").iter().map(|v| String::from_utf8_lossy(v.as_bytes())).collect::<Vec<_>>().join(",");
     crate::address::client_ip(&peer.ip().to_string(), &forwarded, state.cfg.trusted_proxy_hops)
 }
 
@@ -524,7 +525,7 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
     } else if let Some(rest) = mounted_rest("/api/messages") {
         crate::rest::messages(state, auth, at, req.method(), &rest, req.uri().query())
     } else if let Some(code) = (req.method() == Method::GET).then(|| invite_code(raw)).flatten() {
-        crate::invites::preview(state, &percent_decode(code))
+        crate::invites::preview(state, &percent_decode(code), &request_ip(&req, state, peer))
     } else {
         route_table(&req, state, &path, host.as_deref())
     };
@@ -595,7 +596,6 @@ fn health(state: &State) -> Res {
     });
     let unhealthy = match &state.db {
         None => Some("init failed"),
-        Some(conn) if conn.is_poisoned() => Some("poisoned"),
         Some(conn) => (!writable(state, conn)).then_some("not writable"),
     };
     let Some(detail) = unhealthy else { return json(StatusCode::OK, &body) };
@@ -606,12 +606,12 @@ fn health(state: &State) -> Res {
 }
 
 fn writable(state: &State, conn: &Mutex<rusqlite::Connection>) -> bool {
-    let mut probed = state.probed.lock().unwrap_or_else(|e| e.into_inner());
+    let mut probed = state.probed.lock().unwrap();
     if probed.0.is_some_and(|at| at.elapsed() < WRITE_PROBE_INTERVAL) {
         return probed.1;
     }
     probed.0 = Some(Instant::now());
-    let result = db::probe_write(&conn.lock().unwrap_or_else(|e| e.into_inner()));
+    let result = db::probe_write(&conn.lock().unwrap());
     if result != WriteProbe::Busy {
         let now = result == WriteProbe::Ok;
         if probed.1 && !now {
@@ -734,7 +734,7 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
     };
     let accept = derive_accept_key(key.as_bytes());
     let host = (header(req, "host").map(String::from), header(req, "user-agent").map(String::from));
-    let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+    let forwarded = req.headers().get_all("x-forwarded-for").iter().map(|v| String::from_utf8_lossy(v.as_bytes())).collect::<Vec<_>>().join(",");
     let hops = state.cfg.trusted_proxy_hops;
     let from = (crate::address::client_ip(&peer.ip().to_string(), &forwarded, hops), crate::address::is_own(&forwarded, hops));
     let slot = if !crate::address::is_public(&from.0) { None } else {

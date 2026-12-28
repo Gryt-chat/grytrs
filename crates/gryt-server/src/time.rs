@@ -56,7 +56,7 @@ pub fn parse_iso(s: &str) -> Option<i64> {
         ms += ((h * 60 + mi) * 60 + sec) * 1000;
         match &s[i..] {
             "" | "Z" => {}
-            z if z.len() == 6 && (z.starts_with('+') || z.starts_with('-')) && &z[3..4] == ":" => {
+            z if z.len() == 6 && (z.starts_with('+') || z.starts_with('-')) && z.as_bytes()[3] == b':' => {
                 let off = (num(i + 1..i + 3)? * 60 + num(i + 4..i + 6)?) * 60_000;
                 ms -= if z.starts_with('+') { off } else { -off };
             }
@@ -91,6 +91,7 @@ mod tests {
         assert_eq!(p("2026-11-26T00:00:00.123Z"), Some("2026-11-26T00:00:00.123Z".into()));
         assert_eq!(p("2026-11-26T01:30:00+01:30"), Some("2026-11-26T00:00:00.000Z".into()));
         assert_eq!(p("2026-11-26T00:00:00.1234567Z"), Some("2026-11-26T00:00:00.123Z".into()));
+        assert_eq!(p("2026-11-26T00:00:00+1\u{e9}23"), None);
         assert_eq!(p("2000-02-29"), Some("2000-02-29T00:00:00.000Z".into()));
         assert_eq!(p("2001-02-29"), Some("2001-03-01T00:00:00.000Z".into()));
         assert_eq!(p("2026-11-26T24:00:00Z"), Some("2026-11-27T00:00:00.000Z".into()));
