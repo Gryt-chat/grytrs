@@ -421,6 +421,12 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                     conn.emit("server:error", json!({ "error": "not_found", "message": "That message has not been reported." }));
                     return Ok(());
                 }
+                if let Some(c) = &conversation_id
+                    && crate::readme::is_page(&db, c, &message_id)?
+                {
+                    conn.emit("server:error", json!({ "error": "readme_page", "message": "This is a page, not a message. Delete it from the page itself." }));
+                    return Ok(());
+                }
                 resolve_for_message(&db, &message_id, "deleted", me, conversation_id.as_deref())?;
                 if let Some(c) = &conversation_id
                     && let Some(message) = crate::db::messages::message_by_id(&db, c, &message_id)?
@@ -444,9 +450,10 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                     return Ok(());
                 }
                 resolve_for_message(&db, &message_id, "deleted", me, None)?;
+                let not_a_page = crate::readme::and_not_a_page(&db)?;
                 let deleted: Vec<(String, String)> =
-                    db.prepare("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?")?.query_map([&target], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-                db.execute("DELETE FROM messages WHERE sender_server_id = ?", [&target])?;
+                    db.prepare(&format!("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?{not_a_page}"))?.query_map([&target], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+                db.execute(&format!("DELETE FROM messages WHERE sender_server_id = ?{not_a_page}"), [&target])?;
                 crate::message_cache::reset(state);
                 for a in aggregated(&db)? {
                     if a.first.sender == target {

@@ -230,6 +230,33 @@ pub(crate) fn gone(state: &State, conn_id: &str) {
     }
 }
 
+// Whoever may no longer change pages stops editing the ones they have open. The last one out leaves the draft for later.
+pub(crate) fn drop_editors(state: &State, db: &Connection, may_not: impl Fn(&str) -> bool) {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut emptied: Vec<(String, Draft)> = Vec::new();
+    {
+        let mut drafts = state.drafts.lock().unwrap();
+        for (page, d) in drafts.iter_mut() {
+            let gone: Vec<String> = d.editors.iter().filter(|(_, e)| may_not(&e.sid)).map(|(id, _)| id.clone()).collect();
+            for id in gone {
+                d.editors.remove(&id);
+                out.push((page.clone(), id));
+            }
+        }
+        let empty: Vec<String> = drafts.iter().filter(|(_, d)| d.editors.is_empty()).map(|(page, _)| page.clone()).collect();
+        emptied.extend(empty.into_iter().filter_map(|page| drafts.remove(&page).map(|d| (page, d))));
+    }
+    for (page, d) in &emptied {
+        write(db, page, d);
+    }
+    for (page, id) in out {
+        tell_others(state, &page, &id, "readme:draft:left", json!({ "pageId": page, "connId": id }));
+        for c in sockets(state, std::iter::once(id)) {
+            c.emit("server:error", json!({ "error": "forbidden", "message": "You can't edit pages here any more.", "permission": "manage_channels" }));
+        }
+    }
+}
+
 // The last one out writes the draft down, so it's there the next time somebody edits.
 fn leave_page(state: &State, conn_id: &str, page_id: &str) {
     let last = {
@@ -293,6 +320,33 @@ pub(crate) fn deleted(state: &State, db: &Connection, page_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_editor_who_may_not_edit_is_dropped_and_the_draft_is_kept() {
+        let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+        let db = crate::db::open(&dir).unwrap();
+        let state = State::new(crate::Config::from_map(&Default::default()), None);
+        crate::message_cache::reset(&state);
+        db.execute_batch("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('c', 'p', 'u1', 'old', 'x'), ('c', 'm', 'u1', 'hi', 'x')").unwrap();
+        db.execute_batch("INSERT INTO readme.books (channel_id) VALUES ('c'); INSERT INTO readme.pages (page_id, channel_id, position, title, changed_at) VALUES ('p', 'c', 10, 'Page', 'x')").unwrap();
+        let editor = |sid: &str| Editor { sid: sid.into(), name: String::new(), cursor: None };
+        let editors = [("a".to_string(), editor("u1")), ("b".to_string(), editor("u2"))].into_iter().collect();
+        state.drafts.lock().unwrap().insert("p".into(), Draft { channel_id: "c".into(), text: "new".into(), title: "Page".into(), editors, ..Default::default() });
+        drop_editors(&state, &db, |sid| sid == "u1");
+        assert_eq!(state.drafts.lock().unwrap()["p"].editors.keys().collect::<Vec<_>>(), ["b"]);
+        drop_editors(&state, &db, |sid| sid == "u2");
+        assert!(state.drafts.lock().unwrap().is_empty());
+        assert_eq!(db.query_row("SELECT text FROM readme.drafts WHERE page_id = 'p'", [], |r| r.get::<_, String>(0)).unwrap(), "new");
+
+        let (deleted, _) = crate::db::messages::purge_user_content(&db, "u1").unwrap();
+        assert_eq!(deleted, [("c".to_string(), "m".to_string())]);
+        assert!(crate::readme::is_page(&db, "c", "p").unwrap() && !crate::readme::is_page(&db, "c", "m").unwrap());
+        assert!(!crate::readme::agree(&db, "u2", "p").unwrap() && !crate::readme::agree(&db, "u2", "nope").unwrap());
+        db.execute("UPDATE readme.pages SET gate_since = 'x'", []).unwrap();
+        assert!(crate::readme::agree(&db, "u2", "p").unwrap() && !crate::readme::agree(&db, "u2", "p").unwrap());
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn two_edits_on_one_rev_both_land() {

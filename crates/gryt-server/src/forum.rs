@@ -100,6 +100,10 @@ pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
             }
             Ok(_) => {}
         }
+        if crate::readme::is_book(&db, conversation_id)? {
+            refuse(json!({ "error": "readme_channel", "message": "This channel holds pages. You can't write in it." }));
+            return Ok(());
+        }
         if !permissions::may_in_channel(&db, conversation_id, Some(sid), "send_messages", Some(gryt)) {
             refuse(json!({ "error": "forbidden", "message": "This channel is read-only for your role.", "permission": "send_messages" }));
             return Ok(());
