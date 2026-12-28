@@ -103,6 +103,10 @@ async fn read_head<S: AsyncRead + Unpin>(s: &mut S, buf: &mut Vec<u8>) -> Result
     }
 }
 
+async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Failure> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| Failure::Failed(e.to_string()))
+}
+
 async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize, cut: bool, until_head: Option<&[String]>) -> Result<Vec<u8>, Failure> {
     let header = |k: &str| head.headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     let chunked = header("transfer-encoding").is_some_and(|t| t.to_lowercase().contains("chunked"));
@@ -128,8 +132,11 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
         };
         let Some(read) = read else {
             looked = Some(buf.len());
-            if until_head.is_some_and(|codings| head_ended(&buf, chunked, codings, cap)) {
-                break;
+            if let Some(codings) = until_head {
+                let (so_far, codings) = (buf.clone(), codings.to_vec());
+                if off_thread(move || head_ended(&so_far, chunked, &codings, cap)).await? {
+                    break;
+                }
             }
             continue;
         };
@@ -175,8 +182,14 @@ fn dechunk(buf: &[u8], chunked: bool, cut: bool) -> Result<Vec<u8>, Failure> {
     }
 }
 
+// As many as undici takes.
+const MAX_CODINGS: usize = 5;
+
 fn codings(coding: Option<&str>) -> Result<Vec<String>, Failure> {
     let codings: Vec<String> = coding.unwrap_or("").to_lowercase().split(',').map(|c| c.trim().to_string()).collect();
+    if codings.len() > MAX_CODINGS {
+        return Err(Failure::Failed("too many content encodings".into()));
+    }
     match codings.iter().find(|c| !matches!(c.as_str(), "" | "identity" | "gzip" | "x-gzip" | "deflate")) {
         Some(bad) => Err(Failure::Failed(format!("refused Content-Encoding {bad}"))),
         None => Ok(codings),
@@ -223,7 +236,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, li
         return Err(Failure::TooLarge);
     }
     let raw = read_body(&mut s, buf, &head, if cut { max } else { max + HEAD_MAX }, cut, until_head.then_some(&codings[..])).await?;
-    let body = decode(raw, &codings, max, cut)?;
+    let body = off_thread(move || decode(raw, &codings, max, cut)).await??;
     if !cut && body.len() > max {
         return Err(Failure::TooLarge);
     }
@@ -288,6 +301,13 @@ async fn fetch_as(start: &str, accept: &str, limit: Limit, agent: &str, headers:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_body_is_encoded_at_most_five_times() {
+        assert_eq!(super::codings(Some("gzip, deflate")).unwrap(), ["gzip", "deflate"]);
+        assert!(super::codings(Some(&["gzip"; 5].join(","))).is_ok());
+        assert!(super::codings(Some(&["gzip"; 6].join(","))).is_err());
+    }
+
     #[test]
     fn hosts_and_addresses_read_as_ts_does() {
         for h in ["localhost", "LOCALHOST", "a.localhost", "x.internal", "127.0.0.1", "10.1.2.3", "[::1]", "[::ffff:10.0.0.1]", "[fe80::1]", "169.254.169.254", "0.0.0.0", "[::]", "metadata.google.internal"] {

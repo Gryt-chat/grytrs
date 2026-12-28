@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use gryt_image_worker::reencode::{Use, reencode};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
 use crate::http::State;
@@ -10,6 +10,10 @@ pub(crate) const STALE_MS: i64 = 7 * 24 * 3600 * 1000;
 // Viewing a stale preview refetches it, so this many days without a refetch means nobody has looked.
 pub(crate) const UNSEEN_MS: i64 = 90 * 24 * 3600 * 1000;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CARDS: i64 = 5_000;
+const MAX_TEXT: usize = 1_000;
+const MAX_DESCRIPTION: usize = 4_000;
+const MAX_LINK: usize = 4_096;
 
 pub(crate) struct Image {
     pub id: String,
@@ -27,6 +31,24 @@ pub(crate) fn load(state: &State, url: &str) -> Option<(Map<String, Value>, i64)
     Some((serde_json::from_str::<Value>(&card).ok()?.as_object()?.clone(), at))
 }
 
+// Sites write whole articles into these; an app shows a few lines.
+pub(crate) fn shorten(card: &mut Map<String, Value>) {
+    for (k, v) in card.iter_mut() {
+        let Value::String(s) = v else { continue };
+        match k.as_str() {
+            "url" => {}
+            "image" | "favicon" | "oembedUrl" if s.len() > MAX_LINK => *v = Value::Null,
+            "image" | "favicon" | "oembedUrl" => {}
+            _ => {
+                if let Some((end, _)) = s.char_indices().nth(if k == "description" { MAX_DESCRIPTION } else { MAX_TEXT }) {
+                    s.truncate(end);
+                    s.push('…');
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn save(state: &State, url: &str, card: &Map<String, Value>, image: Option<&Image>) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
@@ -42,6 +64,9 @@ pub(crate) fn save(state: &State, url: &str, card: &Map<String, Value>, image: O
     }
     if let Some(old) = old.filter(|k| Some(k) != image.map(|i| &i.key)) {
         drop_unused(&db, &state.cfg.data_dir, &old);
+    }
+    if let Err(e) = cap_cards(&db, &state.cfg.data_dir, MAX_CARDS) {
+        eprintln!("[link-preview] card cap failed {e}");
     }
     if image.is_some()
         && let Err(e) = cap(&db, &state.cfg.data_dir, MAX_BYTES)
@@ -77,7 +102,15 @@ fn drop_unused(db: &Connection, data_dir: &std::path::Path, key: &str) {
 }
 
 pub(crate) fn prune(db: &Connection, data_dir: &std::path::Path, now: i64) -> rusqlite::Result<usize> {
-    let cutoff = now - UNSEEN_MS;
+    fetched_before(db, data_dir, now - UNSEEN_MS)
+}
+
+fn cap_cards(db: &Connection, data_dir: &std::path::Path, max: i64) -> rusqlite::Result<usize> {
+    let oldest_kept: Option<i64> = db.query_row("SELECT fetched_at FROM link_previews ORDER BY fetched_at DESC LIMIT 1 OFFSET ?", [max - 1], |r| r.get(0)).optional()?;
+    oldest_kept.map_or(Ok(0), |at| fetched_before(db, data_dir, at))
+}
+
+fn fetched_before(db: &Connection, data_dir: &std::path::Path, cutoff: i64) -> rusqlite::Result<usize> {
     let keys: Vec<String> =
         db.prepare("SELECT image_key FROM link_previews WHERE fetched_at < ? AND image_key IS NOT NULL")?.query_map([cutoff], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let gone = db.execute("DELETE FROM link_previews WHERE fetched_at < ?", [cutoff])?;
@@ -207,6 +240,30 @@ mod tests {
         let mut again = Map::new();
         keep(&s, &mut again, "lp-test", None).await.unwrap();
         assert_eq!(again["imagePalette"], card["imagePalette"]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_card_keeps_a_few_lines_of_text_and_the_newest_cards_stay() {
+        let long = "å".repeat(9_000);
+        let mut card = json!({ "url": long, "title": long, "description": long, "image": format!("https://example.com/{long}"), "favicon": "https://example.com/a.ico", "status": 200 }).as_object().unwrap().clone();
+        shorten(&mut card);
+        let len = |k: &str| card[k].as_str().unwrap().chars().count();
+        assert_eq!((len("url"), len("title"), len("description")), (9_000, 1_001, 4_001));
+        assert_eq!((&card["image"], &card["favicon"], &card["status"]), (&Value::Null, &json!("https://example.com/a.ico"), &json!(200)));
+
+        let dir = std::env::temp_dir().join(format!("gryt-link-cards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = state(&dir);
+        for i in 0..5 {
+            save(&s, &format!("https://example.com/{i}"), &card, None);
+            s.db.as_ref().unwrap().lock().unwrap().execute("UPDATE link_previews SET fetched_at = ? WHERE url = ?", rusqlite::params![i, format!("https://example.com/{i}")]).unwrap();
+        }
+        let db = s.db.as_ref().unwrap().lock().unwrap();
+        assert_eq!((cap_cards(&db, &dir, 5).unwrap(), cap_cards(&db, &dir, 2).unwrap()), (0, 3));
+        assert!(fetched_at(&db, "https://example.com/3").is_some() && fetched_at(&db, "https://example.com/2").is_none());
+        drop(db);
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
     }
