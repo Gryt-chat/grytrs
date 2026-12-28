@@ -5,6 +5,7 @@ use crate::db::members;
 use crate::db::messages::{self as msgs, Message};
 use crate::http::State;
 use crate::permissions;
+use crate::profanity::{Outcome, ProfanityMode};
 use crate::send::{channel_recipients, dm_recipients, require_auth, with_sender};
 use crate::socket::Conn;
 
@@ -302,6 +303,12 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to edit messages here.", "permission": "edit_own_messages" }));
             return Ok(());
         }
+        let cfg = members::server_config(db).ok().flatten();
+        let dm_members = if is_dm { crate::dm::member_ids(db, &conversation_id)? } else { Vec::new() };
+        if is_dm && let Some(why) = crate::send::dm_refusal(db, cfg.as_ref(), &conversation_id, &dm_members, sid, gryt)? {
+            conn.emit("chat:error", why);
+            return Ok(());
+        }
         let old: Vec<String> = message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         let added: Vec<Value> = wanted.iter().flatten().filter(|id| !old.contains(id)).map(|id| Value::from(id.as_str())).collect();
         if !added.is_empty() {
@@ -309,14 +316,13 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
                 return Ok(());
             }
-            let cfg = members::server_config(db).ok().flatten();
             if let Some(why) = crate::send::file_refusal(db, cfg.as_ref(), sid, gryt, &added)? {
                 conn.emit("chat:error", why);
                 return Ok(());
             }
             let files = added.len() as f64;
             let spam = if is_dm {
-                let recipients = crate::dm::member_ids(db, &conversation_id)?.into_iter().filter(|m| m != sid).collect();
+                let recipients = dm_members.iter().filter(|m| *m != sid).cloned().collect();
                 crate::spam::Send::Dm { conversation_id: conversation_id.clone(), recipients, size: 0.0, new_conversation: false, attachments: files }
             } else {
                 crate::spam::Send::Channel { conversation_id: conversation_id.clone(), text: String::new(), user_mentions: 0.0, mass_mentions: 0.0, role_mentions: 0.0, may_mention_everyone: false, attachments: files }
@@ -329,12 +335,25 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 return Ok(());
             }
         }
-        let edited = if text.is_empty() {
+        let mut edited = if text.is_empty() {
             String::new()
         } else {
             let rights = crate::send::mention_rights(db, &conversation_id, sid, gryt, is_dm, text)?;
             crate::mentions::canonicalize(text, &rights).text
         };
+        let mut profanity_matches = None;
+        if let Some(c) = cfg.as_ref().filter(|c| c.profanity_mode != ProfanityMode::Off && !edited.is_empty()) {
+            match crate::profanity::process(&edited, c.profanity_mode, c.censor_style) {
+                Outcome::Reject => {
+                    conn.emit("chat:error", "Message blocked: contains profanity.".into());
+                    return Ok(());
+                }
+                Outcome::Pass { text, matches } => {
+                    edited = text;
+                    profanity_matches = matches.map(crate::send::match_list);
+                }
+            }
+        }
         let stored = Some(edited.as_str()).filter(|t| !t.is_empty());
         let files = wanted.as_ref().filter(|w| !w.is_empty()).map(|w| json!(w).to_string());
         let changed = db.execute(
@@ -356,7 +375,7 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         crate::link_preview::warm(state, db, &auth, &edited);
         let record = updated.clone();
         let user = members::user_by_server_id(db, sid)?;
-        let enriched = match &user {
+        let mut enriched = match &user {
             Some(_) => with_sender(updated, user.as_ref()),
             None => {
                 let mut m = updated;
@@ -366,8 +385,12 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 m
             }
         };
+        if let Some(m) = profanity_matches {
+            enriched.insert("profanity_matches".into(), m);
+        }
         let enriched = Value::Object(crate::chat::enrich_attachments(state, db, vec![enriched])?.pop().unwrap_or_default());
-        for r in recipients(state, db, &conversation_id, is_dm)? {
+        let readers = if is_dm { dm_recipients(state, db, &dm_members, Some(sid))? } else { channel_recipients(state, db, &conversation_id, None)? };
+        for r in readers {
             r.emit("chat:edited", enriched.clone());
         }
         if !is_dm {

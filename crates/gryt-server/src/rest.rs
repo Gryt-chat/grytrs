@@ -19,11 +19,15 @@ fn number(s: &str) -> f64 {
 pub(crate) fn members(state: &State, auth: Option<&str>, host: &str, method: &Method, rest: &str) -> Res {
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let db = db.lock().unwrap();
-    if let Err(res) = crate::api::bearer(state, &db, auth, host) {
-        return crate::metrics::mark(res, crate::metrics::Counted::Within("/api/members"));
-    }
+    let p = match crate::api::bearer(state, &db, auth, host) {
+        Ok(p) => p,
+        Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Within("/api/members")),
+    };
     if !matches!(*method, Method::GET | Method::HEAD) || !matches!(rest, "" | "/") {
         return crate::http::cannot(method, &format!("/api/members{rest}"));
+    }
+    if let Err(res) = crate::api::may(&db, &p, "view_members") {
+        return res;
     }
     let rows = db.prepare("SELECT server_user_id, nickname, last_seen, is_active FROM users").and_then(|mut st| {
         st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<i64>>(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()
@@ -90,7 +94,11 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
         return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "ERR_SQLITE_ERROR", "message": "datatype mismatch" }));
     }
     match crate::db::messages::list_messages(&db, &id, limit as i64, before.as_deref()) {
-        Ok(items) => json(StatusCode::OK, &json!({ "items": items })),
+        Ok(items) => {
+            let now = crate::time::now_ms();
+            let items: Vec<_> = items.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&p.server_user_id), now)).collect();
+            json(StatusCode::OK, &json!({ "items": items }))
+        }
         Err(e) => failed(e),
     }
 }

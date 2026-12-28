@@ -30,36 +30,37 @@ struct Report {
 fn pending(db: &Connection) -> rusqlite::Result<Vec<Report>> {
     let mut stmt = db.prepare(
         "SELECT report_id, message_id, conversation_id, reporter_server_user_id, message_text, message_attachments, message_sender_server_id,
-                message_sender_nickname, unverified, status, created_at FROM reports ORDER BY created_at DESC LIMIT ?",
+                message_sender_nickname, unverified, created_at FROM reports WHERE COALESCE(status, 'pending') = 'pending' ORDER BY created_at DESC",
     )?;
-    let rows = stmt.query_map([100], |r| {
-        let status: Option<String> = r.get(9)?;
+    let rows = stmt.query_map([], |r| {
         let attachments: Option<String> = r.get(5)?;
-        Ok((
-            status.unwrap_or("pending".into()),
-            Report {
-                report_id: r.get(0)?,
-                message_id: r.get(1)?,
-                conversation_id: r.get(2)?,
-                reporter: r.get(3)?,
-                text: r.get(4)?,
-                attachments: attachments.filter(|a| !a.is_empty()).and_then(|a| serde_json::from_str(&a).ok()),
-                sender: r.get(6)?,
-                sender_nickname: r.get(7)?,
-                unverified: r.get::<_, Option<i64>>(8)? == Some(1),
-                created_at: r.get(10)?,
-            },
-        ))
+        Ok(Report {
+            report_id: r.get(0)?,
+            message_id: r.get(1)?,
+            conversation_id: r.get(2)?,
+            reporter: r.get(3)?,
+            text: r.get(4)?,
+            attachments: attachments.filter(|a| !a.is_empty()).and_then(|a| serde_json::from_str(&a).ok()),
+            sender: r.get(6)?,
+            sender_nickname: r.get(7)?,
+            unverified: r.get::<_, Option<i64>>(8)? == Some(1),
+            created_at: r.get(9)?,
+        })
     })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().filter(|(s, _)| s == "pending").map(|(_, r)| r).collect())
+    rows.collect()
+}
+
+fn already_reported(db: &Connection, message_id: &str, reporter: &str) -> rusqlite::Result<bool> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM reports WHERE message_id = ? AND reporter_server_user_id = ? AND COALESCE(status, 'pending') = 'pending')", [message_id, reporter], |r| r.get(0))
 }
 
 fn resolve_for_message(db: &Connection, message_id: &str, resolution: &str, by: &str, conversation_id: Option<&str>) -> rusqlite::Result<()> {
-    let now = crate::time::iso_now();
-    for r in pending(db)?.into_iter().filter(|r| r.message_id == message_id && conversation_id.is_none_or(|c| c == r.conversation_id)) {
-        db.execute("UPDATE reports SET status = ?, resolved_by_server_user_id = ?, resolved_at = ? WHERE report_id = ?", params![resolution, by, now, r.report_id])?;
-    }
-    Ok(())
+    db.execute(
+        "UPDATE reports SET status = ?1, resolved_by_server_user_id = ?2, resolved_at = ?3
+         WHERE message_id = ?4 AND (?5 IS NULL OR conversation_id = ?5) AND COALESCE(status, 'pending') = 'pending'",
+        params![resolution, by, crate::time::iso_now(), message_id, conversation_id],
+    )
+    .map(drop)
 }
 
 struct Aggregate {
@@ -72,9 +73,11 @@ struct Aggregate {
 
 fn aggregated(db: &Connection) -> rusqlite::Result<Vec<Aggregate>> {
     let mut out: Vec<Aggregate> = Vec::new();
+    let mut at_message: HashMap<(String, String), usize> = HashMap::new();
     for r in pending(db)? {
         let at = crate::time::parse_iso(&r.created_at).unwrap_or(0);
-        if let Some(a) = out.iter_mut().find(|a| a.first.conversation_id == r.conversation_id && a.first.message_id == r.message_id) {
+        let i = *at_message.entry((r.conversation_id.clone(), r.message_id.clone())).or_insert(out.len());
+        if let Some(a) = out.get_mut(i) {
             if !a.reporters.contains(&r.reporter) {
                 a.reporters.push(r.reporter.clone());
             }
@@ -137,7 +140,7 @@ fn report_mls_copy(db: &Connection, conn: &Conn, reporter: &str, conversation_id
         chat_error(conn, "You cannot report your own message".into());
         return Ok(());
     }
-    if pending(db)?.iter().any(|r| r.message_id == message_id && r.reporter == reporter) {
+    if already_reported(db, message_id, reporter)? {
         conn.emit("report:already_reported", json!({ "messageId": message_id }));
         return Ok(());
     }
@@ -184,7 +187,7 @@ pub(crate) fn report_message(state: &State, conn: &Conn, p: &Value) {
             chat_error(conn, "You cannot report your own message".into());
             return Ok(());
         }
-        if pending(&db)?.iter().any(|r| r.message_id == message_id && r.reporter == me) {
+        if already_reported(&db, &message_id, me)? {
             conn.emit("report:already_reported", json!({ "messageId": p["messageId"] }));
             return Ok(());
         }
@@ -389,7 +392,7 @@ pub(crate) fn tell_purged(state: &State, db: &Connection, target: &str, affected
 }
 
 fn was_reported(db: &Connection, conversation_id: &str, message_id: &str) -> rusqlite::Result<bool> {
-    db.query_row("SELECT EXISTS(SELECT 1 FROM reports WHERE conversation_id = ? AND message_id = ?)", [conversation_id, message_id], |r| r.get(0))
+    db.query_row("SELECT EXISTS(SELECT 1 FROM reports WHERE conversation_id = ? AND message_id = ? AND COALESCE(status, 'pending') = 'pending')", [conversation_id, message_id], |r| r.get(0))
 }
 
 pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
@@ -558,14 +561,31 @@ pub(crate) fn resolve_user(state: &State, conn: &Conn, p: &Value) {
 
 #[cfg(test)]
 mod resolve_tests {
-    use super::was_reported;
+    use super::{aggregated, resolve_for_message, was_reported};
 
     #[test]
-    fn only_a_reported_message_counts_as_reported() {
+    fn a_report_counts_until_it_is_resolved_however_many_came_after() {
         let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE reports (conversation_id TEXT, message_id TEXT); INSERT INTO reports VALUES ('general', 'm1');").unwrap();
+        db.execute_batch(include_str!("db/schema.sql")).unwrap();
+        let add = |id: &str, message: &str, at: i64| {
+            db.execute(
+                "INSERT INTO reports (report_id, message_id, conversation_id, reporter_server_user_id, message_sender_server_id, status, created_at) VALUES (?, ?, 'general', 'u1', 'u2', 'pending', ?)",
+                [id.to_string(), message.to_string(), crate::time::iso(at)],
+            )
+            .unwrap();
+        };
+        add("r-first", "m1", 0);
+        for i in 0..150 {
+            add(&format!("r{i}"), &format!("n{i}"), 1_000 + i);
+        }
+        assert_eq!(aggregated(&db).unwrap().len(), 151);
         assert!(was_reported(&db, "general", "m1").unwrap());
         assert!(!was_reported(&db, "general", "m2").unwrap());
         assert!(!was_reported(&db, "dm_a", "m1").unwrap());
+        resolve_for_message(&db, "m1", "approved", "mod", Some("dm_a")).unwrap();
+        assert!(was_reported(&db, "general", "m1").unwrap());
+        resolve_for_message(&db, "m1", "approved", "mod", None).unwrap();
+        assert!(!was_reported(&db, "general", "m1").unwrap());
+        assert_eq!(aggregated(&db).unwrap().len(), 150);
     }
 }
