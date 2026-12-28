@@ -33,7 +33,10 @@ pub(crate) fn to_verified(state: &State, event: &str, data: Value) {
 
 fn finish(state: &State, conn: &Conn, done: rusqlite::Result<bool>, event: &str, error: &str, message: &str) {
     match done {
-        Ok(true) => crate::details::broadcast_ui_update(state),
+        Ok(true) => {
+            crate::channels_admin::refresh_access(state);
+            crate::details::broadcast_ui_update(state);
+        }
         Ok(false) => {}
         Err(e) => {
             eprintln!("{event} failed {e}");

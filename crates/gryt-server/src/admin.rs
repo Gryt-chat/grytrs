@@ -285,6 +285,7 @@ pub(crate) fn deafen(state: &State, conn: &Conn, p: &Value) {
                 crate::moderation::push_audio(state, c);
             }
         }
+        crate::voice::push_held_audio(state, &db, target);
         let action = if deafened { "server_deafen" } else { "server_undeafen" };
         audit(&db, Some(&auth.server_user_id), action, Some(target), None);
         conn.emit("server:deafen:success", json!({ "targetServerUserId": target, "deafened": deafened }));

@@ -211,7 +211,12 @@ pub(crate) fn decide(state: &State, conn: &Conn, p: &Value) {
             return Ok(None);
         }
         let Some(rank) = rank_of(conn, &st, p) else { return Ok(None) };
-        let Some(b) = decide_bot(db, crate::js::trim(bot_id), decision == "approved", &auth.server_user_id, &grant, rank)? else {
+        let bot_id = crate::js::trim(bot_id);
+        if by(db, "bot_id", bot_id)?.is_some_and(|b| !may_change(b.rank, rank, st.rank)) {
+            fail(conn, "forbidden", "Cannot change a bot to or from your own rank or above.");
+            return Ok(None);
+        }
+        let Some(b) = decide_bot(db, bot_id, decision == "approved", &auth.server_user_id, &grant, rank)? else {
             fail(conn, "bot_missing", "No such bot.");
             return Ok(None);
         };

@@ -563,6 +563,7 @@ pub(crate) fn group_leave(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken", "conversationId"]) {
         return err(conn, "invalid_payload", "Invalid payload");
     }
+    let left_call = std::cell::Cell::new(false);
     run(state, conn, "Could not leave the group", |db| {
         let Some(a) = auth(state, db, conn, p, &[])? else { return Ok(()) };
         let (me, conversation_id) = (a.server_user_id.as_str(), p["conversationId"].as_str().unwrap());
@@ -585,8 +586,12 @@ pub(crate) fn group_leave(state: &State, conn: &Conn, p: &Value) {
             c.emit("dm:left", json!({ "conversation_id": conversation_id }));
         }
         crate::send::announce_conversation(state, db, conversation_id, &remaining);
+        left_call.set(crate::voice::leave_call(state, me, conversation_id));
         Ok(())
     });
+    if left_call.get() {
+        crate::members::announce(state);
+    }
 }
 
 pub(crate) fn group_update(state: &State, conn: &Conn, p: &Value) {

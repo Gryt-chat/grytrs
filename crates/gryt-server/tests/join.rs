@@ -711,3 +711,38 @@ async fn an_edit_is_held_to_what_a_new_message_is() {
     assert!(page["items"][0]["poll"].is_object() && !page.to_string().contains(&format!("\"{peer}\"")), "{page}");
     assert_eq!(http(&addr, "GET", "/api/members", token.as_str(), "").await.0, 200);
 }
+
+#[tokio::test]
+async fn moving_a_channel_is_checked_however_its_id_is_written() {
+    let dir = scratch();
+    let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
+    let (_, owner) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    let db = gryt_server::db::open(&dir).unwrap();
+    db.execute_batch(
+        "UPDATE server_config SET join_policy = 'open';
+         INSERT INTO role_definitions (role_id, name, rank, permissions, created_at, updated_at) VALUES ('tidy', 'Tidy', 50, '[\"manage_sidebar\",\"manage_bots\"]', 'x', 'x');
+         INSERT INTO channel_permission_scopes (scope_id, created_at, updated_at) VALUES ('shut', 'x', 'x'), ('wide', 'x', 'x');
+         INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('shut', 'member', 'read_messages', 'deny', 'x');
+         INSERT INTO sidebar_items (item_id, kind, position, label, permission_scope_id, created_at, updated_at) VALUES ('f1', 'folder', 1, 'Shut', 'shut', 'x', 'x'), ('f2', 'folder', 2, 'Wide', 'wide', 'x', 'x');
+         INSERT INTO channels (channel_id, name, type, created_at, updated_at) VALUES ('chan_x', 'x', 'text', 'x', 'x');
+         INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i1', 'channel', 3, 'chan_x', 'f1', 'x', 'x');
+         INSERT INTO bots (registration_id, bot_id, nickname, requested_permissions, granted_permissions, rank, status, created_at, updated_at) VALUES ('r1', 'bot:x', 'Owl', '[]', '[]', 90, 'approved', 'x', 'x');",
+    )
+    .unwrap();
+    let mut other = open(&url).await;
+    let (_, joined) = join_as(&mut other, &gryt_core::identity::Identity::generate(), "Nils").await;
+    until(&mut other, "members:list").await;
+    db.execute("INSERT INTO roles (server_user_id, role, created_at, updated_at) SELECT server_user_id, 'tidy', 'x', 'x' FROM users WHERE nickname = 'Nils'", []).unwrap();
+    let token = joined["accessToken"].clone();
+    for (kind, channel, parent) in [("channel", "chan_x", "f2"), ("Channel", "chan_x", "f2"), ("channel", " chan_x ", "f2"), ("other", "chan_x", " f2 ")] {
+        let item = json!({ "accessToken": token, "itemId": "i1", "kind": kind, "channelId": channel, "parentItemId": parent });
+        assert_eq!(wait_for(&mut other, "server:sidebar:item:upsert", item, "server:error").await["permission"], "manage_channels", "{kind} {channel:?} {parent:?}");
+    }
+    let refused = wait_for(&mut other, "server:bots:decide", json!({ "accessToken": token, "botId": "bot:x", "decision": "denied" }), "server:error").await;
+    assert_eq!(refused["error"], "forbidden", "{refused}");
+    let status = |db: &rusqlite::Connection| db.query_row("SELECT status FROM bots", [], |r| r.get::<_, String>(0)).unwrap();
+    assert_eq!(status(&db), "approved");
+    act(&mut ws, "server:bots:decide", json!({ "accessToken": owner["accessToken"], "botId": "bot:x", "decision": "denied" }), "server:bots").await;
+    assert_eq!(status(&db), "denied");
+}
