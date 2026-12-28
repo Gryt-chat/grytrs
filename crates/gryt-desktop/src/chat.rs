@@ -3982,8 +3982,10 @@ pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
 fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElement, AnyElement)> {
     let id = view.dm_open.as_deref().filter(|_| view.panel == Panel::Messages && view.mls.is_some())?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
+    // Mini mode takes the phone app's header: a 38 px face and the server as plain text.
+    let side = if view.tiny() { 38.0 } else { 36.0 };
     let face = if c.is_group() {
-        crate::group_face::face(view, &c, 36.0)
+        crate::group_face::face(view, &c, side)
     } else {
         let who = c.other.clone().unwrap_or_default();
         let picture = view.avatar_url(&who.server_user_id).and_then(|url| images::cache().get(&url));
@@ -3991,7 +3993,7 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
         div()
             .relative()
             .flex_none()
-            .child(crate::ui::avatar_for(&who.nickname, who.avatar_worn.as_deref(), picture, 36.0))
+            .child(crate::ui::avatar_for(&who.nickname, who.avatar_worn.as_deref(), picture, side))
             .children(status.map(|p| {
                 div().absolute().right(px(-1.0)).bottom(px(-1.0)).p(px(2.5)).rounded_full().bg(rgb(t::NEUTRAL_2)).child(div().size(px(9.0)).rounded(px(4.5)).bg(rgb(t::presence_colour(&p))))
             }))
@@ -4027,28 +4029,11 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::NEUTRAL_10))
         .child(lead)
-        .child(server_chip(&server))
+        .child(if view.tiny() { div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(server.clone()).into_any_element() } else { server_chip(&server) })
         .child("\u{b7}")
         .child(encrypted)
         .into_any_element();
     Some((face, subtitle))
-}
-
-// Mini mode's conversation header: presence and the server chip beside the name, as the web's `narrowDmDetail`.
-fn tiny_dm_detail(view: &Shared) -> Option<AnyElement> {
-    let id = view.dm_open.as_deref()?;
-    let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
-    let status = |who: &str| view.members.iter().find(|m| m.id == who).map(|m| m.presence.clone()).filter(|p| !p.is_empty());
-    let presence = if c.is_group() {
-        let known: Vec<String> = c.members.iter().filter_map(|m| status(&m.server_user_id)).collect();
-        (!known.is_empty()).then(|| div().flex_none().child(format!("{} online", known.iter().filter(|p| *p != "offline").count())))
-    } else {
-        c.other.as_ref().and_then(|o| status(&o.server_user_id)).map(|p| {
-            div().flex().flex_none().items_center().gap(px(6.0)).child(div().size(px(8.0)).rounded_full().bg(rgb(t::presence_colour(&p)))).child(t::presence_label(&p).to_string())
-        })
-    };
-    let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-    Some(div().flex().items_center().gap_2().text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_10)).children(presence).child(server_chip(&server)).into_any_element())
 }
 
 // `start_calls` gates ringing only; answering is `join_voice`.
@@ -4104,7 +4089,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dm = open_dm_title(view);
     let tiny_dm = view.tiny() && dm.is_some();
-    let dm_parts = if tiny_dm { None } else { dm_header_parts(view, cx) };
+    let dm_parts = dm_header_parts(view, cx);
     let dm_open = dm_parts.is_some();
     let channel = view
         .channels
@@ -4123,11 +4108,24 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .items_center()
         .gap_2()
         .children(tiny_dm.then(|| {
-            crate::ui::icon_button("tiny-back", crate::ui::Tone::Ghost, crate::ui::Size::XSmall)
+            div()
+                .id("tiny-back")
+                .role(gpui::Role::Button)
                 .aria_label("Back to messages")
                 .tooltip(crate::ui::tip("Back to messages"))
-                .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
-                .on_release(cx.listener(|this, _, _, cx| {
+                .flex()
+                .flex_none()
+                .size(px(40.0))
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(t::BORDER))
+                .bg(rgb(t::SURFACE_RAISED))
+                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                .cursor_pointer()
+                .child(icons::icon(icons::CARET_LEFT_BOLD, 20.0, t::TEXT))
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.back_to_tiny_list();
                     cx.notify();
                 }))
@@ -4179,7 +4177,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 })
                 .into_any_element(),
         })
-        .children(tiny_dm.then(|| tiny_dm_detail(view)).flatten())
         .children(crate::create_channel::beside_the_name(&description));
     let buttons = div()
         .flex()
@@ -4203,7 +4200,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             },
             cx,
         )))
-        .children(dm_open.then(|| {
+        .children((dm_open && !view.tiny()).then(|| {
             let on = crate::dm_info::shown(view);
             action(
                 "dm-info-toggle",

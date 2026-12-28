@@ -24,6 +24,9 @@ pub const COMPACT_MAX_WIDTH: i64 = 1024;
 
 pub const TINY_MAX_WIDTH: i64 = 520;
 
+// The narrowest the desktop window goes: a phone's width, where it lays out like the phone app.
+pub const PHONE_WIDTH: i64 = 375;
+
 pub const THREAD_PANEL_WIDTH: i64 = 380;
 
 // A side panel sits beside the chat only while the chat keeps this much; past that it opens as a drawer over it.
