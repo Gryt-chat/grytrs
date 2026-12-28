@@ -668,8 +668,10 @@ async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result
             p.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
             take_held(r).await;
         }
-        _ => {}
+        _ => return Ok(()),
     }
+    // Messages that came before their sender's key was known have been waiting for this.
+    r.driver.retry_unattributed();
     Ok(())
 }
 
