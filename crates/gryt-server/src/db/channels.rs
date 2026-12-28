@@ -370,22 +370,30 @@ pub struct ItemWrite<'a> {
     pub parent_item_id: Option<String>,
 }
 
-pub fn upsert_sidebar_item(db: &Connection, it: &ItemWrite, now: &str) -> rusqlite::Result<()> {
-    let id = js::slice(js::trim(it.item_id), 64).to_string();
-    if id.is_empty() {
-        return Err(rusqlite::Error::InvalidParameterName("itemId is required".into()));
-    }
-    let kind = match it.kind.to_lowercase().as_str() {
+pub(crate) fn sidebar_kind(kind: &str) -> &'static str {
+    match kind.to_lowercase().as_str() {
         "separator" => "separator",
         "spacer" => "spacer",
         "folder" => "folder",
         _ => "channel",
-    };
+    }
+}
+
+pub(crate) fn sidebar_id(id: &str) -> String {
+    js::slice(js::trim(id), 64).to_string()
+}
+
+pub fn upsert_sidebar_item(db: &Connection, it: &ItemWrite, now: &str) -> rusqlite::Result<()> {
+    let id = sidebar_id(it.item_id);
+    if id.is_empty() {
+        return Err(rusqlite::Error::InvalidParameterName("itemId is required".into()));
+    }
+    let kind = sidebar_kind(it.kind);
     let position = it.position.map_or(0, |p| p.floor().clamp(0.0, 100_000.0) as i64);
-    let channel_id = it.channel_id.as_deref().filter(|_| kind == "channel").map(|c| js::slice(js::trim(c), 64).to_string());
+    let channel_id = it.channel_id.as_deref().filter(|_| kind == "channel").map(sidebar_id);
     let spacer = (kind == "spacer").then(|| it.spacer_height.map_or(16, |h| h.floor().clamp(0.0, 500.0) as i64));
     let label = it.label.as_deref().filter(|_| kind == "separator" || kind == "folder").map(|l| js::slice(js::trim(l), 80).to_string());
-    let parent = it.parent_item_id.as_deref().filter(|_| kind == "channel").map(|p| js::slice(js::trim(p), 64).to_string()).filter(|p| !p.is_empty() && *p != id);
+    let parent = it.parent_item_id.as_deref().filter(|_| kind == "channel").map(sidebar_id).filter(|p| !p.is_empty() && *p != id);
     let parent = match parent {
         Some(p) => db.query_row("SELECT kind FROM sidebar_items WHERE item_id = ?", [&p], |r| r.get::<_, Option<String>>(0)).optional()?.flatten().filter(|k| k.to_lowercase() == "folder").map(|_| p),
         None => None,

@@ -33,6 +33,9 @@ pub(crate) fn announce_mute(state: &State, server_user_id: &str, muted: bool, un
         }
     }
     drop(clients);
+    if rooms.is_empty() {
+        rooms.extend(crate::voice::held_channel(state, server_user_id).map(|c| crate::voice::sfu_room_id(state, &c)));
+    }
     // Callers hold the db lock push_capabilities takes, so it runs once they let go.
     if let Some(weak) = state.this.get().cloned().filter(|_| !rooms.is_empty()) {
         let sid = server_user_id.to_string();
@@ -40,6 +43,9 @@ pub(crate) fn announce_mute(state: &State, server_user_id: &str, muted: bool, un
             let Some(state) = weak.upgrade() else { return };
             for room in rooms {
                 crate::voice::push_capabilities(&state, &room, &sid, true);
+            }
+            if let Some(db) = &state.db {
+                crate::voice::push_held_audio(&state, &db.lock().unwrap(), &sid);
             }
         });
     }
