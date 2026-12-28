@@ -147,7 +147,7 @@ fn insert_job(db: &Connection, id: &str, key: &str, size: usize, mime: &str, nam
     tx.commit().map_err(sql)
 }
 
-fn store_svg(state: &State, db: &Mutex<Connection>, purpose: Purpose, sid: &str, path: &std::path::Path, name: &str) -> Res {
+fn store_svg(state: &State, db: &crate::lock::Mutex<Connection>, purpose: Purpose, sid: &str, path: &std::path::Path, name: &str) -> Res {
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),

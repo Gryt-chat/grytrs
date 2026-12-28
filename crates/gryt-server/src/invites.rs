@@ -104,12 +104,22 @@ pub(crate) fn preview_body(db: &Connection, server_name: &str, code: &str, now: 
     })))
 }
 
-pub(crate) fn preview(state: &State, code: &str) -> crate::http::Res {
+// Shares the join's lockout per address, so codes can't be guessed here instead.
+pub(crate) fn preview(state: &State, code: &str, ip: &str) -> crate::http::Res {
+    let (key, now) = (format!("preview:{ip}"), crate::time::now_ms());
+    if state.invite_cooldowns.lock().unwrap().locked(&key, ip, now).is_some() {
+        return crate::http::json(hyper::StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited" }));
+    }
     let Some(db) = &state.db else { return crate::http::json(hyper::StatusCode::NOT_FOUND, &json!({ "error": "not_found" })) };
     let db = db.lock().unwrap();
     let name = crate::http::server_name(&state.cfg, crate::db::members::server_config(&db).ok().flatten().as_ref());
-    match preview_body(&db, &name, code, crate::time::now_ms()) {
-        Ok((status, body)) => crate::http::json(status, &body),
+    match preview_body(&db, &name, code, now) {
+        Ok((status, body)) => {
+            if status == hyper::StatusCode::NOT_FOUND {
+                state.invite_cooldowns.lock().unwrap().failed(&key, ip, now);
+            }
+            crate::http::json(status, &body)
+        }
         Err(e) => {
             eprintln!("invite preview failed {e}");
             crate::http::json(hyper::StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "invite_preview_failed" }))

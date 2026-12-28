@@ -182,7 +182,7 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
     }
     let thumb = q.get("thumb").cloned().flatten().as_deref() == Some("1");
     // A chat file the worker couldn't convert is still offered, but only ever as a download.
-    let refused_chat = |db: &std::sync::Mutex<Connection>| file(&db.lock().unwrap(), &file_id).ok().flatten().filter(|r| !thumb && !r.deleted && r.s3_key.starts_with("quarantine/uploads/"));
+    let refused_chat = |db: &crate::lock::Mutex<Connection>| file(&db.lock().unwrap(), &file_id).ok().flatten().filter(|r| !thumb && !r.deleted && r.s3_key.starts_with("quarantine/uploads/"));
     let (meta, raw) = match out_of_quarantine(&state, &file_id, found).await {
         Ok(Some(Some(m))) => (m, false),
         Ok(Some(None)) if let Some(r) = refused_chat(db) => (r, true),
