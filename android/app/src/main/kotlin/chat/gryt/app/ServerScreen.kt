@@ -1,5 +1,7 @@
 package chat.gryt.app
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,12 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -84,7 +90,7 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {
-            ServerIcon(44.dp, Modifier.alpha(if (status is ConnectionStatus.Error) 0.6f else 1f))
+            ServerIcon(shell, server, 44.dp, Modifier.alpha(if (status is ConnectionStatus.Error) 0.6f else 1f))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Txt(title, c.text, 24.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, letterSpacing = (-0.4).sp, oneLine = true)
@@ -114,9 +120,10 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
 }
 
 @Composable
-fun ServerIcon(size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).clip(RoundedCornerShape(Radius.md)).background(colors.surfaceHover), contentAlignment = Alignment.Center) {
-        IconView(Icon.PlanetFill, size / 2, colors.muted)
+fun ServerIcon(shell: Shell, server: JoinedServer, size: Dp, modifier: Modifier = Modifier) {
+    val picture = shell.image("${if (server.secure == false) "http" else "https"}://${server.host}/icon")
+    Box(modifier.size(size).clip(RoundedCornerShape(minOf(Radius.md, size * 0.3f))).background(colors.surfaceHover), contentAlignment = Alignment.Center) {
+        if (picture == null) IconView(Icon.PlanetFill, size / 2, colors.muted) else Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
@@ -173,27 +180,23 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
     }
     val offline = !connection.online
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = space(2), bottom = space(2) + Bar.space())) {
-        val card = RoundedCornerShape(Radius.lg)
+        val host = connection.server.host
+        val shown = if (twoPane(shell)) openChannel(shell, connection)?.id else null
         Column(
-            Modifier.alpha(if (offline) 0.45f else 1f).padding(start = space(4), end = space(4), top = space(2)).fillMaxWidth()
-                .clip(card).background(c.surface).border(1.dp, c.border, card),
+            Modifier.alpha(if (offline) 0.45f else 1f).padding(start = space(4), end = space(4), top = space(2)).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val shown = if (twoPane(shell)) openChannel(shell, connection)?.id else null
-            channels.forEachIndexed { i, channel ->
-                val seats = connection.voiceSeats[channel.id].orEmpty()
-                ChannelRow(
-                    channel, last = i == channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = connection.call?.channelId == channel.id,
-                    unread = (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0), mentions = connection.mentions[channel.id] ?: 0,
-                    onHold = {
-                        val read = SheetOption("Mark as read") { connection.markRead(channel.id) }.takeIf { (connection.unread[channel.id] ?: 0) + (connection.threadUnreadIn[channel.id] ?: 0) + (connection.mentions[channel.id] ?: 0) > 0 }
-                        val perms = SheetOption("Channel permissions") { connection.openScope(channel) }.takeIf { connection.may(channel.id, "manage_channels") }
-                        val notify = SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) }
-                        shell.sheet = Sheet(channel.name, null, listOfNotNull(read, perms, notify))
-                    },
-                ) {
-                    if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
+            for (block in listBlocks(channels, connection.sidebar) { "$host $it" in shell.closedFolders }) when (block.row.kind) {
+                "folder" -> FolderRow(shell, connection, block.row, "$host ${block.row.id}" in shell.closedFolders)
+                "spacer" -> Spacer(Modifier.height((block.row.spacer ?: 16).coerceIn(0, 500).dp))
+                "separator" -> Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
+                    Box(Modifier.weight(1f).height(1.dp).background(c.border))
+                    block.row.label?.takeIf { it.isNotEmpty() }?.let {
+                        Txt(it, c.muted, 13.sp, Modifier.widthIn(max = LABEL_MAX), oneLine = true)
+                        Box(Modifier.weight(1f).height(1.dp).background(c.border))
+                    }
                 }
-                if (seats.isNotEmpty()) VoiceSeats(seats) { shell.picture(connection, it) }
+                else -> ChannelCard(shell, connection, block, shown)
             }
         }
         if (offline) {
@@ -205,20 +208,84 @@ private fun ServerBody(shell: Shell, connection: ServerConnection) {
     }
 }
 
+// Capped rather than weighted: a weight would keep the line beside a short label from reaching the edge.
+private val LABEL_MAX = 220.dp
+
+private fun ServerConnection.waitingIn(id: String) = (unread[id] ?: 0) + (threadUnreadIn[id] ?: 0) to (mentions[id] ?: 0)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderRow(shell: Shell, connection: ServerConnection, row: SidebarRow, closed: Boolean) {
+    val c = colors
+    val inside = connection.sidebar.filter { it.parent == row.id }.mapNotNull { it.channelId }
+    val waiting = inside.map { connection.waitingIn(it) }
+    val (unread, mentions) = waiting.sumOf { it.first } to waiting.sumOf { it.second }
+    val name = row.label?.ifEmpty { null } ?: "Folder"
+    val hold = {
+        val read = SheetOption("Mark as read") { inside.forEach(connection::markRead) }.takeIf { unread + mentions > 0 }
+        val create = SheetOption("Create channel in this folder") { shell.channelEditing = ChannelEditing(folder = row.id) }.takeIf { connection.managesChannels }
+        listOfNotNull(read, create).takeIf { it.isNotEmpty() }?.let { shell.sheet = Sheet(name, null, it) }
+        Unit
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.md)).semantics(mergeDescendants = true) { stateDescription = if (closed) "Closed" else "Open" }
+            .combinedClickable(role = Role.Button, onLongClick = hold) { shell.toggleFolder(connection.server.host, row.id) }.padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(space(2)),
+    ) {
+        Txt(name, if (closed && unread + mentions > 0) c.text else c.muted, 13.sp, Modifier.widthIn(max = LABEL_MAX), weight = FontWeight.W600, oneLine = true)
+        Box(Modifier.weight(1f).height(1.dp).background(c.border))
+        if (closed) {
+            if (inside.isNotEmpty()) Txt("${inside.size}", c.muted, 13.sp)
+            UnreadPill(unread, mentions)
+        }
+        IconView(if (closed) Icon.CaretRightFill else Icon.CaretDownFill, 11.dp, c.muted)
+    }
+}
+
+@Composable
+private fun ChannelCard(shell: Shell, connection: ServerConnection, block: ListBlock, shown: String?) {
+    val c = colors
+    val card = RoundedCornerShape(Radius.lg)
+    Column(Modifier.padding(start = if (block.row.depth > 0) 14.dp else 0.dp).fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)) {
+        block.channels.forEachIndexed { i, channel ->
+            val seats = connection.voiceSeats[channel.id].orEmpty()
+            val (unread, mentions) = connection.waitingIn(channel.id)
+            val live = connection.call?.channelId == channel.id
+            ChannelRow(
+                channel, last = i == block.channels.lastIndex && seats.isEmpty(), open = channel.id == shown, live = live, unread = unread, mentions = mentions,
+                onHold = {
+                    val manages = connection.managesChannels
+                    shell.sheet = Sheet(channel.name, null, listOfNotNull(
+                        SheetOption("Mark as read") { connection.markRead(channel.id) }.takeIf { unread + mentions > 0 },
+                        SheetOption("Open the chat") { shell.openVoiceChat(connection, channel) }.takeIf { live && channel.textInVoice },
+                        SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) },
+                        SheetOption("Edit channel") { shell.channelEditing = ChannelEditing(channel) }.takeIf { manages },
+                        SheetOption("Channel permissions") { connection.openScope(channel) }.takeIf { manages },
+                        SheetOption("Delete channel", destructive = true) { shell.sheet = deleteChannel(connection, channel) }.takeIf { manages },
+                    ))
+                },
+            ) {
+                if (channel.kind == "voice") shell.joinVoice(channel) else shell.channelId = channel.id
+            }
+            if (seats.isNotEmpty()) VoiceSeats(seats) { shell.picture(connection, it) }
+        }
+    }
+}
+
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boolean, unread: Int, mentions: Int, onHold: () -> Unit, onClick: () -> Unit) {
     val c = colors
     val loud = unread + mentions > 0
-    val voice = channel.kind == "voice"
     Row(
         Modifier.fillMaxWidth().background(if (open) c.surfaceHover else Color.Transparent)
-            .combinedClickable(onLongClick = onHold, onClick = onClick).padding(start = space(3.5f)),
+            .combinedClickable(onLongClick = onHold, onClick = onClick).alpha(if (channel.look.locked) 0.55f else 1f).padding(start = space(3.5f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-            IconView(if (voice) Icon.SpeakerHighFill else if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 17.dp, if (live) c.success else if (loud) c.text else c.muted)
+            ChannelGlyph(channel, 17.dp, if (live) c.success else if (loud) c.text else c.muted, lock = true)
         }
         Box(
             Modifier.weight(1f).heightIn(min = 52.dp).drawBehind {
@@ -228,6 +295,7 @@ private fun ChannelRow(channel: Channel, last: Boolean, open: Boolean, live: Boo
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
                 Txt(channel.name, c.text, 16.sp, Modifier.weight(1f), weight = if (loud || live) FontWeight.W700 else FontWeight.W500, oneLine = true)
+                ChannelBadges(channel.look.badges)
                 UnreadPill(unread, mentions)
             }
         }

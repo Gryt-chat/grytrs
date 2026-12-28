@@ -54,13 +54,13 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.time.ZoneId
+import chat.gryt.core.trf
 import java.time.format.DateTimeFormatter
 
-private val HIT_DAY = DateTimeFormatter.ofPattern("d MMM")
 
 // TS ChannelSheet: what a channel is for and what can be done with it, from a tap on its name.
 fun channelSheet(shell: Shell, connection: ServerConnection, channel: Channel) = Sheet(
-    "#${channel.name}", channel.description?.trim(),
+    channel.name, channel.description?.trim(),
     listOf(
         SheetOption("Pinned messages") { connection.pins.remove(channel.id); connection.fetchPins(channel.id); shell.pinsOpen = true },
         SheetOption("Search this channel") { connection.searchAnswer = null; shell.searchingChannel = true },
@@ -148,7 +148,7 @@ fun ChannelSearch(shell: Shell, connection: ServerConnection, channel: Channel) 
 private fun HitRow(shell: Shell, connection: ServerConnection, hit: JSONObject) {
     val c = colors
     val sender = hit.optString("sender_id")
-    val name = connection.members.firstOrNull { it.id == sender }?.name ?: hit.optString("name").ifEmpty { "Someone" }
+    val name = connection.member(sender)?.name ?: hit.optString("name").ifEmpty { "Someone" }
     val at = messageInstant(hit.optString("created_at").ifEmpty { null }).atZone(ZoneId.systemDefault())
     val shape = RoundedCornerShape(16.dp)
     Row(
@@ -160,7 +160,7 @@ private fun HitRow(shell: Shell, connection: ServerConnection, hit: JSONObject) 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt(name, c.text, 15.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, oneLine = true)
-                Txt("${HIT_DAY.format(at)}, ${messageTime(hit.optString("created_at"))}", c.muted, 12.sp, oneLine = true)
+                Txt("${trf("{day} {mon}", "day" to at.dayOfMonth, "mon" to DateTimeFormatter.ofPattern("MMM").format(at))}, ${messageTime(hit.optString("created_at"))}", c.muted, 12.sp, oneLine = true)
             }
             Txt(snippet(hit.optString("snippet"), c.accent), c.text, 15.sp, lineHeight = 21.sp, maxLines = 3)
         }

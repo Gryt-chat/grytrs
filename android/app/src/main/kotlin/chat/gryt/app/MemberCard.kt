@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.media.AudioManager
 import android.widget.VideoView
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
@@ -21,7 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,10 +31,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -193,7 +189,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
     val under = game?.let { cardColor(art.band) } ?: c.surface
     val overInk = game?.let { cardColor(art.bandInk) }
     LaunchedEffect(member.id, dark, width, cardHeight) {
-        connection.ask(JSONObject(buildMap {
+        connection.askAside(JSONObject(buildMap {
             put("type", "member_card"); put("member_id", member.id); put("width", width.value.toDouble()); put("scale", density.density.toDouble())
             put("light", !dark); put("surface", hexOf(surface))
             if (cardHeight > 0) put("card_height", cardHeight.toDouble())
@@ -222,7 +218,7 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
             if (!full) Box(Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(0f to under.copy(alpha = 0f), 0.55f to under.copy(alpha = 0.82f), 1f to under)))
             Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.clip(CircleShape).background(ring).padding(3.dp)) {
-                    Avatar(54.dp, Modifier.border(2.dp, c.surface, CircleShape), picture = shell.image(art?.pictureLink ?: member.picture))
+                    Avatar(54.dp, Modifier.border(2.dp, c.surface, CircleShape), picture = shell.movingImage(art?.pictureLink ?: member.picture))
                 }
                 Column {
                     Txt(
@@ -270,12 +266,11 @@ fun MemberCard(shell: Shell, member: Member, connection: ServerConnection, width
     }
 }
 
-// A member's card over whatever opened it; a tap outside closes it.
+// A member's card, over whatever opened it.
 @Composable
 fun MemberCardSheet(shell: Shell, open: CardOpen, connection: ServerConnection) {
     val close = { shell.card = null }
-    BackHandler(onBack = close)
-    val member = connection.members.firstOrNull { it.id == open.member.id } ?: open.member
+    val member = connection.member(open.member.id) ?: open.member
     val more = open.more?.let { m -> "More" to { close(); m() } }
     val withThem = shell.openDm?.let { t -> connection.conversations.firstOrNull { it.id == t.id && it.kind != "group" } }?.other?.id == member.id
     val buttons = when {
@@ -283,16 +278,8 @@ fun MemberCardSheet(shell: Shell, open: CardOpen, connection: ServerConnection) 
         withThem -> listOfNotNull(more)
         else -> listOfNotNull("Message" to { close(); shell.membersOpen = false; connection.startDm(member.id) }, more)
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = close)) {
-        val cardWidth = min(maxWidth - 32.dp, 380.dp)
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 48.dp).heightIn(min = maxHeight - 96.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-        ) {
-            Box(Modifier.clickable(remember { MutableInteractionSource() }, null) {}) {
-                MemberCard(shell, member, connection, cardWidth, buttons)
-            }
-        }
+    BottomSheet(close) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) { MemberCard(shell, member, connection, min(maxWidth - 32.dp, 380.dp), buttons) }
     }
 }
 
@@ -355,7 +342,7 @@ private fun GameBand(shell: Shell, game: CardGame, pip: Color, buttonBg: Color, 
 
 // A video banner, muted and looping over the still, as desktop's is. Scaled up so it covers the banner.
 @Composable
-private fun BannerVideo(url: String, modifier: Modifier) {
+fun BannerVideo(url: String, modifier: Modifier) {
     var cover by remember(url) { mutableFloatStateOf(1f) }
     Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
         AndroidView(

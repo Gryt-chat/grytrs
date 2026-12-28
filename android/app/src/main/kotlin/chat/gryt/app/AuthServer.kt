@@ -1,6 +1,5 @@
 package chat.gryt.app
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +95,6 @@ fun AuthServerScreen(shell: Shell) {
         focus.clearFocus()
         if (!commit()) shell.youPage = null
     }
-    BackHandler { back() }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         YouHeader("Auth server") { back() }

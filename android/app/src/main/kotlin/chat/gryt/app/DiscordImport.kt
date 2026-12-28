@@ -1,19 +1,16 @@
 package chat.gryt.app
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -87,13 +84,8 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
             if (copied) connection.discordOpen(dest.path) else connection.discord = DiscordImport(error = "That file couldn’t be read.")
         }
     }
-    BackHandler(onBack = onClose)
-    Box(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
-        Column(
-            Modifier.padding(top = 60.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
-                .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    BottomSheet(onClose, 0.94f) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Txt("Import from Discord", c.text, 20.sp, weight = FontWeight.W700)
             val done = d.done
             val plan = d.plan
@@ -169,7 +161,7 @@ fun DiscordImportSheet(connection: ServerConnection, conversation: Conversation,
 }
 
 @Composable
-private fun Hint(text: String, danger: Boolean = false) = Txt(text, if (danger) colors.danger else colors.muted, 14.sp, lineHeight = 20.sp)
+private fun Hint(text: String, danger: Boolean = false) = Txt(text, if (danger) colors.dangerText else colors.muted, 14.sp, lineHeight = 20.sp)
 
 @Composable
 private fun Bar(label: String, count: JSONObject?) {

@@ -7,29 +7,39 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Resources
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PersistableBundle
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
+import chat.gryt.core.Lang
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.lang.ref.WeakReference
 
 data class GrytAccount(val email: String?)
 
@@ -45,21 +55,33 @@ data class NotifyPrefs(
 
 data class LanServer(val name: String, val host: String, val port: Int, val addr: String)
 
-data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet(), val forum: Boolean = false, val tags: List<ForumTag> = emptyList(), val description: String? = null)
+data class Channel(val id: String, val name: String, val kind: String, val may: Set<String> = emptySet(), val forum: Boolean = false, val tags: List<ForumTag> = emptyList(), val description: String? = null, val look: ChannelLook = ChannelLook(), val readme: Boolean = false) {
+    val textInVoice get() = look.textInVoice
+}
 
 data class Member(val id: String, val name: String, val presence: String, val picture: String? = null, val color: String? = null, val colorLight: String? = null, val banner: String? = null, val tag: String? = null, val bannerVideo: String? = null, val voiceChannel: String? = null)
 
-data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null, val poll: JSONObject? = null, val reactions: List<ReactionView> = emptyList())
+data class ChatMessage(val id: String, val conversation: String, val sender: String, val name: String, val text: String, val sealedNote: String? = null, val links: List<String> = emptyList(), val createdAt: String? = null, val blocks: List<MdBlock>? = null, val files: List<MessageFile> = emptyList(), val replyTo: String? = null, val quote: String = "", val edited: Boolean = false, val sealed: Boolean = false, val draft: String? = null, val importedFrom: String? = null, val threadId: String? = null, val poll: JSONObject? = null, val reactions: List<ReactionView> = emptyList(), val placeholder: Boolean = false, val bot: Boolean = false, val senderPicture: String? = null, val cards: List<WebhookCard> = emptyList()) {
+    // A webhook with no picture shows its first letter, since it's nobody with an owl.
+    val initial get() = name.take(1).uppercase().takeIf { bot }
+    val cardOnly get() = blocks?.isEmpty() == true
+}
 
-data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false)
+data class MessageFile(val id: String, val name: String, val state: String, val size: String, val width: Int, val height: Int, val url: String?, val full: String?, val sealed: Boolean = false, val voice: VoiceNote? = null, val blur: String? = null)
 
-data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val host: String? = null, val color: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
+data class Span(val text: String, val style: String?, val href: String? = null, val channel: String? = null, val host: String? = null, val color: String? = null, val colorLight: String? = null, val bold: Boolean = false, val italic: Boolean = false, val strike: Boolean = false, val code: Boolean = false)
 
-data class MdBlock(val kind: String, val runs: List<Span>, val top: Float)
+data class MdBlock(val kind: String, val runs: List<Span>, val top: Float, val rows: List<List<List<Span>>> = emptyList())
 
-data class Person(val id: String, val nickname: String?)
+data class Person(val id: String, val nickname: String?, val picture: String? = null)
 
-data class Conversation(val id: String, val kind: String, val title: String, val name: String?, val lastMessageAt: String?, val other: Person?, val members: List<Person>)
+data class Conversation(val id: String, val kind: String, val title: String, val name: String?, val lastMessageAt: String?, val other: Person?, val members: List<Person>, val themes: Boolean = false, val theme: DmTheme? = null, val preview: String? = null, val limits: DmLimits? = null)
+
+// Set while the other side hasn't let you write freely. No hint before the first message, which has to be text and no longer than max.
+data class DmLimits(val hint: String?, val files: String, val max: Int, val tooLong: String)
+
+// For a group the person is somebody in it, under the group's name.
+class MessageRequest(val id: String, val person: Person, val group: Boolean, val text: String?)
 
 data class DmTarget(val host: String, val id: String)
 
@@ -68,6 +90,8 @@ sealed interface DmState {
     data object Waiting : DmState
     data class Failed(val code: String?) : DmState
 }
+
+class DmFiles(val id: String, val paths: List<String>, val done: (String?) -> Unit)
 
 data class DmMode(val mode: String, val reason: String?)
 
@@ -125,10 +149,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private var serverMay by mutableStateOf(emptySet<String>())
     var members by mutableStateOf(emptyList<Member>())
     var me by mutableStateOf<String?>(null)
-    val mine: Member? get() = members.firstOrNull { it.id == me }
-    fun nameColor(id: String, dark: Boolean) = members.firstOrNull { it.id == id }?.let { if (dark) it.color else it.colorLight }?.let(::parseHex)
+    val mine: Member? get() = member(me)
+    private val byId by derivedStateOf { members.associateBy { it.id } }
+    fun member(id: String?) = byId[id]
+    // The pictures of everybody in your conversations.
+    val met by derivedStateOf { buildMap { conversations.forEach { c -> (c.members + listOfNotNull(c.other)).forEach { p -> p.picture?.let { putIfAbsent(p.id, it) } } } } }
+    @Composable
+    fun nameColor(id: String, dark: Boolean) = shownMember(id)?.let { if (dark) it.color else it.colorLight }?.let(::parseHex)
     var pictureSaving by mutableStateOf(false)
     val linkCards = mutableStateMapOf<String, LinkCard?>()
+    var invite: String? = null
     val cards = mutableStateMapOf<String, MemberCardArt>()
     var unread by mutableStateOf(emptyMap<String, Int>())
     var mentions by mutableStateOf(emptyMap<String, Int>())
@@ -155,6 +185,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var scopeChannel by mutableStateOf<Channel?>(null)
     var pendingRoot: String? = null
     var forum by mutableStateOf<ForumView?>(null)
+    var readme by mutableStateOf<ReadmeView?>(null)
+    var readmeEdit by mutableStateOf<ReadmeEdit?>(null)
+    var readmePage by mutableStateOf<String?>(null)
     var composingTopic by mutableStateOf(false)
     var polling by mutableStateOf(false)
     var quickReactions by mutableStateOf(listOf<String>())
@@ -175,6 +208,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var conversations by mutableStateOf(emptyList<Conversation>())
     val dms = mutableStateMapOf<String, List<ChatMessage>>()
     val dmStates = mutableStateMapOf<String, DmState>()
+    var chain by mutableStateOf<ReplyChain?>(null)
     var mlsReports by mutableStateOf(false)
     val replying = mutableStateMapOf<String, ChatMessage>()
     val editing = mutableStateMapOf<String, ChatMessage>()
@@ -185,8 +219,12 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var reachable by mutableStateOf<Set<String>?>(null)
     var mlsReady by mutableStateOf(false)
     var friends by mutableStateOf(emptyList<Person>())
+    var blocked by mutableStateOf(emptyList<Person>())
+    // What a blocked person writes in a shared chat stays out of sight, as on desktop.
+    fun unblocked(list: List<ChatMessage>) = if (blocked.isEmpty()) list else list.filter { m -> blocked.none { it.id == m.sender } }
     var unconfirmed by mutableStateOf(emptyList<Person>())
     var incoming by mutableStateOf(emptyList<Person>())
+    var messageRequests by mutableStateOf(emptyList<MessageRequest>())
     var held by mutableStateOf<HeldSend?>(null)
     val returned = mutableStateMapOf<String, String>()
     val composers = mutableMapOf<String, ChannelDraft>()
@@ -221,6 +259,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
     var onToast: (String) -> Unit = {}
+    var onThemeWorn: (String?) -> Unit = {}
     var onOpenDm: (String) -> Unit = {}
     var onApproveAsk: (ApproveAsk) -> Unit = {}
     var contact = ContactPrefs()
@@ -231,6 +270,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var onReady: () -> Unit = {}
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
+    var onInbox: (Inbox) -> Unit = {}
+    // Null until the server says, and a server too old to remember never does.
+    var ownerTourSeen by mutableStateOf<Boolean?>(null)
+    var dmHits by mutableStateOf("" to emptyList<DmHit>())
     var onSound: (String) -> Unit = {}
     var roleDefinitions by mutableStateOf<JSONObject?>(null)
     var templateDefinitions by mutableStateOf<JSONObject?>(null)
@@ -240,6 +283,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         private set
     var folderRows by mutableStateOf(emptyList<JSONObject>())
         private set
+    var sidebar by mutableStateOf(emptyList<SidebarRow>())
+        private set
+    var kinds by mutableStateOf(emptyList<ChannelKind>())
+        private set
+    val posters = mutableStateMapOf<String, ChannelPoster>()
     var rights by mutableStateOf(emptyList<SettingsTab>())
     var owner by mutableStateOf(false)
     var canViewStorage by mutableStateOf(false)
@@ -264,6 +312,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session.onVideo = VideoFeed::frame
         listener = scope.launch { session.events.collect(::apply) }
         val connect = JSONObject(mapOf("type" to "connect", "host" to server.host, "secure" to server.secure))
+        invite?.let { connect.put("invite", it) }
         dev.nickname?.let { connect.put("nickname", it) }
         dev.seed?.let { connect.put("secret", it) }
         session.send(connect)
@@ -307,6 +356,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(command)
     }
 
+    // For what the core works out before it returns, like drawing a card. The session may close while it does.
+    suspend fun askAside(command: JSONObject) = withContext(Dispatchers.Default) { runCatching { ask(command) } }
+
     fun watch(user: String, track: Int, on: Boolean) = ask(JSONObject(mapOf("type" to "video_watch", "user" to user, "track" to track, "on" to on)))
 
     fun listDevices() {
@@ -326,7 +378,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun open(conversation: String) {
-        if (conversation != joined) thread = null
+        if (conversation != joined) {
+            thread = null
+            chain = null
+        }
         joined = conversation
         session?.send(JSONObject(mapOf("type" to "join", "conversation_id" to conversation)))
         fetchPins(conversation)
@@ -340,6 +395,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun close(conversation: String) {
         if (joined == conversation) joined = null
+        if (chain?.conversation == conversation) chain = null
         session?.send(JSONObject(mapOf("type" to "channel_close", "conversation_id" to conversation)))
     }
 
@@ -398,8 +454,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "edit" -> dms[conversation] = list.map { if (it.id == id) it.copy(text = content.optString("text"), links = links(event), blocks = blocks(event), quote = event.optString("quote"), edited = true, draft = event.text("draft")) else it }
             "delete" -> {
                 dms[conversation] = list.filter { it.id != id }
-                if (editing[conversation]?.id == id) editing.remove(conversation)
-                if (replying[conversation]?.id == id) replying.remove(conversation)
+                forget(id)
             }
         }
     }
@@ -409,13 +464,21 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "report_message", "conversation_id" to conversation, "message_id" to message.id) + copy))
     }
 
-    fun preview(url: String, conversation: String) {
-        session?.send(JSONObject(mapOf("type" to "link_preview", "url" to url, "conversation_id" to conversation)))
+    val cardsAsked = mutableSetOf<String>()
+    fun preview(url: String, conversation: String, hosts: List<String>, theme: String?, open: Boolean) {
+        session?.send(JSONObject(mapOf("type" to "link_preview", "url" to url, "conversation_id" to conversation, "hosts" to JSONArray(hosts), "theme" to theme, "open" to open)))
     }
 
     // A sealed picture or video opens into the cache the first time it's drawn, and draws from there.
+    private val linksWanted = mutableMapOf<String, MutableList<(String?) -> Unit>>()
+    fun freshLink(url: String, then: (String?) -> Unit) {
+        val first = url !in linksWanted
+        linksWanted.getOrPut(url) { mutableListOf() } += then
+        if (first) session?.send(JSONObject(mapOf("type" to "file_link", "url" to url)))
+    }
+
     fun opened(files: List<MessageFile>, dir: String): List<MessageFile> = files.map { f ->
-        if (!f.sealed || f.state != "image" && f.state != "video") return@map f
+        if (!f.sealed || f.state !in listOf("image", "video", "voice")) return@map f
         val path = opened[f.id]
         if (path == null) {
             if (opening.add(f.id)) session?.send(JSONObject(mapOf("type" to "open_file", "id" to f.id, "dir" to dir)))
@@ -425,6 +488,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun send(conversation: String, text: String, files: List<JSONObject> = emptyList(), replyTo: String? = null, threadId: String? = null, requestId: String? = null): Boolean {
+        if (threadId == null) toPresent(conversation)
         val command = JSONObject(mapOf("type" to "send", "conversation_id" to conversation, "text" to text))
         replyTo?.let { command.put("reply_to", it) }
         threadId?.let { command.put("thread_id", it) }
@@ -436,9 +500,24 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     }
 
     fun openDm(c: Conversation) {
-        session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to c.id)))
+        refreshDm(c.id)
         c.other?.let { session?.send(JSONObject(mapOf("type" to "dm_mode", "conversation_id" to c.id, "peer" to it.id))) }
     }
+
+    val dmOlder = mutableStateMapOf<String, Boolean>()
+    val dmParents = mutableStateMapOf<String, List<ChatMessage>>()
+    val dmImporters = mutableStateMapOf<String, Set<String>>()
+    val dmPictures = mutableStateMapOf<String, List<MessageFile>>()
+    private val dmAsking = mutableSetOf<String>()
+
+    // What's shown already stays, and anything newer comes with it.
+    fun refreshDm(id: String, through: String? = null, older: Boolean = false) {
+        session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to id, "older" to older)).putOpt("from", dms[id]?.firstOrNull()?.id).putOpt("through", through))
+    }
+
+    fun olderDm(id: String) { if (dmOlder[id] == true && dmAsking.add(id)) refreshDm(id, older = true) }
+
+    fun askDmPictures(id: String) { session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to id, "pictures" to true))) }
 
     fun startDm(serverUserId: String) {
         conversations.firstOrNull { it.kind != "group" && it.other?.id == serverUserId }?.let { return onOpenDm(it.id) }
@@ -453,15 +532,39 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text)).putOpt("reply_to", replyTo))
     }
 
+    val dmFiles = mutableStateMapOf<String, DmFiles>()
+    var onConnected: (() -> Unit)? = null
+
+    // The composer keeps the files until the message is out, so a failure can be tried again.
+    fun sendDmFiles(conversation: String, text: String, files: List<JSONObject>, replyTo: String?, done: (String?) -> Unit) {
+        val id = java.util.UUID.randomUUID().toString()
+        dmFiles[conversation] = DmFiles(id, files.map { it.getString("path") }, done)
+        ask(JSONObject(mapOf("type" to "dm_send", "conversation_id" to conversation, "id" to id, "text" to text, "files" to JSONArray(files))).putOpt("reply_to", replyTo))
+    }
+
+    private fun dmFilesDone(conversation: String, id: String?, error: String?): Boolean {
+        val sent = dmFiles[conversation]?.takeIf { id == null || it.id == id } ?: return false
+        dmFiles.remove(conversation)
+        if (error == null) sent.paths.forEach { java.io.File(it).delete() }
+        sent.done(error)
+        return true
+    }
+
     fun discardSend(id: String, conversation: String) {
         dmStates.remove(id)
         dms[conversation]?.let { list -> dms[conversation] = list.filter { it.id != id } }
         messages[conversation]?.let { list -> messages[conversation] = list.filter { it.id != id } }
     }
 
-    fun retrySend(m: ChatMessage, group: Boolean) {
+    // Deleted, so no message box can edit or answer it.
+    private fun forget(id: String) {
+        editing.values.removeAll { it.id == id }
+        replying.values.removeAll { it.id == id }
+    }
+
+    fun retrySend(m: ChatMessage) {
         discardSend(m.id, m.conversation)
-        if (group) sendGroup(m.conversation, m.text, m.replyTo) else sendDm(m.conversation, m.text, m.replyTo)
+        if (dms[m.conversation] == null) sendGroup(m.conversation, m.text, m.replyTo) else sendDm(m.conversation, m.text, m.replyTo)
     }
 
     private fun echo(id: String, conversation: String, text: String, replyTo: String?) =
@@ -482,7 +585,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         messages[h.conversation] = messages[h.conversation].orEmpty().filter { it.id != h.id }
         dmStates.remove(h.id)
         echoes -= h.id
-        returned[h.conversation] = h.text
+        returned[chain?.key ?: h.conversation] = h.text
     }
 
     private fun groupSend(conversation: String, id: String, text: String, plaintextOk: Boolean) {
@@ -496,6 +599,16 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 
     fun confirmFriend(serverUserId: String) {
         session?.send(JSONObject(mapOf("type" to "friend_confirm", "server_user_id" to serverUserId)))
+    }
+
+    // Accepting opens the chat once the server hands it over.
+    fun answer(request: MessageRequest, accept: Boolean) {
+        if (accept) dmWanted = request.id
+        session?.send(JSONObject(mapOf("type" to "message_request", "conversation_id" to request.id, "accept" to accept)))
+    }
+
+    fun block(serverUserId: String, on: Boolean = true) {
+        session?.send(JSONObject(mapOf("type" to if (on) "block" else "unblock", "server_user_id" to serverUserId)))
     }
 
     fun createGroup(memberIds: List<String>) {
@@ -622,6 +735,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         session?.send(JSONObject(mapOf("type" to type, "conversation_id" to conversation)))
     }
 
+    fun findDms(query: String) {
+        if (query.isEmpty()) dmHits = "" to emptyList() else session?.send(JSONObject(mapOf("type" to "dm_find", "query" to query)))
+    }
+
     fun askReachable() {
         session?.send(JSONObject(mapOf("type" to "reachable", "ids" to JSONArray(members.map { it.id }))))
     }
@@ -727,8 +844,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val (conversation, id) = event.getString("conversation_id") to event.getString("message_id")
                 for (map in listOf(messages, pins)) map[conversation]?.let { list -> map[conversation] = list.filter { it.id != id } }
                 thread?.let { t -> thread = t.copy(root = t.root?.takeIf { it.id != id }, replies = t.replies.filter { it.id != id }) }
-                if (editing[conversation]?.id == id) editing.remove(conversation)
-                if (replying[conversation]?.id == id) replying.remove(conversation)
+                forget(id)
             }
             "message_reported" -> event.text("message")?.let(onToast)
             "mls_reports" -> mlsReports = event.optBoolean("taken")
@@ -751,10 +867,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (event.optBoolean("created")) composingTopic = false
                 forum = forumView(event)
             }
+            "readme" -> readme = readmeView(event)
+            "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note" -> readmeNews(event)
             "pins" -> pins[event.getString("conversation_id")] = event.getJSONArray("messages").objects().map(::chatMessage)
             "sound" -> onSound(event.optString("sound"))
             "link_preview" -> linkCards[event.getString("url")] = linkCard(event.optJSONObject("card"))
-            "member_card" -> cards[event.getString("member_id")] = memberCardArt(event)
+            "channel_poster" -> scope.launch(Dispatchers.Main) { posters[event.getString("channel_id")] = withContext(Dispatchers.Default) { channelPoster(event) } }
+            "member_card" -> scope.launch(Dispatchers.Main) { cards[event.getString("member_id")] = withContext(Dispatchers.Default) { memberCardArt(event) } }
             "pinned" -> fetchPins(event.getString("conversation_id"))
             "poll" -> {
                 val (conversation, id, poll) = Triple(event.getString("conversation_id"), event.getString("message_id"), event.getJSONObject("poll"))
@@ -763,10 +882,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "files_sent" -> {
                 val conversation = event.getString("conversation_id")
-                val key = event.text("thread_id")?.let { "$conversation/$it" } ?: conversation
+                if (dmFilesDone(conversation, null, event.text("error"))) return
                 val id = event.text("request_id") ?: return
-                if (composers[key]?.finish(id, event.text("error"), replying[key]?.id) == true) replying.remove(key)
+                composers.entries.firstOrNull { (key, box) -> box.finish(id, event.text("error"), replying[key]?.id) }?.let { replying.remove(it.key) }
             }
+            "theme_worn" -> onThemeWorn(event.text("error"))
             "chat_error" -> event.text("message")?.let(onToast)
             "rights" -> {
                 canManageEmoji = event.optBoolean("owner") || "manage_emojis" in event.strings("permissions")
@@ -811,8 +931,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 threadMentions = event.optJSONObject("thread_mentions").counts()
             }
             "channels" -> {
-                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty(), it.optString("description").takeIf { d -> d.isNotBlank() }) }
+                val list = event.getJSONArray("channels").objects().map { Channel(it.getString("id"), it.getString("name"), it.getString("kind"), it.strings("may"), it.optBoolean("forum"), it.optJSONArray("tags")?.objects()?.map(::forumTag).orEmpty(), it.optString("description").takeIf { d -> d.isNotBlank() }, channelLook(it), it.optBoolean("readme")) }
                 serverMay = event.strings("may")
+                kinds = event.optJSONArray("kinds")?.objects()?.map { ChannelKind(it.getString("id"), it.getString("label"), it.getString("hint"), it.getString("glyph")) }.orEmpty()
                 pollRoles = if (event.optBoolean("polls")) event.optJSONArray("poll_roles")?.objects()?.map { PollRole(it.getString("id"), it.getString("name"), it.text("color")) }.orEmpty() else null
                 val changed = list.map { it.id } != channels.map { it.id }
                 channels = list
@@ -832,17 +953,26 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "dms" -> {
                 conversations = event.getJSONArray("conversations").objects().map(::conversation)
                 dmWanted?.let { wanted ->
-                    conversations.firstOrNull { it.kind != "group" && it.other?.id == wanted }?.let {
+                    conversations.firstOrNull { it.id == wanted || it.kind != "group" && it.other?.id == wanted }?.let {
                         dmWanted = null
                         onOpenDm(it.id)
                     }
                 }
             }
+            "dm_found" -> dmHits = event.optString("query") to event.getJSONArray("hits").objects().map { DmHit(it.getString("conversation_id"), it.getString("message_id"), it.optString("sender_id"), it.optString("text"), it.optString("created_at")) }
+            "notices" -> onInbox(inboxOf(event))
+            "owner_tour" -> ownerTourSeen = event.optBoolean("seen")
+            "dm_pictures" -> dmPictures[event.getString("conversation_id")] = event.getJSONArray("messages").objects().flatMap(::files)
             "dm_history" -> {
                 val id = event.getString("conversation_id")
+                val row = { it: JSONObject -> ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), reactions = reactions(it)) }
+                dmAsking.remove(id)
+                dmOlder[id] = event.optBoolean("has_older")
+                dmParents[id] = event.getJSONArray("parents").objects().map(row)
+                dmImporters[id] = event.getJSONArray("importers").let { a -> List(a.length()) { a.getString(it) } }.toSet()
                 val failed = dms[id].orEmpty().filter { dmStates[it.id] is DmState.Failed }
                 val pending = event.getJSONArray("pending").objects().map { ChatMessage(it.getString("id"), id, me.orEmpty(), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), replyTo = it.text("reply_to"), quote = it.optString("quote")) }
-                dms[id] = event.getJSONArray("messages").objects().map { ChatMessage(it.getString("id"), id, it.optString("sender_id"), "", it.optString("text"), links = links(it), createdAt = it.text("created_at"), blocks = blocks(it), files = files(it), replyTo = it.text("reply_to"), quote = it.optString("quote"), edited = it.optBoolean("edited"), draft = it.text("draft"), importedFrom = it.text("imported_from"), reactions = reactions(it)) } + pending
+                dms[id] = event.getJSONArray("messages").objects().map(row) + pending
                 pending.forEach { dmStates[it.id] = DmState.Waiting }
                 val fresh = dms[id].orEmpty().map { it.id }.toSet()
                 dms[id] = dms[id].orEmpty() + failed.filter { it.id !in fresh }
@@ -852,13 +982,13 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val list = dms[id].orEmpty()
                 if (list.none { it.id == event.getString("id") }) dms[id] = list + ChatMessage(event.getString("id"), id, event.optString("sender_id"), "", event.optString("text"), links = links(event), createdAt = event.text("created_at"), blocks = blocks(event), files = files(event), replyTo = event.text("reply_to"), quote = event.optString("quote"), draft = event.text("draft"), importedFrom = event.text("imported_from"))
                 val sender = event.optString("sender_id")
-                event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", members.firstOrNull { m -> m.id == sender }?.name ?: "")) }
+                event.optJSONObject("notice")?.takeIf { sender != me }?.let { onNotice(it.put("sender", member(sender)?.name ?: "")) }
             }
             "discord_dms" -> discord = discord.copy(busy = false, error = event.text("error"), dms = event.optJSONArray("dms")?.objects().orEmpty().map { DiscordDm(it.getString("channel_id"), it.optString("name"), it.text("avatar_url"), it.optInt("messages"), it.optInt("files")) })
             "discord_plan" -> discord = event.text("error")?.let { discord.copy(busy = false, error = it) } ?: discord.copy(busy = false, error = null, plan = event.optInt("messages") to event.optInt("with_files"))
             "discord_progress" -> discord = discord.copy(progress = event)
             "discord_done" -> discord = event.text("error")?.let { discord.copy(error = it, started = false, progress = null) } ?: discord.copy(done = event)
-            "dm_imported" -> session?.send(JSONObject(mapOf("type" to "dm_history", "conversation_id" to event.getString("conversation_id"))))
+            "dm_imported" -> refreshDm(event.getString("conversation_id"))
             "typing" -> {
                 typingLine = event.text("conversation_id")?.let { c -> event.text("label")?.let { c to it } }
                 threadTypingLine = event.text("thread_id")?.let { t -> event.text("thread_label")?.let { t to it } }
@@ -873,6 +1003,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 val id = event.getString("conversation_id")
                 val mid = event.getString("id")
                 dmStates.remove(mid)
+                if (dmFilesDone(id, mid, null)) refreshDm(id)
                 if (event.optJSONObject("content")?.optString("type") != "message") return applyDmChange(id, me.orEmpty(), event)
                 val text = event.optJSONObject("content")?.text("text")
                 val list = dms[id].orEmpty()
@@ -881,8 +1012,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 else if (text != null) dms[id] = list + ChatMessage(mid, id, me.orEmpty(), "", text, links = links(event), createdAt = event.text("created_at"), blocks = blocks(event), replyTo = event.optJSONObject("content")?.text("replyTo"), quote = event.optString("quote"), draft = draft)
             }
             "dm_waiting" -> dmStates[event.getString("id")] = DmState.Waiting
+            "file_link" -> linksWanted.remove(event.getString("url"))?.forEach { it(event.text("fresh")) }
             "file_opened" -> event.text("path")?.let { opened[event.getString("id")] = it } ?: opening.remove(event.getString("id"))
             "dm_failed" -> {
+                if (dmFilesDone(event.getString("conversation_id"), event.getString("id"), sendFailure(event.text("error")))) return
                 dmStates[event.getString("id")] = DmState.Failed(event.text("error"))
                 echoes -= event.getString("id")
             }
@@ -916,7 +1049,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 onToast(event.text("message") ?: "Device removed")
                 listDevices()
             }
+            "message_requests" -> messageRequests = event.getJSONArray("requests").objects().mapNotNull { r -> person(r.optJSONObject("person"))?.let { MessageRequest(r.getString("id"), it, r.optBoolean("group"), r.text("text")) } }
             "dm_devices_changed" -> if (ownDevices != null) listDevices()
+            "blocks" -> blocked = event.getJSONArray("blocked").objects().mapNotNull(::person)
             "friends" -> {
                 fun people(key: String) = event.optJSONArray(key)?.objects()?.mapNotNull(::person).orEmpty()
                 friends = people("confirmed")
@@ -925,6 +1060,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             }
             "sidebar" -> {
                 folderRows = event.getJSONArray("rows").objects()
+                sidebar = folderRows.map(::sidebarRow)
                 voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
             }
@@ -932,6 +1068,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "voice_granted" -> if (call?.phase == CallPhase.Asking) call = call?.copy(phase = CallPhase.Connecting)
             "voice_started" -> if (event.optBoolean("ok")) {
                 call = call?.let { it.copy(phase = CallPhase.Connected, since = it.since ?: System.currentTimeMillis()) }
+                onConnected?.let { onConnected = null; it() }
             } else callFailed("The voice engine didn’t start.")
             "voice_report" -> call?.let { c ->
                 val speaking = event.getJSONArray("speaking").let { a -> (0 until a.length()).map(a::getString).toSet() }
@@ -974,10 +1111,11 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
 fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
 fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> (0 until a.length()).map(a::getString).toSet() }.orEmpty()
 
-private fun chatMessage(m: JSONObject) =
+fun chatMessage(m: JSONObject) =
     ChatMessage(m.getString("message_id"), m.getString("conversation_id"), m.optString("sender_id"), m.optString("nickname"), m.optString("text"), m.text("sealed_note"),
         links(m), m.text("created_at"),
-        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"), reactions = reactions(m))
+        blocks(m), files(m), m.text("reply_to"), m.optString("quote"), m.optBoolean("edited"), m.has("sealed"), m.text("draft"), threadId = m.text("thread_id"), poll = m.optJSONObject("poll"), reactions = reactions(m), placeholder = m.optBoolean("placeholder"),
+        bot = m.optBoolean("bot"), senderPicture = m.text("sender_picture"), cards = webhookCards(m))
 
 private fun links(m: JSONObject) = m.optJSONArray("links")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
 
@@ -987,30 +1125,35 @@ private fun reactions(m: JSONObject) = m.optJSONArray("reactions")?.objects()?.m
     ReactionView(r.getString("src"), r.optInt("count"), r.optBoolean("mine"), r.optJSONArray("people")?.objects()?.map { Person(it.getString("id"), it.text("name")) }.orEmpty(), r.optString("label"))
 }.orEmpty()
 
-private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map {
-    MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"))
-}.orEmpty()
+fun messageFile(it: JSONObject) =
+    MessageFile(it.getString("id"), it.optString("name"), it.optString("state"), it.optString("size"), it.optInt("width"), it.optInt("height"), it.text("url"), it.text("full"), it.optBoolean("sealed"), voiceNote(it.optJSONObject("voice")), it.text("blur"))
+
+private fun files(m: JSONObject) = m.optJSONArray("files")?.objects()?.map(::messageFile).orEmpty()
 
 private fun ring(e: JSONObject) = e.getJSONObject("from").let {
     Ring(e.getString("conversation_id"), it.getString("id"), it.optString("nickname").ifEmpty { "Somebody" }, e.optLong("expires_at"))
 }
 
-private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.text("nickname")) }
+private fun person(p: JSONObject?) = p?.let { Person(it.getString("id"), it.text("nickname"), it.text("picture")) }
 
 private fun conversation(c: JSONObject) = Conversation(
     c.getString("id"), c.optString("kind"), c.optString("title"), c.text("name"), c.text("last_message_at"), person(c.optJSONObject("other")),
-    c.optJSONArray("members")?.objects()?.mapNotNull(::person).orEmpty(),
+    c.optJSONArray("members")?.objects()?.mapNotNull(::person).orEmpty(), c.optBoolean("themes"), dmTheme(c.optJSONObject("theme")), c.text("preview"),
+    c.optJSONObject("request")?.let { DmLimits(it.text("hint"), it.getString("files"), it.getInt("max"), it.getString("too_long")) },
 )
 
 fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 
 private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?.associateWith { optInt(it) }.orEmpty()
 
-enum class Tab { Server, Messages, Search, You }
+enum class Tab { Server, Messages, Notifications, You }
 
 data class OwnDevice(val id: String, val name: String?, val thisDevice: Boolean)
 
 enum class LinkRole { NewDevice, Approver }
+
+// One line of the list both devices show while they link; state is done, now or next.
+data class LinkStep(val title: String, val detail: String?, val state: String, val share: Float?)
 
 data class PairingState(val phase: String, val code: String?, val emoji: List<Pair<String, String>>, val from: String?, val device: String?, val text: String?, val near: String?, val url: String? = null)
 
@@ -1026,11 +1169,17 @@ class Sheet(val title: String, val message: String?, val options: List<SheetOpti
 
 class DevSettings(val seed: String?, val nickname: String?, val open: String?, val mic: String?, val relay: String?, val pushToken: String?, val pushRelay: String?, val issuer: String?, val identityService: String?)
 
-class Shell(private val context: Context, intent: Intent, private val scope: CoroutineScope) {
+val FACE = (72 * Resources.getSystem().displayMetrics.density).toInt()
+val PICTURE = (300 * Resources.getSystem().displayMetrics.density).toInt()
+private const val IMAGES_KEPT = 96L shl 20
+
+class Shell(private val context: Context, intent: Intent, internal val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
+    init { GrytEmoji.load(context, prefs.getString("gryt.emojiStyle", null)) }
     private val storage = DeviceStorage(context)
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    init { speak(prefs.getString("gryt.language", null) ?: "system") }
     private val dev = DevSettings(
         intent.getStringExtra("GRYT_DEV_SEED"),
         intent.dev("GRYT_DEV_NICKNAME"),
@@ -1049,20 +1198,37 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var tourSeen by mutableStateOf(prefs.getBoolean("gryt.onboardingTour", false))
         private set
-    var ownerTourSeen by mutableStateOf(prefs.getBoolean("gryt.ownerTour", false))
-        private set
     var touring by mutableStateOf<TourKind?>(null)
+        private set
+    var tourAsks = false
+        private set
 
-    fun showTour() {
-        tourSeen = false
-        prefs.edit().putBoolean("gryt.onboardingTour", false).apply()
-        touring = TourKind.First
+    val linking get() = linkRole != null && link?.phase !in listOf("done", "ended")
+
+    // A tour takes the whole screen, so it waits for the server's own page with nothing else going on.
+    val tourDue: TourKind? get() {
+        val conn = connection ?: return null
+        if (!welcomeSeen || tab != Tab.Server || touring != null || linking || pushAsking != null || channelId != null || settingsOpen || conn.status != ConnectionStatus.Ready) return null
+        return if (!tourSeen) TourKind.First else if (conn.owner && conn.ownerTourSeen == false) TourKind.Owner else null
+    }
+
+    fun startTour(kind: TourKind, asks: Boolean) {
+        tourAsks = asks
+        touring = kind
+    }
+
+    fun showTour() = startTour(TourKind.First, false)
+
+    fun skipTour() {
+        tourSeen = true
+        prefs.edit().putBoolean("gryt.onboardingTour", true).apply()
     }
 
     fun finishTour() {
-        val owner = touring == TourKind.Owner
-        if (owner) ownerTourSeen = true else tourSeen = true
-        prefs.edit().putBoolean(if (owner) "gryt.ownerTour" else "gryt.onboardingTour", true).apply()
+        if (touring == TourKind.Owner) {
+            connection?.ownerTourSeen = true
+            connection?.ask(JSONObject(mapOf("type" to "owner_tour_seen")))
+        } else skipTour()
         touring = null
     }
     var appearance by mutableStateOf(prefs.getString("gryt.appearance", null) ?: "system")
@@ -1098,7 +1264,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         if (account != null) signOut()
     }
 
-    var trustedPictureHosts by mutableStateOf(prefs.getStringSet("gryt.trustedPictureHosts", null)?.sorted().orEmpty())
+    var trustedPictureHosts by mutableStateOf(prefs.getStringSet("gryt.trustedPictureHosts", null)?.sorted() ?: listOf("youtube-nocookie.com", "twitch.tv"))
         private set
 
     fun trustPictureHost(host: String) = savePictureHosts(trustedPictureHosts + host)
@@ -1134,6 +1300,21 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         connections.values.forEach { it.pushToTalk = on }
     }
 
+    var language by mutableStateOf(prefs.getString("gryt.language", null) ?: "system")
+        private set
+
+    fun pickLanguage(code: String) {
+        prefs.edit().putString("gryt.language", code).apply()
+        speak(code)
+        language = code
+    }
+
+    // Android puts its own default locale back when the phone's settings change, so every start of the screen says it again.
+    fun speak(code: String = language) {
+        val phone = android.content.res.Resources.getSystem().configuration.locales
+        Lang.set(code, List(phone.size()) { phone[it] }, debuggable)
+    }
+
     fun pickAppearance(value: String) {
         appearance = value
         prefs.edit().putString("gryt.appearance", value).apply()
@@ -1141,6 +1322,9 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var themeId by mutableStateOf(prefs.getString("gryt.theme", null))
         private set
     var palette by mutableStateOf<Palette?>(null)
+        private set
+    // What the app's own theme puts behind every chat without a theme of its own.
+    var appChat by mutableStateOf<DmTheme?>(null)
         private set
     var themePresets by mutableStateOf<List<ThemeCollection>>(emptyList())
         private set
@@ -1151,7 +1335,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var themeEditor by mutableStateOf<ThemeEditorView?>(null)
     var notify by mutableStateOf<NotifyPrefs?>(null)
     var editingColour by mutableStateOf<ColourRow?>(null)
-    val themeName get() = (themePresets.flatMap { it.themes } + yourThemes).firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
+    val themeName get() = appChat?.name ?: (themePresets.flatMap { it.themes } + yourThemes).firstOrNull { it.id == (themeId ?: "preset:gryt") }?.name ?: "Gryt"
 
     fun readTheme(input: String) = you.send(JSONObject(mapOf("type" to "theme_read", "input" to input)))
 
@@ -1182,14 +1366,168 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         show("Link copied", "It opens the theme in the generator.")
     }
 
+    fun pickEmojiStyle(gryt: Boolean) {
+        GrytEmoji.on = gryt
+        prefs.edit().putString("gryt.emojiStyle", if (gryt) "gryt" else "system").apply()
+    }
+
+    var showDmThemes by mutableStateOf(prefs.getBoolean("gryt.dmThemes", true))
+        private set
+    val recordings = mutableStateMapOf<String, VoiceRecorder>()
+    val voicePlayer = VoicePlayer(context, scope)
+
+    fun record(conversation: String) {
+        if (inCall != null) return show("You’re in a call", "Hang up to record a voice message.")
+        voicePlayer.stop()
+        val begin = {
+            val made = VoiceRecorder(context, scope, dev.mic != null)
+            if (made.start()) recordings[conversation] = made else show("The microphone didn’t start", "Another app may be using it.")
+        }
+        if (dev.mic != null) begin() else askMic { allowed -> if (allowed) begin() else show("Gryt can’t use the microphone", "Turn it on for Gryt in Settings.") }
+    }
+
+    var dmDraft by mutableStateOf<DmDraft?>(null)
+        private set
+    var dmThemes by mutableStateOf<List<DmThemeSection>>(emptyList())
+        private set
+    private val dmPictures = mutableStateMapOf<DmArtId, ImageBitmap>()
+    private val dmAsked = mutableSetOf<DmArtId>()
+    private val dmLarge = ArrayDeque<DmArtId>()
+    private val network = context.getSystemService(ConnectivityManager::class.java)
+
+    val worn: DmTheme? get() {
+        val target = openDm?.takeIf { tab == Tab.Messages } ?: return null
+        dmDraft?.takeIf { it.target == target }?.let { return it.theme }
+        return if (showDmThemes) connections[target.host]?.conversations?.firstOrNull { it.id == target.id }?.theme else null
+    }
+
+    fun pickShowDmThemes(on: Boolean) {
+        showDmThemes = on
+        prefs.edit().putBoolean("gryt.dmThemes", on).apply()
+    }
+
+    fun loadDmThemes() { if (dmThemes.isEmpty()) scope.launch(Dispatchers.Default) { runCatching { you.send(JSONObject(mapOf("type" to "dm_themes"))) } } }
+
+    fun openDmThemes(target: DmTarget, theme: DmTheme?) {
+        dmDraft = DmDraft(target, theme, theme)
+        loadDmThemes()
+    }
+
+    // The sheet steps aside and the chat wears the pick until you say yes or no.
+    fun tryDmTheme(theme: DmTheme?) { dmDraft = dmDraft?.takeIf { it.before?.id != theme?.id }?.with(theme, true) }
+
+    fun closeDmThemes() {
+        dmDraft = null
+        making = null
+    }
+
+    // Making a theme from pictures: the chat behind the sheet wears it while the pictures are still only on this phone.
+    var making by mutableStateOf<ThemeMaking?>(null)
+    var themePrompt = ""
+
+    fun addThemePicture(uri: android.net.Uri, dark: Boolean) {
+        if (making?.busy != false) return
+        making = making?.copy(busy = true)
+        scope.launch(Dispatchers.Main) {
+            val new = withContext(Dispatchers.Default) { themeHalf(context, uri) }
+            val now = making ?: return@launch
+            if (new == null) {
+                making = now.copy(busy = false)
+                return@launch show("That picture couldn\u2019t be read.")
+            }
+            val next = now.with(dark, new).copy(pick = 0)
+            making = next
+            if (next.side(!dark)?.made == false) return@launch lookAtTheme()
+            val raw = withContext(Dispatchers.Default) { themeRaw(context, new.shown, !dark) }
+            if (raw == null) making = next.copy(busy = false)
+            else you.send(JSONObject(mapOf("type" to "theme_turn", "path" to raw.path, "to" to if (dark) "light" else "dark")))
+        }
+    }
+
+    private fun themeTurned(path: String, ok: Boolean) {
+        val file = java.io.File(path)
+        scope.launch(Dispatchers.Main) {
+            val new = withContext(Dispatchers.Default) { (if (ok) themeUnraw(context, file) else null).also { file.delete() } }
+            making = making?.with(file.name.startsWith("dark"), new)
+            lookAtTheme()
+        }
+    }
+
+    fun pickThemeLead(at: Int) {
+        making = making?.copy(pick = at)
+        lookAtTheme()
+    }
+
+    private fun lookAtTheme() {
+        val now = making?.copy(busy = false) ?: return
+        making = now
+        now.command("theme_make")?.let(you::send)
+    }
+
+    fun wearTheme() {
+        val (now, target) = (making?.takeIf { !it.busy } ?: return) to (dmDraft?.target ?: return)
+        val command = now.command("theme_wear") ?: return show("Add a picture first")
+        making = now.copy(busy = true)
+        connections[target.host]?.ask(command.put("conversation_id", target.id))
+    }
+
+    fun themeWorn(error: String?) {
+        making = making?.copy(busy = false)
+        if (error != null) show(error) else closeDmThemes()
+    }
+
+    fun stopMaking() {
+        making = null
+        dmDraft = dmDraft?.let { it.copy(theme = it.before) }
+    }
+
+    // Only a yes is sent, since each change is a line in the chat for everybody. A no goes back to the sheet.
+    fun settleDmTheme(yes: Boolean) {
+        val draft = dmDraft ?: return
+        dmDraft = if (yes) null else draft.with(draft.before, false)
+        if (yes) connections[draft.target.host]?.ask(JSONObject(mapOf("type" to "dm_theme_set", "conversation_id" to draft.target.id, "id" to draft.theme?.id)))
+    }
+
+    fun dmArt(key: String, width: Int, height: Int): ImageBitmap? {
+        val id = DmArtId(key, width, height)
+        if (width > 0 && height > 0 && id !in dmPictures && dmAsked.add(id)) {
+            // Somebody else's theme comes from the server it was met on, and not at all with Data Saver on.
+            val host = worn?.takeIf { t -> listOf(t.light, t.dark).any { it.backdrop == key || it.tile == key } }?.let { openDm?.host }
+            val saving = host != null && dmDraft == null && network.isActiveNetworkMetered && network.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+            you.send(JSONObject(mapOf("type" to "dm_art", "key" to key, "width" to width, "height" to height, "host" to host, "saving" to saving)))
+        }
+        return dmPictures[id]
+    }
+
+    // A screen-sized picture is about 10 MB unpacked, so only the latest few stay.
+    private fun gotDmArt(e: JSONObject) {
+        val id = DmArtId(e.getString("key"), e.getInt("width"), e.getInt("height"))
+        scope.launch(Dispatchers.Main) {
+            val image = withContext(Dispatchers.Default) {
+                e.text("png")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: e.text("path")?.let(BitmapFactory::decodeFile)
+            }
+            if (image == null) {
+                dmAsked.remove(id)
+                return@launch
+            }
+            dmPictures[id] = image.asImageBitmap()
+            if (id.height > 1000) dmLarge.addLast(id)
+            if (dmLarge.size > 3) dmLarge.removeFirst().let { dmPictures.remove(it); dmAsked.remove(it) }
+        }
+    }
+
     fun pickTheme(id: String?) {
         themeId = id?.takeIf { it != "preset:gryt" }
         prefs.edit().putString("gryt.theme", themeId).apply()
-        if (themeId == null) palette = null
+        if (themeId == null) {
+            palette = null
+            appChat = null
+        }
         you.send(JSONObject(mapOf("type" to "theme", "id" to themeId)))
     }
     var tab by mutableStateOf(Tab.Server)
     var switcherOpen by mutableStateOf(false)
+    var switcherPull by mutableFloatStateOf(0f)
     var addServerOpen by mutableStateOf(false)
     var lanServers by mutableStateOf<List<LanServer>>(emptyList())
         private set
@@ -1211,8 +1549,24 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         set(id) {
             openId = id
             val host = activeHost ?: return
+            if (id != null) readInbox(host, id)
             if (id != null && lastChannels.optString(host) != id) prefs.edit().putString("gryt.lastChannels", lastChannels.put(host, id).toString()).apply()
         }
+
+    var channelEditing by mutableStateOf<ChannelEditing?>(null)
+    var closedFolders by mutableStateOf(prefs.getStringSet("gryt.closedFolders", null).orEmpty().toSet())
+        private set
+
+    fun toggleFolder(host: String, id: String) {
+        val key = "$host $id"
+        closedFolders = if (key in closedFolders) closedFolders - key else closedFolders + key
+        prefs.edit().putStringSet("gryt.closedFolders", closedFolders).apply()
+    }
+
+    fun openVoiceChat(connection: ServerConnection, channel: Channel) {
+        callOpen = false
+        goToChannel(connection.server.host, channel.id)
+    }
 
     fun lastChannel(): String? = activeHost?.let { lastChannels.optString(it).ifEmpty { null } }
     var held by mutableStateOf<Held?>(null)
@@ -1222,25 +1576,66 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     var discordOpen by mutableStateOf(false)
     var card by mutableStateOf<CardOpen?>(null)
     var jumpTo by mutableStateOf<String?>(null)
+    // In a channel that may still be loading.
+    var spot by mutableStateOf<Spot?>(null)
     var termsWaiting by mutableStateOf<(() -> Unit)?>(null)
         private set
     var toast by mutableStateOf<Toast?>(null)
     var sheet by mutableStateOf<Sheet?>(null)
-    var openDm by mutableStateOf<DmTarget?>(null)
+    private var openedDm by mutableStateOf<DmTarget?>(null)
+    var openDm: DmTarget?
+        get() = openedDm
+        set(target) {
+            openedDm = target
+            target?.let(::readDm)
+        }
+    var requestsOpen by mutableStateOf(false)
+    var messageRequestsOpen by mutableStateOf(false)
+    var friendsOpen by mutableStateOf(false)
+    var heldDm by mutableStateOf<HeldRow?>(null)
+    var inbox by mutableStateOf(Inbox())
+    var pinnedDms by mutableStateOf(prefs.getString("gryt.pinnedDms", null)?.split("\n").orEmpty().filter { it.isNotEmpty() })
+        private set
+    var unreadDms by mutableStateOf(prefs.getStringSet("gryt.unreadDms", null)?.toSet().orEmpty())
+        private set
+    // Hidden until somebody writes: the key, and when the last message was.
+    var hiddenDms by mutableStateOf(prefs.getString("gryt.hiddenDms", null)?.let(::JSONObject)?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty())
+        private set
+
+    fun pinDm(key: String, on: Boolean) {
+        pinnedDms = pinnedDms - key + if (on) listOf(key) else emptyList()
+        prefs.edit().putString("gryt.pinnedDms", pinnedDms.joinToString("\n")).apply()
+    }
+
+    fun markDmUnread(key: String, on: Boolean) {
+        unreadDms = if (on) unreadDms + key else unreadDms - key
+        prefs.edit().putStringSet("gryt.unreadDms", unreadDms).apply()
+    }
+
+    fun hideDm(key: String, lastMessageAt: String?) {
+        hiddenDms = hiddenDms + (key to lastMessageAt.orEmpty())
+        prefs.edit().putString("gryt.hiddenDms", JSONObject(hiddenDms).toString()).apply()
+    }
+
+    fun tellInbox(type: String, vararg about: Pair<String, Any>) = you.send(JSONObject(mapOf("type" to type) + about))
     var newMessageOpen by mutableStateOf(false)
     var share by mutableStateOf<IncomingShare?>(null)
-    var friendsTab by mutableStateOf(false)
     var groupSettings by mutableStateOf<DmTarget?>(null)
     var callOpen by mutableStateOf(false)
     var foreground = true
         set(value) {
             field = value
+            if (value && tab == Tab.Notifications) openedInbox()
             connections.values.forEach { it.setBackground(!value) }
+            if (!value) recordings.values.forEach { it.stop() }
         }
     var askNotify: (then: (Boolean) -> Unit) -> Unit = { it(true) }
     val pushAsks = mutableStateListOf<String>()
     val approveAsks = mutableStateListOf<ApproveAsk>()
-    val pushAsking: JoinedServer? get() = pushAsks.firstNotNullOfOrNull { h -> servers.firstOrNull { it.host == h } }
+    // Only about the server on screen, and never over linking a device, which a prompt would stop.
+    val pushAsking: JoinedServer? get() {
+        return server?.takeIf { welcomeSeen && tab == Tab.Server && !linking && it.host in pushAsks }
+    }
     var pushToken: String? = null
         set(value) {
             field = value
@@ -1289,6 +1684,8 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         private set
     var linkMatched by mutableStateOf(false)
         private set
+    var linkSteps by mutableStateOf(emptyList<LinkStep>())
+        private set
     var linkRole by mutableStateOf<LinkRole?>(null)
         private set
     var linkQr by mutableStateOf<ImageBitmap?>(null)
@@ -1304,11 +1701,15 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         activeHost = prefs.getString("gryt.activeServer", null)?.takeIf { h -> servers.any { it.host == h } } ?: servers.firstOrNull()?.host
         when (dev.open) {
             "switcher" -> switcherOpen = true
+            "requests" -> {
+                tab = Tab.Notifications
+                messageRequestsOpen = true
+            }
             "add" -> addServerOpen = true
             null -> {}
             else -> tab = Tab.entries.firstOrNull { it.name.equals(dev.open, ignoreCase = true) } ?: Tab.Server
         }
-        servers.forEach(::connect)
+        servers.forEach { connect(it) }
         GrytConnectionService.shell = this
         // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
         startAccountEvents()
@@ -1318,10 +1719,16 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         val current = you
         scope.launch(Dispatchers.Main) { current.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
-        you.send(JSONObject(mapOf("type" to "account")))
-        themeId?.let { you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
-        you.send(JSONObject(mapOf("type" to "theme_presets")))
-        openNotify()
+        val store = { you.send(JSONObject(mapOf("type" to "theme_store", "dir" to File(context.cacheDir, "themes").path))) }
+        // Only a theme you wear has to be there for the first frame.
+        themeId?.let { store(); you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
+        scope.launch(Dispatchers.Default) { runCatching {
+            you.send(JSONObject(mapOf("type" to "account")))
+            if (themeId == null) store()
+            you.send(JSONObject(mapOf("type" to "theme_presets")))
+            openNotify()
+            askInbox()
+        } }
     }
 
     private fun applyYou(e: JSONObject) {
@@ -1341,7 +1748,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 e.text("error")?.let { show(it) }
                 if (changed) connections.values.forEach { it.reconnect() }
             }
-            "image" -> e.text("data")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { decodeUpright(it)?.asImageBitmap() }?.let { images[e.getString("url").substringBefore('?')] = it }
+            "image" -> gotImage(e.getString("url")) { e.text("data")?.let { Base64.decode(it, Base64.DEFAULT) } }
             "account_sign_in" -> context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "art" -> if (e.optString("kind") == "owl" && e.optString("key") == owlName) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
@@ -1355,6 +1762,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 restoreError = if (ok) null else e.text("message")
                 connections.values.forEach { it.reconnect() }
                 if (ok) {
+                    skipTour()
                     restores++
                     show("Restored", "Gryt is joining your servers with it now.")
                 }
@@ -1378,12 +1786,26 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 e.text("error")?.let {
                     show(it)
                     pickTheme(null)
-                } ?: run { palette = Palette(e.getJSONObject("dark").colours(), e.getJSONObject("light").colours()) }
+                } ?: run {
+                    palette = Palette(e.getJSONObject("dark").colours(), e.getJSONObject("light").colours())
+                    appChat = dmTheme(e.optJSONObject("chat"))
+                }
             }
+            "dm_themes" -> {
+                dmThemes = dmThemeSections(e)
+                themePrompt = e.getString("prompt")
+            }
+            "theme_turned" -> themeTurned(e.getString("path"), e.getBoolean("ok"))
+            "theme_made" -> e.text("error")?.let(::show) ?: making?.let {
+                making = it.copy(leads = e.getJSONArray("leads").let { all -> (0 until all.length()).map { i -> all.getJSONArray(i).let { l -> listOf(l.getString(0), l.getString(1)) } } })
+                dmDraft = dmDraft?.copy(theme = dmTheme(e.getJSONObject("theme")))
+            }
+            "dm_art" -> gotDmArt(e)
             "theme_presets" -> {
                 themePresets = e.getJSONArray("collections").objects().map { g -> ThemeCollection(g.getString("name"), g.optString("note"), g.getJSONArray("themes").objects().map(::themeEntry)) }
                 yourThemes = e.optJSONArray("yours")?.objects()?.map(::themeEntry).orEmpty()
             }
+            "notices" -> gotInbox(inboxOf(e))
             "mic_level" -> micCheck.push(e.getDouble("db"))
             "notify_prefs" -> {
                 val presets = { key: String -> e.getJSONArray(key).objects().map { it.getString("id") to it.getString("label") } }
@@ -1553,6 +1975,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         link = null
         linkQr = null
         linkHosts = emptyList()
+        linkSteps = emptyList()
     }
 
     private fun applyPairing(e: JSONObject) {
@@ -1577,8 +2000,11 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 }
             }
             "art" -> if (e.optString("kind") == "qr") linkQr = e.text("png")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            "link_steps" -> linkSteps = e.getJSONArray("rows").objects().map { LinkStep(it.getString("title"), it.text("detail"), it.getString("state"), it.optDouble("share").takeUnless(Double::isNaN)?.toFloat()) }
             "link_committing" -> linkCommitted = true
             "link_commit" -> {
+                // Somebody with another device has been shown around already.
+                skipTour()
                 linkCommitted = true
                 val linked = e.optJSONArray("servers")?.objects().orEmpty()
                 linkHosts = linked.map { it.getString("host") }
@@ -1602,6 +2028,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     private fun sendReady(force: Boolean) {
         if (link?.phase != "joining" || linkHosts.isEmpty()) return
         val devices = linkHosts.mapNotNull { host -> connections[host]?.mlsDevice?.let { JSONObject(mapOf("host" to host, "device_id" to it)) } }
+        pairing?.send(JSONObject(mapOf("type" to "link_joined", "count" to devices.size)))
         if (!force && devices.size < linkHosts.size) return
         linkHosts = emptyList()
         pairing?.send(JSONObject(mapOf("type" to "link_ready", "devices" to JSONArray(devices))))
@@ -1614,15 +2041,92 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     val shownName: String? get() = connection?.mine?.name ?: nickname
     val picture: ImageBitmap? get() = image(connection?.mine?.picture)
-    private val images = mutableStateMapOf<String, ImageBitmap>()
+
+    private class Loaded(val still: ImageBitmap, val moving: MovingPicture?) { val bytes = still.width * still.height * 4L + (moving?.bytes ?: 0) }
+
+    // One state per picture, so one arriving redraws only what shows it. The one read longest ago comes first.
+    private val images = LinkedHashMap<String, MutableState<Loaded?>>(64, 0.75f, true)
+    private var imageBytes = 0L
+    // Dropped from here but maybe still on screen.
+    private val dropped = mutableMapOf<String, WeakReference<ImageBitmap>>()
     private val tried = mutableMapOf<String, String>()
+    private val waiting = mutableMapOf<String, MutableSet<String>>()
 
-    fun picture(conn: ServerConnection?, id: String?) = image(conn?.members?.firstOrNull { it.id == id }?.picture)
+    private fun fetch(url: String, key: String) {
+        val keys = waiting.getOrPut(url) { mutableSetOf() }
+        if (!keys.add(key) || keys.size > 1) return
+        if (url.startsWith("file://")) gotImage(url) { runCatching { File(url.removePrefix("file://")).readBytes() }.getOrNull() }
+        else you.send(JSONObject(mapOf("type" to "fetch_image", "url" to url)))
+    }
 
-    fun image(url: String?): ImageBitmap? {
-        val key = url?.substringBefore('?') ?: return null
-        if (images[key] == null && tried.put(key, url) != url) you.send(JSONObject(mapOf("type" to "fetch_image", "url" to url)))
-        return images[key]
+    private fun gotImage(url: String, read: () -> ByteArray?) = scope.launch(Dispatchers.Main) {
+        val data = withContext(Dispatchers.Default) { read() }
+        val keys = waiting.remove(url).orEmpty()
+        // A list of faces unpacked here would hold up the screen.
+        val got = withContext(Dispatchers.Default) {
+            keys.mapNotNull { key ->
+                val side = key.substringAfterLast('@').toInt()
+                data?.let { decodeUpright(it, side) }?.let { key to Loaded(it.asImageBitmap(), if (side == FACE) null else MovingPicture.from(data)) }
+            }
+        }
+        for ((key, loaded) in got) images.getOrPut(key) { mutableStateOf(null) }.let {
+            imageBytes += loaded.bytes - (it.value?.bytes ?: 0)
+            it.value = loaded
+        }
+        // The link may have lapsed: one new one per link, so a file that's gone isn't asked for again and again.
+        if (got.isEmpty() && keys.isNotEmpty() && relinked.add(url)) freshLink(url) { if (it != null && relinked.add(it)) keys.forEach { key -> fetch(it, key) } }
+        dropOldImages()
+    }
+
+    private fun dropOldImages() {
+        dropped.values.removeAll { it.get() == null }
+        val oldest = images.entries.iterator()
+        while (imageBytes > IMAGES_KEPT && oldest.hasNext()) {
+            val (key, state) = oldest.next()
+            val old = state.value ?: continue
+            imageBytes -= old.bytes
+            oldest.remove()
+            if (old.moving == null) dropped[key] = WeakReference(old.still)
+            tried.remove(key)?.let(relinked::remove)
+        }
+    }
+
+    // Somebody who left the server is still in their conversations.
+    fun picture(conn: ServerConnection?, id: String?) = image(conn?.member(id)?.picture ?: conn?.met?.get(id), FACE)
+
+    fun owl(name: String) = image("gryt-owl:/${android.net.Uri.encode(name)}")
+
+    var playingLink by mutableStateOf<Any?>(null)
+    val loadedLinks = mutableStateMapOf<String, Boolean>()
+    // The link whose Load was just tapped. With no picture to show first, it opens at once.
+    var openedLink: String? = null
+
+    // The picture now: a moving one's current frame, and reading it here keeps it going.
+    fun movingImage(url: String?, side: Int = 0): ImageBitmap? = loaded(url, side)?.let { it.moving?.current() ?: it.still }
+
+    private val relinked = mutableSetOf<String>()
+    private fun imageKey(url: String, side: Int) = "${url.substringBefore('?')}${if ("thumb=1" in url) "#t" else ""}@$side"
+
+    // Links from a server lapse after a few minutes. Null when it isn't a server's file or the server isn't there.
+    fun freshLink(url: String, then: (String?) -> Unit) {
+        val conn = connections[url.substringAfter("://").substringBefore('/')]?.takeIf { url.startsWith("http") && it.status == ConnectionStatus.Ready } ?: return then(null)
+        conn.freshLink(url, then)
+    }
+
+    // Side is about how big it's drawn, in pixels. Zero is the whole picture.
+    fun image(url: String?, side: Int = 0): ImageBitmap? = loaded(url, side)?.still
+
+    fun wholeImage(url: String?): ImageBitmap? = own(url, 0)?.still
+
+    // One of another size stands in while its own is on the way.
+    private fun loaded(url: String?, side: Int): Loaded? =
+        own(url, side) ?: url?.let { listOf(0, PICTURE, FACE).firstNotNullOfOrNull { other -> images[imageKey(url, other)]?.value } }
+
+    private fun own(url: String?, side: Int): Loaded? {
+        val key = imageKey(url ?: return null, side)
+        val state = images.getOrPut(key) { mutableStateOf(dropped.remove(key)?.get()?.let { Loaded(it, null) }?.also { imageBytes += it.bytes }) }
+        if (state.value == null && tried.put(key, url) != url) fetch(url, key)
+        return state.value
     }
     private var owlName: String? = null
 
@@ -1637,8 +2141,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         val connection = connection ?: return
         val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
         val file = java.io.File(context.cacheDir, java.util.UUID.randomUUID().toString())
-        val copied = runCatching { context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } } }.isSuccess
-        if (copied) connection.setPicture(file.path, mime) else show("Couldn't read that picture")
+        scope.launch {
+            val copied = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } } }.isSuccess }
+            if (copied) connection.setPicture(file.path, mime) else show("Couldn't read that picture")
+        }
     }
 
     fun rename(typed: String) {
@@ -1725,21 +2231,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun add(input: String) {
-        var host = input.trim()
-        var secure: Boolean? = null
-        for ((scheme, isSecure) in listOf("https://" to true, "http://" to false, "wss://" to true, "ws://" to false)) {
-            if (host.lowercase().startsWith(scheme)) {
-                host = host.drop(scheme.length)
-                secure = isSecure
-            }
-        }
-        host = host.trimEnd('/')
-        if (host.isEmpty()) return show("Type an address first")
-        if (servers.none { it.host == host }) {
-            val server = JoinedServer(host, host, secure)
-            servers.add(server)
-            connect(server)
-        }
+        val typed = GrytSession.ask(JSONObject(mapOf("type" to "server_input", "input" to input)))
+        val host = typed?.optString("host").orEmpty()
+        if (typed == null || host.isEmpty()) return show("Type an address first")
+        join(host, host, typed.optString("code"), if (typed.isNull("secure")) null else typed.getBoolean("secure"))
         select(host)
         addServerOpen = false
         tab = Tab.Server
@@ -1762,7 +2257,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
     }
 
     fun select(host: String) {
-        if (host != activeHost) openId = lastChannels.optString(host).ifEmpty { null }
+        openId = null
         activeHost = host
         save()
     }
@@ -1793,13 +2288,15 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     val inCall: ServerConnection? get() = connections.values.firstOrNull { it.call != null }
 
-    fun startCall(connection: ServerConnection, conversation: Conversation) {
+    fun startCall(connection: ServerConnection, conversation: Conversation, video: Boolean = false) {
         if (connection.calling?.conversationId == conversation.id) return leaveCall()
         callOpen = true
         if (connection.call?.channelId == conversation.id) return
         withMic {
             val was = inCall?.call
             inCall?.leaveVoice()
+            connection.onConnected = null
+            if (video) askCamera { ok -> if (ok) connection.onConnected = { connection.setCamera(context, true) { show(it) } } }
             connection.ring(conversation.id)
             connection.joinVoice(conversation.id, conversation.title, true, was?.muted == true, was?.deafened == true)
             calls.startOutgoing(connection.server.host, conversation.id, conversation.title)
@@ -1833,6 +2330,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
 
     fun joinVoice(channel: Channel) {
         val connection = connection ?: return
+        if (channel.look.locked) return show("You can’t join this voice channel.")
         callOpen = true
         if (connection.call?.channelId == channel.id) return
         withMic {
@@ -1860,10 +2358,10 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         audio.stop()
     }
 
-    fun openMember(member: Member) {
+    fun openMember(member: Member, on: ServerConnection? = connection) {
         sheetMember = member
-        sheet = memberSheet(this, member)
-        connection?.ask(JSONObject(mapOf("type" to "member_actions", "server_user_id" to member.id)))
+        sheet = on?.let { memberSheet(this, member, it) }
+        on?.ask(JSONObject(mapOf("type" to "member_actions", "server_user_id" to member.id)))
     }
 
     fun openSettings() {
@@ -1881,12 +2379,32 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Address", host))
     }
 
-    private fun connect(server: JoinedServer) {
+    private fun join(host: String, name: String, code: String, secure: Boolean?) {
+        val had = connections[host]
+        if (servers.none { it.host == host }) {
+            val server = JoinedServer(host, name, secure)
+            servers.add(server)
+            connect(server, code.ifEmpty { null })
+        } else if (code.isNotEmpty() && had != null && had.status != ConnectionStatus.Ready) {
+            had.invite = code
+            had.reconnect()
+        }
+    }
+
+    fun accept(invite: InviteLink) {
+        join(invite.host, invite.name, invite.code, invite.secure)
+        select(invite.host)
+        tab = Tab.Server
+    }
+
+    private fun connect(server: JoinedServer, invite: String? = null) {
         val connection = ServerConnection(server, scope, dev, storage)
+        connection.invite = invite
         connection.pushToTalk = pushToTalk
         connection.onToast = { show(it) }
+        connection.onThemeWorn = ::themeWorn
         connection.onApproveAsk = { approveAsks.add(it) }
-        connection.onMemberActions = { id -> sheetMember?.takeIf { it.id == id && sheet != null && activeHost == server.host }?.let { sheet = memberSheet(this, it) } }
+        connection.onMemberActions = { id -> sheetMember?.takeIf { it.id == id && sheet != null }?.let { sheet = memberSheet(this, it, connection) } }
         connection.onMlsReady = {
             sendReady(false)
             pushReady(connection)
@@ -1900,6 +2418,7 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
                 show(n.text("channel")?.let { "${server.name} · #$it" } ?: server.name, n.optString("sender").ifEmpty { null }?.let { "$it: ${n.optString("text")}" } ?: n.optString("text"))
             }
         }
+        connection.onInbox = ::gotInbox
         connection.onReady = {
             connection.setBackground(!foreground)
             pushReady(connection)
@@ -1988,16 +2507,18 @@ class Shell(private val context: Context, intent: Intent, private val scope: Cor
         val id = open?.text("id")
         when {
             to == "friends" -> {
-                tab = Tab.Messages
-                friendsTab = true
+                tab = Tab.Notifications
+                requestsOpen = true
             }
             to == "you" -> tab = Tab.You
             to == "conversation" && id != null -> {
                 openDm = DmTarget(host, id)
+                jumpTo = open.text("at")
                 tab = Tab.Messages
             }
             to == "channel" && id != null -> {
                 channelId = id
+                spot = open.text("at")?.let { Spot(id, it, null) }
                 tab = Tab.Server
             }
             else -> tab = Tab.Server
@@ -2030,10 +2551,13 @@ private fun themeEditorView(e: JSONObject) = ThemeEditorView(
 data class ThemeCollection(val name: String, val note: String, val themes: List<ThemeEntry>)
 
 fun parseHex(v: String) = runCatching { Color(android.graphics.Color.parseColor(v)) }.getOrNull()
-private fun JSONObject.colours() = keys().asSequence().mapNotNull { k -> parseHex(getString(k))?.let { k to it } }.toMap()
+fun JSONObject.colours() = keys().asSequence().mapNotNull { k -> parseHex(getString(k))?.let { k to it } }.toMap()
 
-private fun blocks(m: JSONObject) = m.optJSONArray("blocks")?.objects()?.map { b ->
-    MdBlock(b.optString("kind"), b.getJSONArray("runs").objects().map {
-        Span(it.optString("text"), it.text("style"), it.text("href"), it.text("channel"), it.text("host"), it.text("color"), it.optBoolean("bold"), it.optBoolean("italic"), it.optBoolean("strike"), it.optBoolean("code"))
-    }, b.optDouble("top", 0.0).toFloat())
+fun blocks(m: JSONObject) = m.optJSONArray("blocks")?.objects()?.map { b ->
+    val rows = b.optJSONArray("rows")?.let { a -> (0 until a.length()).map { r -> a.getJSONArray(r).let { row -> (0 until row.length()).map { spans(row.getJSONArray(it)) } } } }.orEmpty()
+    MdBlock(b.optString("kind"), spans(b.getJSONArray("runs")), b.optDouble("top", 0.0).toFloat(), rows)
+}
+
+private fun spans(a: JSONArray) = a.objects().map {
+    Span(it.optString("text"), it.text("style"), it.text("href"), it.text("channel"), it.text("host"), it.text("color"), it.text("color_light"), it.optBoolean("bold"), it.optBoolean("italic"), it.optBoolean("strike"), it.optBoolean("code"))
 }

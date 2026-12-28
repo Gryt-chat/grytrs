@@ -13,7 +13,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.LinearEasing
@@ -84,6 +86,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
@@ -135,7 +139,8 @@ class MainActivity : ComponentActivity() {
             if (e == Lifecycle.Event.ON_STOP) shell.foreground = false
         })
         if (savedInstanceState == null) opened(intent)
-        setContent { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } }
+        shell.speak()
+        setContent { key(shell.language) { GrytTheme(shell.appearance, shell.palette) { FoldLayout(this, shell) } } }
     }
 
     private fun askOwner(title: String, then: (Boolean) -> Unit, unlock: (Intent) -> Unit) {
@@ -179,6 +184,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val UNREAD = Color(0xFFED756E)
+private val ON_UNREAD = Color(0xFF2A0C0A)
+
 object Bar {
     val height = 60.dp
     val inset = 21.dp
@@ -192,61 +200,63 @@ object Bar {
 }
 
 @Composable
-fun ShellView(shell: Shell) {
+fun ShellView(shell: Shell) = WithServerEmoji(shell) { Screens(shell) }
+
+@Composable
+private fun Screens(shell: Shell) {
     val pager = remember { PagerState(shell.tab.ordinal) { Tab.entries.size } }
     LaunchedEffect(shell.tab) { if (pager.currentPage != shell.tab.ordinal || pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(shell.tab.ordinal) }
     LaunchedEffect(pager.settledPage) { shell.tab = Tab.entries[pager.settledPage] }
     BackHandler(shell.switcherOpen) { shell.switcherOpen = false }
-    BackHandler(shell.addServerOpen) { shell.addServerOpen = false }
-    BackHandler(shell.youPage != null && shell.tab == Tab.You) { shell.youPage = if (shell.youPage == YouPage.ThemeEditor) YouPage.Theme else null }
-    BackHandler(shell.editingColour != null) { shell.editingColour = null }
-    BackHandler(shell.importingTheme) { shell.importingTheme = false }
-    BackHandler(shell.moderating != null) { shell.moderating = null }
-    BackHandler(shell.settingsOpen) { if (shell.settingsPage != null) shell.settingsPage = null else shell.settingsOpen = false }
-    BackHandler(shell.sheet != null) { shell.dismissSheet() }
 
-    val empty = shell.servers.isEmpty()
-    var wasEmpty by remember { mutableStateOf(empty) }
-    LaunchedEffect(empty) {
-        if (wasEmpty && !empty && !shell.tourSeen) shell.touring = TourKind.First
-        wasEmpty = empty
+    // Kept a moment longer: the page sliding off still shows the twenty-four words.
+    val secret = shell.youPage == YouPage.Identity && shell.tab == Tab.You
+    val window = LocalActivity.current?.window
+    LaunchedEffect(secret) {
+        if (secret) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else { delay(2L * SLIDE); window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
-    val ownerDue = shell.connection?.owner == true && shell.touring == null && !shell.ownerTourSeen
-    LaunchedEffect(ownerDue) { if (ownerDue) shell.touring = TourKind.Owner }
+
+    val due = shell.tourDue
+    LaunchedEffect(due) {
+        delay(1500)
+        if (due != null && shell.foreground) shell.startTour(due, asks = true)
+    }
 
     val width = with(LocalDensity.current) { paneWidth().toPx() }
-    val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }) { shell.switcherOpen = true } }
+    val pull = remember(pager) { SwitcherPull({ pager.currentPage == 0 && pager.settledPage == 0 }, { width }, { shell.switcherPull = it }) { shell.switcherOpen = true } }
     Box(Modifier.fillMaxSize().background(colors.bg)) {
-        HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(pull), beyondViewportPageCount = 1) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().nestedScroll(pull), beyondViewportPageCount = 1, overscrollEffect = null) { page ->
             when (Tab.entries[page]) {
                 Tab.Server -> ServerTab(shell)
                 Tab.Messages -> MessagesScreen(shell)
-                Tab.Search -> SearchScreen(shell)
+                Tab.Notifications -> InboxScreen(shell)
                 Tab.You -> YouScreen(shell)
             }
         }
         val connection = shell.connection
         connection?.let { NotifyMenu(shell, it) }
         val beside = twoPane(shell)
-        val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId } }
+        val channel = connection?.let { if (beside) openChannel(shell, it) else it.channels.firstOrNull { c -> c.id == shell.channelId && shell.tab == Tab.Server } }
         val dm = shell.openDm?.takeIf { shell.tab == Tab.Messages }?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { conn to it } } }
-        if (dm != null) DmScreen(shell, dm.first, dm.second)
-        else if (connection != null && channel != null && !beside) ChannelScreen(shell, connection, channel)
-        else {
-            val left = navigationWidth()
-            val nav = if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left)
-            TabBar(shell, pager, nav)
-        }
+        val left = navigationWidth()
+        TabBar(shell, pager, if (left == null) Modifier.align(Alignment.BottomCenter) else Modifier.align(Alignment.BottomStart).width(left))
+        val over = connection?.takeIf { channel != null && !beside }
+        SlidePage(over?.let { it to channel!! }, { (on, c) -> on.server.host to c.id }, { shell.channelId = null }, shell.bare) { (on, c) -> ChannelScreen(shell, on, c) }
+        SlidePage(openChain(over, channel?.id), { it.summary.threadId }, { over?.chain = null }, shell.bare) { t -> if (over != null) ThreadScreen(shell, over, channel, t, false) }
+        SlidePage(over?.thread, { it.summary.threadId }, { over?.thread = null }, shell.bare) { t -> if (over != null) ThreadScreen(shell, over, channel, t, false) }
+        SlidePage(dm, { (on, c) -> on.server.host to c.id }, { shell.openDm = null }, shell.bare) { (on, c) -> DmThemed(shell) { DmScreen(shell, on, c) } }
+        SlidePage(openChain(dm?.first, dm?.second?.id), { it.summary.threadId }, { dm?.first?.chain = null }, shell.bare) { t -> dm?.let { (on, c) -> ThreadScreen(shell, on, null, t, false, c) } }
         shell.inCall?.let { c -> c.call?.let { call -> if (!shell.callOpen) CallButton(shell, c, call) } }
         MembersDrawer(shell)
-        if (dm != null) shell.held?.let { MessageActions(dm.first, dm.second.id, it, shell.picture(dm.first, it.message.sender), channel = false, emoji = { e -> shell.image(dm.first.emojiPicture(e)) }) { shell.held = null } }
-        else if (connection != null && channel != null) shell.held?.let { MessageActions(connection, channel.id, it, shell.picture(connection, it.message.sender), channel = true, ask = { s -> shell.sheet = s }, emoji = { e -> shell.image(connection.emojiPicture(e)) }) { shell.held = null } }
+        (dm?.first ?: connection.takeIf { channel != null })?.let { on -> shell.held?.let { HeldMenu(shell, on, it, channel = dm == null) } }
         if (dm != null) {
-            if (shell.dmInfoOpen) DmInfoSheet(shell, dm.first, dm.second, { shell.dmInfoOpen = false }) { shell.jumpTo = it }
+            if (shell.dmInfoOpen) DmThemed(shell) { DmInfoSheet(shell, dm.first, dm.second, { shell.dmInfoOpen = false }) { shell.jumpTo = it } }
+            if (shell.dmDraft?.trying == false) DmThemed(shell) { DmThemeSheet(shell) }
             if (shell.discordOpen) DiscordImportSheet(dm.first, dm.second) { shell.discordOpen = false; dm.first.discordStop() }
             dm.first.picking?.let { EmojiPicker(shell, dm.first, it) }
         } else if (connection != null && channel != null) {
-            if (shell.pinsOpen) PinsDrawer(connection, channel.id, { shell.pinsOpen = false }) { connection.jumpTo(channel.id, it) { id -> shell.jumpTo = id } }
+            if (shell.pinsOpen) PinsSheet(connection, channel.id, { shell.pinsOpen = false }) { connection.jumpTo(channel.id, it) { id -> shell.jumpTo = id } }
             if (connection.composingTopic) NewTopicSheet(connection, channel.tags)
             if (connection.polling) PollSheet(connection, channel.id)
             connection.picking?.let { EmojiPicker(shell, connection, it) }
@@ -255,11 +265,16 @@ fun ShellView(shell: Shell) {
         if (shell.addServerOpen) AddServerSheet(shell)
         if (shell.importingTheme) ThemeImportSheet(shell)
         shell.editingColour?.let { ColourSheet(shell, it) }
-        if (shell.newMessageOpen) NewMessageSheet(shell)
+        shell.heldDm?.let { ChatRowMenu(shell, it) }
+        SlidePage(Unit.takeIf { shell.friendsOpen }, { it }, { shell.friendsOpen = false }, shell.bare) { FriendsScreen(shell) }
+        SlidePage(Unit.takeIf { shell.requestsOpen }, { it }, { shell.requestsOpen = false }, shell.bare) { RequestsScreen(shell) }
+        SlidePage(Unit.takeIf { shell.messageRequestsOpen }, { it }, { shell.messageRequestsOpen = false }, shell.bare) { MessageRequestsScreen(shell) }
+        SlidePage(Unit.takeIf { shell.newMessageOpen }, { it }, { shell.newMessageOpen = false }, shell.bare) { NewMessageScreen(shell) }
         shell.share?.let { ShareSheet(shell, it) }
         shell.groupSettings?.let { t -> shell.connections[t.host]?.let { conn -> conn.conversations.firstOrNull { it.id == t.id }?.let { GroupSettingsSheet(shell, conn, it) } } }
-        if (shell.settingsOpen) connection?.let { ServerSettingsScreen(shell, it.server, it) }
-        connection?.scopeChannel?.let { ChannelPermissionsScreen(connection, it) }
+        SlidePage(connection?.takeIf { shell.settingsOpen }, { it.server.host }, { shell.settingsOpen = false }, shell.bare) { ServerSettingsScreen(shell, it.server, it) }
+        SlidePage(connection?.scopeChannel, { it.id }, { connection?.scopeChannel = null }, shell.bare) { channel -> connection?.let { ChannelPermissionsScreen(it, channel) } }
+        shell.channelEditing?.let { e -> connection?.let { ChannelEditor(shell, it, e) } }
         shell.moderating?.let { m -> connection?.let { ModerationSheet(shell, it, m) } }
         if (shell.callOpen) shell.inCall?.let { c -> c.call?.let { CallSheet(shell, c, it, shell.audio) } }
         if (!shell.welcomeSeen) Welcome(shell)
@@ -274,30 +289,36 @@ fun ShellView(shell: Shell) {
     }
 }
 
-class SwitcherPull(private val atStart: () -> Boolean, private val width: () -> Float, private val open: () -> Unit) : NestedScrollConnection {
+class SwitcherPull(private val atStart: () -> Boolean, private val width: () -> Float, private val follow: (Float) -> Unit, private val open: () -> Unit) : NestedScrollConnection {
     private var pulled = 0f
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.x < 0) pulled = (pulled + available.x).coerceAtLeast(0f)
-        return Offset.Zero
+        if (available.x >= 0 || pulled == 0f) return Offset.Zero
+        val back = available.x.coerceAtLeast(-pulled)
+        pulled += back
+        follow(pulled / (width() * DRAWER))
+        return Offset(back, 0f)
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source == NestedScrollSource.UserInput && available.x > 0 && atStart()) pulled += available.x
+        if (source == NestedScrollSource.UserInput && available.x > 0 && atStart()) {
+            pulled = (pulled + available.x).coerceAtMost(width() * DRAWER)
+            follow(pulled / (width() * DRAWER))
+        }
         return Offset.Zero
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
         val w = width()
-        if (pulled > 0 && w > 0 && pulled / w * RESIST + available.x / w * FLICK >= SWITCHER_PULL) open()
+        if (pulled > 0 && leaves(pulled, available.x, w * DRAWER)) open()
         pulled = 0f
+        follow(0f)
         return Velocity.Zero
     }
 }
 
-private const val RESIST = 0.25f
+const val DRAWER = 0.74f
 private const val FLICK = 0.2f
-private const val SWITCHER_PULL = 0.1f
 
 fun selectTab(shell: Shell, tab: Tab, from: Tab = shell.tab) {
     if (from != tab) shell.tab = tab else if (tab == Tab.Server) shell.switcherOpen = true
@@ -345,17 +366,22 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
         )
         Row(Modifier.fillMaxSize()) {
             for (tab in Tab.entries) {
-                val tint = if (shell.tab == tab) c.accent else c.text
+                val on = shell.tab == tab
+                val tint = if (on) c.accent else c.text
+                val count = when (tab) { Tab.Messages -> shell.dmsWaiting; Tab.Notifications -> shell.inbox.unseen; else -> 0 }
                 Box(
                     Modifier.weight(1f).fillMaxHeight().tourTarget(if (tab == Tab.You) "you-tab" else null)
-                        .semantics { contentDescription = tab.name; selected = shell.tab == tab }
+                        .semantics { contentDescription = if (count > 0) "${tab.name}, $count new" else tab.name; selected = shell.tab == tab }
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { selectTab(shell, tab) },
                     contentAlignment = Alignment.Center,
                 ) {
+                    if (count > 0) Box(
+                        Modifier.offset(x = 12.dp, y = (-10).dp).heightIn(min = 18.dp).widthIn(min = 18.dp).clip(CircleShape).background(UNREAD).padding(horizontal = 5.dp).zIndex(1f), contentAlignment = Alignment.Center,
+                    ) { Txt(if (count > 99) "99+" else "$count", ON_UNREAD, 11.sp, weight = FontWeight.W700) }
                     when (tab) {
-                        Tab.Server -> IconView(Icon.HouseLine, 21.33.dp, tint)
-                        Tab.Messages -> IconView(Icon.ChatTeardropText, 21.33.dp, tint)
-                        Tab.Search -> IconView(Icon.MagnifyingGlass, 21.33.dp, tint)
+                        Tab.Server -> IconView(if (on) Icon.HouseLineFill else Icon.HouseLine, 21.33.dp, tint)
+                        Tab.Messages -> IconView(if (on) Icon.ChatTeardropTextFill else Icon.ChatTeardropText, 21.33.dp, tint)
+                        Tab.Notifications -> IconView(if (on) Icon.BellFill else Icon.Bell, 21.33.dp, tint)
                         Tab.You -> {
                             LaunchedEffect(shell.shownName) { shell.drawOwl() }
                             Avatar(25.33.dp, Modifier.border(1.33.dp, c.avatarRing, CircleShape), shell.owl, shell.picture)
@@ -368,10 +394,12 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null, picture: ImageBitmap? = null) {
+fun Avatar(size: Dp, modifier: Modifier = Modifier, image: ImageBitmap? = null, picture: ImageBitmap? = null, initial: String? = null) {
     val shown = picture ?: image
     if (shown != null) Image(shown, null, modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
-    else Box(modifier.size(size).clip(CircleShape).background(colors.surfaceHover))
+    else Box(modifier.size(size).clip(CircleShape).background(colors.surfaceHover), contentAlignment = Alignment.Center) {
+        initial?.let { Txt(it, colors.text, (size.value * 0.42f).sp, weight = FontWeight.W600) }
+    }
 }
 
 enum class Tone { Primary, Neutral, Ghost }
@@ -421,7 +449,6 @@ fun ToastView(shell: Shell) {
             .fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)
             .clickable { shell.toast = null },
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(c.accent))
         Column(Modifier.padding(space(3)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(toast.title, c.text, 14.sp, weight = FontWeight.W600)
             toast.detail?.let { Txt(it, c.muted, 13.sp, lineHeight = 18.sp) }

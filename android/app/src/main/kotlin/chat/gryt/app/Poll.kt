@@ -37,20 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -115,7 +106,7 @@ private fun PollBody(poll: JSONObject, vote: (List<Int>) -> Unit) {
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(c.surface).border(1.dp, if (picked) c.accent else c.border, shape)
                         .clearAndSetSemantics { contentDescription = o.getString("label"); selected = picked }
-                        .combinedClickable(
+                        .ownHold().combinedClickable(
                             enabled = canVote || voters != null,
                             role = if (canVote) Role.Button else null,
                             onLongClick = voters?.let { { shown = if (shown == i) null else i } },
@@ -139,7 +130,7 @@ private fun PollBody(poll: JSONObject, vote: (List<Int>) -> Unit) {
         val takeBack = poll.optBoolean("take_back")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Txt(poll.getString("footer") + if (takeBack) " · " else "", c.muted, 13.sp)
-            if (takeBack) Txt("Take back vote", c.accent, 13.sp, Modifier.clickable(role = Role.Button) { vote(emptyList()) })
+            if (takeBack) Txt("Take back vote", c.accentText, 13.sp, Modifier.clickable(role = Role.Button) { vote(emptyList()) })
         }
         poll.text("roles")?.let { Txt(it, c.muted, 13.sp) }
     }
@@ -162,7 +153,6 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
     var picked by remember { mutableStateOf(listOf<String>()) }
     var tried by remember { mutableStateOf(false) }
     val close = { connection.polling = false }
-    BackHandler(onBack = close)
     val filled = options.map { it.trim() }.filter { it.isNotEmpty() }
     val repeated = filled.map { it.lowercase() }.toSet().size != filled.size
     val problem = when {
@@ -180,19 +170,10 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
     val move = { from: Int, to: Int -> if (to in options.indices) options = options.toMutableList().also { java.util.Collections.swap(it, from, to) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
-    val card = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = close)
-            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues()).padding(space(3.5f)),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().clip(card).background(c.surfaceRaised).border(1.dp, c.border, card)
-                .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(space(4)),
-            verticalArrangement = Arrangement.spacedBy(space(4)),
-        ) {
+    BottomSheet(close) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("Cancel", c.accent, 16.sp, Modifier.clickable(role = Role.Button, onClick = close))
+                Txt("Cancel", c.accentText, 16.sp, Modifier.clickable(role = Role.Button, onClick = close))
                 Txt("New poll", c.text, 17.sp, Modifier.weight(1f), weight = FontWeight.W700, align = TextAlign.Center)
                 Txt("Post", if (problem == null) c.accent else c.muted, 16.sp, Modifier.clickable(role = Role.Button) {
                     tried = true
@@ -203,7 +184,7 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
                     }
                 }, weight = FontWeight.W700)
             }
-            if (tried && problem != null) Txt(problem, c.danger, 13.sp)
+            if (tried && problem != null) Txt(problem, c.dangerText, 13.sp)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Txt("Question", c.muted, 13.sp, weight = FontWeight.W700)
                 PollField(question, "What are we playing Friday?", "Question", Modifier.focusRequester(first)) { question = it.take(300) }
@@ -220,10 +201,10 @@ fun PollSheet(connection: ServerConnection, conversationId: String) {
                         }
                     }
                 }
-                if (repeated) Txt("Two of the options are the same.", c.danger, 13.sp)
+                if (repeated) Txt("Two of the options are the same.", c.dangerText, 13.sp)
             }
             Column(Modifier.layout { m, cs ->
-                val inset = space(4).roundToPx()
+                val inset = space(5).roundToPx()
                 val p = m.measure(cs.copy(minWidth = cs.maxWidth + 2 * inset, maxWidth = cs.maxWidth + 2 * inset))
                 layout(cs.maxWidth, p.height) { p.place(-inset, 0) }
             }) {
@@ -275,7 +256,7 @@ private fun PollField(value: String, placeholder: String, name: String, modifier
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(
         value, onChange,
-        modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape).semantics { contentDescription = name },
+        modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape).semantics { contentDescription = name },
         textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Atkinson),
         singleLine = true,
         cursorBrush = SolidColor(c.accent),
