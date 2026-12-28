@@ -42,14 +42,17 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
         legacy(key)?.delete()
     }
 
+    // The Keystore is slow to ask, and every notice asks.
+    private var opened: ByteArray? = null
+
     @Suppress("unused")
     private fun seed(): ByteArray? = synchronized(LOCK) {
-        if (held != null) return@synchronized held.copyOf()
+        (held ?: opened)?.let { return@synchronized it.copyOf() }
         val sealed = AtomicFile(seedFile).readOrNull() ?: return@synchronized null
         val key = keyStore().getKey(keyAlias, null) as SecretKey? ?: error("the seed's key is gone from the Keystore")
         val cipher = Cipher.getInstance(AES_GCM)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, IV_BYTES))
-        cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+        cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES).also { opened = it.copyOf() }
     }
 
     @Suppress("unused")
@@ -60,6 +63,7 @@ class DeviceStorage(private val directory: File, private val seedFile: File, pri
         cipher.init(Cipher.ENCRYPT_MODE, keyStore().getKey(keyAlias, null) as SecretKey? ?: newKey())
         check(cipher.iv.size == IV_BYTES)
         seedFile.parentFile!!.mkdirs()
+        opened = null
         write(file, cipher.iv + cipher.doFinal(seed))
     }
 
