@@ -115,22 +115,9 @@ async fn run(state: &State, id: &str) -> Result<(), String> {
     if superseded(&db_of())? {
         return supersede(state, id, &job.raw_key);
     }
+    let file_id = crate::emojis::keep(state, &job.name, &job.by, &body, &mime, &ext)?;
     let key = format!("emojis/{}.{ext}", job.name);
-    {
-        let db = db_of();
-        let old: Option<String> = db.query_row("SELECT s3_key FROM emojis WHERE name = ?", [&job.name], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-        if let Some(old) = old {
-            let _ = crate::storage::remove(&state.cfg.data_dir, &old);
-        }
-        let to = crate::storage::path(&state.cfg.data_dir, &key);
-        std::fs::create_dir_all(to.parent().expect("a key has a folder")).and_then(|()| std::fs::write(&to, &body)).map_err(|e| e.to_string())?;
-        let mut meta = to.into_os_string();
-        meta.push(".meta");
-        std::fs::write(meta, json!({ "contentType": mime }).to_string()).map_err(|e| e.to_string())?;
-        let file_id = crate::db::members::random_uuid();
-        db.execute("INSERT OR REPLACE INTO emojis (name, file_id, s3_key, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?)", rusqlite::params![job.name, file_id, key, job.by, crate::time::iso_now()]).map_err(|e| e.to_string())?;
-        set_status(&db, id, "done", &[("out_s3_key", Some(key.clone())), ("out_content_type", Some(mime)), ("file_id", Some(file_id)), ("error_message", None)]).map_err(|e| e.to_string())?;
-    }
+    set_status(&db_of(), id, "done", &[("out_s3_key", Some(key)), ("out_content_type", Some(mime)), ("file_id", Some(file_id)), ("error_message", None)]).map_err(|e| e.to_string())?;
     for c in crate::roles_admin::verified(state) {
         c.emit_args("server:emojis:updated", vec![]);
     }

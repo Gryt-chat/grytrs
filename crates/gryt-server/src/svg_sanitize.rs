@@ -435,11 +435,11 @@ fn walk(source: &str) -> Result<Svg, ()> {
     if !removed.is_empty() {
         let mut unique: Vec<&str> = Vec::new();
         for r in removed {
-            if !unique.contains(&r.as_str()) {
+            if unique.len() < 3 && !unique.contains(&r.as_str()) {
                 unique.push(r);
             }
         }
-        let names = unique[..unique.len().min(3)].join(", ");
+        let names = unique.join(", ");
         return Ok(Svg::Refused(format!(
             "That SVG contains things that can run code or call out to other sites ({names}), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
         )));
@@ -563,6 +563,15 @@ mod tests {
             }
         }
         assert!(diffs.is_empty(), "{} diffs:\n{}", diffs.len(), diffs.join("\n"));
+    }
+
+    #[test]
+    fn many_unknown_names_are_reported_by_the_first_three() {
+        let body: String = (0..50_000).map(|i| format!("<t{i}/>")).collect();
+        let began = std::time::Instant::now();
+        let Svg::Refused(why) = sanitize(format!("<svg viewBox=\"0 0 1 1\">{body}</svg>").as_bytes()) else { panic!("kept") };
+        assert!(why.contains("(t0, t1, t2)"), "{why}");
+        assert!(began.elapsed().as_secs() < 2, "{:?}", began.elapsed());
     }
 
     #[test]
