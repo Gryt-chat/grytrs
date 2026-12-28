@@ -60,7 +60,7 @@ pub fn waiting_line(names: &[String]) -> String {
     let who = if names.len() > 2 {
         format!("{} and {} more", names[..2].join(", "), names.len() - 2)
     } else {
-        names.join(" and ")
+        crate::lang::list(&names)
     };
     let verb = if names.len() == 1 { "has" } else { "have" };
     format!("{who} {verb} new messages.")

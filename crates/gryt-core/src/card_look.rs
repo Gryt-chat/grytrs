@@ -201,14 +201,27 @@ fn n(v: f64) -> String {
     if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") }
 }
 
+fn base_gradient(fill: &FillPaint) -> String {
+    let rad = fill.angle.to_radians();
+    let (dx, dy) = (rad.sin() / 2.0, -rad.cos() / 2.0);
+    format!(
+        "<linearGradient id='gmcBase' x1='{}' y1='{}' x2='{}' y2='{}'><stop offset='0' stop-color='{}'/><stop offset='1' stop-color='{}'/></linearGradient>",
+        n(0.5 - dx), n(0.5 - dy), n(0.5 + dx), n(0.5 + dy), fill.from, fill.to
+    )
+}
+
+// A fill with a pattern over it and nothing else.
+pub fn fill_xml(fill: &FillPaint, pattern: Option<&str>, width: f64, height: f64) -> String {
+    let (w, h) = (n(width), n(height));
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='0 0 {w} {h}'><defs>{}</defs><rect width='{w}' height='{h}' fill='url(#gmcBase)'/>{}</svg>",
+        base_gradient(fill), pattern.unwrap_or_default()
+    )
+}
+
 // The banner as one SVG: fill, pattern, and on a card coloured whole a masked fade into the card.
 pub fn banner_xml(look: &CardLook, width: f64, height: f64, with_pattern: bool) -> String {
-    let rad = look.banner.angle.to_radians();
-    let (dx, dy) = (rad.sin() / 2.0, -rad.cos() / 2.0);
-    let base = format!(
-        "<linearGradient id='gmcBase' x1='{}' y1='{}' x2='{}' y2='{}'><stop offset='0' stop-color='{}'/><stop offset='1' stop-color='{}'/></linearGradient>",
-        n(0.5 - dx), n(0.5 - dy), n(0.5 + dx), n(0.5 + dy), look.banner.from, look.banner.to
-    );
+    let base = base_gradient(&look.banner);
     let stops = if look.fade == "full" {
         "<stop offset='0' stop-color='#fff' stop-opacity='0.9'/><stop offset='0.55' stop-color='#fff' stop-opacity='0.45'/><stop offset='1' stop-color='#fff' stop-opacity='0'/>"
     } else {

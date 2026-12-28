@@ -48,6 +48,11 @@ pub fn fill_svg(name: &str) -> Option<String> {
     Some(format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='#000'>{}</svg>", fill_at(name)?.1))
 }
 
+// Only the path data, for an app that draws its own shapes.
+pub fn path(name: &str) -> Option<String> {
+    Some(fill_at(name)?.1.split(" d=\"").skip(1).filter_map(|p| p.split('"').next()).collect::<Vec<_>>().join(" ")).filter(|d| !d.is_empty())
+}
+
 fn in_order(query: &str, name: &str) -> bool {
     let mut rest = name.chars();
     query.chars().filter(|c| *c != '-').all(|q| rest.any(|c| c == q))

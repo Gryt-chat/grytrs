@@ -51,19 +51,10 @@ pub const CLAIM_POSTPONE: &str = "Ask me later";
 pub const CLAIM_NO: &str = "No, keep them separate";
 pub const CLAIM_YES: &str = "Yes, move it to my account";
 
-const MONTHS_LONG: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-    "November", "December",
-];
-
 pub fn format_last_used(at_ms: i64, now_ms: i64) -> String {
-    let (y, m, d) = crate::discord_import::ymd(at_ms);
-    let (now_y, ..) = crate::discord_import::ymd(now_ms);
-    if y == now_y {
-        format!("{d} {}", MONTHS_LONG[m - 1])
-    } else {
-        format!("{d} {} {y}", MONTHS_LONG[m - 1])
-    }
+    use crate::lang::{dates::Moment, tr};
+    let at = Moment::utc(at_ms);
+    at.show(if at.year == Moment::utc(now_ms).year { tr("{day} {month}") } else { tr("{day} {month} {year}") })
 }
 
 pub fn claim_description(server: &str, last_used: Option<i64>, now_ms: i64) -> (String, String, String) {
@@ -79,8 +70,7 @@ pub fn should_ask_claim(signed_in: bool, visited: bool, decided: bool, postponed
 }
 
 pub fn short_date(ms: i64) -> String {
-    let (y, m, d) = crate::discord_import::ymd(ms);
-    format!("{m}/{d}/{y}")
+    crate::lang::dates::Moment::utc(ms).show(crate::lang::tr("{month_number}/{day}/{year}"))
 }
 
 pub const WORDS_LOCKED_TITLE: &str = "Your private messages are locked";

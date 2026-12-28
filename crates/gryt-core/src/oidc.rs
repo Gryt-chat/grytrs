@@ -137,9 +137,7 @@ pub fn action_callback(query_string: &str, expected_state: &str) -> Result<Optio
 }
 
 pub fn registered(created_at_secs: i64) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let (y, m, d) = crate::discord_import::ymd(created_at_secs * 1000);
-    format!("{} {d}, {y}", MONTHS[m - 1])
+    crate::discord_import::day_month_year(created_at_secs * 1000)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

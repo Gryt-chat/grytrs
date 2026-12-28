@@ -159,6 +159,16 @@ pub fn extract_urls(text: &str) -> Vec<String> {
     out
 }
 
+pub fn link_only(body: &str) -> bool {
+    let urls = extract_urls(body);
+    urls.len() == 1 && body.trim().trim_start_matches('<').trim_end_matches('>') == urls[0]
+}
+
+// A lone server invite or theme is drawn as its card, without the address above it.
+pub fn card_only(body: &str) -> bool {
+    link_only(body) && extract_urls(body).first().is_some_and(|u| crate::add_server::posted_invite(u).is_some() || crate::theme::library::is_theme_link(u))
+}
+
 fn strip(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -427,6 +437,14 @@ pub fn parse_hex(colour: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_gryts_own_page_makes_a_card() {
+        assert!(card_only("https://gryt.chat/invite?host=a.gryt.host&code=x"));
+        assert!(!card_only("come here https://gryt.chat/invite?host=a.gryt.host&code=x"));
+        assert!(!card_only("https://evil.example/invite?host=a.gryt.host&code=x"));
+        assert!(!card_only("https://gryt.chat/invite"));
+    }
 
     #[test]
     fn a_palette_keeps_what_it_can_read() {

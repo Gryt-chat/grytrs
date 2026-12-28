@@ -7,7 +7,7 @@ pub const DEFAULT_MEDIA_PORT: u16 = 3478;
 const DEFAULT_SFU_CONTROL_PORT: u16 = 9092;
 const DEFAULT_SFU_METRICS_PORT: u16 = 9091;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     pub id: String,
     pub server_name: String,
@@ -18,6 +18,7 @@ pub struct Config {
     pub metrics_port: u16,
     pub data_dir: PathBuf,
     pub config_path: PathBuf,
+    #[serde(skip)]
     pub jwt_secret: String,
     pub lan_discoverable: bool,
     pub external_host: String,
@@ -59,7 +60,7 @@ pub fn set_env_value(raw: &str, key: &str, value: &str) -> String {
     format!("{}\n{line}\n", raw.trim_end())
 }
 
-fn random_hex(bytes: usize) -> String {
+pub fn random_hex(bytes: usize) -> String {
     let mut b = vec![0u8; bytes];
     rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -103,7 +104,7 @@ pub fn is_port_available(port: i64) -> bool {
     (1..=65535).contains(&port) && port_is_free(port as u16)
 }
 
-fn find_free_port() -> std::io::Result<u16> {
+pub fn find_free_port() -> std::io::Result<u16> {
     for _ in 0..10 {
         let port = TcpListener::bind(("0.0.0.0", 0))?.local_addr()?.port();
         if port_is_free(port) {
@@ -410,6 +411,30 @@ pub fn update_ports(root: &Path, id: &str, server: i64, sfu: i64, media: i64) ->
     Ok(load_config(root, id))
 }
 
+fn auto_start_path(root: &Path) -> PathBuf {
+    root.join("auto-start.json")
+}
+
+// None when nothing has been saved here yet, so the app can bring along what it kept itself before.
+pub fn auto_start_ids(root: &Path) -> Option<Vec<String>> {
+    serde_json::from_slice(&std::fs::read(auto_start_path(root)).ok()?).ok()
+}
+
+pub fn save_auto_start(root: &Path, ids: &[String]) {
+    let path = auto_start_path(root);
+    let temp = path.with_extension("new");
+    let _ = std::fs::create_dir_all(root).and_then(|_| std::fs::write(&temp, serde_json::json!(ids).to_string())).and_then(|_| std::fs::rename(&temp, &path));
+}
+
+pub fn set_auto_start(root: &Path, id: &str, on: bool) {
+    let mut ids = auto_start_ids(root).unwrap_or_default();
+    ids.retain(|x| x != id);
+    if on {
+        ids.push(id.to_string());
+    }
+    save_auto_start(root, &ids);
+}
+
 pub fn delete_server_files(root: &Path, id: &str) {
     let dir = server_dir(root, id);
     if id.is_empty() || id.contains(['/', '\\']) || id == ".." || id == "." || !dir.join("config.env").exists() {
@@ -559,7 +584,7 @@ pub fn claim_sfu_local_ports(root: &Path, id: &str, running: Option<(u16, u16)>)
     load_config(root, id)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum LogLevel {
     Debug,
     Info,

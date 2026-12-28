@@ -18,11 +18,7 @@ pub fn no_match(query: &str) -> String {
 }
 
 pub fn list_names(names: &[String]) -> String {
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-    }
+    crate::lang::list(names)
 }
 
 pub fn matches(nickname: &str, server_user_id: &str, query: &str) -> bool {

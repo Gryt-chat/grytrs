@@ -272,6 +272,55 @@ impl Op {
     }
 }
 
+// Every changed run of lines on its own, so edits far apart don't replace what's between them.
+fn by_lines(old: &str, new: &str) -> Op {
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.split_inclusive('\n').collect(), new.split_inclusive('\n').collect());
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let (x, y) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    if x.len() * y.len() > 4_000_000 {
+        return Op::diff(old, new);
+    }
+    let wide = y.len() + 1;
+    let mut same = vec![0u32; (x.len() + 1) * wide];
+    for i in (0..x.len()).rev() {
+        for j in (0..y.len()).rev() {
+            same[i * wide + j] = if x[i] == y[j] { same[(i + 1) * wide + j + 1] + 1 } else { same[(i + 1) * wide + j].max(same[i * wide + j + 1]) };
+        }
+    }
+    let mut op = Op::default();
+    op.retain(chars(&a[..head].concat()));
+    let (mut i, mut j) = (0, 0);
+    while i < x.len() || j < y.len() {
+        let (from, to) = (i, j);
+        while (i < x.len() || j < y.len()) && !(i < x.len() && j < y.len() && x[i] == y[j]) {
+            if j == y.len() || (i < x.len() && same[(i + 1) * wide + j] >= same[i * wide + j + 1]) { i += 1 } else { j += 1 }
+        }
+        for p in Op::diff(&x[from..i].concat(), &y[to..j].concat()).parts {
+            match p {
+                Part::Retain(n) => op.retain(n),
+                Part::Insert(s) => op.insert(&s),
+                Part::Delete(n) => op.delete(n),
+            };
+        }
+        while i < x.len() && j < y.len() && x[i] == y[j] {
+            op.retain(chars(x[i]));
+            (i, j) = (i + 1, j + 1);
+        }
+    }
+    op.retain(chars(&a[a.len() - tail..].concat()));
+    op
+}
+
+// What turns `theirs` into both people's work, when each started from `base`.
+pub fn merge(base: &str, mine: &str, theirs: &str) -> Option<Op> {
+    let (a, b) = (by_lines(base, mine), by_lines(base, theirs));
+    let ways = [a.transform(&b)?.0, b.transform(&a)?.1];
+    // At one spot either text can go first. A line and half a line have only one order that keeps both whole.
+    let whole = |op: &Op| op.apply(theirs).map_or(0, |out| out.lines().filter(|l| mine.lines().chain(theirs.lines()).any(|m| m == *l)).count());
+    ways.into_iter().rev().max_by_key(whole)
+}
+
 fn rest(n: usize, m: usize, left: fn(usize) -> Part, right: fn(usize) -> Part, xs: &mut impl Iterator<Item = Part>, ys: &mut impl Iterator<Item = Part>) -> (Option<Part>, Option<Part>) {
     match n.cmp(&m) {
         std::cmp::Ordering::Greater => (Some(left(n - m)), ys.next()),
@@ -425,6 +474,18 @@ mod tests {
 
     fn op(old: &str, new: &str) -> Op {
         Op::diff(old, new)
+    }
+
+    #[test]
+    fn two_people_who_edited_apart_keep_each_others_changes() {
+        let both = |base: &str, mine: &str, theirs: &str| merge(base, mine, theirs).unwrap().apply(theirs).unwrap();
+        let base = "# Rules\none\ntwo\nthree\nend";
+        assert_eq!(both(base, "# My rules\none\ntwo\nthree\nthe end", "# Rules\none\n2\nthree\nmore\nend"), "# My rules\none\n2\nthree\nmore\nthe end");
+        assert_eq!(both("a\nend", "a\nmore\nend", "a\nthe end"), "a\nmore\nthe end");
+        assert_eq!(both(base, base, "gone"), "gone");
+        assert_eq!(both(base, "# Rules\none\nthree\nend", base), "# Rules\none\nthree\nend");
+        assert_eq!(both("", "\u{e6}\n", "b\n"), "\u{e6}\nb\n");
+        assert_eq!(both("say hello there", "say hello there you", "please say hello there"), "please say hello there you");
     }
 
     #[test]

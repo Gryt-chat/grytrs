@@ -940,6 +940,10 @@ impl From<Refusal> for DriverError {
             "offline" => "offline",
             "timeout" => "timeout",
             "device_removed" => "device_removed",
+            "request_waiting" => "request_waiting",
+            "request_text_only" => "request_text_only",
+            "request_too_long" => "request_too_long",
+            "too_many_requests" => "too_many_requests",
             _ => "refused",
         };
         Self { code, message: r.to_string(), refusal: Some(r) }

@@ -239,6 +239,7 @@ pub mod dms {
             last_message_at: Some(minutes_ago(now_ms, minutes)),
             members: vec![participant(name)],
             other: Some(participant(name)),
+            request: None,
         }
     }
 
@@ -253,6 +254,7 @@ pub mod dms {
             last_message_at: Some(minutes_ago(now_ms, 47)),
             members: vec![participant("Al"), participant("Justin"), participant("Carlo")],
             other: Some(participant("Al")),
+            request: None,
         };
         let pair = Conversation {
             conversation_id: "fake-group-lunch".into(),
@@ -264,6 +266,7 @@ pub mod dms {
             last_message_at: Some(minutes_ago(now_ms, 95)),
             members: vec![participant("Mira"), participant("Ole")],
             other: Some(participant("Mira")),
+            request: None,
         };
         vec![
             dm("Al", 3, now_ms),

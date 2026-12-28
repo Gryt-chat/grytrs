@@ -13,7 +13,12 @@ pub fn sig_name(manifest: &str) -> String {
 }
 
 pub fn sign(manifest: &[u8], secret: &[u8; 32]) -> String {
-    let signature = SigningKey::from_bytes(secret).sign(&message(manifest));
+    sign_as(CONTEXT, manifest, secret)
+}
+
+// Each kind of file has its own first line, so one signed list can't stand in for another.
+pub(crate) fn sign_as(context: &[u8], manifest: &[u8], secret: &[u8; 32]) -> String {
+    let signature = SigningKey::from_bytes(secret).sign(&[context, manifest].concat());
     base64::engine::general_purpose::STANDARD.encode(signature.to_bytes())
 }
 
@@ -26,14 +31,13 @@ pub fn verify(manifest: &[u8], sig: &[u8]) -> bool {
 }
 
 fn verify_with(manifest: &[u8], sig: &[u8], keys: &[[u8; 32]]) -> bool {
-    let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(String::from_utf8_lossy(sig).trim()) else { return false };
-    let Ok(signature) = Signature::from_slice(&raw) else { return false };
-    let message = message(manifest);
-    keys.iter().filter_map(|k| VerifyingKey::from_bytes(k).ok()).any(|k| k.verify_strict(&message, &signature).is_ok())
+    signed(&[CONTEXT, manifest].concat(), sig, keys)
 }
 
-fn message(manifest: &[u8]) -> Vec<u8> {
-    [CONTEXT, manifest].concat()
+pub(crate) fn signed(message: &[u8], sig: &[u8], keys: &[[u8; 32]]) -> bool {
+    let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(String::from_utf8_lossy(sig).trim()) else { return false };
+    let Ok(signature) = Signature::from_slice(&raw) else { return false };
+    keys.iter().filter_map(|k| VerifyingKey::from_bytes(k).ok()).any(|k| k.verify_strict(message, &signature).is_ok())
 }
 
 #[cfg(test)]

@@ -155,20 +155,97 @@ pub fn twitch_uptime(started_at: &str, now_ms: i64) -> Option<String> {
     }
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 pub fn twitch_last_streamed(game: Option<&str>, at: Option<&str>, now_ms: i64) -> Option<String> {
     let date = at.filter(|a| crate::protocol::iso_to_ms(a).is_some()).and_then(|a| {
-        let (year, month, day) = (a.get(0..4)?, a.get(5..7)?.parse::<usize>().ok()?, a.get(8..10)?.parse::<u32>().ok()?);
-        let month = MONTHS.get(month.checked_sub(1)?)?;
+        let (year, month, day) = (a.get(0..4)?, a.get(5..7)?.parse::<usize>().ok()?, a.get(8..10)?.parse::<i64>().ok()?);
+        if !(1..=12).contains(&month) {
+            return None;
+        }
+        let at = crate::lang::dates::Moment::day(year.parse().ok()?, month, day);
         let this_year = crate::js::iso_string(now_ms).get(0..4).is_some_and(|y| y == year);
-        Some(if this_year { format!("{day} {month}") } else { format!("{day} {month} {year}") })
+        Some(at.show(if this_year { crate::lang::tr("{day} {mon}") } else { crate::lang::tr("{day} {mon} {year}") }))
     });
     match (game.filter(|g| !g.is_empty()), date) {
         (Some(g), Some(d)) => Some(format!("last streamed {g}, {d}")),
         (Some(g), None) => Some(format!("last streamed {g}")),
         (None, Some(d)) => Some(format!("last streamed {d}")),
         (None, None) => None,
+    }
+}
+
+// The server picks this URL, so plain http (a LAN or localhost address) is never fetched.
+pub fn direct_picture(image: &Option<String>) -> Option<String> {
+    image.clone().filter(|i| i.trim().to_ascii_lowercase().starts_with("https://"))
+}
+
+pub const TWITCH_MISSING: &str = "There's no Twitch channel with this name.";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TwitchCard {
+    pub name: String,
+    pub live: bool,
+    pub missing: bool,
+    pub title: Option<String>,
+    pub game: Option<String>,
+    pub viewers: Option<String>,
+    pub uptime: Option<String>,
+    pub bio: Option<String>,
+    pub colour: Option<u32>,
+    pub offline: Option<String>,
+    pub avatar: Option<String>,
+    pub banner: Option<String>,
+    pub thumb: Option<String>,
+}
+
+impl TwitchCard {
+    pub fn watching(&self) -> Option<String> {
+        self.viewers.as_ref().map(|v| format!("{v} watching"))
+    }
+
+    pub fn meta(&self, playing: bool) -> Option<String> {
+        let pace = if playing { self.watching() } else { self.uptime.clone() };
+        Some([self.game.clone(), pace].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")).filter(|m| !m.is_empty())
+    }
+}
+
+fn capitalised(s: String) -> Option<String> {
+    let mut chars = s.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect())
+}
+
+// `served` turns a picture id into this server's own URL. `direct` allows pictures from Twitch itself.
+pub fn twitch_card(login: &str, data: Option<&crate::links::Preview>, direct: bool, now_ms: i64, served: impl Fn(&str) -> Option<String>) -> TwitchCard {
+    let own = |id: Option<&String>| id.and_then(|id| served(id));
+    if let Some(info) = data.and_then(|d| d.twitch.as_ref()) {
+        let followers = info.followers.map(|f| format!("{} {}", compact_count(f), if f == 1 { "follower" } else { "followers" }));
+        let last = twitch_last_streamed(info.last_game.as_deref(), info.last_streamed_at.as_deref(), now_ms);
+        return TwitchCard {
+            name: Some(info.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| login.to_string()),
+            live: info.live,
+            missing: info.missing,
+            title: info.title.clone(),
+            game: info.game.clone(),
+            viewers: info.viewers.map(compact_count),
+            uptime: info.started_at.as_deref().and_then(|at| twitch_uptime(at, now_ms)),
+            bio: info.bio.clone(),
+            colour: info.colour.as_deref().and_then(|c| u32::from_str_radix(c, 16).ok()),
+            offline: capitalised([followers, last].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")),
+            avatar: own(info.avatar_id.as_ref()),
+            banner: own(info.banner_id.as_ref()),
+            thumb: own(info.thumbnail_id.as_ref()),
+        };
+    }
+    let channel = twitch_channel(login, data.and_then(|d| d.title.as_deref()), data.and_then(|d| d.description.as_deref()));
+    TwitchCard {
+        live: channel.live,
+        title: channel.line.clone().filter(|_| channel.live),
+        bio: channel.line.clone().filter(|_| !channel.live),
+        game: channel.game,
+        viewers: channel.viewers,
+        avatar: own(data.and_then(|d| d.image_id.as_ref())).or_else(|| data.and_then(|d| direct_picture(&d.image)).filter(|_| direct)),
+        thumb: twitch_live_thumbnail(login).filter(|_| channel.live && direct),
+        name: channel.name,
+        ..Default::default()
     }
 }
 
@@ -446,6 +523,16 @@ pub struct Provider {
     pub host: String,
 }
 
+pub const LOAD: &str = "Load";
+
+pub fn loads_from(host: &str) -> String {
+    format!("Loads from {host}, which can see that you opened it.")
+}
+
+pub fn always_load(host: &str) -> String {
+    format!("Always load from {host}")
+}
+
 fn third_party(kind: Embed) -> Option<Provider> {
     let (name, host) = match kind {
         Embed::YouTube => ("YouTube video", "youtube-nocookie.com"),
@@ -496,6 +583,28 @@ pub fn asks_first(kind: Embed, url: &str, server_host: &str) -> Option<Provider>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_twitch_card_says_whats_on_or_when_it_last_was() {
+        let now = crate::protocol::iso_to_ms("2026-12-28T12:00:00Z").unwrap();
+        let info = |json: &str| crate::links::Preview { twitch: Some(serde_json::from_str(json).unwrap()), ..Default::default() };
+        let served = |id: &str| Some(format!("s/{id}"));
+        let live = twitch_card("finch", Some(&info(r#"{"name":"Finch","live":true,"title":"Ranked","game":"Tetris","viewers":1234,"startedAt":"2026-12-28T09:30:00Z","thumbnailId":"t"}"#)), false, now, served);
+        assert_eq!((live.title.as_deref(), live.meta(false).as_deref(), live.meta(true).as_deref()), (Some("Ranked"), Some("Tetris \u{b7} live for 2 h"), Some("Tetris \u{b7} 1.2K watching")));
+        assert_eq!(live.thumb.as_deref(), Some("s/t"));
+        let off = twitch_card("finch", Some(&info(r#"{"name":"","followers":1,"lastGame":"Tetris","lastStreamedAt":"2026-12-01T09:30:00Z"}"#)), false, now, served);
+        assert_eq!((off.name.as_str(), off.offline.as_deref(), off.meta(false)), ("finch", Some("1 follower \u{b7} last streamed Tetris, 1 Dec"), None));
+    }
+
+    #[test]
+    fn an_old_servers_twitch_answer_takes_pictures_from_twitch_only_when_allowed() {
+        let page = crate::links::Preview { title: Some("Finch - Live on Twitch".into()), image: Some("https://a.example/f.png".into()), ..Default::default() };
+        let card = |direct| twitch_card("finch", Some(&page), direct, 0, |_| None);
+        assert_eq!((card(false).avatar, card(false).thumb), (None, None));
+        assert_eq!(card(true).avatar.as_deref(), Some("https://a.example/f.png"));
+        assert!(card(true).thumb.unwrap().contains("live_user_finch"));
+        assert_eq!(direct_picture(&Some("http://192.0.2.1/x.png".into())), None);
+    }
 
     #[test]
     fn a_youtube_short_plays_in_a_portrait_card() {

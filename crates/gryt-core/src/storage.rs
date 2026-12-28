@@ -245,9 +245,7 @@ pub fn date(iso: &str) -> String {
 }
 
 pub fn short_day(ms: i64) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let (y, m, d) = crate::discord_import::ymd(ms);
-    format!("{} {d}, {y}", MONTHS[m - 1])
+    crate::discord_import::day_month_year(ms)
 }
 
 pub fn files_line(label: Option<&str>, page: &FilesPage) -> String {

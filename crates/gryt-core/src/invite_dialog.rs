@@ -273,6 +273,48 @@ pub const NEVER_SEEN: &str = "You haven\u{2019}t been on this server";
 pub fn who_invited(who: &str) -> String {
     format!("{who} invited you")
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Card {
+    pub name: String,
+    pub line: String,
+    pub loading: bool,
+    pub gone: Option<Gone>,
+    pub description: Option<String>,
+    pub members: Option<String>,
+    pub expires: Option<String>,
+    // None leaves only Copy link.
+    pub main: Option<&'static str>,
+}
+
+// What an invite in chat says. `held` is None for a server that may not be asked.
+pub fn card(host: &str, held: Option<(&Lookup, &Sent)>, member: bool, mine: bool, now_ms: i64) -> Card {
+    let info = held.and_then(|(l, _)| if let Lookup::Info(i) = l { Some(i) } else { None });
+    let sent = held.map(|(_, s)| s);
+    let (sent_name, inviter, expires_at) = match sent {
+        Some(Sent::Valid { server_name, inviter, expires_at_ms }) => (server_name.clone(), inviter.as_deref(), *expires_at_ms),
+        _ => (None, None, None),
+    };
+    let gone = if let Some(Sent::Gone(g)) = sent { Some(*g).filter(|_| !member) } else { None };
+    Card {
+        name: info.map(|i| i.name.clone()).filter(|n| !n.is_empty()).or(sent_name).unwrap_or_else(|| host.to_string()),
+        line: match (held, inviter) {
+            _ if member => ALREADY_IN.into(),
+            _ if mine => YOUR_INVITE.into(),
+            (_, Some(who)) => who_invited(who),
+            (Some((Lookup::Error(why), _)), _) => why.clone(),
+            (Some(_), _) => INVITED.into(),
+            (None, _) => NEVER_SEEN.into(),
+        },
+        loading: matches!(held, Some((Lookup::Loading, _))),
+        gone,
+        description: info.filter(|_| gone.is_none()).and_then(|i| i.description.clone()),
+        members: info.filter(|_| gone.is_none() && !member).and_then(|i| i.members.as_deref()).map(members_line),
+        expires: expires_at.filter(|_| !member).map(|at| expires_line(Some(at), now_ms)),
+        main: if member { Some(GO_TO) } else if gone.is_some() || mine { None } else if info.is_none() { Some(OPEN_INVITE) } else { Some(ACCEPT) },
+    }
+}
+
 pub const SIGN_IN: &str = "Sign in to join";
 pub const NOTHING_ANSWERED: &str = "Nothing answered at this address.";
 
@@ -314,6 +356,21 @@ pub fn leave_confirm(leaving: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_says_who_asked_and_offers_the_one_thing_to_do() {
+        let info = Lookup::Info(Info { name: "Finches".into(), members: Some("1".into()), ..Default::default() });
+        let valid = Sent::Valid { server_name: None, inviter: Some("Heron".into()), expires_at_ms: Some(3_600_000) };
+        let theirs = card("a.example", Some((&info, &valid)), false, false, 0);
+        assert_eq!((theirs.name.as_str(), theirs.line.as_str(), theirs.main), ("Finches", "Heron invited you", Some(ACCEPT)));
+        assert_eq!((theirs.members.as_deref(), theirs.expires.as_deref()), (Some("1 member"), Some("Expires in 1 hour")));
+        assert_eq!(card("a.example", Some((&info, &valid)), false, true, 0).main, None);
+        let member = card("a.example", Some((&info, &Sent::Gone(Gone::Expired))), true, false, 0);
+        assert_eq!((member.line.as_str(), member.main, member.gone, member.members), (ALREADY_IN, Some(GO_TO), None, None));
+        let unseen = card("a.example", None, false, false, 0);
+        assert_eq!((unseen.name.as_str(), unseen.line.as_str(), unseen.main), ("a.example", NEVER_SEEN, Some(OPEN_INVITE)));
+        assert_eq!(card("a.example", Some((&info, &Sent::Gone(Gone::Expired))), false, false, 0).main, None);
+    }
 
     fn plain_server(answers: &'static [(u16, &'static str)]) -> String {
         use std::io::{Read, Write};

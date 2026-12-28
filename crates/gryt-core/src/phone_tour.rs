@@ -49,7 +49,8 @@ pub fn script() -> Value {
     json!({
         "type": "tour_script",
         "steps": STEPS, "hello": "Hi! Let me show you around.", "bye": "Goodbye! Enjoy Gryt!",
-        "owner_steps": OWNER_STEPS, "owner_hello": "Your own server! Let me show you around.", "owner_bye": "That's the tour. Have fun with your server!",
+        "owner_steps": OWNER_STEPS, "owner_hello": crate::tour::OWNER_ASK, "owner_bye": "That's the tour. Have fun with your server!",
+        "not_now": crate::tour::NOT_NOW, "show": crate::tour::SHOW_ME_AROUND, "later": crate::tour::OWNER_LATER, "first_ask": "Want me to show you around?", "first_later": "Okay! You'll find the tour under You if you want it later.",
         "halo": HALO, "settle_ms": SETTLE_MS, "poll_ms": POLL_MS, "target_wait_ms": TARGET_WAIT_MS, "prompt_grace_ms": PROMPT_GRACE_MS,
         "hello_ms": HELLO_MS, "bye_ms": BYE_MS, "fly_ms": FLY_MS, "force_ms": FORCE_MS, "size": SIZE,
         "owl": crate::guide_owl::paths(), "viewbox": crate::guide_owl::VIEWBOX,

@@ -1,3 +1,4 @@
+use crate::trf;
 use serde::{Serialize, Serializer};
 
 pub const MESSAGE_MAX: usize = 8000;
@@ -281,13 +282,13 @@ pub fn build(kind: Kind, message: &str, title: Option<&str>, d: &Diagnostics) ->
 
 fn uptime(seconds: u64) -> String {
     if seconds < 90 {
-        return format!("{seconds} sec");
+        return trf!("{seconds} sec", seconds);
     }
     let minutes = (seconds as f64 / 60.0).round() as u64;
     if minutes < 90 {
-        format!("{minutes} min")
+        trf!("{minutes} min", minutes)
     } else {
-        format!("{} h", (minutes as f64 / 60.0).round() as u64)
+        trf!("{hours} h", hours = (minutes as f64 / 60.0).round() as u64)
     }
 }
 

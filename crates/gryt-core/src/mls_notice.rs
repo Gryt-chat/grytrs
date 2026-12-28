@@ -113,6 +113,10 @@ pub fn send_failure(code: &str) -> String {
     match code {
         "unexpected_member" => format!("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt. {TRY_AGAIN}"),
         "device_removed" => "Not sent. This device was removed from encrypted messages on this server.".into(),
+        "request_waiting" => crate::lang::tr("Not sent. You can write more once they accept your message.").into(),
+        "request_text_only" => crate::lang::tr("Not sent. You can send files once they accept your message.").into(),
+        "request_too_long" => crate::lang::tr("Not sent. That’s too long for a first message.").into(),
+        "too_many_requests" => crate::lang::tr("Not sent. You’ve written to a lot of new people today. Try again tomorrow.").into(),
         "peer_unverified" => "Not sent. Their key isn't trusted on this device yet. Compare codes with them, then send it again.".into(),
         "other_identity" => "Not sent. This device needs to be linked to your account's key first.".into(),
         "waiting_for_welcome" => "Not sent. This device still isn't in this chat after half an hour. It's back in the message box to send once the other person or another of your devices has been online.".into(),

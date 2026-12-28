@@ -21,6 +21,8 @@ pub struct SealedAttachmentKey {
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<crate::voice_note::VoiceNote>,
 }
 
 fn context(conversation_id: &str, id: &str) -> Vec<u8> {
@@ -51,6 +53,7 @@ pub fn seal(bytes: &[u8], conversation_id: &str, name: Option<&str>, mime: Optio
         size: Some(bytes.len() as u64),
         width: size.map(|s| s.0),
         height: size.map(|s| s.1),
+        voice: None,
     };
     (buf, meta)
 }
