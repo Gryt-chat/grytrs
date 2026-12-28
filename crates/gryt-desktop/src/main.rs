@@ -13257,7 +13257,7 @@ impl Render for Client {
             .min_h(px(0.0))
             .w_full()
             .when(!view.tiny(), |d| d.gap_4().p_4())
-            .when(!view.tiny() && titlebar::inset() > 0.0, |d| d.pt(px(16.0 + titlebar::inset())))
+            .when(titlebar::inset() > 0.0, |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + titlebar::inset())))
             .when(theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
@@ -15263,7 +15263,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(resumed.unwrap_or(WindowBounds::Windowed(bounds))),
-                window_min_size: Some(size(px(300.0), px(300.0))),
+                window_min_size: Some(size(px(gryt_core::narrow_layout::PHONE_WIDTH as f32), px(300.0))),
                 titlebar: Some(TitlebarOptions { title: Some(titlebar::test_label().unwrap_or("Gryt").to_string().into()), appears_transparent: true, ..Default::default() }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
