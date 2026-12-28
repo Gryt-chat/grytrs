@@ -584,6 +584,13 @@ async fn a_new_member_reads_the_rules_and_agrees_before_writing() {
     let book_send = json!({ "conversationId": "chan_readme", "accessToken": me, "text": "hi" });
     assert_eq!(wait_for(&mut other, "chat:send", book_send, "chat:error").await["error"], "readme_channel");
 
+    let on_page = json!({ "conversationId": "chan_readme", "messageId": id, "accessToken": owner, "text": "x" });
+    for event in ["chat:edit", "chat:delete"] {
+        assert_eq!(wait_for(&mut ws, event, on_page.clone(), "chat:error").await["error"], "readme_page", "{event}");
+    }
+    let topic = json!({ "conversationId": "chan_readme", "accessToken": owner, "title": "x" });
+    assert_eq!(wait_for(&mut ws, "forum:topic:create", topic, "forum:error").await["error"], "readme_channel");
+
     let mut third = open(&url).await;
     let (_, joined) = join_as(&mut third, &gryt_core::identity::Identity::generate(), "Mia").await;
     let react = json!({ "conversationId": "chan_readme", "messageId": id, "accessToken": joined["accessToken"], "reactionSrc": "👍" });

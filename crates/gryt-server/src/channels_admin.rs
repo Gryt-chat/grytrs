@@ -71,6 +71,10 @@ fn evict_hidden(state: &State, only: Option<&str>) {
 pub(crate) fn refresh_access(state: &State) {
     forget_dedupe(state);
     evict_hidden(state, None);
+    if let Some(db) = &state.db {
+        let db = db.lock().unwrap();
+        crate::readme_draft::drop_editors(state, &db, |sid| !crate::permissions::effective_standing(&db, sid, None).has("manage_channels"));
+    }
     crate::members::sync_all_clients(state);
     crate::members::broadcast_member_list(state);
 }
