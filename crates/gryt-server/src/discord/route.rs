@@ -99,7 +99,7 @@ fn linked(db: &rusqlite::Connection) -> Option<(super::cache::Guild, super::rest
     Some((bridge::cached_guild(b.guild_id.as_deref()?)?, super::rest::Rest::new(&b.bot_token)))
 }
 
-async fn preview(db: &std::sync::Mutex<rusqlite::Connection>) -> Res {
+async fn preview(db: &crate::lock::Mutex<rusqlite::Connection>) -> Res {
     let Some((guild, rest)) = linked(&db.lock().unwrap()) else { return not_linked() };
     let (emojis, roles) = (rest.get(&format!("/guilds/{}/emojis", guild.id())).await, rest.get(&format!("/guilds/{}/roles", guild.id())).await);
     let (Ok(emojis), Ok(roles)) = (emojis, roles) else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": "Internal Server Error" })) };
@@ -117,7 +117,7 @@ async fn preview(db: &std::sync::Mutex<rusqlite::Connection>) -> Res {
     }))
 }
 
-async fn people(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result<Value> {
+async fn people(db: &crate::lock::Mutex<rusqlite::Connection>) -> rusqlite::Result<Value> {
     let gid = linked(&db.lock().unwrap()).map(|(g, _)| g.id().to_string());
     if let Some(g) = &gid {
         super::presence::ensure_members(g).await;
@@ -144,7 +144,7 @@ async fn people(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result
     }).collect::<Vec<_>>() }))
 }
 
-async fn channels(db: &std::sync::Mutex<rusqlite::Connection>) -> rusqlite::Result<Res> {
+async fn channels(db: &crate::lock::Mutex<rusqlite::Connection>) -> rusqlite::Result<Res> {
     let Some((guild, rest)) = linked(&db.lock().unwrap()) else { return Ok(not_linked()) };
     let Ok(fetched) = rest.get(&format!("/guilds/{}/channels", guild.id())).await else { return Err(rusqlite::Error::InvalidQuery) };
     let all = fetched.as_array().cloned().unwrap_or_default();

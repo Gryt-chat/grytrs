@@ -38,6 +38,7 @@ mod link_history;
 pub mod mdns;
 mod link_preview;
 mod link_store;
+mod lock;
 mod json_body;
 mod page_metadata;
 pub mod permissions;

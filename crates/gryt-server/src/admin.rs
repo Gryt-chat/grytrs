@@ -161,11 +161,7 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
                     affected.push(c);
                 }
             }
-            let mut everyone: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
-            everyone.sort_by_key(|c| c.seq);
-            for s in everyone {
-                s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": affected }));
-            }
+            crate::reports::tell_purged(state, &db, target, &affected)?;
             eprintln!("Purged {} messages and {files} file(s) for {target}", deleted.len());
         }
         let mut revoked = None;

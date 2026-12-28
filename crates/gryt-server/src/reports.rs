@@ -371,6 +371,23 @@ fn audience(state: &State, db: &Connection, conversation_id: &str) -> rusqlite::
     crate::edits::recipients(state, db, conversation_id, is_dm)
 }
 
+// Each reader hears only of the conversations they can read, so a purge doesn't list somebody's DMs to everyone.
+pub(crate) fn tell_purged(state: &State, db: &Connection, target: &str, affected: &[&str]) -> rusqlite::Result<()> {
+    let mut seen_by: Vec<(Conn, Vec<&str>)> = Vec::new();
+    for c in affected {
+        for s in audience(state, db, c)? {
+            match seen_by.iter_mut().find(|(x, _)| x.id == s.id) {
+                Some((_, list)) => list.push(c),
+                None => seen_by.push((s, vec![*c])),
+            }
+        }
+    }
+    for (s, list) in &seen_by {
+        s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": list }));
+    }
+    Ok(())
+}
+
 fn was_reported(db: &Connection, conversation_id: &str, message_id: &str) -> rusqlite::Result<bool> {
     db.query_row("SELECT EXISTS(SELECT 1 FROM reports WHERE conversation_id = ? AND message_id = ?)", [conversation_id, message_id], |r| r.get(0))
 }
@@ -439,21 +456,14 @@ pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
                         affected.push(c);
                     }
                 }
-                let mut seen_by: Vec<(Conn, Vec<&str>)> = Vec::new();
                 for c in &affected {
                     for s in audience(state, &db, c)? {
                         for (dc, m) in deleted.iter().filter(|(dc, _)| dc == c) {
                             s.emit("chat:deleted", json!({ "conversation_id": dc, "message_id": m }));
                         }
-                        match seen_by.iter_mut().find(|(x, _)| x.id == s.id) {
-                            Some((_, list)) => list.push(c),
-                            None => seen_by.push((s, vec![*c])),
-                        }
                     }
                 }
-                for (s, list) in &seen_by {
-                    s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": list }));
-                }
+                tell_purged(state, &db, &target, &affected)?;
                 let gryt = crate::moderation::gryt_of(state, &db, &target)?;
                 if let Some(g) = &gryt {
                     let reason = "Banned via report review (all messages deleted)";
