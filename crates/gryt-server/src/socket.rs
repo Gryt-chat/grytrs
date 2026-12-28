@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -78,6 +79,15 @@ enum Frame {
     Binary(Vec<u8>),
 }
 
+impl Frame {
+    fn len(&self) -> usize {
+        match self {
+            Frame::Text(t) => t.len(),
+            Frame::Binary(b) => b.len(),
+        }
+    }
+}
+
 pub fn decode(frame: &str) -> Option<Inbound> {
     let (engine, rest) = frame.split_at_checked(1)?;
     match engine {
@@ -142,6 +152,9 @@ pub fn open_packet(sid: &str) -> String {
 
 static NEXT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const OUTBOX_FRAMES: usize = 4096;
+const OUTBOX_BYTES: usize = 64 << 20;
+// What a client that never answers a ping gets.
+const STALLED: Duration = Duration::from_millis(25_000);
 
 static PER_IP: std::sync::Mutex<Option<std::collections::HashMap<String, usize>>> = std::sync::Mutex::new(None);
 
@@ -182,6 +195,7 @@ pub struct Conn {
     pub ip: String,
     pub own_address: bool,
     out: mpsc::Sender<Option<Frame>>,
+    queued: Arc<AtomicUsize>,
     slow: Arc<tokio::sync::Notify>,
 }
 
@@ -189,11 +203,13 @@ impl Conn {
     #[cfg(test)]
     pub(crate) fn test(id: &str) -> Conn {
         let (out, _) = mpsc::channel(64);
-        Conn { id: id.into(), host: None, user_agent: None, seq: 0, connected_at: 0, ip: String::new(), own_address: false, out, slow: Default::default() }
+        Conn { id: id.into(), host: None, user_agent: None, seq: 0, connected_at: 0, ip: String::new(), own_address: false, out, queued: Default::default(), slow: Default::default() }
     }
 
     fn push(&self, frame: Option<Frame>) {
-        if let Err(mpsc::error::TrySendError::Full(_)) = self.out.try_send(frame) {
+        let size = frame.as_ref().map_or(0, Frame::len);
+        let before = self.queued.fetch_add(size, Ordering::Relaxed);
+        if before > OUTBOX_BYTES || matches!(self.out.try_send(frame), Err(mpsc::error::TrySendError::Full(_))) {
             self.slow.notify_one();
         }
     }
@@ -228,13 +244,20 @@ pub trait Handler: Send + Sync + 'static {
     fn disconnected(&self, conn: &Conn);
 }
 
+async fn sent<S: AsyncRead + AsyncWrite + Unpin>(ws: &mut WebSocketStream<S>, msg: Message, slow: &tokio::sync::Notify) -> bool {
+    tokio::select! {
+        done = tokio::time::timeout(STALLED, ws.send(msg)) => matches!(done, Ok(Ok(()))),
+        _ = slow.notified() => false,
+    }
+}
+
 pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocketStream<S>, (host, user_agent): (Option<String>, Option<String>), from: (String, bool), handler: Arc<H>) {
     let engine_sid = random_id();
     if ws.send(Message::text(open_packet(&engine_sid))).await.is_err() {
         return;
     }
-    let (out, mut outbox) = mpsc::channel(OUTBOX_FRAMES);
-    let slow = Arc::new(tokio::sync::Notify::new());
+    let (out, mut outbox) = mpsc::channel::<Option<Frame>>(OUTBOX_FRAMES);
+    let (queued, slow) = (Arc::new(AtomicUsize::new(0)), Arc::new(tokio::sync::Notify::new()));
     let mut conn: Option<Conn> = None;
     let connect_deadline = tokio::time::sleep(CONNECT_TIMEOUT);
     tokio::pin!(connect_deadline);
@@ -254,16 +277,17 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
             _ = &mut connect_deadline, if conn.is_none() => break,
             _ = slow.notified() => break,
             Some(frame) = outbox.recv() => {
+                queued.fetch_sub(frame.as_ref().map_or(0, Frame::len), Ordering::Relaxed);
                 let msg = match frame {
                     Some(Frame::Text(t)) => Message::text(t),
                     Some(Frame::Binary(b)) => Message::binary(b),
                     None => break,
                 };
-                if ws.send(msg).await.is_err() { break }
+                if !sent(&mut ws, msg, &slow).await { break }
             }
             _ = pong_wait => break,
             _ = next_ping.tick(), if pong_due.is_none() => {
-                if ws.send(Message::text("2")).await.is_err() { break }
+                if !sent(&mut ws, Message::text("2"), &slow).await { break }
                 pong_due = Some(tokio::time::Instant::now() + PING_TIMEOUT);
             }
             msg = ws.next() => {
@@ -300,10 +324,10 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
-                        if !from.1 && !PROXY_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                        if !from.1 && !PROXY_WARNED.swap(true, Ordering::Relaxed) {
                             eprintln!("Sockets arrive through a proxy but GRYT_TRUSTED_PROXY_HOPS is 0, so every member shares {} for rate limits and bans. Set it to the number of proxies in front of this server.", from.0);
                         }
-                        let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone(), slow: slow.clone() });
+                        let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone(), queued: queued.clone(), slow: slow.clone() });
                         handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, ack }) if conn.is_some() => {
@@ -320,7 +344,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
     if let Some(conn) = &conn {
         handler.disconnected(conn);
     }
-    let _ = ws.close(None).await;
+    let _ = tokio::time::timeout(PING_TIMEOUT, ws.close(None)).await;
 }
 
 #[cfg(test)]
@@ -342,11 +366,38 @@ mod tests {
     fn a_full_outbox_tells_the_socket_to_close() {
         let (out, _outbox) = mpsc::channel(1);
         let slow = Arc::new(tokio::sync::Notify::new());
-        let c = Conn { id: "c".into(), host: None, user_agent: None, seq: 0, connected_at: 0, ip: String::new(), own_address: false, out, slow: slow.clone() };
+        let c = Conn { id: "c".into(), host: None, user_agent: None, seq: 0, connected_at: 0, ip: String::new(), own_address: false, out, queued: Default::default(), slow: slow.clone() };
         c.emit("a", json!(1));
         c.emit("b", json!(2));
         let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
         rt.block_on(async { tokio::time::timeout(Duration::from_millis(50), slow.notified()).await.expect("told to close") });
+    }
+
+    #[test]
+    fn an_outbox_is_full_by_bytes_too_but_takes_one_large_frame() {
+        let (out, _outbox) = mpsc::channel(8);
+        let c = Conn { out, ..Conn::test("c") };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let told = || rt.block_on(async { tokio::time::timeout(Duration::from_millis(50), c.slow.notified()).await.is_ok() });
+        c.push(Some(Frame::Binary(vec![0; OUTBOX_BYTES + 1])));
+        assert!(!told());
+        c.push(Some(Frame::Text("2".into())));
+        assert!(told());
+    }
+
+    #[test]
+    fn a_send_ends_when_the_socket_is_told_to_close() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        rt.block_on(async {
+            let (ours, _theirs) = tokio::io::duplex(16);
+            let mut ws = WebSocketStream::from_raw_socket(ours, tokio_tungstenite::tungstenite::protocol::Role::Server, None).await;
+            let slow = tokio::sync::Notify::new();
+            let sending = sent(&mut ws, Message::text("x".repeat(1_000)), &slow);
+            tokio::pin!(sending);
+            assert!(tokio::time::timeout(Duration::from_millis(50), &mut sending).await.is_err());
+            slow.notify_one();
+            assert!(!sending.await);
+        });
     }
 
     fn from_corpus(v: &Value) -> Value {

@@ -168,10 +168,11 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     let (event, key) = emit(&mut other, "session:restore", json!({ "accessToken": token })).await;
     assert_eq!(event, "file:key");
     assert_eq!(key["user"], joined["fileKey"]["user"]);
-    let after = until(&mut other, "server:info").await;
-    assert_eq!(names(&after), ["server:clients", "server:details", "server:info"]);
-    assert_eq!(after[2].1["version"], "9.9.9");
-    assert_eq!(after[1].1["server_info"]["engine"], "rust");
+    let mut after = until(&mut other, "server:info").await;
+    after.retain(|(e, _)| e != "server:clients");
+    assert_eq!(names(&after), ["server:details", "server:info"]);
+    assert_eq!(after[1].1["version"], "9.9.9");
+    assert_eq!(after[0].1["server_info"]["engine"], "rust");
     let (event, both) = until(&mut ws, "server:clients").await.pop().unwrap();
     assert_eq!((event.as_str(), both.as_object().unwrap().len()), ("server:clients", 2));
 

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use hmac::{Hmac, Mac};
 use rusqlite::{Connection, OptionalExtension};
@@ -8,6 +9,7 @@ use crate::auth::identity::{BOT_SUB_PREFIX, tier_of};
 use crate::db::{members, roles};
 use crate::details::public_client_list;
 use crate::http::{Client, State};
+use crate::lock::Mutex;
 use crate::permissions;
 use crate::socket::Conn;
 
@@ -225,8 +227,41 @@ pub(crate) fn call_participants(state: &State) {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Paced {
+    last: Option<Instant>,
+    waiting: bool,
+}
+
+// The first change goes out at once, and what follows within `every` goes out together.
+fn paced(state: &State, of: fn(&State) -> &Mutex<Paced>, every: Duration, send: fn(&State)) {
+    let mut p = of(state).lock().unwrap();
+    if p.waiting {
+        return;
+    }
+    let left = p.last.map_or(Duration::ZERO, |at| every.saturating_sub(at.elapsed()));
+    let later = state.this.get().cloned().zip(tokio::runtime::Handle::try_current().ok());
+    let Some((weak, rt)) = later.filter(|_| !left.is_zero()) else {
+        p.last = Some(Instant::now());
+        drop(p);
+        return send(state);
+    };
+    p.waiting = true;
+    drop(p);
+    rt.spawn(async move {
+        tokio::time::sleep(left).await;
+        let Some(state) = weak.upgrade() else { return };
+        *of(&state).lock().unwrap() = Paced { last: Some(Instant::now()), waiting: false };
+        send(&state);
+    });
+}
+
 pub(crate) fn broadcast_member_list(state: &State) {
     call_participants(state);
+    paced(state, |s| &s.members_paced, Duration::from_millis(200), send_member_list);
+}
+
+fn send_member_list(state: &State) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
     let clients = state.clients.lock().unwrap();
@@ -265,6 +300,10 @@ fn seen_by(db: &Connection, viewer: &Client, list: &[Value]) -> Vec<Value> {
 }
 
 pub(crate) fn sync_all_clients(state: &State) {
+    paced(state, |s| &s.clients_paced, Duration::from_millis(100), send_clients);
+}
+
+fn send_clients(state: &State) {
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
     let clients = state.clients.lock().unwrap();
     let mut ids: Vec<&String> = clients.iter().filter(|(_, c)| joined(c)).map(|(id, _)| id).collect();
@@ -316,4 +355,27 @@ pub(crate) fn announce(state: &State) {
     call_participants(state);
     sync_all_clients(state);
     broadcast_member_list(state);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn changes_close_together_go_out_together() {
+        static SENT: AtomicUsize = AtomicUsize::new(0);
+        let state = std::sync::Arc::new(State::new(crate::Config::from_map(&HashMap::new()), None));
+        let _ = state.this.set(std::sync::Arc::downgrade(&state));
+        let change = || paced(&state, |s| &s.clients_paced, Duration::from_millis(60), |_| { SENT.fetch_add(1, Ordering::SeqCst); });
+        change();
+        assert_eq!(SENT.load(Ordering::SeqCst), 1);
+        (0..20).for_each(|_| change());
+        assert_eq!(SENT.load(Ordering::SeqCst), 1);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(SENT.load(Ordering::SeqCst), 2);
+        change();
+        assert_eq!(SENT.load(Ordering::SeqCst), 3);
+    }
 }

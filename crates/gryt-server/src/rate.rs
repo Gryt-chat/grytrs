@@ -35,6 +35,8 @@ pub(crate) const SEARCH: Rule = rule(20, 10_000, 0.4, 8.0, 1_500);
 pub(crate) const TYPING: Rule = rule(30, 10_000, 0.2, 6.0, 1_500);
 // Every keystroke and caret move while editing a page together.
 const DRAFT: Rule = rule(600, 10_000, 0.05, 30.0, 1_500);
+// Sent by the app itself, so far above what a person's clicks or a push-to-talk key add up to.
+const CLIENT_STATE: Rule = rule(300, 10_000, 0.0, 0.0, 0);
 pub(crate) const LIST: Rule = rule(20, 30_000, 0.5, 8.0, 2_000);
 pub(crate) const SEEN: Rule = rule(60, 60_000, 0.3, 10.0, 1_500);
 const DM_OPEN: Rule = rule(10, 60_000, 1.0, 10.0, 3_000);
@@ -110,6 +112,9 @@ fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
         "mls:devices" | "mls:log:fetch" | "mls:sync" | "mls:groupinfo:get" | "mls:welcome:ack" => ("mls:read", &MLS_READ, Ack),
         "voice:doctor:request" => (event, &DOCTOR, Emit("voice:doctor:error")),
         "voice:room:request" => (event, &ROOM_REQUEST, Emit("voice:room:error")),
+        "presence:heartbeat" | "avatar:updated" | "profile:update" | "members:fetch" | "server:details" | "voice:state:update" | "voice:camera:state" | "voice:screen:state" => {
+            (event, &CLIENT_STATE, Bare)
+        }
         "voice:channel:joined" => (event, &CHANNEL_JOINED, Emit("voice:room:error")),
         e => (e, admin_rule(e)?, Emit("server:error")),
     })
