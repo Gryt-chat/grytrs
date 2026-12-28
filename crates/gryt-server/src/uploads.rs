@@ -158,6 +158,26 @@ fn stream(f: tokio::fs::File, len: u64) -> Body {
     http_body_util::StreamBody::new(chunks).boxed()
 }
 
+// The whole file, or the part a range asks for, read as it's sent.
+pub(crate) fn served(path: &std::path::Path, range: Option<&str>) -> Option<Response<Body>> {
+    use std::io::Seek;
+    let mut f = std::fs::File::open(path).ok()?;
+    let total = f.metadata().ok().filter(|m| m.is_file())?.len();
+    let (status, start, len, part) = match crate::storage::range(range, total) {
+        crate::storage::Range::Full => (StatusCode::OK, 0, total, None),
+        crate::storage::Range::Part(a, b) => (StatusCode::PARTIAL_CONTENT, a, b - a + 1, Some(format!("bytes {a}-{b}/{total}"))),
+        crate::storage::Range::Unsatisfiable => (StatusCode::RANGE_NOT_SATISFIABLE, 0, 0, Some(format!("bytes */{total}"))),
+    };
+    f.seek(std::io::SeekFrom::Start(start)).ok()?;
+    let mut r = Response::new(stream(tokio::fs::File::from_std(f), len));
+    *r.status_mut() = status;
+    set(&mut r, "content-length", &len.to_string());
+    if let Some(part) = part {
+        set(&mut r, "content-range", &part);
+    }
+    Some(r)
+}
+
 pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<String>, host: String, range_header: Option<String>, head: bool) -> Response<Body> {
     if crate::storage::disabled() {
         return json(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "s3_disabled", "message": "File uploads are turned off on this server. Let whoever runs it know if you need them." }));

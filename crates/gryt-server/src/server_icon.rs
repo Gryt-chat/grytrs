@@ -176,53 +176,47 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, range: Option<&str
     let Some(key) = key.filter(|k| !video || is_video(k)) else { return no_icon() };
     let key = if is_video(&key) && !video { still_key(&key) } else { key };
     let path = crate::storage::path(&state.cfg.data_dir, &key);
-    let Ok(body) = std::fs::read(&path) else { return no_icon() };
-    let mime = crate::storage::content_type(&path);
     let etag = format!("\"{key}\"");
     let fresh = if_none_match == Some(etag.as_str());
-    let total = body.len() as u64;
     // Apple's player only plays from a server that answers ranges.
-    let part = if fresh || !video { crate::storage::Range::Full } else { crate::storage::range(range, total) };
-    let (status, body, content_range) = part_of(Bytes::from(body), part);
-    let mut res = Response::new(full(if fresh { Bytes::new() } else { body }));
-    *res.status_mut() = status;
+    let Some(mut res) = crate::uploads::served(&path, range.filter(|_| video && !fresh)) else { return no_icon() };
+    let mime = crate::storage::content_type(&path);
+    if fresh {
+        res = Response::new(full(Bytes::new()));
+        *res.status_mut() = StatusCode::NOT_MODIFIED;
+    }
     let h = res.headers_mut();
     if video {
         h.insert("accept-ranges", HeaderValue::from_static("bytes"));
-    }
-    if let Some(v) = content_range.and_then(|r| HeaderValue::from_str(&r).ok()) {
-        h.insert("content-range", v);
     }
     h.insert("cache-control", HeaderValue::from_static("no-cache"));
     if let Ok(v) = HeaderValue::from_str(&etag) {
         h.insert("etag", v);
     }
-    if fresh {
-        *res.status_mut() = StatusCode::NOT_MODIFIED;
-        return res;
-    }
-    if let Some(v) = mime.and_then(|m| HeaderValue::from_str(&m).ok()) {
+    if let Some(v) = mime.filter(|_| !fresh).and_then(|m| HeaderValue::from_str(&m).ok()) {
         h.insert("content-type", v);
     }
     res
 }
 
-pub(crate) fn part_of(body: Bytes, part: crate::storage::Range) -> (StatusCode, Bytes, Option<String>) {
-    let total = body.len();
-    match part {
-        crate::storage::Range::Full => (StatusCode::OK, body, None),
-        crate::storage::Range::Part(a, b) => (StatusCode::PARTIAL_CONTENT, body.slice(a as usize..=b as usize), Some(format!("bytes {a}-{b}/{total}"))),
-        crate::storage::Range::Unsatisfiable => (StatusCode::RANGE_NOT_SATISFIABLE, Bytes::new(), Some(format!("bytes */{total}"))),
+#[tokio::test]
+async fn a_video_icon_answers_ranges() {
+    use http_body_util::BodyExt;
+    let path = std::env::temp_dir().join(crate::db::members::random_uuid());
+    std::fs::write(&path, b"0123456789").unwrap();
+    for (range, status, body, part) in [
+        (None, 200, "0123456789", None),
+        (Some("bytes=0-1"), 206, "01", Some("bytes 0-1/10")),
+        (Some("bytes=8-"), 206, "89", Some("bytes 8-9/10")),
+        (Some("bytes=10-"), 416, "", Some("bytes */10")),
+    ] {
+        let res = crate::uploads::served(&path, range).unwrap();
+        let header = |k: &str| res.headers().get(k).map(|v| v.to_str().unwrap());
+        assert_eq!((res.status().as_u16(), header("content-range"), header("content-length")), (status, part, Some(body.len().to_string().as_str())));
+        assert_eq!(res.into_body().collect().await.unwrap().to_bytes(), body);
     }
-}
-
-#[test]
-fn a_video_icon_answers_ranges() {
-    let get = |h: Option<&str>| part_of(Bytes::from_static(b"0123456789"), crate::storage::range(h, 10));
-    assert_eq!(get(None), (StatusCode::OK, Bytes::from_static(b"0123456789"), None));
-    assert_eq!(get(Some("bytes=0-1")), (StatusCode::PARTIAL_CONTENT, Bytes::from_static(b"01"), Some("bytes 0-1/10".into())));
-    assert_eq!(get(Some("bytes=8-")), (StatusCode::PARTIAL_CONTENT, Bytes::from_static(b"89"), Some("bytes 8-9/10".into())));
-    assert_eq!(get(Some("bytes=10-")), (StatusCode::RANGE_NOT_SATISFIABLE, Bytes::new(), Some("bytes */10".into())));
+    std::fs::remove_file(&path).unwrap();
+    assert!(crate::uploads::served(&path, None).is_none());
 }
 
 pub(crate) fn refuse(status: StatusCode, error: &str, message: &str) -> Res {

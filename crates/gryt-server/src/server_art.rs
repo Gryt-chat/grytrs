@@ -197,23 +197,20 @@ pub(crate) fn get(state: &State, if_none_match: Option<&str>, range: Option<&str
         return none();
     }
     let path = crate::storage::path(dir, &if moving && !video { art.still_key() } else { art.key().into() });
-    let Ok(body) = std::fs::read(&path) else { return none() };
     let etag = format!("\"{version}\"");
     let fresh = if_none_match == Some(etag.as_str());
     // Apple's player only plays from a server that answers ranges.
-    let part = if fresh || !video { crate::storage::Range::Full } else { crate::storage::range(range, body.len() as u64) };
-    let (status, body, content_range) = crate::server_icon::part_of(Bytes::from(body), part);
-    let mut res = Response::new(full(if fresh { Bytes::new() } else { body }));
-    *res.status_mut() = if fresh { StatusCode::NOT_MODIFIED } else { status };
+    let Some(mut res) = crate::uploads::served(&path, range.filter(|_| video && !fresh)) else { return none() };
+    if fresh {
+        res = Response::new(full(Bytes::new()));
+        *res.status_mut() = StatusCode::NOT_MODIFIED;
+    }
     let mime = crate::storage::content_type(&path).filter(|m| TYPES.contains(&m.as_str()) || (video && m == "video/mp4")).unwrap_or("application/octet-stream".into());
     let h = res.headers_mut();
     h.insert("cache-control", HeaderValue::from_static("no-cache"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     if video {
         h.insert("accept-ranges", HeaderValue::from_static("bytes"));
-    }
-    if let Some(v) = content_range.and_then(|r| HeaderValue::from_str(&r).ok()) {
-        h.insert("content-range", v);
     }
     for (k, v) in [("etag", etag), ("content-type", mime)] {
         if let Ok(v) = HeaderValue::from_str(&v) {

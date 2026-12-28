@@ -434,6 +434,7 @@ async fn keep_image(state: &State, card: &mut Map<String, Value>, early: Option<
 
 async fn refresh(state: &State, url: &str, early: Option<&watch::Sender<Answer>>) -> Result<Map<String, Value>, String> {
     let mut card = fetch_preview(url).await?;
+    crate::link_store::shorten(&mut card);
     if !answered(&card) {
         return Ok(card);
     }
