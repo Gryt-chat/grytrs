@@ -34,7 +34,16 @@ impl Fold {
     }
 
     pub fn open(&self) -> bool {
-        self.room && (self.pinned || self.hover)
+        self.inline() || self.hover
+    }
+
+    // Beside the chat. Open any other way, it's a drawer over the chat.
+    pub fn inline(&self) -> bool {
+        self.room && self.pinned
+    }
+
+    pub fn drawer(&self, now: i64) -> f32 {
+        if self.inline() { 0.0 } else { self.amount(now).0 }
     }
 
     pub fn set_room(&mut self, room: bool, now: i64) -> bool {
@@ -115,14 +124,34 @@ pub fn of(st: &mut Shared, side: Side) -> &mut Fold {
     }
 }
 
-pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> AnyElement {
-    let (open, _) = fold.amount(now);
+fn probe_key(side: Side) -> &'static str {
+    if side == Side::Left { "left-fold" } else { "right-fold" }
+}
+
+fn hovered(side: Side, cx: &mut Context<Client>) -> impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static {
+    cx.listener(move |this, hovered: &bool, _, cx| {
+        let now = crate::now_ms();
+        let mut st = this.shared.lock().expect("ui state");
+        if *hovered {
+            of(&mut st, side).enter(now);
+        } else {
+            of(&mut st, side).leave(now);
+        }
+        cx.notify();
+    })
+}
+
+// The list in the row when it fits, or as a drawer to paint over the chat; the drawer goes after the row.
+pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
+    let (amount, _) = fold.amount(now);
+    let open = if fold.inline() { amount } else { 0.0 };
+    let (list, drawer) = if fold.inline() { (Some(list), None) } else { (None, drawer(side, amount, width, list, cx)) };
     let clip = div()
         .flex()
         .h_full()
         .overflow_hidden()
         .w(px(width * open))
-        .child(div().flex().flex_none().h_full().w(px(width)).when(!fold.open(), |d| d.occlude()).child(list));
+        .children(list.map(|list| div().flex().flex_none().h_full().w(px(width)).when(!fold.open(), |d| d.occlude()).child(list)));
     let grip = div()
         .flex()
         .flex_none()
@@ -133,24 +162,32 @@ pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx:
         .w(px(HOVER_PX * (1.0 - open)))
         .child(div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().bg(t::rgba(t::NEUTRAL_A4)).opacity(0.5));
     let (first, second) = if side == Side::Left { (clip.into_any_element(), grip.into_any_element()) } else { (grip.into_any_element(), clip.into_any_element()) };
-    div()
+    let row = div()
         .id(if side == Side::Left { "left-list" } else { "right-list" })
+        .relative()
         .flex()
         .flex_none()
         .h_full()
-        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-            let now = crate::now_ms();
-            let mut st = this.shared.lock().expect("ui state");
-            if *hovered {
-                of(&mut st, side).enter(now);
-            } else {
-                of(&mut st, side).leave(now);
-            }
-            cx.notify();
-        }))
+        .on_hover(hovered(side, cx))
+        .child(crate::probe::probe(probe_key(side)))
         .child(first)
         .child(second)
-        .into_any_element()
+        .into_any_element();
+    (row, drawer)
+}
+
+fn drawer(side: Side, amount: f32, width: f32, list: AnyElement, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if amount <= 0.0 {
+        return None;
+    }
+    let at = crate::probe::bounds(probe_key(side))?;
+    let slide = 16.0 * (1.0 - amount);
+    let x = if side == Side::Left { at.left() - px(slide) } else { at.right() - px(width - slide) };
+    Some(gpui::anchored().position(gpui::point(x, at.top())).child(drawer_box(at.size.height, width, amount, list).id(probe_key(side)).on_hover(hovered(side, cx))).into_any_element())
+}
+
+pub fn drawer_box(height: gpui::Pixels, width: f32, amount: f32, panel: AnyElement) -> gpui::Div {
+    div().h(height).w(px(width)).flex().opacity(amount).occlude().rounded(px(t::radius_lg())).shadow_lg().child(panel)
 }
 
 #[cfg(test)]
@@ -176,14 +213,15 @@ mod tests {
     }
 
     #[test]
-    fn no_room_keeps_it_on_the_grip_even_pinned_or_hovered() {
+    fn without_room_a_pinned_list_hides_and_hover_opens_it_as_a_drawer() {
         let mut f = Fold::default();
         assert!(f.set_room(false, 0));
         assert!(!f.set_room(false, 10));
-        f.enter(20);
         assert!(!f.open());
+        f.enter(20);
+        assert!(f.open() && !f.inline());
         f.set_room(true, 30);
-        assert!(f.open());
+        assert!(f.inline());
     }
 }
 
