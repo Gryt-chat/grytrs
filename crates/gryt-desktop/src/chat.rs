@@ -4214,7 +4214,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 cx,
             )
         }))
-        .child(
+        .children((!dm_open).then(|| {
             div()
                 .relative()
                 .child(action(
@@ -4225,8 +4225,8 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     |this, _, _| crate::panels::toggle_pins(this),
                     cx,
                 ))
-                .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1))),
-        )
+                .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1)))
+        }))
         .children((channel.is_some() && !view.tiny()).then(|| {
             div()
                 .relative()
