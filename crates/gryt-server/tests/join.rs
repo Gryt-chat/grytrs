@@ -633,3 +633,39 @@ async fn an_edit_can_drop_and_add_files() {
     let kept = act(&mut ws, "chat:edit", text_only, "chat:edited").await;
     assert_eq!(kept["attachments"], json!(["f1", "f3"]), "no attachments key leaves the files alone");
 }
+
+#[tokio::test]
+async fn a_sealed_message_is_edited_only_by_a_new_seal() {
+    let dir = scratch();
+    let (mut ws, _, _) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "chat:new").await;
+    let token = joined["accessToken"].clone();
+    let db = gryt_server::db::open(&dir).unwrap();
+    let me: String = db.query_row("SELECT server_user_id FROM users", [], |r| r.get(0)).unwrap();
+    db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, created_at) VALUES ('general', 'sealed-1', ?, NULL, '{\"old\":1}', 'x')", [&me]).unwrap();
+    let at = json!({ "conversationId": "general", "messageId": "sealed-1", "accessToken": token });
+
+    let mut plain = at.clone();
+    plain["text"] = json!("in the clear");
+    let (event, refusal) = emit(&mut ws, "chat:edit", plain).await;
+    assert_eq!((event.as_str(), refusal["error"].as_str()), ("chat:error", Some("sealed_not_editable")));
+
+    let mut both = at.clone();
+    both["text"] = json!("x");
+    both["sealed"] = json!("{\"new\":1}");
+    let (event, refusal) = emit(&mut ws, "chat:edit", both).await;
+    assert_eq!((event.as_str(), refusal.as_str()), ("chat:error", Some("A message is sealed or it is not.")));
+
+    let mut resealed = at;
+    resealed["text"] = json!("");
+    resealed["sealed"] = json!("{\"new\":1}");
+    let edited = act(&mut ws, "chat:edit", resealed, "chat:edited").await;
+    assert_eq!((&edited["sealed"], &edited["text"]), (&json!("{\"new\":1}"), &Value::Null));
+    assert!(edited["edited_at"].is_string());
+
+    let sent = act(&mut ws, "chat:send", json!({ "conversationId": "general", "accessToken": token, "text": "plain" }), "chat:new").await;
+    let sneaky = json!({ "conversationId": "general", "messageId": sent["message_id"], "accessToken": token, "text": "", "sealed": "{}" });
+    let (event, refusal) = emit(&mut ws, "chat:edit", sneaky).await;
+    assert_eq!((event.as_str(), refusal.as_str()), ("chat:error", Some("A message is sealed or it is not.")));
+}

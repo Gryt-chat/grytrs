@@ -55,9 +55,10 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
 }
 
 pub fn edit(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, files: Vec<Staged>, mut command: Command) {
-    let (base, token) = {
+    let (base, token, dm) = {
         let st = shared.lock().expect("ui state");
-        (st.http_base(), st.token.clone())
+        let dm = matches!(&command, Command::Edit { conversation_id, .. } if crate::group_dm::group(&st.host, conversation_id).is_some());
+        (st.http_base(), st.token.clone(), dm)
     };
     let shared = shared.clone();
     std::thread::spawn(move || {
@@ -68,7 +69,7 @@ pub fn edit(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
                 Ok(id) => ids.push(id),
                 Err(why) => {
                     if let Command::Edit { conversation_id, message_id, text, .. } = command {
-                        restore(&shared, Draft { dm: false, conversation_id, thread_id: None, text, files, reply_to: None, edit: Some(message_id) }, why);
+                        restore(&shared, Draft { dm, conversation_id, thread_id: None, text, files, reply_to: None, edit: Some(message_id) }, why);
                     }
                     return;
                 }

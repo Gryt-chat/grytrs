@@ -13,7 +13,7 @@ use crate::socket::Conn;
 const NONCE_MAX_LEN: usize = 128;
 const NONCE_NAMESPACE: [u8; 16] = [0x5a, 0x0c, 0x5d, 0x3e, 0x8f, 0x63, 0x4b, 0x8e, 0x9d, 0x0a, 0x6b, 0x1f, 0x4c, 0x2e, 0x7a, 0x19];
 const MESSAGE_MAX_LEN: usize = 4000;
-const SEALED_MAX_LEN: usize = 64 * 1024;
+pub(crate) const SEALED_MAX_LEN: usize = 64 * 1024;
 pub(crate) const MAX_ATTACHMENTS: usize = 50;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 

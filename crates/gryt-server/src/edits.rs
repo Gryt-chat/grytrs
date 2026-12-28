@@ -237,7 +237,14 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         }
         Some(_) => return conn.emit("chat:error", "Invalid edit payload".into()),
     };
-    if text.is_empty() && wanted.as_ref().is_none_or(Vec::is_empty) {
+    let sealed = p.get("sealed").and_then(Value::as_str).filter(|s| !s.is_empty());
+    if sealed.is_some() && !text.is_empty() {
+        return conn.emit("chat:error", "A message is sealed or it is not.".into());
+    }
+    if sealed.is_some_and(|s| crate::js::len(s) > crate::send::SEALED_MAX_LEN) {
+        return conn.emit("chat:error", "That message is too large to send encrypted.".into());
+    }
+    if text.is_empty() && sealed.is_none() && wanted.as_ref().is_none_or(Vec::is_empty) {
         return conn.emit("chat:error", "Edited message cannot be empty".into());
     }
     if wanted.as_ref().is_some_and(|w| w.len() > crate::send::MAX_ATTACHMENTS) {
@@ -279,10 +286,17 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", json!({ "error": "poll_not_editable", "message": "Polls can't be edited." }));
             return Ok(());
         }
-        // The edit text is plaintext, so storing it beside a sealed message's ciphertext would leak the new version.
-        if crate::js::truthy(message.get("sealed")) {
-            conn.emit("chat:error", json!({ "error": "sealed_not_editable", "message": "Encrypted messages can't be edited." }));
-            return Ok(());
+        // A sealed message takes only a sealed edit, so its new version never sits here in the clear.
+        match (crate::js::truthy(message.get("sealed")), sealed.is_some()) {
+            (true, false) => {
+                conn.emit("chat:error", json!({ "error": "sealed_not_editable", "message": "An encrypted message can only be edited encrypted." }));
+                return Ok(());
+            }
+            (false, true) => {
+                conn.emit("chat:error", "A message is sealed or it is not.".into());
+                return Ok(());
+            }
+            _ => {}
         }
         if !permissions::may_in_channel(db, &conversation_id, Some(sid), "edit_own_messages", Some(gryt)) {
             conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to edit messages here.", "permission": "edit_own_messages" }));
@@ -295,8 +309,23 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
                 conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
                 return Ok(());
             }
-            if let Some(why) = crate::send::file_refusal(db, members::server_config(db).ok().flatten().as_ref(), sid, gryt, &added)? {
+            let cfg = members::server_config(db).ok().flatten();
+            if let Some(why) = crate::send::file_refusal(db, cfg.as_ref(), sid, gryt, &added)? {
                 conn.emit("chat:error", why);
+                return Ok(());
+            }
+            let files = added.len() as f64;
+            let spam = if is_dm {
+                let recipients = crate::dm::member_ids(db, &conversation_id)?.into_iter().filter(|m| m != sid).collect();
+                crate::spam::Send::Dm { conversation_id: conversation_id.clone(), recipients, size: 0.0, new_conversation: false, attachments: files }
+            } else {
+                crate::spam::Send::Channel { conversation_id: conversation_id.clone(), text: String::new(), user_mentions: 0.0, mass_mentions: 0.0, role_mentions: 0.0, may_mention_everyone: false, attachments: files }
+            };
+            if let Some(user) = members::user_by_server_id(db, sid)?
+                && let Some(until) = crate::send::dropped_as_spam(state, db, cfg.as_ref(), &user, gryt, &spam, is_dm, now)?
+            {
+                let iso = crate::time::iso(until);
+                conn.emit("chat:error", json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" }));
                 return Ok(());
             }
         }
@@ -309,8 +338,8 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         let stored = Some(edited.as_str()).filter(|t| !t.is_empty());
         let files = wanted.as_ref().filter(|w| !w.is_empty()).map(|w| json!(w).to_string());
         let changed = db.execute(
-            "UPDATE messages SET text = ?1, attachments = CASE WHEN ?2 THEN ?3 ELSE attachments END, edited_at = ?4 WHERE conversation_id = ?5 AND message_id = ?6",
-            rusqlite::params![stored, wanted.is_some(), files, crate::time::iso(now), conversation_id, message_id],
+            "UPDATE messages SET text = ?1, attachments = CASE WHEN ?2 THEN ?3 ELSE attachments END, sealed = CASE WHEN ?7 THEN ?8 ELSE sealed END, edited_at = ?4 WHERE conversation_id = ?5 AND message_id = ?6",
+            rusqlite::params![stored, wanted.is_some(), files, crate::time::iso(now), conversation_id, message_id, sealed.is_some(), sealed],
         )?;
         let removed: Vec<String> = wanted.as_ref().map(|w| old.iter().filter(|id| !w.contains(id)).cloned().collect()).unwrap_or_default();
         for id in &removed {
