@@ -195,6 +195,11 @@ fetched from the image-worker repository by commit and hash, and `docker/entrypo
 the image jail as `/gryt-image-worker reencode <use>`. The binary is static musl, so the jail
 holds that one file. Nothing deploys or publishes it yet.
 
+A server hosted from the app has no Docker and no ffjail. There the worker runs with
+`IMAGEJAIL_SOCKET=self`, and each picture is decoded in a process of its own that first gives up files
+and network: Seatbelt on macOS, seccomp on Linux, an AppContainer on Windows. If that fails it answers
+125 and the server refuses pictures. There's no ffmpeg either, so videos get no poster.
+
 Checked on 2026-11-27 with `scripts/image-parity`'s queue under a 512 MB memory limit: both jails
 pass their test run, and against the same binary run outside Docker 145 / 146 jobs, 153 / 153
 rows and 91 / 91 output files are identical. The rest is the jail's own error text and a poster

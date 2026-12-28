@@ -158,5 +158,4 @@ Other agents own these right now: the DM list and `dm_feeds` (GRYT-2490, which t
 engine in the same process (`voice.rs`), and MLS (`mls_desktop.rs`, `pairing_run.rs`).
 
 Staying in the app: the tray, the debug socket, the embedded server, H.264 and capture, and the
-addon host. iOS doesn't allow the JIT that `wasmtime`'s Cranelift needs, so addons on a phone
-would need an interpreter first.
+addon host.

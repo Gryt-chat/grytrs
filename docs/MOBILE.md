@@ -372,7 +372,15 @@ emulator when it's given one of each.
   `friends` asks for the friend list, and the `friends` event answers with `confirmed`, `unconfirmed` (the server
   lists them, this device never agreed) and `incoming`. `friend` takes an `action` (request, accept, decline, cancel
   or remove) and a `server_user_id`; `friend_confirm` keeps an unconfirmed one. `reachable` (`ids`) answers with who
-  takes a DM from you. `group_create` (`member_ids`), `group_update` (`name`, `icon_file_id`), `group_add` and
+  takes a DM from you, or a request. `message_requests` lists the ones waiting (`id`, `person`, `text`),
+  `message_request` (`conversation_id`, `accept`) answers one and `block` blocks its sender. A chat whose other side
+  hasn't let you write freely has a `request` in `dms`: the `hint` for the message box once you've written, what to say
+  about `files`, and the `max` length of the first message.
+  Who comes in is decided on the device (`gryt_session::let_in`), not by the server: with "Friends", a friend confirmed
+  here, a request accepted here, or somebody you wrote to from any of your devices. Each is kept with the identity key
+  they had then, sealed in `mls/<scope>.let-in`, so somebody else behind the same id starts over. A chat, a message or
+  a call from anybody else is a request, and a call doesn't ring. An install from before this takes its first list of
+  chats as let in. Linking a device carries the list in the envelope's pins (`letIn`). `group_create` (`member_ids`), `group_update` (`name`, `icon_file_id`), `group_add` and
   `group_leave` are the server's group calls. A refusal comes back as `refused` with `fatal` false. `tests/dm.c` has
   Ada ask Bo to be friends and Bo accept.
 - A group DM isn't on MLS (the server only does one-to-one there), so it goes through `group_send` (`conversation_id`,
@@ -388,6 +396,7 @@ emulator when it's given one of each.
 - A DM sent while the connection is down comes back as `dm_waiting` and is kept in the archive's outbox. It's sent on the
   next `mls_ready`, or comes back as `dm_failed` with `gave_up` five minutes after it was written. After the app starts
   over, the outbox is sent once the conversation list arrives. `dm_history` lists what's still waiting under `pending`.
+  `dm_history` answers with the newest 60. `from` keeps what is shown, `older` goes one page further back, `through` reaches one message, and `pictures` asks for the files alone.
   With `GRYT_STOP_SERVER` and `GRYT_START_SERVER` set, `tests/dm.c` checks that both cases arrive once.
 - `push_register` takes the OS push token, gets a capability from the relay and sends `push:register`, with a DM preview
   key signed by this MLS device unless `dm_text` is false. The push state, preview keys included, is the `push` key in
@@ -508,9 +517,10 @@ emulator when it's given one of each.
   the line it's waiting or wasn't sent. New message picks somebody from any server. `MessagesUITests` needs
   `TEST_RUNNER_GRYT_TEST_PEER`, the nickname of a member who answers a DM with "<name> got: <text>"
   and accepts friend requests.
-  The Friends tab has requests to accept, ones the server lists that this phone hasn't agreed to, and friends with
+  Search on top finds chats, people and direct message text on the phone; holding a chat reads, pins, mutes or hides it.
+  Notifications keeps the last 100 on the phone, sealed. Requests has the ones to accept, ones the server lists that this phone hasn't agreed to, and friends with
   a Message button. Holding somebody in the member list offers Message and the friend step.
-  New group picks two or more people on the active server, then asks for a name; a group's settings rename it, add
+  New group takes an optional name and two or more people on one server; a group's settings rename it, add
   people or leave. Group messages go out through `group_send`, sealed for every member as on the desktop, and ask
   "Send this without encryption?" before one goes out plain. A row that won't open shows its `sealed_note`.
   `GroupsUITests` needs `TEST_RUNNER_GRYT_TEST_PEERS`, two such members, who answer in a group too.

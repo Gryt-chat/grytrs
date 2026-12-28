@@ -2,7 +2,7 @@
 
 Sivert decided on 2026-11-27 (GRYT-2449) that the Rust client runs addon
 plugins the way the Rust server runs its plugins: a Rust crate built to a
-`.wasm` file for `wasm32-unknown-unknown`, run in wasmtime with no WASI. The
+`.wasm` file for `wasm32-unknown-unknown`, run in wasmi, an interpreter, with no WASI. The
 TS client's JavaScript plugins don't load here and have to be rewritten.
 [PLUGINS.md](PLUGINS.md) is the server side, and this follows it wherever the
 two can be the same.
@@ -100,8 +100,8 @@ These are the review points, and the numbers match PLUGINS.md:
 - **No WASI.** The only imports are `gryt.call` and `gryt.take`, so an addon
   has no files, no network, no clock and no randomness beyond the ops above.
   A module importing anything else fails to start.
-- **Fuel.** 100,000,000 units per call in (`activate`, each delivery). Each
-  `gryt.call` costs 10,000 units plus one per request byte. Running out traps,
+- **Fuel.** 400,000,000 units per call in (`activate`, each delivery). Each
+  `gryt.call` costs 40,000 units plus one per request byte. Running out traps,
   and the addon stops.
 - **Time.** A call in gets 2 seconds, and all of an addon's handlers for one
   event share 2 seconds. An addon that uses more than that, or more than 2
