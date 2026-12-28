@@ -878,13 +878,19 @@ mod tests {
     #[test]
     fn running_out_of_fuel_or_memory_traps() {
         let spin = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (loop (br 0)) (i64.const 0)))"#;
-        assert_eq!(addon(&[], &[], spin).unwrap().activate(), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
+        // A slow machine would reach the deadline before the fuel is gone.
+        let patient = |wat: &str| {
+            let mut a = addon(&[], &[], wat).unwrap();
+            a.fanout = Duration::from_secs(60);
+            a.activate()
+        };
+        assert_eq!(patient(spin), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
 
         let asks = |len: u32| {
             format!(r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (memory (export "memory") 1) (data (i32.const 0) "{{}}")
                 (func (export "gryt_activate") (result i64) (loop (drop (call $call (i32.const 0) (i32.const {len}))) (br 0)) (i64.const 0)))"#)
         };
-        assert_eq!(addon(&[], &[], &asks(2)).unwrap().activate(), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
+        assert_eq!(patient(&asks(2)), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
         assert_eq!(addon(&[], &[], &asks(3)).unwrap().activate(), Outcome::Trapped("\"a\" sent a request that is not JSON".into()));
 
         let big = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64)
