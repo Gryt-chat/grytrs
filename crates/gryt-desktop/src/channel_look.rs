@@ -20,14 +20,11 @@ static SWATCH_COLOUR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(N
 
 // The icon somebody picked, or the one for the channel's kind.
 pub fn glyph(c: &ChannelRow, size: f32, colour: u32) -> AnyElement {
-    match c.icon {
-        Some(name) => icons::phosphor(name, size, colour),
-        None => icons::icon(default_glyph(c), size, colour),
-    }
+    icons::phosphor(c.icon.unwrap_or_else(|| default_glyph(c)), size, colour)
 }
 
 fn default_glyph(c: &ChannelRow) -> &'static str {
-    crate::create_channel::glyph(gryt_core::channel_kind::from_fields(Some(&c.kind), c.layout.as_deref(), c.automated))
+    gryt_core::channel_kind::from_fields(Some(&c.kind), c.layout.as_deref(), c.automated).icon()
 }
 
 // None is the default icon, offered while nothing is typed.
@@ -51,11 +48,8 @@ fn pick_icon(this: &mut Client, icon: Option<&'static str>) {
 
 fn icon_picker(view: &Shared, channel: Option<&ChannelRow>, search: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> AnyElement {
     let open = view.edit_menu == Some(Menu::Icon);
-    let drawn = |icon: Option<&'static str>, default: &'static str| match icon {
-        Some(name) => icons::phosphor(name, 18.0, t::TEXT),
-        None => icons::icon(default, 18.0, t::TEXT),
-    };
-    let default = channel.map_or(icons::CHAT_TEARDROP_TEXT_FILL, default_glyph);
+    let drawn = |icon: Option<&'static str>, default: &'static str| icons::phosphor(icon.unwrap_or(default), 18.0, t::TEXT);
+    let default = channel.map_or(gryt_core::channel_kind::Kind::Chat.icon(), default_glyph);
     let field = search.clone();
     let button = div()
         .id("look-icon")

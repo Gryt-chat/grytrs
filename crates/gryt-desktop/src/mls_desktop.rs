@@ -13,7 +13,7 @@ use gryt_core::transport::Push;
 use serde_json::json;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-use crate::Shared;
+use crate::{let_in, Shared};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copy {
@@ -30,6 +30,8 @@ pub enum Job {
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
     Opened { conversation_id: String },
+    // Drops this device's copy of a message request that was deleted.
+    Forget { conversation_id: String },
     AskOwn { conversation_id: String },
     Discard { conversation_id: String, id: String },
     AskCopy { conversation_id: String, name: String },
@@ -161,6 +163,7 @@ pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
         }
         Event::Members(list) => Job::Members(list.clone()),
         Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone(), true),
+        Event::MessageRequests(list) => Job::Conversations(list.clone(), false),
         Event::DirectOpened(c) => {
             let _ = jobs.send(Job::Conversations(vec![(**c).clone()], false));
             Job::Opened { conversation_id: c.conversation_id.clone() }
@@ -184,6 +187,10 @@ pub fn clear_removed_everywhere() {
 }
 
 struct Files;
+
+pub fn files() -> Arc<dyn gryt_session::storage::Storage> {
+    Arc::new(Files)
+}
 
 impl gryt_session::storage::Storage for Files {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
@@ -333,7 +340,7 @@ impl Store {
             .filter_map(|m| {
                 let files: Vec<serde_json::Value> = m.attachments.iter().flatten().filter(|(id, _)| crate::sealed_files::valid_id(id)).filter_map(|(id, key)| {
                     let key: SealedAttachmentKey = serde_json::from_value(key.clone()).ok()?;
-                    let row = json!({ "file_id": id, "mime": key.mime, "size": key.size, "original_name": key.name, "width": key.width, "height": key.height, "open_sealed": true });
+                    let row = json!({ "file_id": id, "mime": key.mime, "size": key.size, "original_name": key.name, "width": key.width, "height": key.height, "voice": key.voice, "open_sealed": true });
                     crate::sealed_files::register(id, conversation_id, key, self.shared.clone());
                     Some(row)
                 }).collect();
@@ -364,7 +371,9 @@ impl Store {
             .collect();
         if let Some(last) = self.archive.messages(conversation_id).last() {
             let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
-            let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));
+            let voice = last.text.trim().is_empty() && last.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
+            let text = if voice { gryt_core::voice_note::LINE } else { &last.text };
+            let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, text, has_files, Some(&st.me));
             if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
                 let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into());
                 line = format!("{line} (shared by {by})");
@@ -410,6 +419,24 @@ impl MlsEvents for Events {
     fn on_message(&mut self, m: Decrypted) {
         let live = self.0.lock().expect("archive").pushed.remove(&(m.conversation_id.clone(), m.seq));
         let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { return };
+        let (host, me) = {
+            let shared = self.0.lock().expect("archive").shared.clone();
+            let st = shared.lock().expect("ui state");
+            (st.host.clone(), st.me.clone())
+        };
+        if !let_in::store().message(&host, &m.conversation_id, &m.sender_server_user_id, now_ms()) {
+            if !gryt_core::message_requests::kept(&content) {
+                return;
+            }
+            let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
+            let mut s = self.0.lock().expect("archive");
+            s.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
+            return s.show(&m.conversation_id);
+        }
+        // Only your own devices hold the key this was signed with.
+        if m.sender_server_user_id == me && gryt_core::message_requests::kept(&content) {
+            let_in::store().wrote(&host, &m.conversation_id);
+        }
         if let Content::ImportBundle { id, attachments } = content {
             self.open_bundle(m, id, attachments);
             return;
@@ -858,6 +885,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
                         save_pins(&pins);
                         drop(pins);
+                        let_in::store().set_keys(&shared.lock().expect("ui state").host.clone(), &key_states);
                         shared.lock().expect("ui state").key_states = key_states.clone();
                         crate::group_dm::flush(&shared);
                         crate::group_dm::settle(&shared);
@@ -932,6 +960,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                             let (conversation_id, from) = (s("conversationId"), s("from"));
                             let peer = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != from).cloned());
+                            // Our copy goes out as a message from us, which would answer a request that's still waiting.
+                            if crate::dm_feeds::store().requests().iter().any(|e| e.conversation.conversation_id == conversation_id) {
+                                continue;
+                            }
                             if let (Some(p), Some(st), Some(peer)) = (&people, &store, peer) && p.me == from {
                                 let sent = share_history(d, st, &conversation_id, &peer).await;
                                 eprintln!("mls      sent our copy of {conversation_id} to our other device: {sent}");
@@ -1112,6 +1144,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     tried_own.remove(&conversation_id);
                     let _ = again.send(Job::Opened { conversation_id });
                 }
+                Job::Forget { conversation_id } => if let Some(s) = &store {
+                    let mut s = s.lock().expect("archive");
+                    s.archive.conversations.remove(&conversation_id);
+                    s.save();
+                },
                 Job::Opened { conversation_id } => {
                     let (mls, host) = { let st = shared.lock().expect("ui state"); (st.mls_capable, st.host.clone()) };
                     let listed = crate::dm_feeds::store().for_host(&host).into_iter().find(|c| c.conversation_id == conversation_id);
@@ -1250,6 +1287,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                     }
                                 }
                                 s.save();
+                                let_in::store().wrote_all(&s.shared.lock().expect("ui state").host.clone(), &s.archive);
                                 let touched: std::collections::BTreeSet<&str> = records.iter().map(|r| r.conversation_id.as_str()).collect();
                                 for c in touched {
                                     s.show(c);
@@ -1302,7 +1340,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
                     };
-                    crate::contact_store::wrote(&shared, &conversation_id);
+                    let_in::store().wrote(&shared.lock().expect("ui state").host.clone(), &conversation_id);
                     let f = Flight::for_content(&conversation_id, &peer, &content, own_name(&members, &p.me), &attachment_ids);
                     waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                     sync_held(&store, &waiting);

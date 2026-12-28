@@ -342,6 +342,7 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
             pins.entry(scope.to_string()).or_default().insert(member.to_string(), value);
         }
     }
+    crate::let_in::mark_for_link(&*crate::mls_desktop::files(), &seed, &mut pins);
     let keys = identity_backup::parse(&identity_backup::export(None, &crate::seed_store::imported_keys()?, 0)).map_or_else(|_| Vec::new(), |p| p.identities);
     Ok(Envelope { seed, keys, account, servers, pins, history: None, from: this_device().name })
 }
@@ -421,6 +422,7 @@ fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> 
         }
     }
     crate::mls_desktop::merge_peer_pins(pins);
+    crate::let_in::from_link(&*crate::mls_desktop::files(), &envelope.seed, envelope.servers.iter().map(|s| s.scope.as_str()), &envelope.pins);
     if let (Some(account), Some(tokens)) = (&envelope.account, tokens) {
         if account.issuer != gryt_core::oidc::DEFAULT_ISSUER {
             crate::local_store::set_item(crate::account::CUSTOM_AUTH_KEY, account.issuer.clone());

@@ -83,11 +83,6 @@ pub fn is_trusted(host: &str) -> bool {
     trusted().lock().expect("trusted hosts").iter().any(|h| h == host)
 }
 
-// The server picks this URL, so plain http (a LAN or localhost address) is never fetched.
-pub fn direct_picture(image: &Option<String>) -> Option<String> {
-    image.clone().filter(|i| i.trim().to_ascii_lowercase().starts_with("https://"))
-}
-
 pub fn remote_images_ok(url: &str) -> bool {
     crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || is_trusted(&gryt_core::embeds::authority(url))
 }
@@ -136,7 +131,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
         d.image_id
             .as_deref()
             .and_then(|id| view.preview_image_url(id))
-            .or_else(|| direct_picture(&d.image).filter(|_| own || asked(view, url, provider)))
+            .or_else(|| gryt_core::embeds::direct_picture(&d.image).filter(|_| own || asked(view, url, provider)))
     });
     let picture = src.as_deref().and_then(|src| images::cache().get(src));
     let palette = data.as_ref().map(|d| d.image_palette.clone()).unwrap_or_default();
@@ -317,69 +312,6 @@ fn one_line(text: String, size: f32, colour: u32) -> gpui::Div {
     div().text_size(px(size)).text_color(rgb(colour)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::ui::lift(text))
 }
 
-struct Stream {
-    name: String,
-    live: bool,
-    missing: bool,
-    title: Option<String>,
-    game: Option<String>,
-    viewers: Option<String>,
-    uptime: Option<String>,
-    bio: Option<String>,
-    colour: Option<u32>,
-    offline: Option<String>,
-    avatar: Option<String>,
-    banner: Option<String>,
-    thumb: Option<String>,
-}
-
-fn capitalised(s: String) -> Option<String> {
-    let mut chars = s.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect())
-}
-
-fn stream_of(login: &str, data: Option<&gryt_core::links::Preview>, ok: bool, view: &Shared) -> Stream {
-    use gryt_core::embeds::{compact_count, twitch_last_streamed, twitch_uptime};
-    let served = |id: Option<&str>| id.and_then(|id| view.preview_image_url(id));
-    let now = crate::now_ms();
-    if let Some(info) = data.and_then(|d| d.twitch.as_ref()) {
-        let followers = info.followers.map(|f| format!("{} {}", compact_count(f), if f == 1 { "follower" } else { "followers" }));
-        let last = twitch_last_streamed(info.last_game.as_deref(), info.last_streamed_at.as_deref(), now);
-        return Stream {
-            name: Some(info.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| login.to_string()),
-            live: info.live,
-            missing: info.missing,
-            title: info.title.clone(),
-            game: info.game.clone(),
-            viewers: info.viewers.map(compact_count),
-            uptime: info.started_at.as_deref().and_then(|at| twitch_uptime(at, now)),
-            bio: info.bio.clone(),
-            colour: info.colour.as_deref().and_then(|c| u32::from_str_radix(c, 16).ok()),
-            offline: capitalised([followers, last].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")),
-            avatar: served(info.avatar_id.as_deref()),
-            banner: served(info.banner_id.as_deref()),
-            thumb: served(info.thumbnail_id.as_deref()),
-        };
-    }
-    let channel = gryt_core::embeds::twitch_channel(login, data.and_then(|d| d.title.as_deref()), data.and_then(|d| d.description.as_deref()));
-    let direct = data.and_then(|d| direct_picture(&d.image)).filter(|_| ok);
-    Stream {
-        live: channel.live,
-        missing: false,
-        title: channel.line.clone().filter(|_| channel.live),
-        bio: channel.line.clone().filter(|_| !channel.live),
-        game: channel.game,
-        viewers: channel.viewers,
-        uptime: None,
-        colour: None,
-        offline: None,
-        avatar: served(data.and_then(|d| d.image_id.as_deref())).or(direct),
-        banner: None,
-        thumb: gryt_core::embeds::twitch_live_thumbnail(login).filter(|_| channel.live && ok),
-        name: channel.name,
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider, own: bool, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
@@ -388,7 +320,7 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
         return twitch_loading(n, max_width(large), large);
     }
     let ok = own || asked(view, url, provider);
-    let s = stream_of(login, data.as_ref(), ok, view);
+    let s = gryt_core::embeds::twitch_card(login, data.as_ref(), ok, crate::now_ms(), |id| view.preview_image_url(id));
     let picture = |src: &Option<String>| src.as_deref().and_then(|src| images::cache().get(src));
     let avatar = picture(&s.avatar);
     let face = |side: f32| crate::ui::avatar_for(&s.name, None, avatar.clone(), side);
@@ -410,7 +342,7 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                     .flex_col()
                     .min_w(px(0.0))
                     .child(div().flex().items_center().gap(px(6.0)).min_w(px(0.0)).child(name).child(tag("Not found")))
-                    .child(one_line("There's no Twitch channel with this name.".into(), 12.0, t::NEUTRAL_11).mt(px(2.0))),
+                    .child(one_line(gryt_core::embeds::TWITCH_MISSING.into(), 12.0, t::NEUTRAL_11).mt(px(2.0))),
             )
     } else if s.live || playing.is_some() {
         let r = t::inner(t::radius_md());
@@ -419,10 +351,9 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
             let backdrop = crate::webview::Backdrop { image: s.thumb.clone(), cover: true, square_bottom: true };
             media = media.child(div().absolute().inset_0().child(crate::webview::frame(key.to_string(), src, backdrop)));
         } else {
-            let watching = s.viewers.clone().map(|v| format!("{v} watching"));
             media = media
                 .children(images::revealing(s.thumb.as_deref(), picture(&s.thumb), &[], Some((16, 9)), |i| i.absolute().inset_0().size_full().rounded_t(r).object_fit(gpui::ObjectFit::Cover)))
-                .child(div().absolute().top(px(8.0)).left(px(8.0)).flex().gap(px(6.0)).child(pill("LIVE".into(), rgb(LIVE_RED))).children(watching.map(|w| pill(w, rgba(0x111318b8)))))
+                .child(div().absolute().top(px(8.0)).left(px(8.0)).flex().gap(px(6.0)).child(pill("LIVE".into(), rgb(LIVE_RED))).children(s.watching().map(|w| pill(w, gpui::rgba(0x000000b8)))))
                 .child(
                     div()
                         .absolute()
@@ -430,11 +361,10 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(div().flex().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgba(0x111318b8)).child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff))),
+                        .child(div().flex().items_center().justify_center().size(px(48.0)).rounded_full().bg(gpui::rgba(0x000000b8)).child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff))),
                 );
         }
-        let pace = if playing.is_some() { s.viewers.clone().map(|v| format!("{v} watching")) } else { s.uptime.clone() };
-        let meta = [s.game.clone(), pace].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        let meta = s.meta(playing.is_some());
         div().flex().flex_col().child(media).child(
             div()
                 .flex()
@@ -452,7 +382,7 @@ fn twitch_card(n: usize, key: &str, url: &str, login: &str, provider: &Provider,
                         .min_w(px(0.0))
                         .child(name)
                         .children(s.title.clone().map(|l| one_line(l, 13.0, t::NEUTRAL_12).mt(px(2.0))))
-                        .when(!meta.is_empty(), |d| d.child(one_line(meta, 12.0, t::NEUTRAL_11).mt(px(2.0)))),
+                        .children(meta.map(|m| one_line(m, 12.0, t::NEUTRAL_11).mt(px(2.0)))),
                 ),
         )
     } else {
@@ -511,7 +441,7 @@ fn twitch_loading(n: usize, width: f32, large: bool) -> AnyElement {
     use gpui::{linear_color_stop as stop, linear_gradient as ramp, AnimationExt};
     let shape = rgb(t::NEUTRAL_4);
     let bar = |w: f32, h: f32| div().w(gpui::relative(w)).h(px(h)).rounded(px(t::radius_sm())).bg(shape);
-    let (clear, lit) = (rgba(0xffffff00), rgba(0xffffff1f));
+    let (clear, lit) = (gpui::Hsla::from(rgb(t::TEXT)).opacity(0.0), gpui::Hsla::from(rgb(t::TEXT)).opacity(0.12));
     let sweep = div()
         .absolute()
         .top_0()
@@ -632,10 +562,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut C
                             div()
                                 .text_size(px(12.0))
                                 .text_color(rgb(t::NEUTRAL_11))
-                                .child(format!(
-                                    "Loads from {}, which can see that you opened it.",
-                                    provider.host
-                                )),
+                                .child(gryt_core::embeds::loads_from(&provider.host)),
                         ),
                 )
                 .child(
@@ -645,7 +572,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut C
                         .gap_2()
                         .child(
                             ui::button(("embed-load", n as u64), Tone::Neutral, Size::Small)
-                                .child(crate::ui::lift("Load"))
+                                .child(crate::ui::lift(gryt_core::embeds::LOAD))
                                 .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.shared
@@ -659,7 +586,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, large: bool, cx: &mut C
                         )
                         .child(
                             ui::button(("embed-trust", n as u64), Tone::Ghost, Size::Small)
-                                .child(format!("Always load from {host}"))
+                                .child(gryt_core::embeds::always_load(&host))
                                 .on_release(
                                     cx.listener(move |_, _, _, cx| {
                                         trust(&trusting);

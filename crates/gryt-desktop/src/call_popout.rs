@@ -151,7 +151,7 @@ impl Render for Popout {
             .cursor_pointer()
             .occlude()
             .when(pinned, |d| d.bg(rgb(t::ACCENT_9)))
-            .child(icons::icon(icons::PUSH_PIN_FILL, 13.0, if pinned { t::NEUTRAL_1 } else { t::NEUTRAL_11 }))
+            .child(icons::icon(icons::PUSH_PIN_FILL, 13.0, if pinned { t::ON_ACCENT } else { t::NEUTRAL_11 }))
             .on_release(cx.listener(|this, _, _window, cx| {
                 this.pinned = !this.pinned;
                 #[cfg(target_os = "macos")]

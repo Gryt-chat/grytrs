@@ -122,6 +122,9 @@ impl SavedThemes {
 
     pub fn active_theme(&self) -> Option<&GrytTheme> {
         let id = self.active_id.as_deref()?;
+        if let Some(painted) = crate::dm_theme_art::app_theme(id) {
+            return Some(&painted.theme);
+        }
         match id.strip_prefix(PRESET_PREFIX) {
             Some(p) => preset(p).map(|p| &p.theme),
             None => self.themes.iter().find(|e| e.id == id).map(|e| &e.theme),

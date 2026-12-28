@@ -6,8 +6,6 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 pub fn is_forum(st: &ServerState, id: &str) -> bool {
     st.channels.iter().any(|c| c.id == id && c.layout.as_deref() == Some("forum"))
 }
@@ -29,11 +27,11 @@ fn key(f: Filter) -> String {
 }
 
 // Older than a week shows the day, as the phone app's relativeTime does.
-fn when(iso: Option<&str>, now: i64) -> Option<String> {
+pub fn when(iso: Option<&str>, now: i64) -> Option<String> {
     let iso = iso?;
     forum::relative_time(iso_to_ms(iso)?, now).or_else(|| {
-        let (m, d) = (iso.get(5..7)?.parse::<usize>().ok()?, iso.get(8..10)?.parse::<u32>().ok()?);
-        Some(format!("{} {d}", MONTHS.get(m.checked_sub(1)?)?))
+        let (m, d) = (iso.get(5..7)?.parse::<usize>().ok()?, iso.get(8..10)?.parse::<i64>().ok()?);
+        (1..=12).contains(&m).then(|| gryt_core::lang::dates::Moment::day(0, m, d).show(gryt_core::lang::tr("{mon} {day}")))
     })
 }
 

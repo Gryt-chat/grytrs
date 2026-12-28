@@ -85,8 +85,6 @@ fn tone_colours(tone: Tone) -> (Option<u32>, u32) {
     }
 }
 
-pub const WHITE_8: u32 = 0xffffff14;
-
 fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
     match tone {
         Tone::Primary => (Some(t::ACCENT_LIGHT), None),
@@ -233,7 +231,7 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> crate::
     }
     let hover: gpui::Hsla = match hover_fill {
         Some(c) => rgb(c).into(),
-        None => rgba(WHITE_8).into(),
+        None => rgba(t::NEUTRAL_A4).into(),
     };
     crate::fade::over(d, hover, hover_text.map(|c| rgb(c).into())).press(BUTTON_SCALES)
 }
@@ -291,7 +289,7 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> cr
     }
     match hover_fill {
         Some(c) => crate::fade::over(d, rgb(c), None),
-        None => crate::fade::over(d, rgba(WHITE_8), Some(rgb(t::TEXT).into())),
+        None => crate::fade::over(d, rgba(t::NEUTRAL_A4), Some(rgb(t::TEXT).into())),
     }
     .press(ICON_SCALES)
 }
@@ -475,7 +473,7 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         (true, true) => crate::fade::over(face, rgb(t::ACCENT), None).still(rgb(t::ACCENT), rgb(t::ON_ACCENT)),
         (false, true) => crate::fade::over(face, gpui::transparent_black(), None).still(gpui::transparent_black(), rgb(t::MUTED)),
         (true, false) => crate::fade::over(face, rgb(t::ACCENT), None).press(TOGGLE_SCALES),
-        (false, false) => crate::fade::over(face, rgba(0xffffff14), None).press(TOGGLE_SCALES),
+        (false, false) => crate::fade::over(face, rgba(t::NEUTRAL_A4), None).press(TOGGLE_SCALES),
     }
 }
 

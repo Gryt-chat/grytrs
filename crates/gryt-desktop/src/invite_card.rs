@@ -24,10 +24,6 @@ static HELD: LazyLock<Mutex<HashMap<(String, String), Held>>> = LazyLock::new(De
 static COLOURS: LazyLock<Mutex<HashMap<String, Option<u32>>>> = LazyLock::new(Default::default);
 static COPIED: Mutex<Option<(String, i64)>> = Mutex::new(None);
 
-pub fn only(body: &str) -> bool {
-    crate::chat::imessage::link_only(body) && gryt_core::links::extract_urls(body).first().is_some_and(|u| gryt_core::add_server::posted_invite(u).is_some())
-}
-
 // Asking shows whoever runs that address this person's IP, so only Gryt Cloud and servers they're on already.
 fn may_ask(host: &str) -> bool {
     gryt_core::cloud::is_cloud_host(host) || crate::knows_server(host)
@@ -50,30 +46,13 @@ fn look_up(host: &str, code: &str) -> Held {
     shown
 }
 
-// The colour most of the picture has. Greys count for little, so a dark edge doesn't win over the logo.
-fn common_colour(pixels: impl Iterator<Item = [u8; 4]>) -> Option<u32> {
-    let mut bins: HashMap<[u8; 3], (f32, [f32; 3])> = HashMap::new();
-    for [r, g, b, a] in pixels.filter(|p| p[3] > 127) {
-        let (hi, lo) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
-        let weight = 0.05 + (hi - lo) / 255.0;
-        let bin = bins.entry([r >> 5, g >> 5, b >> 5]).or_default();
-        bin.0 += weight * a as f32;
-        for (sum, c) in bin.1.iter_mut().zip([r, g, b]) {
-            *sum += weight * a as f32 * c as f32;
-        }
-    }
-    let (total, sums) = bins.into_values().max_by(|a, b| a.0.total_cmp(&b.0))?;
-    Some(sums.iter().fold(0, |rgb, c| rgb << 8 | (c / total).round() as u32))
-}
-
 fn colour_of(image: &gpui::Image) -> Option<u32> {
     if image.format == gpui::ImageFormat::Svg {
         let svg = String::from_utf8_lossy(&image.bytes);
-        let hex = |s: &str| s.get(..6).and_then(|h| u32::from_str_radix(h, 16).ok());
-        return common_colour(svg.split('#').skip(1).filter_map(hex).map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]));
+        return gryt_core::picture_colour::of_svg(&svg);
     }
     let picture = image::load_from_memory(&image.bytes).ok()?.thumbnail(48, 48).into_rgba8();
-    common_colour(picture.pixels().map(|p| p.0))
+    gryt_core::picture_colour::common(picture.pixels().map(|p| p.0))
 }
 
 pub fn strip_colour(key: &str, image: &std::sync::Arc<gpui::Image>) -> Option<u32> {
@@ -143,30 +122,12 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
     let member = crate::knows_server(host);
     let held = may_ask(host).then(|| look_up(host, code));
     let info = held.as_ref().and_then(|h| if let Lookup::Info(i) = &h.lookup { Some(i.clone()) } else { None });
-    let gone = held.as_ref().and_then(|h| if let Sent::Gone(g) = h.sent { Some(g) } else { None }).filter(|_| !member);
-    let loading = held.as_ref().is_some_and(|h| h.lookup == Lookup::Loading);
-    let sent_name = held.as_ref().and_then(|h| if let Sent::Valid { server_name, .. } = &h.sent { server_name.clone() } else { None });
-    let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).or(sent_name).unwrap_or_else(|| host.to_string());
+    let c = id::card(host, held.as_ref().map(|h| (&h.lookup, &h.sent)), member, mine, crate::now_ms());
+    let (gone, loading, name, line) = (c.gone, c.loading, c.name, c.line);
     let (strip, face) = art(info.as_ref(), host, &name, gone.is_some(), 120.0);
 
-    let line = match &held {
-        _ if member => id::ALREADY_IN.into(),
-        _ if mine => id::YOUR_INVITE.into(),
-        Some(Held { sent: Sent::Valid { inviter: Some(who), .. }, .. }) => id::who_invited(who),
-        Some(Held { lookup: Lookup::Error(why), .. }) => why.clone(),
-        Some(_) => id::INVITED.into(),
-        None => id::NEVER_SEEN.into(),
-    };
-    let expires = held.as_ref().and_then(|h| if let Sent::Valid { expires_at_ms: Some(at), .. } = h.sent { Some(at) } else { None }).filter(|_| !member);
     let fact = |icon: &'static str, s: String| div().flex().items_center().gap_1().child(icons::icon(icon, 14.0, t::MUTED)).child(s);
-    let facts: Vec<_> = info
-        .as_ref()
-        .filter(|_| gone.is_none() && !member)
-        .and_then(|i| i.members.clone())
-        .map(|m| fact(icons::USERS_THREE_FILL, id::members_line(&m)))
-        .into_iter()
-        .chain(expires.map(|at| fact(icons::CLOCK_FILL, id::expires_line(Some(at), crate::now_ms()))))
-        .collect();
+    let facts: Vec<_> = c.members.map(|m| fact(icons::USERS_THREE_FILL, m)).into_iter().chain(c.expires.map(|at| fact(icons::CLOCK_FILL, at))).collect();
 
     let key = format!("{ix}:{n}:{url}");
     let copied = COPIED.lock().expect("copied").as_ref().is_some_and(|(k, at)| *k == key && crate::now_ms() - at < COPIED_MS);
@@ -189,7 +150,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
         })))
     } else if mine {
         None
-    } else if held.is_none() || info.is_none() {
+    } else if c.main == Some(id::OPEN_INVITE) {
         Some(main(id::OPEN_INVITE, ui::Tone::Primary).on_release(cx.listener(move |this, _, window, cx| {
             this.offer_invite(&at, &with, false, false, false, window, cx);
             cx.notify();
@@ -238,31 +199,9 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
                         )),
                 )
                 .children(gone.map(|g| crate::pairing::alert(crate::pairing::Severity::Error, id::gone_text(g))))
-                .children(info.as_ref().filter(|_| gone.is_none()).and_then(|i| i.description.clone()).map(|d| div().text_size(px(t::TEXT_SM)).child(d)))
+                .children(c.description.map(|d| div().text_size(px(t::TEXT_SM)).child(d)))
                 .when(!facts.is_empty(), |d| d.child(div().flex().flex_wrap().gap_x_4().gap_y_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).children(facts)))
                 .when(gone.is_none(), |d| d.child(div().mt_1().flex().gap_2().children(main_button).child(copy_button))),
         )
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_strip_takes_the_logo_colour_over_a_dark_edge() {
-        let dark = std::iter::repeat_n([20, 18, 24, 255], 60);
-        let purple = std::iter::repeat_n([140, 60, 250, 255], 40);
-        assert_eq!(common_colour(dark.chain(purple)), Some(0x8c3cfa));
-        assert_eq!(common_colour(std::iter::repeat_n([80, 80, 80, 255], 4)), Some(0x505050));
-        assert_eq!(common_colour(std::iter::repeat_n([255, 0, 0, 0], 4)), None);
-    }
-
-    #[test]
-    fn only_gryts_own_page_makes_a_card() {
-        assert!(only("https://gryt.chat/invite?host=a.gryt.host&code=x"));
-        assert!(!only("come here https://gryt.chat/invite?host=a.gryt.host&code=x"));
-        assert!(!only("https://evil.example/invite?host=a.gryt.host&code=x"));
-        assert!(!only("https://gryt.chat/invite"));
-    }
 }

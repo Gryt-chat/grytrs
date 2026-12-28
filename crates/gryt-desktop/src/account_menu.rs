@@ -18,7 +18,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let items = vec![
         div()
             .relative()
-            .child(item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), "Settings".into(), t::TEXT, true, close, |this, _, _| this.open_user_settings("profile"), cx))
+            .child(item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), "Settings".into(), t::TEXT, true, close, |this, _, _| this.open_user_settings(&crate::user_settings::last()), cx))
             .child(crate::tour::anchor("menu-settings"))
             .into_any_element(),
         item_with_chips(

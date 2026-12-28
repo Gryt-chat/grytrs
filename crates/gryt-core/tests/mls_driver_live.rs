@@ -211,6 +211,44 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
 
 #[tokio::test]
 #[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
+async fn a_request_carries_one_sealed_message_and_costs_no_key_packages() {
+    let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+    let mut a = connect(seed_a, "Ada").await;
+    let mut b = connect(seed_b, "Bo").await;
+    let pins = Arc::new(Pins::default());
+    for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+    }
+    let inbox = Inbox::default();
+    let mut da = Driver::open(None, seed_a, &a.scope, "Ada's Mac", &a.me, a.wire.clone(), pins.clone(), Box::new(Inbox::default()), Box::new(|_| {})).unwrap();
+    let mut db = Driver::open(None, seed_b, &b.scope, "Bo's Mac", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox.clone()), Box::new(|_| {})).unwrap();
+    da.start().await.unwrap();
+    db.start().await.unwrap();
+    a.commands.send(Command::OpenDirectMessage { target_server_user_id: b.me.clone() }).unwrap();
+    let opened = loop {
+        if let Some(Event::DirectOpened(c)) = a.events.recv().await {
+            break c;
+        }
+    };
+    let id = opened.conversation_id.clone();
+    assert_eq!(opened.request.as_deref(), Some("first"));
+    let refused = da.send(&id, &b.me, &[b'x'; 9_000], &[]).await.unwrap_err();
+    assert_eq!(refused.code, "request_too_long");
+    da.send(&id, &b.me, b"hei Bo", &[]).await.unwrap();
+    assert_eq!(da.send(&id, &b.me, b"er du der?", &[]).await.unwrap_err().code, "request_waiting");
+    feed(&mut db, &mut b).await;
+    assert_eq!(inbox.0.lock().unwrap().iter().map(|m| m.plaintext.clone()).collect::<Vec<_>>(), vec![b"hei Bo".to_vec()]);
+    let counts = b.wire.call("mls:sync", json!({ "deviceId": db.device_id() }), vec![]).await.unwrap().body["keyPackages"].clone();
+    assert_eq!((&counts["unclaimed"], &counts["lastResort"]), (&counts["target"], &json!(true)));
+    b.commands.send(Command::AnswerMessageRequest { conversation_id: id.clone(), accept: true }).unwrap();
+    while !matches!(b.events.recv().await, Some(Event::DirectOpened(_))) {}
+    da.send(&id, &b.me, b"er du der?", &[]).await.unwrap();
+    feed(&mut db, &mut b).await;
+    assert_eq!(inbox.0.lock().unwrap().last().unwrap().plaintext, b"er du der?");
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway server with open joins in GRYT_TEST_SERVER"]
 async fn a_device_that_reads_a_message_for_a_group_it_isnt_in_asks_to_be_added() {
     let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
     let mut a = connect(seed_a, "Raw").await;

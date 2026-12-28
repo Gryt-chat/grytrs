@@ -8,9 +8,9 @@ use gryt_core::addons as ad;
 use gryt_core::profile_settings::ACTIVITY_MAX;
 use gryt_core::server_plugins::{Panel, read_panel};
 use serde_json::{Value, json};
-use wasmtime::{Caller, Engine, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, bail};
+use wasmi::{Caller, Engine, Error, Extern, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode, TypedFunc, TypedResumableCall, WasmParams, WasmResults};
 
-pub const FUEL_PER_CALL: u64 = 100_000_000;
+pub const FUEL_PER_CALL: u64 = 400_000_000;
 pub const MEMORY_BYTES: usize = 64 << 20;
 pub const TABLE_ELEMENTS: usize = 10_000;
 pub const MODULE_BYTES: u64 = 32 << 20;
@@ -20,9 +20,10 @@ pub const MAX_TIMERS: usize = 16;
 pub const MAX_SUBS: usize = 256;
 pub const MAX_EFFECTS: usize = 32;
 pub const SEND_BYTES: usize = 8 << 10;
-pub const HOST_CALL_FUEL: u64 = 10_000;
+pub const HOST_CALL_FUEL: u64 = 40_000;
 pub const CALL_MS: u64 = 2_000;
-const TICK_MS: u64 = 100;
+// wasmi has no clock, so a call gets its fuel in slices with a look at the time between them.
+const FUEL_SLICE: u64 = 10_000_000;
 pub const ERROR_BYTES: usize = 1 << 20;
 pub const CPU_WINDOW: Duration = Duration::from_secs(10);
 pub const CPU_SHARE: Duration = Duration::from_secs(2);
@@ -87,6 +88,7 @@ pub struct Ctx {
     pub effects: Vec<Effect>,
     pub timers: Vec<(Instant, usize)>,
     limits: StoreLimits,
+    pub reserve: u64,
     answer: Vec<u8>,
     panic: Option<String>,
 }
@@ -228,56 +230,47 @@ fn card(raw: &Value) -> Value {
     json!({ "type": cut("type"), "name": cut("name"), "details": cut("details"), "state": cut("state"), "startedAt": raw.get("startedAt").and_then(Value::as_f64) })
 }
 
-fn memory(caller: &mut Caller<'_, Ctx>) -> wasmtime::Result<Memory> {
+fn memory(caller: &mut Caller<'_, Ctx>) -> Result<Memory, Error> {
     match caller.get_export("memory") {
-        Some(wasmtime::Extern::Memory(m)) => Ok(m),
-        _ => bail!("\"{}\" exports no memory", caller.data().id),
+        Some(Extern::Memory(m)) => Ok(m),
+        _ => Err(Error::new(format!("\"{}\" exports no memory", caller.data().id))),
     }
 }
 
 pub fn engine() -> (Engine, Linker<Ctx>) {
-    let mut config = wasmtime::Config::new();
-    config.consume_fuel(true).epoch_interruption(true);
-    let engine = Engine::new(&config).expect("wasmtime engine");
-    let clock = engine.weak();
-    std::thread::Builder::new()
-        .name("addon-clock".into())
-        .spawn(move || {
-            while let Some(engine) = clock.upgrade() {
-                engine.increment_epoch();
-                drop(engine);
-                std::thread::sleep(Duration::from_millis(TICK_MS));
-            }
-        })
-        .expect("addon clock");
+    let mut config = wasmi::Config::default();
+    config.consume_fuel(true).set_max_recursion_depth(10_000);
+    let engine = Engine::new(&config);
     let mut linker = Linker::new(&engine);
     linker
-        .func_wrap("gryt", "call", |mut caller: Caller<'_, Ctx>, ptr: u32, len: u32| -> wasmtime::Result<u32> {
+        .func_wrap("gryt", "call", |mut caller: Caller<'_, Ctx>, ptr: u32, len: u32| -> Result<u32, Error> {
             if len > REQUEST_BYTES {
-                bail!("\"{}\" sent a request over {REQUEST_BYTES} bytes", caller.data().id);
+                return Err(Error::new(format!("\"{}\" sent a request over {REQUEST_BYTES} bytes", caller.data().id)));
             }
             let fuel = caller.get_fuel()?;
             let cost = HOST_CALL_FUEL + u64::from(len);
-            if fuel < cost {
-                return Err(wasmtime::Trap::OutOfFuel.into());
+            let borrowed = cost.saturating_sub(fuel);
+            if borrowed > caller.data().reserve {
+                return Err(TrapCode::OutOfFuel.into());
             }
-            caller.set_fuel(fuel - cost)?;
+            caller.data_mut().reserve -= borrowed;
+            caller.set_fuel(fuel + borrowed - cost)?;
             let mut buf = vec![0; len as usize];
             memory(&mut caller)?.read(&caller, ptr as usize, &mut buf)?;
             let Ok(req) = serde_json::from_slice::<Value>(&buf) else {
-                bail!("\"{}\" sent a request that is not JSON", caller.data().id);
+                return Err(Error::new(format!("\"{}\" sent a request that is not JSON", caller.data().id)));
             };
             let answer = match serve(caller.data_mut(), &req) {
                 Ok(value) => json!({ "ok": true, "value": value }),
                 Err(error) => json!({ "ok": false, "error": error }),
             };
-            let answer = serde_json::to_vec(&answer)?;
+            let answer = serde_json::to_vec(&answer).expect("addon answer");
             let n = answer.len() as u32;
             caller.data_mut().answer = answer;
             Ok(n)
         })
         .and_then(|l| {
-            l.func_wrap("gryt", "take", |mut caller: Caller<'_, Ctx>, ptr: u32| -> wasmtime::Result<()> {
+            l.func_wrap("gryt", "take", |mut caller: Caller<'_, Ctx>, ptr: u32| -> Result<(), Error> {
                 let answer = std::mem::take(&mut caller.data_mut().answer);
                 memory(&mut caller)?.write(&mut caller, ptr as usize, &answer)?;
                 Ok(())
@@ -318,7 +311,7 @@ impl Addon {
             return Err(format!("{main} is larger than {MODULE_BYTES} bytes"));
         }
         let bytes = std::fs::read(&path).map_err(|e| format!("{main} could not be read: {e}"))?;
-        let module = Module::new(engine, &bytes).map_err(|e| format!("{main} is not a wasm module: {e}"))?;
+        let module = Module::new(engine, &bytes[..]).map_err(|e| format!("{main} is not a wasm module: {e}"))?;
         let limits = StoreLimitsBuilder::new().memory_size(MEMORY_BYTES).memories(1).tables(1).table_elements(TABLE_ELEMENTS).instances(1).build();
         let ctx = Ctx {
             id: id.to_string(),
@@ -332,23 +325,24 @@ impl Addon {
             effects: vec![],
             timers: vec![],
             limits,
+            reserve: 0,
             answer: vec![],
             panic: None,
         };
         let mut store = Store::new(engine, ctx);
         store.limiter(|c| &mut c.limits);
-        arm(&mut store, Instant::now() + Duration::from_millis(CALL_MS)).map_err(|e| e.to_string())?;
-        let instance = linker.instantiate(&mut store, &module).map_err(|e| text(&e))?;
+        store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
+        let instance = linker.instantiate_and_start(&mut store, &module).map_err(|e| text(&e))?;
         Ok(Addon { store, instance, fanout: Duration::from_millis(CALL_MS), share: CPU_SHARE, spent: VecDeque::new() })
     }
 
     pub fn activate(&mut self) -> Outcome {
-        let Some(f) = self.instance.get_func(&mut self.store, "gryt_activate") else { return Outcome::Ok };
+        let Some(f) = self.instance.get_func(&self.store, "gryt_activate") else { return Outcome::Ok };
         let started = Instant::now();
         let end = started + self.fanout;
         let r = f.typed::<(), u64>(&self.store).and_then(|f| {
-            arm(&mut self.store, end)?;
-            f.call(&mut self.store, ())
+            arm(&mut self.store)?;
+            call(&mut self.store, &f, (), end)
         });
         let o = self.finish(r);
         self.charge(started, o)
@@ -402,49 +396,80 @@ impl Addon {
         let started = Instant::now();
         let bytes = serde_json::to_vec(&json!({ "handler": n, "event": event, "payload": payload })).expect("delivery");
         let r = (|| {
-            let alloc = self.instance.get_typed_func::<u32, u32>(&mut self.store, "gryt_alloc")?;
-            let deliver = self.instance.get_typed_func::<(u32, u32), u64>(&mut self.store, "gryt_deliver")?;
-            arm(&mut self.store, end)?;
+            let alloc = self.instance.get_typed_func::<u32, u32>(&self.store, "gryt_alloc")?;
+            let deliver = self.instance.get_typed_func::<(u32, u32), u64>(&self.store, "gryt_deliver")?;
+            arm(&mut self.store)?;
             let len = bytes.len() as u32;
-            let ptr = alloc.call(&mut self.store, len)?;
-            let mem = self.instance.get_memory(&mut self.store, "memory").ok_or_else(|| wasmtime::format_err!("the addon exports no memory"))?;
+            let ptr = call(&mut self.store, &alloc, len, end)?;
+            let mem = self.instance.get_memory(&self.store, "memory").ok_or_else(|| Error::new("the addon exports no memory"))?;
             mem.write(&mut self.store, ptr as usize, &bytes)?;
-            deliver.call(&mut self.store, (ptr, len))
+            call(&mut self.store, &deliver, (ptr, len), end)
         })();
         let o = self.finish(r);
         self.charge(started, o)
     }
 
-    fn finish(&mut self, r: wasmtime::Result<u64>) -> Outcome {
+    fn finish(&mut self, r: Result<u64, Error>) -> Outcome {
         let panic = self.store.data_mut().panic.take();
         match r {
             Ok(0) => Outcome::Ok,
             Ok(packed) => {
-                let Some(mem) = self.instance.get_memory(&mut self.store, "memory") else { return Outcome::Trapped("the addon failed and exports no memory".into()) };
+                let Some(mem) = self.instance.get_memory(&self.store, "memory") else { return Outcome::Trapped("the addon failed and exports no memory".into()) };
                 let (ptr, len) = ((packed >> 32) as usize, (packed & 0xffff_ffff) as usize);
                 match mem.data(&self.store).get(ptr..ptr.saturating_add(len)) {
                     Some(error) => Outcome::Failed(String::from_utf8_lossy(&error[..len.min(ERROR_BYTES)]).into_owned()),
                     None => Outcome::Trapped("the addon failed with an error outside its memory".into()),
                 }
             }
-            Err(e) if matches!(e.downcast_ref::<wasmtime::Trap>(), Some(wasmtime::Trap::Interrupt)) => Outcome::OverBudget(text(&e)),
+            Err(e) if e.downcast_ref::<Late>().is_some() => Outcome::OverBudget(text(&e)),
             Err(e) => Outcome::Trapped(panic.unwrap_or_else(|| text(&e))),
         }
     }
 }
 
-fn arm(store: &mut Store<Ctx>, end: Instant) -> wasmtime::Result<()> {
-    let left = end.saturating_duration_since(Instant::now()).as_millis() as u64;
-    store.set_epoch_deadline(left.div_ceil(TICK_MS).max(1));
-    store.set_fuel(FUEL_PER_CALL)
+#[derive(Debug)]
+struct Late;
+
+impl std::fmt::Display for Late {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("it ran out of time")
+    }
 }
 
-fn text(e: &wasmtime::Error) -> String {
-    match e.downcast_ref::<wasmtime::Trap>() {
-        Some(wasmtime::Trap::OutOfFuel) => format!("it used all {FUEL_PER_CALL} units of fuel"),
-        Some(wasmtime::Trap::Interrupt) => "it ran out of time".into(),
-        Some(t) => t.to_string(),
-        None => e.root_cause().to_string(),
+impl wasmi::errors::HostError for Late {}
+
+fn arm(store: &mut Store<Ctx>) -> Result<(), Error> {
+    store.data_mut().reserve = FUEL_PER_CALL - FUEL_SLICE;
+    store.set_fuel(FUEL_SLICE)
+}
+
+fn call<P: WasmParams, R: WasmResults>(store: &mut Store<Ctx>, f: &TypedFunc<P, R>, params: P, end: Instant) -> Result<R, Error> {
+    let mut at = f.call_resumable(&mut *store, params)?;
+    loop {
+        at = match at {
+            TypedResumableCall::Finished(value) => return Ok(value),
+            TypedResumableCall::HostTrap(trap) => return Err(Error::new(text(trap.host_error()))),
+            TypedResumableCall::OutOfFuel(paused) => {
+                if Instant::now() >= end {
+                    return Err(Error::host(Late));
+                }
+                let (left, reserve) = (store.get_fuel()?, store.data().reserve);
+                if reserve == 0 || paused.required_fuel() > left + reserve {
+                    return Err(TrapCode::OutOfFuel.into());
+                }
+                let more = FUEL_SLICE.max(paused.required_fuel().saturating_sub(left)).min(reserve);
+                store.data_mut().reserve -= more;
+                store.set_fuel(left + more)?;
+                paused.resume(&mut *store)?
+            }
+        };
+    }
+}
+
+fn text(e: &Error) -> String {
+    match e.as_trap_code() {
+        Some(TrapCode::OutOfFuel) => format!("it used all {FUEL_PER_CALL} units of fuel"),
+        _ => e.to_string(),
     }
 }
 
@@ -629,7 +654,7 @@ mod tests {
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("gryt-addon-host-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.wasm"), wat).unwrap();
+        std::fs::write(dir.join("a.wasm"), wat::parse_str(wat).unwrap()).unwrap();
         let manifest = json!({ "id": "a", "name": "A", "version": "1", "type": "plugin", "main": "a.wasm", "capabilities": capabilities });
         let stored = ad::grant_value(granted);
         let grants: Grants = Arc::new(move |key| key.starts_with("addons.capabilities.a@").then(|| stored.clone()));
@@ -662,7 +687,7 @@ mod tests {
     }
 
     fn answers(a: &mut Addon, n: usize) -> Vec<Value> {
-        let mem = a.instance.get_memory(&mut a.store, "memory").unwrap();
+        let mem = a.instance.get_memory(&a.store, "memory").unwrap();
         (0..n)
             .map(|i| {
                 let mut buf = vec![0; 1024];
@@ -826,29 +851,15 @@ mod tests {
     #[test]
     fn a_host_call_costs_fuel() {
         let (_, a) = run(&[], &[], &[r#"{"op":"info"}"#]);
-        assert!(a.store.get_fuel().unwrap() < FUEL_PER_CALL - HOST_CALL_FUEL);
+        assert!(a.store.get_fuel().unwrap() + a.store.data().reserve < FUEL_PER_CALL - HOST_CALL_FUEL);
     }
 
     #[test]
     fn a_call_stops_at_the_deadline() {
         let spin = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (loop (br 0)) (i64.const 0)))"#;
         let mut a = addon(&[], &[], spin).unwrap();
-        let engine = a.store.engine().clone();
-        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stop = done.clone();
-        let ticker = std::thread::spawn(move || {
-            // A yield can cost a whole time slice on a busy runner, and the fuel runs out first; pass the deadline in one burst.
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                for _ in 0..1_000 {
-                    engine.increment_epoch();
-                }
-                std::thread::yield_now();
-            }
-        });
-        let outcome = a.activate();
-        done.store(true, std::sync::atomic::Ordering::Relaxed);
-        ticker.join().unwrap();
-        assert_eq!(outcome, Outcome::OverBudget("it ran out of time".into()));
+        a.fanout = Duration::ZERO;
+        assert_eq!(a.activate(), Outcome::OverBudget("it ran out of time".into()));
     }
 
     #[test]
@@ -868,6 +879,13 @@ mod tests {
     fn running_out_of_fuel_or_memory_traps() {
         let spin = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64) (loop (br 0)) (i64.const 0)))"#;
         assert_eq!(addon(&[], &[], spin).unwrap().activate(), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
+
+        let asks = |len: u32| {
+            format!(r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (memory (export "memory") 1) (data (i32.const 0) "{{}}")
+                (func (export "gryt_activate") (result i64) (loop (drop (call $call (i32.const 0) (i32.const {len}))) (br 0)) (i64.const 0)))"#)
+        };
+        assert_eq!(addon(&[], &[], &asks(2)).unwrap().activate(), Outcome::Trapped(format!("it used all {FUEL_PER_CALL} units of fuel")));
+        assert_eq!(addon(&[], &[], &asks(3)).unwrap().activate(), Outcome::Trapped("\"a\" sent a request that is not JSON".into()));
 
         let big = r#"(module (memory (export "memory") 1) (func (export "gryt_activate") (result i64)
             (if (i32.eq (memory.grow (i32.const 2000)) (i32.const -1)) (then (return (i64.const 0)))) unreachable))"#;
@@ -918,6 +936,6 @@ mod tests {
         let Effect::Panel(name, p) = &got(1)[0] else { panic!() };
         assert_eq!((name.as_str(), p.title.as_str(), p.rows.len(), p.rows[0].value.as_deref()), ("Presence", "Playing now", 1, Some("Factorio")));
         tx.send(Command::Stop("presence".into())).unwrap();
-        assert_eq!(got(4), [Effect::Status(String::new()), Effect::ClearPanel, Effect::ClearPanel, Effect::Card(None)]);
+        assert_eq!(got(4), [Effect::ClearPanel, Effect::Status(String::new()), Effect::ClearPanel, Effect::Card(None)]);
     }
 }

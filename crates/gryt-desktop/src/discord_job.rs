@@ -291,7 +291,7 @@ impl Deps for Desktop {
         let size = file
             .mime
             .starts_with("image/")
-            .then(|| image::ImageReader::new(std::io::Cursor::new(&file.bytes)).with_guessed_format().ok()?.into_dimensions().ok())
+            .then(|| crate::images::upright_size(&file.bytes))
             .flatten();
         let mime = Some(file.mime.as_str()).filter(|m| !m.is_empty());
         let (sealed, key) = gryt_core::sealed_attachment::seal(&file.bytes, &self.conversation_id, Some(name), mime, size);

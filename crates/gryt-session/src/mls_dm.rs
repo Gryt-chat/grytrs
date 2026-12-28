@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +16,15 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage};
 
+// Which part of a history somebody wants: the newest, from a message they have, further back, or far enough to hold one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Page {
+    pub from: Option<String>,
+    pub older: bool,
+    pub through: Option<String>,
+    pub pictures: bool,
+}
+
 pub enum Input {
     Ready { scope: String, me: String, mls: bool },
     Session(Event),
@@ -25,7 +34,12 @@ pub enum Input {
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<HashSet<String>> },
     GroupSend { conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool },
     Mode { conversation_id: String, peer: String },
-    History { conversation_id: String },
+    History { conversation_id: String, page: Page },
+    // Drops this device's copy of a message request that was deleted.
+    Forget { conversation_id: String },
+    // The last message of every conversation, and every message with these words in it.
+    Latest,
+    Find { query: String },
     PushRegister(PushRequest),
     PushUnregister { host: String, relay_url: String },
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<OwnDeviceAdd>, &'static str>> },
@@ -54,13 +68,19 @@ pub struct PushRequest {
     pub dm_text: bool,
 }
 
+const FOUND_MAX: usize = 50;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DmEvent {
     Ready { device_id: String },
     OtherIdentity { registered: bool },
     Removed,
-    History { conversation_id: String, messages: Vec<Archived>, pending: Vec<Outboxed> },
+    History { conversation_id: String, messages: Vec<Archived>, pending: Vec<Outboxed>, page: Page },
+    Latest { messages: Vec<(String, Archived)> },
+    Found { query: String, messages: Vec<(String, Archived)> },
     PushRegistered { dm_preview: bool },
+    // Something from somebody who isn't let in yet: kept, and nobody is told.
+    Requested,
     // `live` when it came as a push rather than in a catch-up, so only those notify.
     Message { conversation_id: String, seq: u64, sender: String, device: String, at: i64, content: Content, live: bool },
     Mode { conversation_id: String, peer: String, mode: &'static str, reason: Option<&'static str> },
@@ -126,6 +146,7 @@ struct Running {
     // Some when the account's key here isn't this seed's; true if this device registered before that rule.
     other_identity: Option<bool>,
     pushed: std::collections::HashSet<(String, u64)>,
+    host: String,
     key_states: BTreeMap<String, member_keys::MemberKeyState>,
     plaintext_ok: HashSet<String>,
     noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
@@ -227,6 +248,7 @@ impl Running {
                 let (me, device, at) = (self.people.me.clone(), self.driver.device_id().to_string(), now_ms());
                 self.apply(store, seed, &o.conversation_id, &me, &device, content.clone(), at);
                 self.note(&o.conversation_id, &o.id, seq, -1);
+                crate::let_in::store().wrote(&self.host, &o.conversation_id);
                 out(DmEvent::Sent { conversation_id: o.conversation_id, id: o.id, seq, at, content });
             }
             Err(e) if e.code == "offline" => {
@@ -280,19 +302,32 @@ impl Running {
     }
 }
 
+const LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+async fn next(later: &mut VecDeque<Input>, inputs: &mut UnboundedReceiver<Input>) -> Option<Input> {
+    match later.pop_front() {
+        Some(i) => Some(i),
+        None => inputs.recv().await,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn Storage>, commands: UnboundedSender<Command>, mut inputs: UnboundedReceiver<Input>, mut pushes: UnboundedReceiver<Push>, mut out: impl FnMut(DmEvent)) {
+pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn Storage>, commands: UnboundedSender<Command>, mut inputs: UnboundedReceiver<Input>, mut pushes: UnboundedReceiver<Push>, mut out: impl FnMut(DmEvent)) {
     let (inbox_tx, mut inbox) = unbounded_channel();
     let mut running: Option<Running> = None;
+    let mut later: VecDeque<Input> = VecDeque::new();
+    let mut members: Option<Event> = None;
     loop {
         let give_up = running.as_ref().and_then(|r| r.waiting.iter().map(|(f, _, _)| f.give_up).min());
         tokio::select! {
+            // trap: the server lists the requests before their messages, so its events are read before those.
+            biased;
             _ = tokio::time::sleep_until(give_up.unwrap_or_else(std::time::Instant::now).into()), if give_up.is_some() => {
                 if let Some(r) = running.as_mut() {
                     r.give_up(&*store, &seed, &mut out);
                 }
             }
-            input = inputs.recv() => match input {
+            input = next(&mut later, &mut inputs) => match input {
                 None => return,
                 Some(Input::Ready { scope, me, mls }) => {
                     if store.get(&key(&scope, "removed")).ok().flatten().is_some() {
@@ -304,7 +339,7 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         continue;
                     }
                     if running.as_ref().is_none_or(|r| r.people.me != me || r.people.scope != scope) {
-                        match open(&seed, &device_name, &scope, &me, &wire, &store, inbox_tx.clone()).await {
+                        match open(&host, &seed, &device_name, &scope, &me, &wire, &store, inbox_tx.clone()).await {
                             Ok(r) => {
                                 if r.archive_damaged {
                                     out(DmEvent::Error("The saved messages couldn't be opened, so new ones aren't saved.".into()));
@@ -326,6 +361,21 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                             continue;
                         }
                     }
+                    // A Welcome is used up once it's read, so whose it is has to be known before the driver starts.
+                    if let Some(e) = members.take() && let Err(error) = session_event(r, &*store, e).await {
+                        out(DmEvent::Error(error));
+                    }
+                    let until = tokio::time::Instant::now() + LIST_WAIT;
+                    while let Ok(Some(input)) = tokio::time::timeout_at(until, inputs.recv()).await {
+                        let Input::Session(e) = input else { later.push_back(input); continue };
+                        let listed = matches!(e, Event::DirectMessages { .. });
+                        if let Err(error) = session_event(r, &*store, e).await {
+                            out(DmEvent::Error(error));
+                        }
+                        if listed {
+                            break;
+                        }
+                    }
                     match r.driver.start().await {
                         Ok(()) => {
                             r.started = true;
@@ -341,12 +391,19 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                 }
                 Some(Input::Session(e)) => if let Some(r) = running.as_mut() {
                     let listed = matches!(e, Event::DirectMessages { .. } | Event::DirectOpened(_));
+                    let requests = crate::dm_feeds::store().requests().len();
                     if let Err(error) = session_event(r, &*store, e).await {
                         out(DmEvent::Error(error));
+                    }
+                    // Somebody's key changed, so their chat may have to be answered again.
+                    if requests != crate::dm_feeds::store().requests().len() {
+                        out(DmEvent::Requested);
                     }
                     if listed {
                         r.flush(&*store, &seed, &device_name, &mut out).await;
                     }
+                } else if matches!(e, Event::Members(_)) {
+                    members = Some(e);
                 },
                 Some(Input::PushRegister(p)) => {
                     let device = running.as_ref().filter(|_| p.dm_text).map(|r| (r.driver.device_id().to_string(), r.driver.sign_key()));
@@ -395,6 +452,8 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         }
                     }
                     r.save(&*store, &seed);
+                    crate::let_in::store().wrote_all(&r.host, &r.archive);
+                    out(DmEvent::Requested);
                     let _ = done.send(Ok(()));
                 }
                 Some(Input::NoteArchived { host, to }) => {
@@ -402,12 +461,24 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         r.noting = to.map(|to| (host, to));
                     }
                 }
-                Some(Input::History { conversation_id }) => {
+                Some(Input::History { conversation_id, page }) => {
                     let (messages, pending) = running.as_ref().map_or_else(Default::default, |r| {
                         let pending = r.archive.outbox.iter().filter(|o| o.conversation_id == conversation_id).cloned().collect();
                         (r.archive.messages(&conversation_id).to_vec(), pending)
                     });
-                    out(DmEvent::History { conversation_id, messages, pending });
+                    out(DmEvent::History { conversation_id, messages, pending, page });
+                }
+                Some(Input::Forget { conversation_id }) => if let Some(r) = running.as_mut() {
+                    r.archive.conversations.remove(&conversation_id);
+                    r.save(&*store, &seed);
+                },
+                Some(Input::Latest) => {
+                    let last = |r: &Running| r.archive.conversations.iter().filter_map(|(c, ms)| Some((c.clone(), ms.last()?.clone()))).collect();
+                    out(DmEvent::Latest { messages: running.as_ref().map(last).unwrap_or_default() });
+                }
+                Some(Input::Find { query }) => {
+                    let messages = running.as_ref().map(|r| r.archive.find(&query, FOUND_MAX)).unwrap_or_default();
+                    out(DmEvent::Found { query, messages });
                 }
                 Some(Input::Send { conversation_id, content }) => {
                     let failed = |error: &str| DmEvent::Failed { conversation_id: conversation_id.clone(), id: content.id().into(), error: error.into() };
@@ -535,7 +606,18 @@ pub async fn run(seed: [u8; 32], device_name: String, wire: Wire, store: Arc<dyn
                         }
                     };
                     let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
+                    if let Some(r) = running.as_mut().filter(|r| !crate::let_in::store().message(&r.host, &m.conversation_id, &m.sender_server_user_id, now_ms())) {
+                        if gryt_core::message_requests::kept(&content) {
+                            r.apply(&*store, &seed, &m.conversation_id, &m.sender_server_user_id, &m.sender_device_id, content, at);
+                            out(DmEvent::Requested);
+                        }
+                        continue;
+                    }
                     if let Some(r) = running.as_mut() {
+                        // Only your own devices hold the key this was signed with.
+                        if m.sender_server_user_id == r.people.me && gryt_core::message_requests::kept(&content) {
+                            crate::let_in::store().wrote(&r.host, &m.conversation_id);
+                        }
                         r.apply(&*store, &seed, &m.conversation_id, &m.sender_server_user_id, &m.sender_device_id, content.clone(), at);
                         r.note(&m.conversation_id, content.id(), m.seq, m.epoch as i64);
                     }
@@ -595,7 +677,7 @@ async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&st
     Ok(payload)
 }
 
-async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Running, String> {
+async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &Wire, store: &Arc<dyn Storage>, inbox: UnboundedSender<Inbound>) -> Result<Running, String> {
     let sealed = store.get(&key(scope, "state"))?;
     let (archive, archive_damaged) = match store.get(&key(scope, "archive")) {
         Ok(None) => (Archive::default(), false),
@@ -642,7 +724,7 @@ async fn open(seed: &[u8; 32], device_name: &str, scope: &str, me: &str, wire: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
@@ -656,10 +738,17 @@ async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result
             if next != before {
                 *pins = save_peer_pin_changes(store, &before, &next)?;
             }
+            crate::let_in::store().set_keys(&r.host, &states);
             r.key_states = states;
         }
         Event::DirectMessages { conversations, .. } => {
             for c in conversations {
+                p.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
+            }
+            take_held(r).await;
+        }
+        Event::MessageRequests(list) => {
+            for c in list {
                 p.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
             }
             take_held(r).await;
@@ -761,7 +850,7 @@ mod mode_tests {
         let (_pushes_tx, pushes) = unbounded_channel();
         let (events, mut event_rx) = unbounded_channel();
         let seed: [u8; 32] = std::array::from_fn(|i| i as u8 + 9);
-        tokio::spawn(run(seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
+        tokio::spawn(run("mode.test".into(), seed, "phone".into(), Wire::new(tx), Arc::new(Memory::default()), commands, input_rx, pushes, move |e| {
             let _ = events.send(e);
         }));
         if ready {

@@ -1,14 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::contact_prefs::{Prefs, Rule};
+use crate::dm::Conversation;
+use crate::member_keys::MemberKeyState;
+use crate::peer_pins::Decision;
 
 pub const FLOOD_LIMIT: usize = 5;
 pub const FLOOD_WINDOW_MS: i64 = 10 * 60_000;
-
-pub const MAX_IDS: usize = 2000;
-pub const MAX_FILTERED: usize = 100;
+const MAX_CHATS: usize = 2000;
+const GROUP_ANSWER_MS: i64 = 15_000;
 
 pub fn direct_conversation_id(a: &str, b: &str) -> String {
     let mut pair = [a, b];
@@ -21,70 +24,6 @@ pub fn direct_conversation_id(a: &str, b: &str) -> String {
         hex.push_str(&format!("{byte:02x}"));
     }
     format!("dm_{hex}")
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Knowledge {
-    pub wrote_to: BTreeSet<String>,
-    pub known: BTreeSet<String>,
-    pub baselined: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Message,
-    Call,
-    Conversation,
-}
-
-impl Kind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Kind::Message => "message",
-            Kind::Call => "call",
-            Kind::Conversation => "conversation",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reason {
-    Setting,
-    Flood,
-    Mismatch,
-}
-
-impl Reason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Reason::Setting => "setting",
-            Reason::Flood => "flood",
-            Reason::Mismatch => "mismatch",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub host: String,
-    pub conversation_id: String,
-    pub kind: Kind,
-    pub reason: Reason,
-    pub from_id: Option<String>,
-    pub from_name: Option<String>,
-    pub at: i64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Judgement {
-    Pass,
-    Fail(Reason),
-}
-
-impl Judgement {
-    pub fn passed(self) -> bool {
-        matches!(self, Judgement::Pass)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -106,11 +45,7 @@ impl FloodLimiter {
     }
 
     pub fn admit(&mut self, now: i64) -> bool {
-        while self
-            .admitted
-            .front()
-            .is_some_and(|t| now - t >= self.window_ms)
-        {
+        while self.admitted.front().is_some_and(|t| now - t >= self.window_ms) {
             self.admitted.pop_front();
         }
         if self.admitted.len() >= self.limit {
@@ -121,786 +56,470 @@ impl FloodLimiter {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct Friends {
-    pub ids: BTreeSet<String>,
-}
-
-impl Friends {
-    pub fn is_friend(&self, server_user_id: &str) -> bool {
-        self.ids.contains(server_user_id)
-    }
-
-    pub fn has_any(&self) -> bool {
-        !self.ids.is_empty()
-    }
-}
-
-pub fn is_friend_of(sender: &str, k: &Knowledge, f: &Friends) -> bool {
-    f.is_friend(sender) || (!f.has_any() && k.wrote_to.contains(sender))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewKind {
-    Dm,
-    Group,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct View {
-    pub kind: ViewKind,
-    pub members: Vec<String>,
+// What this device knows by itself about who may write and call. Never filled in from what the server says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LetIn {
+    // By server id, each with the identity key they had then. None until that person has one.
+    pub people: BTreeMap<String, Option<String>>,
+    pub chats: BTreeSet<String>,
+    // Requests deleted here, with when the last message in them was.
+    pub deleted: BTreeMap<String, String>,
+    // Chats you wrote in whose other side isn't known yet: the archive only has the chat's id.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub written: BTreeSet<String>,
+    pub seeded: bool,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Guard {
-    pub host: String,
-    pub self_id: Option<String>,
-    pub knowledge: Knowledge,
-    pub friends: Friends,
-    views: BTreeMap<String, View>,
+    pub me: String,
+    pub prefs: Prefs,
+    pub list: LetIn,
+    friends: BTreeSet<String>,
+    keys: BTreeMap<String, String>,
+    listed: Vec<Conversation>,
+    asked: Vec<Conversation>,
     expected: BTreeSet<String>,
     expect_group_until: i64,
-    limiter_state: Option<FloodLimiter>,
+    limiter: FloodLimiter,
+    burst: BTreeSet<String>,
+}
+
+fn other(c: &Conversation) -> Option<&str> {
+    c.other.as_ref().or(c.members.first()).map(|p| p.server_user_id.as_str()).filter(|_| !c.is_group())
 }
 
 impl Guard {
-    pub fn new(host: &str, self_id: Option<&str>) -> Self {
-        Self {
-            host: host.to_string(),
-            self_id: self_id.map(str::to_string),
-            limiter_state: Some(FloodLimiter::default()),
-            ..Default::default()
+    pub fn knows(&self, id: &str) -> bool {
+        match self.list.people.get(id) {
+            None => false,
+            Some(None) => true,
+            Some(Some(then)) => self.keys.get(id).is_none_or(|now| now == then),
         }
     }
 
-    fn limiter(&mut self) -> &mut FloodLimiter {
-        self.limiter_state.get_or_insert_with(FloodLimiter::default)
+    fn let_person_in(&mut self, id: &str) {
+        self.list.people.insert(id.to_string(), self.keys.get(id).cloned());
     }
 
-    pub fn pair_with(&self, other: Option<&str>) -> Option<String> {
-        let me = self.self_id.as_deref()?;
-        let other = other?;
-        (other != me).then(|| direct_conversation_id(me, other))
+    fn is_pair(&self, conversation_id: &str, id: &str) -> bool {
+        id != self.me && direct_conversation_id(&self.me, id) == conversation_id
     }
 
-    pub fn remember(&mut self, id: &str, kind: ViewKind, members: Vec<String>, other: Option<&str>) {
-        if id.is_empty() {
+    fn anyone(&self, conversation_id: &str) -> bool {
+        self.prefs.messages == Rule::Everyone && !self.burst.contains(conversation_id)
+    }
+
+    fn allowed(&self, c: &Conversation) -> bool {
+        let known = match other(c) {
+            Some(id) => self.is_pair(&c.conversation_id, id) && self.knows(id),
+            None => c.members.iter().any(|m| self.knows(&m.server_user_id)),
+        };
+        known || self.list.chats.contains(&c.conversation_id) || self.anyone(&c.conversation_id)
+    }
+
+    pub fn chats(&self) -> Vec<Conversation> {
+        self.listed.iter().filter(|c| self.allowed(c)).cloned().collect()
+    }
+
+    pub fn requests(&self) -> Vec<Conversation> {
+        let asked = |c: &Conversation| self.asked.iter().any(|a| a.conversation_id == c.conversation_id);
+        let held = self.listed.iter().filter(|c| !asked(c) && !self.allowed(c) && (c.is_group() || c.last_message_at.is_some()));
+        self.asked.iter().chain(held).filter(|c| !self.list.deleted.get(&c.conversation_id).is_some_and(|at| c.last_message_at.as_deref().unwrap_or_default() <= at.as_str())).cloned().collect()
+    }
+
+    fn remember(&mut self, conversation_id: &str) {
+        self.list.chats.insert(conversation_id.to_string());
+        while self.list.chats.len() > MAX_CHATS {
+            self.list.chats.pop_first();
+        }
+    }
+
+    fn place_written(&mut self) {
+        for c in self.listed.iter().chain(&self.asked).cloned().collect::<Vec<_>>() {
+            if self.list.written.remove(&c.conversation_id)
+                && let Some(id) = other(&c).filter(|id| self.is_pair(&c.conversation_id, id))
+            {
+                self.let_person_in(id);
+            }
+        }
+    }
+
+    pub fn set_list(&mut self, list: Vec<Conversation>) {
+        self.listed = list;
+        self.place_written();
+        if self.list.seeded {
             return;
         }
-        let mut members = members;
-        if let Some(other) = other
-            && !other.is_empty()
-            && !members.iter().any(|m| m == other)
-        {
-            members.push(other.to_string());
+        // The one time the server's list counts: an install from before this list was kept.
+        self.list.seeded = true;
+        for c in self.listed.clone() {
+            if self.asked.iter().any(|a| a.conversation_id == c.conversation_id) {
+                continue;
+            }
+            if let Some(id) = other(&c) {
+                self.let_person_in(id);
+            }
+            self.remember(&c.conversation_id);
         }
-        self.views.insert(id.to_string(), View { kind, members });
     }
 
-    pub fn view(&self, id: &str) -> Option<&View> {
-        self.views.get(id)
+    pub fn set_asked(&mut self, list: Vec<Conversation>) {
+        self.asked = list;
     }
 
-    pub fn other_in(&self, id: &str) -> Option<&str> {
-        self.views.get(id)?.members.first().map(String::as_str)
-    }
-
-    pub fn expect_open(&mut self, target_server_user_id: &str) {
-        if let Some(pair) = self.pair_with(Some(target_server_user_id)) {
-            self.expected.insert(pair);
+    pub fn opened(&mut self, c: Conversation, now: i64) {
+        let id = c.conversation_id.clone();
+        let mine = self.expected.remove(&id) || (c.is_group() && now < self.expect_group_until);
+        let new = !self.listed.iter().any(|l| l.conversation_id == id);
+        if mine {
+            self.remember(&id);
+        } else if new && self.prefs.messages == Rule::Everyone && !self.known_without_rule(&c) && !self.limiter.admit(now) {
+            self.burst.insert(id.clone());
         }
+        match self.listed.iter_mut().find(|l| l.conversation_id == id) {
+            Some(l) => *l = c,
+            None => self.listed.push(c),
+        }
+        self.place_written();
+    }
+
+    fn known_without_rule(&self, c: &Conversation) -> bool {
+        self.list.chats.contains(&c.conversation_id) || c.members.iter().chain(&c.other).any(|m| self.knows(&m.server_user_id))
+    }
+
+    pub fn left(&mut self, conversation_id: &str) {
+        self.listed.retain(|c| c.conversation_id != conversation_id);
+        self.list.chats.remove(conversation_id);
+    }
+
+    // The server only says when it's asked for the list.
+    pub fn written(&mut self, conversation_id: &str, at: &str) {
+        for c in self.listed.iter_mut().chain(&mut self.asked).filter(|c| c.conversation_id == conversation_id) {
+            if crate::dm::is_newer(at, c.last_message_at.as_deref()) {
+                c.last_message_at = Some(at.into());
+            }
+        }
+    }
+
+    pub fn expect_open(&mut self, id: &str) {
+        self.expected.insert(direct_conversation_id(&self.me, id));
     }
 
     pub fn expect_group(&mut self, now: i64) {
-        self.expect_group_until = now + 15_000;
+        self.expect_group_until = now + GROUP_ANSWER_MS;
     }
 
-    pub fn wrote(&mut self, conversation_id: &str) {
-        if !conversation_id.starts_with("dm_") {
-            return;
-        }
-        let other = self
-            .views
-            .get(conversation_id)
-            .filter(|v| v.kind == ViewKind::Dm)
-            .and_then(|v| v.members.first())
-            .cloned();
-        if let Some(other) = other
-            && self.pair_with(Some(&other)).as_deref() == Some(conversation_id)
-        {
-            self.knowledge.wrote_to.insert(other);
-        }
-        self.knowledge.known.insert(conversation_id.to_string());
-    }
-
-    fn passes(&self, rule: Rule, sender: Option<&str>) -> bool {
-        match rule {
-            Rule::Everyone => true,
-            Rule::Nobody => false,
-            Rule::Friends => sender.is_some_and(|s| is_friend_of(s, &self.knowledge, &self.friends)),
+    pub fn set_keys<'a>(&mut self, keys: impl IntoIterator<Item = (&'a str, String)>) {
+        for (id, key) in keys {
+            if let Some(then @ None) = self.list.people.get_mut(id) {
+                *then = Some(key.clone());
+            }
+            self.keys.insert(id.to_string(), key);
         }
     }
 
-    fn admit_group(&self, id: &str, sender: Option<&str>, prefs: &Prefs) -> Judgement {
-        if self.knowledge.known.contains(id) {
-            return Judgement::Pass;
+    pub fn set_friends(&mut self, friends: BTreeSet<String>) {
+        for id in self.friends.difference(&friends) {
+            self.list.people.remove(id);
         }
-        let members: &[String] = self.views.get(id).map(|v| &v.members[..]).unwrap_or(&[]);
-        let by_friend = sender.is_some_and(|s| is_friend_of(s, &self.knowledge, &self.friends))
-            || members
-                .iter()
-                .any(|m| is_friend_of(m, &self.knowledge, &self.friends));
-        match prefs.messages {
-            Rule::Nobody => Judgement::Fail(Reason::Setting),
-            Rule::Friends if !by_friend => Judgement::Fail(Reason::Setting),
-            _ => Judgement::Pass,
+        for id in friends.difference(&self.friends).cloned().collect::<Vec<_>>() {
+            if !self.list.people.contains_key(&id) {
+                self.let_person_in(&id);
+            }
         }
+        self.friends = friends;
     }
 
-    fn admit_new(&mut self, id: &str, now: i64) -> Judgement {
-        if self.knowledge.known.contains(id) {
-            return Judgement::Pass;
-        }
-        if !self.limiter().admit(now) {
-            return Judgement::Fail(Reason::Flood);
-        }
-        self.knowledge.known.insert(id.to_string());
-        Judgement::Pass
+    // After the list is read: friends confirmed before there was one are in it from here on.
+    pub fn restore_friends(&mut self) {
+        let friends = std::mem::take(&mut self.friends);
+        self.set_friends(friends);
     }
 
-    pub fn judge_message(
-        &mut self,
-        conversation_id: &str,
-        sender: Option<&str>,
-        prefs: &Prefs,
-        now: i64,
-    ) -> Judgement {
-        if !conversation_id.starts_with("dm_") {
-            return Judgement::Pass;
-        }
-        if sender.is_some() && sender == self.self_id.as_deref() {
-            return Judgement::Pass;
-        }
-        if self.pair_with(sender).as_deref() == Some(conversation_id) {
-            if !self.passes(prefs.messages, sender) {
-                return Judgement::Fail(Reason::Setting);
-            }
-        } else {
-            let group = self.admit_group(conversation_id, sender, prefs);
-            if !group.passed() {
-                return group;
-            }
-        }
-        self.admit_new(conversation_id, now)
+    pub fn let_in_all(&mut self, people: Vec<String>, chats: Vec<String>) {
+        people.iter().for_each(|id| self.let_person_in(id));
+        chats.iter().for_each(|id| self.remember(id));
     }
 
-    pub fn judge_opened(
-        &mut self,
-        conversation_id: &str,
-        kind: ViewKind,
-        prefs: &Prefs,
-        now: i64,
-    ) -> Judgement {
-        if conversation_id.is_empty() {
-            return Judgement::Pass;
-        }
-        if self.knowledge.known.contains(conversation_id) {
-            return Judgement::Pass;
-        }
-        let asked_for = self.expected.remove(conversation_id);
-        if asked_for || (kind == ViewKind::Group && now < self.expect_group_until) {
-            self.knowledge.known.insert(conversation_id.to_string());
-            return Judgement::Pass;
-        }
-        if kind != ViewKind::Group {
-            let other = self.other_in(conversation_id).map(str::to_string);
-            if self.pair_with(other.as_deref()).as_deref() != Some(conversation_id) {
-                return Judgement::Fail(Reason::Mismatch);
-            }
-            if !self.passes(prefs.messages, other.as_deref()) {
-                return Judgement::Fail(Reason::Setting);
-            }
-        } else {
-            let group = self.admit_group(conversation_id, None, prefs);
-            if !group.passed() {
-                return group;
-            }
-        }
-        self.admit_new(conversation_id, now)
+    pub fn shut_out(&mut self, id: &str) {
+        self.list.people.remove(id);
     }
 
-    pub fn judge_ring(
-        &mut self,
-        conversation_id: Option<&str>,
-        sender: Option<&str>,
-        prefs: &Prefs,
-        now: i64,
-    ) -> Judgement {
-        let Some(id) = conversation_id.filter(|s| !s.is_empty()) else {
-            return Judgement::Fail(Reason::Mismatch);
-        };
-        if self.pair_with(sender).as_deref() == Some(id) {
-            if !self.passes(prefs.messages, sender) || !self.passes(prefs.calls, sender) {
-                return Judgement::Fail(Reason::Setting);
-            }
-        } else {
-            let group = self.admit_group(id, sender, prefs);
-            if !group.passed() {
-                return group;
-            }
-            if !self.passes(prefs.calls, sender) {
-                return Judgement::Fail(Reason::Setting);
-            }
+    // Whether a message comes in as usual. When not, it's a request here, whatever the server called it.
+    pub fn message(&mut self, conversation_id: &str, sender: &str, now: i64) -> bool {
+        if !conversation_id.starts_with("dm_") || sender == self.me {
+            return true;
         }
-        self.admit_new(id, now)
-    }
-
-    pub fn baseline(&mut self, ids: &[String]) -> bool {
-        if self.knowledge.baselined {
+        let chat = self.listed.iter().find(|c| c.conversation_id == conversation_id).cloned();
+        if sender == "system" {
+            return chat.is_some_and(|c| self.allowed(&c));
+        }
+        if self.asked.iter().any(|c| c.conversation_id == conversation_id) {
             return false;
         }
-        for id in ids {
-            self.knowledge.known.insert(id.clone());
-            let other = self
-                .views
-                .get(id)
-                .filter(|v| v.kind == ViewKind::Dm)
-                .and_then(|v| v.members.first())
-                .cloned();
-            if let Some(other) = other
-                && self.pair_with(Some(&other)).as_deref() == Some(id.as_str())
-            {
-                self.knowledge.wrote_to.insert(other);
+        let known = match &chat {
+            Some(c) if c.is_group() => self.known_without_rule(c),
+            _ => self.is_pair(conversation_id, sender) && self.knows(sender),
+        };
+        let ok = known || (self.anyone(conversation_id) && (self.list.chats.contains(conversation_id) || self.limiter.admit(now)));
+        if ok {
+            self.remember(conversation_id);
+        } else {
+            self.list.chats.remove(conversation_id);
+            if self.prefs.messages == Rule::Everyone {
+                self.burst.insert(conversation_id.to_string());
             }
         }
-        self.knowledge.baselined = true;
-        true
+        ok
     }
 
-    pub fn trim(&mut self) {
-        trim_to(&mut self.knowledge.wrote_to, MAX_IDS);
-        trim_to(&mut self.knowledge.known, MAX_IDS);
-    }
-}
-
-fn trim_to(set: &mut BTreeSet<String>, cap: usize) {
-    while set.len() > cap {
-        let Some(first) = set.iter().next().cloned() else {
-            return;
+    pub fn ring(&self, conversation_id: &str, from: &str) -> bool {
+        if self.prefs.messages == Rule::Nobody || self.prefs.calls == Rule::Nobody || self.asked.iter().any(|c| c.conversation_id == conversation_id) {
+            return false;
+        }
+        let may_call = self.prefs.calls == Rule::Everyone || self.knows(from);
+        let may_write = match self.listed.iter().find(|c| c.conversation_id == conversation_id) {
+            Some(c) if c.is_group() => self.allowed(c),
+            _ => self.is_pair(conversation_id, from) && (self.knows(from) || self.anyone(conversation_id)),
         };
-        set.remove(&first);
+        may_call && may_write
+    }
+
+    // You wrote in it, on any of your devices.
+    pub fn wrote(&mut self, conversation_id: &str) {
+        let c = self.listed.iter().chain(&self.asked).find(|c| c.conversation_id == conversation_id);
+        let id = c.and_then(other).map(String::from).or_else(|| self.keys.keys().find(|id| self.is_pair(conversation_id, id)).cloned());
+        match id.filter(|id| self.is_pair(conversation_id, id)) {
+            Some(id) => self.let_person_in(&id),
+            None => drop(self.list.written.insert(conversation_id.to_string())),
+        }
+        self.remember(conversation_id);
+        self.list.deleted.remove(conversation_id);
+    }
+
+    // True when the server is waiting for the answer too.
+    pub fn answer(&mut self, conversation_id: &str, accept: bool) -> bool {
+        let asked = self.asked.iter().position(|c| c.conversation_id == conversation_id).map(|at| self.asked.remove(at));
+        let held = self.listed.iter().find(|c| c.conversation_id == conversation_id);
+        let Some(c) = asked.clone().or(held.cloned()) else { return false };
+        if accept {
+            if let Some(id) = other(&c) {
+                self.let_person_in(id);
+            }
+            self.remember(conversation_id);
+            self.list.deleted.remove(conversation_id);
+            if !self.listed.iter().any(|l| l.conversation_id == conversation_id) {
+                self.listed.push(c);
+            }
+        } else {
+            self.list.chats.remove(conversation_id);
+            self.list.deleted.insert(conversation_id.to_string(), c.last_message_at.unwrap_or(c.created_at));
+        }
+        asked.is_some()
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Item {
-    pub host: String,
-    pub conversation_id: String,
-    pub kind: Kind,
-    pub reason: Reason,
-    pub from_id: Option<String>,
-    pub from_name: Option<String>,
-    pub count: usize,
-    pub last_at: i64,
-}
-
-fn row_kind(kind: Kind) -> Kind {
-    match kind {
-        Kind::Call => Kind::Call,
-        _ => Kind::Message,
-    }
-}
-
-pub fn summary(item: &Item) -> String {
-    let times = if item.count == 1 {
-        String::new()
-    } else {
-        format!(" {} times", item.count)
+// The identity key each member shows now. One the server can't account for matches nobody.
+pub fn keys_now(states: &BTreeMap<String, MemberKeyState>) -> Vec<(&str, String)> {
+    let key = |d: &Decision| match d {
+        Decision::First(v) | Decision::Known { verified: v, .. } | Decision::Changed { verified: v, .. } => Some(v.identity_thumbprint.clone()),
+        Decision::Claimed { .. } | Decision::Conflict { .. } => Some("claimed".into()),
+        Decision::None | Decision::Unusable(_) => None,
     };
-    let what = action(item, &times);
-    if item.reason == Reason::Flood {
-        format!("{what}, in a burst")
-    } else {
-        what
-    }
-}
-
-fn action(item: &Item, times: &str) -> String {
-    match item.kind {
-        Kind::Call => format!("Called you{times}"),
-        Kind::Conversation => "Started a conversation".into(),
-        Kind::Message if item.count == 1 => "Sent a message".into(),
-        Kind::Message => format!("Sent {} messages", item.count),
-    }
-}
-
-pub const SOMEBODY: &str = "Somebody";
-
-pub const FILTERED_NOTE: &str =
-    "Held back by your privacy settings. Nothing here made a sound or a badge.";
-
-pub fn record(items: &[Item], event: &Event) -> Vec<Item> {
-    let same = |f: &Item| {
-        f.host == event.host
-            && f.conversation_id == event.conversation_id
-            && row_kind(f.kind) == row_kind(event.kind)
-    };
-    let prev = items.iter().find(|f| same(f));
-    let opened = event.kind == Kind::Conversation;
-    let kind = if opened {
-        prev.map(|p| p.kind).unwrap_or(Kind::Conversation)
-    } else {
-        event.kind
-    };
-    let next_count = if prev.map(|p| p.kind) == Some(Kind::Conversation) {
-        1
-    } else {
-        prev.map(|p| p.count).unwrap_or(0) + 1
-    };
-    let count = if opened {
-        prev.map(|p| p.count).unwrap_or(1)
-    } else {
-        next_count
-    };
-    let item = Item {
-        host: event.host.clone(),
-        conversation_id: event.conversation_id.clone(),
-        kind,
-        reason: event.reason,
-        from_id: event.from_id.clone().or_else(|| prev.and_then(|p| p.from_id.clone())),
-        from_name: event
-            .from_name
-            .clone()
-            .or_else(|| prev.and_then(|p| p.from_name.clone())),
-        count,
-        last_at: event.at,
-    };
-    let mut out = vec![item];
-    out.extend(items.iter().filter(|f| !same(f)).cloned());
-    out.truncate(MAX_FILTERED);
-    out
-}
-
-pub fn dismiss(items: &[Item], host: &str, conversation_id: &str) -> Vec<Item> {
-    items
-        .iter()
-        .filter(|f| !(f.host == host && f.conversation_id == conversation_id))
-        .cloned()
-        .collect()
-}
-
-pub fn befriended(items: &[Item], host: &str, friends: &Friends) -> Vec<String> {
-    let ids: BTreeSet<String> = items
-        .iter()
-        .filter(|i| i.host == host && i.reason == Reason::Setting)
-        .filter(|i| i.from_id.as_deref().is_some_and(|f| friends.is_friend(f)))
-        .map(|i| i.conversation_id.clone())
-        .collect();
-    ids.into_iter().collect()
-}
-
-pub const KNOWLEDGE_KEY: &str = "gryt_contact_knowledge";
-pub const FILTERED_KEY: &str = "gryt_contact_filtered";
-
-fn strings(v: &serde_json::Value) -> BTreeSet<String> {
-    v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
-}
-
-impl Knowledge {
-    pub fn from_stored(v: &serde_json::Value) -> Self {
-        let wrote_to = if v["wroteTo"].is_null() { &v["friends"] } else { &v["wroteTo"] };
-        Self { wrote_to: strings(wrote_to), known: strings(&v["known"]), baselined: v["baselined"] == true }
-    }
-
-    pub fn to_stored(&self) -> serde_json::Value {
-        serde_json::json!({ "wroteTo": self.wrote_to, "known": self.known, "baselined": self.baselined })
-    }
-}
-
-impl Item {
-    pub fn from_stored(v: &serde_json::Value) -> Option<Self> {
-        let kind = [Kind::Message, Kind::Call, Kind::Conversation].into_iter().find(|k| v["kind"] == k.as_str())?;
-        let reason = [Reason::Setting, Reason::Flood, Reason::Mismatch].into_iter().find(|r| v["reason"] == r.as_str())?;
-        Some(Self {
-            host: v["host"].as_str()?.to_string(),
-            conversation_id: v["conversationId"].as_str()?.to_string(),
-            kind,
-            reason,
-            from_id: v["fromId"].as_str().map(str::to_string),
-            from_name: v["fromName"].as_str().map(str::to_string),
-            count: v["count"].as_f64()? as usize,
-            last_at: v["lastAt"].as_f64().unwrap_or(0.0) as i64,
-        })
-    }
-
-    pub fn to_stored(&self) -> serde_json::Value {
-        serde_json::json!({
-            "host": self.host,
-            "conversationId": self.conversation_id,
-            "kind": self.kind.as_str(),
-            "reason": self.reason.as_str(),
-            "fromId": self.from_id,
-            "fromName": self.from_name,
-            "count": self.count,
-            "lastAt": self.last_at,
-        })
-    }
-}
-
-pub fn store_filtered(stored: &serde_json::Value, host: &str, here: &[Item]) -> serde_json::Value {
-    let mut all: Vec<Item> = stored.as_array().into_iter().flatten().filter_map(Item::from_stored).filter(|f| f.host != host).collect();
-    all.extend(here.iter().cloned());
-    all.sort_by_key(|f| std::cmp::Reverse(f.last_at));
-    all.truncate(MAX_FILTERED);
-    serde_json::Value::Array(all.iter().map(Item::to_stored).collect())
+    states.iter().filter(|(_, s)| !s.is_self).filter_map(|(id, s)| Some((id.as_str(), key(&s.decision)?))).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn knowledge_and_held_items_keep_the_web_clients_shape() {
-        use serde_json::json;
-        let k = Knowledge::from_stored(&json!({ "friends": ["a", 1], "known": ["dm_x"], "baselined": true }));
-        assert_eq!(k.wrote_to, BTreeSet::from(["a".to_string()]));
-        assert!(k.baselined && k.known.contains("dm_x"));
-        assert_eq!(Knowledge::from_stored(&k.to_stored()), k);
-        assert_eq!(Knowledge::from_stored(&json!(null)), Knowledge::default());
+    const DM: &str = "dm";
 
-        let item = |host: &str, at: i64| Item { host: host.into(), conversation_id: format!("dm_{at}"), kind: Kind::Call, reason: Reason::Flood, from_id: Some("u".into()), from_name: None, count: 2, last_at: at };
-        assert_eq!(item("h", 1).to_stored()["conversationId"], "dm_1");
-        assert_eq!(Item::from_stored(&item("h", 1).to_stored()), Some(item("h", 1)));
-        assert_eq!(Item::from_stored(&json!({ "host": "h", "count": 1 })), None);
-        let stored = json!([item("h", 5).to_stored(), item("other", 3).to_stored(), "junk"]);
-        let merged = store_filtered(&stored, "h", &[item("h", 9)]);
-        let kept: Vec<Item> = merged.as_array().unwrap().iter().filter_map(Item::from_stored).collect();
-        assert_eq!(kept, [item("h", 9), item("other", 3)]);
+    fn chat(id: &str, kind: &str, members: &[&str], last: Option<&str>) -> Conversation {
+        let members: Vec<_> = members.iter().map(|m| serde_json::json!({ "server_user_id": m, "nickname": m })).collect();
+        serde_json::from_value(serde_json::json!({ "conversation_id": id, "kind": kind, "members": members, "other": members[0], "last_message_at": last })).unwrap()
     }
 
-    fn prefs(messages: Rule, calls: Rule) -> Prefs {
+    fn with(id: &str) -> String {
+        direct_conversation_id("me", id)
+    }
+
+    fn dm(id: &str) -> Conversation {
+        chat(&with(id), DM, &[id], Some("2026-12-28T10:00:00.000Z"))
+    }
+
+    fn fresh() -> Guard {
+        Guard { me: "me".into(), list: LetIn { seeded: true, ..Default::default() }, ..Default::default() }
+    }
+
+    fn ids(list: Vec<Conversation>) -> Vec<String> {
+        list.into_iter().map(|c| c.conversation_id).collect()
+    }
+
+    fn rules(messages: Rule, calls: Rule) -> Prefs {
         Prefs { messages, calls }
     }
 
-    fn event(kind: Kind, reason: Reason, at: i64) -> Event {
-        Event {
-            host: "h".into(),
-            conversation_id: "dm_1".into(),
-            kind,
-            reason,
-            from_id: Some("them".into()),
-            from_name: Some("Kari".into()),
-            at,
-        }
-    }
-
     #[test]
-    fn a_direct_id_is_the_same_whichever_way_round_the_pair_goes() {
-        let a = direct_conversation_id("alice", "bob");
-        assert_eq!(a, direct_conversation_id("bob", "alice"));
-        assert!(a.starts_with("dm_"));
-        assert_eq!(a.len(), 35);
-        assert!(a[3..].bytes().all(|b| b.is_ascii_hexdigit()));
-        assert_ne!(a, direct_conversation_id("alice", "carol"));
-    }
-
-    #[test]
-    fn a_direct_id_matches_the_servers_own_derivation() {
-        assert_eq!(
-            direct_conversation_id("alice", "bob"),
-            "dm_141a4cd242b67e82edf4a78bb418d40a"
-        );
-        assert_eq!(
-            direct_conversation_id(
-                "user_61ec6dd2-105f-4940-a5ca-f35cc203e7dc",
-                "user_2a7dde95-0a7c-4c1f-9782-ffe200fe412b",
-            ),
-            "dm_4c09d6ffad172e0566fda374d219eb4a"
-        );
+    fn a_direct_id_is_the_servers_own_and_the_same_either_way_round() {
+        assert_eq!(direct_conversation_id("alice", "bob"), "dm_141a4cd242b67e82edf4a78bb418d40a");
+        assert_eq!(direct_conversation_id("bob", "alice"), "dm_141a4cd242b67e82edf4a78bb418d40a");
+        assert_eq!(direct_conversation_id("user_61ec6dd2-105f-4940-a5ca-f35cc203e7dc", "user_2a7dde95-0a7c-4c1f-9782-ffe200fe412b"), "dm_4c09d6ffad172e0566fda374d219eb4a");
     }
 
     #[test]
     fn the_flood_window_slides_rather_than_resetting() {
         let mut limiter = FloodLimiter::new(2, 1000);
-        assert!(limiter.admit(0));
-        assert!(limiter.admit(100));
-        assert!(!limiter.admit(200));
-        assert!(limiter.admit(1001));
-        assert!(!limiter.admit(1002));
+        assert_eq!([0, 100, 200, 1001, 1002].map(|t| limiter.admit(t)), [true, true, false, true, false]);
     }
 
     #[test]
-    fn somebody_you_wrote_to_counts_as_a_friend_until_you_have_one() {
-        let mut k = Knowledge::default();
-        k.wrote_to.insert("them".into());
-        let none = Friends::default();
-        assert!(is_friend_of("them", &k, &none));
-
-        let some = Friends { ids: ["other".to_string()].into_iter().collect() };
-        assert!(!is_friend_of("them", &k, &some));
-        assert!(is_friend_of("other", &k, &some));
+    fn a_server_that_says_somebody_was_accepted_is_not_believed() {
+        let mut g = fresh();
+        g.set_list(vec![dm("them")]);
+        assert_eq!((ids(g.chats()), ids(g.requests())), (vec![], vec![with("them")]));
+        g.opened(dm("them"), 0);
+        assert!(!g.message(&with("them"), "them", 0) && !g.ring(&with("them"), "them"));
+        assert!(!g.message(&with("them"), "system", 0));
+        assert!(!g.answer(&with("them"), true), "the server isn't waiting for this one");
+        assert_eq!((ids(g.chats()), ids(g.requests())), (vec![with("them")], vec![]));
+        assert!(g.message(&with("them"), "them", 0) && g.ring(&with("them"), "them"), "accepting lets them call too");
     }
 
     #[test]
-    fn a_message_in_a_channel_is_never_judged() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Nobody, Rule::Nobody);
-        assert_eq!(g.judge_message("general", Some("them"), &p, 0), Judgement::Pass);
+    fn a_message_delivered_straight_away_is_a_request_all_the_same() {
+        let mut g = fresh();
+        assert!(!g.message(&with("them"), "them", 0));
+        assert!(!g.message("dm_made_up", "them", 0));
+        assert!(g.message("general", "them", 0) && g.message(&with("them"), "me", 0));
+        g.opened(dm("them"), 0);
+        assert_eq!(ids(g.requests()), [with("them")]);
     }
 
     #[test]
-    fn your_own_message_passes_whatever_the_setting_is() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Nobody, Rule::Nobody);
-        let id = direct_conversation_id("me", "them");
-        assert_eq!(g.judge_message(&id, Some("me"), &p, 0), Judgement::Pass);
+    fn somebody_else_behind_an_accepted_id_starts_over() {
+        let mut g = fresh();
+        g.set_keys([("them", "key-1".to_string())]);
+        g.set_list(vec![dm("them")]);
+        g.answer(&with("them"), true);
+        g.set_keys([("them", "key-1".to_string())]);
+        assert!(g.message(&with("them"), "them", 0));
+        g.set_keys([("them", "key-2".to_string())]);
+        assert!(!g.ring(&with("them"), "them") && !g.message(&with("them"), "them", 0));
+        assert_eq!(ids(g.requests()), [with("them")]);
+        g.answer(&with("them"), true);
+        assert!(g.ring(&with("them"), "them"));
+        g.set_keys([("them", "key-1".to_string())]);
+        assert!(!g.knows("them"), "nor does the old one count any more");
     }
 
     #[test]
-    fn a_stranger_is_held_back_and_a_friend_is_not() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Friends, Rule::Friends);
-        let id = direct_conversation_id("me", "them");
-        assert_eq!(
-            g.judge_message(&id, Some("them"), &p, 0),
-            Judgement::Fail(Reason::Setting)
-        );
-        g.friends.ids.insert("them".into());
-        assert_eq!(g.judge_message(&id, Some("them"), &p, 0), Judgement::Pass);
+    fn a_friend_with_a_new_key_is_asked_about_and_one_without_keeps_the_first() {
+        let mut g = fresh();
+        g.set_friends(BTreeSet::from(["a".to_string(), "b".into()]));
+        assert!(g.knows("a") && g.knows("b"));
+        g.set_keys([("a", "1".to_string())]);
+        g.set_keys([("a", "2".to_string())]);
+        g.set_friends(BTreeSet::from(["a".to_string(), "b".into()]));
+        assert!(!g.knows("a") && g.knows("b"));
+        g.set_friends(BTreeSet::from(["a".to_string()]));
+        assert!(!g.knows("b"), "unfriending ends it");
     }
 
     #[test]
-    fn a_new_friend_lets_only_their_setting_held_conversations_in() {
-        let item = |host: &str, id: &str, from: &str, reason| Item {
-            host: host.into(),
-            conversation_id: id.into(),
-            kind: Kind::Conversation,
-            reason,
-            from_id: Some(from.into()),
-            from_name: None,
-            count: 1,
-            last_at: 0,
-        };
-        let items = [
-            item("h", "dm_a", "them", Reason::Setting),
-            item("h", "dm_a", "them", Reason::Setting),
-            item("h", "dm_b", "stranger", Reason::Setting),
-            item("h", "dm_c", "them", Reason::Mismatch),
-            item("other", "dm_d", "them", Reason::Setting),
-        ];
-        let friends = Friends { ids: ["them".to_string()].into() };
-        assert_eq!(befriended(&items, "h", &friends), vec!["dm_a".to_string()]);
+    fn an_older_install_keeps_its_chats_and_only_the_first_list_counts() {
+        let mut g = Guard { me: "me".into(), ..Default::default() };
+        g.set_asked(vec![dm("asking")]);
+        g.set_list(vec![dm("a"), chat("dm_g1", "group", &["x", "y"], None), dm("asking")]);
+        assert_eq!(ids(g.chats()), [with("a"), "dm_g1".into()]);
+        assert_eq!(ids(g.requests()), [with("asking")]);
+        assert!(g.message(&with("a"), "a", 0) && g.message("dm_g1", "x", 0));
+        g.set_list(vec![dm("a"), dm("late")]);
+        assert_eq!((ids(g.chats()), ids(g.requests())), (vec![with("a")], vec![with("asking"), with("late")]));
     }
 
     #[test]
-    fn a_stricter_setting_covers_a_conversation_already_open() {
-        let mut g = Guard::new("h", Some("me"));
-        let id = direct_conversation_id("me", "them");
-        g.friends.ids.insert("them".into());
-        assert_eq!(
-            g.judge_message(&id, Some("them"), &prefs(Rule::Friends, Rule::Friends), 0),
-            Judgement::Pass
-        );
-        g.friends.ids.clear();
-        assert_eq!(
-            g.judge_message(&id, Some("them"), &prefs(Rule::Nobody, Rule::Nobody), 0),
-            Judgement::Fail(Reason::Setting)
-        );
+    fn your_own_message_lets_them_in_on_every_device() {
+        let mut g = fresh();
+        g.set_keys([("them", "k".to_string())]);
+        g.wrote(&with("them"));
+        assert_eq!(g.list.people["them"].as_deref(), Some("k"));
+        g.set_list(vec![dm("them")]);
+        assert_eq!(ids(g.chats()), [with("them")]);
+        assert!(g.message(&with("them"), "them", 0) && g.ring(&with("them"), "them"));
     }
 
     #[test]
-    fn the_sixth_new_conversation_in_the_window_is_a_flood() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Everyone, Rule::Everyone);
-        for i in 0..FLOOD_LIMIT {
-            let id = direct_conversation_id("me", &format!("p{i}"));
-            g.remember(&id, ViewKind::Dm, vec![format!("p{i}")], None);
-            assert_eq!(g.judge_opened(&id, ViewKind::Dm, &p, 0), Judgement::Pass);
-        }
-        let id = direct_conversation_id("me", "one-too-many");
-        g.remember(&id, ViewKind::Dm, vec!["one-too-many".into()], None);
-        assert_eq!(
-            g.judge_opened(&id, ViewKind::Dm, &p, 0),
-            Judgement::Fail(Reason::Flood)
-        );
+    fn a_deleted_request_comes_back_only_with_something_newer() {
+        let mut g = fresh();
+        g.set_asked(vec![dm("them")]);
+        assert!(g.answer(&with("them"), false), "the server hears about it");
+        g.set_list(vec![dm("them")]);
+        assert!(g.requests().is_empty() && g.chats().is_empty());
+        g.written(&with("them"), "2026-12-28T11:00:00.000Z");
+        assert_eq!(ids(g.requests()), [with("them")]);
     }
 
     #[test]
-    fn a_one_to_one_whose_id_is_not_the_pair_is_a_mismatch() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Everyone, Rule::Everyone);
-        g.remember("dm_madeup", ViewKind::Dm, vec!["them".into()], None);
-        assert_eq!(
-            g.judge_opened("dm_madeup", ViewKind::Dm, &p, 0),
-            Judgement::Fail(Reason::Mismatch)
-        );
-    }
-
-    #[test]
-    fn a_conversation_this_device_asked_for_comes_straight_back_in() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Nobody, Rule::Nobody);
+    fn opening_a_chat_yourself_shows_it_and_lets_nobody_in() {
+        let mut g = fresh();
         g.expect_open("them");
-        let id = direct_conversation_id("me", "them");
-        assert_eq!(g.judge_opened(&id, ViewKind::Dm, &p, 0), Judgement::Pass);
+        g.opened(chat(&with("them"), DM, &["them"], None), 0);
+        assert_eq!(ids(g.chats()), [with("them")]);
+        assert!(!g.ring(&with("them"), "them"));
+        assert!(!g.message(&with("them"), "them", 0));
+        g.expect_group(1_000);
+        g.opened(chat("dm_g1", "group", &["x"], None), 2_000);
+        g.opened(chat("dm_g2", "group", &["x"], None), 90_000);
+        assert_eq!((ids(g.chats()), ids(g.requests())), (vec!["dm_g1".into()], vec!["dm_g2".to_string()]), "the first is empty, so it isn't a request");
     }
 
     #[test]
-    fn a_group_this_device_made_is_admitted_for_fifteen_seconds() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Nobody, Rule::Nobody);
-        g.expect_group(1000);
-        assert_eq!(g.judge_opened("g1", ViewKind::Group, &p, 5000), Judgement::Pass);
-        assert_eq!(
-            g.judge_opened("g2", ViewKind::Group, &p, 20_000),
-            Judgement::Fail(Reason::Setting)
-        );
+    fn a_group_comes_in_with_somebody_you_let_in() {
+        let mut g = fresh();
+        g.set_friends(BTreeSet::from(["pal".to_string()]));
+        g.opened(chat("dm_g1", "group", &["x", "pal"], None), 0);
+        g.opened(chat("dm_g2", "group", &["x", "y"], None), 0);
+        assert_eq!((ids(g.chats()), ids(g.requests())), (vec!["dm_g1".into()], vec!["dm_g2".to_string()]));
+        assert!(g.message("dm_g1", "x", 0) && !g.message("dm_g2", "x", 0));
+        assert!(g.ring("dm_g1", "pal") && !g.ring("dm_g1", "x"));
     }
 
     #[test]
-    fn a_group_comes_in_on_any_member_being_a_friend() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Friends, Rule::Friends);
-        g.remember("g1", ViewKind::Group, vec!["a".into(), "b".into()], None);
-        assert_eq!(
-            g.judge_opened("g1", ViewKind::Group, &p, 0),
-            Judgement::Fail(Reason::Setting)
-        );
-        g.friends.ids.insert("b".into());
-        assert_eq!(g.judge_opened("g1", ViewKind::Group, &p, 0), Judgement::Pass);
+    fn the_settings_decide_for_strangers_and_nobody_means_nobody_for_calls() {
+        let mut g = fresh();
+        g.set_friends(BTreeSet::from(["pal".to_string()]));
+        g.set_list(vec![dm("them"), dm("pal")]);
+        g.prefs = rules(Rule::Everyone, Rule::Friends);
+        assert_eq!(g.chats().len(), 2);
+        assert!(!g.ring(&with("them"), "them") && g.ring(&with("pal"), "pal"));
+        g.prefs = rules(Rule::Everyone, Rule::Everyone);
+        assert!(g.ring(&with("them"), "them"));
+        g.prefs = rules(Rule::Nobody, Rule::Nobody);
+        assert!(!g.ring(&with("pal"), "pal"));
+        assert!(!g.message(&with("them"), "them", 0) && g.message(&with("pal"), "pal", 0));
+        g.prefs = rules(Rule::Friends, Rule::Nobody);
+        assert!(!g.ring(&with("pal"), "pal"));
     }
 
     #[test]
-    fn a_ring_with_no_conversation_is_a_mismatch_rather_than_a_pass() {
-        let mut g = Guard::new("h", Some("me"));
-        let p = prefs(Rule::Everyone, Rule::Everyone);
-        assert_eq!(g.judge_ring(None, Some("them"), &p, 0), Judgement::Fail(Reason::Mismatch));
-        assert_eq!(g.judge_ring(Some(""), Some("them"), &p, 0), Judgement::Fail(Reason::Mismatch));
-    }
-
-    #[test]
-    fn a_ring_from_somebody_who_may_not_message_you_cannot_ring_either() {
-        let mut g = Guard::new("h", Some("me"));
-        let id = direct_conversation_id("me", "them");
-        assert_eq!(
-            g.judge_ring(Some(&id), Some("them"), &prefs(Rule::Nobody, Rule::Everyone), 0),
-            Judgement::Fail(Reason::Setting)
-        );
-    }
-
-    #[test]
-    fn the_first_list_is_the_starting_point_and_later_ones_are_not() {
-        let mut g = Guard::new("h", Some("me"));
-        let id = direct_conversation_id("me", "them");
-        g.remember(&id, ViewKind::Dm, vec!["them".into()], None);
-        assert!(g.baseline(&[id.clone()]));
-        assert!(g.knowledge.known.contains(&id));
-        assert!(g.knowledge.wrote_to.contains("them"));
-        assert!(!g.baseline(&["dm_whatever".to_string()]));
-        assert!(!g.knowledge.known.contains("dm_whatever"));
-    }
-
-    #[test]
-    fn writing_to_somebody_remembers_them_and_the_conversation() {
-        let mut g = Guard::new("h", Some("me"));
-        let id = direct_conversation_id("me", "them");
-        g.remember(&id, ViewKind::Dm, vec!["them".into()], None);
-        g.wrote(&id);
-        assert!(g.knowledge.wrote_to.contains("them"));
-        assert!(g.knowledge.known.contains(&id));
-        g.wrote("general");
-        assert!(!g.knowledge.known.contains("general"));
-    }
-
-    #[test]
-    fn remember_folds_other_in_without_duplicating_it() {
-        let mut g = Guard::new("h", Some("me"));
-        g.remember("c", ViewKind::Dm, vec!["them".into()], Some("them"));
-        assert_eq!(g.view("c").unwrap().members, vec!["them".to_string()]);
-        g.remember("d", ViewKind::Dm, vec![], Some("them"));
-        assert_eq!(g.view("d").unwrap().members, vec!["them".to_string()]);
-    }
-
-    #[test]
-    fn a_flood_reads_as_one_line_and_a_number() {
-        let mut item = Item {
-            host: "h".into(),
-            conversation_id: "dm_1".into(),
-            kind: Kind::Message,
-            reason: Reason::Setting,
-            from_id: None,
-            from_name: None,
-            count: 1,
-            last_at: 0,
-        };
-        assert_eq!(summary(&item), "Sent a message");
-        item.count = 9;
-        assert_eq!(summary(&item), "Sent 9 messages");
-        item.reason = Reason::Flood;
-        assert_eq!(summary(&item), "Sent 9 messages, in a burst");
-        item.kind = Kind::Call;
-        assert_eq!(summary(&item), "Called you 9 times, in a burst");
-        item.count = 1;
-        assert_eq!(summary(&item), "Called you, in a burst");
-        item.kind = Kind::Conversation;
-        assert_eq!(summary(&item), "Started a conversation, in a burst");
-    }
-
-    #[test]
-    fn a_conversation_and_its_messages_are_one_row() {
-        let items = record(&[], &event(Kind::Conversation, Reason::Setting, 1));
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].count, 1);
-        assert_eq!(items[0].kind, Kind::Conversation);
-
-        let items = record(&items, &event(Kind::Message, Reason::Setting, 2));
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].kind, Kind::Message);
-        assert_eq!(items[0].count, 1);
-
-        let items = record(&items, &event(Kind::Message, Reason::Setting, 3));
-        assert_eq!(items[0].count, 2);
-        assert_eq!(items[0].last_at, 3);
-    }
-
-    #[test]
-    fn a_call_gets_its_own_row_beside_the_messages() {
-        let items = record(&[], &event(Kind::Message, Reason::Setting, 1));
-        let items = record(&items, &event(Kind::Call, Reason::Setting, 2));
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].kind, Kind::Call);
-        assert_eq!(items[1].kind, Kind::Message);
-    }
-
-    #[test]
-    fn a_row_keeps_the_name_it_had_when_a_later_event_carries_none() {
-        let items = record(&[], &event(Kind::Message, Reason::Setting, 1));
-        let mut nameless = event(Kind::Message, Reason::Setting, 2);
-        nameless.from_name = None;
-        nameless.from_id = None;
-        let items = record(&items, &nameless);
-        assert_eq!(items[0].from_name.as_deref(), Some("Kari"));
-        assert_eq!(items[0].from_id.as_deref(), Some("them"));
-    }
-
-    #[test]
-    fn the_list_is_capped_and_the_newest_rows_are_the_ones_kept() {
-        let mut items: Vec<Item> = Vec::new();
-        for i in 0..(MAX_FILTERED + 10) {
-            let mut e = event(Kind::Message, Reason::Setting, i as i64);
-            e.conversation_id = format!("dm_{i}");
-            items = record(&items, &e);
+    fn a_burst_of_new_chats_waits_even_when_anyone_may_write() {
+        let mut g = fresh();
+        g.prefs = rules(Rule::Everyone, Rule::Everyone);
+        for n in 0..FLOOD_LIMIT + 2 {
+            g.opened(dm(&format!("u{n}")), 0);
         }
-        assert_eq!(items.len(), MAX_FILTERED);
-        assert_eq!(items[0].conversation_id, format!("dm_{}", MAX_FILTERED + 9));
+        assert_eq!((g.chats().len(), g.requests().len()), (FLOOD_LIMIT, 2));
     }
 
     #[test]
-    fn dismissing_takes_every_row_for_that_conversation() {
-        let items = record(&[], &event(Kind::Message, Reason::Setting, 1));
-        let items = record(&items, &event(Kind::Call, Reason::Setting, 2));
-        assert_eq!(dismiss(&items, "h", "dm_1").len(), 0);
-        assert_eq!(dismiss(&items, "other", "dm_1").len(), 2);
+    fn only_a_pending_request_from_the_server_overrules_this_device() {
+        let mut g = fresh();
+        g.set_friends(BTreeSet::from(["them".to_string()]));
+        g.set_asked(vec![dm("them")]);
+        assert!(!g.message(&with("them"), "them", 0) && !g.ring(&with("them"), "them"));
+        assert_eq!(ids(g.requests()), [with("them")]);
     }
 }

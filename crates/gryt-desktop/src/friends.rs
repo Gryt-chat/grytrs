@@ -244,7 +244,7 @@ fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
         .into_any_element()
 }
 
-fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
+pub(crate) fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
     div()
         .flex()
         .min_w(px(0.0))

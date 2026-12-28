@@ -144,8 +144,6 @@ pub fn resume() -> Option<Resume> {
     Some(Resume { bounds, host: v["host"].as_str()?.to_string() })
 }
 #[cfg(target_os = "macos")]
-const TEAM: &str = "8883W2XTQ8";
-#[cfg(target_os = "macos")]
 const BUNDLE_ID: &str = "chat.gryt.rs.mac";
 
 pub fn current() -> &'static str {
@@ -153,7 +151,7 @@ pub fn current() -> &'static str {
 }
 
 // Any feed may serve a release, since only a manifest signed with a key in update_sign::KEYS is installed.
-fn feed() -> String {
+pub fn feed() -> String {
     feed_for(std::env::var("GRYT_RS_UPDATE_FEED").ok().as_deref())
 }
 
@@ -162,20 +160,19 @@ fn feed_for(stand_in: Option<&str>) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn bundle() -> Option<PathBuf> {
+pub fn bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let app = exe.parent()?.parent()?.parent()?;
     (app.extension()? == "app").then(|| app.to_path_buf())
 }
 
-fn block_on<F: std::future::Future>(f: F) -> F::Output {
+pub fn block_on<F: std::future::Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime").block_on(f)
 }
 
 #[cfg(target_os = "macos")]
 fn signed_by_gryt(app: &Path) -> bool {
-    let requirement = format!("=anchor apple generic and certificate leaf[subject.OU] = \"{TEAM}\" and identifier \"{BUNDLE_ID}\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists");
-    std::process::Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R"]).arg(requirement).arg(app).status().is_ok_and(|s| s.success())
+    gryt_core::server_program::signed_by_gryt(app, Some(BUNDLE_ID))
 }
 
 #[cfg(target_os = "macos")]
@@ -253,15 +250,40 @@ fn fresh_dir(prefix: &str) -> std::io::Result<PathBuf> {
     builder.create(&dir).map(|_| dir)
 }
 
+// An app is about 100 MB unpacked.
+#[cfg(any(target_os = "macos", windows))]
+const UNPACKED_MAX: usize = 1024 * 1024 * 1024;
+
+// Leaves an archive the system can open: a zip as it is, and the tar inside a .tar.xz.
+#[cfg(any(target_os = "macos", windows))]
+fn write_archive(file: &Path, package: &[u8]) -> Result<(), String> {
+    let tar = if gryt_xz::is_xz(package) { Some(gryt_xz::unpack(package, UNPACKED_MAX)?) } else { None };
+    std::fs::write(file, tar.as_deref().unwrap_or(package)).map_err(|e| e.to_string())
+}
+
 #[cfg(target_os = "macos")]
-fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, String> {
+fn open_package(dir: &Path, name: &str, package: &[u8]) -> Result<Option<PathBuf>, String> {
     let file = dir.join(name);
-    std::fs::write(&file, zip).map_err(|e| e.to_string())?;
+    write_archive(&file, package)?;
     let into = dir.join("unpacked");
     std::fs::create_dir(&into).map_err(|e| e.to_string())?;
-    let unpacked = std::process::Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(&file).arg(&into).status().map_err(|e| e.to_string())?;
+    let mut open = if gryt_xz::is_xz(package) {
+        let mut tar = std::process::Command::new("/usr/bin/tar");
+        tar.arg("-xf").arg(&file).arg("-C").arg(&into);
+        tar
+    } else {
+        let mut ditto = std::process::Command::new("/usr/bin/ditto");
+        ditto.args(["-x", "-k"]).arg(&file).arg(&into);
+        ditto
+    };
+    let unpacked = open.status().map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&file);
-    let Some(app) = unpacked.success().then(|| sole_app(&into)).flatten() else {
+    Ok(unpacked.success().then(|| sole_app(&into)).flatten())
+}
+
+#[cfg(target_os = "macos")]
+fn unpack(dir: &Path, name: &str, package: &[u8], version: &str) -> Result<PathBuf, String> {
+    let Some(app) = open_package(dir, name, package)? else {
         return Err(format!("{version} didn't unpack"));
     };
     verify(&app, version)?;
@@ -304,14 +326,14 @@ fn put(root: &Path, key: &str, value: &str) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, String> {
+fn unpack(dir: &Path, name: &str, package: &[u8], version: &str) -> Result<PathBuf, String> {
     use std::os::windows::process::CommandExt as _;
     let root = install_root().ok_or("GrytRS isn't installed")?;
     if !folder_safe(version) || !installable(version, Some(version), current(), leaving_beta()) {
         return Err(format!("{version} can't be installed over {}", current()));
     }
     let file = dir.join(name);
-    std::fs::write(&file, zip).map_err(|e| e.to_string())?;
+    write_archive(&file, package)?;
     let _folders = FOLDERS.lock().unwrap();
     let staging = root.join(format!("app-{version}.tmp"));
     let _ = std::fs::remove_dir_all(&staging);
@@ -333,7 +355,7 @@ fn unpack(dir: &Path, name: &str, zip: &[u8], version: &str) -> Result<PathBuf, 
 
 // APPIMAGE is inherited by anything an AppImage starts, so it counts only when this binary runs from its mount.
 #[cfg(target_os = "linux")]
-fn appimage() -> Option<PathBuf> {
+pub fn appimage() -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt as _;
     let image = PathBuf::from(std::env::var_os("APPIMAGE")?);
     let mount = PathBuf::from(std::env::var_os("APPDIR")?);
@@ -409,6 +431,25 @@ fn replace_launcher(root: &std::path::Path, shipped: &std::path::Path) -> bool {
     swapped
 }
 
+fn fetch(base: &str, manifest: &uc::Manifest, version: &str) -> Result<PathBuf, String> {
+    let last = AtomicU32::new(u32::MAX);
+    let reading = |got: u64, total: u64| {
+        let Some(p) = uc::download_percent(got, total, manifest.size) else { return };
+        if last.swap(p, Ordering::Relaxed) != p {
+            report(State::Downloading(version.into(), Some(p)), Some(Status::Downloading { version: Some(version.into()), percent: Some(p) }));
+        }
+    };
+    let url = format!("{base}{}", manifest.url);
+    let package = block_on(gryt_core::http::get_following_watched(&url, 512 * 1024 * 1024, Some(&reading))).map_err(|e| e.0)?;
+    if package.status != 200 || !uc::matches(manifest, &package.body) {
+        return Err(format!("the download for {version} didn't match its manifest"));
+    }
+    let dir = fresh_dir(&format!("grytrs-update-{version}")).map_err(|e| e.to_string())?;
+    unpack(&dir, &manifest.url, &package.body, version).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+}
+
 fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
     report(State::Checking, None);
     let feed = feed();
@@ -429,31 +470,27 @@ fn check(download: bool, asked: bool) -> Result<Option<String>, String> {
         if sig.status != 200 || !gryt_core::update_sign::verify(&r.body, &sig.body) {
             return Err(format!("the manifest for {version} isn't signed by Gryt"));
         }
-        let Some(manifest) = uc::parse_manifest(&String::from_utf8_lossy(&r.body), uc::PACKAGE).filter(|m| m.version == version && bare_file_name(&m.url)) else {
+        let yml = String::from_utf8_lossy(&r.body);
+        let packages: Vec<uc::Manifest> = uc::PACKAGES.iter().filter_map(|p| uc::parse_manifest(&yml, p)).filter(|m| m.version == version && bare_file_name(&m.url)).collect();
+        if packages.is_empty() {
             return Err(format!("the manifest for {version} doesn't check out"));
-        };
+        }
         let announced = |auto_download| Status::Announced { version: Some(version.clone()), reannounce: false, store_managed: false, auto_download, install_when_ready: false };
         if !download {
             report(State::Available(version.clone()), Some(announced(false)));
             return Ok(Some(version));
         }
         report(State::Downloading(version.clone(), None), Some(announced(true)));
-        let last = AtomicU32::new(u32::MAX);
-        let reading = |got: u64, total: u64| {
-            let Some(p) = uc::download_percent(got, total, manifest.size) else { return };
-            if last.swap(p, Ordering::Relaxed) != p {
-                report(State::Downloading(version.clone(), Some(p)), Some(Status::Downloading { version: Some(version.clone()), percent: Some(p) }));
+        // A smaller package that doesn't open mustn't keep anybody on this version, so the zip is tried after it.
+        let mut fetched = Err(String::new());
+        for manifest in &packages {
+            fetched = fetch(&base, manifest, &version);
+            match &fetched {
+                Ok(_) => break,
+                Err(e) => eprintln!("update   {}: {e}", manifest.url),
             }
-        };
-        let url = format!("{base}{}", manifest.url);
-        let zip = block_on(gryt_core::http::get_following_watched(&url, 512 * 1024 * 1024, Some(&reading))).map_err(|e| e.0)?;
-        if zip.status != 200 || !uc::matches(&manifest, &zip.body) {
-            return Err(format!("the download for {version} didn't match its manifest"));
         }
-        let dir = fresh_dir(&format!("grytrs-update-{version}")).map_err(|e| e.to_string())?;
-        let app = unpack(&dir, &manifest.url, &zip.body, &version).inspect_err(|_| {
-            let _ = std::fs::remove_dir_all(&dir);
-        })?;
+        let app = fetched?;
         *STAGED.lock().unwrap() = Some((version.clone(), app));
         report(State::Ready(version.clone()), Some(Status::Downloaded { version: Some(version.clone()) }));
         return Ok(Some(version));
@@ -678,6 +715,9 @@ pub fn announce(st: &mut crate::Shared) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
+    use gryt_core::server_program::TEAM;
+
     #[cfg(windows)]
     #[test]
     fn a_newer_launcher_replaces_the_installed_one_and_a_matching_one_is_left() {
@@ -715,6 +755,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_tar_xz_opens_into_the_app_and_a_broken_or_strange_one_does_not() {
+        let good = include_bytes!("../testdata/app.tar.xz");
+        let dir = scratch("tar-xz");
+        let app = open_package(&dir, "a.tar.xz", good).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap(), "plist\n");
+        let mut bad = good.to_vec();
+        bad[60] ^= 1;
+        assert!(open_package(&scratch("tar-xz-bad"), "a.tar.xz", &bad).is_err());
+        assert_eq!(open_package(&scratch("tar-xz-out"), "a.tar.xz", include_bytes!("../testdata/outside.tar.xz")).unwrap(), None);
+        assert!(!std::env::temp_dir().join("gryt-outside.txt").exists());
+        for name in ["tar-xz", "tar-xz-bad", "tar-xz-out"] {
+            let _ = std::fs::remove_dir_all(scratch(name));
+        }
     }
 
     #[test]

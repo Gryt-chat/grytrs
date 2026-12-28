@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gryt_core::add_server::{account_chip, members_line, parse_server_input, PRIVATE_INFO};
+use gryt_core::invites::normalize_host;
 use gryt_core::invite_dialog::{fetch_info, Lookup};
 use gryt_core::server_scheme;
 use gryt_session::storage::Storage;
@@ -16,6 +17,24 @@ pub async fn pick_secure(host: &str, storage: Option<&dyn Storage>) -> bool {
         }
     };
     server_scheme::pick(host, read, save).await
+}
+
+// links is every loaded message as [id, the id it replies to or null]; at is where the chain's messages are in it.
+pub fn reply_chain(command: &Value) -> Value {
+    let links: Vec<(&str, Option<&str>)> = command["links"].as_array().into_iter().flatten().filter_map(|l| Some((l[0].as_str()?, l[1].as_str()))).collect();
+    json!({ "type": "reply_chain", "at": gryt_core::reply_chain::of(&links, command["id"].as_str().unwrap_or_default()) })
+}
+
+// What somebody typed or pasted to add a server: an address, or an invite link.
+pub fn typed(input: &str) -> Value {
+    let found = parse_server_input(input);
+    let scheme = input.trim().split_once("://").map(|(s, _)| s.to_ascii_lowercase()).filter(|_| found.code.is_empty() && !found.host.is_empty());
+    let secure = match scheme.as_deref() {
+        Some("http" | "ws") => Some(false),
+        Some("https" | "wss") if normalize_host(input) == found.host => Some(true),
+        _ => None,
+    };
+    json!({ "type": "server_input", "host": found.host, "code": found.code, "secure": secure })
 }
 
 pub fn spawn(command: &Value, storage: Option<Arc<HostStorage>>, events: Events) -> Option<Value> {
@@ -54,4 +73,20 @@ pub fn spawn(command: &Value, storage: Option<Arc<HostStorage>>, events: Events)
         push(&events, out);
     });
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pasted_invite_gives_its_server_and_code_and_an_address_keeps_its_scheme() {
+        let read = |s| { let v = typed(s); (v["host"].as_str().unwrap().to_string(), v["code"].as_str().unwrap().to_string(), v["secure"].as_bool()) };
+        assert_eq!(read(" https://gryt.chat/invite?host=a.example&code=AbC "), ("a.example".into(), "abc".into(), None));
+        assert_eq!(read("https://gryt.chat/invite?host=a.example"), ("a.example".into(), String::new(), None));
+        assert_eq!(read("http://10.0.0.2:5000/"), ("10.0.0.2:5000".into(), String::new(), Some(false)));
+        assert_eq!(read("https://a.example"), ("a.example".into(), String::new(), Some(true)));
+        assert_eq!(read("a.example"), ("a.example".into(), String::new(), None));
+        assert_eq!(read("  ").0, "");
+    }
 }

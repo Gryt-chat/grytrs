@@ -1,5 +1,5 @@
 // A conversation's look; no theme is "Default". Mirrors @gryt/core's conversations/theme.ts, which makes the fixtures.
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,21 +145,32 @@ pub fn presets() -> &'static [Preset] {
     PRESETS.get_or_init(|| serde_json::from_str(include_str!("../data/dm_theme_presets.json")).expect("the preset data"))
 }
 
+static WITH_ART: RwLock<Option<&'static [Preset]>> = RwLock::new(None);
+
 // Themes only this app can draw in full. A client without them shows the stored fallback colours.
 pub fn with_art() -> &'static [Preset] {
-    static WITH_ART: OnceLock<Vec<Preset>> = OnceLock::new();
-    WITH_ART.get_or_init(crate::dm_theme_art::presets)
+    WITH_ART.read().expect("themes with art").unwrap_or_else(|| &crate::packs::current().presets)
 }
 
 pub fn read_art(json: &str, dir: &str) -> Result<Vec<Preset>, serde_json::Error> {
     let mut found: Vec<Preset> = serde_json::from_str(json)?;
     for l in found.iter_mut().flat_map(|p| [&mut p.light, &mut p.dark]) {
         l.art = l.art.take().map(|a| format!("{dir}/{a}"));
+    }
+    found.iter_mut().for_each(keep_readable);
+    Ok(found)
+}
+
+pub fn keep_readable(p: &mut Preset) {
+    for l in [&mut p.light, &mut p.dark] {
         if let Fill::Screen { colors } = &mut l.sent {
             *colors = readable(colors);
         }
     }
-    Ok(found)
+}
+
+pub fn set_with_art(found: Vec<Preset>) {
+    *WITH_ART.write().expect("themes with art") = Some(Vec::leak(found));
 }
 
 pub fn preset(id: &str) -> Option<&'static Preset> {
@@ -220,6 +231,7 @@ pub fn sections() -> Vec<Section> {
     let of = |group: &str, collection: Option<&str>| presets().iter().chain(with_art()).filter(|p| p.group == group && (collection.is_none() || p.collection.as_deref() == collection)).collect();
     let one = |over, title, group: &str, collection| Section { over, title, note: (group == "art").then_some(ART_NOTE), presets: of(group, collection) };
     let mut out = vec![one(None, "Artwork", "art", None)];
+    out.extend(["Artwork", "Gradients"].into_iter().enumerate().map(|(i, c)| one((i == 0).then_some("On this computer only"), c, "local", Some(c))));
     out.push(one(None, "Colours", "colours", None));
     out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some("App themes"), c, "app", Some(c))));
     out.retain(|s| !s.presets.is_empty());
@@ -466,8 +478,48 @@ pub fn app_vars(theme: &DmTheme, mode: Mode) -> std::collections::BTreeMap<Strin
     use crate::theme::create::{create_gryt_theme, Appearance, ThemeOptions};
     let appearance = if mode == Mode::Dark { Appearance::Dark } else { Appearance::Light };
     let base = create_gryt_theme(&ThemeOptions { appearance, ..Default::default() });
-    let color = tokens(theme, mode).into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-    create_gryt_theme(&ThemeOptions { appearance, color, ..Default::default() }).into_iter().filter(|(k, v)| base.get(k) != Some(v)).collect()
+    let color: Vec<(String, String)> = tokens(theme, mode).into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    // A colour that happens to be Gryt's own still counts, since the app may be wearing another theme.
+    let picked: Vec<String> = color.iter().map(|(_, v)| v.clone()).collect();
+    create_gryt_theme(&ThemeOptions { appearance, color, ..Default::default() }).into_iter().filter(|(k, v)| base.get(k) != Some(v) || picked.contains(v)).collect()
+}
+
+// The steps between a painted theme's few colours, mixed from its own surface. The usual scales keep a fixed lightness, which turns brown or pale on a coloured ground.
+pub fn fit_to_ground(vars: &mut std::collections::BTreeMap<String, String>, mode: Mode) {
+    use crate::theme::oklch::{alpha_scale, readable};
+    let get = |k: &str| vars.get(&format!("--gryt-{k}")).filter(|v| v.len() == 7).cloned();
+    let (Some(bg), Some(surface), Some(raised), Some(accent), Some(on_accent)) = (get("bg"), get("surface"), get("surface-raised"), get("accent"), get("on-accent")) else { return };
+    let ink = ink(mode);
+    let up = |t: f64| mix(&surface, ink, t);
+    let hover = up(0.12);
+    let grey = reading(&get("muted").unwrap_or_else(|| surface.clone()), &[&bg, &surface, &raised, &hover], mode);
+    // Away from the label's own colour, so it reads better on a hovered button and never worse.
+    let lit = mix(&accent, if contrast(&on_accent, "#000000") < contrast(&on_accent, "#ffffff") { "#ffffff" } else { "#000000" }, 0.15);
+    let mut set: Vec<(String, String)> = vec![("surface-hover".into(), hover.clone()), ("border".into(), up(0.16)), ("muted".into(), grey.clone()), ("accent-light".into(), lit.clone()), ("accent-10".into(), lit)];
+    set.extend([(4, hover), (5, up(0.16)), (6, up(0.16)), (7, up(0.24)), (8, up(0.34)), (9, grey.clone()), (10, grey.clone()), (11, grey)].map(|(i, c)| (format!("neutral-{i}"), c)));
+    set.extend([0.05, 0.08, 0.12, 0.16, 0.2].iter().enumerate().map(|(i, t)| (format!("accent-{}", i + 1), mix(&up(*t), &accent, 0.1))));
+    set.extend([(6, 0.35), (7, 0.5), (8, 0.7)].map(|(i, t)| (format!("accent-{i}"), mix(&surface, &accent, t))));
+    for hue in ["secondary", "success", "warning", "danger"] {
+        let Some(solid) = get(hue) else { continue };
+        set.extend([0.05, 0.09, 0.15, 0.21, 0.28, 0.38, 0.5, 0.65].iter().enumerate().map(|(i, t)| (format!("{hue}-{}", i + 1), mix(&surface, &solid, *t))));
+    }
+    let put = |vars: &mut std::collections::BTreeMap<String, String>, k: String, v: String| {
+        vars.insert(format!("--color-gryt-{k}"), v.clone());
+        vars.insert(format!("--gryt-{k}"), v);
+    };
+    set.into_iter().for_each(|(k, v)| put(vars, k, v));
+    for hue in ["accent", "secondary", "success", "warning", "danger"] {
+        if let (Some(words), Some(chip)) = (vars.get(&format!("--gryt-{hue}-11")).cloned(), vars.get(&format!("--gryt-{hue}-4")).cloned()) {
+            put(vars, format!("{hue}-11"), readable(&words, &[&bg, &surface, &raised, &chip]));
+        }
+    }
+    // See-through steps mostly sit on panels, which here differ from the window behind them.
+    for name in ["neutral", "accent"] {
+        let steps: Vec<String> = (1..=12).filter_map(|i| vars.get(&format!("--gryt-{name}-{i}")).cloned()).collect();
+        for (i, v) in alpha_scale(&steps, &surface).into_iter().enumerate() {
+            put(vars, format!("{name}-a{}", i + 1), v);
+        }
+    }
 }
 
 // b over a at t in gamma-encoded sRGB, the way a browser composites, rounded to #rrggbb.
@@ -502,6 +554,32 @@ pub fn pattern_alpha(surface: &str, ink: &str, muted: &str, mode: Mode, wanted: 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // Over a strongly coloured app theme, whose own steps would otherwise show through.
+    #[test]
+    fn a_painted_theme_mixes_its_steps_from_its_own_surface() {
+        use crate::theme::create::{create_gryt_theme, Appearance};
+        use crate::theme::oklch::hex_to_oklch;
+        let app = &crate::theme::presets::preset("ember").unwrap().theme;
+        for p in crate::dm_theme_art::presets() {
+            for (mode, a) in [(Mode::Dark, Appearance::Dark), (Mode::Light, Appearance::Light)] {
+                let mut vars = create_gryt_theme(&crate::theme::document::theme_to_options(app, a));
+                vars.extend(app_vars(&of_preset(&p), mode));
+                fit_to_ground(&mut vars, mode);
+                let v = |k: &str| vars[&format!("--gryt-{k}")].as_str();
+                let at = format!("{} {mode:?}", p.id);
+                for (ink, on) in [("text", "surface-hover"), ("muted", "surface-hover"), ("muted", "bg"), ("neutral-9", "surface-raised"), ("on-accent", "accent-light"), ("accent-11", "accent-4"), ("danger-11", "danger-4"), ("success-11", "success-4")] {
+                    let worst = contrast(v(ink), v(on));
+                    assert!(worst >= MIN_CONTRAST - 0.05 || (ink == "on-accent" && worst >= contrast(v("on-accent"), v("accent"))), "{at}: {ink} on {on} {worst:.2}");
+                }
+                assert!(contrast(v("border"), v("surface")) >= 1.12, "{at} border");
+                // Same hue as the ground, unless one of them is grey.
+                let (ground, chip) = (hex_to_oklch(v("surface")), hex_to_oklch(v("neutral-5")));
+                let off = (ground.h - chip.h).abs().min(360.0 - (ground.h - chip.h).abs());
+                assert!(off < 25.0 || ground.c < 0.02 || chip.c < 0.02, "{at} hue {off:.0}");
+            }
+        }
+    }
 
     #[test]
     fn every_preset_is_readable_in_both_modes_and_round_trips() {
@@ -599,7 +677,7 @@ mod tests {
     #[test]
     fn themes_with_art_store_colours_anyone_can_draw() {
         let look = |c: &str| json!({ "sent": { "kind": "screen", "colors": [c, "#ff7b01", "#3a1d8a"] }, "received": "#efefef", "background": { "kind": "none" }, "art": "art/x.jpg" });
-        let set = json!([{ "id": "x", "name": "X", "group": "art", "light": look("#fb45de"), "dark": look("#841dd5") }]);
+        let set = json!([{ "id": "local-x", "name": "X", "group": "local", "light": look("#fb45de"), "dark": look("#841dd5") }]);
         assert_eq!(read_art(&set.to_string(), "/d").unwrap()[0].dark.art.as_deref(), Some("/d/art/x.jpg"));
         for p in with_art() {
             let stored = of_preset(p);

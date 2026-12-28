@@ -358,7 +358,7 @@ fn empty(connected: bool) -> AnyElement {
         .child(
             div()
                 .text_size(px(t::TEXT_XS))
-                .text_color(rgba(0xffffff99))
+                .text_color(rgb(t::MUTED))
                 .child(if connected {
                     "You are the only one here"
                 } else {
@@ -562,7 +562,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(crate::theme::rgba(0x111318d9))
+                .bg(gpui::rgba(0x111318d9))
                 .cursor_pointer()
                 .child(icons::icon(icons::X, 12.0, 0xffffff))
                 .stop_press().on_release(cx.listener(move |_, _, _, cx| {
@@ -782,7 +782,7 @@ fn share_tile_bar(
         .items_center()
         .gap(px(10.0))
         .rounded_full()
-        .bg(crate::theme::rgba(0x111318d9))
+        .bg(gpui::rgba(0x111318d9))
         .text_size(px(13.0))
         .text_color(rgb(0xffffff))
         .invisible()
@@ -795,7 +795,7 @@ fn share_tile_bar(
                 .px(px(10.0))
                 .py(px(4.0))
                 .rounded_full()
-                .bg(rgb(t::NEUTRAL_5))
+                .bg(gpui::rgba(0xffffff24))
                 .text_size(px(t::TEXT_XS))
                 .font_weight(gpui::FontWeight::BOLD)
                 .cursor_pointer()

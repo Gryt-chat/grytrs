@@ -108,7 +108,7 @@ pub fn close() {
     let store = crate::dm_feeds::store();
     if let Some(mut c) = store.for_host(&p.host).into_iter().find(|c| c.conversation_id == p.conversation_id) {
         c.theme = Some(theme.clone().unwrap_or_default());
-        store.apply_opened(&p.host, c);
+        crate::let_in::store().opened(&p.host, c, crate::now_ms());
     }
     let _ = p.commands.send(Command::SetDmTheme { conversation_id: p.conversation_id, theme });
 }
@@ -216,6 +216,35 @@ struct Tile {
     credit: Option<String>,
 }
 
+impl Tile {
+    fn of(p: &dt::Preset) -> Tile {
+        let look = if crate::appearance::is_dark() { &p.dark } else { &p.light };
+        Tile { key: p.id.clone(), name: p.name.clone(), look: Some(look.clone()), theme: Some(dt::of_preset(p)), credit: p.credit.clone() }
+    }
+}
+
+// The same tiles in Settings, where one becomes the whole app's theme.
+pub fn app_tiles(presets: &[&dt::Preset], active: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::dm_theme_art::APP_PREFIX;
+    let dark = crate::appearance::is_dark();
+    let base = crate::appearance::vars(!dark);
+    let on = active.and_then(|id| id.strip_prefix(APP_PREFIX));
+    let chosen = |d: Option<DmTheme>| crate::theme_library::use_theme(d.map(|d| format!("{APP_PREFIX}{}", d.id)).as_deref());
+    rows(presets.iter().map(|p| tile(Tile::of(p), on == Some(p.id.as_str()), &base, !dark, chosen, cx)).collect())
+}
+
+// Dev builds also show the unreleased themes in the git-ignored local-themes folder.
+pub fn load_with_art() {
+    crate::theme_art::open();
+    let mut found = gryt_core::dm_theme_art::presets();
+    if cfg!(debug_assertions) {
+        let local = gryt_core::dm_theme_art::local(concat!(env!("CARGO_MANIFEST_DIR"), "/../../local-themes"));
+        local.iter().flat_map(|p| [&p.light, &p.dark]).filter_map(|l| l.art.as_deref()).for_each(|a| [a, &thumb(a)].into_iter().for_each(crate::images::allow_local));
+        found.extend(local);
+    }
+    dt::set_with_art(found);
+}
+
 // Tall like a phone. A picture speaks for itself; a theme that's only colours needs bubbles to show them.
 const TILE_H: f32 = 180.0;
 
@@ -223,7 +252,7 @@ const TILE_H: f32 = 180.0;
 const CHAT: [(bool, f32, bool); 9] =
     [(false, 0.58, false), (false, 0.4, false), (true, 0.62, true), (true, 0.46, false), (false, 0.5, true), (true, 0.66, true), (true, 0.52, false), (true, 0.36, false), (false, 0.44, true)];
 
-fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
+fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>, light: bool, chosen: impl Fn(Option<DmTheme>) + 'static, cx: &mut Context<Client>) -> AnyElement {
     let preview = t::scoped(base, light, || {
         let (bg, recv, sent): (gpui::Background, gpui::Background, gpui::Background) = match &tile.look {
             Some(l) => (ground(&l.background).unwrap_or_else(|| rgb(t::BG).into()), colour(&l.received).into(), paint(&l.sent)),
@@ -269,6 +298,17 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
             .children((!pictured).then_some(chat).into_iter().flatten())
     });
     let picked = tile.theme;
+    let whole = tile.look.and_then(|l| l.art).filter(|_| on);
+    if let Some(art) = &whole {
+        crate::images::cache().get(art);
+    }
+    let arrived = whole.as_deref().map_or(Some(""), |art| crate::images::cache().state(art));
+    let retry = whole.filter(|_| arrived == Some("failed"));
+    let badge = match arrived {
+        None => crate::ui::spinner("dm-theme-loading", 11.0),
+        Some("failed") => icons::icon(icons::ARROWS_CLOCKWISE_BOLD, 11.0, t::BG).into_any_element(),
+        Some(_) => icons::icon(icons::CHECK_BOLD, 11.0, t::BG).into_any_element(),
+    };
     div()
         .id(gpui::SharedString::from(format!("dm-theme-{}", tile.key)))
         .flex()
@@ -284,7 +324,7 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
                         gpui::BoxShadow { color: rgb(t::SURFACE).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
                         gpui::BoxShadow { color: rgb(t::TEXT).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false },
                     ])
-                    .child(div().absolute().top(px(5.0)).right(px(5.0)).flex().items_center().justify_center().size(px(18.0)).rounded_full().bg(rgb(t::TEXT)).child(icons::icon(icons::CHECK_BOLD, 11.0, t::BG)))
+                    .child(div().absolute().top(px(5.0)).right(px(5.0)).flex().items_center().justify_center().size(px(18.0)).rounded_full().bg(rgb(if arrived.is_none() { t::SURFACE_RAISED } else { t::TEXT })).child(badge))
                 }),
         )
         .child(
@@ -297,8 +337,11 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
                 .child(tile.name),
         )
         .on_release(cx.listener(move |_, _, _, cx| {
-            pick(picked.clone());
-            cx.notify();
+            if let Some(art) = &retry {
+                crate::images::cache().retry(art);
+            }
+            chosen(picked.clone());
+            cx.refresh_windows();
         }))
         .into_any_element()
 }
@@ -306,7 +349,7 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
 fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
     let look = custom.as_ref().map(|d| dt::look(d, mode()));
     let inner = match custom.clone() {
-        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d), credit: None }, true, base, light, cx),
+        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d), credit: None }, true, base, light, pick, cx),
         None => div()
             .flex()
             .flex_col()
@@ -328,18 +371,19 @@ fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BT
         .into_any_element()
 }
 
+fn rows(tiles: Vec<AnyElement>) -> AnyElement {
+    let mut tiles = tiles.into_iter().peekable();
+    let mut rows = Vec::new();
+    while tiles.peek().is_some() {
+        let cells: Vec<AnyElement> = tiles.by_ref().take(3).map(|c| div().flex_1().min_w(px(0.0)).child(c).into_any_element()).collect();
+        let pad = 3 - cells.len();
+        rows.push(div().flex().gap(px(12.0)).children(cells).children((0..pad).map(|_| div().flex_1())));
+    }
+    div().flex().flex_col().gap(px(14.0)).children(rows).into_any_element()
+}
+
 fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, tiles: Vec<AnyElement>) -> AnyElement {
     let label = |s: &str| div().text_size(px(13.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(s.to_string());
-    let rows: Vec<AnyElement> = {
-        let mut tiles = tiles.into_iter().peekable();
-        let mut rows = Vec::new();
-        while tiles.peek().is_some() {
-            let cells: Vec<AnyElement> = tiles.by_ref().take(3).map(|c| div().flex_1().min_w(px(0.0)).child(c).into_any_element()).collect();
-            let pad = 3 - cells.len();
-            rows.push(div().flex().gap(px(12.0)).children(cells).children((0..pad).map(|_| div().flex_1())).into_any_element());
-        }
-        rows
-    };
     div()
         .flex()
         .flex_col()
@@ -357,17 +401,17 @@ fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, tiles:
         }))
         .children(title.map(label))
         .children(note.map(|n| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(n.to_string())))
-        .child(div().flex().flex_col().gap(px(14.0)).children(rows))
+        .child(rows(tiles))
         .into_any_element()
 }
 
 pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
+    crate::theme_art::look_for_new();
     let current = draft();
     let current_key = current.as_ref().map_or("default".to_string(), |d| if dt::preset(&d.id).is_some() { d.id.clone() } else if d.image.is_some() { "picture".into() } else { "custom".into() });
     let dark = crate::appearance::is_dark();
     let base = crate::appearance::vars(!dark);
-    let of_preset = |p: &dt::Preset| Tile { key: p.id.clone(), name: p.name.clone(), look: Some(if dark { p.dark.clone() } else { p.light.clone() }), theme: Some(dt::of_preset(p)), credit: p.credit.clone() };
-    let make = |tiles: Vec<Tile>, cx: &mut Context<Client>| -> Vec<AnyElement> { tiles.into_iter().map(|x| { let on = x.key == current_key; tile(x, on, &base, !dark, cx) }).collect() };
+    let make = |tiles: Vec<Tile>, cx: &mut Context<Client>| -> Vec<AnyElement> { tiles.into_iter().map(|x| { let on = x.key == current_key; tile(x, on, &base, !dark, pick, cx) }).collect() };
     let yours = vec![Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None, credit: None }];
     let custom = current.clone().filter(|d| dt::preset(&d.id).is_none() && d.image.is_none());
     let mut first = make(yours, cx);
@@ -378,7 +422,7 @@ pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
         sections.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NOT_ENCRYPTED).into_any_element());
     }
     for s in dt::sections() {
-        sections.push(section(s.over, Some(s.title), s.note, make(s.presets.into_iter().map(of_preset).collect(), cx)));
+        sections.push(section(s.over, Some(s.title), s.note, make(s.presets.into_iter().map(Tile::of).collect(), cx)));
     }
     crate::ui::with_bar(
         "dm-theme-grid",

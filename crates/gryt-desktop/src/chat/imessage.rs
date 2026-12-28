@@ -194,11 +194,6 @@ fn tail(sent: bool, fill: gpui::Rgba, glass: Option<f32>) -> AnyElement {
 
 pub const LINK_WIDTH: f32 = 300.0;
 
-pub fn link_only(body: &str) -> bool {
-    let urls = gryt_core::links::extract_urls(body);
-    urls.len() == 1 && body.trim().trim_start_matches('<').trim_end_matches('>') == urls[0]
-}
-
 pub fn link_media_height(sized: Option<(u32, u32)>) -> f32 {
     let w = LINK_WIDTH * scale();
     let (iw, ih) = sized.unwrap_or((16, 9));
@@ -382,7 +377,7 @@ pub fn row(
     let group = gpui::SharedString::from(format!("m{ix}"));
     let tail_after = last && m.files().is_empty() && m.poll.is_none();
     let cards = super::link_cards(ix, m, sent, p.draws_text, tail_after, view, cx);
-    let card_only = cards.is_some() && link_only(m.body());
+    let card_only = cards.is_some() && gryt_core::links::link_only(m.body());
     let has_bubble = !p.body.is_empty() && !p.emoji_only && !card_only;
     let poll_first = p.body.is_empty() && m.files().is_empty();
     let reactions = tapbacks(m, sent, view, cx);
@@ -425,7 +420,7 @@ pub fn row(
         .id(("msg-box", ix))
         .relative()
         .opacity(dim)
-        .child(crate::probe::probe(format!("msg-box:{id}")))
+        .child(crate::probe::probe(format!("msg-box:{}", super::row_key(&id))))
         .flex()
         .flex_col()
         .min_w(px(0.0))
@@ -493,7 +488,7 @@ pub fn row(
         .when(!sent, |d| d.child(time()));
 
     let menu_for = id.clone();
-    let hover_id = id.clone();
+    let hover_id = super::row_key(&id);
     div()
         .id(ix)
         .role(gpui::Role::ListItem)

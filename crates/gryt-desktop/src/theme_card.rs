@@ -1,25 +1,19 @@
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnimationExt, AnyElement, Context};
-use gryt_core::theme::document::{decode_gryt_theme, GrytTheme};
-use gryt_core::theme::library as lib;
+use gryt_core::theme::document::GrytTheme;
+use gryt_core::theme::library::{name_of, same, shared_line, theme_in, APPLIED, APPLY, IN_USE, NO_THEME, NO_THEME_TITLE, SAVE, SAVED};
 
 use crate::theme::rgb;
 use crate::ui::Release;
 use crate::{icons, theme as t, ui, Client};
 
 const COPIED_MS: i64 = 1_500;
-const UNNAMED: &str = "Shared theme";
 
 pub const PREVIEWING: &str = "Previewing";
 pub const REVERT: &str = "Revert";
 pub const REVERT_TIP: &str = "Revert (Esc)";
-pub const SAVE: &str = "Save and use it";
 pub const PREVIEW: &str = "Preview";
-pub const APPLY: &str = "Apply";
-pub const APPLIED: &str = "Applied";
-pub const NO_THEME_TITLE: &str = "Theme link";
-pub const NO_THEME: &str = "There is no theme in this link.";
 
 struct Trial {
     url: String,
@@ -29,26 +23,6 @@ struct Trial {
 
 static TRIAL: Mutex<Option<Trial>> = Mutex::new(None);
 static COPIED: Mutex<Option<(String, i64)>> = Mutex::new(None);
-
-pub fn is_theme_link(url: &str) -> bool {
-    url.strip_prefix(lib::GENERATOR).is_some_and(|rest| rest.is_empty() || rest.starts_with('?'))
-}
-
-pub fn theme_in(url: &str) -> Option<GrytTheme> {
-    is_theme_link(url).then(|| decode_gryt_theme(url)).flatten().map(|(theme, _)| theme)
-}
-
-pub fn only(body: &str) -> bool {
-    crate::chat::imessage::link_only(body) && gryt_core::links::extract_urls(body).first().is_some_and(|u| is_theme_link(u))
-}
-
-fn name_of(theme: &GrytTheme) -> String {
-    theme.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| UNNAMED.into())
-}
-
-fn same(a: &GrytTheme, b: &GrytTheme) -> bool {
-    GrytTheme { name: None, ..a.clone() } == GrytTheme { name: None, ..b.clone() }
-}
 
 pub fn trial() -> Option<GrytTheme> {
     TRIAL.lock().expect("theme trial").as_ref().map(|t| t.theme.clone())
@@ -86,7 +60,7 @@ pub fn keep() {
 }
 
 fn saved_id(theme: &GrytTheme) -> Option<String> {
-    crate::theme_library::saved().themes.iter().find(|e| same(&e.theme, theme)).map(|e| e.id.clone())
+    gryt_core::theme::library::saved_id(&crate::theme_library::saved(), theme)
 }
 
 fn in_use(theme: &GrytTheme) -> bool {
@@ -157,15 +131,6 @@ fn copy(key: String, url: String, cx: &mut Context<Client>) {
     cx.notify();
 }
 
-fn line(who: Option<&str>, mine: bool, state: &str) -> String {
-    let base = match who {
-        _ if mine => "Your theme".to_string(),
-        Some(who) if !who.is_empty() => format!("{who} shared a theme"),
-        _ => "Shared theme".to_string(),
-    };
-    if state.is_empty() { base } else { format!("{base} \u{b7} {state}") }
-}
-
 pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &mut Context<Client>) -> AnyElement {
     let width = crate::invite_card::WIDTH;
     let shell = || {
@@ -192,8 +157,8 @@ pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &
     let trying = TRIAL.lock().expect("theme trial").as_ref().is_some_and(|t| t.url == url);
     let using = !trying && in_use(&theme);
     let saved = !trying && !using && saved_id(&theme).is_some();
-    let state = if using { "In use" } else if saved { "Saved" } else { "" };
-    let status = if trying { muted().child(div().size(px(8.0)).rounded_full().bg(rgb(t::ACCENT))).child(PREVIEWING) } else { muted().child(line(who, mine, state)) };
+    let state = if using { IN_USE } else if saved { SAVED } else { "" };
+    let status = if trying { muted().child(div().size(px(8.0)).rounded_full().bg(rgb(t::ACCENT))).child(PREVIEWING) } else { muted().child(shared_line(who, mine, state)) };
 
     let key = format!("{ix}:{n}:{url}");
     let copied = COPIED.lock().expect("copied").as_ref().is_some_and(|(k, at)| *k == key && crate::now_ms() - at < COPIED_MS);
@@ -238,31 +203,4 @@ pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &
                 .child(div().flex().gap_2().child(main_button).child(copy_button)),
         )
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_lone_generator_link_is_a_theme_card() {
-        assert!(only("https://ui.gryt.chat/theme/generator?accent=8a3ffc&name=Simpvert"));
-        assert!(!only("try https://ui.gryt.chat/theme/generator?accent=8a3ffc"));
-        assert!(!only("https://ui.gryt.chat/theme/generatorx?accent=8a3ffc"));
-        assert!(!only("https://example.com/theme/generator?accent=8a3ffc"));
-    }
-
-    #[test]
-    fn the_link_carries_the_theme_and_its_name() {
-        let theme = theme_in("https://ui.gryt.chat/theme/generator?accent=8a3ffc&name=Simpvert").expect("a theme");
-        assert_eq!(name_of(&theme), "Simpvert");
-        assert!(theme_in("https://ui.gryt.chat/theme/generator").is_none());
-    }
-
-    #[test]
-    fn a_saved_copy_is_the_same_theme_under_another_name() {
-        let theme = theme_in("https://ui.gryt.chat/theme/generator?accent=8a3ffc&name=Simpvert").expect("a theme");
-        let renamed = GrytTheme { name: Some("Ours".into()), ..theme.clone() };
-        assert!(same(&theme, &renamed));
-    }
 }

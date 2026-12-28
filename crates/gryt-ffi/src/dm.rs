@@ -6,10 +6,10 @@ use gryt_core::transport::{Push, Request};
 use gryt_core::protocol::ms_to_iso;
 use gryt_core::push_client::PUSH_RELAY;
 use gryt_core::push_rules::{tap_target, Tap};
-use gryt_session::mls_dm::{self, DmEvent, Input, PushRequest};
+use gryt_session::mls_dm::{self, DmEvent, Input, Page, PushRequest};
 use gryt_session::storage::{load_push, Storage};
 use base64::Engine as _;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use gryt_session::state::ServerState;
 use serde_json::{json, Value};
@@ -35,7 +35,8 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
     let reactions = Reactions::default();
     let kept = reactions.clone();
     let mut limit = false;
-    rt.spawn(mls_dm::run(seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
+    crate::inbox::keep_keys(prefs.as_ref(), &host, &files);
+    rt.spawn(mls_dm::run(host.clone(), seed, nickname, Wire::new(requests_tx), store, commands, inputs_rx, pushes_rx, move |e| {
         match &e {
             DmEvent::Message { conversation_id, content: Content::Message { attachments, .. }, .. } => crate::sealed::keep(&files, conversation_id, crate::sealed::dm_keys(attachments.as_ref())),
             DmEvent::Message { conversation_id, sender, at, content: Content::ImportBundle { id, attachments }, .. } => crate::discord::open_bundle(&files, &bundles, conversation_id, sender, id, attachments, *at),
@@ -50,6 +51,22 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         let imported = match &e { DmEvent::Message { conversation_id, content: Content::Import { .. }, .. } => Some(conversation_id.clone()), _ => None };
         let mut st = state.lock().expect("state");
         let notices = notices(&mut st, &host, &e, &mut limit);
+        if matches!(&e, DmEvent::Requested | DmEvent::Ready { .. } | DmEvent::Message { .. } | DmEvent::Sent { .. } | DmEvent::Imported { .. }) {
+            let _ = bundles.send(Input::Latest);
+        }
+        if e == DmEvent::Requested {
+            return;
+        }
+        if let DmEvent::Latest { messages } = &e {
+            for (id, m) in messages {
+                gryt_session::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&host, id), last_line(m, &st.me));
+                gryt_session::let_in::store().written(&host, id, &ms_to_iso(m.sent_at));
+            }
+            drop(st);
+            let url = |id: &str, thumb: bool| crate::sealed::link(&files, id, thumb).unwrap_or_default();
+            return crate::contacts::push_lists(&events, Some(prefs.as_ref()), &host, &url);
+        }
+        let missed = notice_for(prefs.as_ref(), &st, &host, &e).and_then(|n| crate::inbox::add(Some(prefs.as_ref()), n));
         let mut event = match track(&kept, &st.me, &e) {
             Some((conversation_id, id)) => reactions_json(&st, &kept, &conversation_id, &id),
             None => event_json(e),
@@ -59,12 +76,51 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
         with_reactions(&st, &kept, &mut event);
         drop(st);
         push(&events, event);
+        missed.into_iter().for_each(|n| push(&events, n));
         notices.into_iter().for_each(|n| push(&events, n));
         if let Some(conversation_id) = imported {
             push(&events, json!({ "type": "dm_imported", "conversation_id": conversation_id }));
         }
     }));
     Mls { inputs, reactions, requests, pushes }
+}
+
+fn last_line(m: &dm_archive::Archived, me: &str) -> String {
+    let files = m.attachments.as_ref().is_some_and(|a| !a.is_empty());
+    let voice = m.text.trim().is_empty() && m.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
+    gryt_core::dm_rows::one_to_one_preview(&m.sender_id, if voice { gryt_core::voice_note::LINE } else { &m.text }, files, Some(me))
+}
+
+// One that came while the app was closed counts too. The banner is only for live ones.
+fn notice_for(store: &dyn Storage, st: &ServerState, host: &str, e: &DmEvent) -> Option<crate::inbox::Notice> {
+    let DmEvent::Message { conversation_id, sender, at, content: content @ Content::Message { id, text: written, attachments, .. }, .. } = e else { return None };
+    if *sender == st.me || crate::notify::silent(store, host, conversation_id) {
+        return None;
+    }
+    let text = gryt_core::mentions::plain_text(&dm_archive::notification_line(content)?, &|_, _| None);
+    let sender_name = st.members.iter().find(|m| m.id == *sender).map(|m| m.name.clone()).unwrap_or_default();
+    let (rows, keys): (Vec<_>, Vec<_>) = crate::sealed::dm_keys(attachments.as_ref()).into_iter().map(|(id, key)| (crate::sealed::row(&id, &key), key)).unzip();
+    let picture = rows.iter().zip(keys).find(|(row, _)| row.is_image());
+    Some(crate::inbox::Notice {
+        id: id.clone(),
+        kind: "dm".into(),
+        host: host.into(),
+        conversation_id: Some(conversation_id.clone()),
+        sender_id: Some(sender.clone()),
+        sender: sender_name,
+        text,
+        sent: crate::inbox::sent(written.trim().is_empty(), &rows).into(),
+        count: rows.len(),
+        picture: picture.as_ref().map(|(row, _)| crate::file_json(row, &|_, _| String::new())),
+        key: picture.map(|(_, key)| key),
+        at: *at,
+        ..Default::default()
+    })
+}
+
+pub fn find(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
+    let _ = inputs.send(Input::Find { query: command["query"].as_str().unwrap_or_default().into() });
+    None
 }
 
 // The desktop's notice line for each DM a problem touched, as `dm_notice` events.
@@ -193,7 +249,7 @@ fn with_reactions(st: &ServerState, reactions: &Reactions, event: &mut Value) {
 pub fn forward(inputs: &UnboundedSender<Input>, s: &Session, event: &Event) {
     let input = match event {
         Event::Ready => Input::Ready { scope: s.identity_scope(), me: s.server_user_id().unwrap_or_default(), mls: s.mls_capable() },
-        Event::Members(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) => Input::Session(event.clone()),
+        Event::Members(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) | Event::MessageRequests(_) => Input::Session(event.clone()),
         _ => return,
     };
     let _ = inputs.send(input);
@@ -268,7 +324,9 @@ pub fn history(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value
     let Some(conversation_id) = command.get("conversation_id").and_then(Value::as_str) else {
         return Some(json!({ "type": "error", "message": "dm_history needs a conversation_id" }));
     };
-    let _ = inputs.send(Input::History { conversation_id: conversation_id.into() });
+    let text = |key: &str| command[key].as_str().map(String::from);
+    let page = Page { from: text("from"), older: command["older"] == true, through: text("through"), pictures: command["pictures"] == true };
+    let _ = inputs.send(Input::History { conversation_id: conversation_id.into(), page });
     None
 }
 
@@ -308,16 +366,25 @@ pub fn push_open(store: &dyn Storage, command: &Value) -> Value {
         Some(Tap::Channel { id, at }) => json!({ "to": "channel", "id": id, "at": at }),
         None => Value::Null,
     };
+    // A friend request is counted from the friend list itself.
+    if let (Some(p), Some(host), false) = (&preview, state.host_for_tag(text("tag")), open["to"] == "friends") {
+        let kind = if open["to"] == "you" { "security" } else if p.dm { "dm" } else { "channel" };
+        let id = p.m.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| format!("push/{}", crate::now_ms()));
+        let conversation_id = open["id"].as_str().map(String::from);
+        crate::inbox::add(Some(store), crate::inbox::Notice { id, kind: kind.into(), host: host.to_string(), conversation_id, sender: p.t.clone(), place: p.s.clone(), text: p.b.clone(), at: crate::now_ms(), ..Default::default() });
+    }
     let preview = preview.map(|p| json!({ "t": p.t, "s": p.s, "b": p.b, "o": p.o, "m": p.m, "dm": p.dm }));
     json!({ "type": "push_preview", "tag": text("tag"), "host": state.host_for_tag(text("tag")), "preview": preview, "open": open })
 }
 
-pub fn contact_prefs(commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
+pub fn contact_prefs(commands: &UnboundedSender<Command>, host: &str, command: &Value) -> Option<Value> {
     let rule = |key: &str| command.get(key).and_then(Value::as_str).and_then(Rule::parse);
     let (Some(messages), Some(calls)) = (rule("messages"), rule("calls")) else {
         return Some(json!({ "type": "error", "message": "contact_prefs needs messages and calls: everyone, friends or nobody" }));
     };
-    let _ = commands.send(Command::SetContactPrefs(Prefs { messages, calls }));
+    let prefs = Prefs { messages, calls };
+    gryt_session::let_in::store().set_prefs(host, prefs);
+    let _ = commands.send(Command::SetContactPrefs(prefs));
     None
 }
 
@@ -326,7 +393,8 @@ fn with_blocks(st: &ServerState, event: &mut Value) {
         let files = o["files"].as_array().map_or(0, Vec::len);
         o["quote"] = json!(crate::markdown::quote(st, text.as_deref().unwrap_or(""), files));
         if let Some(t) = text.as_deref() {
-            o["links"] = json!(crate::previews::urls(t));
+            // Previews come from the server, which must not learn what an encrypted message links to.
+            o["links"] = json!(crate::previews::urls(t).into_iter().filter(|u| crate::cards::is_own(u)).collect::<Vec<_>>());
         }
         if let Some(d) = text.as_deref().and_then(|t| crate::markdown::draft(st, t)) {
             o["draft"] = json!(d);
@@ -342,7 +410,7 @@ fn with_blocks(st: &ServerState, event: &mut Value) {
             fill(event, t);
         }
         Some("dm_history") => {
-            for key in ["messages", "pending"] {
+            for key in ["messages", "parents", "pending"] {
                 for m in event[key].as_array_mut().into_iter().flatten() {
                     let t = text(&m["text"]);
                     fill(m, t);
@@ -357,16 +425,41 @@ fn files(attachments: Option<&serde_json::Map<String, Value>>) -> Value {
     crate::sealed::dm_keys(attachments).iter().map(|(id, k)| crate::file_json(&crate::sealed::row(id, k), &|_, _| String::new())).collect()
 }
 
+const PAGE: usize = 60;
+
+fn page_start(messages: &[dm_archive::Archived], page: &Page) -> usize {
+    let at = |id: &Option<String>| id.as_ref().and_then(|id| messages.iter().position(|m| m.message_id == *id));
+    let start = at(&page.from).map_or(messages.len().saturating_sub(PAGE), |i| i.saturating_sub(if page.older { PAGE } else { 0 }));
+    at(&page.through).map_or(start, |i| start.min(i.saturating_sub(PAGE / 3)))
+}
+
 fn event_json(e: DmEvent) -> Value {
     match e {
+        DmEvent::Requested | DmEvent::Latest { .. } => Value::Null,
+        DmEvent::Found { query, messages } => {
+            let needle = query.trim().to_lowercase();
+            let hit = |(c, m): (String, dm_archive::Archived)| json!({ "conversation_id": c, "message_id": m.message_id, "sender_id": m.sender_id, "text": gryt_core::dm_search::snippet(&m.text, &needle), "created_at": ms_to_iso(m.sent_at) });
+            json!({ "type": "dm_found", "query": query, "hits": messages.into_iter().map(hit).collect::<Vec<_>>() })
+        }
         DmEvent::Ready { device_id } => json!({ "type": "mls_ready", "device_id": device_id }),
         DmEvent::OtherIdentity { registered } => json!({ "type": "mls_other_identity", "registered": registered }),
         DmEvent::Removed => json!({ "type": "mls_removed" }),
         DmEvent::PushRegistered { dm_preview } => json!({ "type": "push_registered", "dm_preview": dm_preview }),
-        DmEvent::History { conversation_id, messages, pending } => {
-            let messages: Vec<Value> = messages.iter().map(|m| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from })).collect();
+        DmEvent::History { conversation_id, messages, page, .. } if page.pictures => {
+            let messages: Vec<Value> = messages.iter().filter(|m| m.attachments.is_some()).map(|m| json!({ "files": files(m.attachments.as_ref()) })).collect();
+            json!({ "type": "dm_pictures", "conversation_id": conversation_id, "messages": messages })
+        }
+        DmEvent::History { conversation_id, messages, pending, page } => {
+            let start = page_start(&messages, &page);
+            let importers: BTreeSet<&str> = messages.iter().filter(|m| m.imported_from.is_some()).map(|m| m.sender_id.as_str()).collect();
+            let importers = json!(importers);
+            let row = |m: &dm_archive::Archived| json!({ "id": m.message_id, "sender_id": m.sender_id, "text": m.text, "sent_at": m.sent_at, "created_at": ms_to_iso(m.sent_at), "files": files(m.attachments.as_ref()), "reply_to": m.reply_to, "edited": m.edited_at.is_some(), "imported_from": m.imported_from });
+            let (before, shown) = messages.split_at(start);
+            let answered: BTreeSet<&str> = shown.iter().filter_map(|m| m.reply_to.as_deref()).chain(pending.iter().filter_map(|o| o.reply_to.as_deref())).collect();
+            let parents: Vec<Value> = before.iter().filter(|m| answered.contains(m.message_id.as_str())).map(row).collect();
+            let messages: Vec<Value> = shown.iter().map(row).collect();
             let pending: Vec<Value> = pending.iter().map(|o| json!({ "id": o.id, "text": o.text, "at": o.at, "created_at": ms_to_iso(o.at), "reply_to": o.reply_to })).collect();
-            json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "pending": pending })
+            json!({ "type": "dm_history", "conversation_id": conversation_id, "messages": messages, "parents": parents, "pending": pending, "has_older": start > 0, "importers": importers })
         }
         DmEvent::Imported { conversation_id } => json!({ "type": "dm_imported", "conversation_id": conversation_id }),
         DmEvent::Message { conversation_id, seq, sender, device, at, content, live } => {
@@ -424,6 +517,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_history_opens_at_its_newest_page() {
+        let list: Vec<dm_archive::Archived> = (0..200).map(|i| serde_json::from_value(json!({ "messageId": format!("m{i}"), "sentAt": i, "senderId": "a", "text": "hi", "replyTo": (i == 199).then_some("m3") })).unwrap()).collect();
+        let id = |i: usize| Some(format!("m{i}"));
+        let start = |page: Page| page_start(&list, &page);
+        assert_eq!(start(Page::default()), 140);
+        assert_eq!(start(Page { from: id(140), ..Default::default() }), 140);
+        assert_eq!([start(Page { from: id(140), older: true, ..Default::default() }), start(Page { from: id(30), older: true, ..Default::default() })], [80, 0]);
+        assert_eq!([start(Page { from: id(140), through: id(50), ..Default::default() }), start(Page { from: id(20), through: id(50), ..Default::default() })], [30, 20]);
+        assert_eq!(start(Page { from: Some("gone".into()), ..Default::default() }), 140);
+        let e = event_json(DmEvent::History { conversation_id: "c".into(), messages: list.clone(), pending: vec![], page: Page::default() });
+        assert_eq!((e["messages"].as_array().unwrap().len(), &e["has_older"], &e["parents"][0]["id"]), (60, &json!(true), &json!("m3")));
+    }
+
+    #[test]
     fn a_dm_problem_gives_the_desktops_notice_and_a_history_copy_clears_it() {
         let (mut st, mut limit, host) = (ServerState::default(), false, "notices.test");
         let missing = DmEvent::Undecryptable { conversation_id: "c".into(), seq: 4, reason: "unreadable".into() };
@@ -454,10 +561,10 @@ mod tests {
     }
 
     #[test]
-    fn dm_text_carries_its_links_for_the_cards() {
-        let mut e = json!({ "type": "dm_history", "messages": [{ "text": "look https://github.com/a/b" }], "pending": [{ "text": "plain" }] });
+    fn only_gryts_own_links_in_a_dm_make_cards() {
+        let mut e = json!({ "type": "dm_history", "messages": [{ "text": "look https://gryt.chat/invite?host=a.example&code=x https://github.com/a/b" }], "pending": [{ "text": "plain" }] });
         with_blocks(&ServerState::default(), &mut e);
-        assert_eq!(e["messages"][0]["links"], json!(["https://github.com/a/b"]));
+        assert_eq!(e["messages"][0]["links"], json!(["https://gryt.chat/invite?host=a.example&code=x"]));
         assert_eq!(e["pending"][0]["links"], json!([]));
     }
 
@@ -469,7 +576,7 @@ mod tests {
         with_blocks(&st, &mut e);
         assert_eq!((&e["reply_to"], &e["quote"]), (&json!("m1"), &json!("yes please")));
         let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m3".into(), text: String::new(), reply_to: Some("m2".into()), at: 0 };
-        let mut h = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o] });
+        let mut h = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o], page: Page::default() });
         with_blocks(&st, &mut h);
         assert_eq!((&h["pending"][0]["reply_to"], &h["pending"][0]["quote"]), (&json!("m2"), &json!("a message")));
     }
@@ -486,7 +593,7 @@ mod tests {
         archive.apply("c", "u", None, Content::Message { id: "m1".into(), text: "old".into(), reply_to: None, attachments: None }, 1);
         archive.apply("c", "u", None, Content::Edit { id: "m1".into(), text: "new".into(), attachments: None }, 2);
         let messages = archive.conversations.get("c").cloned().unwrap_or_default();
-        let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![] });
+        let h = event_json(DmEvent::History { conversation_id: "c".into(), messages, pending: vec![], page: Page::default() });
         assert_eq!((&h["messages"][0]["text"], &h["messages"][0]["edited"]), (&json!("new"), &json!(true)));
     }
 
@@ -524,7 +631,7 @@ mod tests {
     #[test]
     fn waiting_messages_carry_a_time_the_apps_can_read() {
         let o = dm_archive::Outboxed { conversation_id: "c".into(), id: "m".into(), text: "hi".into(), reply_to: None, at: 1_764_806_400_000 };
-        let e = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o] });
+        let e = event_json(DmEvent::History { conversation_id: "c".into(), messages: vec![], pending: vec![o], page: Page::default() });
         assert_eq!(e["pending"][0]["created_at"], ms_to_iso(1_764_806_400_000));
         assert!(e["pending"][0]["created_at"].as_str().unwrap().starts_with("2025-12-04T"));
     }
@@ -534,7 +641,7 @@ mod tests {
         let st = ServerState { me: "me".into(), ..Default::default() };
         let kept = Reactions::default();
         let m: dm_archive::Archived = serde_json::from_value(json!({ "messageId": "m1", "sentAt": 1, "senderId": "them", "text": "hi", "reactions": [{ "src": "🦉", "amount": 1, "users": ["them"] }] })).unwrap();
-        assert_eq!(track(&kept, "me", &DmEvent::History { conversation_id: "c".into(), messages: vec![m], pending: vec![] }), None);
+        assert_eq!(track(&kept, "me", &DmEvent::History { conversation_id: "c".into(), messages: vec![m], pending: vec![], page: Page::default() }), None);
         let mut history = json!({ "type": "dm_history", "conversation_id": "c", "messages": [{ "id": "m1" }] });
         with_reactions(&st, &kept, &mut history);
         assert_eq!(history["messages"][0]["reactions"][0]["label"], "🦉, 1");

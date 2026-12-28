@@ -112,6 +112,11 @@ pub fn worn_chat(s: &Shared) -> Option<DmTheme> {
     chat(s.server_theme.as_deref()?)
 }
 
+// What the chat wears when the conversation has nothing of its own: the server's theme if it's worn, else the member's.
+pub fn everyday_chat(s: &Shared) -> Option<DmTheme> {
+    if s.panel != crate::Panel::Messages && worn(s).is_some() { worn_chat(s) } else { crate::appearance::own_chat() }
+}
+
 pub fn chat(raw: &str) -> Option<DmTheme> {
     let mut cache = CHATS.lock().expect("server chat themes");
     cache.entry(raw.to_string()).or_insert_with(|| st::chat(raw)).clone()

@@ -78,7 +78,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .children(code.split_whitespace().map(|g| div().w(px(416.0 / 4.0 - 8.0)).flex().justify_center().child(g.to_string()))),
             )
             .children(c.different.then(|| crate::pairing::alert(crate::pairing::Severity::Warning, format!("Don\u{2019}t trust this key. Somebody may be between you and {name}. Check again on another app or in person."))))
-            .children(compared.filter(|_| !c.different).map(|at| text(format!("You compared codes on {}.", crate::local(at).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()))))
+            .children(compared.filter(|_| !c.different).map(|at| text(gryt_core::trf!("You compared codes on {date}.", date = crate::at_pattern(at, gryt_core::lang::tr("{mon} {day}, {year}"))))))
             .into_any_element(),
     });
     let compared = code.as_ref().and_then(|(_, at)| *at).is_some();

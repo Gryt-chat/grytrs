@@ -34,7 +34,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .items_center()
                 .gap_3()
                 .mb_2()
-                .child(icons::icon(icons::WARNING_FILL, 24.0, 0xffa500))
+                .child(icons::icon(icons::WARNING_FILL, 24.0, t::WARNING_9))
                 .child(
                     div()
                         .text_size(px(18.0))

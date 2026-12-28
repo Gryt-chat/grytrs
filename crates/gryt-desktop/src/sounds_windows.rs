@@ -244,7 +244,7 @@ mod tests {
 
     #[test]
     fn the_bundled_connect_sound_decodes() {
-        let bytes: &'static [u8] = include_bytes!("../assets/sounds/connect.wav");
+        let bytes: &'static [u8] = include_bytes!("../assets/sounds/connect.mp3");
         let (rate, channels, samples) = super::decode(bytes).unwrap();
         assert!(rate >= 22050 && (1..=2).contains(&channels));
         let seconds = samples.len() as f32 / (rate as f32 * channels as f32);

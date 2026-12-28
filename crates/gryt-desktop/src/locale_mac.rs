@@ -48,15 +48,29 @@ fn rust_string(s: CFRef) -> String {
     }
 }
 
-fn language() -> CFRef {
-    // SAFETY: CoreFoundation calls on objects made and released here; the returned string is retained.
+pub fn preferred() -> Vec<String> {
+    // SAFETY: CoreFoundation calls on objects made and released here; each string is retained for rust_string to release.
     unsafe {
         let all = CFLocaleCopyPreferredLanguages();
-        let first = if !all.is_null() && CFArrayGetCount(all) > 0 { CFRetain(CFArrayGetValueAtIndex(all, 0)) } else { cf_string("en-US") };
-        if !all.is_null() {
-            CFRelease(all);
+        if all.is_null() {
+            return Vec::new();
         }
-        first
+        let out = (0..CFArrayGetCount(all)).map(|i| rust_string(CFRetain(CFArrayGetValueAtIndex(all, i)))).collect();
+        CFRelease(all);
+        out
+    }
+}
+
+// The app's language with the system's region, which is what picks 12 or 24 hours.
+fn locale_id(code: &str, system: Option<&str>) -> String {
+    let system = system.unwrap_or("en-US");
+    let base = |c: &str| c.split('-').next().unwrap_or_default().to_string();
+    if base(code) == base(system) {
+        return system.to_string();
+    }
+    match system.split('-').skip(1).find(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_uppercase())) {
+        Some(region) => format!("{}-{region}", base(code)),
+        None => code.to_string(),
     }
 }
 
@@ -88,13 +102,14 @@ fn pattern(locale: &str, skeleton: &str) -> String {
 }
 
 thread_local! {
-    static FORMATTERS: RefCell<HashMap<&'static str, usize>> = RefCell::new(HashMap::new());
+    static FORMATTERS: RefCell<HashMap<(&'static str, &'static str), usize>> = RefCell::new(HashMap::new());
 }
 
 pub fn format(ms: i64, skeleton: &'static str) -> String {
+    let code = gryt_core::lang::code();
     let formatter = FORMATTERS.with(|all| {
-        *all.borrow_mut().entry(skeleton).or_insert_with(|| {
-            let id = language();
+        *all.borrow_mut().entry((code, skeleton)).or_insert_with(|| {
+            let id = cf_string(&locale_id(code, preferred().first().map(String::as_str)));
             // SAFETY: CoreFoundation calls on objects made here; the formatter lives as long as the thread and is never released.
             unsafe {
                 let locale = CFLocaleCreate(std::ptr::null(), id);
@@ -115,6 +130,15 @@ pub fn format(ms: i64, skeleton: &'static str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dates_take_the_apps_language_and_the_systems_region() {
+        use super::locale_id;
+        assert_eq!(locale_id("nb", Some("nb-NO")), "nb-NO");
+        assert_eq!(locale_id("nb", Some("en-US")), "nb-US");
+        assert_eq!(locale_id("en", Some("zh-Hans-CN")), "en-CN");
+        assert_eq!((locale_id("en", None), locale_id("nb", Some("en"))), ("en-US".into(), "nb".into()));
+    }
+
     #[test]
     fn skeletons_resolve_as_chrome_writes_them() {
         // CLDR puts a narrow no-break space before the day period, and so does Chrome.

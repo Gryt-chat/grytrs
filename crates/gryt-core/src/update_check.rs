@@ -5,7 +5,8 @@ pub const MAC_MANIFEST: &str = "latest-mac-rs.yml";
 pub const WIN_MANIFEST: &str = "latest-win-rs.yml";
 pub const LINUX_MANIFEST: &str = "latest-linux-rs.yml";
 pub const MANIFEST: &str = if cfg!(windows) { WIN_MANIFEST } else if cfg!(target_os = "linux") { LINUX_MANIFEST } else { MAC_MANIFEST };
-pub const PACKAGE: &str = if cfg!(target_os = "linux") { ".AppImage" } else { ".zip" };
+// The first one a manifest has is used. Apps up to 1.1 only look for a .zip.
+pub const PACKAGES: &[&str] = if cfg!(target_os = "linux") { &[".AppImage"] } else { &[".tar.xz", ".zip"] };
 pub const INTERVAL_SECS: u64 = 10 * 60;
 pub const LAUNCH_DELAY_SECS: u64 = 10;
 
@@ -74,10 +75,13 @@ pub fn download_percent(got: u64, total: u64, expected: Option<u64>) -> Option<u
     Some((got.min(total) * 100 / total) as u32)
 }
 
-pub fn write_manifest(version: &str, zip_name: &str, bytes: &[u8], release_date: &str) -> String {
+// The zip goes first: it's the one `path` names.
+pub fn write_manifest(version: &str, files: &[(&str, &[u8])], release_date: &str) -> String {
     use base64::Engine as _;
-    let sha = base64::engine::general_purpose::STANDARD.encode(Sha512::digest(bytes));
-    format!("version: {version}\nfiles:\n  - url: {zip_name}\n    sha512: {sha}\n    size: {}\npath: {zip_name}\nsha512: {sha}\nreleaseDate: '{release_date}'\n", bytes.len())
+    let sha = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(Sha512::digest(bytes));
+    let listed: String = files.iter().map(|(name, bytes)| format!("  - url: {name}\n    sha512: {}\n    size: {}\n", sha(bytes), bytes.len())).collect();
+    let (name, bytes) = files[0];
+    format!("version: {version}\nfiles:\n{listed}path: {name}\nsha512: {}\nreleaseDate: '{release_date}'\n", sha(bytes))
 }
 
 #[cfg(test)]
@@ -106,11 +110,21 @@ mod tests {
     #[test]
     fn a_written_manifest_reads_back_and_checks_the_bytes() {
         let bytes = b"zip bytes";
-        let yml = write_manifest("1.13.0", "GrytRS-1.13.0-mac-arm64.zip", bytes, "2026-11-24T20:00:00.000Z");
+        let yml = write_manifest("1.13.0", &[("GrytRS-1.13.0-mac-arm64.zip", bytes)], "2026-11-24T20:00:00.000Z");
         let m = parse_manifest(&yml, ".zip").unwrap();
         assert_eq!((m.version.as_str(), m.url.as_str(), m.size), ("1.13.0", "GrytRS-1.13.0-mac-arm64.zip", Some(9)));
         assert!(matches(&m, bytes));
         assert!(!matches(&m, b"zip bytez"));
+    }
+
+    #[test]
+    fn an_old_app_takes_the_zip_and_a_new_one_the_smaller_file() {
+        let yml = write_manifest("1.3.0", &[("GrytRS-1.3.0-mac-arm64.zip", b"zip"), ("GrytRS-1.3.0-mac-arm64.tar.xz", b"xz bytes")], "2026-12-28T12:00:00.000Z");
+        let (zip, xz) = (parse_manifest(&yml, ".zip").unwrap(), parse_manifest(&yml, ".tar.xz").unwrap());
+        assert_eq!((zip.url.as_str(), xz.url.as_str()), ("GrytRS-1.3.0-mac-arm64.zip", "GrytRS-1.3.0-mac-arm64.tar.xz"));
+        assert!(matches(&zip, b"zip") && matches(&xz, b"xz bytes") && !matches(&zip, b"xz bytes"));
+        let old = write_manifest("1.1.6", &[("GrytRS-1.1.6-mac-arm64.zip", b"zip")], "2026-12-28T12:00:00.000Z");
+        assert!(parse_manifest(&old, ".tar.xz").is_none());
     }
 
     #[test]
@@ -124,7 +138,7 @@ mod tests {
     #[test]
     fn the_linux_manifest_names_an_appimage() {
         let bytes = b"appimage bytes";
-        let yml = write_manifest("1.13.0", "GrytRS-1.13.0-linux-x86_64.AppImage", bytes, "2026-11-24T20:00:00.000Z");
+        let yml = write_manifest("1.13.0", &[("GrytRS-1.13.0-linux-x86_64.AppImage", bytes)], "2026-11-24T20:00:00.000Z");
         let m = parse_manifest(&yml, ".AppImage").unwrap();
         assert_eq!(m.url, "GrytRS-1.13.0-linux-x86_64.AppImage");
         assert!(matches(&m, bytes));

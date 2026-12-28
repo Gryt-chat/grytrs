@@ -183,7 +183,78 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         }
         list = list.child(div().flex().child(host_button("host-another", icons::PLUS_BOLD, 14.0, h::HOST_ANOTHER, cx)));
     }
+    if crate::server_program::there() || crate::server_program::percent().is_some() {
+        list = list.child(program_section(cx));
+    }
     crate::user_settings::container().child(crate::user_settings::heading(gryt_core::user_settings::MY_SERVERS_TITLE)).child(list).into_any_element()
+}
+
+// One program runs them all, so this is said once and not on every card.
+fn program_section(cx: &mut Context<Client>) -> AnyElement {
+    let host = es::host_state();
+    let version = host.version.clone().or_else(crate::server_program::version);
+    let percent = crate::server_program::percent();
+    let (line, button) = match (percent, es::update_available()) {
+        (Some(p), _) => (Some(h::downloading(p)), None),
+        _ if host.updating => (Some(h::UPDATING.into()), None),
+        _ if host.waits_for_calls => (Some(h::waits_line(host.in_calls)), (host.in_calls > 0).then_some(h::UPDATE_NOW)),
+        (_, Some(v)) => (Some(h::update_line(&v)), Some(h::UPDATE)),
+        _ => (host.update_error.clone(), None),
+    };
+    let on = es::at_sign_in();
+    let small = |text: String| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text);
+    let update = button.map(|label| {
+        ui::button("server-program-update", ui::Tone::Primary, ui::Size::Small).child(label).on_release(cx.listener(|_, _, _, cx| {
+            es::update_now();
+            cx.notify();
+        }))
+    });
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .min_w_0()
+                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::PROGRAM_TITLE))
+                        .child(small(h::version_line(version.as_deref())))
+                        .children(line.map(small)),
+                )
+                .child(div().ml_auto().flex_none().children(update)),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .id("server-program-sign-in")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .child(ui::checkbox("server-program-sign-in-box", on))
+                        .child(div().text_size(px(t::TEXT_XS)).child(h::SIGN_IN))
+                        .on_release(move |_, _, _| es::set_at_sign_in(!on)),
+                )
+                .child(
+                    ui::button("server-program-remove", ui::Tone::Ghost, ui::Size::XSmall)
+                        .ml_auto()
+                        .child(icons::icon(icons::TRASH_SIMPLE_FILL, 12.0, t::MUTED))
+                        .child(h::REMOVE_PROGRAM)
+                        .on_release(|_, _, _| es::remove_program()),
+                ),
+        );
+    ui::surface(false).p_4().child(body).into_any_element()
 }
 
 pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>) -> AnyElement {

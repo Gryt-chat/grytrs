@@ -386,17 +386,13 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
     }
 }
 
-const HOT_TOAST_ERROR: u32 = 0xff4b4b;
-const HOT_TOAST_SUCCESS: u32 = 0x61d345;
-
-// react-hot-toast's own icons, which Gryt keeps for toast.success and toast.error.
 fn badge(tone: Tone) -> Option<gpui::Div> {
     let (fill, glyph) = match tone {
         Tone::Plain => return None,
-        Tone::Good => (HOT_TOAST_SUCCESS, crate::icons::CHECK_BOLD),
-        Tone::Bad => (HOT_TOAST_ERROR, crate::icons::X_BOLD),
+        Tone::Good => (t::SUCCESS_9, crate::icons::CHECK_BOLD),
+        Tone::Bad => (t::DANGER_9, crate::icons::X_BOLD),
     };
-    Some(div().flex_none().size(px(20.0)).rounded_full().bg(rgb(fill)).flex().items_center().justify_center().child(crate::icons::icon(glyph, 14.0, 0xffffff)))
+    Some(div().flex_none().size(px(20.0)).rounded_full().bg(rgb(fill)).flex().items_center().justify_center().child(crate::icons::icon(glyph, 14.0, 0x0c0a20)))
 }
 const SERVER_TOAST_TEXT: f32 = 13.0;
 

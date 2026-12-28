@@ -181,6 +181,11 @@ impl Phone {
     }
 }
 
+pub fn new_id() -> String {
+    let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
+    gryt_core::bug_report::uuid_v4(random)
+}
+
 impl Deps for Phone {
     fn send(&self, content: Content) -> Result<(), String> {
         let attachment_ids = match &content {
@@ -258,8 +263,7 @@ impl Deps for Phone {
     }
 
     fn new_id(&self) -> String {
-        let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
-        gryt_core::bug_report::uuid_v4(random)
+        new_id()
     }
 
     fn already_has(&self, entry_id: &str) -> bool {

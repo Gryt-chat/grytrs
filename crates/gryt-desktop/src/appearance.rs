@@ -70,6 +70,15 @@ pub fn own_theme() -> gryt_core::theme::document::GrytTheme {
     let saved = SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref());
     saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone())
 }
+
+// The picture that comes with the app's own theme when it's a painted one.
+pub fn own_chat() -> Option<gryt_core::dm_theme::DmTheme> {
+    if DRAFT.lock().expect("theme draft").is_some() || crate::theme_card::trial().is_some() {
+        return None;
+    }
+    gryt_core::dm_theme_art::app_theme(&crate::local_store::get_item(ACTIVE_KEY)?).map(|a| a.chat.clone())
+}
+
 static DARK: AtomicBool = AtomicBool::new(true);
 static DM_THEME: std::sync::Mutex<Option<gryt_core::dm_theme::DmTheme>> = std::sync::Mutex::new(None);
 static DM_LOOK: std::sync::RwLock<Option<gryt_core::dm_theme::Look>> = std::sync::RwLock::new(None);
@@ -163,15 +172,11 @@ pub fn refresh() {
         if d.modes.is_some() { gryt_core::dm_theme::Look { art: dm_picture(), ..look } } else { look }
     });
     let worn = dm.map(|d| gryt_core::dm_theme::app_vars(&d, mode)).unwrap_or_default();
-    // The fainter greys belong to the app's own surfaces; on a chat's they'd fall under 4.5:1.
-    if let Some(muted) = worn.get("--gryt-neutral-11") {
-        vars.extend(["--gryt-neutral-9", "--gryt-neutral-10"].map(|k| (k.to_string(), muted.clone())));
-    }
-    // Hovered rows and pills take the chat's own surface, where its grey text is known to read.
-    if let Some(surface) = worn.get("--gryt-surface") {
-        vars.extend(["--gryt-neutral-4", "--gryt-surface-hover"].map(|k| (k.to_string(), surface.clone())));
-    }
+    let painted = worn.contains_key("--gryt-surface");
     vars.extend(worn);
+    if painted {
+        gryt_core::dm_theme::fit_to_ground(&mut vars, mode);
+    }
     t::apply(&vars);
     DARK.store(dark, Ordering::Relaxed);
     crate::addons::theme_changed();

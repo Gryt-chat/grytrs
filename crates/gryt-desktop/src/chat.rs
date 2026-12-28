@@ -12,9 +12,12 @@ use crate::previews;
 use crate::markdown::{self, Kind};
 
 const MD_BODY: f32 = 16.0;
-mod bubbles;
+pub(crate) mod bubbles;
 pub(crate) mod imessage;
 use crate::theme as t;
+use gryt_core::webhook_cards;
+use gryt_core::lang::tr;
+use gryt_core::{trf, trn};
 use crate::{clock, Client, Panel, Shared};
 
 fn avatar(m: &Message, view: &Shared, size: f32, cx: &mut Context<Client>) -> AnyElement {
@@ -26,7 +29,7 @@ fn avatar_keyed(m: &Message, view: &Shared, size: f32, key: String, cx: &mut Con
     let file = member.and_then(|r| r.avatar.clone()).or_else(|| m.sender_avatar_file_id.clone()).unwrap_or_default();
     let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
     let name = member.map(|r| r.name.clone()).or_else(|| m.sender_nickname.clone()).unwrap_or_default();
-    if m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:")) {
+    if webhook_cards::from_webhook(m.sender_id.as_deref()) {
         let frame = crate::ui::avatar_frame(size);
         return match picture {
             Some(image) => frame.child(gpui::img(image).size(px(size)).rounded(px(t::radius_full()))),
@@ -34,7 +37,7 @@ fn avatar_keyed(m: &Message, view: &Shared, size: f32, key: String, cx: &mut Con
         }
         .into_any_element();
     }
-    let moving = member.filter(|_| crate::chat_motion::hovered(&m.message_id)).and_then(|r| crate::member_card::moving_face(view, r, picture.clone()));
+    let moving = member.filter(|_| crate::chat_motion::hovered(&row_key(&m.message_id))).and_then(|r| crate::member_card::moving_face(view, r, picture.clone()));
     let face = match moving {
         Some(face) => crate::ui::avatar_frame(size).child(face),
         None => crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size),
@@ -215,7 +218,7 @@ pub(crate) fn block(
             .into_any_element(),
         Kind::Quote => div()
             .flex()
-            .child(div().w(px(3.0)).flex_none().bg(if inked { colour } else { rgb(t::ACCENT_9) }))
+            .child(div().w(px(3.0)).flex_none().bg(if inked { colour } else { rgb(t::ACCENT_11) }))
             .child(
                 div()
                     .pl_3()
@@ -647,6 +650,44 @@ const SQUARE: f32 = 180.0;
 const GRID_GAP: f32 = 4.0;
 const SHOWN: usize = 8;
 
+fn failed_picture(id: impl Into<gpui::ElementId>, url: &str, (w, h): (f32, f32), message: String, file: String, cx: &mut Context<Client>) -> AnyElement {
+    let url = url.to_string();
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label("Image didn\u{2019}t load. Try again")
+        .flex()
+        .flex_none()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(t::radius_md()))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_4))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
+        .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image didn\u{2019}t load"))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT_11)).child("Try again"))
+        .on_release(cx.listener(move |_, _, _, cx| {
+            images::cache().retry(&url);
+            cx.notify();
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                this.open_menu(e.position, &message, Some(file.clone()));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
 fn grid_tile(
     ix: usize,
     a: usize,
@@ -663,6 +704,9 @@ fn grid_tile(
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     let ready = !file.processing;
+    if let Some(url) = url.as_deref().filter(|u| ready && more == 0 && images::cache().gave_up(u)) {
+        return failed_picture(("tile", (ix * 16 + a) as u64), url, (SQUARE, SQUARE), menu_message, menu_file, cx);
+    }
     div()
         .id(("tile", (ix * 16 + a) as u64))
         .relative()
@@ -716,7 +760,7 @@ pub(crate) fn file_card(
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let url = view.file_url(&file.file_id, false);
+    let (file_id, save_name) = (file.file_id.clone(), crate::sealed_files::save_name(file));
     let size = file.human_size();
     let mime = file.mime.clone().unwrap_or_default();
     div()
@@ -741,7 +785,7 @@ pub(crate) fn file_card(
                 .size(px(40.0))
                 .rounded(px(t::radius_md()))
                 .bg(rgb(t::NEUTRAL_4))
-                .child(icons::icon(file_glyph(&mime), 24.0, t::ACCENT_9)),
+                .child(icons::icon(file_glyph(&mime), 24.0, t::ACCENT_11)),
         )
         .child(
             div()
@@ -776,11 +820,7 @@ pub(crate) fn file_card(
                 .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::NEUTRAL_11)),
         )
         .on_release(
-            cx.listener(move |_, _, _, cx| {
-                if let Some(url) = &url {
-                    crate::sealed_files::open_url(cx, url);
-                }
-            }),
+            cx.listener(move |this, _, _, cx| crate::sealed_files::save_as(this, &file_id, &save_name, cx)),
         )
         .into_any_element()
 }
@@ -820,6 +860,9 @@ fn single_image(
     let picture = url.as_deref().filter(|_| !file.processing).and_then(|url| images::cache().get(url));
     let Some(image) = picture else {
         let (w, h) = size.unwrap_or((320.0, 240.0));
+        if let Some(url) = url.as_deref().filter(|u| !file.processing && images::cache().gave_up(u)) {
+            return failed_picture(("single-failed", ix as u64), url, (w.max(120.0), h.max(96.0)), message.to_string(), file.file_id.clone(), cx);
+        }
         return div()
             .id(("single-waiting", ix as u64))
             .when(file.processing, |d| d.role(gpui::Role::Image).aria_label(format!("{} is still being processed", file.name())))
@@ -1076,7 +1119,7 @@ fn action(
         .rounded(px(t::radius_sm()))
         .cursor_pointer()
         .text_color(rgb(colour))
-        .when(label != "Search", |d| d.hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12))))
+        .when(label != "Search", |d| d.hover(|d| d.bg(rgba(t::NEUTRAL_A4)).text_color(rgb(t::NEUTRAL_12))))
         .child(icons::icon(glyph, 16.0, colour))
         .on_release(
             cx.listener(move |this, _, window, cx| {
@@ -1136,7 +1179,8 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
     if chips.is_empty() && room <= 0.0 {
         return None;
     }
-    let probe = format!("reactions:{id}");
+    let key = row_key(&id);
+    let probe = format!("reactions:{key}");
     let row = div()
         .relative()
         .flex_none()
@@ -1157,7 +1201,7 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
             let card = ReactionCard::new(&r.src, usize::try_from(r.amount).unwrap_or(0), &r.users, view);
             let chip = crate::fade::fill(div().id(("react", (i + 1) as u64)), rgb(fill), rgb(hover_fill))
                 .border(rgb(edge), rgb(hover_edge))
-                .aria_label(format!("{}, {} by {who}", card.label, r.amount))
+                .aria_label(trf!("{emoji}, {count} by {names}", emoji = card.label, count = r.amount, names = who))
                 .tooltip(move |_, cx| cx.new(|_| card.clone()).into())
                 .flex()
                 .items_center()
@@ -1182,14 +1226,14 @@ fn reaction_pills(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Optio
             div().h(px(28.0)).flex().items_center().opacity(a.clamp(0.0, 1.0)).child(chip)
         }))
         .when(can_react, |d| {
-            let shown = crate::chat_motion::amount(&format!("add:{id}"), crate::chat_motion::hovered(&id) || view.picking_for.as_deref() == Some(id.as_str()), gryt_core::spring::QUICK);
+            let shown = crate::chat_motion::amount(&format!("add:{key}"), crate::chat_motion::hovered(&key) || view.picking_for.as_deref() == Some(id.as_str()), gryt_core::spring::QUICK);
             let on = id.clone();
             d.child(
                 crate::fade::fill(div().id("react-add"), rgb(t::NEUTRAL_3), rgb(t::NEUTRAL_4))
                     .border(rgb(t::NEUTRAL_5), rgb(t::NEUTRAL_6))
-                    .child(crate::probe::probe(format!("react-add:{id}")))
-                    .aria_label("Add reaction")
-                    .tooltip(crate::ui::tip("Add reaction".to_string()))
+                    .child(crate::probe::probe(format!("react-add:{key}")))
+                    .aria_label(tr("Add reaction"))
+                    .tooltip(crate::ui::tip(tr("Add reaction").to_string()))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1241,7 +1285,7 @@ impl ReactionCard {
             .map(|id| {
                 let member = view.members.iter().find(|p| &p.id == id);
                 let known = member.map(|p| p.name.clone()).filter(|n| !n.is_empty());
-                let name = if *id == view.me { "You".to_string() } else { known.unwrap_or_else(|| "Someone".into()) };
+                let name = if *id == view.me { tr("You").to_string() } else { known.unwrap_or_else(|| tr("Someone").into()) };
                 let picture = member.and_then(|p| p.avatar.clone()).and_then(|f| view.file_url(&f, true)).and_then(|url| images::cache().get(&url));
                 (name, member.and_then(|p| p.worn.clone()), picture)
             })
@@ -1253,7 +1297,7 @@ impl ReactionCard {
 impl gpui::Render for ReactionCard {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let face = reaction_face_on(&self.src, 32.0, &self.base, cx).unwrap_or_else(|| div().text_size(px(28.0)).child(self.src.clone()).into_any_element());
-        let count = if self.amount == 1 { "1 reaction".to_string() } else { format!("{} reactions", self.amount) };
+        let count = trn!(self.amount, "{count} reaction", "{count} reactions");
         let more = self.amount.saturating_sub(self.people.len());
         div()
             .w(px(240.0))
@@ -1396,12 +1440,13 @@ fn emoji_cell(
                         None => format!("unicode:{src}"),
                     };
                     this.card_edit.draft.card_style.p_emoji = Some(id);
-                } else if on == COMPOSER_EMOJI {
+                } else if on == COMPOSER_EMOJI || on == THREAD_EMOJI {
                     let text = format!("{src} ");
-                    match &custom {
-                        Some(custom) => this.composer.update(cx, |c, cx| c.insert_custom(custom, window, cx)),
-                        None => this.composer.update(cx, |c, cx| c.insert_at_caret(&text, window, cx)),
-                    }
+                    let field = if on == THREAD_EMOJI { &this.thread_composer } else { &this.composer };
+                    field.update(cx, |c, cx| match &custom {
+                        Some(custom) => c.insert_custom(custom, window, cx),
+                        None => c.insert_at_caret(&text, window, cx),
+                    });
                 } else {
                     this.react(&on, &src);
                 }
@@ -1414,6 +1459,19 @@ fn emoji_cell(
 
 pub const CARD_EMOJI: &str = "card-emoji";
 pub const COMPOSER_EMOJI: &str = "composer-emoji";
+pub const THREAD_EMOJI: &str = "thread-emoji";
+
+// A message can be drawn in the chat and in the panel beside it at once; each has its own hover and places.
+fn row_key(id: &str) -> String {
+    match crate::text_select::current_panel() {
+        crate::text_select::Panel::Main => id.to_string(),
+        crate::text_select::Panel::Thread => format!("thread-{id}"),
+    }
+}
+
+pub fn picker_triggers(id: &str) -> Vec<String> {
+    ["react-add:", "msg-bar:", "react-add:thread-", "msg-bar:thread-"].iter().map(|at| format!("{at}{id}")).collect()
+}
 
 pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.picking_for.clone()?;
@@ -1431,8 +1489,8 @@ pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Comp
             .into_any_element(),
         );
     }
-    let anchor = if id == COMPOSER_EMOJI {
-        crate::probe::bounds(COMPOSER_EMOJI)?
+    let anchor = if id == COMPOSER_EMOJI || id == THREAD_EMOJI {
+        crate::probe::bounds(&id)?
     } else {
         // The button that opened it; the bubble's hover menu and the debug socket have none.
         view.picking_from.as_deref().and_then(crate::probe::bounds).map_or_else(|| crate::probe::bounds(&format!("msg-box:{id}")), Some)?
@@ -1472,7 +1530,8 @@ fn picker(
     let id = message_id.to_string();
     let card = message_id == CARD_EMOJI;
     let customs = crate::custom_emoji::cache().get(&view.http_base());
-    let foreign = if message_id == COMPOSER_EMOJI { view.foreign_emojis() } else { Vec::new() };
+    let writes = message_id == COMPOSER_EMOJI || message_id == THREAD_EMOJI;
+    let foreign = if writes { view.foreign_emojis() } else { Vec::new() };
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
     let sections: Vec<(&str, &str, Vec<Cell>)> = if searching {
@@ -1483,11 +1542,11 @@ fn picker(
             .chain(foreign.iter().flat_map(|(_, list)| crate::custom_emoji::filter(list, &query).into_iter().cloned().map(Cell::Foreign)))
             .chain(crate::emoji::search(&query, 0).into_iter().map(Cell::Glyph))
             .collect();
-        vec![("Search results", icons::SPARKLE_BOLD, hits)]
+        vec![(tr("Search results"), icons::SPARKLE_BOLD, hits)]
     } else {
         let mut all = Vec::new();
         if !customs.is_empty() {
-            all.push(("This server", icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
+            all.push((tr("This server"), icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
         }
         for (name, list) in &foreign {
             all.push((name.as_str(), icons::HARD_DRIVES_FILL, list.iter().cloned().map(Cell::Foreign).collect()));
@@ -1500,9 +1559,9 @@ fn picker(
             })
             .collect();
         if !card {
-            all.push(("Recently used", icons::CLOCK_BOLD, recent));
+            all.push((tr("Recently used"), icons::CLOCK_BOLD, recent));
         }
-        all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, emoji_group_icon(g.label), g.items.iter().map(Cell::Glyph).collect())));
+        all.extend(crate::emoji::GROUPS.iter().map(|g| (tr(g.label), emoji_group_icon(g.label.english()), g.items.iter().map(Cell::Glyph).collect())));
         all
     };
     let count: usize = sections.iter().map(|s| s.2.len()).sum();
@@ -1519,7 +1578,7 @@ fn picker(
         .unwrap_or(0);
     let rail: Vec<(&'static str, usize)> = sections.iter().zip(&starts).map(|(s, &ix)| (s.1, ix)).collect();
 
-    let triggers = if card { vec![CARD_EMOJI.to_string()] } else if message_id == COMPOSER_EMOJI { vec![COMPOSER_EMOJI.to_string()] } else { vec![format!("msg-bar:{message_id}"), format!("react-add:{message_id}")] };
+    let triggers = if card || writes { vec![message_id.to_string()] } else { picker_triggers(message_id) };
     div()
         .on_mouse_down_out(cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
             if triggers.iter().any(|k| crate::probe::bounds(k).is_some_and(|b| b.contains(&e.position))) {
@@ -1639,7 +1698,7 @@ fn picker(
                                         .p_6()
                                         .text_size(px(t::TEXT_SM))
                                         .text_color(rgb(t::MUTED))
-                                        .child("No emoji found")
+                                        .child(tr("No emoji found"))
                                         .into_any_element(),
                                 );
                             }
@@ -1663,10 +1722,9 @@ fn picker(
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child(if searching {
-                            let n = count;
-                            format!("{n} result{}", if n == 1 { "" } else { "s" })
+                            trn!(count, "{count} result", "{count} results")
                         } else {
-                            format!("{count} emoji")
+                            trf!("{count} emoji", count)
                         }),
                 ),
         )
@@ -1789,7 +1847,7 @@ pub(crate) fn poll_card(
                     .text_left()
                     .rounded(px(12.0))
                     .border_1()
-                    .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 }))
+                    .border_color(rgb(if picked { t::ACCENT_11 } else { t::NEUTRAL_6 }))
                     .bg(rgb(t::NEUTRAL_2))
                     .text_color(rgb(t::NEUTRAL_12))
                     .overflow_hidden();
@@ -1967,21 +2025,6 @@ fn webhook_cards(
     )
 }
 
-fn card_colour(colour: Option<&str>) -> Option<u32> {
-    let hex = colour?.strip_prefix('#')?;
-    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
-        .then(|| u32::from_str_radix(hex, 16).ok())
-        .flatten()
-}
-
-fn openable(url: Option<&str>) -> Option<String> {
-    let url = url?.trim();
-    let rest = ["http://", "https://"]
-        .iter()
-        .find_map(|p| url.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &url[p.len()..]))?;
-    (!rest.is_empty() && !rest.chars().any(char::is_whitespace)).then(|| url.to_string())
-}
-
 fn card_dot(colour: u32) -> AnyElement {
     div()
         .flex_none()
@@ -2000,8 +2043,8 @@ fn webhook_card(
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let colour = card_colour(card.color.as_deref()).unwrap_or(t::BORDER);
-    let card_url = card.title.as_ref().and_then(|_| openable(card.url.as_deref()));
+    let colour = webhook_cards::colour(card.color.as_deref()).unwrap_or(t::BORDER);
+    let card_url = card.title.as_ref().and_then(|_| webhook_cards::openable(card.url.as_deref()));
     let thumbnail = card
         .thumbnail_file_id
         .as_deref()
@@ -2041,7 +2084,7 @@ fn webhook_card(
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::MUTED))
             .child(author.name.clone());
-        let name = match openable(author.url.as_deref()) {
+        let name = match webhook_cards::openable(author.url.as_deref()) {
             Some(url) => name
                 .cursor_pointer()
                 .hover(|s| s.underline())
@@ -2318,7 +2361,7 @@ fn link_card(
         .image_id
         .as_deref()
         .and_then(|id| view.preview_image_url(id))
-        .or_else(|| crate::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)));
+        .or_else(|| gryt_core::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)));
     let picture = src.as_deref().and_then(|src| images::cache().get(src));
     let sized = data.image_width.zip(data.image_height).filter(|&(w, h)| w > 0 && h > 0);
     let failed = src.as_deref().is_some_and(|src| images::cache().state(src) == Some("failed"));
@@ -2500,7 +2543,7 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
                 .w(gpui::relative(w))
                 .h(px(h))
                 .rounded(px(t::radius_sm()))
-                .bg(rgba(0xffffff17)),
+                .bg(rgba(t::NEUTRAL_A4)),
         )
     };
     div()
@@ -2563,23 +2606,95 @@ fn menu_item(
         .into_any_element()
 }
 
-fn png_clipboard(image: &gpui::Image, cx: &mut gpui::App) -> Option<gpui::ClipboardItem> {
-    let frame = image.to_image_data(cx.svg_renderer()).ok()?;
-    let size = frame.size(0);
-    let mut rgba = frame.as_bytes(0)?.to_vec();
-    rgba.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-    let buffer = image::RgbaImage::from_raw(size.width.0 as u32, size.height.0 as u32, rgba)?;
-    let mut png = Vec::new();
-    buffer.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
-    Some(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::Png, png)))
-}
-
 fn menu_rule() -> AnyElement {
     div()
         .my_1()
         .h(px(1.0))
         .bg(rgb(t::BORDER))
         .into_any_element()
+}
+
+// What a file offers on a right-click, on its message and in the lightbox.
+fn file_items(view: &Shared, file: &str, picture: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let local = images::local_allowed(file);
+    let Some(url) = local.then(|| file.to_string()).or_else(|| view.file_url(file, false)) else { return Vec::new() };
+    let mut items = Vec::new();
+    if picture {
+        let from = url.clone();
+        items.push(menu_item(
+            "menu-copy-image",
+            icons::IMAGE_FILL,
+            "Copy Image".into(),
+            t::TEXT,
+            move |this, _, cx| {
+                let why = match images::cache().get(&from) {
+                    None => "The image hasn\u{2019}t loaded yet.",
+                    Some(image) if crate::picture_copy::copy(&image, cx).is_none() => "Couldn\u{2019}t copy the image.",
+                    Some(_) => return,
+                };
+                crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("copy-image", why, crate::toasts::Tone::Bad, crate::now_ms()));
+            },
+            cx,
+        ));
+    }
+    let (save, name) = (file.to_string(), crate::sealed_files::name_of(view, file));
+    items.push(menu_item("menu-save", icons::DOWNLOAD_SIMPLE_FILL, "Save As".into(), t::TEXT, move |this, _, cx| crate::sealed_files::save_as(this, &save, &name, cx), cx));
+    if !local && !url.starts_with(crate::sealed_files::PREFIX) {
+        let copy = url.clone();
+        items.push(menu_item(
+            "menu-copy-link",
+            icons::COPY_FILL,
+            "Copy Link".into(),
+            t::TEXT,
+            move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())),
+            cx,
+        ));
+        items.push(menu_rule());
+        items.push(menu_item("menu-open", icons::ARROW_SQUARE_OUT_FILL, "Open in Browser".into(), t::TEXT, move |_, _, cx| cx.open_url(&url), cx));
+    }
+    items
+}
+
+fn report_item(view: &Shared, m: &crate::Message, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let mls_row = view.panel == Panel::Messages && view.dm_open.is_some() && view.mls.is_some() && !view.dm_group;
+    // The server has no copy of an MLS row, so it takes the reporter's, and only when server:info says so.
+    let reportable = !mls_row || (view.mls_reports && !mine && !m.waiting && !m.failed);
+    let id = m.message_id.clone();
+    (reportable && view.may_here("report_messages")).then(|| menu_item("menu-report", icons::FLAG_FILL, "Report".into(), t::TEXT, move |this, _, _| this.report_message(&id), cx))
+}
+
+pub fn lightbox_menu(view: &Shared, file: &str, picture: bool, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Client>) -> AnyElement {
+    let mut items = file_items(view, file, picture, cx);
+    if let Some(m) = view.messages.iter().find(|m| m.files().iter().any(|a| a.file_id == file)) {
+        items.extend(report_item(view, m, cx));
+    }
+    // A press that shuts the menu shouldn't also zoom or shut the lightbox.
+    div().absolute().inset_0().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu_layer(at, |d, _| d.children(items), cx)).into_any_element()
+}
+
+fn menu_layer(at: gpui::Point<gpui::Pixels>, fill: impl FnOnce(gpui::Div, &mut Context<Client>) -> gpui::Div, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    let shut = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Client>| {
+        this.close_menu();
+        cx.notify();
+    };
+    crate::ui::backdrop("menu-backdrop").on_mouse_down(MouseButton::Left, cx.listener(shut)).on_mouse_down(MouseButton::Right, cx.listener(shut)).child(crate::ui::edge_padded(
+        at + gpui::point(px(2.0), px(2.0)),
+        gpui::Anchor::TopLeft,
+        fill(
+            div()
+                .flex()
+                .flex_col()
+                .min_w(px(180.0))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(crate::probe::probe(MENU_PANEL))
+                .p_2()
+                .rounded(px(t::radius_popup()))
+                .map(crate::ui::glass)
+                .text_color(rgb(t::TEXT)),
+            cx,
+        ),
+    ))
 }
 
 pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -2593,7 +2708,6 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
     let may_moderate = view.may_here("manage_messages");
     let can_react = may_react(view, &m);
     let pinned = m.is_pinned();
-    let url = menu.file.as_ref().and_then(|f| view.file_url(f, false));
 
     let id = m.message_id.clone();
     let body = m.body().to_string();
@@ -2606,54 +2720,12 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
         items.push(menu_item("menu-go-to", icons::ARROW_RIGHT_BOLD, gryt_core::storage::GO_TO.into(), t::TEXT, move |this, _, _| this.jump_to_message(&go), cx));
         items.push(menu_rule());
     }
-    if let Some(url) = url.clone() {
-        let picture = menu.file.as_deref().and_then(|f| m.files().iter().find(|a| a.file_id == f)).is_some_and(|a| a.is_image());
-        if let Some(image) = picture.then(|| images::cache().get(&url)).flatten() {
-            items.push(menu_item(
-                "menu-copy-image",
-                icons::IMAGE_FILL,
-                "Copy Image".into(),
-                t::TEXT,
-                move |_, _, cx| {
-                    if let Some(item) = png_clipboard(&image, cx) {
-                        cx.write_to_clipboard(item);
-                    }
-                },
-                cx,
-            ));
-        }
-        let save = url.clone();
-        items.push(menu_item(
-            "menu-save",
-            icons::CLOUD_ARROW_DOWN_FILL,
-            "Save As".into(),
-            t::TEXT,
-            move |_, _, cx| crate::sealed_files::open_url(cx, &save),
-            cx,
-        ));
-        if !url.starts_with(crate::sealed_files::PREFIX) {
-            let copy = url.clone();
-            items.push(menu_item(
-                "menu-copy-link",
-                icons::COPY_FILL,
-                "Copy Link".into(),
-                t::TEXT,
-                move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
-                },
-                cx,
-            ));
+    if let Some(file) = menu.file.as_deref() {
+        let of_file = file_items(view, file, m.files().iter().any(|a| a.file_id == file && a.is_image()), cx);
+        if !of_file.is_empty() {
+            items.extend(of_file);
             items.push(menu_rule());
-            items.push(menu_item(
-                "menu-open",
-                icons::ARROW_SQUARE_OUT_FILL,
-                "Open in Browser".into(),
-                t::TEXT,
-                move |_, _, cx| crate::sealed_files::open_url(cx, &url),
-                cx,
-            ));
         }
-        items.push(menu_rule());
     }
 
     if let Some(selected) = crate::text_select::copied_in(&id) {
@@ -2676,21 +2748,16 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
             cx,
         ));
     }
+    let chain = menu.chain;
     items.push(menu_item(
         "menu-reply",
         icons::ARROW_BEND_UP_LEFT_FILL,
         "Reply".into(),
         t::TEXT,
-        move |this, window, cx| this.reply_to(&reply_id, window, cx),
+        move |this, window, cx| this.reply_from(chain, &reply_id, window, cx),
         cx,
     ));
-    let replies = view.thread_summaries.reply_count(&id);
-    if replies.is_some() || view.may_here("send_messages") {
-        let label = match replies {
-            Some(0) => "Open thread".to_string(),
-            Some(n) => format!("Open thread ({n})"),
-            None => "Start thread".to_string(),
-        };
+    if let Some(label) = crate::thread_panel::offered(view, &id, chain) {
         let root = id.clone();
         items.push(menu_item(
             "menu-thread",
@@ -2721,20 +2788,7 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
             cx,
         ));
     }
-    let mls_row = view.panel == Panel::Messages && view.dm_open.is_some() && view.mls.is_some() && !view.dm_group;
-    // The server has no copy of an MLS row, so it takes the reporter's, and only when server:info says so.
-    let reportable = !mls_row || (view.mls_reports && !mine && !m.waiting && !m.failed);
-    if reportable && view.may_here("report_messages") {
-        let report_id = id.clone();
-        items.push(menu_item(
-            "menu-report",
-            icons::FLAG_FILL,
-            "Report".into(),
-            t::TEXT,
-            move |this, _, _| this.report_message(&report_id),
-            cx,
-        ));
-    }
+    items.extend(report_item(view, &m, cx));
     if may_moderate || (mine && view.may_here("delete_own_messages")) {
         items.push(menu_item(
             "menu-delete",
@@ -2747,34 +2801,8 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
     }
 
     Some(
-        crate::ui::backdrop("menu-backdrop")
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.close_menu();
-                    cx.notify();
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|this, _, _, cx| {
-                    this.close_menu();
-                    cx.notify();
-                }),
-            )
-            .child(crate::ui::edge_padded(
-                menu.at + gpui::point(px(2.0), px(2.0)),
-                gpui::Anchor::TopLeft,
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w(px(180.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(crate::probe::probe(MENU_PANEL))
-                    .p_2()
-                    .rounded(px(t::radius_popup()))
-                    .map(crate::ui::glass)
-                    .text_color(rgb(t::TEXT))
+        menu_layer(menu.at, |d, cx| {
+            d
                     .when(can_react, |d| d.child(
                         div()
                             .flex()
@@ -2829,8 +2857,8 @@ pub fn context_menu(view: &Shared, search: &gpui::Entity<crate::composer::Compos
                             ),
                     )
                     .child(menu_rule()))
-                    .children(items),
-            ))
+                    .children(items)
+            }, cx)
             .children(menu.emoji.then(|| nested_picker(view, &id, search, scroll, cx)).flatten())
             .into_any_element(),
     )
@@ -2980,7 +3008,7 @@ fn webhook_tag() -> AnyElement {
         .text_size(px(10.0))
         .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(t::NEUTRAL_1))
+        .text_color(rgb(t::ON_ACCENT))
         .child("BOT")
         .into_any_element()
 }
@@ -3250,10 +3278,11 @@ pub(super) enum BarAt {
 // The react and reply bar over the message under the pointer.
 fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> AnyElement {
     let shown = bar_shown(id, held);
+    let id = row_key(id);
     let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
     let bar = width(format!("msg-bar:{id}")).unwrap_or(330.0);
     let from_left = matches!(at, BarAt::Left) && width(format!("msg-box:{id}")).is_none_or(|w| w < bar);
-    let bar_id = id.to_string();
+    let bar_id = id.clone();
     div()
         .id(("msg-bar", ix))
         // The bar overhangs the row above. Shown, it keeps that row from taking the bar; hidden, it must not cover that row's hover.
@@ -3271,13 +3300,14 @@ fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> 
 }
 
 fn bar_shown(id: &str, held: bool) -> f32 {
-    crate::chat_motion::amount(&format!("bar:{id}"), held || crate::chat_motion::hovered(id), gryt_core::spring::BOUNCY)
+    let id = row_key(id);
+    crate::chat_motion::amount(&format!("bar:{id}"), held || crate::chat_motion::hovered(&id), gryt_core::spring::BOUNCY)
 }
 
 // Beside a sender's name: their tag, and whether they're a bot or a webhook.
 fn who_tags(ix: usize, m: &Message, view: &Shared) -> Vec<AnyElement> {
     let tag = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id)).and_then(|r| r.tag.clone());
-    let webhook = m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:"));
+    let webhook = webhook_cards::from_webhook(m.sender_id.as_deref());
     tag.map(|tag| name_tag(&tag, MD_BODY)).into_iter().chain(m.sender_is_bot.then(|| bot_tag(("bot-tag", ix), rgb(t::TEXT), false))).chain(webhook.then(webhook_tag)).collect()
 }
 
@@ -3351,7 +3381,7 @@ fn row_inner(
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
-    let invite_only = !(compact && !system && view.tiny()) && (crate::invite_card::only(m.body()) || crate::theme_card::only(m.body()));
+    let invite_only = !(compact && !system && view.tiny()) && gryt_core::links::card_only(m.body());
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty() && !invite_only;
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let mini = compact && !system && view.tiny();
@@ -3436,6 +3466,7 @@ fn row_inner(
     let attachments = m.attachment_count();
     let edited = m.was_edited();
     let can_react = may_react(view, &m);
+    let in_chain = view.chain.is_some() && crate::text_select::current_panel() == crate::text_select::Panel::Thread;
 
     let mut toolbar = div()
         .relative()
@@ -3450,7 +3481,7 @@ fn row_inner(
         .children(crate::reactions::frequent(&view.host, 4).into_iter().filter(|_| can_react).enumerate().map(|(i, src)| {
             let src = src.to_string();
             let on = id_react.clone();
-            bar_button(("quick", i as u64), cx).aria_label(format!("React with {src}"))
+            bar_button(("quick", i as u64), cx).aria_label(trf!("React with {emoji}", emoji = src))
                 .child(src.starts_with(':').then(|| reaction_face(&src, 21.0, view, cx)).flatten().unwrap_or_else(|| div().text_size(px(21.0)).child(src.clone()).into_any_element()))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
@@ -3461,7 +3492,7 @@ fn row_inner(
         }))
         .when(can_react, |d| d.child({
             let on = id_picker.clone();
-            bar_button("open-picker", cx).aria_label("React with another emoji")
+            bar_button("open-picker", cx).aria_label(tr("React with another emoji"))
                 .child(icons::icon(icons::SMILEY_WINK_BOLD, 20.0, t::NEUTRAL_11))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -3488,16 +3519,16 @@ fn row_inner(
                 ))
                 .on_release(
                     cx.listener(move |this, _, window, cx| {
-                        this.reply_to(&on, window, cx);
+                        this.reply_from(in_chain, &on, window, cx);
                         cx.notify();
                     }),
                 )
         });
-    let replies = view.thread_summaries.reply_count(&m.message_id);
-    if replies.is_some() || view.may_here("send_messages") {
+    // Finding the chain walks every message, so only the row whose bar shows does it.
+    if let Some(label) = (bar_shown(&m.message_id, held) > 0.0).then(|| crate::thread_panel::offered(view, &m.message_id, in_chain)).flatten() {
         let on = m.message_id.clone();
         toolbar = toolbar.child(
-            bar_button("thread", cx).aria_label(if replies.is_some() { "Open thread" } else { "Start thread" })
+            bar_button("thread", cx).aria_label(label)
                 .child(icons::icon(icons::CHAT_CIRCLE_BOLD, 20.0, t::NEUTRAL_11))
                 .on_release(
                     cx.listener(move |this, _, _, cx| {
@@ -3576,7 +3607,7 @@ fn row_inner(
         .id(("msg-box", ix))
         .relative()
         .opacity(dim)
-        .child(crate::probe::probe(format!("msg-box:{probe_id}")))
+        .child(crate::probe::probe(format!("msg-box:{}", row_key(&probe_id))))
         .flex()
         .flex_col()
         .when(align_right, |d| d.text_right().items_end())
@@ -3593,7 +3624,7 @@ fn row_inner(
             if hidden == 0 {
                 return d.children(body);
             }
-            let fade = gpui::linear_gradient(180.0, gpui::linear_color_stop(rgba(t::NEUTRAL_1 << 8), 0.0), gpui::linear_color_stop(rgb(t::NEUTRAL_1), 1.0));
+            let fade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::Hsla::from(rgb(t::NEUTRAL_3)).opacity(0.0), 0.0), gpui::linear_color_stop(rgb(t::NEUTRAL_3), 1.0));
             d.child(
                 div().flex().child(
                     div()
@@ -3624,7 +3655,7 @@ fn row_inner(
         })
         .when(edited && !first_in_group, |d| d.child(div().flex().child(edited_note(ix, &m))))
         .when(marked, |d| {
-            d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(box_radius + 4.0)).border_2().border_color(rgb(t::ACCENT_9)))
+            d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(box_radius + 4.0)).border_2().border_color(rgb(t::ACCENT_11)))
         })
         .children((attachments > 0 && m.files().is_empty()).then(|| {
             div()
@@ -3666,7 +3697,7 @@ fn row_inner(
                 .when(align_right, |d| d.items_end())
                 .max_w_full()
                 .when(wide, |d| d.w_full())
-                .child(crate::fade::over(inner, rgb(t::NEUTRAL_4), None).lit(crate::chat_motion::on_bar(&probe_id))),
+                .child(crate::fade::over(inner, rgb(t::NEUTRAL_4), None).lit(crate::chat_motion::on_bar(&row_key(&probe_id)))),
         );
 
     let has_text = !m.body().trim().is_empty();
@@ -3741,7 +3772,7 @@ fn row_inner(
     let hovered = div().flex().flex_col().w_full().children(reply).children(cozy_row).children(compact_row).children(mini_row);
 
     let menu_for = m.message_id.clone();
-    let hover_id = m.message_id.clone();
+    let hover_id = row_key(&m.message_id);
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
@@ -3772,7 +3803,7 @@ pub(crate) fn link_cards(ix: usize, m: &Message, mine: bool, draws_text: bool, t
     let previews = !in_mls_dm && !m.waiting && draws_text && view.may_here("use_link_previews");
     let found = if m.text_fallback || m.poll.is_some() { Vec::new() } else { gryt_core::links::extract_urls(m.body()) };
     let invites: Vec<_> = found.iter().filter_map(|u| Some((u, gryt_core::add_server::posted_invite(u)?))).take(2).collect();
-    let themes: Vec<_> = found.iter().filter(|u| crate::theme_card::is_theme_link(u)).take(2).collect();
+    let themes: Vec<_> = found.iter().filter(|u| gryt_core::theme::library::is_theme_link(u)).take(2).collect();
     let urls: Vec<_> = if previews { found.iter().filter(|u| !invites.iter().any(|(i, _)| i == u) && !themes.contains(u)).cloned().collect() } else { Vec::new() };
     let last = urls.len().min(4).saturating_sub(1);
     let mut cards: Vec<AnyElement> = invites.iter().enumerate().map(|(n, (url, i))| crate::invite_card::card(ix, n, url, &i.host, &i.code, mine, cx)).collect();
@@ -3893,7 +3924,7 @@ fn welcome(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 icons::CHAT_TEARDROP_TEXT_FILL
                             },
                             22.0,
-                            t::ACCENT_9,
+                            t::ACCENT_11,
                         )),
                 )
                 .child(
@@ -3995,7 +4026,7 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
             .flex_none()
             .child(crate::ui::avatar_for(&who.nickname, who.avatar_worn.as_deref(), picture, side))
             .children(status.map(|p| {
-                div().absolute().right(px(-1.0)).bottom(px(-1.0)).p(px(2.5)).rounded_full().bg(rgb(t::NEUTRAL_2)).child(div().size(px(9.0)).rounded(px(4.5)).bg(rgb(t::presence_colour(&p))))
+                div().absolute().right(px(-1.0)).bottom(px(-1.0)).p(px(2.5)).rounded_full().bg(rgb(t::NEUTRAL_3)).child(div().size(px(9.0)).rounded(px(4.5)).bg(rgb(t::presence_colour(&p))))
             }))
             .into_any_element()
     };
@@ -4624,22 +4655,26 @@ pub(crate) fn emoji_suggestions(
     ))
 }
 
-fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let (rule, lead, who, tail) = if view.editing.is_some() {
+pub fn composing_banner(view: &Shared, panel: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let answered = if panel {
+        let id = view.chain.as_ref()?.reply.as_deref()?;
+        view.messages.iter().find(|m| m.message_id == id)
+    } else {
+        view.replying_to.as_ref()
+    };
+    let (lead, who, tail) = if !panel && view.editing.is_some() {
         (
-            t::WARNING_9,
             "Editing message",
             None,
             Some("press Escape to cancel".to_string()),
         )
-    } else if let Some(m) = &view.replying_to {
+    } else if let Some(m) = answered {
         let channels: Vec<(String, String)> = view
             .channels
             .iter()
             .map(|c| (c.id.clone(), c.name.clone()))
             .collect();
         (
-            t::ACCENT_9,
             "Replying to",
             Some(m.who().to_string()),
             Some(reply_preview(Some(m), &channels, 80)),
@@ -4656,10 +4691,8 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             .px_3()
             .py(px(6.0))
             .mb(px(4.0))
-            .border_l_3()
-            .border_color(rgb(rule))
             .bg(rgb(t::NEUTRAL_4))
-            .rounded_r(px(t::radius_md()))
+            .rounded(px(t::radius_md()))
             .text_size(px(13.0))
             .child(
                 div()
@@ -4709,8 +4742,8 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                     .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                     .on_release(
-                        cx.listener(|this, _, _, cx| {
-                            this.cancel_composing();
+                        cx.listener(move |this, _, _, cx| {
+                            this.cancel_composing(panel);
                             cx.notify();
                         }),
                     ),
@@ -5178,7 +5211,8 @@ fn set_placeholder(
         dm: dm.is_some(),
         in_clear: false,
     };
-    let text = gryt_core::chat_view::placeholder_for(&state);
+    let asked = crate::message_requests::standing(view).filter(|_| dm.is_some()).and_then(|(s, name)| s.text_refusal(&name, ""));
+    let text = asked.unwrap_or_else(|| gryt_core::chat_view::placeholder_for(&state));
     let disabled = gryt_core::chat_view::editor_disabled(&state, false);
     let current = composer.read(cx);
     if current.placeholder() != text.as_str() || current.disabled() != disabled {
@@ -5235,7 +5269,7 @@ pub fn pane(
             .flex_col()
             .gap_1()
             .pt_3()
-            .children(composing_banner(view, cx))
+            .children(composing_banner(view, false, cx))
             .children(mute_line(view))
             .children(local_history_line(view, cx))
             .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
@@ -5445,7 +5479,7 @@ mod emoji_group_tests {
 
     #[test]
     fn every_emoji_group_has_its_own_icon() {
-        let icons: std::collections::HashSet<&str> = gryt_core::emoji::GROUPS.iter().map(|g| super::emoji_group_icon(g.label)).collect();
+        let icons: std::collections::HashSet<&str> = gryt_core::emoji::GROUPS.iter().map(|g| super::emoji_group_icon(g.label.english())).collect();
         assert_eq!(icons.len(), gryt_core::emoji::GROUPS.len());
     }
 }

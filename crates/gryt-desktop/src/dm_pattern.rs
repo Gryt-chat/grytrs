@@ -64,7 +64,7 @@ pub fn fill(key: &'static str, p: &Pattern, surface: &str, mode: Mode, seed: u32
 
 // The picture under a scrim of the surface, faded into it at every edge so it works in both modes.
 pub fn picture(url: &str) -> AnyElement {
-    let surface: gpui::Hsla = t::rgb(t::SURFACE).into();
+    let surface: gpui::Hsla = t::rgb(t::SURFACE_RAISED).into();
     let clear = surface.opacity(0.0);
     let edge = |angle: f32| gpui::linear_gradient(angle, gpui::linear_color_stop(surface, 0.0), gpui::linear_color_stop(clear, 1.0));
     let side = px(72.0);
@@ -138,10 +138,13 @@ pub fn behind_card(flush: bool) -> Option<AnyElement> {
     // Bubbles carry their own fill. Cozy and Compact write straight on the picture, so there it stays faint.
     let bubbles = t::cupertino() || crate::message_style::style() == gryt_core::message_style::Style::Bubbles;
     let veil = if bubbles { crate::appearance::dm_veil() } else { 0.85 };
+    // Until the whole picture has faded in, its preview fills the card.
+    let small = Some(gryt_core::dm_theme_art::thumb(&path)).filter(|_| path.starts_with(crate::theme_art::PREFIX) && crate::images::revealed(&path) < 1.0);
     Some(
         div()
             .absolute()
             .inset_0()
+            .children(small.into_iter().flat_map(|s| crate::images::revealing(Some(&s), crate::images::cache().get(&s), &[], None, cover)))
             .children(crate::images::revealing(Some(&path), crate::images::cache().get(&path), &[], None, cover))
             .when(veil > 0.0, |d| d.child(div().absolute().inset_0().rounded(radius).bg(gpui::Hsla::from(t::rgb(t::NEUTRAL_3)).opacity(veil))))
             .into_any_element(),

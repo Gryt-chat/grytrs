@@ -89,6 +89,7 @@ pub enum Event {
         allow_dms: Option<bool>,
     },
     DirectOpened(Box<crate::dm::Conversation>),
+    MessageRequests(Vec<crate::dm::Conversation>),
     DirectLeft(String),
     // `server:left`: this account's membership here is gone.
     LeftServer,
@@ -282,6 +283,7 @@ pub enum Command {
         parent_item_id: Option<String>,
     },
     ListDirectMessages,
+    AnswerMessageRequest { conversation_id: String, accept: bool },
     OpenDirectMessage { target_server_user_id: String },
     CreateGroup { member_ids: Vec<String> },
     RingCall(String),
@@ -495,6 +497,7 @@ pub struct Session {
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
     mls_capable: bool,
+    message_requests: bool,
     host: String,
     sid: Option<String>,
     contact_prefs: Option<crate::contact_prefs::Prefs>,
@@ -553,6 +556,7 @@ impl Session {
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
             mls_capable: false,
+            message_requests: false,
         }
     }
 
@@ -723,6 +727,11 @@ impl Session {
     pub fn start(&mut self) -> Vec<Action> {
         self.state = State::Connecting;
         vec![Action::Send(socketio::encode_connect())]
+    }
+
+    // Asking is also what tells the server this app knows message requests.
+    fn message_requests_action(&self) -> Option<Action> {
+        self.message_requests.then(|| self.emit(events::DM_REQUESTS, json!({}))).flatten()
     }
 
     fn contact_prefs_action(&self) -> Option<Action> {
@@ -1029,6 +1038,9 @@ impl Session {
                     "parentItemId": parent_item_id,
                 }),
             ),
+            Command::AnswerMessageRequest { conversation_id, accept } => {
+                self.emit(if accept { events::DM_REQUEST_ACCEPT } else { events::DM_REQUEST_DELETE }, json!({ "conversationId": conversation_id }))
+            }
             Command::ListDirectMessages => {
                 self.emit(events::DM_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1634,6 +1646,7 @@ impl Session {
                         self.state = State::Joined;
                         // Every join: the server broadcasts the list only when it changes, so a rejoin otherwise gets none.
                         let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
+                        out.extend(self.message_requests_action());
                         out.extend(self.contact_prefs_action());
                         out.extend(self.presence_action());
                         out.extend(self.activity.clone().filter(|a| !a.is_empty()).and_then(|a| self.emit(events::PRESENCE_ACTIVITY, self.presence_payload(&a))));
@@ -1893,6 +1906,10 @@ impl Session {
                 let why = Refusal { voice_room: true, ..Refusal::from_value(&first) };
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
+            events::DM_REQUESTS => {
+                let items = first.get("items").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                vec![Action::Event(Event::MessageRequests(items))]
+            }
             events::DM_LIST => {
                 let conversations = first
                     .get("items")
@@ -2049,14 +2066,16 @@ impl Session {
                 _ => Vec::new(),
             },
             events::CONTACT_REACHABLE => {
-                let ids = first.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                // Somebody you can only send a request can be written to as well.
+                let ids = ["ids", "requests"].iter().filter_map(|k| first.get(*k)?.as_array()).flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
                 vec![Action::Event(Event::Reachable(ids))]
             }
             events::SERVER_INFO => {
                 let policy = first.get("joinPolicy").and_then(Value::as_str).filter(|p| matches!(*p, "invite" | "request" | "open"));
                 let reports = first.get("mls").map(|m| m.get("reports") == Some(&Value::Bool(true)));
                 self.mls_capable = first.get("mls").is_some_and(|m| m["version"] == 1 && m["ciphersuites"].as_array().is_some_and(|c| c.iter().any(|x| x == 1)));
-                policy.map(|p| Event::JoinPolicy(p.to_string())).into_iter().chain(reports.map(Event::MlsReports)).map(Action::Event).collect()
+                self.message_requests = first["messageRequests"] == true;
+                policy.map(|p| Event::JoinPolicy(p.to_string())).into_iter().chain(reports.map(Event::MlsReports)).map(Action::Event).chain(self.message_requests_action()).collect()
             }
             events::READ_LIST => {
                 let counts = counts_of(first.get("counts"));
@@ -3001,6 +3020,22 @@ mod tests {
     }
 
     #[test]
+    fn message_requests_are_asked_for_only_where_the_server_has_them() {
+        let sent = |out: &[Action]| out.iter().filter(|a| matches!(a, Action::Send(f) if f.contains("dm:requests"))).count();
+        let joined = r#"42["server:joined",{"accessToken":"at","nickname":"Kari"}]"#;
+        let mut old = session();
+        old.on_frame(r#"42["server:info",{"name":"Home"}]"#);
+        assert_eq!(sent(&old.on_frame(joined)), 0);
+        let mut s = session();
+        assert_eq!(sent(&s.on_frame(r#"42["server:info",{"messageRequests":true}]"#)), 0);
+        assert_eq!(sent(&s.on_frame(joined)), 1);
+        let Some(Action::Send(frame)) = s.apply(Command::AnswerMessageRequest { conversation_id: "dm_1".into(), accept: false }) else { panic!("a frame") };
+        assert!(frame.starts_with(r#"42["dm:request:delete""#), "{frame}");
+        let Event::MessageRequests(list) = events(&s.on_frame(r#"42["dm:requests",{"items":[{"conversation_id":"dm_1"}]}]"#)).remove(0) else { panic!("requests") };
+        assert_eq!(list[0].conversation_id, "dm_1");
+    }
+
+    #[test]
     fn contact_reachable_is_asked_with_the_token_and_answered_as_ids() {
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
@@ -3008,6 +3043,7 @@ mod tests {
         let sent: serde_json::Value = serde_json::from_str(frame.strip_prefix("42").unwrap()).unwrap();
         assert_eq!(sent, serde_json::json!(["contact:reachable", { "accessToken": "at", "ids": ["a", "b"] }]));
         assert_eq!(events(&s.on_frame(r#"42["contact:reachable",{"ids":["b"]}]"#)), vec![Event::Reachable(vec!["b".into()])]);
+        assert_eq!(events(&s.on_frame(r#"42["contact:reachable",{"ids":["b"],"requests":["c"]}]"#)), vec![Event::Reachable(vec!["b".into(), "c".into()])]);
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let connected = c.shared.lock().expect("ui state").voice_state == gryt_core::voice_lifecycle::Connection::Connected;
     let (rtt, buffered) = if connected { (rtt, buffered) } else { (None, None) };
     let one_way = rtt.map(|r| r / 2.0);
-    let denoise = c.rnnoise && !c.esports_mode;
+    let denoise = c.denoising();
     let devices = crate::call_stats::devices().filter(|_| connected);
     let devices_ms = devices.map(|(mic, out)| f64::from(mic + out));
     let estimated = gryt_core::call_timeline::one_way_ms(denoise, devices_ms, crate::call_stats::worst_path().filter(|_| connected));

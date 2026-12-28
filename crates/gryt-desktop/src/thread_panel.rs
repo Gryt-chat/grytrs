@@ -44,7 +44,7 @@ pub fn ask_older(scroll: &gpui::ScrollHandle, open: &Open) -> Option<(String, St
     Some((open.thread.thread_id.clone(), open.thread.conversation_id.clone(), oldest))
 }
 
-fn follow(open: &Open, scroll: &gpui::ScrollHandle) -> bool {
+fn follow(open: &Open, scroll: &gpui::ScrollHandle, me: &str) -> bool {
     let max = scroll.max_offset().y;
     let at = -scroll.offset().y;
     let first = open.replies.first().map(|m| m.message_id.clone());
@@ -67,7 +67,7 @@ fn follow(open: &Open, scroll: &gpui::ScrollHandle) -> bool {
             } else if !open.loading_older {
                 f.anchor = None;
             }
-        } else if f.last != last && max - at < px(NEAR_BOTTOM) {
+        } else if f.last != last && (max - at < px(NEAR_BOTTOM) || open.replies.last().is_some_and(|m| m.sender_id.as_deref() == Some(me))) {
             scroll.scroll_to_bottom();
         }
         f.last = last;
@@ -76,6 +76,80 @@ fn follow(open: &Open, scroll: &gpui::ScrollHandle) -> bool {
 }
 
 pub use gryt_session::state::OpenThread as Open;
+
+// Replies answering each other, read as a thread. Only this device knows about it.
+#[derive(Clone, Default)]
+pub struct Chain {
+    pub conversation_id: String,
+    // The message it was opened from, then the rest of the chain as it was, for when that one is deleted.
+    ids: Vec<String>,
+    pub reply: Option<String>,
+    pub expanded: bool,
+}
+
+fn chain_at<'a>(messages: &'a [Message], id: &str) -> Vec<&'a Message> {
+    let links: Vec<_> = messages.iter().map(|m| (m.message_id.as_str(), m.reply_to.as_deref())).collect();
+    gryt_core::reply_chain::of(&links, id).into_iter().map(|ix| &messages[ix]).collect()
+}
+
+impl Chain {
+    pub fn new(conversation_id: String, id: &str, messages: &[Message]) -> Self {
+        let rest = chain_at(messages, id).into_iter().map(|m| m.message_id.clone()).filter(|m| m != id);
+        let ids = std::iter::once(id.to_string()).chain(rest).collect();
+        Self { conversation_id, ids, reply: None, expanded: false }
+    }
+
+    pub fn key(&self) -> String {
+        format!("chain:{}", self.ids[0])
+    }
+
+    pub fn open(&self, messages: &[Message]) -> Option<Open> {
+        let mut rows = self.ids.iter().map(|id| chain_at(messages, id)).find(|rows| !rows.is_empty())?.into_iter().cloned();
+        let root = rows.next();
+        let replies: Vec<Message> = rows.collect();
+        let thread = Thread { thread_id: self.key(), conversation_id: self.conversation_id.clone(), reply_count: replies.len(), ..Default::default() };
+        Some(Open { thread, root, replies, expanded: self.expanded, ..Default::default() })
+    }
+
+    // The message Reply was pressed on, or the newest one the others already have.
+    pub fn answers(&self, open: &Open) -> Option<String> {
+        let sent = |m: &&Message| !m.failed && !m.message_id.starts_with("pending-");
+        let rows = || open.root.iter().chain(&open.replies).filter(sent);
+        rows().find(|m| Some(&m.message_id) == self.reply.as_ref()).or_else(|| rows().last()).map(|m| m.message_id.clone())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Opens {
+    Thread,
+    Chain,
+    // A chain of one: the server can't see a message in a DM, so there's no thread to start on it.
+    Alone,
+    New,
+}
+
+fn which(dm: bool, thread: bool, chained: bool) -> Opens {
+    match (dm, thread, chained) {
+        (false, true, _) => Opens::Thread,
+        (_, _, true) => Opens::Chain,
+        (true, _, false) => Opens::Alone,
+        (false, false, false) => Opens::New,
+    }
+}
+
+pub fn opens(view: &Shared, id: &str) -> Opens {
+    let dm = view.panel == crate::Panel::Messages && view.dm_open.is_some() && view.mls.is_some();
+    which(dm, view.thread_summaries.reply_count(id).is_some(), chain_at(&view.messages, id).len() > 1)
+}
+
+// What the thread button on a message says, or None where it has nothing to open.
+pub fn offered(view: &Shared, id: &str, in_chain: bool) -> Option<&'static str> {
+    match opens(view, id) {
+        Opens::Thread => Some("View thread"),
+        Opens::Chain => (!in_chain).then_some("View thread"),
+        Opens::Alone | Opens::New => (!in_chain && view.may_here("send_messages")).then_some("Start thread"),
+    }
+}
 
 pub fn takes_replies(thread: &Thread) -> bool {
     thread.status != "closed" && !thread.locked
@@ -94,7 +168,7 @@ pub fn subtitle(thread: &Thread) -> (String, Option<(&'static str, u32)>) {
     (count, badge)
 }
 
-fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
+fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> AnyElement {
     let thread = &open.thread;
     let (count, badge) = subtitle(thread);
     let title = thread
@@ -163,7 +237,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
                     })),
             ),
     )
-    .child(if thread.status == "open" {
+    .children((!chain).then(|| if thread.status == "open" {
         ui::button("thread-solve", Tone::Primary, Size::XSmall)
             .flex_none()
             .whitespace_nowrap()
@@ -186,8 +260,8 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
                     cx.notify();
                 }),
             )
-    })
-    .children((thread.status != "closed").then(|| {
+    }))
+    .children((!chain && thread.status != "closed").then(|| {
         ui::icon_button("thread-more", Tone::Neutral, Size::XSmall)
             .aria_label("More for this topic")
             .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 14.0, t::MUTED))
@@ -287,10 +361,11 @@ pub fn panel(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let open = view.thread.clone()?;
+    let chain = view.chain.is_some();
     let palette = view
         .channels
         .iter()
-        .find(|c| c.id == open.thread.conversation_id)
+        .find(|c| !chain && c.id == open.thread.conversation_id)
         .map(|c| c.forum_tags.clone())
         .unwrap_or_default();
 
@@ -301,7 +376,7 @@ pub fn panel(
     rows.extend(open.replies.iter().filter(|m| !crate::sent_by(&view.blocked, m)).cloned());
     crate::text_select::sync_order(crate::text_select::Panel::Thread, &rows);
     let root_at = usize::from(open.root.is_some());
-    if follow(&open, scroll) {
+    if follow(&open, scroll, &view.me) {
         cx.notify();
     }
     if wants_older(scroll, &open) {
@@ -407,7 +482,7 @@ pub fn panel(
         .pt(px(10.0))
         .pb(px(14.0));
     let reply = if takes_replies(&open.thread) {
-        reply.children(crate::chat::thread_typing_line(view)).child(composer.clone())
+        reply.children(crate::chat::thread_typing_line(view)).children(crate::chat::composing_banner(view, true, cx)).child(composer.clone())
     } else {
         reply.child(
             div()
@@ -422,6 +497,11 @@ pub fn panel(
 
     // Inset in the chat panel like Gryt's, so its close button reads as the panel's.
     let mut aside = div()
+        .occlude()
+        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+            this.thread_composer.update(cx, |c, cx| c.stage(paths.paths().to_vec(), cx));
+        }))
+        .drag_over::<gpui::ExternalPaths>(|s, _, _, _| s.border_color(rgb(t::ACCENT_9)))
         .absolute()
         .top(px(INSET))
         .bottom(px(INSET))
@@ -441,7 +521,7 @@ pub fn panel(
     Some(
         aside
             .child(crate::probe::probe("thread-panel"))
-            .child(header(&open, beside, cx))
+            .child(header(&open, chain, beside, cx))
             .children(tags(&open, &palette, true, cx))
             .child(body)
             .child(reply)
@@ -468,6 +548,45 @@ mod tests {
             created_at: None,
             last_message_at: None,
         }
+    }
+
+    fn said(id: &str, reply_to: Option<&str>) -> Message {
+        serde_json::from_value(serde_json::json!({ "message_id": id, "conversation_id": "c", "text": id, "replyToMessageId": reply_to })).expect("message")
+    }
+
+    #[test]
+    fn a_thread_wins_then_the_chain_and_a_dm_never_starts_one_on_the_server() {
+        assert_eq!(which(false, true, true), Opens::Thread);
+        assert_eq!(which(false, false, true), Opens::Chain);
+        assert_eq!(which(false, false, false), Opens::New);
+        assert_eq!(which(true, false, true), Opens::Chain);
+        assert_eq!(which(true, false, false), Opens::Alone);
+        assert_eq!(which(true, true, false), Opens::Alone);
+    }
+
+    #[test]
+    fn what_you_send_answers_the_newest_sent_message_or_the_one_you_picked() {
+        let mut talk = vec![said("food", None), said("film", None), said("pasta", Some("food")), said("pending-1", Some("pasta"))];
+        let mut chain = Chain::new("c".into(), "food", &talk);
+        let open = chain.open(&talk).expect("open");
+        assert_eq!((open.root.as_ref().map(|m| m.message_id.as_str()), open.thread.reply_count), (Some("food"), 2));
+        assert_eq!(chain.answers(&open).as_deref(), Some("pasta"));
+        chain.reply = Some("food".into());
+        assert_eq!(chain.answers(&open).as_deref(), Some("food"));
+        chain.reply = Some("film".into());
+        assert_eq!(chain.answers(&open).as_deref(), Some("pasta"), "one outside the chain, or since deleted");
+        talk.push(said("sauce", Some("pasta")));
+        assert_eq!(chain.open(&talk).expect("open").replies.last().map(|m| m.message_id.as_str()), Some("sauce"));
+    }
+
+    #[test]
+    fn a_chain_outlives_the_message_it_was_opened_from() {
+        let mut talk = vec![said("food", None), said("pasta", Some("food")), said("sauce", Some("pasta"))];
+        let chain = Chain::new("c".into(), "sauce", &talk);
+        talk.pop();
+        let open = chain.open(&talk).expect("the rest of it");
+        assert_eq!((open.thread.reply_count, open.thread.thread_id), (1, chain.key()));
+        assert!(chain.open(&[]).is_none());
     }
 
     #[test]
