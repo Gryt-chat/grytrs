@@ -293,8 +293,9 @@ pub fn image_job_failed(db: &Connection, file_id: &str) -> rusqlite::Result<bool
 }
 
 pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(String, String)>, Vec<String>)> {
+    let not_a_page = crate::readme::and_not_a_page(db)?;
     let rows: Vec<(String, String, Option<String>)> = db
-        .prepare("SELECT conversation_id, message_id, attachments FROM messages WHERE sender_server_id = ?")?
+        .prepare(&format!("SELECT conversation_id, message_id, attachments FROM messages WHERE sender_server_id = ?{not_a_page}"))?
         .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut files: Vec<String> = Vec::new();
@@ -308,7 +309,7 @@ pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(
         }
     }
     let deleted: Vec<(String, String)> = rows.into_iter().map(|(c, m, _)| (c, m)).collect();
-    db.execute("DELETE FROM messages WHERE sender_server_id = ?", [sid])?;
+    db.execute(&format!("DELETE FROM messages WHERE sender_server_id = ?{not_a_page}"), [sid])?;
     let candidates: Vec<(String, String, String)> = db
         .prepare("SELECT conversation_id, message_id, reactions FROM messages WHERE reactions IS NOT NULL AND reactions LIKE ?")?
         .query_map([format!("%{sid}%")], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?

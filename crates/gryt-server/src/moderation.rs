@@ -181,5 +181,6 @@ pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: 
         c.disconnect();
     }
     crate::voice::forget_member_voice(state, server_user_id);
+    crate::readme_draft::drop_editors(state, db, |sid| sid == server_user_id);
     Ok(())
 }

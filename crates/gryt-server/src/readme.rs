@@ -49,6 +49,21 @@ pub(crate) fn is_book(db: &Connection, channel_id: &str) -> rusqlite::Result<boo
     or_none(db.query_row("SELECT count(*) > 0 FROM readme.books WHERE channel_id = ? AND shown = 1", [channel_id], |r| r.get(0)))
 }
 
+// A page's text is a message, but only the page's own events change it.
+pub(crate) fn is_page(db: &Connection, channel_id: &str, message_id: &str) -> rusqlite::Result<bool> {
+    or_none(db.query_row(
+        "SELECT count(*) > 0 FROM readme.pages p JOIN readme.books b ON b.channel_id = p.channel_id AND b.shown = 1 WHERE p.channel_id = ? AND p.page_id = ?",
+        [channel_id, message_id],
+        |r| r.get(0),
+    ))
+}
+
+// For a query over `messages` that takes everything somebody wrote: the pages belong to the server.
+pub(crate) fn and_not_a_page(db: &Connection) -> rusqlite::Result<&'static str> {
+    let any: bool = or_none(db.query_row("SELECT count(*) > 0 FROM readme.pages", [], |r| r.get(0)))?;
+    Ok(if any { " AND message_id NOT IN (SELECT page_id FROM readme.pages)" } else { "" })
+}
+
 // Turning it off keeps the pages, so turning it back on brings them back.
 pub(crate) fn set_book(db: &Connection, channel_id: &str, on: bool) -> rusqlite::Result<()> {
     if on {
@@ -114,8 +129,13 @@ pub(crate) fn refusal(db: &Connection, st: &Standing) -> Option<Value> {
     Some(json!({ "error": "agree_first", "message": format!("Agree to the rules in #{name} first. In an older app, add a reaction to them."), "channelId": g.channel_id, "pageId": g.page_id }))
 }
 
-pub(crate) fn agree(db: &Connection, sid: &str, page_id: &str) -> rusqlite::Result<()> {
-    db.execute("INSERT OR IGNORE INTO readme.agreed (server_user_id, page_id, agreed_at) VALUES (?, ?, ?)", params![sid, page_id, crate::time::iso_now()]).map(drop)
+// Whether that changed anything: it does once, and only for a page that asks for it.
+pub(crate) fn agree(db: &Connection, sid: &str, page_id: &str) -> rusqlite::Result<bool> {
+    db.execute(
+        "INSERT OR IGNORE INTO readme.agreed (server_user_id, page_id, agreed_at) SELECT ?, page_id, ? FROM readme.pages WHERE page_id = ? AND gate_since IS NOT NULL",
+        params![sid, crate::time::iso_now(), page_id],
+    )
+    .map(|n| n > 0)
 }
 
 fn parsed(s: Option<String>) -> Value {
@@ -411,8 +431,7 @@ pub(crate) fn agree_event(state: &State, conn: &Conn, p: &Value) {
     let agreed = std::cell::Cell::new(false);
     run(state, conn, |db| {
         let Some((auth, _)) = auth_with(state, db, conn, p, None)? else { return Ok(false) };
-        agree(db, &auth.server_user_id, p["pageId"].as_str().unwrap_or(""))?;
-        agreed.set(true);
+        agreed.set(agree(db, &auth.server_user_id, p["pageId"].as_str().unwrap_or(""))?);
         Ok(false)
     });
     if agreed.get() {

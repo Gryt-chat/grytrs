@@ -76,8 +76,7 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
         let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
         // An app without the button has no other way to agree.
         if permissions::effective_standing(db, &sid, Some(&gryt)).gate.is_some_and(|g| g.page_id == message_id) {
-            crate::readme::agree(db, &sid, &message_id)?;
-            agreed.set(true);
+            agreed.set(crate::readme::agree(db, &sid, &message_id)?);
         }
         if let Some(refusal) = crate::send::voice_write_refusal(state, db, &sid, &conversation_id)? {
             conn.emit("chat:error", refusal.into());
@@ -137,6 +136,9 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
 }
 
 pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {
+    if crate::readme::is_page(db, conversation_id, message_id)? {
+        return Ok(false);
+    }
     if db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id])? == 0 {
         return Ok(false);
     }
@@ -196,6 +198,10 @@ pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", "Message not found".into());
             return Ok(());
         };
+        if crate::readme::is_page(db, &conversation_id, &message_id)? {
+            conn.emit("chat:error", json!({ "error": "readme_page", "message": "This is a page, not a message. Delete it from the page itself." }));
+            return Ok(());
+        }
         let own = message["sender_server_id"] == sid.as_str();
         let may = |perm| permissions::may_in_channel(db, &conversation_id, Some(&sid), perm, Some(&gryt));
         let allowed = if own { may("delete_own_messages") || may("manage_messages") } else { may("manage_messages") };
@@ -281,6 +287,10 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         };
         if message["sender_server_id"] != sid {
             conn.emit("chat:error", "You can only edit your own messages".into());
+            return Ok(());
+        }
+        if crate::readme::is_page(db, &conversation_id, &message_id)? {
+            conn.emit("chat:error", json!({ "error": "readme_page", "message": "This is a page, not a message. Edit it from the page itself." }));
             return Ok(());
         }
         if message.contains_key("poll") {
