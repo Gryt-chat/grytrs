@@ -654,7 +654,7 @@ pub(crate) fn theme_set(state: &State, conn: &Conn, p: &Value) {
         crate::send::announce_conversation(state, db, conversation_id, &members);
         if let Some(what) = theme_line(before.as_deref(), theme.as_deref()) {
             let by = crate::db::members::user_by_server_id(db, me)?.map_or("Somebody".to_string(), |u| u.nickname);
-            post_system_message(state, db, conversation_id, &members, &format!("[@{by}](mention:{me}) {what}"));
+            post_system_message(state, db, conversation_id, &members, &format!("[@{}](mention:{me}) {what}", crate::system_messages::label(&by)));
         }
         Ok(())
     });
