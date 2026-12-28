@@ -5265,7 +5265,8 @@ pub fn pane(
                 .child(header(view, cx))
                 .children(crate::server_notice::panel(view, cx))
                 .children(
-                    (open_dm_title(view).is_some() && view.dm_seal != gryt_core::dm_privacy::Decision::Plaintext)
+                    // The header's Encrypted badge already covers a fully encrypted DM.
+                    (open_dm_title(view).is_some() && gryt_core::dm_privacy::shape(view.dm_seal, view.dm_peer_in_clear.as_deref()) == gryt_core::dm_privacy::Shape::OneWay)
                         .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
                 ),
         )
