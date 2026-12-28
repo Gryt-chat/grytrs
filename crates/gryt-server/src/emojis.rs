@@ -2,6 +2,7 @@ use bytes::Bytes;
 use hyper::body::Incoming;
 use hyper::header::HeaderValue;
 use hyper::{Method, Request, Response, StatusCode};
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
 use crate::http::{Res, State, full, json};
@@ -218,12 +219,9 @@ async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
         Err(res) => return res,
     };
     if let Some(res) = crate::upload_post::over_quota(state, &form) {
-        form.discard().await;
         return res;
     }
-    let res = if stage { stage_all(state, &p, &form, max).await } else { store_all(state, &p, &form, max).await };
-    form.discard().await;
-    res
+    if stage { stage_all(state, &p, &form, max).await } else { store_all(state, &p, &form, max).await }
 }
 
 fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(Vec<(Vec<u8>, String, String)>, bool), Res> {
@@ -247,7 +245,7 @@ fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(
     for f in files {
         let zip = matches!(f.mime.as_str(), "application/zip" | "application/x-zip" | "application/x-zip-compressed") || f.name.to_lowercase().ends_with(".zip");
         if zip {
-            let unpacked = std::fs::read(&f.path).ok().and_then(|b| crate::zip::unzip(&b));
+            let unpacked = std::fs::read(&**f.path).ok().and_then(|b| crate::zip::unzip(&b));
             match unpacked {
                 None => eprintln!("[EmojiUpload] Failed to extract zip: {}", f.name),
                 Some(list) => {
@@ -269,7 +267,7 @@ fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(
                 index += 1;
                 continue;
             }
-            let Ok(data) = std::fs::read(&f.path) else { continue };
+            let Ok(data) = std::fs::read(&**f.path) else { continue };
             let fallback = if f.name.is_empty() { format!("emoji_{index}") } else { f.name.clone() };
             let name = names.get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| derive_name(&fallback));
             entries.push((data, if f.mime.is_empty() { "image/png".into() } else { f.mime.clone() }, name));
@@ -292,6 +290,28 @@ pub(crate) async fn process(state: &State, bytes: &[u8], mime: &str) -> Result<(
     tokio::task::spawn_blocking(move || crate::picture::cut_emoji(&bytes, &mime)).await.map_err(|e| e.to_string())?
 }
 
+// The picture it replaces goes last, so a new one that can't be kept leaves the old in place.
+pub(crate) fn keep(state: &State, name: &str, by: &str, body: &[u8], mime: &str, ext: &str) -> Result<String, String> {
+    let db = state.db.as_ref().ok_or("no database")?.lock().unwrap();
+    let old: Option<String> = db.query_row("SELECT s3_key FROM emojis WHERE name = ?", [name], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+    let id = crate::db::members::random_uuid();
+    let key = format!("emojis/{name}.{ext}");
+    crate::upload_post::put_bytes(&state.cfg.data_dir, &key, body, mime).map_err(|e| e.to_string())?;
+    db.execute(
+        "INSERT OR REPLACE INTO emojis (name, file_id, s3_key, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        rusqlite::params![name, id, key, by, crate::time::iso_now()],
+    )
+    .map_err(|e| e.to_string())?;
+    // A renamed emoji keeps the key of its first name.
+    if let Some(old) = old
+        && db.query_row("SELECT 1 FROM emojis WHERE s3_key = ?", [&old], |_| Ok(())).optional().is_ok_and(|used| used.is_none())
+        && let Err(e) = crate::storage::remove(&state.cfg.data_dir, &old)
+    {
+        eprintln!("S3 delete failed {e}");
+    }
+    Ok(id)
+}
+
 async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &crate::upload_post::Form, max: i64) -> Res {
     if let Some(db) = &state.db
         && let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis")
@@ -308,29 +328,8 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
             results.push(json!({ "name": name, "ok": false, "error": "invalid_name", "message": "Invalid emoji name." }));
             continue;
         }
-        let old: Option<String> = state.db.as_ref().and_then(|db| db.lock().unwrap().query_row("SELECT s3_key FROM emojis WHERE name = ?", [&name], |r| r.get(0)).ok());
-        if let Some(old) = old
-            && let Err(e) = crate::storage::remove(&state.cfg.data_dir, &old)
-        {
-            eprintln!("S3 delete failed {e}");
-        }
         let processed = process(state, &data, &mime.to_lowercase()).await;
-        let stored = processed.and_then(|(body, out_mime, ext)| {
-            let id = crate::db::members::random_uuid();
-            let key = format!("emojis/{name}.{ext}");
-            let to = crate::storage::path(&state.cfg.data_dir, &key);
-            std::fs::create_dir_all(to.parent().expect("a key has a folder")).and_then(|()| std::fs::write(&to, &body)).map_err(|e| e.to_string())?;
-            let mut meta = to.into_os_string();
-            meta.push(".meta");
-            std::fs::write(meta, json!({ "contentType": out_mime }).to_string()).map_err(|e| e.to_string())?;
-            let db = state.db.as_ref().ok_or("no database")?.lock().unwrap();
-            db.execute(
-                "INSERT OR REPLACE INTO emojis (name, file_id, s3_key, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?)",
-                rusqlite::params![name, id, key, p.server_user_id, crate::time::iso_now()],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(id)
-        });
+        let stored = processed.and_then(|(body, mime, ext)| keep(state, &name, &p.server_user_id, &body, &mime, &ext));
         match stored {
             Ok(id) => results.push(json!({ "name": name, "file_id": id, "ok": true })),
             Err(e) => {
@@ -484,5 +483,24 @@ mod tests {
         state.db.as_ref().unwrap().lock().unwrap().execute("UPDATE server_config SET keep_emojis = 1", []).unwrap();
         assert_eq!(image(&state, "kek", &bot).await.status(), StatusCode::FORBIDDEN);
         assert_ne!(image(&state, "kek", &browser).await.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn a_replaced_picture_goes_only_once_the_new_one_is_kept() {
+        let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+        let mut cfg = crate::Config::from_map(&Default::default());
+        cfg.data_dir = dir.clone();
+        let state = State::new(cfg, Some(crate::db::open(&dir).unwrap()));
+        let there = |key: &str| crate::storage::path(&dir, key).exists();
+        keep(&state, "kek", "u1", b"a", "image/png", "png").unwrap();
+        std::fs::create_dir_all(crate::storage::path(&dir, "emojis/kek.avif")).unwrap();
+        assert!(keep(&state, "kek", "u1", b"b", "image/avif", "avif").is_err());
+        assert!(there("emojis/kek.png"));
+        keep(&state, "kek", "u1", b"b", "image/webp", "webp").unwrap();
+        assert!(!there("emojis/kek.png") && there("emojis/kek.webp"));
+        keep(&state, "kek", "u1", b"c", "image/webp", "webp").unwrap();
+        assert!(there("emojis/kek.webp"));
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -230,8 +230,7 @@ impl Media {
         }
         let Ok(size) = std::fs::metadata(path).map(|m| m.len()) else { return Outcome::Skipped("not in the export".into()) };
         let picture = crate::upload_post::check_picture(path, size, mime, name, false, max);
-        let db = db.lock().unwrap();
-        match crate::upload_post::store_file(state, &db, path, size, mime, name, false, by, max, file_id, (None, None), picture) {
+        match crate::upload_post::store_file(state, db, path, size, mime, name, false, by, max, file_id, (None, None), picture) {
             Ok(Ok(_)) => Outcome::Stored,
             Ok(Err((_, _, message))) => Outcome::Skipped(message),
             Err(e) => Outcome::Skipped(e.to_string()),

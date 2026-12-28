@@ -53,12 +53,9 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Err(res) => return res,
     };
     if let Some(res) = crate::upload_post::over_quota(&state, &form) {
-        form.discard().await;
         return res;
     }
-    let res = store(&state, &p, &host, form.file()).await;
-    form.discard().await;
-    res
+    store(&state, &p, &host, form.file()).await
 }
 
 async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str, file: Option<&crate::upload_post::Upload>) -> Res {
@@ -88,7 +85,7 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
     if crate::storage::disabled() {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "s3_disabled", "File uploads are turned off on this server. Let whoever runs it know if you need them.");
     }
-    let bytes = match std::fs::read(&file.path) {
+    let bytes = match std::fs::read(&**file.path) {
         Ok(b) => b,
         Err(e) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
     };

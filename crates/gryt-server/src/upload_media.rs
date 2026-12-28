@@ -205,7 +205,7 @@ fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_p
         }
         return Ok(store_svg(state, db, purpose, sid, path, name));
     }
-    let bytes = match std::fs::read(path) {
+    let bytes = match std::fs::read(&***path) {
         Ok(b) => b,
         Err(e) => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())),
     };
@@ -313,19 +313,16 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
     };
     let Some(file) = form.file() else { return error(StatusCode::BAD_REQUEST, "file_required", "file is required") };
     if let Some(res) = over_quota(&state, &form) {
-        form.discard().await;
         return res;
     }
     let work = state.clone();
     let sid = p.server_user_id.clone();
     let upload = file.clone();
     let stored = tokio::task::spawn_blocking(move || store(&work, purpose, &sid, &upload)).await;
-    let res = match stored.unwrap_or_else(|e| Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))) {
+    match stored.unwrap_or_else(|e| Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))) {
         Ok(res) => res,
         Err((bytes, max)) => store_here(&state, purpose, &p.server_user_id, bytes, file.mime.clone(), Some(file.name.as_str()).filter(|n| !n.is_empty()), max).await,
-    };
-    form.discard().await;
-    res
+    }
 }
 
 #[test]

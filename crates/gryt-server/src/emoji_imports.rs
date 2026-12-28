@@ -353,10 +353,6 @@ pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incomi
             results.push(json!({ "name": name, "ok": false, "error": "invalid_bttv_id", "message": "Invalid BetterTTV emote ID." }));
             continue;
         };
-        let old: Option<String> = db.lock().unwrap().query_row("SELECT s3_key FROM emojis WHERE name = ?", [&name], |r| r.get(0)).ok();
-        if let Some(old) = old {
-            let _ = crate::storage::remove(&state.cfg.data_dir, &old);
-        }
         let got = match crate::safe_fetch::get(&format!("{BTTV_CDN}/{id}/3x"), "*/*", Limit::Refuse(BODY_MAX)).await {
             Ok(g) if ok(g.status) => Ok(g.body),
             Ok(g) => {
@@ -371,17 +367,7 @@ pub(crate) async fn bttv_import(state: &State, headers: &HeaderMap, body: Incomi
             Ok(bytes) => crate::emojis::process(state, &bytes, &mime).await,
             Err(e) => Err(e),
         };
-        let stored = processed.and_then(|(body, out_mime, ext)| {
-            let file_id = crate::db::members::random_uuid();
-            let key = format!("emojis/{name}.{ext}");
-            let to = crate::storage::path(&state.cfg.data_dir, &key);
-            std::fs::create_dir_all(to.parent().expect("a key has a folder")).and_then(|()| std::fs::write(&to, &body)).map_err(|e| e.to_string())?;
-            let mut meta = to.into_os_string();
-            meta.push(".meta");
-            std::fs::write(meta, json!({ "contentType": out_mime }).to_string()).map_err(|e| e.to_string())?;
-            db.lock().unwrap().execute("INSERT OR REPLACE INTO emojis (name, file_id, s3_key, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?)", rusqlite::params![name, file_id, key, p.server_user_id, crate::time::iso_now()]).map_err(|e| e.to_string())?;
-            Ok(file_id)
-        });
+        let stored = processed.and_then(|(body, mime, ext)| crate::emojis::keep(state, &name, &p.server_user_id, &body, &mime, &ext));
         match stored {
             Ok(id) => results.push(json!({ "name": name, "file_id": id, "ok": true })),
             Err(err) => {

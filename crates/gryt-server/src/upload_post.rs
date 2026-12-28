@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::http::{Res, State, json};
+use crate::lock::Mutex;
 use crate::multipart::{Event, Parser};
 
 const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
@@ -47,6 +48,7 @@ async fn refresh_worker() {
 }
 
 pub(crate) fn start() {
+    tokio::task::spawn_blocking(|| sweep_temp(&std::env::temp_dir(), Duration::from_secs(3600)));
     tokio::spawn(async {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
@@ -157,10 +159,70 @@ pub(crate) fn refused_for_storage(db: &Connection, mode: &str, incoming: i64) ->
     }))))
 }
 
+const TEMP_PREFIX: &str = "gryt-upload-";
+
+// Goes with its last holder, so a request that ends halfway leaves nothing behind.
+pub(crate) struct TempFile(PathBuf);
+
+impl TempFile {
+    fn new() -> Self {
+        let mut b = [0u8; 16];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+        let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        Self(std::env::temp_dir().join(format!("{TEMP_PREFIX}{name}")))
+    }
+}
+
+impl std::ops::Deref for TempFile {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+// The folder can be shared with another server, whose uploads are still being written to.
+fn sweep_temp(dir: &Path, unused_for: Duration) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || e.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|t| t >= unused_for));
+        if e.file_name().to_string_lossy().starts_with(TEMP_PREFIX) && old() {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+#[test]
+fn an_uploads_file_goes_with_its_last_holder() {
+    let dir = std::env::temp_dir().join(crate::db::members::random_uuid());
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{TEMP_PREFIX}a"));
+    let file = Arc::new(TempFile(path.clone()));
+    std::fs::write(&path, b"x").unwrap();
+    let held = file.clone();
+    drop(file);
+    assert!(path.exists());
+    drop(held);
+    assert!(!path.exists());
+
+    std::fs::write(&path, b"x").unwrap();
+    std::fs::write(dir.join("other"), b"x").unwrap();
+    sweep_temp(&dir, Duration::from_secs(3600));
+    assert!(path.exists());
+    sweep_temp(&dir, Duration::ZERO);
+    assert!(!path.exists() && dir.join("other").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[derive(Clone)]
 pub(crate) struct Upload {
     pub field: String,
-    pub path: PathBuf,
+    pub path: Arc<TempFile>,
     pub size: u64,
     pub mime: String,
     pub name: String,
@@ -188,12 +250,6 @@ pub(crate) struct Form {
 impl Form {
     pub(crate) fn file(&self) -> Option<&Upload> {
         self.files.first()
-    }
-
-    pub(crate) async fn discard(&self) {
-        for f in &self.files {
-            let _ = tokio::fs::remove_file(&f.path).await;
-        }
     }
 
     pub(crate) fn text(&self, key: &str) -> Option<&str> {
@@ -281,12 +337,6 @@ fn form_name(s: &str) -> String {
     out + rest
 }
 
-fn temp_path() -> PathBuf {
-    let mut b = [0u8; 16];
-    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
-    std::env::temp_dir().join(b.iter().map(|x| format!("{x:02x}")).collect::<String>())
-}
-
 pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, Res> {
     read_fields(req, max, &[("file", Some(1))]).await
 }
@@ -342,8 +392,8 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
                         failed = Some(multer_error("LIMIT_UNEXPECTED_FILE"));
                         continue;
                     }
-                    let path = temp_path();
-                    match tokio::fs::File::create(&path).await {
+                    let path = Arc::new(TempFile::new());
+                    match tokio::fs::File::create(&**path).await {
                         Ok(file) => open = Some(file),
                         Err(e) => failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())),
                     }
@@ -377,10 +427,7 @@ pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&s
     }
     drop(open);
     match failed {
-        Some(res) => {
-            form.discard().await;
-            Err(res)
-        }
+        Some(res) => Err(res),
         None => Ok(form),
     }
 }
@@ -390,13 +437,13 @@ fn dimension(v: Option<&str>) -> Option<i64> {
     (n.is_finite() && n > 0.0).then(|| (n + 0.5).floor() as i64)
 }
 
-fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64, picture: Picture) -> rusqlite::Result<Res> {
+fn store(state: &State, db: &Mutex<Connection>, form: &Form, uploader: &str, max: i64, picture: Picture) -> rusqlite::Result<Res> {
     let Upload { path, size, mime, name, .. } = form.file().expect("checked by the caller");
     let claimed = (dimension(form.text("width")), dimension(form.text("height")));
     let id = crate::db::members::random_uuid();
     Ok(match store_file(state, db, path, *size, mime, name, form.text("sealed") == Some("1"), uploader, max, &id, claimed, picture)? {
         Ok((key, quarantined)) => {
-            placeholder(db, &id, claimed, form.text("palette"))?;
+            placeholder(&db.lock().unwrap(), &id, claimed, form.text("palette"))?;
             json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined }))
         }
         Err((status, code, message)) => error(status, code, &message),
@@ -441,15 +488,25 @@ const IMAGE_VALIDATION_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) type Refusal = (StatusCode, &'static str, String);
 
-pub(crate) type Picture = Result<Option<(i64, i64)>, Refusal>;
+pub(crate) enum Checked {
+    Unread,
+    Sized(i64, i64),
+    Svg { svg: String, width: f64, height: f64 },
+}
+
+pub(crate) type Picture = Result<Checked, Refusal>;
 
 // Decodes outside the database lock; store_file only reads the result.
 pub(crate) fn check_picture(path: &Path, size: u64, mime: &str, name: &str, sealed: bool, max: i64) -> Picture {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
     let s = storage(sealed, "", sniffed.unwrap_or(mime), name);
     let quarantined = s.job && CLEARS.load(Ordering::Relaxed) && (s.image || (s.video && CHAT_VIDEO.load(Ordering::Relaxed)));
-    if (max > 0 && size as i64 > max) || s.svg || !s.image || quarantined {
-        return Ok(None);
+    let over = max > 0 && size as i64 > max;
+    if s.svg && !over {
+        return check_svg(path);
+    }
+    if over || !s.image || quarantined {
+        return Ok(Checked::Unread);
     }
     if size > IMAGE_VALIDATION_MAX_BYTES {
         return Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("Images are capped at {}MB so they can be checked before they are stored.", IMAGE_VALIDATION_MAX_BYTES >> 20)));
@@ -459,13 +516,27 @@ pub(crate) fn check_picture(path: &Path, size: u64, mime: &str, name: &str, seal
         Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string())),
     };
     match checked {
-        Ok(c) => Ok(Some((c.width as i64, c.height as i64))),
+        Ok(c) => Ok(Checked::Sized(c.width as i64, c.height as i64)),
         Err(reason) => Err((StatusCode::BAD_REQUEST, "invalid_file", reason.into())),
     }
 }
 
+fn check_svg(path: &Path) -> Picture {
+    let internal = |m: String| Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m));
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return internal(e.to_string()),
+    };
+    match crate::svg_sanitize::sanitize(&bytes) {
+        crate::svg_sanitize::Svg::Clean { svg, width, height } => Ok(Checked::Svg { svg, width, height }),
+        crate::svg_sanitize::Svg::Refused(reason) => Err((StatusCode::BAD_REQUEST, "invalid_file", reason)),
+        crate::svg_sanitize::Svg::Broken(m) => internal(m),
+    }
+}
+
+// Takes the database lock only for its rows, not while a file is copied.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>), picture: Picture) -> rusqlite::Result<Result<(String, bool), Refusal>> {
+pub(crate) fn store_file(state: &State, db: &Mutex<Connection>, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>), picture: Picture) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
     let s = storage(sealed, id, sniffed.unwrap_or(mime), name);
     if max > 0 && size as i64 > max {
@@ -473,13 +544,13 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
     }
     let quarantined = s.job && CLEARS.load(Ordering::Relaxed) && (s.image || (s.video && CHAT_VIDEO.load(Ordering::Relaxed)));
     if s.svg {
-        return store_svg(state, db, path, s.name.as_deref(), uploader, id);
+        return store_svg(state, db, picture, s.name.as_deref(), uploader, id);
     }
     let (mut width, mut height) = (None, None);
     if s.image && !quarantined {
         let checked = match picture {
-            Ok(Some(dims)) => dims,
-            Ok(None) => return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "This picture could not be checked. Try again.".into()))),
+            Ok(Checked::Sized(w, h)) => (w, h),
+            Ok(_) => return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "This picture could not be checked. Try again.".into()))),
             Err(refusal) => return Ok(Err(refusal)),
         };
         (width, height) = match claimed {
@@ -500,6 +571,7 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
         }
     }
     let now = crate::time::iso_now();
+    let db = db.lock().unwrap();
     db.execute(
         "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
         rusqlite::params![id, key, s.mime, size as i64, width, height, s.name, uploader, now],
@@ -520,22 +592,18 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
     Ok(Ok((key, quarantined)))
 }
 
-fn store_svg(state: &State, db: &Connection, path: &Path, name: Option<&str>, uploader: &str, id: &str) -> rusqlite::Result<Result<(String, bool), Refusal>> {
+fn store_svg(state: &State, db: &Mutex<Connection>, picture: Picture, name: Option<&str>, uploader: &str, id: &str) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let internal = |m: String| Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m)));
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) => return internal(e.to_string()),
-    };
-    let (svg, width, height) = match crate::svg_sanitize::sanitize(&bytes) {
-        crate::svg_sanitize::Svg::Clean { svg, width, height } => (svg, width, height),
-        crate::svg_sanitize::Svg::Refused(reason) => return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", reason))),
-        crate::svg_sanitize::Svg::Broken(m) => return internal(m),
+    let (svg, width, height) = match picture {
+        Ok(Checked::Svg { svg, width, height }) => (svg, width, height),
+        Ok(_) => return internal("This picture could not be checked. Try again.".into()),
+        Err(refusal) => return Ok(Err(refusal)),
     };
     let key = format!("uploads/{id}.svg");
     if let Err(e) = put_bytes(&state.cfg.data_dir, &key, svg.as_bytes(), "image/svg+xml") {
         return internal(e.to_string());
     }
-    db.execute(
+    db.lock().unwrap().execute(
         "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, 'image/svg+xml', ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
         rusqlite::params![id, key, svg.len() as i64, width, height, name, uploader, crate::time::iso_now()],
     )?;
@@ -720,17 +788,15 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         return json(StatusCode::BAD_REQUEST, &json!({ "error": "file is required" }));
     }
     if let Some(res) = over_quota(&state, &form) {
-        form.discard().await;
         return res;
     }
-    let picture = form.file().map_or(Ok(None), |Upload { path, size, mime, name, .. }| check_picture(path, *size, mime, name, form.text("sealed") == Some("1"), max));
-    let res = {
-        let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
-        let db = db.lock().unwrap();
-        store(&state, &db, &form, &p.server_user_id, max, picture).unwrap_or_else(|e| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))
-    };
-    form.discard().await;
-    res
+    let stored = tokio::task::spawn_blocking(move || {
+        let Some(db) = &state.db else { return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error")) };
+        let picture = form.file().map_or(Ok(Checked::Unread), |Upload { path, size, mime, name, .. }| check_picture(path, *size, mime, name, form.text("sealed") == Some("1"), max));
+        store(&state, db, &form, &p.server_user_id, max, picture)
+    });
+    let failed = |e: String| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e);
+    stored.await.map_or_else(|e| failed(e.to_string()), |r| r.unwrap_or_else(|e| failed(e.to_string())))
 }
 
 #[cfg(test)]
