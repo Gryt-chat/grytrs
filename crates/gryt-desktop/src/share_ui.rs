@@ -1040,7 +1040,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .items_center()
                 .justify_between()
                 .gap_4()
-                .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(sound_hint(picks_screen)))
+                .child(div().flex_1().min_w(px(0.0)).text_size(px(13.0)).text_color(rgb(t::MUTED)).child(sound_hint(picks_screen)))
                 .child(div().flex().flex_none().gap_2()
                 .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(
                     cx.listener(|_, _, _, cx| {
