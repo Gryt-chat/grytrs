@@ -161,35 +161,6 @@ pub fn clashes(entries: &[Entry]) -> BTreeSet<String> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Panel {
-    Friends,
-    Empty,
-    NoMatch,
-    List,
-}
-
-pub fn sidebar_panel(friends_tab: bool, listed: usize, matched: usize) -> Panel {
-    if friends_tab {
-        return Panel::Friends;
-    }
-    if listed == 0 {
-        return Panel::Empty;
-    }
-    if matched == 0 { Panel::NoMatch } else { Panel::List }
-}
-
-pub fn matches(entry: &Entry, server_name: &str, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return true;
-    }
-    conversation_title(&entry.conversation)
-        .to_lowercase()
-        .contains(&needle)
-        || server_name.to_lowercase().contains(&needle)
-}
-
 pub fn split_pinned(
     entries: &[Entry],
     pins: &Pins,
@@ -219,10 +190,6 @@ pub fn hidden_label(n: usize) -> String {
 
 pub const PREVIEW_NOTE: &str = "Previews come from this device\u{2019}s history";
 pub const EMPTY_NOTE: &str = "No conversations yet.";
-
-pub fn no_match_note(query: &str) -> String {
-    format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())
-}
 
 pub const HIDE_LABEL: &str = "Hide this conversation";
 pub const HIDE_NOTE: &str = "Only on this device. Comes back if they write.";
@@ -267,24 +234,6 @@ mod tests {
                 ..Default::default()
             },
         }
-    }
-
-    #[test]
-    fn the_friends_tab_wins_over_every_state_of_the_list() {
-        assert_eq!(sidebar_panel(true, 0, 0), Panel::Friends);
-        assert_eq!(sidebar_panel(true, 9, 9), Panel::Friends);
-        assert_eq!(sidebar_panel(false, 0, 0), Panel::Empty);
-        assert_eq!(sidebar_panel(false, 9, 0), Panel::NoMatch);
-        assert_eq!(sidebar_panel(false, 9, 3), Panel::List);
-    }
-
-    #[test]
-    fn the_search_matches_the_server_as_well_as_the_name() {
-        let e = entry("gryt.chat", "c1", "dm", &[("u1", "Kari")]);
-        assert!(matches(&e, "Gryt Rust POC", ""));
-        assert!(matches(&e, "Gryt Rust POC", "kar"));
-        assert!(matches(&e, "Gryt Rust POC", "rust"));
-        assert!(!matches(&e, "Gryt Rust POC", "jon"));
     }
 
     #[test]

@@ -39,27 +39,18 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     let expanded = view.requests_expanded;
 
-    let mut body = div().flex().flex_col().flex_none().px_2().pb_2().child(
-        div()
-            .id("dm-requests")
-            .mt_2()
+    let mut body = div().flex().flex_col().flex_none().child(
+        crate::fade::fill(div().id("dm-requests").role(gpui::Role::Button).aria_expanded(expanded), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_4))
             .flex()
             .w_full()
             .items_center()
-            .gap_2()
+            .gap_3()
+            .p_2()
             .rounded(px(t::radius_md()))
-            .px_2()
-            .py_1()
             .cursor_pointer()
-            .text_size(px(t::TEXT_XS))
-            .font_family(t::font_body_semibold())
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(rgb(t::MUTED))
-            .hover(|d| d.text_color(rgb(t::TEXT)))
-            .child(div().flex_none().child(tr(mr::TITLE)))
-            .child(div().h(px(1.0)).min_w(px(8.0)).flex_1().bg(rgb(t::BORDER)))
-            .child(div().flex_none().child(waiting.len().to_string()))
-            .child(icons::icon(if expanded { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL }, 10.0, t::MUTED))
+            .child(div().flex().flex_none().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgb(t::NEUTRAL_5)).child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)))
+            .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::TEXT)).child(tr(mr::TITLE)))
+            .child(ui::badge(waiting.len(), false))
             .on_release(cx.listener(|this, _, _, cx| {
                 this.toggle_requests();
                 cx.notify();

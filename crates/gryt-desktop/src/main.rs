@@ -333,7 +333,6 @@ mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
 mod markdown;
-mod messages_home;
 mod moderation;
 mod mobile_sheet;
 mod new_message;
@@ -760,7 +759,6 @@ pub struct Shared {
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
-    pub dm_query: String,
     pub dm_friends_tab: bool,
     pub dm_hidden_expanded: bool,
     pub dm_open: Option<String>,
@@ -1066,7 +1064,8 @@ impl Shared {
     }
 
     pub fn middle_left(&self) -> f32 {
-        if self.left_fold.inline() { voice_view::MIDDLE_LEFT } else { voice_view::GUTTER }
+        let list = if self.panel == Panel::Messages { dm_space::WIDTH } else { SIDEBAR_WIDTH };
+        if self.left_fold.inline() { voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list } else { voice_view::GUTTER }
     }
 
     // A menu or the tour hangs off something in the drawer, so it stays open under it.
@@ -1387,7 +1386,6 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
-    dm_find: gpui::Entity<composer::Composer>,
     nm_find: gpui::Entity<composer::Composer>,
     search_window_field: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
@@ -3109,7 +3107,6 @@ impl Client {
                     }
                     Some(("wear", _)) => theme_pictures::wear(self, cx),
                     Some(("make", to)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures, to == "server"),
-                    Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
                     Some(("pin", id)) => {
@@ -4180,6 +4177,25 @@ impl Client {
         self.close_row_menu();
         self.close_server_menu();
         self.shared.lock().expect("ui state").account_menu = open;
+    }
+
+    // The messages page goes back to the chat you had open last, whichever server it's on.
+    fn toggle_messages(&mut self) {
+        self.open_panel(Panel::Messages);
+        let view = self.shared.lock().expect("ui state").clone();
+        if let Some(id) = dm_space::first(&view).filter(|_| view.panel == Panel::Messages && !view.tiny()) {
+            self.open_dm(&id);
+        }
+    }
+
+    // It never sits empty beside a list of chats. In a phone-sized window the list comes first.
+    fn open_a_chat(&mut self, view: &Shared) {
+        if view.panel != Panel::Messages || view.dm_open.is_some() || view.tiny() {
+            return;
+        }
+        if let Some(id) = dm_space::first(view) {
+            self.open_dm(&id);
+        }
     }
 
     fn leave_dms(&self) {
@@ -5593,21 +5609,6 @@ impl Client {
 
     pub fn set_dm_tab(&self, friends: bool) {
         self.shared.lock().expect("ui state").dm_friends_tab = friends;
-    }
-
-    pub fn set_dm_query(&mut self, query: &str, cx: &mut Context<Self>) {
-        let query = query.to_string();
-        self.dm_find.update(cx, |f, cx| f.set_text_quietly(query, cx));
-    }
-
-    fn dm_find_typed(&mut self, cx: &mut Context<Self>) {
-        let text = self.dm_find.read(cx).text().to_string();
-        let mut st = self.shared.lock().expect("ui state");
-        if st.dm_query != text {
-            st.dm_query = text;
-            drop(st);
-            cx.notify();
-        }
     }
 
     pub fn toggle_dm_hidden(&self) {
@@ -7824,6 +7825,7 @@ impl Client {
             st.left_fold.shut(now_ms());
             st.leave_expanded(conversation_id);
             st.dm_open = Some(conversation_id.to_string());
+            dm_space::note_open(conversation_id);
             st.tiny_list_over = None;
             st.dm_message_pins.clear();
             st.unread.remove(conversation_id);
@@ -12263,7 +12265,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                         .children((dms_waiting > 0).then(|| div().absolute().top(px(-4.0)).right(px(-4.0)).child(ui::badge(dms_waiting, false))))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
-                                this.open_panel(Panel::Messages);
+                                this.toggle_messages();
                                 cx.notify();
                             }),
                         ),
@@ -12924,6 +12926,7 @@ impl Render for Client {
             self.messages.scroll_to_end();
         }
         self.settle_jump(&view);
+        self.open_a_chat(&view);
         search_window::ask(self, cx);
         search_window::ask_servers(self);
         let dms_open = view.panel == Panel::Messages;
@@ -12991,7 +12994,8 @@ impl Render for Client {
         let rail_look = RailLook::of(folds && !view.left_fold.in_row() && !t::cupertino());
         side_fold::set_waiting(dms_waiting > 0 || items.iter().any(|i| i.unread > 0 || i.mentions > 0));
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, rail_look, cx);
-        let call_on_screen = view.in_voice.is_some() && view.server_call() == view.in_voice.as_deref();
+        let dm_call_open = view.panel == Panel::Messages && view.dm_open == view.in_voice && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
+        let call_on_screen = view.in_voice.is_some() && (dm_call_open || view.server_call() == view.in_voice.as_deref());
         let call = self.call_server().0;
         let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
             let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
@@ -13001,6 +13005,7 @@ impl Render for Client {
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
+        side_fold::set_call(rail_call.then_some((rail_live, rail_muted, rail_deafened)));
         let rail_key = rail_cache::key(&rail_cache::Inputs {
             items: &items,
             active: if dms_open { usize::MAX } else { self.active },
@@ -13216,14 +13221,9 @@ impl Render for Client {
         let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
         let chat = if view.tiny_list() {
-            dm_space::column(&view, &self.dm_find, cx)
+            dm_space::column(&view, cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(messages_home::pane(&view, &|host, id| self.servers.iter().find(|s| s.host == host).map_or(0, |s| s.shared.lock().expect("ui state").unread.get(id).copied().unwrap_or(0)), cx))
-                .into_any_element()
+            dm_space::no_chats(&view, cx)
         } else if view.panel == Panel::Messages && view.mls.is_none() {
             div()
                 .flex()
@@ -13368,7 +13368,7 @@ impl Render for Client {
                 Some(pane) => side_rail.map(|r| apple_sidebar(r, None, 1.0)).into_iter().chain([pane]).collect(),
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
                         let (list, width) = if view.panel == Panel::Messages {
-                            (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
+                            (dm_space::column(&view, cx), dm_space::WIDTH)
                         } else {
                             (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
                         };
@@ -15491,12 +15491,6 @@ fn main() {
                     f.height = Some(26.0);
                     f
                 });
-                let dm_find = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), dm_space::FIND_PERSON);
-                    f.roomy = true;
-                    f.height = Some(34.0);
-                    f
-                });
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
@@ -15888,7 +15882,6 @@ fn main() {
                 for which in 0..2u8 {
                     _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
                 }
-                _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 for field in &import_names {
                     _overview_blur.push(cx.observe(field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
                 }
@@ -15979,7 +15972,6 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
-                    dm_find,
                     nm_find,
                     search_window_field,
                     search_box,
