@@ -207,7 +207,11 @@ impl VideoLink {
         };
         let mut buf = vec![0u8; 2048];
         loop {
-            let (n, from) = socket.recv_from(&mut buf).await?;
+            let (n, from) = match socket.recv_from(&mut buf).await {
+                // Windows reports an ICMP "port unreachable" for an earlier send here; the socket still works.
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset => continue,
+                got => got?,
+            };
             if from != to {
                 continue;
             }

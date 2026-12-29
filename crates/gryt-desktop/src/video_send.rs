@@ -467,7 +467,7 @@ fn share(track: u8, running: &AtomicBool, fps: u32, height: u32, kbps: u32, sour
     let (cw, ch) = capture.size();
     let h = height.min(ch) & !1;
     let w = ((cw as u64 * h as u64 / ch.max(1) as u64) as u32) & !1;
-    let kbps = kbps.max(gryt_core::stream_quality::share_kbps_floor(w, h, fps));
+    let kbps = crate::screen_share_settings::send_kbps(kbps, w, h, fps);
     let video: ID3D11VideoDevice = device.cast()?;
     let video_context: ID3D11VideoContext = unsafe { device.GetImmediateContext()?.cast()? };
     let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
