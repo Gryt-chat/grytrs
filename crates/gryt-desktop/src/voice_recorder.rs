@@ -15,7 +15,10 @@ use crate::{icons, ui, Client, Panel, Shared};
 #[cfg(target_os = "macos")]
 #[path = "voice_recorder_mac.rs"]
 mod imp;
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+#[path = "voice_recorder_win.rs"]
+mod imp;
+#[cfg(not(any(target_os = "macos", windows)))]
 #[path = "voice_recorder_off.rs"]
 mod imp;
 
