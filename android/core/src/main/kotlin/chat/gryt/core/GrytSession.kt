@@ -17,6 +17,7 @@ internal object GrytNative {
     external fun sessionSendVideo(session: Long, track: Int, keyframe: Boolean, data: ByteArray): Int
     external fun receiverFree(receiver: Long)
     external fun lang(request: ByteArray): ByteArray?
+    external fun accounts(request: ByteArray): ByteArray?
     external fun langForm(n: Long): Int
     external fun storeNew(storage: DeviceStorage): Long
     external fun storeFree(store: Long)
