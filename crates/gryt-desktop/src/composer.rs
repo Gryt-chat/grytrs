@@ -1328,17 +1328,18 @@ impl Composer {
                 return;
             }
         }
-        let was_composing = {
+        let (was_editing, was_replying) = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
             st.picking_for = None;
             if self.thread {
-                st.chain.as_mut().is_some_and(|c| c.reply.take().is_some())
+                (false, st.chain.as_mut().is_some_and(|c| c.reply.take().is_some()))
             } else {
-                st.editing.take().is_some() | st.replying_to.take().is_some()
+                (st.editing.take().is_some(), st.replying_to.take().is_some())
             }
         };
-        if was_composing || !self.content.is_empty() {
+        // What was written as a reply is still a message.
+        if was_editing || (!was_replying && !self.content.is_empty()) {
             self.content = "".into();
             self.history.clear();
             self.pills.clear();
