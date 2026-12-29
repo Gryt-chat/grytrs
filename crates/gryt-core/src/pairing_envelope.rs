@@ -144,6 +144,12 @@ fn read_pin(v: &Value) -> Result<Value, String> {
         }
         pin.insert("comparedAt".into(), c.clone());
     }
+    if let Some(l) = v.get("letIn") {
+        if !l.is_boolean() {
+            return refuse("pins");
+        }
+        pin.insert("letIn".into(), l.clone());
+    }
     if let Some(s) = v.get("seenOnMls") {
         if !s.is_boolean() {
             return refuse("pins");

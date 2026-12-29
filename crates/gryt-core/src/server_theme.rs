@@ -128,8 +128,8 @@ pub fn chat(raw: &str) -> Option<DmTheme> {
     dt::parse(v.get("chat")?)
 }
 
-// A chat theme for a whole server: its colours as a plain theme, with the chat theme alongside.
-pub fn of_chat(theme: &DmTheme, name: &str) -> String {
+// A chat theme's colours as a plain theme.
+pub fn colours_of(theme: &DmTheme, name: &str) -> GrytTheme {
     let mut t = GrytTheme { name: Some(name.into()), ..colours_only(gryt_theme()) };
     for (mode, hue) in [(Mode::Dark, &mut t.hue), (Mode::Light, t.light_hue.get_or_insert_with(BTreeMap::new))] {
         let neutral = if mode == Mode::Dark { &mut t.dark } else { &mut t.light };
@@ -137,7 +137,12 @@ pub fn of_chat(theme: &DmTheme, name: &str) -> String {
             if HUE_KEYS.contains(&k) { hue.insert(k.into(), v) } else { neutral.insert(k.into(), v) };
         }
     }
-    with_chat(&t, theme)
+    t
+}
+
+// A chat theme for a whole server: its colours, with the chat theme alongside.
+pub fn of_chat(theme: &DmTheme, name: &str) -> String {
+    with_chat(&colours_of(theme, name), theme)
 }
 
 fn with_chat(t: &GrytTheme, chat: &DmTheme) -> String {

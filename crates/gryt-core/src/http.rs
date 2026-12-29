@@ -184,19 +184,24 @@ pub async fn get_following(url: &str, cap: usize) -> Result<Response, Error> {
 }
 
 pub async fn get_following_watched(url: &str, cap: usize, reading: Option<Watcher<'_>>) -> Result<Response, Error> {
-    let mut url = url.to_string();
+    follow(&mut url.to_string(), cap, &[], reading).await
+}
+
+// Part of a file, for a download that can go on where it stopped. `url` ends up past the redirects, so the next part skips them.
+pub async fn get_range(url: &mut String, from: u64, len: u64, reading: Watcher<'_>) -> Result<Response, Error> {
+    follow(url, len as usize + 64 * 1024, &[("Range", &format!("bytes={from}-{}", from + len - 1))], Some(reading)).await
+}
+
+async fn follow(url: &mut String, cap: usize, extra: &[(&str, &str)], reading: Option<Watcher<'_>>) -> Result<Response, Error> {
     for _ in 0..5 {
-        let r = match reading {
-            Some(w) => get_downloading(&url, cap, None, w).await?,
-            None => get(&url, cap).await?,
-        };
+        let r = send_full("GET", url, cap, None, None, None, extra, reading).await?;
         match (r.status, &r.location) {
             (301 | 302 | 303 | 307 | 308, Some(next)) => {
-                let next = resolve(&url, next);
-                if !next.starts_with("https://") && origin(&next) != origin(&url) {
+                let next = resolve(url, next);
+                if !next.starts_with("https://") && origin(&next) != origin(url) {
                     return Err(err("a redirect left https"));
                 }
-                url = next;
+                *url = next;
             }
             _ => return Ok(r),
         }

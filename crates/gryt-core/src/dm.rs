@@ -32,6 +32,9 @@ pub struct Conversation {
     pub members: Vec<Participant>,
     #[serde(default)]
     pub other: Option<Participant>,
+    // message_requests::Standing, while the other side hasn't let you write freely.
+    #[serde(default)]
+    pub request: Option<String>,
 }
 
 fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
@@ -55,7 +58,7 @@ pub fn conversation_title(c: &Conversation) -> String {
     let names: Vec<&str> = c.members.iter().map(|m| m.nickname.as_str()).filter(|n| !n.is_empty()).collect();
     match names.len() {
         0 => "Group".into(),
-        1 | 2 => names.join(" and "),
+        1 | 2 => crate::lang::list(&names),
         n => format!("{} and {} more", names[..2].join(", "), n - 2),
     }
 }

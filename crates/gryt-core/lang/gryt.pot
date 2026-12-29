@@ -1,0 +1,1208 @@
+# The English text of Gryt's apps. Made by scripts/lang.mjs, so don't edit it by hand.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/BottomSheet.kt
+msgid "Close"
+msgstr ""
+
+#. Android, Everywhere, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
+#: crates/gryt-core/src/cloud.rs
+#: crates/gryt-core/src/embeds.rs
+#: crates/gryt-core/src/plan_mode.rs
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{day} {mon}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/DmList.swift
+#: apple/App/Gryt/Friends.swift
+msgid "Friends"
+msgstr ""
+
+#. Android, iPhone, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+#: crates/gryt-ffi/src/inbox.rs
+msgid "now"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/forum.rs
+#: crates/gryt-core/src/invites.rs
+msgid "{count}d"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/forum.rs
+#: crates/gryt-core/src/invites.rs
+msgid "{count}h"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/forum.rs
+#: crates/gryt-core/src/invites.rs
+msgid "{count}m"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
+#: apple/App/Gryt/DmList.swift
+msgid "{count}w"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "Clear search"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "Emoji"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "Emoji {emoji}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "No emoji called that."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "React with"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/EmojiPicker.swift
+#: apple/App/Gryt/Reactions.swift
+#: crates/gryt-desktop/src/chat.rs
+msgid "React with {emoji}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+#: crates/gryt-desktop/src/chat.rs
+msgid "Recently used"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "Results for “{query}”"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "Search"
+msgstr ""
+
+#. Android, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: crates/gryt-desktop/src/main.rs
+msgid "Search emoji"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+#: crates/gryt-desktop/src/chat.rs
+msgid "This server"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
+#: apple/App/Gryt/EmojiPicker.swift
+msgid "Your reactions"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "AFK"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/message_requests.rs
+msgid "Accept"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Add"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Add friend"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Block"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Blocked"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Decline"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/message_requests.rs
+msgid "Delete"
+msgstr ""
+
+#. Android, iPhone, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Friend requests"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "In Voice"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Message"
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/message_requests.rs
+msgid "Message requests"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Message {name}"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+msgid "More"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "No friend requests."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "No friends yet. Hold somebody’s name in a member list to add them."
+msgstr ""
+
+#. Android, iPhone, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/message_requests.rs
+msgid "No message requests."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Offline"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Online"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Remove"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Remove friend"
+msgstr ""
+
+#. Android, iPhone, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Somebody"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "The server says you’re friends. Until you add them here, they can’t call you on this phone."
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Unblock"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Wants to be friends"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: apple/App/Gryt/Inbox.swift
+msgid "Clear"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: apple/App/Gryt/Inbox.swift
+msgid "Nothing yet"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: apple/App/Gryt/Inbox.swift
+msgid "Notifications"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: apple/App/Gryt/Inbox.swift
+msgid "Show more"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: apple/App/Gryt/Inbox.swift
+msgid "Unread"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
+#: apple/App/Gryt/Inbox.swift
+msgid "You’ve left that server"
+msgstr ""
+
+#. Android, iPhone, Desktop, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/MessageTimes.kt
+#: apple/App/Gryt/MessageTimes.swift
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Today"
+msgstr ""
+
+#. Android, iPhone, Desktop, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/MessageTimes.kt
+#: apple/App/Gryt/MessageTimes.swift
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Yesterday"
+msgstr ""
+
+#. Android, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/MessageTimes.kt
+#: crates/gryt-core/src/identity_prompts.rs
+msgid "{day} {month}"
+msgstr ""
+
+#. Android, Everywhere
+#: android/app/src/main/kotlin/chat/gryt/app/MessageTimes.kt
+#: crates/gryt-core/src/identity_prompts.rs
+msgid "{day} {month} {year}"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/Reactions.swift
+msgid "Add a reaction"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/Reactions.swift
+msgid "More emoji"
+msgstr ""
+
+#. Android
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+msgid "See who reacted"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/Reactions.swift
+msgid "and {count} more"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/Reactions.swift
+msgid "{count} person"
+msgid_plural "{count} people"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Android, iPhone, Phones
+#: android/app/src/main/kotlin/chat/gryt/app/Reactions.kt
+#: apple/App/Gryt/Reactions.swift
+#: crates/gryt-ffi/src/reactions.rs
+msgid "{emoji}, {count}"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/language.rs
+msgid "Language"
+msgstr ""
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/You.swift
+#: crates/gryt-desktop/src/language.rs
+msgid "System"
+msgstr ""
+
+#. iPhone
+#: apple/App/Gryt/Friends.swift
+msgid "Cancel"
+msgstr ""
+
+#. iPhone
+#: apple/App/Gryt/Friends.swift
+msgid "Unblock {name}"
+msgstr ""
+
+#. iPhone
+#: apple/App/Gryt/Reactions.swift
+msgid "Hold to see who reacted"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/bug_report.rs
+#: crates/gryt-core/src/discord_import.rs
+msgid "{hours} h"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/bug_report.rs
+#: crates/gryt-core/src/discord_import.rs
+msgid "{minutes} min"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/bug_report.rs
+msgid "{seconds} sec"
+msgstr ""
+
+#. Everywhere, Desktop, Phones
+#: crates/gryt-core/src/chat_view.rs
+#: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-ffi/src/reactions.rs
+msgid "You"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "last message now"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "last message yesterday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "last message {count} days ago"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "last message {count} hour ago"
+msgid_plural "last message {count} hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "last message {count} minute ago"
+msgid_plural "last message {count} minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "last message {count} second ago"
+msgid_plural "last message {count} seconds ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_bridge.rs
+msgid "no messages yet"
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/discord_import.rs
+#: crates/gryt-desktop/src/discord_import.rs
+#: crates/gryt-desktop/src/main.rs
+msgid "{hh}:{minute} {ampm}"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/discord_import.rs
+msgid "{hours} h {minutes} min"
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/discord_import.rs
+#: crates/gryt-core/src/key_wording.rs
+#: crates/gryt-desktop/src/compare_codes.rs
+#: crates/gryt-desktop/src/discord_import.rs
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/search_panel.rs
+#: crates/gryt-desktop/src/user_settings.rs
+msgid "{mon} {day}, {year}"
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/discord_import.rs
+#: crates/gryt-desktop/src/discord_import.rs
+msgid "{mon} {year}"
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/discord_import.rs
+#: crates/gryt-desktop/src/discord_import.rs
+msgid "{wday}, {mon} {day}, {hh}:{minute} {ampm}"
+msgstr ""
+
+#. Everywhere, Desktop, Phones
+#: crates/gryt-core/src/embeds.rs
+#: crates/gryt-core/src/plan_mode.rs
+#: crates/gryt-desktop/src/user_replace.rs
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{day} {mon} {year}"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Activities"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Animals & Nature"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Flags"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Food & Drink"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Objects"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "People"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Smileys"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Symbols"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/emoji.rs
+msgid "Travel & Places"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/forum.rs
+msgid "just now"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/forum.rs
+msgid "yesterday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/identity_prompts.rs
+msgid "{month_number}/{day}/{year}"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/invites.rs
+msgid "Expired"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/invites.rs
+msgid "Never"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/key_wording.rs
+msgid "Same key for {days} days"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/key_wording.rs
+msgid "Same key since today"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/key_wording.rs
+msgid "Same key since yesterday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/key_wording.rs
+msgid "Same key since {date}"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang.rs
+msgctxt "between thousands"
+msgid ","
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang.rs
+msgctxt "decimal mark"
+msgid "."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang.rs
+msgid "{names} and {last}"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "clock"
+msgid "AM"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Apr"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "April"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Aug"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "August"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Dec"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "December"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Feb"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "February"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Fri"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Friday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Jan"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "January"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Jul"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "July"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Jun"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "June"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Mar"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "March"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "May"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "May"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Mon"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Monday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Nov"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "November"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Oct"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "October"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "clock"
+msgid "PM"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Sat"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Saturday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short month"
+msgid "Sep"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "September"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Sun"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Sunday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Thu"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Thursday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Tue"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Tuesday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgctxt "short weekday"
+msgid "Wed"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/lang/dates.rs
+msgid "Wednesday"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/message_requests.rs
+msgid "That’s too long for a first message."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/message_requests.rs
+msgid "This message can’t be shown."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/message_requests.rs
+msgid "You can send files once {name} accepts your message"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/message_requests.rs
+msgid "You can write more once {name} accepts"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/mls_notice.rs
+msgid "Not sent. That’s too long for a first message."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/mls_notice.rs
+msgid "Not sent. You can send files once they accept your message."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/mls_notice.rs
+msgid "Not sent. You can write more once they accept your message."
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/mls_notice.rs
+msgid "Not sent. You’ve written to a lot of new people today. Try again tomorrow."
+msgstr ""
+
+#. Everywhere, Desktop
+#: crates/gryt-core/src/whats_new.rs
+#: crates/gryt-desktop/src/search_panel.rs
+msgid "{month} {day}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/audio_settings.rs
+msgid "Auto gain and the compressor are on. So is noise suppression, once you've installed it below."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/audio_settings.rs
+msgid "Best quality"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "Add reaction"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "No emoji found"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "React with another emoji"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "Search results"
+msgstr ""
+
+#. Desktop, Phones
+#: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-ffi/src/reactions.rs
+msgid "Someone"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "{count} emoji"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "{count} reaction"
+msgid_plural "{count} reactions"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "{count} result"
+msgid_plural "{count} results"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "{emoji}, {count} by {names}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "You compared codes on {date}."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "Yesterday at {time}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "{count} day ago"
+msgid_plural "{count} days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "{day} {mon} {year}, {hour24}:{minute}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/search_panel.rs
+msgid "{hour}:{minute} {ampm}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "{month_number}/{day}/{year}, {hour}:{minute}:{second} {ampm}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/user_settings.rs
+msgid "{mon} {day}, {hour}:{minute} {ampm}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "{weekday}, {month} {day}, {year}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
+msgid "{weekday}, {month} {day}, {year} at {hour}:{minute}:{second} {ampm}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "Couldn't download it. Check your connection and try again."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "Downloading… {percent}%"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "Install ({mb} MB)"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "It's a separate download. Calls work without it."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/noise_model.rs
+msgid "Try again"
+msgstr ""
+
+#. Desktop, Phones
+#: crates/gryt-desktop/src/pairing.rs
+#: crates/gryt-ffi/src/forum.rs
+msgid "{mon} {day}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_panel.rs
+msgid "{month} {day}, {year}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "#{channel} on {server}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Last 30 days"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Last 7 days"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "Older"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{a}, {b} and {others}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{count} d"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{count} h"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{count} min"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{count} other"
+msgid_plural "{count} others"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} + {count} other"
+msgid_plural "{who} + {count} others"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} called you"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} invited you to {server}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} mentioned you in {place}: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} mentioned you: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} reacted to: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} replied to you in {place}: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} replied to you: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent a file"
+msgid_plural "{who} sent {count} files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent a file in {place}"
+msgid_plural "{who} sent {count} files in {place}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent a picture"
+msgid_plural "{who} sent {count} pictures"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent a picture in {place}"
+msgid_plural "{who} sent {count} pictures in {place}"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent a voice message"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent a voice message in {place}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent you {count} messages: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} sent {count} messages in {place}: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} wrote in {place}: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/inbox.rs
+msgid "{who} wrote to you: {text}"
+msgstr ""
+
+#. Phones
+#: crates/gryt-ffi/src/reactions.rs
+msgid "{emoji}, {count}, including you"
+msgstr ""

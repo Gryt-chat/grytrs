@@ -84,6 +84,11 @@ impl Access {
         format!("{scheme}://{host}/api/emojis/external?src={}{sep}{query}", escape(src))
     }
 
+    pub fn theme_art_url(&self, host: &str, secure: bool, sha256: &str, now_ms: i64) -> String {
+        let scheme = if secure { "https" } else { "http" };
+        format!("{scheme}://{host}/api/theme-art/{sha256}?{}", self.params(&format!("theme-art:{sha256}"), false, now_ms))
+    }
+
     pub fn preview_image_url(
         &self,
         host: &str,

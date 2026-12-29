@@ -1,3 +1,6 @@
+use crate::lang::{dates::Moment, decimal, tr};
+use crate::trf;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Count {
     pub done: u64,
@@ -68,24 +71,16 @@ pub enum State {
 }
 
 pub fn fmt_count(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
+    crate::lang::number(n)
 }
 
 pub fn fmt_duration(ms: i64) -> String {
     let minutes = ((ms as f64 / 60_000.0).round() as i64).max(1);
     if minutes < 60 {
-        return format!("{minutes} min");
+        return trf!("{minutes} min", minutes);
     }
     let (h, m) = (minutes / 60, minutes % 60);
-    if m > 0 { format!("{h} h {m} min") } else { format!("{h} h") }
+    if m > 0 { trf!("{hours} h {minutes} min", hours = h, minutes = m) } else { trf!("{hours} h", hours = h) }
 }
 
 pub fn format_file_size(bytes: u64) -> String {
@@ -94,61 +89,28 @@ pub fn format_file_size(bytes: u64) -> String {
     if b < K {
         format!("{bytes} B")
     } else if b < K * K {
-        format!("{:.1} KB", b / K)
+        decimal(format!("{:.1} KB", b / K))
     } else if b < K * K * K {
-        format!("{:.1} MB", b / (K * K))
+        decimal(format!("{:.1} MB", b / (K * K)))
     } else {
-        format!("{:.1} GB", b / (K * K * K))
+        decimal(format!("{:.1} GB", b / (K * K * K)))
     }
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-
-fn civil(ms: i64) -> (i64, usize, i64, &'static str, i64, i64) {
-    let secs = ms.div_euclid(1000);
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    (y, m as usize, d, DAYS[days.rem_euclid(7) as usize], rem / 3600, rem % 3600 / 60)
-}
-
-fn clock(h: i64, m: i64) -> String {
-    let (h12, half) = match h {
-        0 => (12, "AM"),
-        1..=11 => (h, "AM"),
-        12 => (12, "PM"),
-        _ => (h - 12, "PM"),
-    };
-    format!("{h12:02}:{m:02} {half}")
-}
-
 pub fn fmt_when(ms: i64) -> String {
-    let (_, mo, d, wd, h, mi) = civil(ms);
-    format!("{wd}, {} {d}, {}", MONTHS[mo - 1], clock(h, mi))
+    Moment::utc(ms).show(tr("{wday}, {mon} {day}, {hh}:{minute} {ampm}"))
 }
 
 pub fn fmt_time(ms: i64) -> String {
-    let (.., h, mi) = civil(ms);
-    clock(h, mi)
+    Moment::utc(ms).show(tr("{hh}:{minute} {ampm}"))
 }
 
 pub fn month_year(ms: i64) -> String {
-    let (y, mo, ..) = civil(ms);
-    format!("{} {y}", MONTHS[mo - 1])
+    Moment::utc(ms).show(tr("{mon} {year}"))
 }
 
 pub fn day_month_year(ms: i64) -> String {
-    let (y, mo, d, ..) = civil(ms);
-    format!("{} {d}, {y}", MONTHS[mo - 1])
+    Moment::utc(ms).show(tr("{mon} {day}, {year}"))
 }
 
 pub trait Dates {
@@ -176,12 +138,12 @@ impl Dates for Utc {
 }
 
 pub fn year(ms: i64) -> i64 {
-    civil(ms).0
+    Moment::utc(ms).year
 }
 
 pub fn ymd(ms: i64) -> (i64, usize, i64) {
-    let (y, m, d, ..) = civil(ms);
-    (y, m, d)
+    let at = Moment::utc(ms);
+    (at.year, at.month, at.day)
 }
 
 pub type Rich = Vec<(&'static str, bool)>;

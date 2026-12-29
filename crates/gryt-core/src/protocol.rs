@@ -28,6 +28,9 @@ pub mod events {
     pub const DM_OPEN: &str = "dm:open";
     pub const DM_OPENED: &str = "dm:opened";
     pub const DM_LEFT: &str = "dm:left";
+    pub const DM_REQUESTS: &str = "dm:requests";
+    pub const DM_REQUEST_ACCEPT: &str = "dm:request:accept";
+    pub const DM_REQUEST_DELETE: &str = "dm:request:delete";
     pub const SERVER_LEAVE: &str = "server:leave";
     pub const SERVER_LEFT: &str = "server:left";
     pub const DM_ERROR: &str = "dm:error";
@@ -770,6 +773,8 @@ pub struct Attachment {
     pub local_url: Option<String>,
     #[serde(default, deserialize_with = "crate::links::palette")]
     pub palette: Vec<crate::links::PalettePoint>,
+    #[serde(default)]
+    pub voice: Option<crate::voice_note::VoiceNote>,
 }
 
 impl Attachment {

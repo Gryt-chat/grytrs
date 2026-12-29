@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use serde::Deserialize;
 
 pub const BODY_MAX: usize = 4000;
@@ -118,22 +120,22 @@ pub fn row_title(topic: &Topic) -> String {
 pub fn relative_time(then_ms: i64, now_ms: i64) -> Option<String> {
     let secs = ((now_ms - then_ms) / 1000).max(0);
     if secs < 60 {
-        return Some("just now".into());
+        return Some(tr("just now").into());
     }
     let mins = secs / 60;
     if mins < 60 {
-        return Some(format!("{mins}m"));
+        return Some(trf!("{count}m", count = mins));
     }
     let hours = mins / 60;
     if hours < 24 {
-        return Some(format!("{hours}h"));
+        return Some(trf!("{count}h", count = hours));
     }
     let days = hours / 24;
     if days == 1 {
-        return Some("yesterday".into());
+        return Some(tr("yesterday").into());
     }
     if days < 7 {
-        return Some(format!("{days}d"));
+        return Some(trf!("{count}d", count = days));
     }
     None
 }

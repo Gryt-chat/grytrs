@@ -8,6 +8,38 @@ pub enum Kind {
     Readme,
 }
 
+impl Kind {
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Chat => "chat",
+            Kind::Voice => "voice",
+            Kind::Forum => "forum",
+            Kind::Automated => "automated",
+            Kind::Readme => "readme",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Kind> {
+        PICKER.iter().map(|(kind, ..)| *kind).find(|kind| kind.id() == id)
+    }
+
+    // Phosphor's name for it, drawn in the fill weight.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Kind::Chat => "chat-teardrop-text",
+            Kind::Voice => "speaker-high",
+            Kind::Forum => "chats-teardrop",
+            Kind::Automated => "robot",
+            Kind::Readme => "file-text",
+        }
+    }
+}
+
+// The kinds a server takes; one that's already a readme keeps it on offer.
+pub fn picker(readme: bool) -> &'static [(Kind, &'static str, &'static str)] {
+    &PICKER[..if readme { 5 } else { 4 }]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Level {
     #[default]
@@ -111,6 +143,18 @@ mod tests {
             let f = to_fields(kind);
             assert_eq!(from_fields(Some(f.kind), Some(f.layout), f.automated), kind);
         }
+    }
+
+    #[test]
+    fn every_kind_has_an_id_and_an_icon_of_its_own() {
+        let icons: std::collections::HashSet<_> = PICKER.iter().map(|(k, ..)| k.icon()).collect();
+        assert_eq!(icons.len(), PICKER.len());
+        for (kind, ..) in PICKER {
+            assert_eq!(Kind::parse(kind.id()), Some(kind));
+            assert!(crate::card_icons::path(kind.icon()).is_some(), "{kind:?}");
+        }
+        assert!(Kind::parse("loud").is_none());
+        assert!(!picker(false).iter().any(|(k, ..)| *k == Kind::Readme) && picker(true).len() == 5);
     }
 
     #[test]

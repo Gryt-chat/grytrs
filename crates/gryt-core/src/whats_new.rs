@@ -260,10 +260,9 @@ pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
 }
 
 pub fn readable_date(iso: &str) -> String {
-    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let parts: Vec<u32> = iso.split('-').filter_map(|p| p.parse().ok()).collect();
     match parts.as_slice() {
-        [y, m @ 1..=12, d] if *y > 0 && *d > 0 => format!("{} {d}", MONTHS[*m as usize - 1]),
+        [y, m @ 1..=12, d] if *y > 0 && *d > 0 => crate::lang::dates::Moment::day(i64::from(*y), *m as usize, i64::from(*d)).show(crate::lang::tr("{month} {day}")),
         _ => iso.to_string(),
     }
 }
@@ -321,12 +320,12 @@ pub const SECURITY: &str = "Security";
 pub const NOT_YET: &str = "Not on this server yet";
 
 pub const HOW_TO_UPDATE: &str = "How to update";
-pub const HOSTED_HERE: &str = "This app hosts the server, so there\u{2019}s nothing to do. It updates when the app does.";
+pub const HOSTED_HERE: &str = "This app hosts the server, so there\u{2019}s nothing to do. It updates by itself.";
 pub const DEPENDS: &str = "It depends on how the server is run.";
 pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
     ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),
     ("Docker Compose", Some("In the folder with the compose file:"), "docker compose pull\ndocker compose up -d", None),
-    ("Gryt desktop app", Some("Nothing to do. It updates when the app does."), "", None),
+    ("Gryt desktop app", Some("Nothing to do. It updates by itself."), "", None),
 ];
 pub const SHOWS_THE_NAME: &str = " shows the name.";
 pub const UPDATED: &str = "Gryt updated";

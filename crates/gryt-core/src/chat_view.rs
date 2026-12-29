@@ -326,7 +326,7 @@ pub fn delete_description(replies: u64) -> String {
 }
 
 pub fn reacted_by(users: &[String], me: &str, name_of: impl Fn(&str) -> Option<String>) -> String {
-    let name = |id: &String| name_of(id).unwrap_or_else(|| if id == me { "You".into() } else { id.clone() });
+    let name = |id: &String| name_of(id).unwrap_or_else(|| if id == me { crate::lang::tr("You").into() } else { id.clone() });
     users.iter().map(name).collect::<Vec<_>>().join(", ")
 }
 

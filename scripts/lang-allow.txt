@@ -1,0 +1,79 @@
+# What `node scripts/lang.mjs unwrapped` leaves out: a file, a folder ending in /, or one text in quotes.
+
+# Names and brands
+"Gryt"
+"Gryt.chat"
+"Discord"
+"Twitch"
+"YouTube"
+"Spotify"
+"GitHub"
+"Kari"
+"Sivert"
+"Norsk bokmål"
+"Atkinson Hyperlegible"
+"Atkinson Hyperlegible Mono"
+"H.264"
+"HEVC"
+crates/gryt-core/src/random_name.rs
+crates/gryt-core/src/link_providers.rs
+crates/gryt-core/src/link_logos.rs
+
+# 600 patterns named after a word and a number. card_pattern.rs has the words.
+crates/gryt-core/src/card_patterns_data.rs
+
+# Made-up people for demos and screenshots
+crates/gryt-core/src/fake_chat.rs
+crates/gryt-core/src/fake_participants.rs
+
+# Formats, keys and protocols, where the words never reach a person
+crates/gryt-core/src/account_cert.rs
+crates/gryt-core/src/approve_ticket.rs
+crates/gryt-core/src/device_certificate.rs
+crates/gryt-core/src/discord_ipc.rs
+crates/gryt-core/src/dm_archive.rs
+crates/gryt-core/src/embedded_config.rs
+crates/gryt-core/src/emoji.rs
+crates/gryt-core/src/history_chunks.rs
+crates/gryt-core/src/http.rs
+crates/gryt-core/src/identity.rs
+crates/gryt-core/src/js.rs
+crates/gryt-core/src/lang.rs
+crates/gryt-core/src/lan_discovery.rs
+crates/gryt-core/src/member_keys.rs
+crates/gryt-core/src/mls.rs
+crates/gryt-core/src/mls_driver.rs
+crates/gryt-core/src/mls_store.rs
+crates/gryt-core/src/oidc.rs
+crates/gryt-core/src/pairing_envelope.rs
+crates/gryt-core/src/person_key.rs
+crates/gryt-core/src/planets_data.rs
+crates/gryt-core/src/protocol.rs
+crates/gryt-core/src/seed.rs
+crates/gryt-core/src/sfu.rs
+crates/gryt-core/src/socketio.rs
+crates/gryt-core/src/video_link.rs
+crates/gryt-core/src/zip.rs
+
+apple/App/Gryt/Icon.swift
+apple/Sources/
+android/app/src/main/kotlin/chat/gryt/app/Icon.kt
+android/core/src/main/kotlin/
+
+# Screens and messages for people who build Gryt or addons
+crates/gryt-core/src/debug_overlay.rs
+crates/gryt-core/src/developer_settings.rs
+crates/gryt-desktop/src/debug.rs
+crates/gryt-desktop/src/debug_overlay.rs
+crates/gryt-desktop/src/developer.rs
+crates/gryt-desktop/src/face_debug.rs
+crates/gryt-desktop/src/log_console.rs
+crates/gryt-desktop/src/addon_host.rs
+crates/gryt-desktop/src/h264.rs
+crates/gryt-desktop/src/h264_linux.rs
+crates/gryt-desktop/src/h264_mac.rs
+crates/gryt-desktop/src/media_worker.rs
+crates/gryt-desktop/src/pipewire_linux.rs
+crates/gryt-desktop/src/video_send.rs
+crates/gryt-desktop/src/video_bench_mac.rs
+crates/gryt-desktop/src/login_item.rs

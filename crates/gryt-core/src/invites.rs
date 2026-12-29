@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use serde::Deserialize;
 
 pub fn normalize_host(input: &str) -> String {
@@ -344,24 +346,24 @@ pub fn mark_revoked(list: &mut [Invite], code: &str, revoked: bool) {
 
 pub fn format_expiry(expires_at_ms: Option<i64>, now_ms: i64) -> String {
     let Some(at) = expires_at_ms else {
-        return "Never".into();
+        return tr("Never").into();
     };
     let diff = at - now_ms;
     if diff <= 0 {
-        return "Expired".into();
+        return tr("Expired").into();
     }
     let days = diff / 86_400_000;
     let hours = (diff % 86_400_000) / 3_600_000;
     let minutes = (diff % 3_600_000) / 60_000;
     let mut parts = Vec::new();
     if days > 0 {
-        parts.push(format!("{days}d"));
+        parts.push(trf!("{count}d", count = days));
     }
     if hours > 0 {
-        parts.push(format!("{hours}h"));
+        parts.push(trf!("{count}h", count = hours));
     }
     if minutes > 0 || parts.is_empty() {
-        parts.push(format!("{minutes}m"));
+        parts.push(trf!("{count}m", count = minutes));
     }
     parts.join(" ")
 }

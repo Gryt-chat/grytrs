@@ -106,6 +106,8 @@ mod win {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
+    // An app is about 100 MB unpacked.
+    const UNPACKED_MAX: usize = 1024 * 1024 * 1024;
     const NO_WINDOW: u32 = 0x0800_0000;
     const ACTIVATOR: &str = "{677B9F6F-6F81-4A48-B8E7-A0100A0980E5}";
     const UNINSTALL: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrytRS";
@@ -357,7 +359,8 @@ mod win {
         std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
         let package = root.join(format!("app-{version}.zip"));
         let unpacked = with_progress(|| {
-            let unpacked = std::fs::write(&package, zip).is_ok() && unzip(&package, &staging);
+            let tar = if gryt_xz::is_xz(zip) { gryt_xz::unpack(zip, UNPACKED_MAX).ok() } else { None };
+            let unpacked = std::fs::write(&package, tar.as_deref().unwrap_or(zip)).is_ok() && unzip(&package, &staging);
             let _ = std::fs::remove_file(&package);
             unpacked
         });
@@ -537,6 +540,7 @@ mod win {
             }
             moved.push((app, aside));
         }
+        remove_server_program();
         let ours = |v: Option<String>| v.is_some_and(|v| v.to_lowercase().contains(&root.display().to_string().to_lowercase()));
         if ours(reg_value(RUN, Some(RUN_NAME))) {
             reg(&["delete", RUN, "/v", RUN_NAME, "/f"]);
@@ -567,6 +571,23 @@ mod win {
             .spawn()
             .map(drop)
             .map_err(|e| e.to_string())
+    }
+
+    // What the app downloaded to host servers. It lets go of the ports, and the servers' own folders stay.
+    fn remove_server_program() {
+        let folder = |k: &str, rest: &str| std::env::var_os(k).map(|v| PathBuf::from(v).join(rest));
+        let (Some(dir), Some(servers)) = (folder("LOCALAPPDATA", r"Gryt\server"), folder("APPDATA", r"gryt-rs\gryt-servers")) else { return };
+        let exe = dir.join("gryt-server.exe");
+        if exe.is_file() {
+            let _ = Command::new(exe).arg("host").arg(servers).arg("--remove").creation_flags(NO_WINDOW).status();
+        }
+        reg(&["delete", RUN, "/v", "chat.gryt.server", "/f"]);
+        for _ in 0..20 {
+            if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
     }
 
     fn make_setup(args: &[OsString]) -> Result<(), String> {

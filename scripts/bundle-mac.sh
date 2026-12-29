@@ -3,7 +3,8 @@
 # reads permission prompts from. Usage: scripts/bundle-mac.sh <gryt-voice> [identity] [out dir] [profile]
 # With a provisioning profile for chat.gryt.rs.mac the app may read Gryt's seed from iCloud Keychain.
 # With NOTARY_KEY (an App Store Connect .p8), NOTARY_KEY_ID and NOTARY_ISSUER set, a Developer ID
-# build is notarized and stapled, with a DMG to install from and a zip for the updater next to it.
+# build is notarized and stapled, with a DMG to install from and what the updater takes next to it: a
+# .tar.xz, and a zip for apps up to 1.1. Needs xz 5.4 for its arm64 filter.
 set -eu
 voice=${1:?path to a built gryt-voice}
 identity=${2:-}
@@ -16,14 +17,18 @@ sign() {
 }
 app="$out/GrytRS.app"
 
-cargo build --release -p gryt-desktop -p gryt-helper -p gryt-server -p gryt-sfu -p gryt-image-worker --manifest-path "$root/Cargo.toml"
+cargo build --profile app -p gryt-desktop -p gryt-helper --manifest-path "$root/Cargo.toml"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$root/target/release/gryt-desktop" "$app/Contents/MacOS/gryt-desktop"
-cp "$voice" "$app/Contents/MacOS/gryt-voice"
-# Hosting finds gryt-server, gryt-sfu and gryt-image-worker beside gryt-desktop.
-for bin in gryt-helper gryt-server gryt-sfu gryt-image-worker; do
-  cp "$root/target/release/$bin" "$app/Contents/MacOS/$bin"
+cp "$root/target/app/gryt-desktop" "$app/Contents/MacOS/gryt-desktop"
+# The app is arm64 only, and the voice helper is built for both.
+lipo "$voice" -thin arm64 -output "$app/Contents/MacOS/gryt-voice" 2>/dev/null || cp "$voice" "$app/Contents/MacOS/gryt-voice"
+cp "$root/target/app/gryt-helper" "$app/Contents/MacOS/gryt-helper"
+# Crash reports then say "gryt-desktop + N". With the copy kept here: atos -o symbols/gryt-desktop -offset $(printf %x N)
+mkdir -p "$out/symbols"
+for bin in "$app/Contents/MacOS"/*; do
+  cp "$bin" "$out/symbols/"
+  strip "$bin"
 done
 # The Dock wants Apple's rounded square, which the Electron app's icon-macos.png already is.
 icons=$(mktemp -d)/AppIcon.iconset
@@ -66,7 +71,7 @@ PLIST
 # Homebrew's libdav1d, which image links for AVIF. A tester has no Homebrew, and the hardened
 # runtime won't load a library signed by anyone else, so it ships inside and is signed with the app.
 mkdir -p "$app/Contents/Frameworks"
-for bin in gryt-desktop gryt-server gryt-sfu gryt-image-worker; do
+for bin in gryt-desktop; do
   for lib in $(otool -L "$app/Contents/MacOS/$bin" | awk '/\/opt\/homebrew\//{print $1}'); do
     name=$(basename "$lib")
     if [ ! -e "$app/Contents/Frameworks/$name" ]; then
@@ -104,9 +109,7 @@ ENT
 fi
 if [ -n "$identity" ]; then
   sign --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app/Contents/MacOS/gryt-voice"
-  for bin in gryt-helper gryt-server gryt-sfu gryt-image-worker; do
-    sign -s "$identity" "$app/Contents/MacOS/$bin"
-  done
+  sign -s "$identity" "$app/Contents/MacOS/gryt-helper"
   sign --entitlements "$entitlements" -s "$identity" "$app"
 fi
 
@@ -120,6 +123,7 @@ if [ -n "${NOTARY_KEY:-}" ]; then
   rm -f "$zip"
   ditto -c -k --keepParent "$app" "$zip"
   echo "$zip"
+  "$root/scripts/tar-xz.sh" "$app" "$out/GrytRS-$version-mac-arm64.tar.xz"
   # The DMG is what people install from, like the Electron app's: drag GrytRS into Applications.
   dmg="$out/GrytRS-$version-mac-arm64.dmg"
   stage=$(mktemp -d)/GrytRS
@@ -128,7 +132,7 @@ if [ -n "${NOTARY_KEY:-}" ]; then
   ln -s /Applications "$stage/Applications"
   rm -f "$dmg"
   # hdiutil now and then fails with "Resource busy" on CI runners; a second try goes through.
-  hdiutil create -volname GrytRS -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" || { sleep 10; hdiutil create -volname GrytRS -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"; }
+  hdiutil create -volname GrytRS -srcfolder "$stage" -fs HFS+ -format ULMO -ov "$dmg" || { sleep 10; hdiutil create -volname GrytRS -srcfolder "$stage" -fs HFS+ -format ULMO -ov "$dmg"; }
   sign -s "$identity" "$dmg"
   xcrun notarytool submit "$dmg" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
   xcrun stapler staple "$dmg"

@@ -1,3 +1,4 @@
+use crate::voice_note::{self, VoiceNote};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,7 @@ pub fn notification_line(content: &Content) -> Option<String> {
     let pictures = files.iter().all(|f| f["mime"].as_str().is_some_and(|m| m.starts_with("image/")));
     match (files.len(), pictures) {
         (0, _) => None,
+        (1, _) if files[0]["voice"].is_object() => Some(voice_note::LINE.into()),
         (1, true) => Some("Sent a picture".into()),
         (1, false) => Some("Sent a file".into()),
         (n, true) => Some(format!("Sent {n} pictures")),
@@ -140,6 +142,9 @@ fn read_attachments(v: &Value) -> Option<Map<String, Value>> {
                 }
                 _ => return None,
             }
+        }
+        if let Some(note) = VoiceNote::read(&key["voice"]) {
+            k.insert("voice".into(), json!(note));
         }
         out.insert(upload.clone(), Value::Object(k));
     }
@@ -462,6 +467,17 @@ impl Archive {
             .collect()
     }
 
+    // Newest first, over every conversation.
+    pub fn find(&self, query: &str, most: usize) -> Vec<(String, Archived)> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let mut hits: Vec<(&String, &Archived)> = self.conversations.iter().flat_map(|(c, ms)| ms.iter().map(move |m| (c, m))).filter(|(_, m)| m.text.to_lowercase().contains(&needle)).collect();
+        hits.sort_by_key(|(_, m)| std::cmp::Reverse(m.sent_at));
+        hits.into_iter().take(most).map(|(c, m)| (c.clone(), m.clone())).collect()
+    }
+
     pub fn messages(&self, conversation_id: &str) -> &[Archived] {
         self.conversations.get(conversation_id).map_or(&[], Vec::as_slice)
     }
@@ -559,6 +575,32 @@ impl Archive {
 #[cfg(test)]
 mod import_tests {
     use super::*;
+
+    #[test]
+    fn finds_words_in_every_conversation_newest_first() {
+        let mut a = Archive::default();
+        let mut say = |c: &str, id: &str, text: &str, at| a.apply(c, "u", None, Content::Message { id: id.into(), text: text.into(), reply_to: None, attachments: None }, at);
+        say("x", "1", "Coffee later?", 1);
+        say("y", "2", "more COFFEE", 2);
+        say("y", "3", "tea", 3);
+        let ids = |q: &str, n| a.find(q, n).into_iter().map(|(c, m)| (c, m.message_id)).collect::<Vec<_>>();
+        assert_eq!(ids(" coffee ", 9), [("y".to_string(), "2".to_string()), ("x".into(), "1".into())]);
+        assert_eq!(ids("coffee", 1).len(), 1);
+        assert!(ids(" ", 9).is_empty());
+    }
+
+    #[test]
+    fn a_voice_message_keeps_its_wave_and_a_broken_one_is_still_a_file() {
+        let key = |voice: Value| json!({ "v": VERSION, "type": "message", "id": "m1", "text": "", "attachments": { "f1": { "id": "a", "key": crate::pairing_relay::b64(&[1; 32]), "iv": crate::pairing_relay::b64(&[2; 12]), "mime": "audio/mp4", "voice": voice, "later": 1 } } });
+        let file = |v: Value| match from_raw(&v) {
+            Some(c @ Content::Message { .. }) => (notification_line(&c), match c { Content::Message { attachments, .. } => attachments.unwrap()["f1"].clone(), _ => unreachable!() }),
+            _ => panic!("unread"),
+        };
+        let (line, kept) = file(key(json!({ "seconds": 4, "wave": "0gv" })));
+        assert_eq!((line.as_deref(), &kept["voice"]["wave"]), (Some("Sent a voice message"), &json!("0gv")));
+        let (line, kept) = file(key(json!({ "seconds": -4 })));
+        assert_eq!((line.as_deref(), kept.get("voice")), (Some("Sent a file"), None));
+    }
 
     #[test]
     fn an_outbox_survives_sealing_and_old_archives_still_open() {
