@@ -1356,11 +1356,12 @@ public struct OutgoingFile: Encodable, Sendable, Equatable {
     public let mime: String
     public var width: Int? = nil
     public var height: Int? = nil
+    public var colours: [String?]? = nil
     // A voice message's length and its sound levels, 0 to 1.
     public var seconds: Double? = nil
     public var levels: [Double]? = nil
-    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil, seconds: Double? = nil, levels: [Double]? = nil) {
-        (self.path, self.name, self.mime, self.width, self.height, self.seconds, self.levels) = (path, name, mime, width, height, seconds, levels)
+    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil, colours: [String?]? = nil, seconds: Double? = nil, levels: [Double]? = nil) {
+        (self.path, self.name, self.mime, self.width, self.height, self.colours, self.seconds, self.levels) = (path, name, mime, width, height, colours, seconds, levels)
     }
 }
 

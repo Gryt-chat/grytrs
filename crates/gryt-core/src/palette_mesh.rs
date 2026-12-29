@@ -2,6 +2,21 @@ use crate::links::PalettePoint;
 
 const SIDE: u32 = 32;
 
+// Six colours of a picture shrunk to 3 by 2, or 2 by 3 when it's tall, as an upload sends them.
+pub fn grid(w: u32, h: u32) -> (u32, u32) {
+    if w >= h { (3, 2) } else { (2, 3) }
+}
+
+pub fn palette(w: u32, h: u32, colours: impl Iterator<Item = Option<[u8; 3]>>) -> String {
+    let (cols, rows) = grid(w, h);
+    let at = |i: u32, n: u32| (f64::from(2 * i + 1) / f64::from(2 * n) * 100.0).round() / 100.0;
+    let points: Vec<_> = colours
+        .zip(0..cols * rows)
+        .filter_map(|(c, i)| c.map(|[r, g, b]| serde_json::json!({ "x": at(i % cols, cols), "y": at(i / cols, rows), "color": format!("#{r:02x}{g:02x}{b:02x}") })))
+        .collect();
+    serde_json::Value::from(points).to_string()
+}
+
 pub fn size(w: u32, h: u32) -> (u32, u32) {
     let short = |a: u32, b: u32| ((SIDE as f32 * a as f32 / b.max(1) as f32).round() as u32).clamp(1, SIDE);
     if w >= h { (SIDE, short(h, w)) } else { (short(w, h), SIDE) }
