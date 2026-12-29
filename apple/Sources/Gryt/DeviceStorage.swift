@@ -3,9 +3,36 @@ import GrytFFI
 import Security
 
 public final class DeviceStorage: @unchecked Sendable {
-    public static let app = DeviceStorage(directory: appDirectory, keychainService: "chat.gryt.identity")
+    private static let service = "chat.gryt.identity"
+    private static let holding = NSLock()
+    nonisolated(unsafe) private static var held: [String: DeviceStorage] = [:]
+    nonisolated(unsafe) private static var chosen: String?
 
-    private static var appDirectory: URL {
+    // The one in use. The app says which with use(); the notification extension reads it from the list each time.
+    public static var app: DeviceStorage {
+        let id = holding.withLock { chosen } ?? (try? AccountList.ask("list").active) ?? AccountList.first
+        return of(id)
+    }
+
+    public static func use(_ id: String) { holding.withLock { chosen = id } }
+
+    public static func of(_ id: String) -> DeviceStorage {
+        holding.withLock {
+            if let made = held[id] { return made }
+            let made = id == AccountList.first ? DeviceStorage(directory: appDirectory, keychainService: service) : DeviceStorage(account: id, in: accounts, keychainService: service)
+            held[id] = made
+            return made
+        }
+    }
+
+    // Next to the first account's folder, not in it, so neither one's files are ever taken for the other's.
+    public static let accounts = appDirectory.deletingLastPathComponent().appending(path: "GrytAccounts", directoryHint: .isDirectory)
+
+    convenience init(account id: String, in accounts: URL, keychainService: String) {
+        self.init(directory: accounts.appending(path: id, directoryHint: .isDirectory), keychainService: "\(keychainService).\(id)", oldService: nil)
+    }
+
+    private static let appDirectory: URL = {
         let own = URL.applicationSupportDirectory.appending(path: "Gryt", directoryHint: .isDirectory)
         guard let group = Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String,
               let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: "Gryt", directoryHint: .isDirectory) else { return own }
@@ -14,15 +41,15 @@ public final class DeviceStorage: @unchecked Sendable {
             do { try files.moveItem(at: own, to: shared) } catch { return own }
         }
         return shared
-    }
+    }()
 
     private let directory: URL
     private let service: String
-    private let oldService: String
+    private let oldService: String?
     private let lock = NSLock()
     private var synced = false
 
-    public init(directory: URL, keychainService: String, oldService: String = "app") {
+    public init(directory: URL, keychainService: String, oldService: String? = "app") {
         self.directory = directory
         service = keychainService
         self.oldService = oldService
@@ -139,6 +166,7 @@ public final class DeviceStorage: @unchecked Sendable {
 
     // expo-secure-store's item; the plain service name is from its versions before 12.
     private func readOld(_ key: String) -> (OSStatus, Data?) {
+        guard let oldService else { return (errSecItemNotFound, nil) }
         for name in ["\(oldService):no-auth", oldService] {
             let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: name, kSecAttrAccount: Data(key.utf8), kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]
             var found: CFTypeRef?
@@ -167,6 +195,36 @@ public final class DeviceStorage: @unchecked Sendable {
         let added = add(seed, synced: false)
         if added == errSecSuccess { _ = add(seed, synced: true) }
         return added
+    }
+
+    // The first account's iCloud copy stays: this person's other devices use that one.
+    public func erase() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var gone = [seedItem(synced: false)]
+        if let oldService {
+            for name in ["\(oldService):no-auth", oldService] {
+                gone += ["seed", "importedKeys"].map { [kSecClass: kSecClassGenericPassword, kSecAttrService: name, kSecAttrAccount: Data("gryt.identity.\($0)".utf8)] }
+            }
+        } else {
+            gone.append(seedItem(synced: true))
+        }
+        for item in gone {
+            let status = SecItemDelete(item as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        }
+        synced = false
+        do { try FileManager.default.removeItem(at: directory) } catch CocoaError.fileNoSuchFile {}
+    }
+
+    // How the account looks in the list while another one is in use.
+    public var face: Data? {
+        get { try? value("face") }
+        set { if let newValue { try? put("face", newValue) } }
+    }
+
+    public func copyThemes(from other: DeviceStorage) throws {
+        if let themes = try other.value("theme.custom.themes") { try put("theme.custom.themes", themes) }
     }
 
     private static func hex(_ seed: Data) -> Data {

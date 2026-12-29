@@ -29,6 +29,10 @@ public struct OldApp: Decodable, Equatable, Sendable {
         URL.applicationSupportDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "")/RCTAsyncLocalStorage_V1", directoryHint: .isDirectory)
     }
 
+    public static func forget() throws {
+        do { try FileManager.default.removeItem(at: folder) } catch CocoaError.fileNoSuchFile {}
+    }
+
     // Nil when the old app was never here. Throws when it was and couldn't be read, so the next start tries again.
     public static func carryOver(storage: DeviceStorage = .app) throws -> OldApp? {
         try carryOver(storage: storage, folder: folder)
