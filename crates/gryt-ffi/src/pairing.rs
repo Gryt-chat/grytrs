@@ -10,6 +10,7 @@ use gryt_core::identity_backup;
 use gryt_core::pairing::HistoryProgress;
 use gryt_core::pairing_history as ph;
 use gryt_core::pairing_relay::{b64, unb64, Relay};
+use gryt_core::pairing_steps::{Linking, Step};
 use gryt_session::mls_dm::Input;
 use gryt_session::storage::{imported_keys, load_peer_pins, try_load_pins, put_imported_keys, save_peer_pin_changes, seed_or_create, Storage};
 use serde_json::{json, Value};
@@ -74,13 +75,56 @@ fn progress_json(kind: &str, p: &HistoryProgress) -> Value {
     json!({ "type": kind, "messages": p.messages, "total": p.total, "complete": p.complete, "oldest": p.oldest, "truncated": p.truncated, "missing": p.missing, "refused": p.refused })
 }
 
+// Where the link has come, sent to the app as a finished list whenever it moves.
+#[derive(Clone)]
+struct Steps {
+    events: Events,
+    receiving: bool,
+    held: Arc<Mutex<Option<Linking>>>,
+}
+
+impl Steps {
+    fn new(events: &Events, receiving: bool) -> Self {
+        Steps { events: events.clone(), receiving, held: Arc::default() }
+    }
+
+    fn reach(&self, at: Step, change: impl FnOnce(&mut Linking)) {
+        let mut held = self.held.lock().expect("steps");
+        let l = held.get_or_insert_with(|| Linking::new(at, self.receiving));
+        l.at = l.at.max(at);
+        change(l);
+        push(&self.events, json!({ "type": "link_steps", "rows": l.rows() }));
+    }
+
+    fn on_link(&self, s: &pn::State) {
+        match s {
+            pn::State::SigningIn { username, .. } => self.reach(Step::SigningIn, |l| l.account = Some(username.clone())),
+            pn::State::Joining { servers, .. } => self.reach(Step::Joining, |l| l.servers = Some((0, servers.len() as u32))),
+            pn::State::Linked { .. } => self.reach(Step::Chats, |_| {}),
+            pn::State::Done { .. } => self.reach(Step::Done, |_| {}),
+            _ => {}
+        }
+    }
+
+    fn on_approve(&self, s: &pa::State) {
+        match s {
+            pa::State::SigningIn { .. } | pa::State::Browser { .. } => self.reach(Step::SigningIn, |_| {}),
+            pa::State::WaitingReady { .. } => self.reach(Step::Joining, |_| {}),
+            pa::State::Adding { .. } => self.reach(Step::Chats, |_| {}),
+            pa::State::Sending { .. } => self.reach(Step::Messages, |_| {}),
+            pa::State::Done { .. } => self.reach(Step::Done, |_| {}),
+            _ => {}
+        }
+    }
+}
+
 fn note_archived(to: Option<&std::sync::mpsc::Sender<ph::Noted>>) {
     for (host, tx) in joined() {
         let _ = tx.send(Input::NoteArchived { host, to: to.cloned() });
     }
 }
 
-fn history_source(events: Events) -> pa::HistorySource {
+fn history_source(events: Events, steps: Steps) -> pa::HistorySource {
     let noted = Arc::new(Mutex::new(None::<std::sync::mpsc::Receiver<ph::Noted>>));
     let (started, taken) = (noted.clone(), noted);
     let positions = Box::new(move || {
@@ -119,11 +163,14 @@ fn history_source(events: Events) -> pa::HistorySource {
             None
         }) as pa::BoxFuture<Option<(String, ph::ServerStore)>>
     });
-    let on_progress = Box::new(move |p: &HistoryProgress| push(&events, progress_json("approve_history", p)));
+    let on_progress = Box::new(move |p: &HistoryProgress| {
+        steps.reach(Step::SigningIn, |l| l.history = Some(p.clone()));
+        push(&events, progress_json("approve_history", p));
+    });
     pa::HistorySource { records, choose, on_progress, positions, noted }
 }
 
-fn history_needs(events: Events, schemes: Arc<Mutex<HashMap<String, String>>>, kept: mpsc::Receiver<Result<(), String>>) -> pn::HistoryNeeds {
+fn history_needs(events: Events, steps: Steps, schemes: Arc<Mutex<HashMap<String, String>>>, kept: mpsc::Receiver<Result<(), String>>) -> pn::HistoryNeeds {
     let store_for = Box::new(move |host: &str, transfer: &str| {
         let scheme = schemes.lock().expect("schemes").get(host).cloned().unwrap_or_else(|| "https".into());
         ph::ServerStore { base: format!("{scheme}://{host}"), transfer: transfer.into(), token: token_for(host) }
@@ -137,7 +184,10 @@ fn history_needs(events: Events, schemes: Arc<Mutex<HashMap<String, String>>>, k
         push(&to_app, json!({ "type": "link_history", "records": records }));
         kept.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the history".to_string())?
     });
-    let on_progress = Box::new(move |p: &HistoryProgress| push(&events, progress_json("link_history_progress", p)));
+    let on_progress = Box::new(move |p: &HistoryProgress| {
+        steps.reach(Step::SigningIn, |l| l.history = Some(p.clone()));
+        push(&events, progress_json("link_history_progress", p));
+    });
     pn::HistoryNeeds { store_for, sink, on_progress }
 }
 
@@ -147,6 +197,7 @@ struct NewDevice {
     committed: mpsc::Sender<Result<(), String>>,
     kept: mpsc::Sender<Result<(), String>>,
     matched: tokio::sync::mpsc::UnboundedSender<()>,
+    steps: Steps,
 }
 
 struct Approving {
@@ -272,6 +323,7 @@ fn keep(store: &dyn Storage, envelope: &Envelope, own_hosts: &[String]) -> Resul
         }
     }
     save_peer_pin_changes(store, &before, &after)?;
+    gryt_session::let_in::from_link(store, &envelope.seed, envelope.servers.iter().map(|s| s.scope.as_str()), &envelope.pins);
     Ok(())
 }
 
@@ -290,6 +342,7 @@ fn envelope_from(store: &dyn Storage, command: &Value) -> Result<Envelope, Strin
             peer.entry(scope.to_string()).or_default().insert(member.to_string(), value);
         }
     }
+    gryt_session::let_in::mark_for_link(store, &seed, &mut peer);
     let keys = identity_backup::parse(&identity_backup::export(None, &imported_keys(store, &seed)?, 0))?.identities;
     Ok(Envelope { seed, keys, account: gryt_session::account::for_link(store), servers: servers.collect(), pins: peer, history: None, from: text(command, "name").unwrap_or_else(|| "Phone".into()) })
 }
@@ -308,14 +361,15 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             let (committed, answer) = mpsc::channel();
             let (kept, kept_rx) = mpsc::channel();
             let (matched, matched_rx) = tokio::sync::mpsc::unbounded_channel();
-            runs.link = Some(NewDevice { stop, ready: Some(ready), committed, kept, matched });
+            let steps = Steps::new(events, true);
+            runs.link = Some(NewDevice { stop, ready: Some(ready), committed, kept, matched, steps: steps.clone() });
             let schemes = Arc::new(Mutex::new(HashMap::new()));
             let named = schemes.clone();
             let own_hosts: Vec<String> = command["hosts"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
             let device = DeviceInfo { name: text(command, "name").unwrap_or_else(|| "Phone".into()), app: text(command, "app").unwrap_or_default(), platform: text(command, "platform").unwrap_or_default() };
             let (device_name, platform) = (device.name.clone(), device.platform.clone());
             let in_qr = command["qr_relay"].as_bool().unwrap_or(false).then(|| origin.clone());
-            let (on_state, on_commit) = (events.clone(), events.clone());
+            let (on_state, on_commit, on_step) = (events.clone(), events.clone(), steps.clone());
             let o = pn::Options {
                 relay: Relay::new(&origin),
                 device,
@@ -334,10 +388,13 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                     push(&on_commit, commit_json(envelope, tokens)?);
                     answer.recv_timeout(COMMIT_WAIT).map_err(|_| "the app didn't keep the link".to_string())?
                 }),
-                on_state: Box::new(move |s| push(&on_state, link_json(s))),
+                on_state: Box::new(move |s| {
+                    push(&on_state, link_json(s));
+                    on_step.on_link(s);
+                }),
                 stop: stop_rx,
                 ready: ready_rx,
-                history: Some(history_needs(events.clone(), schemes, kept_rx)),
+                history: Some(history_needs(events.clone(), steps, schemes, kept_rx)),
                 matched: matched_rx,
             };
             spawn("link-device", async move {
@@ -349,6 +406,13 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             let Some(ready) = runs.link.as_mut().and_then(|l| l.ready.take()) else { return error("no link is waiting to join") };
             let devices = command["devices"].as_array().into_iter().flatten();
             let _ = ready.send(devices.filter_map(|d| Some(ServerDevice { host: d["host"].as_str()?.into(), device_id: d["device_id"].as_str()?.into() })).collect());
+            None
+        }
+        // How many of the linked servers the app is in so far.
+        Some("link_joined") => {
+            let Some(l) = runs.link.as_ref() else { return error("no link is running") };
+            let done = command["count"].as_u64().unwrap_or(0) as u32;
+            l.steps.reach(Step::Joining, |l| l.servers = l.servers.map(|(_, total)| (done.min(total), total)));
             None
         }
         Some("link_history_kept") => {
@@ -384,7 +448,8 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
             let (approve, approve_rx) = oneshot::channel();
             runs.approving = Some(Approving { stop, approve: Some(approve) });
             let device = Arc::new(Mutex::new(Value::Null));
-            let (on_state, seen) = (events.clone(), device.clone());
+            let steps = Steps::new(events, false);
+            let (on_state, seen, on_step) = (events.clone(), device.clone(), steps.clone());
             let o = pa::Options {
                 relay: Relay::new(&origin),
                 relay_origin: origin,
@@ -396,11 +461,12 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
                         *seen.lock().expect("device") = v["device"].clone();
                     }
                     push(&on_state, v);
+                    on_step.on_approve(s);
                 }),
                 stop: stop_rx,
                 approve: approve_rx,
-                add: adder(events.clone(), device),
-                history: Some(history_source(events.clone())),
+                add: adder(events.clone(), device, steps.clone()),
+                history: Some(history_source(events.clone(), steps)),
             };
             spawn("approve-device", async move {
                 pa::run(o).await;
@@ -440,7 +506,7 @@ pub fn handle(runs: &Mutex<Runs>, events: &Events, storage: Option<Arc<dyn Stora
     }
 }
 
-fn adder(events: Events, device: Arc<Mutex<Value>>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<Result<gryt_core::pairing_history::Added, String>> + Send> {
+fn adder(events: Events, device: Arc<Mutex<Value>>, steps: Steps) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<Result<gryt_core::pairing_history::Added, String>> + Send> {
     Box::new(move |devices| {
         Box::pin(async move {
             let (mut done, mut total) = (0usize, 0usize);
@@ -450,6 +516,9 @@ fn adder(events: Events, device: Arc<Mutex<Value>>) -> Box<dyn FnOnce(Vec<Server
                 let adding = |done: usize, total: usize| {
                     let device = device.lock().expect("device").clone();
                     push(&events, json!({ "type": "approve", "phase": "adding", "device": device, "host": dev.host, "device_id": dev.device_id, "done": done, "total": total }));
+                    if total > 0 {
+                        steps.reach(Step::Chats, |l| l.chats = Some((done as u32, total as u32)));
+                    }
                 };
                 // Said before adding, so the app marks it as linked here before your devices change.
                 adding(done, total);
@@ -542,7 +611,7 @@ mod tests {
         let events = Events::default();
         let (kept, kept_rx) = mpsc::channel();
         let schemes = Arc::new(Mutex::new(HashMap::from([("lan.example".to_string(), "http".to_string())])));
-        let mut needs = history_needs(events.clone(), schemes, kept_rx);
+        let mut needs = history_needs(events.clone(), Steps::new(&events, true), schemes, kept_rx);
         assert_eq!((needs.store_for)("lan.example", "t1").base, "http://lan.example");
         assert_eq!((needs.store_for)("chat.example", "t1").base, "https://chat.example");
         let record = Record { scope: "s".into(), conversation_id: "dm_1".into(), message_id: "m1".into(), sent_at: 1, message: json!({ "senderId": "u", "text": "old", "attachments": {} }) };

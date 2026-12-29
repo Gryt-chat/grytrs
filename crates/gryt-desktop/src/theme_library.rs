@@ -364,7 +364,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>, open: bool, cx: &mut Context<Client>) -> AnyElement {
+fn collection(name: &str, note: &str, accents: Vec<Rgba>, count: usize, rows: Vec<AnyElement>, open: bool, cx: &mut Context<Client>) -> AnyElement {
     let key = name.to_string();
     let caret = gpui::svg()
         .path(icons::CARET_DOWN_REGULAR)
@@ -372,7 +372,6 @@ fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>,
         .flex_none()
         .text_color(rgb(t::TEXT))
         .when(open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI))));
-    let count = rows.len();
     div()
         .flex()
         .flex_col()
@@ -423,10 +422,21 @@ fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>,
 }
 
 pub fn library(cx: &mut Context<Client>) -> AnyElement {
+    crate::theme_art::look_for_new();
     let s = saved();
     let active = s.active_id().map(String::from);
-    let open = OPEN.lock().expect("theme collections").get_or_insert_with(|| vec![lib::open_collection(active.as_deref())]).clone();
+    // The chat themes with a picture. The ones that are only colours are in the lists below already.
+    let painted: Vec<_> = gryt_core::dm_theme::sections().into_iter().filter(|s| s.presets.iter().all(|p| p.light.art.is_some())).collect();
+    let worn = active.as_deref().and_then(gryt_core::dm_theme_art::app_theme).map(|a| a.chat.id.as_str());
+    let first = painted.iter().find(|s| s.presets.iter().any(|p| Some(p.id.as_str()) == worn)).map_or_else(|| lib::open_collection(active.as_deref()), |s| s.title.to_string());
+    let open = OPEN.lock().expect("theme collections").get_or_insert_with(|| vec![first]).clone();
     let mut groups = Vec::new();
+    for s in painted {
+        let is_open = open.iter().any(|c| c == s.title);
+        let accents = s.presets.iter().take(4).filter_map(|p| gryt_core::dm_theme::tokens(&gryt_core::dm_theme::of_preset(p), crate::dm_theme_sheet::mode()).first().and_then(|(_, c)| crate::member_card::css_colour(c))).collect();
+        let tiles = if is_open { vec![crate::dm_theme_sheet::app_tiles(&s.presets, active.as_deref(), cx)] } else { Vec::new() };
+        groups.push(collection(s.title, s.note.unwrap_or_default(), accents, s.presets.len(), tiles, is_open, cx));
+    }
     for (name, note, presets) in by_collection() {
         let accents = presets.iter().map(|p| colour(&p.theme.hue, "accent")).collect();
         let is_open = open.iter().any(|c| c == name);
@@ -440,9 +450,9 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
                 })
                 .collect()
         } else {
-            presets.iter().map(|_| div().into_any_element()).collect()
+            Vec::new()
         };
-        groups.push(collection(name, note, accents, rows, is_open, cx));
+        groups.push(collection(name, note, accents, presets.len(), rows, is_open, cx));
     }
     if !s.themes.is_empty() {
         let is_open = open.iter().any(|c| c == lib::YOURS);
@@ -450,9 +460,10 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         let rows = s
             .themes
             .iter()
-            .map(|e| if is_open { row(e.id.clone(), &e.name, lib::IMPORTED, None, &e.theme, active.as_deref() == Some(e.id.as_str()), &[Act::Generator, Act::Copy, Act::Delete], cx) } else { div().into_any_element() })
+            .filter(|_| is_open)
+            .map(|e| row(e.id.clone(), &e.name, lib::IMPORTED, None, &e.theme, active.as_deref() == Some(e.id.as_str()), &[Act::Generator, Act::Copy, Act::Delete], cx))
             .collect();
-        groups.push(collection(lib::YOURS, lib::YOURS_NOTE, accents, rows, is_open, cx));
+        groups.push(collection(lib::YOURS, lib::YOURS_NOTE, accents, s.themes.len(), rows, is_open, cx));
     }
     div()
         .flex()

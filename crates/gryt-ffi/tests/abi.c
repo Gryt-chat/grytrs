@@ -292,6 +292,9 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 200 && (e = gryt_session_poll_event_json(s)) == NULL; i++) usleep(50000);
     CHECK(e != NULL && strstr(e, "\"status\":\"error\"") && strstr(e, "\"secure\":null"));
     gryt_string_free(e);
+    CHECK((e = gryt_lang("{\"choice\":\"nb\",\"system\":[],\"unfinished\":true}")) != NULL);
+    CHECK(strstr(e, "\"code\":\"nb\"") && strstr(e, "\"Today\":[\"I dag\"]") && gryt_lang_form(1) == 0 && gryt_lang_form(2) == 1);
+    gryt_string_free(e);
     gryt_session_free(s);
     if (argc > 1 && (join_and_talk(argv[1], NULL) != 0 || join_with_a_store(argv[1]) != 0)) return 1;
     const char *second = getenv("GRYT_SECOND_SERVER");

@@ -297,6 +297,7 @@ pub fn slider(
         .into_any_element()
 }
 
+// Takes the English: the search finds the row by it, and it's translated here.
 fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::Div {
     crate::user_settings::anchored(title, div().flex().flex_col().gap_2())
         .child(
@@ -304,7 +305,7 @@ fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::D
                 .flex()
                 .justify_between()
                 .items_center()
-                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(title))
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(gryt_core::lang::tr(title)))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(readout)),
         )
         .child(control)
@@ -321,6 +322,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .gap_8()
         .pb_4()
         .child(crate::user_settings::heading("Display"))
+        .children(crate::language::section(cx))
         .child(
             setting("UI scale", format!("{scale}%"), slider("ui-scale", scale, 50, 200, 10, |_, v| save_scale(|t| t.set_ui_scale(f64::from(v) / 100.0)), cx))
                 .child(muted("Ctrl+Plus / Ctrl+Minus to zoom, Ctrl+0 to reset"))

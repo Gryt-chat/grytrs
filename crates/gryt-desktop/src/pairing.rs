@@ -320,7 +320,7 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
 pub fn new_key(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let day = view.pairing.new_key.clone()?;
-    let date = key_book::day_ms(&day).map_or(day, |ms| crate::locale_skeleton(ms, "MMMd", "%b %-d"));
+    let date = key_book::day_ms(&day).map_or(day, |ms| crate::locale_skeleton(ms, "MMMd", gryt_core::lang::tr("{mon} {day}")));
     let change = ui::button("new-key-password", ui::Tone::Neutral, ui::Size::Medium).child(key_book::CHANGE_PASSWORD).on_release(
         cx.listener(|c, _, _, cx| {
             edit(c, |s| s.new_key = None);

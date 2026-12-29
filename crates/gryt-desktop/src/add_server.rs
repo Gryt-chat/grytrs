@@ -258,7 +258,7 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
 }
 
 fn bar(w: f32, h: f32) -> gpui::Div {
-    div().w(px(w)).h(px(h)).rounded(px(t::radius_sm())).bg(rgba(0xffffff17))
+    div().w(px(w)).h(px(h)).rounded(px(t::radius_sm())).bg(rgba(t::NEUTRAL_A4))
 }
 
 fn chip(icon: Option<&'static str>, text: &'static str, green: bool) -> gpui::Div {

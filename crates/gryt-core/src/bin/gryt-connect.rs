@@ -306,6 +306,10 @@ async fn main() {
             }
             true
         }
+        Event::MessageRequests(list) => {
+            println!("requests {}", list.len());
+            true
+        }
         Event::DirectOpened(c) => {
             println!("dm       opened {}", gryt_core::dm::conversation_title(&c));
             true

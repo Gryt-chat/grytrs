@@ -1,15 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use gryt_core::embeds::{always_load, asks_first, embed_type, loads_from, twitch, LOAD};
 use gryt_core::links::{self, Layout, Preview};
-use gryt_session::state::ServerState;
 use serde_json::{json, Value};
 
-use crate::picture::Upload;
 use crate::{push, Events};
 
 const MAX_PER_MESSAGE: usize = 3;
 const CAP: usize = 256 * 1024;
+// Twitch refuses to start in a page under 400 by 300, so it gets a wider one shown smaller.
+const TWITCH_PAGE: u32 = 640;
+// Who is live changes, unlike the page behind most links.
+const TWITCH_FRESH_MS: i64 = 5 * 60_000;
 
 pub fn urls(text: &str) -> Vec<String> {
     links::extract_urls(text).into_iter().take(MAX_PER_MESSAGE).collect()
@@ -56,6 +59,8 @@ pub fn card(url: &str, p: &Preview) -> Option<Value> {
         (Some(w), Some(h)) if w > 0 && h > 0 => f64::from(w) / f64::from(h),
         _ => 16.0 / 9.0,
     };
+    let player = gryt_core::embeds::player(url, false, false);
+    let ask = player.as_ref().and_then(|_| asks_first(embed_type(url), url, "")).map(|p| json!({ "name": p.name, "host": p.host, "line": loads_from(&p.host), "load": LOAD, "always": always_load(&p.host) }));
     Some(json!({
         "site": provider.map(|p| p.label.to_string()).or_else(|| p.site_name.clone().filter(|s| !s.is_empty())).unwrap_or_else(|| links::hostname_of(url)),
         "title": title,
@@ -65,18 +70,23 @@ pub fn card(url: &str, p: &Preview) -> Option<Value> {
         "image": image,
         "image_alt": p.image_alt,
         "ratio": ratio,
+        "blur": crate::art::blur(&p.image_palette, (ratio * 100.0) as u32, 100),
         "thumbnail": layout == Layout::Thumbnail,
         "favicon": p.favicon,
         "logo": provider.and_then(|p| logo(p.id)),
         "accent": provider.map(|p| hex(p.brand_dark.unwrap_or(p.brand))).or_else(|| links::accent(url, p.theme_color.as_deref()).map(hex)),
         "accent_light": provider.map(|p| hex(p.brand)).or_else(|| links::accent(url, p.theme_color.as_deref()).map(hex)),
         "host": gryt_core::embeds::authority(url),
+        "image_id": p.image_id,
+        "kind": if player.is_some() { "player" } else { "link" },
+        "player": player.map(|p| json!({ "src": p.src, "src_light": gryt_core::embeds::player(url, true, false).map(|p| p.src), "width": p.width, "height": p.height, "page_width": twitch(url).map(|_| TWITCH_PAGE) })),
+        "ask": ask,
     }))
 }
 
 #[derive(Default)]
 struct Held {
-    cards: HashMap<String, Value>,
+    cards: HashMap<String, (Option<Preview>, i64)>,
     asked: HashSet<String>,
 }
 
@@ -85,29 +95,58 @@ fn held() -> &'static Mutex<Held> {
     HELD.get_or_init(Mutex::default)
 }
 
-fn answer(url: &str, card: Value) -> Value {
+// A picture the server fetched comes from the server, so the site doesn't see who looked and the app needn't ask.
+fn answer(files: &crate::sealed::Files, url: &str, preview: Option<&Preview>) -> Value {
+    let mut card = preview.and_then(|p| card(url, p)).unwrap_or(Value::Null);
+    let own = card["image_id"].as_str().filter(|_| !card["image"].is_null()).and_then(|id| crate::sealed::preview_image(files, id));
+    if let Some(own) = own {
+        card["image"] = json!(own);
+        card["own_image"] = json!(true);
+    }
+    if let Some(twitch) = crate::cards::twitch(files, url, preview).filter(|_| !card.is_null()) {
+        card["kind"] = json!("twitch");
+        card["twitch"] = twitch;
+    }
     json!({ "type": "link_preview", "url": url, "card": card })
 }
 
-pub fn fetch(upload: &Upload, state: &Arc<Mutex<ServerState>>, events: &Events, command: &Value) -> Option<Value> {
+fn loading(files: &crate::sealed::Files, url: &str) -> Option<Value> {
+    let twitch = crate::cards::twitch(files, url, None)?;
+    let mut card = card(url, &Preview::default())?;
+    card["kind"] = json!("twitch");
+    card["twitch"] = twitch;
+    Some(json!({ "type": "link_preview", "url": url, "card": card }))
+}
+
+pub fn fetch(link: &crate::Link, storage: Option<Arc<crate::HostStorage>>, events: &Events, command: &Value) -> Option<Value> {
+    let (files, state) = (&link.files, &link.state);
     let url = command["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://"))?.to_string();
+    if let Some(card) = crate::cards::own(&url, storage, events, command) {
+        return Some(json!({ "type": "link_preview", "url": url, "card": card }));
+    }
     let allowed = {
         let st = state.lock().expect("state");
         let channel = command["conversation_id"].as_str().and_then(|id| st.channels.iter().find(|c| c.id == id));
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| st.can(p), "use_link_previews")
     };
     if !allowed {
-        return Some(answer(&url, Value::Null));
+        return Some(answer(files, &url, None));
     }
+    let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(answer(files, &url, None)) };
     let mut h = held().lock().expect("previews");
-    if let Some(card) = h.cards.get(&url) {
-        return Some(answer(&url, card.clone()));
+    // Each server fetches its own preview, so one server's answer is never shown for another.
+    let key = format!("{base} {url}");
+    let had = h.cards.get(&key).cloned();
+    let stale = had.as_ref().is_some_and(|(_, at)| gryt_core::embeds::twitch_channel_login(&url).is_some() && crate::now_ms() - at > TWITCH_FRESH_MS);
+    let shown = had.map(|(p, _)| answer(files, &url, p.as_ref()));
+    if shown.is_some() && !stale {
+        return shown;
     }
-    let Some((base, token)) = upload.lock().expect("upload").clone() else { return Some(answer(&url, Value::Null)) };
-    if !h.asked.insert(url.clone()) {
-        return None;
+    let shown = shown.or_else(|| loading(files, &url));
+    if !h.asked.insert(key.clone()) {
+        return shown;
     }
-    let events = events.clone();
+    let (events, files) = (events.clone(), files.clone());
     std::thread::spawn(move || {
         let endpoint = format!("{base}/api/link-preview?url={}", escape(&url));
         let timeout = std::time::Duration::from_millis(gryt_core::preview_retry::PREVIEW_REQUEST_TIMEOUT_MS as u64);
@@ -118,21 +157,21 @@ pub fn fetch(upload: &Upload, state: &Arc<Mutex<ServerState>>, events: &Events, 
             .and_then(|rt| rt.block_on(async { tokio::time::timeout(timeout, gryt_core::http::get_with(&endpoint, CAP, Some(&token))).await }).ok())
             .and_then(Result::ok);
         // A 4xx is the server's verdict and stays; a 5xx or no answer gets asked again next time.
-        let (card, keep) = match got {
-            Some(r) if r.status == 200 => (serde_json::from_slice::<Preview>(&r.body).ok().and_then(|p| card(&url, &p)).unwrap_or(Value::Null), true),
-            Some(r) if (400..500).contains(&r.status) => (Value::Null, true),
-            _ => (Value::Null, false),
+        let (preview, keep) = match got {
+            Some(r) if r.status == 200 => (serde_json::from_slice::<Preview>(&r.body).ok(), true),
+            Some(r) if (400..500).contains(&r.status) => (None, true),
+            _ => (None, false),
         };
+        let preview = preview.or_else(|| gryt_core::embeds::player(&url, false, false).map(|_| Preview::default()));
         let mut h = held().lock().expect("previews");
         if keep {
-            h.cards.insert(url.clone(), card.clone());
-        } else {
-            h.asked.remove(&url);
+            h.cards.insert(key.clone(), (preview.clone(), crate::now_ms()));
         }
+        h.asked.remove(&key);
         drop(h);
-        push(&events, answer(&url, card));
+        push(&events, answer(&files, &url, preview.as_ref()));
     });
-    None
+    shown
 }
 
 pub(crate) fn escape(value: &str) -> String {
@@ -169,6 +208,25 @@ mod tests {
         let c = card("https://example.com/x", &p).unwrap();
         assert_eq!(c["failure"], "Page not found");
         assert!(c["image"].is_null());
+    }
+
+    #[test]
+    fn a_player_asks_for_its_own_host_and_a_page_does_not_ask() {
+        let c = card("https://vimeo.com/123456", &Preview::default()).unwrap();
+        assert_eq!((c["kind"].as_str(), c["ask"]["host"].as_str(), c["ask"]["name"].as_str()), (Some("player"), Some("player.vimeo.com"), Some("Vimeo video")));
+        assert!(c["logo"].is_array());
+        let x = card("https://x.com/a/status/12", &Preview::default()).unwrap();
+        assert!(x["player"]["src"].as_str().unwrap().contains("theme=dark") && x["player"]["src_light"].as_str().unwrap().contains("theme=light"));
+        let page = card("https://github.com/a/b", &Preview::default()).unwrap();
+        assert_eq!((page["kind"].as_str(), page["ask"].is_null()), (Some("link"), true));
+    }
+
+    #[test]
+    fn a_twitch_channel_answers_with_its_own_kind() {
+        let files = crate::sealed::Files::default();
+        let c = loading(&files, "https://www.twitch.tv/finch").unwrap()["card"].clone();
+        assert_eq!((c["kind"].as_str(), c["twitch"]["state"].as_str(), c["ask"]["host"].as_str()), (Some("twitch"), Some("loading"), Some("twitch.tv")));
+        assert!(loading(&files, "https://vimeo.com/123456").is_none());
     }
 
     #[test]

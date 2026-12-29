@@ -553,17 +553,18 @@ fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) ->
 }
 
 fn icon_cell(name: &'static str, picked: bool, cx: &mut Context<Client>) -> AnyElement {
-    static DRAWN: std::sync::Mutex<Option<std::collections::HashMap<&'static str, std::sync::Arc<gpui::RenderImage>>>> = std::sync::Mutex::new(None);
+    static DRAWN: std::sync::Mutex<Option<std::collections::HashMap<(&'static str, String), std::sync::Arc<gpui::RenderImage>>>> = std::sync::Mutex::new(None);
+    let ink = t::hex(t::TEXT);
     let drawn = {
         let mut held = DRAWN.lock().expect("icon cells");
         let held = held.get_or_insert_with(Default::default);
-        match held.get(name) {
+        match held.get(&(name, ink.clone())) {
             Some(d) => Some(d.clone()),
             None => {
-                let svg = gryt_core::card_icons::svg(name, 40, &t::hex(t::TEXT));
+                let svg = gryt_core::card_icons::svg(name, 40, &ink);
                 let d = svg.and_then(|svg| cx.svg_renderer().render_single_frame(svg.as_bytes(), 1.0).ok());
                 if let Some(d) = &d {
-                    held.insert(name, d.clone());
+                    held.insert((name, ink), d.clone());
                 }
                 d
             }

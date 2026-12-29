@@ -89,6 +89,7 @@ pub mod fake_chat;
 pub mod fake_participants;
 pub mod hotkey_match;
 pub mod own_devices;
+pub mod packs;
 pub mod peer_pins;
 pub mod person_key;
 pub mod picture_crop;

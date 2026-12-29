@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use crate::lang::{msg, Msg};
+
 pub struct Emoji {
     pub emoji: &'static str,
     pub name: &'static str,
@@ -7,7 +9,7 @@ pub struct Emoji {
 }
 
 pub struct Group {
-    pub label: &'static str,
+    pub label: Msg,
     pub items: &'static [Emoji],
 }
 
@@ -1909,15 +1911,15 @@ static FLAGS: &[Emoji] = &[
 ];
 
 pub static GROUPS: &[Group] = &[
-    Group { label: "Smileys", items: SMILEYS_EMOTION },
-    Group { label: "People", items: PEOPLE_BODY },
-    Group { label: "Animals & Nature", items: ANIMALS_NATURE },
-    Group { label: "Food & Drink", items: FOOD_DRINK },
-    Group { label: "Travel & Places", items: TRAVEL_PLACES },
-    Group { label: "Activities", items: ACTIVITIES },
-    Group { label: "Objects", items: OBJECTS },
-    Group { label: "Symbols", items: SYMBOLS },
-    Group { label: "Flags", items: FLAGS },
+    Group { label: msg("Smileys"), items: SMILEYS_EMOTION },
+    Group { label: msg("People"), items: PEOPLE_BODY },
+    Group { label: msg("Animals & Nature"), items: ANIMALS_NATURE },
+    Group { label: msg("Food & Drink"), items: FOOD_DRINK },
+    Group { label: msg("Travel & Places"), items: TRAVEL_PLACES },
+    Group { label: msg("Activities"), items: ACTIVITIES },
+    Group { label: msg("Objects"), items: OBJECTS },
+    Group { label: msg("Symbols"), items: SYMBOLS },
+    Group { label: msg("Flags"), items: FLAGS },
 ];
 
 static NAMES: &[(&str, &str)] = &[

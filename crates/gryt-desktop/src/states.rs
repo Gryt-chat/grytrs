@@ -192,7 +192,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             icons::WARNING_CIRCLE_FILL,
             28.0,
             t::DANGER_9,
-            0xe5484d12,
+            (t::DANGER_9 << 8) | 0x1f,
         ))
         .child(
             div()

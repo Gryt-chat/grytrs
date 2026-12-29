@@ -50,7 +50,7 @@ fn shot(pixels: image::RgbaImage, made: bool) -> Option<Shot> {
 
 // Cropped to the middle square, which is all any screen shows.
 fn read(path: &Path) -> Option<Shot> {
-    let picture = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let picture = crate::images::upright(&std::fs::read(path).ok()?)?;
     let side = picture.width().min(picture.height());
     let square = picture.crop_imm((picture.width() - side) / 2, (picture.height() - side) / 2, side, side);
     let square = if side > MAX_SIDE { square.resize_exact(MAX_SIDE, MAX_SIDE, FilterType::CatmullRom) } else { square };

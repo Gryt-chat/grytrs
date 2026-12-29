@@ -715,6 +715,34 @@ fn thumb_fraction(name: &str, x: gpui::Pixels) -> Option<f64> {
     (w > 0.0).then(|| f64::from((f32::from(x) - f32::from(b.origin.x) - THUMB / 2.0) / w).clamp(0.0, 1.0))
 }
 
+// A voice message's sound wave, filled as far as it has played. A press goes there.
+fn wave(id: &str, bars: &[f64], done: f32, on: impl Fn(&str, gpui::Pixels) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    let name = format!("audio-wave:{id}");
+    let count = bars.len().max(1) as f32;
+    let press = name.clone();
+    div()
+        .id(gpui::SharedString::from(name.clone()))
+        .relative()
+        .flex()
+        .w_full()
+        .h(px(28.0))
+        .items_center()
+        .justify_between()
+        .cursor_pointer()
+        .aria_label("Sound wave")
+        .child(crate::probe::probe(name))
+        .children(bars.iter().enumerate().map(|(i, level)| {
+            let heard = (i as f32 + 0.5) / count <= done;
+            div().flex_none().w(px(3.0)).h(px(3.0 + 23.0 * *level as f32)).rounded_full().bg(rgb(if heard { t::ACCENT_9 } else { t::NEUTRAL_8 }))
+        }))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            on(&press, e.position.x);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn slider(
     name: String,
@@ -811,12 +839,13 @@ fn clock(seconds: f64, known: bool) -> String {
     if known { vp::format_time(seconds) } else { "\u{2013}:\u{2013}\u{2013}".into() }
 }
 
-fn more_menu(id: &str, url: &str, rate: f64, repeat: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+fn more_menu(file: &Attachment, rate: f64, repeat: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::sidebar_menu::{check_item, item_in, radio_row, rule};
+    let id = file.file_id.as_str();
     let trigger = crate::probe::bounds(&format!("audio-more:{id}"))?;
-    let u = url.to_string();
+    let (i, name) = (id.to_string(), crate::sealed_files::save_name(file));
     let mut items = vec![
-        item_in("audio-more-download", None, "Download".into(), t::TEXT, true, close_more, move |_, _, cx| crate::sealed_files::open_url(cx, &u), cx),
+        item_in("audio-more-download", None, "Download".into(), t::TEXT, true, close_more, move |this, _, cx| crate::sealed_files::save_as(this, &i, &name, cx), cx),
         rule(),
     ];
     for (n, speed) in SPEEDS.into_iter().enumerate() {
@@ -884,6 +913,7 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
             (m.seek_hot.value(), m.seek_over != 0, m.vol_hot.value(), m.vol_hot.on, m.level_over != 0, m.rate, m.repeat)
         })
     });
+    let voice = file.voice.clone();
     let known = s.duration > 0.0;
     let played = if known { (s.time / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let buffered = if known { (s.buffered / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
@@ -931,6 +961,15 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
         let playing = s.state == State::Playing;
         let waiting = s.state == State::Loading;
         let u = url.clone();
+        let seek = move |name: &str, x: gpui::Pixels| {
+            if let Some(f) = thumb_fraction(name, x) {
+                with(&il, |m| {
+                    if let Some(p) = &m.player {
+                        p.seek(f * p.duration());
+                    }
+                });
+            }
+        };
         capsule
             .child(
                 div()
@@ -955,8 +994,8 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                         cx.notify();
                     })),
             )
-            .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child(vp::format_time(s.time)))
-            .child(div().flex_1().min_w(px(0.0)).flex().items_center().child(slider(
+            .when(voice.is_none(), |d| d.child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child(vp::format_time(s.time))))
+            .child(div().flex_1().min_w(px(0.0)).flex().items_center().child(if let Some(note) = &voice { wave(&id, &note.bars(), played, seek, cx) } else { slider(
                 format!("audio-seek:{id}"),
                 played,
                 buffered,
@@ -967,21 +1006,17 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
                     let any = bits(&mut m.seek_over, bit, on);
                     m.seek_hot.set(any);
                 }),
-                move |name, x| {
-                    if let Some(f) = thumb_fraction(name, x) {
-                        with(&il, |m| {
-                            if let Some(p) = &m.player {
-                                p.seek(f * p.duration());
-                            }
-                        });
-                    }
-                },
+                seek,
                 cx,
-            )))
+            ) }))
             .child(div().flex_none().font_family(t::font_ui_mono()).text_size(px(12.0)).child({
-                clock(s.duration, known)
+                match &voice {
+                    Some(_) if s.time > 0.0 => vp::format_time(s.time),
+                    Some(note) => vp::format_time(f64::from(note.seconds)),
+                    None => clock(s.duration, known),
+                }
             }))
-            .when(!narrow, |d| {
+            .when(!narrow && voice.is_none(), |d| {
                 let (ih, ia) = (iv.clone(), iv.clone());
                 d.child(
                     div()
@@ -1043,11 +1078,11 @@ pub fn audio(file: &Attachment, url: String, large: bool, cx: &mut Context<Clien
     div()
         .flex()
         .flex_col()
-        .w(px(if large { 620.0 } else { 480.0 }))
+        .w(px(if file.voice.is_some() { 340.0 } else if large { 620.0 } else { 480.0 }))
         .max_w_full()
         .min_w(px(if large { 320.0 } else { 260.0 }))
-        .children(vp::media_label(Some(file.name()), file.size).map(|l| div().mb(px(4.0)).truncate().text_size(px(12.0)).text_color(rgb(t::NEUTRAL_11)).child(l)))
+        .children(vp::media_label(Some(file.name()), file.size).filter(|_| file.voice.is_none()).map(|l| div().mb(px(4.0)).truncate().text_size(px(12.0)).text_color(rgb(t::NEUTRAL_11)).child(l)))
         .child(capsule)
-        .children(if open { more_menu(&id, &url, rate, repeat, cx) } else { None })
+        .children(if open { more_menu(file, rate, repeat, cx) } else { None })
         .into_any_element()
 }

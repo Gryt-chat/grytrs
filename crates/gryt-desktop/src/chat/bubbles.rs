@@ -72,6 +72,7 @@ pub fn system_row(ix: usize, m: &Message, me: &str, cx: &mut Context<Client>) ->
         .when_some(m.created_at_ms(), |d, ms| d.tooltip(crate::ui::tip(crate::full_date(ms))))
         .text_color(rgb(t::NEUTRAL_12))
         .child(crate::ui::lift(if theme { format!("{said}.") } else { said.to_string() }))
+        .when_some(m.created_at_ms().filter(|_| !theme), |d, ms| d.child(div().flex_none().text_color(rgb(t::NEUTRAL_11)).child(crate::ui::lift(crate::compact_clock(ms)))))
         .when(theme, |d| {
             d.child(
                 div()
@@ -113,16 +114,15 @@ fn quote(m: &Message, page: &[Message], channels: &[(String, String)], view: &Sh
     let id = m.reply_to.clone()?;
     let quoted = page.iter().find(|q| q.message_id == id);
     let said = gryt_core::chat_view::replied(m.sender_id.as_deref(), m.who(), quoted.map(|q| (q.sender_id.as_deref(), q.who())), &view.me, !one_to_one(m, view));
-    let spine = || div().flex_none().w(px(4.0)).rounded_full().bg(gpui::Hsla::from(rgb(t::NEUTRAL_12)).opacity(0.3));
+    let spine = div().absolute().top_0().bottom_0().map(|d| if right { d.right_0() } else { d.left_0() }).w(px(4.0)).rounded_full().bg(gpui::Hsla::from(rgb(t::NEUTRAL_12)).opacity(0.3));
     let card = quoted.map(|_| {
         div()
-            .flex()
+            .relative()
             .max_w_full()
-            .gap(px(12.0))
-            .when(!right, |d| d.child(spine()))
+            .map(|d| if right { d.pr(px(16.0)) } else { d.pl(px(16.0)) })
+            .child(spine)
             .child(
                 div()
-                    .min_w(px(0.0))
                     .px(px(12.0))
                     .py(px(8.0))
                     .rounded(px(18.0))
@@ -134,7 +134,6 @@ fn quote(m: &Message, page: &[Message], channels: &[(String, String)], view: &Sh
                     .text_ellipsis()
                     .child(super::reply_preview(quoted, channels, 200)),
             )
-            .when(right, |d| d.child(spine()))
     });
     Some(
         div()
@@ -174,6 +173,18 @@ pub fn row(
     let last = ix + 1 >= messages.len() || starts_run(messages, ix + 1);
     let id = m.message_id.clone();
     let held = view.hovering.as_deref() == Some(id.as_str());
+    // Only the message itself answers the pointer, not the empty room beside it.
+    let hovers = |part: u8| {
+        let id = super::row_key(&id);
+        move |on: &bool, _: &mut gpui::Window, _: &mut gpui::App| crate::chat_motion::set_hovered(&id, part, *on)
+    };
+    let menu = || {
+        let id = id.clone();
+        move |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+            this.open_menu(e.position, &id, None);
+            cx.notify();
+        }
+    };
     let shown = super::bar_shown(&id, held);
     let poll_first = p.body.is_empty() && m.files().is_empty();
     let items = |d: gpui::Div| if right { d.items_end() } else { d.items_start() };
@@ -213,6 +224,8 @@ pub fn row(
     // No time on every message, so it shows beside the one under the pointer.
     let time = m.created_at_ms().map(|ms| {
         div()
+            .id(("hover-time-box", ix))
+            .when(shown > 0.0, |d| d.on_hover(hovers(8)))
             .absolute()
             .bottom(px(9.0))
             .when(right, |d| d.right(gpui::relative(1.0)).pr(px(8.0)))
@@ -224,9 +237,11 @@ pub fn row(
 
     let boxed = items(div())
         .id(("msg-box", ix))
+        .on_hover(hovers(1))
+        .on_mouse_down(MouseButton::Right, cx.listener(menu()))
         .relative()
         .opacity(dim)
-        .child(crate::probe::probe(format!("msg-box:{id}")))
+        .child(crate::probe::probe(format!("msg-box:{}", super::row_key(&id))))
         .flex()
         .flex_col()
         .gap(px(JOIN_GAP))
@@ -239,7 +254,7 @@ pub fn row(
         .children(super::poll_card(ix, m, poll_first, view, cx))
         .children(super::webhook_cards(ix, m, actions, view, cx))
         .children(super::link_cards(ix, m, mine, p.draws_text, false, view, cx).map(|cards| items(div().flex().flex_col().gap_1()).children(cards)))
-        .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(t::radius_md() + 14.0)).border_2().border_color(rgb(t::ACCENT_9))))
+        .when(marked, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(t::radius_md() + 14.0)).border_2().border_color(rgb(t::ACCENT_11))))
         .children(time)
         .child(super::hover_bar(ix, &id, held, p.toolbar, if right { super::BarAt::Right } else { super::BarAt::Left }));
 
@@ -269,7 +284,7 @@ pub fn row(
         .children(quote(m, messages, &p.channels, view, right, cx))
         .child(boxed)
         // Reactions hang over the bubble's bottom edge.
-        .children(reactions.map(|r| div().relative().self_start().mt(px(-8.0)).ml(px(6.0)).child(r)))
+        .children(reactions.map(|r| div().id(("reactions", ix)).on_hover(hovers(4)).on_mouse_down(MouseButton::Right, cx.listener(menu())).relative().self_start().mt(px(-8.0)).ml(px(6.0)).child(r)))
         .children(marks)
         .children(super::thread_button(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))
@@ -277,12 +292,9 @@ pub fn row(
 
     let hanging = if hangs { 20.0 } else { 0.0 };
     let face = (!right).then(|| if last { div().flex_none().w(px(FACE)).pb(px(hanging)).child(super::avatar(m, view, FACE, cx)) } else { div().flex_none().w(px(FACE)) });
-    let (menu_for, hover_id) = (id.clone(), id.clone());
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
-        .group(gpui::SharedString::from(format!("m{ix}")))
-        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .child(crate::probe::probe(format!("msg-row:{id}")))
         .flex()
@@ -294,12 +306,5 @@ pub fn row(
         .pt(px(if first { 12.0 } else { JOIN_GAP }))
         .children(face)
         .child(column)
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
-                this.open_menu(e.position, &menu_for, None);
-                cx.notify();
-            }),
-        )
         .into_any_element()
 }

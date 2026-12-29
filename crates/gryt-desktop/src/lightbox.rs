@@ -93,6 +93,7 @@ struct Motion {
     drag: Option<Drag>,
     sizes: HashMap<String, (f64, f64)>,
     focus: Option<gpui::FocusHandle>,
+    menu: Option<gpui::Point<Pixels>>,
     zoom: Zoom,
     wheel: WheelSwipe,
     pulling: bool,
@@ -121,13 +122,17 @@ fn natural(sizes: &mut HashMap<String, (f64, f64)>, url: &str) -> Option<(f64, f
         return Some(*s);
     }
     let image = images::cache().get(url)?;
-    let (w, h) = image::ImageReader::new(std::io::Cursor::new(image.bytes())).with_guessed_format().ok()?.into_dimensions().ok()?;
+    let (w, h) = images::upright_size(image.bytes())?;
     sizes.insert(url.to_string(), (f64::from(w), f64::from(h)));
     Some((f64::from(w), f64::from(h)))
 }
 
 pub fn animating() -> bool {
     M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.track.moving() || m.drag.is_some() || m.zoom.start.is_some() || m.pulling))
+}
+
+pub fn close_menu() -> bool {
+    M.with_borrow_mut(|m| m.as_mut().is_some_and(|m| m.menu.take().is_some()))
 }
 
 pub fn take_finished() -> bool {
@@ -159,6 +164,7 @@ pub fn close() {
                     }).filter(|m| m.phase == Phase::Open) {
             m.zoom.set((1.0, 0.0, 0.0));
             m.pulling = false;
+            m.menu = None;
             m.origin = m.items.get(m.track.index).and_then(|f| origin_of(f));
             m.phase = Phase::Closing(now_ms() as f64);
         }
@@ -209,14 +215,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let (bw, bh) = ((vw - 2.0 * SIDE).max(80.0), (vh - TOP - BOTTOM).max(80.0));
     let (cx0, cy0) = (vw / 2.0, TOP + bh / 2.0);
     let urls: Vec<String> = view.lightbox.iter().map(|f| if crate::images::local_allowed(f) { f.clone() } else { view.file_url(f, false).unwrap_or_default() }).collect();
-    let files: Vec<Option<gryt_core::protocol::Attachment>> = view
-        .lightbox
-        .iter()
-        .map(|id| {
-            let dm = crate::open_dm_rows(view).iter();
-            view.messages.iter().chain(dm).flat_map(|m| m.files()).find(|a| &a.file_id == id).cloned()
-        })
-        .collect();
+    let files: Vec<Option<gryt_core::protocol::Attachment>> = view.lightbox.iter().map(|id| view.attachment(id).cloned()).collect();
     let is_video = |i: usize| files[i].as_ref().is_some_and(|a| a.mime.as_deref().unwrap_or("").starts_with("video/"));
 
     M.with_borrow_mut(|m| {
@@ -231,6 +230,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 drag: None,
                 sizes: HashMap::new(),
                 focus: None,
+                menu: None,
                 shown: None,
                 video_now: false,
                 finished: false,
@@ -259,7 +259,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let widths: Vec<f64> = fitted.iter().map(|f| f.0).collect();
     let offsets = move |i: usize| lt::offsets(&widths, i);
 
-    let (index, x, phase, origin, many, n, focus, zoom, pulling) = M.with_borrow_mut(|m| {
+    let (index, x, phase, origin, many, n, focus, zoom, pulling, menu) = M.with_borrow_mut(|m| {
         let m = m.as_mut().expect("just made");
         m.track.tick(now, &offsets);
         m.wheel.tick(now, &mut m.track, &offsets);
@@ -276,7 +276,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         (m.here, m.room, m.centre) = ((w, h), (f64::from(bw), f64::from(bh)), (cx0, cy0));
         advance(m, now);
         let focus = m.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        (m.track.index, m.track.x as f32, m.phase, m.origin, m.track.many(), m.track.n, focus, m.zoom, m.pulling)
+        (m.track.index, m.track.x as f32, m.phase, m.origin, m.track.many(), m.track.n, focus, m.zoom, m.pulling, m.menu)
     });
     if !focus.is_focused(window) {
         window.focus(&focus, cx);
@@ -439,6 +439,11 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             .bg(rgba(0x06070a00 | (240.0 * p * if pulling { 1.0 - (zoom.y.abs() as f32 / (bh * 0.6)).min(1.0) * 0.8 } else { 1.0 }) as u32))
             .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
                 let k = e.keystroke.key.as_str();
+                if close_menu() && k == "escape" {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 let pan = match k {
                     "left" => Some((lt::KEY_PAN, 0.0)),
                     "right" => Some((-lt::KEY_PAN, 0.0)),
@@ -488,6 +493,15 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     let pan0 = (m.zoom.x, m.zoom.y);
                     m.drag = Some(Drag { from: at, last: at, at: now_ms() as f64, velocity: (0.0, 0.0), moved: false, on_picture, axis: None, pan0, over_edge: false });
                 });
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(|_, e: &gpui::MouseDownEvent, _, cx| {
+                M.with_borrow_mut(|m| {
+                    if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open && (m.shown.is_some_and(|b| b.contains(&e.position)) || m.zoom.zoomed())) {
+                        m.menu = Some(e.position);
+                    }
+                });
+                cx.stop_propagation();
                 cx.notify();
             }))
             .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
@@ -622,10 +636,11 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     .items_center()
                     .gap_2()
                     .child(div().flex_1().text_size(px(t::TEXT_SM)).text_color(rgba(0xffffff8c)).child(if many { format!("{} / {}", index + 1, n) } else { String::new() }))
-                    .children(urls.get(index).cloned().filter(|u| !u.is_empty()).map(|u| {
-                        crate::chat::rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).stop_press().on_release(cx.listener(move |_, _, _, cx| {
+                    .children(view.lightbox.get(index).cloned().map(|file| {
+                        let name = crate::sealed_files::name_of(view, &file);
+                        crate::chat::rml_button("lightbox-save", icons::DOWNLOAD_SIMPLE_FILL, cx).stop_press().on_release(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            crate::sealed_files::open_url(cx, &u);
+                            crate::sealed_files::save_as(this, &file, &name, cx);
                         }))
                     }))
                     .child(crate::chat::rml_button("lightbox-close", icons::X_BOLD, cx).stop_press().on_release(cx.listener(|_, _, _, cx| {
@@ -637,6 +652,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             .children(many.then(|| chrome(div()).absolute().left_4().top(px(cy0 - 18.0)).child(caret("lightbox-prev", icons::CARET_LEFT_BOLD, -1, cx))))
             .children(many.then(|| chrome(div()).absolute().right_4().top(px(cy0 - 18.0)).child(caret("lightbox-next", icons::CARET_RIGHT_BOLD, 1, cx))))
             .children(thumbs)
+            .children(menu.map(|at| crate::chat::lightbox_menu(view, &view.lightbox[index], !is_video(index), at, cx)))
             .into_any_element(),
     )
 }

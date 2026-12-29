@@ -70,9 +70,13 @@ pub fn set(store: Option<&dyn Storage>, command: &Value) -> Value {
     }
 }
 
-pub fn push(store: Option<&dyn Storage>, host: &str, channel_ids: &[String]) -> Push {
+fn levels(st: &ServerState) -> Vec<(&str, Option<Level>)> {
+    st.channels.iter().map(|c| (c.id.as_str(), c.level.as_deref().and_then(Level::parse))).collect()
+}
+
+pub fn push(store: Option<&dyn Storage>, host: &str, st: &ServerState) -> Push {
     let p = prefs(store);
-    let channels: Vec<(&str, Option<Level>)> = channel_ids.iter().map(|id| (id.as_str(), None)).collect();
+    let channels = levels(st);
     Push { off: push_level(&p, host) == Level::None, muted: muted_conversations(&p, host, &channels), loud: loud_conversations(&p, host, &channels), dm_text: dm_text(store) }
 }
 
@@ -90,8 +94,7 @@ pub fn menu(store: Option<&dyn Storage>, host: &str, st: &ServerState, id: &str)
 }
 
 pub fn muted(store: Option<&dyn Storage>, host: &str, st: &ServerState) -> std::collections::HashSet<String> {
-    let channels: Vec<(&str, Option<Level>)> = st.channels.iter().map(|c| (c.id.as_str(), c.level.as_deref().and_then(Level::parse))).collect();
-    muted_conversations(&prefs(store), host, &channels).into_iter().collect()
+    muted_conversations(&prefs(store), host, &levels(st)).into_iter().collect()
 }
 
 // The banner and sound for a message on a server that isn't on screen; the app checks which one is.
@@ -105,13 +108,17 @@ pub fn notice(store: Option<&dyn Storage>, st: &ServerState, host: &str, m: &Mes
     Some(json!({ "channel": channel.map(|c| &c.name), "sender": n.title, "text": n.body, "sound": sound(store, "message_sound") }))
 }
 
+pub fn silent(store: &dyn Storage, host: &str, conversation_id: &str) -> bool {
+    prefs(Some(store)).conversation_level(host, conversation_id, None) == Level::None
+}
+
 // A live DM or group message gets the same banner; the app adds who sent it and checks the server isn't on screen.
 pub fn dm_notice(store: &dyn Storage, host: &str, event: &mut Value) {
     if event["type"] != "dm_message" || event["live"] != true {
         return;
     }
     let id = event["conversation_id"].as_str().unwrap_or_default();
-    if prefs(Some(store)).conversation_level(host, id, None) == Level::None {
+    if silent(store, host, id) {
         return;
     }
     let plain = gryt_core::mentions::plain_text(event["text"].as_str().unwrap_or_default(), &|_, _| None);
@@ -127,18 +134,23 @@ mod tests {
         let store = crate::test_store::Memory::default();
         let s: Option<&dyn Storage> = Some(&store);
         let ids = vec!["a".to_string(), "b".to_string()];
+        let mut st = ServerState::default();
+        st.apply_channels(ids.iter().map(|id| serde_json::from_value(json!({ "id": id })).unwrap()).collect());
         assert_eq!(view(s)["global"], "all");
-        assert_eq!(push(s, "h", &ids).loud, ids);
+        assert_eq!(push(s, "h", &st).loud, ids);
+        let mut own = ServerState::default();
+        own.apply_channels(vec![serde_json::from_value(json!({ "id": "bots", "defaultNotificationLevel": "none" })).unwrap()]);
+        assert_eq!(push(s, "h", &own).muted, ["bots"]);
         assert_eq!(set(s, &json!({ "host": "h", "level": "mentions" }))["servers"]["h"], "mentions");
-        assert!(push(s, "h", &ids).loud.is_empty());
+        assert!(push(s, "h", &st).loud.is_empty());
         set(s, &json!({ "host": "h", "level": "none" }));
-        let quiet = push(s, "h", &ids);
+        let quiet = push(s, "h", &st);
         assert!(quiet.off && quiet.muted == ids);
         set(s, &json!({ "host": "h" }));
         set(s, &json!({ "level": "none" }));
-        assert!(push(s, "h", &ids).off);
+        assert!(push(s, "h", &st).off);
         assert_eq!(set(s, &json!({ "dm_text": false }))["dm_text"], false);
-        assert!(!push(s, "h", &ids).dm_text);
+        assert!(!push(s, "h", &st).dm_text);
         assert_eq!(view(s)["ringtone"], "classic");
         assert_eq!(set(s, &json!({ "ringtone": "warm" }))["ringtone"], "warm");
         assert_eq!(set(s, &json!({ "ringtone": "classic" }))["ringtone"], "classic");
@@ -178,7 +190,7 @@ mod tests {
         let muted = set(Some(&store), &json!({ "host": "h", "conversation_id": "dm_a", "level": "none" }));
         assert_eq!(muted["conversations"], json!([{ "host": "h", "id": "dm_a", "level": "none" }]));
         assert_eq!(muted["servers"]["h"], Value::Null);
-        assert_eq!(push(Some(&store), "h", &[]).muted, ["dm_a"]);
+        assert_eq!(push(Some(&store), "h", &ServerState::default()).muted, ["dm_a"]);
         let mut one = dm(true);
         dm_notice(&store, "h", &mut one);
         assert!(one.get("notice").is_none());

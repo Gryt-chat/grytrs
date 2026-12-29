@@ -326,6 +326,11 @@ pub struct PageEdit {
     // Files that came up, to be written in where the caret is.
     pub marks: Vec<String>,
     pub saving: bool,
+    // For an editor that merges when it saves: the title and text it started from, what to save, that with the others' changes, and who else is in.
+    pub base: (String, String),
+    pub wanted: Option<(String, String)>,
+    pub merged: Option<(String, String)>,
+    pub others: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -611,7 +616,7 @@ impl ServerState {
                 colour: gryt_core::channel_poster::colour(c.color.as_deref()),
                 icon: c.icon.as_ref().and_then(|i| i.as_deref()).and_then(gryt_core::card_icons::known),
                 takes_icon: c.icon.is_some(),
-                answers: gryt_core::permissions::ChannelAnswers { my_permissions: c.my_permissions, can_send: c.can_send, can_join: c.can_join },
+                answers: gryt_core::permissions::ChannelAnswers { my_permissions: c.my_permissions, can_send: c.can_send, can_join: c.can_join }.in_kind(c.automated),
                 readme: c.readme,
             })
             .collect();
@@ -1436,11 +1441,15 @@ impl ServerState {
         Some(fetches)
     }
 
+    pub fn mentions_me(&self, m: &Message, suppress_everyone: bool) -> bool {
+        let roles = gryt_core::permissions::held_role_ids(&self.role, self.role_ids.as_deref());
+        let nickname = self.members.iter().find(|r| r.id == self.me).map(|r| r.name.as_str());
+        gryt_core::mentions::mentions_member(m.body(), m.sender_id.as_deref(), Some(self.me.as_str()), nickname, suppress_everyone, &roles)
+    }
+
     pub fn message_notice(&self, m: &Message, level: gryt_core::notification_prefs::Level, suppress_everyone: bool, viewing_this_server: bool, window_focused: bool) -> Option<MessageNotice> {
         let notify = {
-            let roles = gryt_core::permissions::held_role_ids(&self.role, self.role_ids.as_deref());
-            let nickname = self.members.iter().find(|r| r.id == self.me).map(|r| r.name.as_str());
-            let mentions_me = gryt_core::mentions::mentions_member(m.body(), m.sender_id.as_deref(), Some(self.me.as_str()), nickname, suppress_everyone, &roles);
+            let mentions_me = self.mentions_me(m, suppress_everyone);
             gryt_core::notification_prefs::should_notify(level, &gryt_core::notification_prefs::Arrival {
                 sender: m.sender_id.as_deref(),
                 me: (!self.me.is_empty()).then_some(self.me.as_str()),

@@ -438,7 +438,7 @@ fn pill(
         .cursor_pointer()
         .child(label);
     let rest = gpui::Hsla::from(rgb(fill));
-    crate::fade::over(base, rgba(ui::WHITE_8), None)
+    crate::fade::over(base, rgba(t::NEUTRAL_A4), None)
         .fills(rest, gpui::Hsla { l: (rest.l + 0.06).min(1.0), ..rest })
         .on_release(cx.listener(move |this, _, window, cx| {
             on(this, window, cx);

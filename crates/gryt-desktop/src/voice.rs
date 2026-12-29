@@ -14,6 +14,10 @@ pub fn exe() -> Option<String> {
     EXE.lock().unwrap().clone()
 }
 
+pub fn started_at() -> Option<std::time::Instant> {
+    *LAST_SPAWN.lock().unwrap()
+}
+
 pub fn last_start() -> Option<String> {
     LAST_START.lock().unwrap().clone()
 }
@@ -82,6 +86,12 @@ impl Engine {
             }
             if let Some(got) = line.strip_prefix("exclusive ") {
                 eprintln!("voice    exclusive mode {}", if got.trim() == "1" { "in use" } else { "not in use" });
+                return;
+            }
+            if let Some(loaded) = line.strip_prefix("denoiser ") {
+                if loaded.trim() != "1" {
+                    crate::noise_model::broken("the voice helper couldn't load it");
+                }
                 return;
             }
             if let Some(on) = line.strip_prefix("share ") {

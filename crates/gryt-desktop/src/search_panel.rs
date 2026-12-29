@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
+use gryt_core::lang::tr;
 use gryt_core::protocol::{SearchHit, SearchKind, SearchRequest};
 
 use crate::composer::Composer;
@@ -74,7 +75,10 @@ pub fn options(view: &Shared, key: &'static str, partial: &str, today: chrono::N
                 .into_iter()
                 .filter_map(|d| {
                     let day = parse_date(&d, today)?;
-                    let label = day.format("%b %-d, %Y").to_string();
+                    let label = {
+                        use chrono::Datelike;
+                        gryt_core::lang::dates::Moment::day(day.year().into(), day.month() as usize, day.day().into()).show(tr("{mon} {day}, {year}"))
+                    };
                     Some(Opt { chip: Chip { key, value: iso(day, key == "after")?, label: label.clone() }, detail: (d != label).then_some(d) })
                 })
                 .collect()
@@ -367,19 +371,18 @@ fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
 }
 
 fn time_of(ms: i64) -> String {
-    crate::locale_skeleton(ms, "jmm", "%-I:%M %p")
+    crate::locale_skeleton(ms, "jmm", tr("{hour}:{minute} {ampm}"))
 }
 
 fn day_label(ms: i64) -> String {
-    let now = crate::now_ms();
-    match crate::day_label(ms, now).as_str() {
-        "Today" => "Today".into(),
-        "Yesterday" => "Yesterday".into(),
-        _ => match (local(ms), local(now)) {
-            (Some(d), Some(n)) if chrono::Datelike::year(&d) == chrono::Datelike::year(&n) => crate::locale_skeleton(ms, "MMMMd", "%B %-d"),
-            (Some(_), _) => crate::locale_skeleton(ms, "yMMMMd", "%B %-d, %Y"),
-            _ => String::new(),
-        },
+    let (Some(d), Some(n)) = (local(ms), local(crate::now_ms())) else { return String::new() };
+    if let Some(near) = crate::near_day(d.date_naive(), n.date_naive()) {
+        return near.into();
+    }
+    if chrono::Datelike::year(&d) == chrono::Datelike::year(&n) {
+        crate::locale_skeleton(ms, "MMMMd", tr("{month} {day}"))
+    } else {
+        crate::locale_skeleton(ms, "yMMMMd", tr("{month} {day}, {year}"))
     }
 }
 

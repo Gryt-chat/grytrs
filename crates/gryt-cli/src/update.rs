@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn an_unsigned_manifest_is_refused() {
         let name = format!("/releases/download/v9.0.0/{}", cli_manifest());
-        let yml = uc::write_manifest("9.0.0", &format!("gryt-cli-9.0.0{ARCHIVE}"), b"x", "2026-12-21T00:00:00.000Z");
+        let yml = uc::write_manifest("9.0.0", &[(&format!("gryt-cli-9.0.0{ARCHIVE}"), b"x")], "2026-12-21T00:00:00.000Z");
         let feed = serve(vec![atom(&["v9.0.0"]), (name.clone(), yml.into_bytes()), (format!("{name}.sig"), b"AAAA".to_vec())]);
         assert!(matches!(latest(&feed, "1.0.0", false, QUICK), Err(e) if e.contains("isn't signed")));
     }
@@ -313,7 +313,7 @@ mod tests {
     fn a_download_that_doesnt_match_its_manifest_is_not_installed() {
         let archive = format!("gryt{ARCHIVE}");
         let feed = serve(vec![(format!("/releases/download/v9.0.0/{archive}"), b"tampered".to_vec())]);
-        let manifest = uc::parse_manifest(&uc::write_manifest("9.0.0", &archive, b"original", "2026-12-21T00:00:00.000Z"), ARCHIVE).unwrap();
+        let manifest = uc::parse_manifest(&uc::write_manifest("9.0.0", &[(&archive, b"original")], "2026-12-21T00:00:00.000Z"), ARCHIVE).unwrap();
         let release = Release { tag: "v9.0.0".into(), base: format!("{feed}/releases/download/v9.0.0/"), manifest };
         let dir = std::env::temp_dir().join(format!("gryt-mismatch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

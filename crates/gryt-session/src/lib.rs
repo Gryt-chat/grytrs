@@ -5,6 +5,7 @@ mod dns_sd;
 pub mod dm_feeds;
 pub mod friends;
 pub mod lan_scan;
+pub mod let_in;
 pub mod mls_dm;
 pub mod state;
 pub mod storage;

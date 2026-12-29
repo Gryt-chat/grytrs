@@ -727,7 +727,7 @@ fn contents(heads: &[String], scroll: &gpui::ScrollHandle, cx: &mut Context<Clie
                 .px_3()
                 .py_1()
                 .border_l_2()
-                .border_color(if i == now { rgb(t::ACCENT_9) } else { rgb(t::NEUTRAL_5) })
+                .border_color(if i == now { rgb(t::ACCENT_11) } else { rgb(t::NEUTRAL_5) })
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(if i == now { t::TEXT } else { t::MUTED }))
                 .cursor_pointer()

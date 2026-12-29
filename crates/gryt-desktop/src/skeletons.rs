@@ -3,7 +3,7 @@ use crate::theme::{rgba};
 
 use crate::theme as t;
 
-const WASH: u32 = 0xffffff17;
+const WASH: u32 = t::NEUTRAL_A4;
 
 #[derive(Clone, Copy)]
 pub enum Variant {

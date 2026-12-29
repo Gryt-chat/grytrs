@@ -77,7 +77,7 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
             Panel::NoMatch => note(&dm_rows::no_match_note(&query), false),
             Panel::List => groups(view, &pinned, &unpinned, &shown_hidden, cx),
         })
-        .children(crate::filtered_contacts::strip(view, cx))
+        .children(crate::message_requests::strip(view, cx))
         .into_any_element()
 }
 

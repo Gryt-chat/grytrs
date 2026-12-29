@@ -152,7 +152,7 @@ fn combobox(
                 let row_view = view.members.iter().find(|r| r.id == m.server_user_id);
                 let joined = row_view
                     .and_then(|r| r.joined_ms)
-                    .map(|ms| crate::at_format(ms, "%-d %b %Y"))
+                    .map(|ms| crate::at_pattern(ms, gryt_core::lang::tr("{day} {mon} {year}")))
                     .unwrap_or_else(|| ur::UNKNOWN_JOINED.to_string());
                 let id = m.server_user_id.clone();
                 div()

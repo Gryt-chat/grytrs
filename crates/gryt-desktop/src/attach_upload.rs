@@ -148,16 +148,12 @@ pub fn upload_sealed(base: &str, token: &str, conversation_id: &str, files: &[St
 }
 
 fn dimensions(f: &Staged) -> Option<(u32, u32)> {
-    f.mime.starts_with("image/").then(|| image::image_dimensions(&f.path).ok()).flatten()
+    f.mime.starts_with("image/").then(|| crate::images::upright_size(&std::fs::read(&f.path).ok()?)).flatten()
 }
 
 // The size as shown, and six colours with their places: what others see while the server checks the picture.
 fn looks(bytes: &[u8]) -> Option<((u32, u32), String)> {
-    use image::ImageDecoder;
-    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
-    let turned = decoder.orientation().ok()?;
-    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
-    picture.apply_orientation(turned);
+    let picture = crate::images::upright(bytes)?;
     let (w, h) = (picture.width(), picture.height());
     let (cols, rows) = if w >= h { (3, 2) } else { (2, 3) };
     let small = picture.thumbnail_exact(cols, rows).to_rgba8();

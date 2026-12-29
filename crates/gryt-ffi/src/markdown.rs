@@ -4,6 +4,14 @@ use gryt_core::mentions::{Target, PRIVATE_CHANNEL};
 use gryt_session::state::ServerState;
 use serde_json::{json, Map, Value};
 
+// Theirs, yours and the tint behind a mention of you.
+const DARK_GROUNDS: [&str; 3] = ["#1e2028", "#2c2c45", "#363c4a"];
+const LIGHT_GROUNDS: [&str; 3] = ["#f7f8fb", "#dfdef7", "#edeff4"];
+
+fn mention_color(rgb: u32, dark: bool) -> String {
+    gryt_core::theme::oklch::readable(&format!("#{:06x}", gryt_core::role_color::readable(rgb, dark)), if dark { &DARK_GROUNDS } else { &LIGHT_GROUNDS })
+}
+
 fn run_json(st: &ServerState, roles: &[String], run: Run) -> Value {
     let (mut o, marks) = match run {
         Run::Text { text, marks, href } => {
@@ -22,8 +30,9 @@ fn run_json(st: &ServerState, roles: &[String], run: Run) -> Value {
                 Target::Role(id) => {
                     let role = st.roles.iter().find(|r| r.id == id);
                     let mut o = json!({ "text": role.map_or(label, |r| format!("@{}", r.name)), "style": hit(roles.contains(&id)) });
-                    if let Some(color) = role.and_then(|r| r.color.clone()).filter(|c| !c.is_empty()) {
-                        o["color"] = json!(color);
+                    let rgb = role.and_then(|r| u32::from_str_radix(r.color.as_deref()?.trim_start_matches('#'), 16).ok());
+                    if let Some(rgb) = rgb {
+                        (o["color"], o["color_light"]) = (json!(mention_color(rgb, true)), json!(mention_color(rgb, false)));
                     }
                     o
                 }
@@ -74,10 +83,18 @@ pub fn draft(st: &ServerState, text: &str) -> Option<String> {
 
 // None when the text has no markup, so the apps draw it as it is.
 pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
+    // No blocks at all: the card under it says everything.
+    if gryt_core::links::card_only(text) {
+        return Some(json!([]));
+    }
     let roles = gryt_core::permissions::held_role_ids(&st.role, st.role_ids.as_deref());
     let text = gryt_core::emoji::shortcodes(text);
+    if gryt_core::emoji::is_emoji_only(&text) {
+        return Some(json!([{ "kind": "emoji", "runs": [{ "text": text.trim() }], "top": 0.0 }]));
+    }
     let styled = |s: &str| runs(s).into_iter().map(|r| run_json(st, &roles, r)).collect::<Vec<_>>();
     let (mut out, mut blank): (Vec<(&str, Vec<Value>, bool)>, bool) = (Vec::new(), false);
+    let mut tables: std::collections::HashMap<usize, Vec<Vec<Vec<Value>>>> = Default::default();
     for piece in split(&text) {
         let (kind, runs) = match piece {
             Piece::Blank => {
@@ -86,12 +103,9 @@ pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
             }
             Piece::Code(body) => ("code", vec![json!({ "text": body, "code": true })]),
             Piece::Rule => ("rule", Vec::new()),
-            // shortcut: a table draws as one line per row, which is how the TS phone app shows it.
             Piece::Table(rows) => {
-                for row in rows {
-                    out.push(("body", styled(&row.join(" | ")), std::mem::take(&mut blank)));
-                }
-                continue;
+                tables.insert(out.len(), rows.iter().map(|row| row.iter().map(|cell| styled(cell)).collect()).collect());
+                ("table", Vec::new())
             }
             Piece::Line(kind, body) => (
                 match kind {
@@ -121,6 +135,9 @@ pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
             let mut o = Map::new();
             o.insert("kind".into(), json!(kind));
             o.insert("runs".into(), json!(runs));
+            if let Some(rows) = tables.get(&i) {
+                o.insert("rows".into(), json!(rows));
+            }
             let top = i.checked_sub(1).map_or(0.0, |p| top(out[p].0, kind, *after_blank));
             if top > 0.0 {
                 o.insert("top".into(), json!(top));
@@ -133,9 +150,11 @@ pub fn blocks(st: &ServerState, text: &str) -> Option<Value> {
 
 // The one line a reply shows of the message it answers, as the TS quoteOf.
 pub fn quote(st: &ServerState, text: &str, files: usize) -> String {
-    let words = |runs: &Value| runs.as_array().into_iter().flatten().filter_map(|r| r["text"].as_str()).collect::<String>();
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let words = |runs: &Value| list(runs).iter().filter_map(|r| r["text"].as_str()).collect::<String>();
+    let row = |cells: &Value| list(cells).iter().map(words).collect::<Vec<_>>().join(" | ");
     let full = match blocks(st, text) {
-        Some(list) => list.as_array().into_iter().flatten().map(|b| words(&b["runs"])).collect::<Vec<_>>().join(" "),
+        Some(all) => list(&all).iter().flat_map(|b| std::iter::once(words(&b["runs"])).chain(list(&b["rows"]).iter().map(row).collect::<Vec<_>>())).collect::<Vec<_>>().join(" "),
         None => gryt_core::emoji::shortcodes(text).into_owned(),
     };
     let line = full.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -156,6 +175,7 @@ mod tests {
         let st = ServerState::default();
         assert_eq!(quote(&st, "**hei**\n\n- one\n- two", 0), "hei one two");
         assert_eq!(quote(&st, "plain  text", 0), "plain text");
+        assert_eq!(quote(&st, "a | b\n-|-\n1 | 2", 0), "a | b 1 | 2");
         assert_eq!((quote(&st, "", 0), quote(&st, " ", 1), quote(&st, "", 3)), ("a message".into(), "an attachment".into(), "3 attachments".into()));
     }
 
@@ -164,7 +184,21 @@ mod tests {
         let role = serde_json::from_value(json!({ "id": "r1", "name": "Mods", "color": "#22c55e" })).unwrap();
         let st = ServerState { roles: vec![role], ..Default::default() };
         let got = blocks(&st, "hi [@role](role:r1)").unwrap();
-        assert_eq!(got[0]["runs"][1], json!({ "text": "@Mods", "style": "token", "color": "#22c55e" }));
+        let run = &got[0]["runs"][1];
+        assert_eq!((&run["text"], &run["style"]), (&json!("@Mods"), &json!("token")));
+        assert!(run["color"].is_string() && run["color_light"].is_string());
+    }
+
+    #[test]
+    fn a_role_mention_reads_on_every_bubble() {
+        for rgb in [0x22c55e, 0xffff00, 0x000080, 0xff0000, 0xffffff, 0x000000, 0x968ff8] {
+            for (dark, grounds) in [(true, DARK_GROUNDS), (false, LIGHT_GROUNDS)] {
+                for ground in grounds {
+                    let color = mention_color(rgb, dark);
+                    assert!(gryt_core::theme::oklch::contrast(&color, ground) >= 4.5, "{rgb:06x} became {color}, too close to {ground}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -174,9 +208,18 @@ mod tests {
     }
 
     #[test]
+    fn a_table_keeps_its_cells() {
+        let got = blocks(&ServerState::default(), "| Key | Does |\n| --- | --- |\n| **W** | |").unwrap();
+        assert_eq!(got, json!([{ "kind": "table", "runs": [], "rows": [[[{ "text": "Key" }], [{ "text": "Does" }]], [[{ "text": "W", "bold": true }], []]] }]));
+    }
+
+    #[test]
     fn plain_text_has_no_blocks_and_markup_does() {
         let st = ServerState { me: "me".into(), ..Default::default() };
         assert!(blocks(&st, "just words").is_none());
+        let emoji = |t| blocks(&st, t).map(|b| (b[0]["kind"].clone(), b[0]["runs"][0]["text"].clone()));
+        assert_eq!(emoji(" :party_owl: "), Some((json!("emoji"), json!(":party_owl:"))));
+        assert_eq!((emoji("\u{1f44d}").is_some(), emoji("ok \u{1f44d}")), (true, None));
         assert_eq!(blocks(&st, "one\n\ntwo").unwrap()[1]["top"], 1.5);
         let got = blocks(&st, "# Hi\n\n> **[@Me](mention:me)** and [#x](channel:c9)\n- `a`").unwrap();
         assert_eq!(got, json!([

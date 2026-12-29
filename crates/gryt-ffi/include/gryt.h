@@ -53,6 +53,14 @@ void gryt_session_set_video_callback(GrytSession *session, GrytVideoCallback cal
    with {"type":"camera","on":true}. Returns -1 outside a call, 1 when the next frame should be a keyframe, else 0. Any thread. */
 int gryt_session_send_video(GrytSession *session, uint8_t track, int keyframe, const uint8_t *data, size_t len);
 
+/* The app's language, for tr and its friends. request_json is {"choice":"system" or a code,"system":["nb-NO",...],"unfinished":bool}
+   and the answer {"code","languages":[{"code","name"}],"lines":{english:[forms]}}, freed with gryt_string_free. English has no lines.
+   Text in events follows from the next one on. No session needed; any thread. */
+char *gryt_lang(const char *request_json);
+
+/* Which of a line's forms the number n takes in the language set last. Any thread. */
+unsigned gryt_lang_form(uint64_t n);
+
 void gryt_string_free(char *s);
 void gryt_session_free(GrytSession *session);
 

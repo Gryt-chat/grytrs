@@ -3,10 +3,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+use image::{metadata::Orientation, ImageDecoder};
 use gpui::{prelude::*, AnyElement, Image, ImageFormat, RenderImage};
 use gryt_core::links::PalettePoint;
+use gryt_core::palette_mesh;
 
-const CAP: usize = 4 * 1024 * 1024;
+const CAP: usize = crate::picture_worker::MAX_INPUT;
 const BUDGET: u64 = 512 * 1024 * 1024;
 const IDLE_MS: i64 = 15_000;
 
@@ -16,6 +18,7 @@ pub struct Images {
     held: Held,
     asked: Mutex<HashSet<String>>,
     unreadable: Arc<Mutex<HashMap<String, usize>>>,
+    trouble: Arc<Mutex<HashMap<String, Trouble>>>,
     tx: Sender<String>,
     used: Arc<Mutex<HashMap<String, Use>>>,
 }
@@ -24,6 +27,14 @@ pub struct Images {
 struct Use {
     bytes: u64,
     at: i64,
+}
+
+// A fetch that failed: the address it used, and whether another try is already on its way.
+#[derive(Default)]
+struct Trouble {
+    tries: u32,
+    waiting: bool,
+    url: Option<String>,
 }
 
 static LOCAL: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
@@ -61,9 +72,9 @@ fn pam(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 }
 
 // Pictures from a server decode in a child process, so a file that crashes or hangs the decoder costs only itself.
-fn from_worker(format: Option<ImageFormat>, body: Vec<u8>) -> Option<Arc<Image>> {
+fn from_worker(body: Vec<u8>) -> Option<Arc<Image>> {
     let picture = crate::picture_worker::decode(&body)?;
-    match format {
+    match format_of("", &body) {
         // Kept as bytes so they still animate; the child has decoded the first frame by now.
         Some(f @ (ImageFormat::Gif | ImageFormat::Webp)) => Some(Arc::new(Image::from_bytes(f, body))),
         _ => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam(picture.width, picture.height, &picture.pixels)))),
@@ -72,7 +83,52 @@ fn from_worker(format: Option<ImageFormat>, body: Vec<u8>) -> Option<Arc<Image>>
 
 // A file picked on this machine, for a preview before it is sent. One it can't show is a clear pixel.
 pub(crate) fn local(bytes: &[u8]) -> Arc<Image> {
-    from_worker(format_of("", bytes), bytes.to_vec()).unwrap_or_else(|| Arc::new(Image::from_bytes(ImageFormat::Pnm, pam(1, 1, &[0, 0, 0, 0]))))
+    from_worker(bytes.to_vec()).unwrap_or_else(|| Arc::new(Image::from_bytes(ImageFormat::Pnm, pam(1, 1, &[0, 0, 0, 0]))))
+}
+
+fn decoder(bytes: &[u8]) -> Option<(impl ImageDecoder + '_, Orientation)> {
+    // guess_format only knows the avif brand, so an avis file would fail without this.
+    let avif = is_avif("", bytes);
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+    let reader = if avif { image::ImageReader::with_format(reader.into_inner(), image::ImageFormat::Avif) } else { reader.with_guessed_format().ok()? };
+    let mut decoder = reader.into_decoder().ok()?;
+    let turn = if avif { avif_turn(bytes) } else { decoder.orientation().ok() };
+    Some((decoder, turn.unwrap_or(Orientation::NoTransforms)))
+}
+
+// Phones store photos lying down with a note of which way is up, so every decode has to turn them.
+pub fn upright(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let (decoder, turn) = decoder(bytes)?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(turn);
+    Some(picture)
+}
+
+pub fn upright_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let (decoder, turn) = decoder(bytes)?;
+    let (w, h) = decoder.dimensions();
+    let lying = matches!(turn, Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH);
+    Some(if lying { (h, w) } else { (w, h) })
+}
+
+// AVIF turns with irot (counter-clockwise), then imir; browsers ignore EXIF in it.
+fn avif_turn(bytes: &[u8]) -> Option<Orientation> {
+    use mp4parse::{ImageMirror, ImageRotation};
+    let avif = mp4parse::read_avif(&mut std::io::Cursor::new(bytes), mp4parse::ParseStrictness::Normal).ok()?;
+    let clockwise = match avif.image_rotation().ok()? {
+        ImageRotation::D0 => 0,
+        ImageRotation::D90 => 3,
+        ImageRotation::D180 => 2,
+        ImageRotation::D270 => 1,
+    };
+    // SAFETY: null or a pointer into `avif`, which outlives this read.
+    let mirror = unsafe { avif.image_mirror_ptr().ok()?.as_ref() };
+    let flipped = [Orientation::FlipHorizontal, Orientation::Rotate90FlipH, Orientation::FlipVertical, Orientation::Rotate270FlipH];
+    Some(match mirror {
+        None => [Orientation::NoTransforms, Orientation::Rotate90, Orientation::Rotate180, Orientation::Rotate270][clockwise],
+        Some(ImageMirror::LeftRight) => flipped[clockwise],
+        Some(ImageMirror::TopBottom) => flipped[(clockwise + 2) % 4],
+    })
 }
 
 const MAX_SIDE: u32 = 8192;
@@ -285,10 +341,10 @@ impl Images {
         let used: Arc<Mutex<HashMap<String, Use>>> = Arc::new(Mutex::new(HashMap::new()));
         let (tx, rx) = channel::<String>();
         let rx = Arc::new(Mutex::new(rx));
-        let tries: Arc<Mutex<HashMap<String, u32>>> = Arc::new(Mutex::new(HashMap::new()));
+        let trouble: Arc<Mutex<HashMap<String, Trouble>>> = Default::default();
         // Several fetchers, so one slow URL can't hold up every avatar and emoji behind it.
         for _ in 0..4 {
-            let (rx, into, count, used, again, tries) = (rx.clone(), held.clone(), unreadable.clone(), used.clone(), tx.clone(), tries.clone());
+            let (rx, into, count, used, again, trouble) = (rx.clone(), held.clone(), unreadable.clone(), used.clone(), tx.clone(), trouble.clone());
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -296,13 +352,16 @@ impl Images {
                     .expect("runtime");
                 loop {
                     let Ok(url) = rx.lock().expect("images").recv() else { break };
-                    let bundled = url.starts_with(crate::emoji_pack::PREFIX) || local_allowed(&url);
+                    let painted = url.starts_with(crate::theme_art::PREFIX);
+                    let bundled = painted || url.starts_with(crate::emoji_pack::PREFIX) || local_allowed(&url);
                     let mut wait = None;
+                    let mut refused = false;
                     let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
                         Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
                         None if url.starts_with(crate::emoji_pack::PREFIX) => crate::emoji_pack::bytes(&url)
                             .map(|b| gryt_core::http::Response { status: 200, content_type: "image/avif".into(), retry_after: None, location: None, body: b.to_vec() })
                             .ok_or_else(|| gryt_core::http::Error("not in the emoji pack".into())),
+                        None if painted => rt.block_on(crate::theme_art::fetch(&url)),
                         None if local_allowed(&url) => std::fs::read(&url)
                             .map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body })
                             .map_err(|e| gryt_core::http::Error(e.to_string())),
@@ -314,7 +373,7 @@ impl Images {
                             None
                         }
                         Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => {
-                            let image = if bundled { avif_as_pam(&r.body).map(|pam| Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))) } else { from_worker(None, r.body) };
+                            let image = if bundled { avif_as_pam(&r.body).map(|pam| Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))) } else { from_worker(r.body) };
                             if image.is_none() {
                                 *count.lock().expect("images").entry("image/avif".into()).or_insert(0) += 1;
                             }
@@ -334,29 +393,38 @@ impl Images {
                             }
                             match format {
                                 Some(format) if bundled => Some(Arc::new(Image::from_bytes(format, r.body))),
-                                Some(format) => from_worker(Some(format), r.body),
+                                Some(_) => from_worker(r.body),
                                 None => None,
                             }
                         }
                         Ok(r) => {
                             eprintln!("image    {} for {}", r.status, crate::log_capture::host(&url));
                             wait = matches!(r.status, 202 | 503).then(|| r.retry_after.as_deref().and_then(|s| s.trim().parse::<u64>().ok()));
+                            refused = true;
                             None
                         }
                         Err(e) => {
                             eprintln!("image    {e} for {}", crate::log_capture::host(&url));
-                            wait = url.starts_with("http").then_some(None);
+                            refused = !e.0.contains("larger than");
+                            wait = (refused && (painted || url.starts_with("http"))).then_some(None);
                             None
                         }
                     };
                     let key = gryt_core::files::cache_key(&url);
                     // A fresh upload is held back while the server's worker checks it, so ask again for a couple of minutes.
-                    if let Some(after) = wait {
-                        let n = *tries.lock().expect("images").entry(key.clone()).and_modify(|n| *n += 1).or_insert(0);
-                        if n < 7 {
+                    if image.is_some() {
+                        trouble.lock().expect("images").remove(&key);
+                    } else {
+                        let mut trouble = trouble.lock().expect("images");
+                        let t = trouble.entry(key.clone()).or_default();
+                        let n = t.tries;
+                        t.waiting = wait.is_some() && (painted || n < 7);
+                        t.url = refused.then(|| url.clone());
+                        if let Some(after) = wait.filter(|_| t.waiting) {
+                            t.tries += 1;
                             let (again, url) = (again.clone(), url.clone());
                             std::thread::spawn(move || {
-                                std::thread::sleep(std::time::Duration::from_secs(after.unwrap_or(1 << n).clamp(1, 30)));
+                                std::thread::sleep(std::time::Duration::from_secs(after.unwrap_or(1 << n.min(9)).clamp(1, if painted { 600 } else { 30 })));
                                 let _ = again.send(url);
                             });
                         }
@@ -369,7 +437,7 @@ impl Images {
                 }
             });
         }
-        Self { held, asked: Mutex::new(HashSet::new()), unreadable, tx, used }
+        Self { held, asked: Mutex::new(HashSet::new()), unreadable, trouble, tx, used }
     }
 
     pub fn unreadable(&self) -> Vec<(String, usize)> {
@@ -392,6 +460,19 @@ impl Images {
         })
     }
 
+    // No picture, and no try left on its way.
+    pub fn gave_up(&self, url: &str) -> bool {
+        let key = gryt_core::files::cache_key(url);
+        self.held.lock().expect("images").get(&key).is_some_and(Option::is_none) && !self.trouble.lock().expect("images").get(&key).is_some_and(|t| t.waiting)
+    }
+
+    pub fn retry(&self, url: &str) {
+        let key = gryt_core::files::cache_key(url);
+        self.trouble.lock().expect("images").remove(&key);
+        self.held.lock().expect("images").remove(&key);
+        let _ = self.tx.send(url.to_string());
+    }
+
     pub fn put(&self, url: &str, image: Arc<Image>) {
         let key = gryt_core::files::cache_key(url);
         self.used.lock().expect("images").insert(key.clone(), Use { bytes: decoded_bytes(&image), at: crate::now_ms() });
@@ -403,18 +484,31 @@ impl Images {
     }
 
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
-        if let Some(art) = url.strip_prefix(crate::theme_art::PREFIX) {
-            return crate::theme_art::image(art);
+        if let Some(image) = crate::theme_art::preview(url) {
+            return Some(image);
         }
         let key = gryt_core::files::cache_key(url);
         if let Some(slot) = self.held.lock().expect("images").get(&key) {
             if let Some(used) = self.used.lock().expect("images").get_mut(&key) {
                 used.at = crate::now_ms();
             }
+            // A signed address runs out, so a refused one is asked again once it has a new signature.
+            if let Some(t) = self.trouble.lock().expect("images").get_mut(&key).filter(|t| slot.is_none() && !t.waiting && t.url.as_ref().is_some_and(|old| old != url)) {
+                t.url = None;
+                let _ = self.tx.send(url.to_string());
+            }
             return slot.clone();
         }
         if self.asked.lock().expect("images").insert(key) {
-            let _ = self.tx.send(url.to_string());
+            let (tx, url, after) = (self.tx.clone(), url.to_string(), crate::theme_art::hold_back(url));
+            if after.is_zero() {
+                let _ = tx.send(url);
+            } else {
+                std::thread::spawn(move || {
+                    std::thread::sleep(after);
+                    let _ = tx.send(url);
+                });
+            }
         }
         None
     }
@@ -495,7 +589,6 @@ pub fn sweep(window: &mut gpui::Window, cx: &mut gpui::App) {
 }
 
 const REVEAL_MS: i64 = 200;
-const MESH_SIDE: u32 = 32;
 
 enum Decoded {}
 
@@ -515,7 +608,7 @@ thread_local! {
     static MESHES: RefCell<HashMap<String, Arc<RenderImage>>> = Default::default();
 }
 
-fn revealed(key: &str) -> f32 {
+pub fn revealed(key: &str) -> f32 {
     if SHOWN.with_borrow(|s| s.contains(key)) {
         return 1.0;
     }
@@ -569,11 +662,6 @@ pub fn revealing(src: Option<&str>, picture: Option<Arc<Image>>, palette: &[Pale
     under.into_iter().chain(over).collect()
 }
 
-fn mesh_size(w: u32, h: u32) -> (u32, u32) {
-    let short = |a: u32, b: u32| ((MESH_SIDE as f32 * a as f32 / b.max(1) as f32).round() as u32).clamp(1, MESH_SIDE);
-    if w >= h { (MESH_SIDE, short(h, w)) } else { (short(w, h), MESH_SIDE) }
-}
-
 fn mesh_image(key: &str, points: &[PalettePoint], w: u32, h: u32) -> Option<Arc<RenderImage>> {
     if points.is_empty() {
         return None;
@@ -581,39 +669,22 @@ fn mesh_image(key: &str, points: &[PalettePoint], w: u32, h: u32) -> Option<Arc<
     if let Some(done) = MESHES.with_borrow(|m| m.get(key).cloned()) {
         return Some(done);
     }
-    let (mw, mh) = mesh_size(w, h);
+    let (mw, mh) = palette_mesh::size(w, h);
     let pixels = image::RgbaImage::from_raw(mw, mh, mesh(points, mw, mh))?;
     let done = Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]));
     MESHES.with_borrow_mut(|m| m.insert(key.to_string(), done.clone()));
     Some(done)
 }
 
-// BGRA, as RenderImage takes it. Inverse distance weighting at power 2, measured at the picture's own shape.
+// BGRA, as RenderImage takes it.
 fn mesh(points: &[PalettePoint], w: u32, h: u32) -> Vec<u8> {
-    let (fw, fh) = (w as f32, h as f32);
-    let long = fw.max(fh);
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let (u, v) = ((x as f32 + 0.5) / fw, (y as f32 + 0.5) / fh);
-            let (mut sum, mut total) = ([0.0f32; 3], 0.0f32);
-            for p in points {
-                let (dx, dy) = ((u - p.x) * fw / long, (v - p.y) * fh / long);
-                let weight = 1.0 / (dx * dx + dy * dy + 0.02);
-                for (c, shift) in sum.iter_mut().zip([16, 8, 0]) {
-                    *c += weight * ((p.colour >> shift) & 0xff) as f32;
-                }
-                total += weight;
-            }
-            out.extend([sum[2], sum[1], sum[0]].map(|c| (c / total).round().clamp(0.0, 255.0) as u8));
-            out.push(255);
-        }
-    }
-    out
+    let mut pixels = palette_mesh::mesh(points, w, h);
+    pixels.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+    pixels
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -651,7 +722,7 @@ mod tests {
     #[test]
     fn two_palette_points_hold_their_colours_at_each_end() {
         let points = [PalettePoint { x: 0.0, y: 0.5, colour: 0xff0000 }, PalettePoint { x: 1.0, y: 0.5, colour: 0x0000ff }];
-        let (w, h) = mesh_size(1600, 900);
+        let (w, h) = palette_mesh::size(1600, 900);
         assert_eq!((w, h), (32, 18));
         let m = mesh(&points, w, h);
         let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| (*x as i32 - y as i32).abs() <= 8);
@@ -659,8 +730,8 @@ mod tests {
         assert!(near(pixel(&m, w, w - 1, h / 2), [0, 0, 255, 255]), "{:?}", pixel(&m, w, w - 1, h / 2));
         let mid = pixel(&m, w, w / 2, h / 2);
         assert!(mid[0] > 90 && mid[2] > 90, "the middle blends both: {mid:?}");
-        assert_eq!(mesh_size(900, 1600), (18, 32));
-        assert_eq!(mesh_size(10_000, 1), (32, 1));
+        assert_eq!(palette_mesh::size(900, 1600), (18, 32));
+        assert_eq!(palette_mesh::size(10_000, 1), (32, 1));
     }
 
     #[test]
@@ -677,6 +748,109 @@ mod tests {
             }
             assert_eq!(got[3], 255);
         }
+    }
+
+    fn photo(w: u32, h: u32, orientation: u16) -> Vec<u8> {
+        let mut jpeg = Vec::new();
+        let picture = image::RgbImage::from_fn(w, h, |x, y| image::Rgb(match (x < w / 2, y < h / 2) {
+            (true, true) => [220, 0, 0],
+            (false, true) => [0, 220, 0],
+            (true, false) => [0, 0, 220],
+            (false, false) => [220, 220, 220],
+        }));
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 95).encode_image(&picture).unwrap();
+        let mut exif = b"\xff\xe1\x00\x22Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+        exif.extend([orientation as u8, 0, 0, 0, 0, 0, 0, 0]);
+        jpeg.splice(2..2, exif);
+        jpeg
+    }
+
+    #[test]
+    fn a_phone_photo_stands_up_in_all_eight_orientations() {
+        const R: char = 'r';
+        let corners = |p: &image::RgbaImage| {
+            let (w, h) = p.dimensions();
+            [(4, 4), (w - 5, 4), (4, h - 5), (w - 5, h - 5)].map(|(x, y)| match p.get_pixel(x, y).0 {
+                [r, g, b, _] if r > 150 && g > 150 && b > 150 => 'w',
+                [r, ..] if r > 150 => R,
+                [_, g, ..] if g > 150 => 'g',
+                _ => 'b',
+            })
+        };
+        let want = [[R, 'g', 'b', 'w'], ['g', R, 'w', 'b'], ['w', 'b', 'g', R], ['b', 'w', R, 'g'], [R, 'b', 'g', 'w'], ['b', R, 'w', 'g'], ['w', 'g', 'b', R], ['g', 'w', R, 'b']];
+        for (i, want) in want.into_iter().enumerate() {
+            let bytes = photo(64, 32, i as u16 + 1);
+            let size = if i < 4 { (64, 32) } else { (32, 64) };
+            assert_eq!(upright_size(&bytes), Some(size), "orientation {}", i + 1);
+            let image = from_worker(bytes).unwrap();
+            assert_eq!(upright_size(image.bytes()), Some(size), "what the chat draws is upright and isn't turned twice");
+            let drawn = upright(image.bytes()).unwrap().into_rgba8();
+            assert_eq!((drawn.dimensions(), corners(&drawn)), (size, want), "orientation {}", i + 1);
+        }
+        let avif = include_bytes!("../../gryt-image-worker/src/testdata/irot.avif");
+        let lying = image::load_from_memory(avif).unwrap();
+        assert_eq!(upright_size(avif), Some((lying.height(), lying.width())), "AVIF turns by its own box");
+    }
+
+    // Answers each request with what `answer` makes of its path.
+    pub(crate) fn serve(answer: impl Fn(&str) -> (u16, Vec<u8>) + Send + 'static) -> String {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut lines = std::io::BufReader::new(s.try_clone().unwrap()).lines().map_while(Result::ok);
+                let first = lines.next().unwrap_or_default();
+                lines.take_while(|l| !l.is_empty()).count();
+                let (status, body) = answer(first.split(' ').nth(1).unwrap_or(""));
+                let _ = s.write_all(format!("HTTP/1.1 {status} x\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).and_then(|_| s.write_all(&body));
+            }
+        });
+        base
+    }
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        for _ in 0..400 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("{what}");
+    }
+
+    #[test]
+    fn a_photo_over_four_megabytes_loads() {
+        let mut big = photo(64, 32, 6);
+        big.resize(5 * 1024 * 1024, 0);
+        let url = format!("{}/api/uploads/files/f1", serve(move |_| (200, big.clone())));
+        let images = Images::new();
+        until("the big photo never loaded", || images.get(&url).is_some());
+    }
+
+    #[test]
+    fn a_refused_picture_is_asked_again_with_a_new_signature_or_by_hand() {
+        let tries = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let seen = tries.clone();
+        let base = serve(move |path| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if path.contains("e=1") { (401, Vec::new()) } else { (200, photo(64, 32, 1)) }
+        });
+        let url = |id: &str, e: u32| format!("{base}/api/uploads/files/{id}?u=u1&e={e}");
+        let images = Images::new();
+        assert!(images.get(&url("f1", 1)).is_none() && !images.gave_up(&url("f1", 1)), "still loading");
+        until("a refused picture says so", || images.gave_up(&url("f1", 1)));
+        for _ in 0..5 {
+            images.get(&url("f1", 1));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 1, "the same address isn't asked over and over");
+        until("a new signature loads it", || images.get(&url("f1", 2)).is_some());
+
+        images.get(&url("f2", 1));
+        until("refused", || images.gave_up(&url("f2", 1)));
+        images.retry(&url("f2", 2));
+        until("a retry loads it", || images.held.lock().unwrap().get(&gryt_core::files::cache_key(&url("f2", 2))).is_some_and(Option::is_some));
     }
 
     #[test]

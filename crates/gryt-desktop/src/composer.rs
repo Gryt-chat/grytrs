@@ -9,6 +9,7 @@ use gpui::{
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
 use crate::ui::Release;
+use crate::language::shown;
 use crate::theme::{rgb};
 use gryt_core::chat_view::MESSAGE_MAX_LENGTH;
 use gryt_core::session::Command;
@@ -985,7 +986,7 @@ impl Composer {
         }
         let target = self.target.lock().expect("active target");
         let st = target.shared.lock().expect("ui state");
-        if self.thread {
+        if self.thread && st.chain.is_none() {
             return st.thread.as_ref().map(|o| (o.thread.conversation_id.clone(), Some(o.thread.thread_id.clone())));
         }
         match (st.panel, st.dm_open.clone(), st.mls.is_some()) {
@@ -1058,9 +1059,13 @@ impl Composer {
     }
 
     fn toast(&self, text: String) {
+        self.tell(text, crate::toasts::Tone::Bad);
+    }
+
+    fn tell(&self, text: String, tone: crate::toasts::Tone) {
         let shared = self.target.lock().expect("active target").shared.clone();
         let mut st = shared.lock().expect("ui state");
-        crate::toasts::push(&mut st, crate::toasts::line("attach", text, crate::toasts::Tone::Bad, crate::now_ms()));
+        crate::toasts::push(&mut st, crate::toasts::line("attach", text, tone, crate::now_ms()));
         drop(st);
         crate::wake();
     }
@@ -1070,7 +1075,17 @@ impl Composer {
         self.editing_files = true;
     }
 
+    fn dm_standing(&self) -> Option<(gryt_core::message_requests::Standing, String)> {
+        if self.role == Role::Field || self.thread {
+            return None;
+        }
+        crate::message_requests::standing(&self.target.lock().expect("active target").shared.lock().expect("ui state"))
+    }
+
     pub fn stage(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        if let Some((standing, name)) = self.dm_standing() {
+            return self.tell(standing.file_refusal(&name), crate::toasts::Tone::Plain);
+        }
         let limit = self.target.lock().expect("active target").shared.lock().expect("ui state").upload_max_bytes.filter(|l| *l > 0.0);
         for path in paths {
             let Ok(meta) = std::fs::metadata(&path) else { continue };
@@ -1125,13 +1140,15 @@ impl Composer {
         if (text_empty && self.staged.is_empty()) || gryt_core::chat_view::too_long(&text) {
             return;
         }
+        if let Some(why) = self.dm_standing().and_then(|(standing, name)| standing.text_refusal(&name, &text)) {
+            return self.tell(why, crate::toasts::Tone::Plain);
+        }
         let dm = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
-            match (st.panel, st.dm_open.clone(), st.mls.clone(), self.thread) {
+            match (st.panel, st.dm_open.clone(), st.mls.clone(), self.thread && st.chain.is_none()) {
                 (crate::Panel::Messages, Some(conversation_id), Some(_), false) if crate::group_dm::group(&st.host, &conversation_id).is_some() => {
-                    let reply_to = st.replying_to.take().map(|m| m.message_id);
-                    let editing = st.editing.take();
+                    let (reply_to, editing) = st.take_composing(self.thread);
                     drop(st);
                     match editing {
                         Some(message_id) => {
@@ -1151,8 +1168,8 @@ impl Composer {
                 }
                 (crate::Panel::Messages, Some(conversation_id), Some(mls), false) => {
                     use crate::mls_desktop::Job;
-                    let reply_to = st.replying_to.take().map(|m| m.message_id);
-                    match st.editing.take() {
+                    let (reply_to, editing) = st.take_composing(self.thread);
+                    match editing {
                         Some(id) if self.editing_files || !self.staged.is_empty() => {
                             let auth = (st.http_base(), st.token.clone());
                             drop(st);
@@ -1203,7 +1220,7 @@ impl Composer {
         let command = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
-            if self.thread {
+            if self.thread && st.chain.is_none() {
                 st.thread.as_ref().map(|o| Command::Send {
                     thread_id: Some(o.thread.thread_id.clone()),
                     conversation_id: o.thread.conversation_id.clone(),
@@ -1214,12 +1231,11 @@ impl Composer {
             } else {
                 match st.open.clone() {
                     None => None,
-                    Some(conversation_id) => match st.editing.take() {
-                        Some(message_id) => {
+                    Some(conversation_id) => match st.take_composing(self.thread) {
+                        (_, Some(message_id)) => {
                             Some(Command::Edit { conversation_id, message_id, text, attachments: None })
                         }
-                        None => {
-                            let reply_to = st.replying_to.take().map(|m| m.message_id);
+                        (reply_to, None) => {
                             Some(Command::Send {
                                 thread_id: None,
                                 conversation_id,
@@ -1315,11 +1331,12 @@ impl Composer {
         let was_composing = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
-            let was = st.editing.is_some() || st.replying_to.is_some();
-            st.editing = None;
-            st.replying_to = None;
             st.picking_for = None;
-            was
+            if self.thread {
+                st.chain.as_mut().is_some_and(|c| c.reply.take().is_some())
+            } else {
+                st.editing.take().is_some() | st.replying_to.take().is_some()
+            }
         };
         if was_composing || !self.content.is_empty() {
             self.content = "".into();
@@ -2483,7 +2500,7 @@ impl Element for Line {
                 _ => None,
             });
             let c = composer.read(cx);
-            let text = if c.content.is_empty() { c.placeholder.clone() } else { c.content.clone() };
+            let text = if c.content.is_empty() { shown(c.placeholder.clone()) } else { c.content.clone() };
             let laid = if live && !c.content.is_empty() && !c.masked {
                 let look = Look { font: text_style.font(), colour: text_style.color, size: font_size, line_height };
                 shape_live(&c.content, c.selected_range.clone(), &[], None, &look, width, window)
@@ -2524,7 +2541,7 @@ impl Element for Line {
 
         let real = content.clone();
         let (display, colour) = if content.is_empty() {
-            (composer.placeholder.clone(), rgb(t::MUTED).into())
+            (shown(composer.placeholder.clone()), rgb(t::MUTED).into())
         } else if composer.masked {
             (content.chars().flat_map(|c| std::iter::repeat_n('*', c.len_utf8())).collect::<String>().into(), style.color)
         } else {
@@ -2606,7 +2623,7 @@ impl Element for Line {
 
         let highlight = t::selection();
         let (selection, cursor) = if selected.is_empty() {
-            (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), caret_lh)), rgb(t::ACCENT))))
+            (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), caret_lh)), rgb(t::ACCENT_11))))
         } else {
             (bands(&laid, selected.clone(), &at, highlight.into()), None)
         };
@@ -2861,8 +2878,8 @@ impl Render for Composer {
                         .shadow(ring)
                 })
                 .when(self.on_page.is_some(), |d| {
-                    let edge = if has_focus { rgb(t::ACCENT_9).into() } else { gpui::white().opacity(0.28) };
-                    d.px(px(10.0)).rounded(px(t::radius_sm())).border_1().when(!has_focus, |d| d.border_dashed()).border_color(edge).hover(|s| s.bg(gpui::white().opacity(0.05)))
+                    let edge = if has_focus { rgb(t::ACCENT_11).into() } else { gpui::Hsla::from(rgb(t::TEXT)).opacity(0.28) };
+                    d.px(px(10.0)).rounded(px(t::radius_sm())).border_1().when(!has_focus, |d| d.border_dashed()).border_color(edge).hover(|s| s.bg(t::rgba(t::NEUTRAL_A3)))
                 })
                 .when(!apple && !self.bare, |d| {
                     d.pl(px(if small { 12.0 } else if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
@@ -2907,7 +2924,7 @@ impl Render for Composer {
                 .rounded(px(t::radius_full()))
                 .when(!apple, |d| d.size(px(34.0)).mt(px(4.0)).mb(px(5.0)).mr(px(4.0)).when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4)))))
                 .when(apple, |d| d.size(px(ROUND_BUTTON)).mb(px(0.5)).bg(crate::ui::system_fill(false)).when(live, |d| d.cursor_pointer().hover(|d| d.bg(crate::ui::system_fill(true)))))
-                .child(crate::probe::probe(crate::chat::COMPOSER_EMOJI))
+                .child(crate::probe::probe(if self.thread { crate::chat::THREAD_EMOJI } else { crate::chat::COMPOSER_EMOJI }))
                 .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     if let Some(press) = this.on_button.clone() {
                         press("emoji");
@@ -2932,7 +2949,7 @@ impl Render for Composer {
                     .role(gpui::Role::Button)
                     .aria_label("Add")
                     .relative()
-                    .child(crate::probe::probe(crate::plus_menu::TRIGGER))
+                    .child(crate::probe::probe(if self.thread { "thread-plus" } else { crate::plus_menu::TRIGGER }))
                     .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         if let Some(press) = this.on_button.clone() {
                             press("plus");
@@ -3042,7 +3059,7 @@ impl Render for Composer {
                                 cx.notify();
                             }))
                             .role(gpui::Role::MultilineTextInput)
-                            .aria_placeholder(self.placeholder.clone())
+                            .aria_placeholder(shown(self.placeholder.clone()))
                             .aria_value(self.text().to_string())
                             .flex_1()
                             .min_w(px(0.0))
@@ -3209,7 +3226,7 @@ impl Composer {
                         .invisible()
                         .group_hover(group, |s| s.visible())
                         .hover(|d| d.bg(rgb(t::DANGER_9)))
-                        .child(crate::icons::icon(crate::icons::X_REGULAR, 11.0, t::NEUTRAL_1))
+                        .child(crate::icons::icon(crate::icons::X_REGULAR, 11.0, 0xffffff))
                         .stop_press().on_release(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if ix < this.staged.len() {

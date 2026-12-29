@@ -32,7 +32,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .size(px(34.0))
                     .rounded_full()
                     .bg(rgb(t::ACCENT_9))
-                    .child(icons::icon(glyph, 18.0, 0x14161d)),
+                    .child(icons::icon(glyph, 18.0, t::ON_ACCENT)),
             )
             .child(crate::ui::lift(label.to_string()))
             .on_pick(cx.listener(move |this, _, window, cx| {
@@ -42,7 +42,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }))
     };
-    let attach = item("plus-attach", icons::FILE_PLUS_FILL, "Attach files", |this, _, cx| this.choose_attachments(cx), cx);
+    let attach = item("plus-attach", icons::FILE_PLUS_FILL, "Attach files", |this, _, cx| this.choose_attachments(this.composer.clone(), cx), cx);
     let poll = item("plus-poll", icons::CHART_BAR_FILL, "Poll", |this, window, cx| this.open_poll(window, cx), cx);
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").plus_menu = false);
     let dismiss = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {

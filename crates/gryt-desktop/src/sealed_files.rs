@@ -5,10 +5,15 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use gryt_core::sealed_attachment::{self, SealedAttachmentKey};
 
-use crate::Shared;
+use gpui::Context;
+use gryt_core::protocol::Attachment;
+
+use crate::toasts::{self, Tone};
+use crate::{Client, Shared};
 
 pub const PREFIX: &str = "sealed:";
 const CAP: usize = 100 * 1024 * 1024;
+const SAVE_CAP: usize = 4 * 1024 * 1024 * 1024 - 1;
 
 // Any message can name any file id, so every key offered is kept and the one that authenticates wins.
 struct File {
@@ -81,24 +86,75 @@ pub fn clear_temp() {
     let _ = std::fs::remove_dir_all(crate::local_store::private_temp().join("gryt-dm-files"));
 }
 
-pub fn open_url(cx: &mut gpui::App, url: &str) {
-    let Some(file_id) = url.strip_prefix(PREFIX).map(String::from) else {
-        cx.open_url(url);
-        return;
-    };
-    std::thread::spawn(move || {
-        if let Some((path, marked)) = save(&file_id) {
-            let _ = system_open(&path, !marked || !opens_directly(&path)).spawn();
-        }
-    });
+// The original bytes, where the person picks. The address is signed when the bytes are fetched, as the dialog can sit open past its life.
+pub fn save_as(c: &Client, file_id: &str, name: &str, cx: &mut Context<Client>) {
+    let (shared, id) = (c.shared.clone(), file_id.to_string());
+    let picked = cx.prompt_for_new_path(&crate::owl_designer::dirs_download(), Some(name));
+    cx.spawn(async move |_, _| {
+        let path = match picked.await {
+            Ok(Ok(Some(path))) => path,
+            Ok(Ok(None)) | Err(_) => return,
+            Ok(Err(e)) => {
+                eprintln!("save     no dialog: {e}");
+                return say(&shared, "Couldn\u{2019}t open the save dialog.", Tone::Bad);
+            }
+        };
+        std::thread::spawn(move || match save_to(&shared, &id, &path) {
+            Ok(()) => say(&shared, "Saved", Tone::Good),
+            Err(e) => {
+                eprintln!("save     {e}");
+                say(&shared, "Couldn\u{2019}t save the file.", Tone::Bad);
+            }
+        });
+    })
+    .detach();
 }
 
-const OPENS_DIRECTLY: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "heic", "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "mp4", "m4v", "mov", "webm", "mkv", "pdf", "txt",
-];
+fn say(shared: &Mutex<Shared>, text: &str, tone: Tone) {
+    toasts::push(&mut shared.lock().expect("ui state"), toasts::line("save-file", text, tone, crate::now_ms()));
+    crate::wake();
+}
 
-fn opens_directly(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS_DIRECTLY.contains(&e.to_ascii_lowercase().as_str()))
+fn save_to(shared: &Mutex<Shared>, file_id: &str, path: &Path) -> Result<(), String> {
+    let bytes = if crate::images::local_allowed(file_id) {
+        std::fs::read(file_id).map_err(|e| e.to_string())?
+    } else {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let r = if url(file_id).is_some() {
+            rt.block_on(fetch(file_id))
+        } else {
+            let url = shared.lock().expect("ui state").server_file_url(file_id, false).ok_or("no file address yet")?;
+            // Watched, so a big file has no overall time limit, only a quiet one.
+            rt.block_on(gryt_core::http::get_downloading(&url, SAVE_CAP, None, &|_, _| {}))
+        }
+        .map_err(|e| e.0)?;
+        if r.status != 200 {
+            return Err(format!("the server answered {}", r.status));
+        }
+        r.body
+    };
+    std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+    mark_downloaded(path);
+    Ok(())
+}
+
+pub fn name_of(view: &Shared, file_id: &str) -> String {
+    view.attachment(file_id).map(save_name).unwrap_or_else(|| temp_name(Some(file_id)))
+}
+
+// The server can turn a picture into another format and keep its name, so the ending follows what the file is now.
+pub fn save_name(f: &Attachment) -> String {
+    let name = temp_name(f.original_name.as_deref());
+    let ext = match f.mime.as_deref().unwrap_or("") {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/avif" => "avif",
+        "image/gif" => "gif",
+        _ => return name,
+    };
+    let had = Path::new(&name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if had == ext || (ext == "jpg" && had == "jpeg") { name } else { Path::new(&name).with_extension(ext).to_string_lossy().into_owned() }
 }
 
 #[cfg(target_os = "macos")]
@@ -174,10 +230,6 @@ fn temp_name(name: Option<&str>) -> String {
 }
 
 pub fn to_temp(file_id: &str) -> Option<PathBuf> {
-    save(file_id).map(|(path, _)| path)
-}
-
-fn save(file_id: &str) -> Option<(PathBuf, bool)> {
     if !valid_id(file_id) {
         return None;
     }
@@ -197,8 +249,8 @@ fn save(file_id: &str) -> Option<(PathBuf, bool)> {
     let dir = crate::local_store::private_temp().join("gryt-dm-files").join(file_id);
     let path = dir.join(temp_name(name.as_deref()));
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok()?;
-    let marked = mark_downloaded(&path);
-    Some((path, marked))
+    mark_downloaded(&path);
+    Some(path)
 }
 
 #[cfg(test)]
@@ -234,11 +286,28 @@ mod tests {
     }
 
     #[test]
-    fn only_media_and_documents_open_directly() {
-        assert!(opens_directly(Path::new("a/clip.MP4")));
-        assert!(opens_directly(Path::new("a/notes.pdf")));
-        for other in ["a/x.exe", "a/x.app", "a/x.command", "a/x.sh", "a/x.html", "a/x.svg", "a/x.lnk", "a/x", "a/x.pdf.exe"] {
-            assert!(!opens_directly(Path::new(other)), "{other}");
-        }
+    fn saving_writes_the_servers_bytes_and_a_refusal_writes_nothing() {
+        let base = crate::images::tests::serve(|path| if path.contains("/f1?") { (200, b"the original".to_vec()) } else { (401, b"no".to_vec()) });
+        let mut shared = Shared::default();
+        shared.host = base.trim_start_matches("http://").into();
+        shared.file_access = gryt_core::files::Access::Token("t0".into());
+        let shared = Mutex::new(shared);
+        let dir = std::env::temp_dir().join(format!("gryt-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        save_to(&shared, "f1", &dir.join("a.jpg")).unwrap();
+        assert_eq!(std::fs::read(dir.join("a.jpg")).unwrap(), b"the original");
+        assert!(save_to(&shared, "f2", &dir.join("b.jpg")).is_err());
+        assert!(!dir.join("b.jpg").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_file_keeps_its_name_with_the_ending_it_has_now() {
+        let name = |name: Option<&str>, mime: &str| save_name(&Attachment { original_name: name.map(Into::into), mime: Some(mime.into()), ..Default::default() });
+        assert_eq!(name(Some("IMG_1.JPG"), "image/jpeg"), "IMG_1.JPG");
+        assert_eq!(name(Some("IMG_1.jpeg"), "image/jpeg"), "IMG_1.jpeg");
+        assert_eq!(name(Some("IMG_1.jpg"), "image/avif"), "IMG_1.avif");
+        assert_eq!(name(None, "image/png"), "file.png");
+        assert_eq!(name(Some("../notes.pdf"), "application/pdf"), "notes.pdf");
     }
 }

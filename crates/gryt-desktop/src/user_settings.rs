@@ -3,6 +3,8 @@ use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
+use gryt_core::lang::tr;
+use crate::language::shown;
 use gryt_core::user_settings::{self as us, Destination};
 
 const NEUTRAL_A2: u32 = 0xbed4ff0d;
@@ -51,7 +53,6 @@ fn follow_jump(page_scroll: &gpui::ScrollHandle) {
 }
 const RAIL: f32 = 220.0;
 const NEUTRAL_A6: u32 = 0xb3c8ff29;
-const NEUTRAL_A8_SOLID: u32 = 0x4e5565;
 
 fn glyph(value: &str) -> &'static str {
     match value {
@@ -251,11 +252,11 @@ pub(crate) fn container() -> gpui::Div {
 }
 
 pub(crate) fn heading(text: &'static str) -> gpui::Div {
-    div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(text))
+    div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(tr(text)))
 }
 
 pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
-    div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(text))
+    div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(tr(text)))
 }
 
 // The web's data-setting: where a search hit scrolls to, and what flashes when it gets there.
@@ -281,11 +282,12 @@ pub(crate) fn anchored_at(anchor: &str, radius: f32, d: gpui::Div) -> gpui::Div 
     })
 }
 
+// Takes the English: the search finds the row by it, and it's translated here.
 pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
-    let title = title.into();
+    let (title, description) = (title.into(), description.into());
     anchored(&title, div().flex().flex_col().gap_2())
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(title)))
-        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(description.into())))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(shown(title))))
+        .children((!description.is_empty()).then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(shown(description)))))
 }
 
 pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
@@ -864,7 +866,7 @@ fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice,
         .py_2()
         .px_3()
         .rounded(px(t::radius_sm()))
-        .bg(rgba(0xffffff0a))
+        .bg(rgba(t::NEUTRAL_A3))
         .child(icons::icon(icons::DEVICES_FILL, 18.0, t::NEUTRAL_11))
         .child(
             div()
@@ -883,16 +885,13 @@ fn where_on(c: &Client, notices: &[gryt_core::pairing::LinkedDeviceNotice]) -> S
     let names: Vec<String> = notices.iter().map(|n| {
         c.servers.iter().find(|s| s.host == n.host).map(|s| s.shared.lock().expect("ui state").server.clone()).filter(|x| !x.is_empty()).unwrap_or_else(|| n.host.clone())
     }).collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => names.join(""),
-    }
+    gryt_core::lang::list(&names)
 }
 
 fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     use gryt_core::pairing as p;
     p::group_linked_device_notices(&crate::linked_devices::all()).into_iter().enumerate().map(|(i, g)| {
-        let when = crate::local(g.at).map(|d| d.format("%b %-d, %-I:%M %p").to_string());
+        let when = Some(crate::at_pattern(g.at, tr("{mon} {day}, {hour}:{minute} {ampm}"))).filter(|w| !w.is_empty());
         let text = format!("{} It\u{2019}s on {}.", p::linked_device_line(g.name.as_deref(), when.as_deref()), where_on(c, &g.notices));
         let ids: Vec<String> = g.notices.iter().map(|n| n.device_id.clone()).collect();
         let key = g.key.clone();
@@ -998,7 +997,7 @@ pub enum IdentityConfirm {
 }
 
 fn date(ms: i64) -> String {
-    crate::local(ms).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
+    crate::at_pattern(ms, tr("{mon} {day}, {year}"))
 }
 
 fn muted_xs(text: impl Into<gpui::SharedString>) -> gpui::Div {
@@ -1145,7 +1144,7 @@ fn server_identities(cx: &mut Context<Client>) -> AnyElement {
                 .border_1()
                 .border_dashed()
                 .border_color(rgba(NEUTRAL_A6))
-                .child(icons::icon(icons::HARD_DRIVES_FILL, 32.0, NEUTRAL_A8_SOLID))
+                .child(icons::icon(icons::HARD_DRIVES_FILL, 32.0, t::MUTED))
                 .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::NO_IDENTITIES)),
         );
     }
@@ -1641,10 +1640,19 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
     Some(crate::ui::scrim("user-settings").child(popup).into_any_element())
 }
 
+const LAST_KEY: &str = "settings.last";
+
+// The page settings were closed on, or the profile the first time.
+pub fn last() -> String {
+    crate::local_store::get_item(LAST_KEY).unwrap_or_else(|| "profile".into())
+}
+
 pub fn close(this: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
     {
         let mut st = this.shared.lock().expect("ui state");
-        st.user_settings = None;
+        if let Some(page) = st.user_settings.take() {
+            crate::local_store::set_item(LAST_KEY, page);
+        }
         st.settings_drawer_open = false;
     }
     this.clear_settings_search(window, cx);

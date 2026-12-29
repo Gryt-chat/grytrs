@@ -35,7 +35,7 @@ pub fn answer(state: &Arc<Mutex<ServerState>>, files: &sealed::Files, emojis: &c
     };
     let server = sealed::access(files).map(|(host, secure, _)| (host, secure));
     let mut card = member_card(&|e| emoji_picture(emojis, e, again()), server.as_ref().map(|(h, s)| (h.as_str(), *s)), m, command);
-    card["picture"] = json!(m.avatar.as_ref().and_then(|id| sealed::link(files, id, m.avatar_video)));
+    card["picture"] = json!(crate::art::avatar_url(&m.name, m.worn.as_deref(), m.avatar.as_ref().and_then(|id| sealed::link(files, id, m.avatar_video))));
     card["banner"] = json!(m.banner.as_ref().and_then(|(id, video)| sealed::link(files, id, *video)));
     card["banner_video"] = json!(m.banner.as_ref().filter(|(_, video)| *video).and_then(|(id, _)| sealed::link(files, id, false)));
     card
