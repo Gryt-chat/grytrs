@@ -1,0 +1,176 @@
+use std::collections::BTreeMap;
+
+use gryt_core::friend_list::BOOK_KEY;
+use gryt_core::identity_backup::{self, Key};
+use gryt_core::peer_pins::PeerPin;
+use gryt_core::seed::SEED_BYTES;
+use gryt_core::server_pins::{Pins, ServerPin};
+use serde_json::{json, Map, Value};
+
+use crate::storage::{self, Storage};
+
+// What the React Native app kept, as it kept it: AsyncStorage's strings by key, and the imported keys from its secure store.
+pub struct OldApp<'a> {
+    pub values: &'a Map<String, Value>,
+    pub imported_keys: Option<&'a str>,
+}
+
+// Fills in only what this app doesn't have, so running it again after a failure changes nothing it already took.
+pub fn carry_over(store: &dyn Storage, seed: &[u8; SEED_BYTES], old: &OldApp) -> Result<Value, String> {
+    let text = |key: &str| old.values.get(key).and_then(Value::as_str);
+    let json_of = |key: &str| text(key).and_then(|t| serde_json::from_str::<Value>(t).ok());
+    if store.get(storage::IMPORTED_KEY)?.is_none() {
+        let keys = imported(old.imported_keys);
+        if !keys.is_empty() {
+            storage::put_imported_keys(store, seed, &keys)?;
+        }
+    }
+    if store.get(storage::PINS_KEY)?.is_none()
+        && let Some(pins) = json_of("serverPins").map(|v| server_pins(&v)).filter(|p| !p.pins.is_empty())
+    {
+        store.put(storage::PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
+    }
+    if let Some(pins) = json_of("peerDmKeyPins").as_ref().and_then(Value::as_object) {
+        let pins: BTreeMap<_, _> = pins.iter().filter_map(|(id, p)| Some((id, serde_json::from_value::<PeerPin>(p.clone()).ok()?))).collect();
+        keep(store, storage::PEER_PINS_KEY, &serde_json::to_vec(&pins).map_err(|e| e.to_string())?)?;
+    }
+    for (from, to) in [("profile", storage::PROFILE_KEY), ("gryt:notificationPrefs", "notificationPrefs"), ("gryt:friends", BOOK_KEY), ("gryt:push", storage::PUSH_KEY)] {
+        if json_of(from).is_some_and(|v| v.is_object()) {
+            keep(store, to, text(from).unwrap_or_default().as_bytes())?;
+        }
+    }
+    if let Some(id) = text("gryt:installId").filter(|id| !id.is_empty()) {
+        keep(store, storage::INSTALL_ID_KEY, id.as_bytes())?;
+    }
+    let servers: Vec<Value> = json_of("servers").as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(server).collect();
+    let host = text("activeServer").filter(|h| servers.iter().any(|s| s["host"] == *h));
+    Ok(json!({
+        "active": host,
+        "welcome": json_of("gryt.welcome").is_some_and(|w| w["seen"] == true) || !servers.is_empty(),
+        "tour": text("gryt.onboardingTour") == Some("true"),
+        "last_channels": json_of("lastChannels").filter(Value::is_object).unwrap_or_else(|| json!({})),
+        "push_to_talk": json_of("gryt:pushToTalk").is_some_and(|p| p["enabled"] == true),
+        "servers": servers,
+    }))
+}
+
+fn keep(store: &dyn Storage, key: &str, value: &[u8]) -> Result<(), String> {
+    if store.get(key)?.is_some() { Ok(()) } else { store.put(key, value) }
+}
+
+fn server(s: &Value) -> Option<Value> {
+    let host = s["host"].as_str().filter(|h| !h.is_empty())?;
+    let secure = match s["scheme"].as_str() {
+        Some("https") => Some(true),
+        Some("http") => Some(false),
+        _ => None,
+    };
+    Some(json!({ "host": host, "name": s["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(host), "secure": secure }))
+}
+
+// The old app kept one pin per address; here a pin belongs to the server's key and the address points at it.
+fn server_pins(old: &Value) -> Pins {
+    let mut out = Pins { withdrawn_cleared: true, ..Default::default() };
+    for (host, pin) in old.as_object().into_iter().flatten() {
+        let Ok(mut pin) = serde_json::from_value::<ServerPin>(pin.clone()) else { continue };
+        out.host_index.insert(host.clone(), pin.key_id.clone());
+        if let Some(other) = out.pins.get(&pin.key_id) {
+            let first = pin.first_seen_at.min(other.first_seen_at);
+            if other.last_seen_at > pin.last_seen_at {
+                pin = other.clone();
+            }
+            pin.first_seen_at = first;
+        }
+        out.pins.insert(pin.key_id.clone(), pin);
+    }
+    out
+}
+
+// One that can't be read is skipped, as the old app did: it already used the seed's key there.
+fn imported(raw: Option<&str>) -> Vec<Key> {
+    let old: Map<String, Value> = raw.and_then(|r| serde_json::from_str(r).ok()).unwrap_or_default();
+    old.iter()
+        .filter_map(|(scope, k)| {
+            let public = json!({ "kty": "EC", "crv": "P-256", "x": k["x"], "y": k["y"] });
+            let mut private = public.clone();
+            private["d"] = k["d"].clone();
+            let entry = json!({ "scope": scope, "privateJwk": private, "publicJwk": public });
+            let backup = json!({ "type": identity_backup::BACKUP_TYPE, "version": 2, "identities": [entry] });
+            identity_backup::restore(&backup.to_string()).ok()?.keys.pop()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::tests::Memory;
+    use crate::storage::{imported_keys, load_peer_pins, nickname, try_load_pins};
+
+    const SEED: [u8; SEED_BYTES] = [3; SEED_BYTES];
+
+    fn values() -> Map<String, Value> {
+        let pin = |key: &str, first: i64, last: i64| json!({ "keyId": key, "jwk": { "kty": "EC" }, "firstSeenAt": first, "lastSeenAt": last, "lastHost": "a.example", "originKeyId": key });
+        let kept = [
+            ("servers", json!([{ "host": "a.example", "name": "Kari's", "scheme": "https" }, { "host": "10.0.0.2:5000", "name": "", "scheme": "http" }, { "host": "b.example", "name": "B" }, { "name": "no host" }])),
+            ("serverPins", json!({ "a.example": pin("k1", 5, 9), "alias.example": pin("k1", 2, 7), "b.example": pin("k2", 1, 1), "bad": { "keyId": 4 } })),
+            ("peerDmKeyPins", json!({ "srv:k1 u1": { "thumbprint": "t", "dmPublicKey": "p", "firstSeenAt": 1, "lastSeenAt": 2 }, "broken": 1 })),
+            ("profile", json!({ "nickname": "Kari", "avatarUri": "file:///a.jpg" })),
+            ("gryt:friends", json!({ "a.example": { "friends": { "u1": { "nickname": "Jonas", "since": 4 } }, "asked": {}, "notified": [] } })),
+            ("gryt.welcome", json!({ "seen": true })),
+            ("lastChannels", json!({ "a.example": "c1" })),
+        ];
+        let mut out: Map<String, Value> = kept.into_iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect();
+        out.insert("activeServer".into(), "b.example".into());
+        out.insert("gryt:installId".into(), "install".into());
+        out
+    }
+
+    fn old_key(seed: u8) -> (Value, String) {
+        let identity = gryt_core::seed::local_identity(&std::array::from_fn(|i| seed + i as u8), "srv:k1").unwrap();
+        let backup = identity_backup::export(None, &[Key { scope: "srv:k1".into(), host: None, identity }], 0);
+        let jwk = serde_json::from_str::<Value>(&backup).unwrap()["identities"][0]["privateJwk"].clone();
+        (json!({ "d": jwk["d"], "x": jwk["x"], "y": jwk["y"] }), backup)
+    }
+
+    #[test]
+    fn servers_trust_and_settings_come_over() {
+        let store = Memory::default();
+        let values = values();
+        let out = carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
+        assert_eq!(out["servers"], json!([
+            { "host": "a.example", "name": "Kari's", "secure": true },
+            { "host": "10.0.0.2:5000", "name": "10.0.0.2:5000", "secure": false },
+            { "host": "b.example", "name": "B", "secure": null },
+        ]));
+        assert_eq!((&out["active"], &out["welcome"], &out["last_channels"]["a.example"]), (&json!("b.example"), &json!(true), &json!("c1")));
+        let pins = try_load_pins(&store).unwrap();
+        assert_eq!((pins.expected_key_id("alias.example"), pins.expected_key_id("b.example"), pins.pins.len()), (Some("k1"), Some("k2"), 2));
+        assert_eq!((pins.pins["k1"].first_seen_at, pins.pins["k1"].last_seen_at), (2, 9), "two addresses of one server share its pin");
+        assert_eq!(load_peer_pins(&store).unwrap().keys().collect::<Vec<_>>(), ["srv:k1 u1"]);
+        assert_eq!(nickname(&store).unwrap(), "Kari");
+        assert_eq!(storage::install_id(&store).unwrap(), "install");
+        assert!(store.get(BOOK_KEY).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_key_the_seed_cant_make_comes_over_and_a_broken_one_is_left() {
+        let store = Memory::default();
+        let (key, backup) = old_key(9);
+        let keys = json!({ "srv:k1": key, "srv:k2": { "d": "x", "x": "y", "y": "z" } }).to_string();
+        carry_over(&store, &SEED, &OldApp { values: &Map::new(), imported_keys: Some(&keys) }).unwrap();
+        assert_eq!(identity_backup::export(None, &imported_keys(&store, &SEED).unwrap(), 0), backup);
+        assert!(carry_over(&Memory::default(), &SEED, &OldApp { values: &values(), imported_keys: Some("not json") }).is_ok());
+    }
+
+    #[test]
+    fn a_second_run_keeps_what_changed_since() {
+        let store = Memory::default();
+        let old = values();
+        let old = OldApp { values: &old, imported_keys: None };
+        carry_over(&store, &SEED, &old).unwrap();
+        storage::set_nickname(&store, "Kari N").unwrap();
+        carry_over(&store, &SEED, &old).unwrap();
+        assert_eq!(nickname(&store).unwrap(), "Kari N");
+    }
+}
