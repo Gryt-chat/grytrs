@@ -44,8 +44,7 @@ pub fn toggle(st: &mut Shared) {
 }
 
 pub fn fits(view: &Shared) -> bool {
-    let left = if view.left_fold.inline() { crate::voice_view::MIDDLE_LEFT - crate::SIDEBAR_WIDTH + crate::dm_space::WIDTH } else { crate::voice_view::GUTTER };
-    let chat = view.window_width() as f32 - left - 16.0;
+    let chat = view.window_width() as f32 - view.middle_left() - 16.0;
     gryt_core::narrow_layout::side_panel_fits(chat - PANEL_WIDTH - 16.0)
 }
 

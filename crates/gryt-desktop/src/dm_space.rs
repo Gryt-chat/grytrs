@@ -1,24 +1,24 @@
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
 
-use gryt_core::dm_rows::{self, Panel};
+use gryt_core::dm::Entry;
+use gryt_core::dm_rows;
+use gryt_core::lang::tr;
 
-use crate::composer::Composer;
 use crate::{icons, theme as t, ui, Client, Shared};
 
 pub const WIDTH: f32 = 320.0;
 
-pub const FIND_PERSON: &str = "Find a person";
-const FIND_FRIEND: &str = "Find a friend";
+static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
-    let query = view.dm_query.clone();
-    let friends_tab = view.dm_friends_tab;
+pub fn note_open(conversation_id: &str) {
+    *LAST.lock().expect("last chat") = Some(conversation_id.to_string());
+}
 
-    let every = crate::dm_feeds::store().all();
-    let listed = gryt_core::dm::listed(&every, view.dm_open.as_deref());
-
+// Every chat in the list, with the ones you hid apart.
+fn chats(view: &Shared) -> (Vec<Entry>, Vec<Entry>) {
+    let listed = gryt_core::dm::listed(&crate::dm_feeds::store().all(), view.dm_open.as_deref());
     let split = gryt_core::hidden::split(
         &listed
             .iter()
@@ -31,34 +31,31 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
         |_| &view.hidden,
         crate::now_ms(),
     );
-    let is_hidden = |e: &gryt_core::dm::Entry| {
-        split
-            .hidden
-            .iter()
-            .any(|h| h.conversation_id == e.conversation.conversation_id)
-    };
+    listed.into_iter().partition(|e| !split.hidden.iter().any(|h| h.conversation_id == e.conversation.conversation_id))
+}
 
-    let server_name = |host: &str| crate::dm_feeds::store().name(host);
-    let shown: Vec<gryt_core::dm::Entry> = listed
-        .iter()
-        .filter(|e| !is_hidden(e))
-        .filter(|e| dm_rows::matches(e, &server_name(&e.host), &query))
-        .cloned()
-        .collect();
-    let shown_hidden: Vec<gryt_core::dm::Entry> = listed
-        .iter()
-        .filter(|e| is_hidden(e))
-        .filter(|e| dm_rows::matches(e, &server_name(&e.host), &query))
-        .cloned()
-        .collect();
+// The chat the page opens on: the last one you had open, else the newest.
+pub fn first(view: &Shared) -> Option<String> {
+    let (shown, _) = chats(view);
+    let last = LAST.lock().expect("last chat").clone();
+    let id = |e: &Entry| e.conversation.conversation_id.clone();
+    shown.iter().map(id).find(|i| Some(i) == last.as_ref()).or_else(|| shown.first().map(id))
+}
 
-    let (pinned, unpinned) = dm_rows::split_pinned(&shown, &crate::dm_menu::pins(), &view.me);
-    let panel = dm_rows::sidebar_panel(
-        friends_tab,
-        listed.len(),
-        shown.len() + shown_hidden.len(),
-    );
-
+pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let mut rows = div().id("dm-groups").flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().px_2().pb_2();
+    if view.dm_friends_tab {
+        rows = crate::friends::sections(view, rows, cx);
+    } else {
+        let (shown, hidden) = chats(view);
+        let (pinned, unpinned) = dm_rows::split_pinned(&shown, &crate::dm_menu::pins(), &view.me);
+        rows = rows
+            .children(crate::message_requests::strip(view, cx))
+            .when(!pinned.is_empty(), |d| d.child(crate::dm_list::pinned(view, &pinned, cx)))
+            .child(crate::dm_list::list(view, &unpinned, false, cx))
+            .children((!hidden.is_empty()).then(|| hidden_chats(view, &hidden, cx)))
+            .when(shown.is_empty() && hidden.is_empty(), |d| d.child(div().px_2().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(dm_rows::EMPTY_NOTE)));
+    }
     div()
         .flex()
         .flex_none()
@@ -68,196 +65,137 @@ pub fn column(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) 
         .h_full()
         .overflow_hidden()
         .bg(rgb(t::NEUTRAL_2))
-        .child(header(view.left_fold.pinned, !view.tiny(), cx))
-        .child(tabs(view, cx))
-        .child(search(view, find, cx))
-        .child(match panel {
-            Panel::Friends => crate::friends::panel(view, cx),
-            Panel::Empty => note(dm_rows::EMPTY_NOTE, false),
-            Panel::NoMatch => note(&dm_rows::no_match_note(&query), false),
-            Panel::List => groups(view, &pinned, &unpinned, &shown_hidden, cx),
-        })
-        .children(crate::message_requests::strip(view, cx))
+        .child(header(view, cx))
+        .child(search(cx))
+        .child(tab(view, cx))
+        .child(rows)
         .into_any_element()
 }
 
-fn header(pinned: bool, toggle: bool, cx: &mut Context<Client>) -> AnyElement {
+fn bold(d: gpui::Div) -> gpui::Div {
+    d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT))
+}
+
+fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let me = view.members.iter().find(|m| m.id == view.me).map(|m| crate::emoji::shortcodes(&m.name).into_owned());
+    let title = if view.dm_friends_tab { tr("Friends").to_string() } else { me.unwrap_or_else(|| tr("Messages").into()) };
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(6.0))
-        .pt(px(14.0))
-        .pb_2()
-        .pl(px(if toggle { 10.0 } else { 16.0 }))
-        .pr(px(14.0))
-        .children(toggle.then(|| {
-            ui::icon_button("dm-list-toggle", ui::Tone::Ghost, ui::Size::Small)
-                .aria_label(if pinned { "Hide messages" } else { "Keep messages open" })
-                .child(icons::icon(icons::SIDEBAR_SIMPLE_FILL, 17.0, t::NEUTRAL_11))
-                .on_release(
-                    cx.listener(|this, _, _, cx| {
-                        let mut st = this.shared.lock().expect("ui state");
-                        st.left_fold.toggle_pin(crate::now_ms());
-                        st.left_fold.save();
-                        cx.notify();
-                    }),
-                )
-        }))
-        .child(
-            div()
-                .text_size(px(20.0))
-                .font_family(t::font_body_semibold())
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(rgb(t::TEXT))
-                .child("Messages"),
-        )
-        .child(
-            ui::button("dm-new", ui::Tone::Primary, ui::Size::Small)
-                .ml_auto()
-                .flex_none()
-                .gap_1()
-                .child(icons::icon(icons::PLUS_REGULAR, 15.0, t::ON_ACCENT))
-                .child(crate::ui::lift("New"))
-                .on_release(
-                    cx.listener(|this, _, window, cx| {
-                        this.open_new_message(window, cx);
-                        cx.notify();
-                    }),
-                ),
-        )
-        .into_any_element()
-}
-
-fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let on_friends = view.dm_friends_tab;
-    let (incoming, unconfirmed, _) = crate::friends::store().groups();
-    let waiting = incoming.len() + unconfirmed.len();
-    let tab = |id: &'static str, label: &'static str, active: bool, friends: bool| {
-        crate::ui::tab(id, label, active).flex_1().on_release(
-            cx.listener(move |this, _, _, cx| {
-                this.set_dm_tab(friends);
-                cx.notify();
-            }),
-        )
-    };
-    div()
-        .flex_none()
-        .px(px(14.0))
-        .pb(px(10.0))
-        .child(
-            crate::ui::tab_list()
-                .child(tab("dm-tab-chats", "Chats", !on_friends, false))
-                .child(tab("dm-tab-friends", "Friends", on_friends, true).gap(px(6.0)).aria_label(if waiting > 0 { format!("Friends, {waiting} waiting") } else { "Friends".into() }).children((waiting > 0).then(|| crate::ui::badge(waiting, false)))),
-        )
-        .into_any_element()
-}
-
-fn search(view: &Shared, find: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
-    let want = if view.dm_friends_tab { FIND_FRIEND } else { FIND_PERSON };
-    if find.read(cx).placeholder() != want {
-        find.update(cx, |f, _| f.set_placeholder(want));
-    }
-    if find.read(cx).text() != view.dm_query {
-        let query = view.dm_query.clone();
-        find.update(cx, |f, cx| f.set_text_quietly(query, cx));
-    }
-    let focus = find.read(cx).focus_handle.clone();
-    div()
-        .flex()
-        .flex_none()
-        .px(px(14.0))
+        .gap_2()
+        .pt_3()
         .pb(px(6.0))
-        .child(
-            div()
-                .flex()
-                .w_full()
-                .items_center()
-                .h(px(36.0))
-                .px_3()
-                .rounded(px(t::radius_control()))
-                .bg(rgb(t::NEUTRAL_3))
-                .border_1()
-                .border_color(rgb(t::NEUTRAL_6))
-                .text_size(px(t::TEXT_SM))
-                .cursor(gpui::CursorStyle::IBeam)
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
-                .child(div().flex_1().min_w(px(0.0)).child(find.clone())),
-        )
+        .pl_4()
+        .pr(px(10.0))
+        .child(bold(div()).flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(20.0)).child(title))
+        .child(new_message_button("dm-new", cx))
         .into_any_element()
 }
 
-fn note(text: &str, muted_only: bool) -> AnyElement {
-    let _ = muted_only;
-    div()
-        .px_4()
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::NEUTRAL_10))
-        .child(text.to_string())
-        .into_any_element()
+fn new_message_button(id: &'static str, cx: &mut Context<Client>) -> impl IntoElement {
+    ui::icon_button(id, ui::Tone::Ghost, ui::Size::Medium).aria_label(tr("New message")).child(icons::icon(icons::PENCIL_SIMPLE_FILL, 20.0, t::MUTED)).on_release(cx.listener(|this, _, window, cx| {
+        this.open_new_message(window, cx);
+        cx.notify();
+    }))
 }
 
-fn group_label(text: &str) -> AnyElement {
-    div()
+fn search(cx: &mut Context<Client>) -> AnyElement {
+    crate::fade::fill(div().id("dm-search").role(gpui::Role::Button).aria_label(tr("Search")), rgb(t::NEUTRAL_4), rgb(t::NEUTRAL_5))
         .flex()
+        .flex_none()
         .items_center()
-        .px_3()
-        .pt(px(14.0))
-        .pb(px(6.0))
-        .text_size(px(t::TEXT_XS))
-        .font_family(t::font_body_semibold())
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .gap(px(10.0))
+        .h(px(44.0))
+        .mx_3()
+        .mb(px(6.0))
+        .pl_4()
+        .pr(px(10.0))
+        .rounded_full()
+        .cursor_pointer()
+        .text_size(px(16.0))
         .text_color(rgb(t::MUTED))
-        .child(text.to_string())
+        .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 18.0, t::MUTED))
+        .child(div().flex_1().child(tr("Search")))
+        .child(
+            div()
+                .flex_none()
+                .rounded_full()
+                .bg(rgb(t::NEUTRAL_2))
+                .px(px(10.0))
+                .text_size(px(12.0))
+                .line_height(px(24.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(gryt_core::messages_home::search_shortcut(cfg!(target_os = "macos"))),
+        )
+        .on_release(cx.listener(|this, _, window, cx| {
+            this.open_search_window(window, cx);
+            cx.notify();
+        }))
         .into_any_element()
 }
 
-fn groups(
-    view: &Shared,
-    pinned: &[gryt_core::dm::Entry],
-    unpinned: &[gryt_core::dm::Entry],
-    hidden: &[gryt_core::dm::Entry],
-    cx: &mut Context<Client>,
-) -> AnyElement {
+fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let friends = view.dm_friends_tab;
+    let (incoming, unconfirmed, _) = crate::friends::store().groups();
+    let waiting = if friends { 0 } else { incoming.len() + unconfirmed.len() };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .px_4()
+        .pb_1()
+        .child(bold(div()).text_size(px(17.0)).when(!friends, |d| d.child(tr("Messages"))))
+        .child(
+            crate::fade::fill(div().id("dm-tab").role(gpui::Role::Button), gpui::transparent_black(), gpui::transparent_black())
+                .text(rgb(t::MUTED), rgb(t::TEXT))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .min_h(px(36.0))
+                .cursor_pointer()
+                .text_size(px(15.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .when(waiting > 0, |d| d.aria_label(gryt_core::trf!("Friends, {count} waiting", count = waiting)))
+                .child(if friends { tr("Messages") } else { tr("Friends") })
+                .children((waiting > 0).then(|| ui::badge(waiting, false)))
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    this.set_dm_tab(!friends);
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+// The page beside the list when there's no chat to open yet.
+pub fn no_chats(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .relative()
+        .flex()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .rounded(px(t::radius_lg()))
+        .bg(rgb(t::NEUTRAL_2))
+        .children(crate::side_fold::opener(view, cx).map(|b| div().absolute().top_4().left_4().child(b)))
+        .child(ui::button("home-new", ui::Tone::Primary, ui::Size::Large).flex_none().child(ui::lift(tr("New message"))).on_release(cx.listener(|this, _, window, cx| {
+            this.open_new_message(window, cx);
+            cx.notify();
+        })))
+        .into_any_element()
+}
+
+fn hidden_chats(view: &Shared, hidden: &[Entry], cx: &mut Context<Client>) -> AnyElement {
     let expanded = view.dm_hidden_expanded;
-    let mut body = div()
-        .id("dm-groups")
+    let n = hidden.len();
+    div()
         .flex()
         .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
-        .overflow_y_scroll()
-        .px_2()
-        .pb_2();
-
-    if !pinned.is_empty() {
-        body = body
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .pt(px(14.0))
-                    .pb(px(6.0))
-                    .text_size(px(t::TEXT_XS))
-                    .text_color(rgb(t::MUTED))
-                    .child(
-                        div()
-                            .font_family(t::font_body_semibold())
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Pinned"),
-                    )
-                    .child(div().ml_auto().child("Drag to reorder")),
-            )
-            .child(crate::dm_list::pinned(view, pinned, cx))
-            .child(group_label("Messages"));
-    }
-
-    body = body.child(crate::dm_list::list(view, unpinned, false, cx));
-
-    if !hidden.is_empty() {
-        let n = hidden.len();
-        body = body
             .child(
                 div()
                     .id("dm-hidden-toggle")
@@ -296,9 +234,6 @@ fn groups(
                         }),
                     ),
             )
-            .children(expanded.then(|| crate::dm_list::list(view, hidden, true, cx)));
-    }
-
-    body.into_any_element()
+            .children(expanded.then(|| crate::dm_list::list(view, hidden, true, cx)))
+        .into_any_element()
 }
-
