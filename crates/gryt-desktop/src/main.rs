@@ -1408,6 +1408,7 @@ struct Client {
     edit_icon_search: gpui::Entity<composer::Composer>,
     folder_name: gpui::Entity<composer::Composer>,
     group_name_field: gpui::Entity<composer::Composer>,
+    console_field: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
@@ -3143,6 +3144,10 @@ impl Client {
                     } else {
                         why
                     });
+                }
+                R::Console(line) => {
+                    log_console::run(&line, window);
+                    self.console_field.update(cx, |f, cx| f.clear(window, cx));
                 }
                 R::Width(what) => {
                     let mut st = self.shared.lock().expect("ui state");
@@ -13620,7 +13625,7 @@ impl Render for Client {
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
-            .children(log_console::panel(cx))
+            .children(log_console::panel(&self.console_field, cx))
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
@@ -15532,6 +15537,15 @@ fn main() {
                     }));
                     f
                 });
+                let console_field = cx.new(|cx| {
+                    let mut f = composer::Composer::small_field(cx, target.clone(), log_console::PLACEHOLDER);
+                    f.keys_pass = true;
+                    let post = debug_tx.clone();
+                    f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
+                        let _ = post.send(debug::Request::Console(text.into()));
+                    }));
+                    f
+                });
                 let edit_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Channel name"));
                 let edit_desc = cx.new(|cx| {
@@ -15912,6 +15926,7 @@ fn main() {
                     edit_icon_search,
                     folder_name,
                     group_name_field,
+                    console_field,
                     edit_name,
                     edit_desc,
                     edit_label,
