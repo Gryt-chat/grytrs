@@ -12,6 +12,7 @@ mod dms_later;
 mod lazy;
 mod reduced_motion;
 mod pages;
+mod phone_pages;
 mod phone_sheet;
 mod phone_size;
 mod panel_motion;
@@ -82,6 +83,7 @@ mod app_menu;
 mod press_scale;
 mod os_notify;
 mod channel_look;
+mod channel_sheet;
 mod colour_picker;
 mod channel_motion;
 #[cfg(target_os = "macos")]
@@ -720,6 +722,7 @@ pub struct Shared {
     pub right_fold: side_fold::Fold,
     pub member_faces: bool,
     pub more_menu: bool,
+    pub channel_sheet: Option<channel_sheet::Page>,
     pub link: gryt_core::server_ring::Link,
     pub grace: gryt_core::reconnect_grace::ReconnectWatch,
     pub status: String,
@@ -4980,6 +4983,16 @@ impl Client {
         st.card_menu = false;
         st.card_host = Some(found);
         st.card_from = None;
+    }
+
+    fn any_card(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        self.foreign_card(view, scale, cx).or_else(|| member_card::card(view, scale, &self.card_menu_focus, cx)).or_else(|| discord_members::card(view))
+    }
+
+    fn card_sheet(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let card = self.any_card(view, scale, cx).filter(|_| view.tiny())?;
+        confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").card = None);
+        Some(ui::scrim("member-card").child(ui::dialog(div().flex().justify_center()).pt_6().pb_4().child(card)).into_any_element())
     }
 
     fn foreign_card(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -13308,7 +13321,8 @@ impl Render for Client {
                 cx,
             )
         };
-        let chat = if view.tiny() && page > 0.0 && !nothing_open { pages::pulled(page_name, chat, |c, _, _| c.phone_back(), cx) } else { chat };
+        let (chat, over) = if view.tiny() && !nothing_open { phone_pages::over_chat(self, &view, chat, cx) } else { (chat, false) };
+        let chat = if view.tiny() && page > 0.0 && !nothing_open && !over { pages::pulled(page_name, chat, |c, _, _| c.phone_back(), cx) } else { chat };
         let chat = if page > 0.0 && page < 1.0 && !nothing_open { pages::over(page, list, |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);
@@ -13554,7 +13568,7 @@ impl Render for Client {
             })
             .children(drawers)
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
-            .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
+            .children(self.any_card(&view, window.scale_factor(), cx).filter(|_| !view.tiny()).map(|card| {
                 let card = div().on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
                     let on_row = st.card.as_deref().is_some_and(|id| [format!("member-row:{id}"), format!("friend-row:{id}")].iter().chain(st.card_from.as_ref()).any(|k| probe::bounds(k).is_some_and(|b| b.contains(&e.position))));
@@ -13621,6 +13635,10 @@ impl Render for Client {
                 "friend_menu_menu" => pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)),
                 "user_menu_menu" => pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)),
                 "chat_context_menu" => pop("chat_context_menu", &view, |view| chat::context_menu(&view, &self.emoji_search, &self.emoji_scroll, cx)),
+                "channel_sheet" => pop("channel_sheet", &view, |view| channel_sheet::dialog(&view, cx)),
+                "member_card_sheet" => pop("member_card_sheet", &view, |view| self.card_sheet(&view, window.scale_factor(), cx)),
+                "emoji_sheet" => pop("emoji_sheet", &view, |view| chat::picker_sheet(&view, &self.emoji_search, &self.emoji_scroll, cx)),
+                "pins_sheet" => pop("pins_sheet", &view, |view| panels::pins_sheet(&view, cx)),
                 "doctor_dialog" => pop("doctor_dialog", &view, |view| doctor::dialog(&view, &self.doctor, cx)),
                 "sidebar_edit_new_folder" => pop("sidebar_edit_new_folder", &view, |view| sidebar_edit::new_folder(&view, &self.folder_name, cx)),
                 "sidebar_edit_edit" => pop("sidebar_edit_edit", &view, |view| sidebar_edit::edit(
