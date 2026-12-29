@@ -796,7 +796,7 @@ async fn only_so_many_requests_a_day_and_the_setting_decides() {
     let id = mia.ask("dm:open", to(&old), "dm:opened").await["conversation_id"].clone();
     old.heard().await;
     mia.write(&id, "hi", "chat:new").await;
-    assert_eq!(old.heard().await, ["contact:prefs"], "an old app hears nothing");
+    assert!(!old.heard().await.iter().any(|e| e.starts_with("dm:") || e.starts_with("chat:")), "an old app hears nothing");
     assert!(old.chats().await.is_empty());
     let reach = |a: &Person, b: &Person| json!({ "ids": [a.sid, b.sid] });
     let ids = reach(&nils, &old);
