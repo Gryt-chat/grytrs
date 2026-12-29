@@ -208,16 +208,28 @@ fn row(ix: usize, known: &Known, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-pub fn submenu(cx: &mut Context<Client>) -> AnyElement {
-    let add = item_in("account-add", Some((icons::PLUS_BOLD, 14.0, 4.0)), "Add account".into(), t::TEXT, true, Client::close_account_menu, |c, _, _| {
+fn add(cx: &mut Context<Client>) -> AnyElement {
+    item_in("account-add", Some((icons::PLUS_BOLD, 14.0, 4.0)), "Add account".into(), t::TEXT, true, Client::close_account_menu, |c, _, _| {
         let ask = if in_call(c) { Ask::LeaveCall(None) } else { Ask::Add };
         page(|p| p.ask = Some(ask));
-    }, cx);
-    let known = known();
-    let rows: Vec<AnyElement> = known.iter().enumerate().map(|(ix, k)| row(ix, k, cx)).collect();
+    }, cx)
+}
+
+fn faces(cx: &mut Context<Client>) -> Vec<AnyElement> {
+    known().iter().enumerate().map(|(ix, k)| row(ix, k, cx)).collect()
+}
+
+pub fn rows(cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let mut rows = faces(cx);
+    rows.push(add(cx));
+    rows
+}
+
+pub fn submenu(cx: &mut Context<Client>) -> AnyElement {
+    let rows = faces(cx);
     let list = div().id("accounts-list").w_full().max_h(px(TALLEST)).overflow_y_scroll().flex().flex_col().children(rows).into_any_element();
     // The row sits near the bottom of the menu, so the popup grows upwards from it.
-    submenu_with("account-menu-switch", crate::sidebar_menu::ACCOUNTS, Some((icons::ARROWS_LEFT_RIGHT_FILL, 14.0, 4.0)), "Switch account", |d| d.bottom(px(-9.0)).ml(px(12.0)).w(px(WIDTH)), vec![list, rule(), add], cx)
+    submenu_with("account-menu-switch", crate::sidebar_menu::ACCOUNTS, Some((icons::ARROWS_LEFT_RIGHT_FILL, 14.0, 4.0)), "Switch account", |d| d.bottom(px(-9.0)).ml(px(12.0)).w(px(WIDTH)), vec![list, rule(), add(cx)], cx)
 }
 
 // Up for the moment it takes Gryt to close and open again.

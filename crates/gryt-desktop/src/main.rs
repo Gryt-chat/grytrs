@@ -292,6 +292,7 @@ mod invite_card;
 mod theme_card;
 mod discovery;
 mod user_settings;
+mod you;
 mod hotkeys;
 mod images;
 mod inbox;
@@ -3694,7 +3695,7 @@ impl Client {
                 R::Type(text) => {
                     let (picking, settings, words) = {
                         let st = self.shared.lock().expect("ui state");
-                        (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
+                        (st.picking_for.is_some(), st.user_settings.is_some() || you::is_open(), st.pairing.words)
                     };
                     let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
@@ -13021,7 +13022,7 @@ impl Render for Client {
         let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
         let special = special.map(|pane| {
             if view.tiny() && view.discovery_opened.is_none() && !self.servers.is_empty() {
-                let page = if inbox::is_open() { inbox::page(&view, &self.servers, phone_size::TAB_SPACE, cx) } else { phone_size::server_with(&view, pane, cx) };
+                let page = match phone_size::own_page(&view, self, cx) { Some(page) => page, None => phone_size::server_with(&view, pane, cx) };
                 phone_size::with_tabs(&view, dms_waiting, page, cx)
             } else {
                 pane
@@ -13263,7 +13264,7 @@ impl Render for Client {
         let page_name = if in_messages { "tiny-chat" } else { "tiny-channel" };
         let page = if view.tiny() { pages::slide(page_name, !view.phone_list()) } else { 1.0 };
         let list = |cx: &mut Context<Client>| {
-            let list = if inbox::is_open() { inbox::page(&view, &self.servers, phone_size::TAB_SPACE, cx) } else if in_messages { dm_space::column(&view, cx) } else { phone_size::server_page(&view, cx) };
+            let list = match phone_size::own_page(&view, self, cx) { Some(page) => page, None if in_messages => dm_space::column(&view, cx), None => phone_size::server_page(&view, cx) };
             phone_size::with_tabs(&view, dms_waiting, list, cx)
         };
         let nothing_open = if in_messages { view.dm_open.is_none() } else { view.open.is_none() };
@@ -13301,7 +13302,7 @@ impl Render for Client {
                 cx,
             )
         };
-        let chat = if view.tiny() && page > 0.0 && !nothing_open { pages::pulled(page_name, chat, |c| c.phone_back(), cx) } else { chat };
+        let chat = if view.tiny() && page > 0.0 && !nothing_open { pages::pulled(page_name, chat, |c, _, _| c.phone_back(), cx) } else { chat };
         let chat = if page > 0.0 && page < 1.0 && !nothing_open { pages::over(page, list, |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);
@@ -13700,7 +13701,10 @@ impl Render for Client {
                 "pairing_new_key" => pop("pairing_new_key", &view, |view| pairing::new_key(&view, cx)),
                 "approve_not_me" => pop("approve_not_me", &view, |view| pairing::not_me(&view, cx)),
                 "approve_denied" => pop("approve_denied", &view, |view| pairing::denied(&view, cx)),
-                "user_settings_dialog" => {
+                "user_settings_dialog" => if view.tiny() {
+                OVERLAYS.lock().unwrap().get_or_insert_default().remove("user_settings_dialog");
+                user_settings::phone_page(&view, self, cx)
+            } else {
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
             },

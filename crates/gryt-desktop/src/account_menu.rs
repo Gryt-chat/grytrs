@@ -8,7 +8,9 @@ pub const TRIGGER: &str = "account-menu-trigger";
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.account_menu {
-        crate::accounts_menu::forget();
+        if !crate::you::is_open() {
+            crate::accounts_menu::forget();
+        }
         return None;
     }
     let anchor = crate::probe::bounds(TRIGGER)?;

@@ -54,7 +54,26 @@ fn follow_jump(page_scroll: &gpui::ScrollHandle) {
 const RAIL: f32 = 220.0;
 const NEUTRAL_A6: u32 = 0xb3c8ff29;
 
-fn glyph(value: &str) -> &'static str {
+pub fn page_glyph(tab: &str, page: &str) -> &'static str {
+    match page {
+        "card" => icons::PENCIL_SIMPLE_FILL,
+        "privacy" => icons::LOCK_FILL,
+        "notifications" => icons::BELL_FILL,
+        "voice" => icons::PHONE_FILL,
+        "camera" => icons::CAMERA_FILL,
+        "screen" => icons::MONITOR_ARROW_UP_FILL,
+        "display" | "desktop" => icons::MONITOR_FILL,
+        "messages" => icons::CHAT_TEARDROP_TEXT_FILL,
+        "hotkeys" => icons::KEYBOARD_FILL,
+        "updates" => icons::DOWNLOAD_SIMPLE_FILL,
+        "adding-servers" => icons::SIGN_IN_FILL,
+        "identities" => icons::FINGERPRINT_FILL,
+        "account" => icons::USER_FILL,
+        _ => glyph(tab),
+    }
+}
+
+pub fn glyph(value: &str) -> &'static str {
     match value {
         "profile" => icons::USER_FILL,
         "devices" => icons::DEVICES_FILL,
@@ -198,7 +217,7 @@ fn pinned(active: &str, cx: &mut Context<Client>) -> AnyElement {
     list.into_any_element()
 }
 
-fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+pub fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     let hits = us::search(query);
     if hits.is_empty() {
         return div().px(px(10.0)).py_2().text_color(rgb(t::MUTED)).child(us::NOTHING_MATCHES).into_any_element();
@@ -247,16 +266,23 @@ pub fn pick_first(st: &mut crate::Shared, query: &str) {
     }
 }
 
+thread_local!(static HEADED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+// On a phone-sized page the header already says it.
+fn under_header() -> gpui::Div {
+    div().when(HEADED.get(), |d| d.hidden())
+}
+
 pub(crate) fn container() -> gpui::Div {
     div().flex().flex_col().gap_8().pb_4()
 }
 
 pub(crate) fn heading(text: &'static str) -> gpui::Div {
-    div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(tr(text)))
+    under_header().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(tr(text)))
 }
 
 pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
-    div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(tr(text)))
+    under_header().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(tr(text)))
 }
 
 // The web's data-setting: where a search hit scrolls to, and what flashes when it gets there.
@@ -1529,6 +1555,80 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         .into_any_element()
 }
 
+pub fn search_field(search: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> gpui::Div {
+    let searching = !search.read(cx).text().trim().is_empty();
+    div().relative().child(search.clone()).children(searching.then(|| {
+        ui::icon_button("settings-clear", ui::Tone::Ghost, ui::Size::Small)
+            .aria_label("Clear search")
+            .absolute()
+            .top(px(4.0))
+            .right_2()
+            .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
+            .on_release(cx.listener(|this, _, window, cx| {
+                this.shared.lock().expect("ui state").user_settings_picked = None;
+                this.clear_settings_search(window, cx);
+                cx.notify();
+            }))
+    }))
+}
+
+fn content(view: &Shared, c: &Client, active: &str, active_page: Option<&str>, footer: bool, cx: &mut Context<Client>) -> gpui::Div {
+    let scroll = &c.settings_page_scroll;
+    let room = if ui::overflows(scroll) { ui::SCROLLBAR } else { 0.0 };
+    let page = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .child(div().id("settings-page").flex_1().min_h_0().pr(px(room)).overflow_y_scroll().track_scroll(scroll).child(page(view, c, active, active_page, cx)))
+        .children(ui::scrollbar("settings-page-bar", scroll));
+    div().flex().flex_col().flex_1().min_w_0().min_h_0().gap_3().child(page).children((active == "profile" && footer).then(|| crate::profile::footer(c, cx)))
+}
+
+// In a phone-sized window a page of the settings slides in over whatever it was opened from.
+pub fn phone_page(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    thread_local!(static LAST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) });
+    const NAME: &str = "user-settings";
+    let p = crate::pages::slide(NAME, view.user_settings.is_some());
+    if p <= 0.0 {
+        forget_key_view();
+        LAST.set(String::new());
+        return None;
+    }
+    if let Some(tab) = &view.user_settings {
+        if LAST.replace(tab.clone()) != *tab {
+            c.settings_page_scroll.set_offset(gpui::Point::default());
+        }
+        crate::confirm_dialog::escape_closes(cx, crate::profile::ask_close);
+    }
+    let (active, active_page) = us::resolve(&LAST.with_borrow(String::clone));
+    if active != "devices" {
+        forget_key_view();
+    }
+    follow_jump(&c.settings_page_scroll);
+    let d = us::DESTINATIONS.iter().find(|d| d.value == active)?;
+    let label = active_page.and_then(|v| d.pages.iter().find(|p| p.value == v)).map_or(d.label, |p| p.label);
+    HEADED.set(true);
+    let body = content(view, c, active, active_page, true, cx);
+    HEADED.set(false);
+    let page = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .bg(rgb(t::BG))
+        .text_color(rgb(t::TEXT))
+        .child(crate::pages::header("settings-back", label, crate::profile::ask_close, cx))
+        .child(body.px_4().pt_3().pb_4())
+        .into_any_element();
+    let page = crate::pages::pulled(NAME, page, crate::profile::ask_close, cx);
+    let sliding = crate::pages::over(p, |_| div().into_any_element(), |_| page, cx);
+    Some(div().id("settings-phone").absolute().inset_0().flex().when(p >= 1.0, |d| d.occlude()).child(sliding).into_any_element())
+}
+
 pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.user_settings.as_deref().map(|t| us::resolve(t).0) != Some("devices") {
         forget_key_view();
@@ -1549,22 +1649,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
             crate::profile::ask_close(this, window, cx);
             cx.notify();
         }));
-    let field = div()
-        .relative()
-        .child(search.clone())
-        .children(searching.then(|| {
-            ui::icon_button("settings-clear", ui::Tone::Ghost, ui::Size::Small)
-                .aria_label("Clear search")
-                .absolute()
-                .top(px(4.0))
-                .right_2()
-                .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
-                .on_release(cx.listener(|this, _, window, cx| {
-                    this.shared.lock().expect("ui state").user_settings_picked = None;
-                    this.clear_settings_search(window, cx);
-                    cx.notify();
-                }))
-        }));
+    let field = search_field(search, cx);
     let fits = gryt_core::narrow_layout::has_room_for_settings_rail(view.window_width(), gryt_core::narrow_layout::USER_SETTINGS_CHROME);
     let mut rail = div().flex().flex_col().min_h_0().gap_2().child(field);
     rail = if fits { rail.flex_none().w(px(RAIL)) } else { rail.flex_1() };
@@ -1595,27 +1680,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
             rail = rail.child(pinned(active, cx));
         }
     }
-    let scrolling = |id: &'static str, inner: AnyElement| {
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(div().id(id).flex_1().min_h_0().pr(px(bar_room(page_scroll))).overflow_y_scroll().track_scroll(page_scroll).child(inner))
-            .children(ui::scrollbar("settings-page-bar", page_scroll))
-    };
-    let content = scrolling("settings-page", page(view, c, active, active_page, cx));
-    let content = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .min_h_0()
-        .gap_3()
-        .child(content)
-        .children((active == "profile" && !searching).then(|| crate::profile::footer(c, cx)));
+    let content = content(view, c, active, active_page, !searching, cx);
     let body = if fits {
         div().flex().flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content).into_any_element()
     } else {
