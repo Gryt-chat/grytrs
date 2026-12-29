@@ -1293,8 +1293,9 @@ here, ahead of everything else, against the TSX.
       the device's name, since the engine has no browser device ids. The
       level bar reads the mic before the gate and the mute, so it moves
       while muted, as Gryt's does. Noise suppression sends `denoise 1` or
-      `denoise 0` to the helper, which runs DeepFilterNet in a helper built
-      with it (Gryt-chat/voice#178); untested in a call. Checked in a call on server A: both menus drew,
+      `denoise 0` to the helper, with the model's path, which runs
+      DeepFilterNet. The model is a download of its own (`noise_model.rs`);
+      untested in a call. Checked in a call on server A: both menus drew,
       the list showed every capture device, and picking another mic moved
       the call without the engine restarting. voice#139 merged on 2026-11-18,
       so the menus fill once the engine in use has it.
@@ -1673,6 +1674,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `dm:list` goes through `judge_opened` item by item, so a re-list can't
       bring back a refused stranger, and the guard runs before the MLS
       worker sees the event.
+      The strip is the message requests list since 2026-12-28 (`message_requests.rs`, see SERVER.md), with Accept
+      and Delete on each, and what the guard holds back is in it as well. The guard is now one for all three
+      apps: `contact_filter.rs` in Core decides and `let_in.rs` in gryt-session keeps the list, sealed. The
+      two keys above are only read once, to start it.
 - [x] `FriendsPanel`, with `friendList.ts` as `friend_list.rs` in Core and
       `friends.rs` in the client. The friends tab the column left a hole for,
       and the protocol under it: `friend:list`, `friend:request`,
@@ -3831,12 +3836,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `embedded_config.rs` is `embeddedServerConfig.ts`: each server is a
       folder under `gryt-rs/gryt-servers/<id>` with Electron's `config.env`,
       line for line, and its data in `data/`. `gryt-server` and `gryt-sfu`
-      run as child processes from beside this binary, not in process. The log view needs each server's output on its own, and the
+      run as processes of their own, not in this one. The log view needs each server's output on its own, and the
       server prints with `eprintln!`. gryt-server also keeps 48 process-wide
       statics (mDNS among them), so two servers in one process would share
       them. And it's what Electron does. One SFU serves every server, gets
       `AUDIO_UDP_PORT` and `VIDEO_TRANSPORT=true` on the media port for the
-      port's own voice, and stops with the last server. No media worker yet.
+      port's own voice, and stops with the last server. The first server
+      downloads these programs, `gryt-server host` runs them in a process of
+      its own, and each server has a media worker (`IMAGEJAIL_SOCKET=self`).
       `node scripts/gq.mjs hosting` lists them, and `hosting create|start|
       stop|dismiss|clear|autostart|logs` drive them. Checked: a folder made
       by Electron's `generateConfig` and run by the TS server first opened

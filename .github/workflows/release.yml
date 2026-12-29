@@ -37,7 +37,7 @@ concurrency:
 
 env:
   # The voice helper is built from this commit of Gryt-chat/voice. Move it on purpose, not by tag.
-  VOICE_REF: 2bb616a0213cee923152b75b338be1f70ac732a8
+  VOICE_REF: a81292b9634b146dc79cbe5074bfb72eb9c3ed96
 
 jobs:
   prepare:
@@ -117,6 +117,20 @@ jobs:
           fi
           echo "GrytRS $VERSION has a changelog line dated $date"
 
+      # The app downloads what it hosts servers with, so that has to be there before the app is.
+      - name: Require the server program
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          suffix=""
+          [[ "$CHANNEL" == "beta" ]] && suffix="-beta"
+          for platform in mac-arm64 win-x64 linux-x64; do
+            curl -fsSL -o /dev/null "https://github.com/$GITHUB_REPOSITORY/releases/download/server-program/server-$platform$suffix.json" \
+              || { echo "::error::There's no $CHANNEL server program for $platform. Run the Server program workflow with channel $CHANNEL first."; exit 1; }
+          done
+
       - name: Commit the version and tag it
         shell: bash
         env:
@@ -179,8 +193,6 @@ jobs:
       - name: Build the voice helper
         if: steps.helper-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          GRYT_VOICE_DENOISE: "1"
         run: |
           set -euo pipefail
           # Git for Windows has no shasum, which voice's opus fetch checks the tarball with.
@@ -251,7 +263,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: brew install dav1d pkg-config
+      - run: brew install dav1d pkg-config xz
 
       - id: helper-cache
         uses: actions/cache/restore@v4
@@ -267,7 +279,7 @@ jobs:
       - name: Build the voice helper
         if: steps.helper-cache.outputs.cache-hit != 'true'
         env:
-          GRYT_VOICE_DENOISE: "1"
+          GRYT_VOICE_ARCH: arm64
         run: |
           set -euo pipefail
           mkdir -p helper
@@ -320,7 +332,14 @@ jobs:
           fi
           scripts/bundle-mac.sh helper/gryt-voice "Developer ID Application" dist "$profile"
           rm -rf dist/GrytRS.app
-          cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist
+          mv dist/symbols symbols
+          cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/GrytRS-$VERSION-mac-arm64.zip" "$VERSION" mac "$key" dist "dist/GrytRS-$VERSION-mac-arm64.tar.xz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-mac-${{ needs.prepare.outputs.version }}
+          path: symbols
+          overwrite: true
 
       # A failed CLI build leaves dist alone, so the app still ships; gryt update refuses until it has a build.
       - name: Bundle the CLI
@@ -378,8 +397,6 @@ jobs:
           path: voice-src
       - name: Build the voice helper
         if: steps.helper-cache.outputs.cache-hit != 'true'
-        env:
-          GRYT_VOICE_DENOISE: "1"
         run: |
           set -euo pipefail
           mkdir -p helper
@@ -403,9 +420,16 @@ jobs:
           name="GrytRS-$VERSION-linux-x86_64"
           scripts/bundle-linux.sh helper/gryt-voice dist
           rm -rf "dist/$name"
+          mv dist/symbols symbols
           scripts/appimage-linux.sh "dist/$name-portable.tar.gz" appimage
           mv "appimage/$name.AppImage" dist/
           cargo run -q --release --locked -p gryt-core --example update_release -- manifest "dist/$name.AppImage" "$VERSION" linux "$key" dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-linux-${{ needs.prepare.outputs.version }}
+          path: symbols
+          overwrite: true
 
       # A failed CLI build leaves dist alone, so the app still ships; gryt update refuses until it has a build.
       - name: Bundle the CLI

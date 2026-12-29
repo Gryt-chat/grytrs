@@ -43,6 +43,7 @@ The app side:
 | `gryt-voice-engine` | Links Gryt's native voice engine. |
 | `gryt-helper` | A small helper process for game detection and Discord Rich Presence. |
 | `gryt-launcher` | `GrytRS.exe`, the Windows install's entry point, setup and uninstaller. |
+| `gryt-xz` | Unpacks our own `.tar.xz` updates and the Windows setup. No dependencies. |
 | `gryt-addon`, `gryt-plugin` | Client add-ons and server plugins. |
 
 Ports of Gryt's services:
@@ -61,7 +62,7 @@ Voice and video go over Gryt's own sealed UDP, not WebRTC. [TRANSPORT.md](docs/T
 
 ## Downloads
 
-Releases are on [GitHub](https://github.com/Gryt-chat/grytrs/releases). Windows has an installer (`-setup.exe`) and a portable zip. macOS on Apple silicon has a DMG, and Linux has an AppImage and a portable tar.gz. All three update themselves.
+Releases are on [GitHub](https://github.com/Gryt-chat/grytrs/releases). Windows has an installer (`-setup.exe`) and a portable zip. macOS on Apple silicon has a DMG, and Linux has an AppImage and a portable tar.gz. All three update themselves. The first time you host a server from the app, it downloads the server program, about 25 MB.
 
 ## Dependencies
 
@@ -73,7 +74,7 @@ The big ones we do use:
 - **tokio**, **rustls** and **tokio-tungstenite** for networking
 - **ring**, **p256**, **ed25519-dalek**, **x25519-dalek** and **aes-gcm** for keys and encryption
 - **openmls** for encrypted DMs
-- **wasmtime** for add-ons
+- **wasmi** for add-ons, and **wasmtime** for server plugins
 - **wry** for embedded web content like video embeds
 
 ## Our GPUI fork
@@ -124,6 +125,7 @@ cargo test --workspace
 | [CORE.md](docs/CORE.md) | What goes in `gryt-core`, `gryt-session` and the apps |
 | [MOBILE.md](docs/MOBILE.md) | The phone apps |
 | [MOTION.md](docs/MOTION.md) | Animations, transitions and drags |
+| [TRANSLATING.md](docs/TRANSLATING.md) | Putting Gryt in your language |
 | [RENDER.md](docs/RENDER.md) | How the desktop redraws |
 | [GPUI-OR-RUNE.md](docs/GPUI-OR-RUNE.md) | Why the client stays on GPUI |
 | [VIDEO-CAPTURE.md](docs/VIDEO-CAPTURE.md) | Screen capture without WebRTC |
