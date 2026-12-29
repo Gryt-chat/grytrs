@@ -38,6 +38,12 @@ pub struct State {
     pub active: usize,
 }
 
+impl State {
+    pub fn ask_again(&mut self) {
+        self.sent = None;
+    }
+}
+
 const MAX_OPTIONS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -396,6 +402,29 @@ fn no_hits_line(error: Option<&str>, tab: SearchKind) -> &'static str {
     }
 }
 
+// A hit's words on one line after `lead`, with where the matches are.
+pub fn snippet(hit: &SearchHit, lead: &str, mark: gpui::Hsla) -> (String, Vec<(std::ops::Range<usize>, gpui::Hsla)>) {
+    let mut text = lead.to_string();
+    let mut marks = Vec::new();
+    for (run, matched) in hit.runs() {
+        let mut flat = String::new();
+        for c in run.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
+            if c == ' ' && (flat.ends_with(' ') || (flat.is_empty() && text.ends_with(' '))) {
+                continue;
+            }
+            flat.push(c);
+        }
+        if matched {
+            marks.push((text.len()..text.len() + flat.len(), mark));
+        }
+        text.push_str(&flat);
+    }
+    if text.len() == lead.len() {
+        text.push_str("Attachment");
+    }
+    (text, marks)
+}
+
 fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> AnyElement {
     let system = hit.sender_server_id == "system";
     let who = view
@@ -439,25 +468,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
             .child([f.size.map(gryt_core::discord_import::format_file_size), Some(who), Some(time.clone())].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
             .into_any_element(),
         None => {
-            let mut text = String::new();
-            let mut marks = Vec::new();
-            for (run, matched) in hit.runs() {
-                let mut flat = String::new();
-                for c in run.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
-                    if c == ' ' && (flat.ends_with(' ') || (flat.is_empty() && text.ends_with(' '))) {
-                        continue;
-                    }
-                    flat.push(c);
-                }
-                let run = flat;
-                if matched {
-                    marks.push((text.len()..text.len() + run.len(), rgb(t::ACCENT_5).into()));
-                }
-                text.push_str(&run);
-            }
-            if text.is_empty() {
-                text.push_str("Attachment");
-            }
+            let (text, marks) = snippet(hit, "", rgb(t::ACCENT_5).into());
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(muted()))
