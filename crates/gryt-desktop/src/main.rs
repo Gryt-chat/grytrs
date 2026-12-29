@@ -7887,6 +7887,7 @@ impl Client {
             st.tiny_list_over = None;
             st.dm_message_pins.clear();
             st.unread.remove(conversation_id);
+            dm_menu::set_unread(&st.host, conversation_id, false);
             if let Some(mls) = st.mls.clone() {
                 let _ = mls.send(mls_desktop::Job::Opened { conversation_id: conversation_id.to_string() });
             }
@@ -8180,8 +8181,18 @@ impl Client {
     }
 
     pub fn mark_host_read(&self, host: &str) {
+        self.mark_read_on(host, &gryt_core::mark_read::Scope::Server);
+    }
+
+    pub fn mark_read_on(&self, host: &str, scope: &gryt_core::mark_read::Scope) {
         if let Some(s) = self.servers.iter().find(|s| s.host == host) {
-            mark_read_in(&s.shared, &s.commands, &gryt_core::mark_read::Scope::Server);
+            mark_read_in(&s.shared, &s.commands, scope);
+        }
+    }
+
+    pub fn unblock_on(&self, host: &str, server_user_id: &str) {
+        if let Some(s) = self.servers.iter().find(|s| s.host == host) {
+            let _ = s.commands.send(Command::Unblock(server_user_id.to_string()));
         }
     }
 
