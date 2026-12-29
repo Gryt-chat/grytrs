@@ -13,6 +13,10 @@ import java.lang.reflect.Proxy
 import java.security.KeyStore
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -167,6 +171,15 @@ class SeedStoreTest {
         var got: ByteArray? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync { got = storage(true).seed() }
         assertArrayEquals(seed, got)
+    }
+
+    @Test
+    fun aSessionAnswersWithAnErrorWhenTheBackupIsDown() {
+        GrytSession(storage = storage(down)).use { s ->
+            s.send(JSONObject(mapOf("type" to "connect", "host" to "127.0.0.1:1")))
+            assertEquals("error", runBlocking { withTimeout(5_000) { s.events.first() } }.getString("type"))
+            assertTrue(!seedFile.exists())
+        }
     }
 
     @Test
