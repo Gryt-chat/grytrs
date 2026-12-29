@@ -124,7 +124,7 @@ fn aside() -> gpui::Stateful<gpui::Div> {
 
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
     let themes = |cx: &mut Context<Client>| {
-        let back = |_: &mut Client| crate::dm_theme_sheet::close();
+        let back = |_: &mut Client, _: &mut gpui::Window, _: &mut Context<Client>| crate::dm_theme_sheet::close();
         aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
     };
     let p = crate::pages::slide("dm-themes", crate::dm_theme_sheet::is_open(&c.conversation_id));

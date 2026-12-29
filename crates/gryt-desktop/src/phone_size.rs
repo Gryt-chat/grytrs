@@ -91,14 +91,20 @@ pub fn with_tabs(view: &Shared, dms_waiting: usize, page: AnyElement, cx: &mut C
     div().relative().flex().flex_1().min_w(px(0.0)).h_full().bg(rgb(t::BG)).child(page).child(tab_bar(view, dms_waiting, cx)).into_any_element()
 }
 
+pub fn leave_own_pages() {
+    crate::inbox::show(false, &[]);
+    crate::you::show(false);
+}
+
 fn count(icon: impl IntoElement, waiting: usize) -> gpui::Div {
     div().relative().child(icon).children((waiting > 0).then(|| div().absolute().top(px(-7.0)).left(px(12.0)).child(ui::badge(waiting, false))))
 }
 
 fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyElement {
     let notices = crate::inbox::is_open();
-    let messages = view.panel == Panel::Messages && !notices;
-    let server = !messages && !notices;
+    let you = crate::you::is_open();
+    let messages = view.panel == Panel::Messages && !notices && !you;
+    let server = !messages && !notices && !you;
     let unseen = crate::inbox::unseen();
     let slot = |id: &'static str, label: String, on: bool| {
         div().id(id).role(gpui::Role::Tab).aria_label(label).aria_selected(on).relative().flex().flex_1().h_full().items_center().justify_center().cursor_pointer().when(on, |d| d.child(div().absolute().top(px(6.0)).bottom(px(6.0)).left(px(6.0)).right(px(6.0)).rounded_full().bg(t::rgba(t::NEUTRAL_A4))))
@@ -117,7 +123,7 @@ fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyEl
             if server {
                 this.phone_drawer(Some(Drawer::Servers));
             } else {
-                crate::inbox::show(false, &[]);
+                leave_own_pages();
                 this.leave_dms();
                 this.shared.lock().expect("ui state").tiny_home = true;
             }
@@ -128,7 +134,7 @@ fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyEl
                 .child(count(icon(messages, icons::CHAT_TEARDROP_TEXT, icons::CHAT_TEARDROP_TEXT_FILL), dms_waiting))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     if !messages {
-                        crate::inbox::show(false, &[]);
+                        leave_own_pages();
                         this.shared.lock().expect("ui state").panel = Panel::Messages;
                         this.back_to_tiny_list();
                     }
@@ -140,12 +146,14 @@ fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyEl
                 .child(count(icon(notices, icons::BELL, icons::BELL_FILL), unseen))
                 .on_release(cx.listener(|this, _, _, cx| {
                     let servers = this.shared.lock().expect("ui state").rail_servers.clone();
+                    crate::you::show(false);
                     crate::inbox::show(true, &servers);
                     cx.notify();
                 })),
         )
-        .child(slot("tab-you", tr("You").into(), false).child(ui::avatar_for(me.map_or("", |m| &m.name), view.worn_of(&view.me), picture, 25.0)).on_release(cx.listener(|this, _, _, cx| {
-            this.open_user_settings(&crate::user_settings::last());
+        .child(slot("tab-you", tr("You").into(), you).child(ui::avatar_for(me.map_or("", |m| &m.name), view.worn_of(&view.me), picture, 25.0)).on_release(cx.listener(|_, _, _, cx| {
+            crate::inbox::show(false, &[]);
+            crate::you::show(true);
             cx.notify();
         })))
         .into_any_element()
@@ -311,18 +319,34 @@ fn card(view: &Shared, channels: Vec<(&Row, &ChannelRow)>, cx: &mut Context<Clie
             div().flex().flex_col().child(channel_row(view, row, c, line, (i == 0, i == last && seats.is_empty()), cx)).when(!seats.is_empty(), |d| d.child(div().pl(px(34.0)).pb_2().children(seats))).children(under).into_any_element()
         })
         .collect();
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .when(depth > 0, |d| d.ml(px(14.0)))
-        .overflow_hidden()
-        .rounded(px(t::radius_lg()))
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .bg(rgb(t::NEUTRAL_2))
-        .children(rows)
-        .into_any_element()
+    surface().when(depth > 0, |d| d.ml(px(14.0))).children(rows).into_any_element()
+}
+
+fn surface() -> gpui::Div {
+    div().flex().flex_col().flex_none().overflow_hidden().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::NEUTRAL_2))
+}
+
+pub fn plate_of(rows: Vec<AnyElement>) -> AnyElement {
+    surface().p_1().children(rows).into_any_element()
+}
+
+pub fn plate(rows: Vec<crate::fade::Fade>) -> AnyElement {
+    let last = rows.len().saturating_sub(1);
+    let rows = rows.into_iter().enumerate().map(|(i, r)| ends(r, i == 0, i == last).when(i < last, |r| r.border_b_1().border_color(rgb(t::BORDER))));
+    surface().children(rows).into_any_element()
+}
+
+// Clipping doesn't follow the card's corners, so the rows at its ends have them too.
+fn ends(row: crate::fade::Fade, first: bool, last: bool) -> crate::fade::Fade {
+    row.when(first, |d| d.rounded_t(px(t::radius_lg() - 1.0))).when(last, |d| d.rounded_b(px(t::radius_lg() - 1.0)))
+}
+
+// The tabs that belong to no server.
+pub fn own_page(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if crate::inbox::is_open() {
+        return Some(crate::inbox::page(view, &c.servers, TAB_SPACE, cx));
+    }
+    crate::you::is_open().then(|| crate::you::page(view, &c.settings_search, TAB_SPACE, cx))
 }
 
 fn channel_row(view: &Shared, row: &Row, c: &ChannelRow, line: bool, (first, last): (bool, bool), cx: &mut Context<Client>) -> AnyElement {
@@ -334,9 +358,7 @@ fn channel_row(view: &Shared, row: &Row, c: &ChannelRow, line: bool, (first, las
     let open = c.clone();
     let menu = crate::sidebar_menu::Open { at: Default::default(), item_id: row.item.id.clone(), channel_id: Some(c.id.clone()), folder: false, name: c.name.clone() };
     crate::fade::fill(div().id(gpui::SharedString::from(format!("phone-channel-{}", c.id))).role(gpui::Role::Button).aria_label(c.name.clone()), gpui::transparent_black(), rgb(t::NEUTRAL_4))
-        // Clipping doesn't follow the card's corners, so the rows at its ends have them too.
-        .when(first, |d| d.rounded_t(px(t::radius_lg() - 1.0)))
-        .when(last, |d| d.rounded_b(px(t::radius_lg() - 1.0)))
+        .map(|d| ends(d, first, last))
         .flex()
         .items_center()
         .gap_3()
