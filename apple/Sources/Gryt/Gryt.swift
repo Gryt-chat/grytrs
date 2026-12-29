@@ -68,6 +68,8 @@ public enum Command: Encodable, Sendable {
     case messageRequest(conversationId: String, accept: Bool)
     case block(serverUserId: String)
     case unblock(serverUserId: String)
+    // How loud somebody is for you, 0 to 200. Nobody given only reads them back, and no percent sets them back to 100.
+    case userVolumes(serverUserId: String?, percent: Int?)
     case groupCreate(memberIds: [String])
     case groupRename(conversationId: String, name: String?)
     case groupAdd(conversationId: String, serverUserId: String)
@@ -174,6 +176,7 @@ public enum Command: Encodable, Sendable {
         case messageId = "message_id"
         case pageId = "page_id"
         case serverUserId = "server_user_id"
+        case percent
         case memberIds = "member_ids"
         case plaintextOk = "plaintext_ok"
         case channelId = "channel_id"
@@ -460,6 +463,10 @@ public enum Command: Encodable, Sendable {
         case let .unblock(serverUserId):
             try c.encode("unblock", forKey: .type)
             try c.encode(serverUserId, forKey: .serverUserId)
+        case let .userVolumes(serverUserId, percent):
+            try c.encode("user_volumes", forKey: .type)
+            try c.encodeIfPresent(serverUserId, forKey: .serverUserId)
+            try c.encodeIfPresent(percent, forKey: .percent)
         case let .block(serverUserId):
             try c.encode("block", forKey: .type)
             try c.encode(serverUserId, forKey: .serverUserId)
@@ -1871,6 +1878,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case memberRoles(roles: [ServerRole], held: [HeldRoles], mine: String)
     case pushPreview(PushOpened)
     case notifyPrefs(NotifyPrefs)
+    case userVolumes([String: Int])
     case micLevel(db: Double, speaking: Bool)
     case linkPreview(url: String, card: LinkCard?)
     case memberCard(MemberCardArt)
@@ -1903,7 +1911,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case dark, light, chat, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
         case dms, withFiles, links, peer, actions, fresh, requests
         case hasOlder, detached, openAt, hits, seen
-        case sections, width, height, prompt, theme, leads
+        case sections, width, height, prompt, theme, leads, volumes
         case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions, label, threadId, threadLabel
     }
 
@@ -2056,6 +2064,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 swatches: try c.decodeIfPresent([String?].self, forKey: .swatches) ?? [],
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
+        case "user_volumes": self = .userVolumes(try c.decode([String: Int].self, forKey: .volumes))
         case "notify_prefs": self = .notifyPrefs(try NotifyPrefs(from: decoder))
         case "sound": self = .sound(try c.decode(String.self, forKey: .sound))
         case "threads": self = .threads(kind: try c.decode(String.self, forKey: .kind), try c.decode([ThreadSummary].self, forKey: .threads))

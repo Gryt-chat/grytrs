@@ -1,10 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use gryt_core::protocol::VoiceGrant;
 use gryt_core::session::Command;
 use gryt_core::sfu::PERIOD_FRAMES;
+use gryt_core::user_store::{self, UserStore};
 use gryt_session::state::ServerState;
+use gryt_session::storage::Storage;
 use gryt_session::voice::{parse, Line, Report};
 use gryt_voice_engine::Engine as Linked;
 use serde_json::{json, Map, Value};
@@ -32,6 +34,7 @@ pub(crate) struct Call {
     engine: Option<Arc<Linked>>,
     senders: Senders,
     sfu: Option<tokio::task::AbortHandle>,
+    volumes: BTreeMap<String, u32>,
     muted: bool,
     deafened: bool,
     quiet: bool,
@@ -122,7 +125,45 @@ pub(crate) fn mic_test(slot: &Mutex<Option<Linked>>, events: &Events, command: &
     None
 }
 
-pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
+fn stored(store: Option<&dyn Storage>) -> UserStore {
+    let volumes = store.and_then(|s| s.get(user_store::USER_VOLUMES).ok().flatten()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    UserStore(Map::from_iter([(user_store::USER_VOLUMES.to_string(), volumes)]))
+}
+
+// Everybody the SFU has named, so one set back to 100 is told too.
+fn gains(senders: &HashMap<u64, String>, volumes: &BTreeMap<String, u32>) -> String {
+    let mut line = String::from("gains");
+    for (id, user) in senders {
+        line += &format!(" {id}={}", user_store::user_volume_gain(volumes, user));
+    }
+    line
+}
+
+// How loud one person is for you, on this phone. With no percent it only reads them back.
+pub(crate) fn volume(call: Option<&Calls>, store: Option<&dyn Storage>, command: &Value) -> Option<Value> {
+    let mut kept = stored(store);
+    if let Some(user) = command.get("server_user_id").and_then(Value::as_str) {
+        let percent = command.get("percent").and_then(Value::as_u64).map(|p| p.min(u64::from(user_store::USER_VOLUME_MAX)) as u32);
+        user_store::set_user_volume(&mut kept, user, percent);
+        let saved = store.map(|s| s.put(user_store::USER_VOLUMES, kept.get(user_store::USER_VOLUMES, json!({})).to_string().as_bytes()));
+        if let Some(Err(why)) = saved {
+            return error(&why);
+        }
+    }
+    let volumes = user_store::user_volumes(&kept);
+    if let Some(call) = call {
+        let (engine, senders) = {
+            let mut c = call.lock().expect("call");
+            c.volumes = volumes.clone();
+            (c.engine.clone(), c.senders.clone())
+        };
+        let line = gains(&senders.lock().expect("senders"), &volumes);
+        engine.iter().for_each(|e| e.command(&line));
+    }
+    Some(json!({ "type": "user_volumes", "volumes": volumes }))
+}
+
+pub(crate) fn join(call: &Calls, store: Option<&dyn Storage>, events: &Events, state: &Mutex<ServerState>, commands: &UnboundedSender<Command>, command: &Value) -> Option<Value> {
     let Some(channel) = command.get("channel_id").and_then(Value::as_str) else { return error("voice_join needs a channel_id") };
     let engine = {
         let mut c = call.lock().expect("call");
@@ -133,6 +174,7 @@ pub(crate) fn join(call: &Calls, events: &Events, state: &Mutex<ServerState>, co
             c.generation = c.generation.wrapping_add(1);
             (c.wanted, c.retries, c.asking) = (Some(channel.to_string()), 0, true);
         }
+        c.volumes = user_store::user_volumes(&stored(store));
         c.engine.clone()
     };
     let Some(engine) = engine else { return error("this build has no voice engine") };
@@ -173,13 +215,17 @@ pub(crate) fn granted(call: &Calls, events: &Events, state: &Mutex<ServerState>,
                         engine.command(&line);
                     }
                     let (offer, seen) = (link.video.clone(), video.clone());
+                    let (named, loud) = (engine.clone(), calls.clone());
                     let receive = async move {
                         if let Some(offer) = offer {
                             crate::video::run(offer, video, engine).await;
                         }
                         std::future::pending::<()>().await
                     };
-                    let alive = link.keep_alive_with_video(|s| *senders.lock().expect("senders") = s, |s| crate::video::set_senders(&seen, s));
+                    let alive = link.keep_alive_with_video(|s| {
+                        named.command(&gains(&s, &loud.lock().expect("call").volumes));
+                        *senders.lock().expect("senders") = s;
+                    }, |s| crate::video::set_senders(&seen, s));
                     tokio::select! { _ = alive => {}, _ = receive => {} }
                     calls.lock().expect("call").stream = None;
                     lost(&calls, &events, &commands, "the SFU closed the connection".into()).await;
@@ -321,22 +367,6 @@ pub(crate) fn mute(call: &Calls, commands: &UnboundedSender<Command>, command: &
     None
 }
 
-pub(crate) fn gains(call: &Calls, command: &Value) -> Option<Value> {
-    let Some(wanted) = command.get("gains").and_then(Value::as_object) else { return error("voice_gains needs gains") };
-    let (engine, senders) = {
-        let c = call.lock().expect("call");
-        (c.engine.clone(), c.senders.clone())
-    };
-    let line: String = senders
-        .lock()
-        .expect("senders")
-        .iter()
-        .filter_map(|(id, user)| Some(format!(" {id}={}", wanted.get(user)?.as_f64()?)))
-        .collect();
-    engine.iter().for_each(|e| e.command(&format!("gains{line}")));
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,6 +383,19 @@ mod tests {
         assert_eq!(peer_sound(&st, &list(&["me"])), None);
         st.in_voice = None;
         assert_eq!(peer_sound(&st, &list(&["me", "kari"])), None);
+    }
+
+    #[test]
+    fn a_volume_is_kept_and_everybody_named_gets_one() {
+        let store = crate::test_store::Memory::default();
+        let say = |command: Value| volume(None, Some(&store), &command).unwrap()["volumes"].clone();
+        assert_eq!(say(json!({})), json!({}));
+        assert_eq!(say(json!({ "server_user_id": "kari", "percent": 150 })), json!({ "kari": 150 }));
+        assert_eq!(say(json!({ "server_user_id": "per", "percent": 900 })), json!({ "kari": 150, "per": 200 }));
+        assert_eq!(say(json!({ "server_user_id": "per", "percent": null })), json!({ "kari": 150 }));
+        let volumes = user_store::user_volumes(&stored(Some(&store)));
+        assert_eq!(gains(&HashMap::from([(7, "kari".to_string())]), &volumes), "gains 7=1.5");
+        assert_eq!(gains(&HashMap::from([(9, "per".to_string())]), &volumes), "gains 9=1");
     }
 
     #[test]

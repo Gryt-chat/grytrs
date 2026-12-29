@@ -397,6 +397,7 @@ impl GrytSession {
             (Some("discord_start"), _) => Some(json!({ "type": "discord_done", "conversation_id": command.get("conversation_id"), "error": "Wait until you're connected." })),
             (Some("planet"), _) => Some(art::planet(&command)),
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
+            (Some("user_volumes"), l) => voice::volume(l.as_ref().map(|l| &l.call), self.storage.as_deref().map(|s| s as &dyn Storage), &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("notify_set"), _) => Some(notify::set(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("editor_format"), _) => Some(editor::format(&command)),
@@ -460,7 +461,7 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "owner_tour_seen" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "dm_theme_set" | "theme_wear" | "set_picture" | "open_file" | "file_link" | "member_card" | "channel_poster" | "channel_save" | "channel_delete" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "owner_tour_seen" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "call_ring" | "call_decline" | "call_cancel" | "dm_theme_set" | "theme_wear" | "set_picture" | "open_file" | "file_link" | "member_card" | "channel_poster" | "channel_save" | "channel_delete" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some(kind), None) if admin::COMMANDS.contains(&kind) || readme::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("cloud_usage"), Some(l)) => {
                 if l.state.lock().expect("state").is_owner && gryt_core::cloud::is_cloud_host(&l.host) {
@@ -507,13 +508,12 @@ impl GrytSession {
             (Some("link_preview"), Some(l)) => previews::fetch(l, self.storage.clone(), &self.events, &command),
             (Some("link_preview"), None) => None,
             (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
-            (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
+            (Some("voice_join"), Some(l)) => voice::join(&l.call, self.storage.as_deref().map(|s| s as &dyn Storage), &self.events, &l.state, &l.commands, &command),
             (Some("voice_leave"), Some(l)) => {
                 voice::sound(&self.events, "disconnect");
                 voice::leave(&l.call, &l.state, &l.commands)
             }
             (Some("voice_mute"), Some(l)) => voice::mute(&l.call, &l.commands, &command),
-            (Some("voice_gains"), Some(l)) => voice::gains(&l.call, &command),
             (Some("video_watch"), _) => video::watch(&self.video, &command),
             (Some("screen"), Some(l)) => {
                 let shares = if command.get("on").and_then(Value::as_bool) == Some(true) {
