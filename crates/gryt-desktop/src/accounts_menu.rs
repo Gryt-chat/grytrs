@@ -99,7 +99,7 @@ fn close_menu(_: &Client) {
 
 fn go(c: &mut Client, entry: &Entry, then: Option<&'static str>, cx: &mut Context<Client>) {
     c.close_account_menu();
-    let (id, name) = (entry.id.clone(), shown_name(entry));
+    let (id, name) = (entry.id.clone(), entry.shown_name().to_string());
     if id == accounts::active() {
         page(|p| *p = Page::default());
         match then {
@@ -141,25 +141,13 @@ fn sign_out(c: &mut Client, id: &str) {
     }
 }
 
-fn shown_name(e: &Entry) -> String {
-    if e.name.is_empty() { "Account".into() } else { e.name.clone() }
-}
-
-fn under(e: &Entry) -> String {
-    match &e.mail {
-        Some(mail) => mail.clone(),
-        None if e.signed_out => "Signed out".into(),
-        None => "Only on this PC".into(),
-    }
-}
-
 fn line(text: String, size: f32, ink: u32) -> gpui::Div {
     div().w_full().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(size)).text_color(rgb(ink)).child(ui::lift(text))
 }
 
 fn row(ix: usize, known: &Known, cx: &mut Context<Client>) -> AnyElement {
     let entry = known.entry.clone();
-    let (name, id) = (shown_name(&entry), entry.id.clone());
+    let (name, id) = (entry.shown_name().to_string(), entry.id.clone());
     let here = id == accounts::active();
     let pick = cx.listener(move |c, _, _, cx| {
         let then = entry.signed_out.then_some("sign-in");
@@ -200,7 +188,7 @@ fn row(ix: usize, known: &Known, cx: &mut Context<Client>) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .child(line(name, t::TEXT_SM, t::TEXT).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
-                .child(line(under(&known.entry), t::TEXT_XS, t::MUTED)),
+                .child(line(known.entry.under("this PC"), t::TEXT_XS, t::MUTED)),
         )
         .children(here.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))
         .child(more)
@@ -293,17 +281,13 @@ pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
             Some(confirm(c))
         }
         Ask::Remove(entry) => {
-            let (gone, kept, name) = (entry.clone(), entry.clone(), shown_name(&entry));
+            let (gone, kept, name) = (entry.clone(), entry.clone(), entry.shown_name().to_string());
             let yes = cx.listener(move |c, _, _, cx| {
                 remove(c, &gone);
                 cx.notify();
             });
             let mut c = Confirm::new("accounts-remove", format!("Remove {name}?"), "Remove", Box::new(yes), Box::new(drop_ask(cx)));
-            c.description = words(if entry.mail.is_some() || entry.signed_out {
-                "Its servers and messages go from this PC. To read its private messages again you need another device with this account, or its 24 words.".to_string()
-            } else {
-                format!("{name} is only on this PC. Without its 24 words, nobody can get it back.")
-            });
+            c.description = words(entry.before_removing("this PC"));
             c.secondary = Some((
                 "Show the words".into(),
                 Box::new(cx.listener(move |c, _, _, cx| {

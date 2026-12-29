@@ -7,6 +7,7 @@ mod picture_worker;
 mod media_worker;
 mod call_motion;
 mod fade;
+mod mini_motion;
 mod dms_later;
 mod lazy;
 mod reduced_motion;
@@ -5300,6 +5301,7 @@ impl Client {
         let (now, muted) = {
             let call = self.call_server().0;
             let st = call.lock().expect("ui state");
+            screen_share_settings::set_video_max(st.video_max);
             (call_permissions::May::now(&st), st.muted)
         };
         let before = std::mem::replace(&mut *LAST.lock().unwrap(), now.clone());
@@ -13392,7 +13394,7 @@ impl Render for Client {
                         .left(px(chat_left))
                         .flex()
                         .opacity((1.0 - covered) * (1.0 - 0.5 * drawer_cover))
-                        .child(ui::scaled(1.0 - 0.06 * covered, chat_slot))
+                        .child(ui::scaled(1.0 - 0.06 * covered, mini_motion::wrap(view.tiny(), chat_slot, window)))
                     .into_any_element();
                     let behind = voice_panel.is_some() && voice_drawn < voice_min;
                     let hidden = if behind { ((voice_min - voice_drawn) / voice_min.max(1.0)).clamp(0.0, 1.0) } else { 0.0 };

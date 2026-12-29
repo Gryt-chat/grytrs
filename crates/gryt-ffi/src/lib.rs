@@ -11,7 +11,7 @@ use gryt_core::seed::{identity_scope_for, local_identity, SEED_BYTES};
 use gryt_core::server_pins::Pins;
 use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
-use gryt_session::{dm_feeds, friends, let_in};
+use gryt_session::{dm_feeds, friends, let_in, turn};
 use gryt_session::state::ServerState;
 use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
@@ -19,6 +19,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
 
 mod account;
+mod accounts;
 mod admin;
 mod definitions;
 mod art;
@@ -92,6 +93,7 @@ pub struct GrytSession {
     pairing: Mutex<pairing::Runs>,
     mic_test: Mutex<Option<gryt_voice_engine::Engine>>,
     video: video::Video,
+    turn: u64,
 }
 
 #[repr(C)]
@@ -606,6 +608,7 @@ impl GrytSession {
                 let push = notify::push(self.storage.as_deref().map(|s| s as &dyn Storage), host, &state.lock().expect("state"));
                 if push.off { dm::push_unregister(mls, host, &command) } else { dm::push_register(mls, host, &command, push) }
             }
+            (Some("push_leave"), _) => dm::push_leave(self.storage.clone(), &self.events, &command),
             (Some("push_unregister"), Some(Link { mls: Some(mls), host, .. })) => dm::push_unregister(mls, host, &command),
             (Some("dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "push_register" | "push_unregister"), Some(_)) => Some(json!({ "type": "error", "message": "that needs a session with storage" })),
             (Some("edit"), Some(l)) => match (text("conversation_id"), text("message_id"), text("text")) {
@@ -845,7 +848,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let opener = files.clone();
     let (links, listed, told, done) = (files.clone(), state.clone(), phone.events.clone(), closing.clone());
     // The list's picture links lapse 5 to 10 minutes after signing, so it's re-sent every 4.
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let mut waited = 0;
         while !done.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_secs(1));
@@ -882,7 +885,7 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
     let token = upload.clone();
     let mut known_pins = shared_pins.as_ref().map(|p| p.lock().expect("pins").clone()).unwrap_or_default();
     let (stop, guarded_state, told_failure) = (closing.clone(), state.clone(), events.clone());
-    std::thread::spawn(move || guarded(&stop, &guarded_state, &told_failure, move || {
+    turn::spawn(move || guarded(&stop, &guarded_state, &told_failure, move || {
         let (_idle_tx, mut idle) = unbounded_channel();
         let secure = secure.unwrap_or_else(|| rt.block_on(lookup::pick_secure(&host, storage.as_deref().map(|s| s as &dyn Storage))));
         // shortcut: renewed once per connect, so a certificate that lapses mid-connection waits for the next one.
@@ -1491,7 +1494,7 @@ pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const G
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default(), turn: turn::current() })),
         _ => std::ptr::null_mut(),
     }
 }
@@ -1508,7 +1511,7 @@ pub extern "C" fn gryt_session_send_json(session: *mut GrytSession, command_json
     // SAFETY: a pointer from gryt_session_new that hasn't been freed, or NULL.
     let (Some(session), Some(command)) = (unsafe { session.as_ref() }, parse(command_json)) else { return -1 };
     // A panic can't unwind out of extern "C": uncaught, it would abort the whole app.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.handle(command))).map_or(-1, |()| 0)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| turn::during(session.turn, || session.handle(command)))).map_or(-1, |()| 0)
 }
 
 #[unsafe(no_mangle)]
@@ -1560,6 +1563,12 @@ pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
     let languages: Vec<Value> = lang::available(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
     let answer = json!({ "code": code, "languages": languages, "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gryt_accounts(request_json: *const c_char) -> *mut c_char {
+    let Some(ask) = parse(request_json) else { return std::ptr::null_mut() };
+    CString::new(accounts::answer(&ask).to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
 #[unsafe(no_mangle)]
