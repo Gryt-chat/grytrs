@@ -5300,6 +5300,7 @@ impl Client {
         let (now, muted) = {
             let call = self.call_server().0;
             let st = call.lock().expect("ui state");
+            screen_share_settings::set_video_max(st.video_max);
             (call_permissions::May::now(&st), st.muted)
         };
         let before = std::mem::replace(&mut *LAST.lock().unwrap(), now.clone());
