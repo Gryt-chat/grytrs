@@ -12,7 +12,7 @@ private func rgba(_ hex: String) -> (Double, Double, Double, Double)? {
     return (Double(rgb >> 16 & 0xff) / 255, Double(rgb >> 8 & 0xff) / 255, Double(rgb & 0xff) / 255, a)
 }
 
-private func color(_ hex: String?) -> Color? {
+func color(_ hex: String?) -> Color? {
     hex.flatMap(rgba).map { Color(.sRGB, red: $0.0, green: $0.1, blue: $0.2, opacity: $0.3) }
 }
 

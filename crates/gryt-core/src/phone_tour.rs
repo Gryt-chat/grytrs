@@ -25,7 +25,7 @@ pub const STEPS: [Step; 4] = [
 ];
 
 pub const OWNER_STEPS: [Step; 4] = [
-    step("owner-menu", "server-switcher", "Your server's settings are here", "Hold the server's name for its menu. Server settings is in there.", "open", Some("tab:server")),
+    step("owner-menu", "server-menu", "Your server's settings are here", "Tap the server's name for its menu. Server settings is in there.", "open", Some("tab:server")),
     step("owner-invites", "server-settings-invites", "Invites let people in", "Make a code to share with friends, and see who has used it.", "open", Some("server-settings")),
     step("owner-emojis", "server-settings-emoji", "Your server's own emoji", "Add pictures everyone here can use in messages and reactions.", "open", None),
     step("owner-roles", "server-settings-roles", "Roles decide who can do what", "Give your moderators what they need here, and keep the rest for yourself.", "wink", None),

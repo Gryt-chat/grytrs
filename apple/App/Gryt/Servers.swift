@@ -22,6 +22,7 @@ struct JoinedServer: Codable, Equatable, Identifiable {
     var host: String
     var name: String
     var secure: Bool?
+    var look: ServerLook?
     var id: String { host }
 }
 
@@ -212,6 +213,7 @@ final class ServerConnection {
     var onThemeWorn: (String?) -> Void = { _ in }
     var onApproveAsk: (ApproveAsk) -> Void = { _ in }
     var onOpenDm: (String) -> Void = { _ in }
+    var onLook: (ServerLook) -> Void = { _ in }
     var onCallEnded: (String, String?) -> Void = { _, _ in }
     var onMuted: (String, Bool) -> Void = { _, _ in }
     var onRing: (Ring) -> Void = { _ in }
@@ -963,6 +965,7 @@ final class ServerConnection {
             rights = r
         case let .serverSettings(o):
             overview = o
+            onLook(o.look)
         case let .invites(list):
             inviteList = list
         case let .bans(loaded, list):
@@ -1131,6 +1134,7 @@ final class Shell {
     var settingsOpen = false
     var settingsPath: [AdminPage] = []
     var menuFor: JoinedServer?
+    var leaving: JoinedServer?
     var channelEditing: ChannelEditing?
     var toast: Toast?
     var approveAsks: [(host: String, ask: ApproveAsk)] = []
@@ -1808,6 +1812,10 @@ final class Shell {
         connection.onName = { [weak self] name in
             guard let self, let i = servers.firstIndex(where: { $0.host == server.host }), servers[i].name != name else { return }
             servers[i].name = name
+        }
+        connection.onLook = { [weak self] look in
+            guard let self, let i = servers.firstIndex(where: { $0.host == server.host }), servers[i].look != look else { return }
+            servers[i].look = look
         }
         connection.onChatError = { [weak self] in self?.show($0) }
         connection.onThemeWorn = { [weak self] in self?.themeWorn($0) }

@@ -43,6 +43,22 @@ struct ServerIcon: View {
     }
 }
 
+private struct ServerBanner: View {
+    let look: ServerLook?
+
+    var body: some View {
+        if let look, let art = look.banner.flatMap(URL.init(string:)) {
+            Theme.surfaceRaised
+                .overlay { ServerImage(url: art) { $0.resizable().scaledToFill() } waiting: { _ in Color.clear } }
+                .overlay { if let video = look.video.flatMap(URL.init(string:)) { BannerVideo(url: video).id(video) } }
+                .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.06), location: 0.3), .init(color: .black.opacity(0.72), location: 1)], startPoint: .top, endPoint: .bottom) }
+                .allowsHitTesting(false).accessibilityHidden(true)
+        } else if let look, let fill = color(look.colour) {
+            fill
+        }
+    }
+}
+
 private struct ServerHeader: View {
     @Environment(Shell.self) private var shell
     @Environment(\.twoPane) private var twoPane
@@ -51,34 +67,35 @@ private struct ServerHeader: View {
     let connection: ServerConnection
 
     var body: some View {
+        let look = server.look, art = look?.banner != nil
+        let ink = art ? Color.white : color(look?.ink)
         HStack(spacing: 8) {
-            Button { if twoPane { shell.menuFor = server } else { shell.switcherOpen = true } } label: {
-                HStack(spacing: 8) {
-                    if !twoPane { ServerIcon(server: server, size: 44).opacity(isError ? 0.6 : 1) }
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 6) {
-                            Text(server.name).font(Theme.font(24, 700)).tracking(-0.4).foregroundStyle(Theme.text).lineLimit(1)
-                            if !twoPane { IconView(.caretDownBold, size: 18, color: Theme.muted) }
-                        }
-                        if let line {
-                            HStack(spacing: 6) {
-                                Circle().fill(line.colour).frame(width: 8, height: 8)
-                                Text(line.text).font(Theme.font(13, 500)).foregroundStyle(line.colour).lineLimit(1)
-                            }
-                        } else if online > 0 {
-                            Text("\(online) online").font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1)
-                        }
+            if !twoPane {
+                Button { shell.switcherOpen = true } label: { ServerIcon(server: server, size: 44).opacity(isError ? 0.6 : 1) }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel("Switch server")
+                    .tourTarget("server-switcher")
+            }
+            Menu { ServerActions(server: server, menu: true) } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        Text(server.name).font(Theme.font(24, 700)).tracking(-0.4).foregroundStyle(ink ?? Theme.text).lineLimit(1)
+                        IconView(.caretDownBold, size: 18, color: ink ?? Theme.muted)
                     }
-                    Spacer(minLength: 0)
+                    if let line {
+                        HStack(spacing: 6) {
+                            Circle().fill(line.colour).frame(width: 8, height: 8)
+                            Text(line.text).font(Theme.font(13, 500)).foregroundStyle(ink ?? line.colour).lineLimit(1)
+                        }
+                    } else if online > 0 {
+                        Text("\(online) online").font(Theme.font(13)).foregroundStyle(ink ?? Theme.muted).lineLimit(1)
+                    }
                 }
-                .padding(4)
-                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .holds { shell.menuFor = server }
-            .accessibilityLabel("\(server.name). Switch server, or hold for more")
-            .tourTarget("server-switcher")
+            .accessibilityLabel("\(server.name). Server menu")
+            .tourTarget("server-menu")
 
             if !membersColumn {
                 Button { shell.membersOpen = true } label: {
@@ -92,6 +109,10 @@ private struct ServerHeader: View {
                 .accessibilityLabel("Who's about")
             }
         }
+        .padding(ink == nil ? EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 0) : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+        .frame(height: art ? 128 : nil, alignment: .bottom)
+        .background { ServerBanner(look: look).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg)) }
+        .animation(.easeOut(duration: 0.25), value: look)
         .padding(.top, 6)
         .padding(.bottom, 8)
         .padding(.horizontal, 12)

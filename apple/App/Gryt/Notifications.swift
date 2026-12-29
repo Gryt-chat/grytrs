@@ -2,10 +2,10 @@ import AVFoundation
 import Gryt
 import SwiftUI
 
-private let levels = [("all", "Everything"), ("mentions", "Only mentions"), ("none", "Nothing")]
+let notifyLevels = [("all", "Everything"), ("mentions", "Only mentions"), ("none", "Nothing")]
 private let loudness = ["none": 0, "mentions": 1, "all": 2]
 
-private func levelLabel(_ level: String) -> String { levels.first { $0.0 == level }?.1 ?? level }
+private func levelLabel(_ level: String) -> String { notifyLevels.first { $0.0 == level }?.1 ?? level }
 
 struct NotificationsScreen: View {
     @Environment(Shell.self) private var shell
@@ -20,7 +20,7 @@ struct NotificationsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Section("Notification level", hint: "Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.") {
-                        ForEach(levels, id: \.0) { value, label in
+                        ForEach(notifyLevels, id: \.0) { value, label in
                             ChoiceRow(label: label, hint: nil, chosen: global == value) { shell.setNotify(.notifySet(host: nil, level: value)) }
                         }
                     }
@@ -61,7 +61,7 @@ struct NotificationsScreen: View {
         .onDisappear { preview?.stop() }
         .confirmationDialog(picking?.name ?? "", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), titleVisibility: .visible, presenting: picking) { server in
             Button("Default") { shell.setNotify(.notifySet(host: server.host, level: nil)) }
-            ForEach(levels, id: \.0) { value, label in
+            ForEach(notifyLevels, id: \.0) { value, label in
                 Button(label) { shell.setNotify(.notifySet(host: server.host, level: value)) }
             }
         } message: { _ in Text("Notifications") }

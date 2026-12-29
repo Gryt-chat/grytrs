@@ -113,9 +113,19 @@ pub fn rights(st: &ServerState) -> Value {
     json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs })
 }
 
-pub fn settings(st: &ServerState, host: &str, saved: bool) -> Value {
+// What the server's name stands on: its banner, or its own colour with a readable ink.
+fn look(o: &gryt_session::state::Overview, host: &str, secure: bool) -> Value {
+    let root = format!("{}://{host}", if secure { "https" } else { "http" });
+    let version = o.banner.clone().flatten();
+    let video = version.as_deref().filter(|v| gryt_core::server_overview::art_is_video(v)).map(|v| format!("{root}/banner/video?v={v}"));
+    let colour = o.banner_colour.as_deref().filter(|_| version.is_none()).and_then(gryt_core::links::parse_hex).map(|c| format!("#{c:06x}"));
+    let ink = colour.as_deref().map(gryt_core::theme::editor::readable_on);
+    json!({ "banner": version.map(|v| format!("{root}/banner?v={v}")), "video": video, "colour": colour, "ink": ink })
+}
+
+pub fn settings(st: &ServerState, host: &str, secure: bool, saved: bool) -> Value {
     let o = &st.overview;
-    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None) })
+    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None), "look": look(o, host, secure) })
 }
 
 pub fn invites(st: &ServerState, host: &str) -> Value {
@@ -250,5 +260,18 @@ mod tests {
         assert_eq!((payload["maxUses"].clone(), payload["customCode"].clone()), (json!(1000), json!("hithere")));
         assert_eq!(handle(&tx, &st, &json!({ "type": "report_user", "server_user_id": "bo", "reason": "   " })).unwrap()["type"], "error");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_banner_hides_the_colour_and_only_a_moving_one_has_a_video() {
+        let mut o = gryt_session::state::Overview { banner_colour: Some("#FFEE88".into()), ..Default::default() };
+        let plain = super::look(&o, "h", true);
+        assert_eq!((plain["colour"].as_str(), plain["banner"].is_null()), (Some("#ffee88"), true));
+        assert!(plain["ink"].is_string());
+        o.banner = Some(Some("7".into()));
+        let still = super::look(&o, "h", false);
+        assert_eq!((still["banner"].as_str(), still["video"].is_null(), still["colour"].is_null()), (Some("http://h/banner?v=7"), true, true));
+        o.banner = Some(Some("8-video".into()));
+        assert_eq!(super::look(&o, "h", true)["video"], "https://h/banner/video?v=8-video");
     }
 }
