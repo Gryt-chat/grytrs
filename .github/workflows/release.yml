@@ -37,7 +37,7 @@ concurrency:
 
 env:
   # The voice helper is built from this commit of Gryt-chat/voice. Move it on purpose, not by tag.
-  VOICE_REF: a81292b9634b146dc79cbe5074bfb72eb9c3ed96
+  VOICE_REF: 583b94642ccf9e25eb29fac03526a419bd4bc23f
 
 jobs:
   prepare:
