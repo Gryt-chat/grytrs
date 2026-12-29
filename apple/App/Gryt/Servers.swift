@@ -1182,8 +1182,27 @@ final class Shell {
         then?()
     }
 
+    // Before anything connects or asks for a name, which would make new ones.
+    private static func takeOldApp(_ defaults: UserDefaults) {
+        guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return }
+        do {
+            if let old = try OldApp.carryOver(), defaults.data(forKey: "gryt.servers") == nil {
+                defaults.set(try JSONEncoder().encode(old.servers.map { JoinedServer(host: $0.host, name: $0.name, secure: $0.secure) }), forKey: "gryt.servers")
+                defaults.set(old.active, forKey: "gryt.activeServer")
+                defaults.set(old.welcome, forKey: "gryt.welcome")
+                defaults.set(old.tour, forKey: "gryt.onboardingTour")
+                defaults.set(old.lastChannels, forKey: "gryt.lastChannels")
+                defaults.set(old.pushToTalk, forKey: "gryt.pushToTalk")
+            }
+            defaults.set(true, forKey: "gryt.oldAppTaken")
+        } catch {
+            NSLog("The old app's data couldn't be read: \(error)")
+        }
+    }
+
     init() {
         let defaults = UserDefaults.standard
+        Self.takeOldApp(defaults)
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")

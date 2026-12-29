@@ -18,12 +18,14 @@ public final class DeviceStorage: @unchecked Sendable {
 
     private let directory: URL
     private let service: String
+    private let oldService: String
     private let lock = NSLock()
     private var synced = false
 
-    public init(directory: URL, keychainService: String) {
+    public init(directory: URL, keychainService: String, oldService: String = "app") {
         self.directory = directory
         service = keychainService
+        self.oldService = oldService
         let written = FileManager.default.subpaths(atPath: directory.path(percentEncoded: false)) ?? []
         for key in written where !DeviceStorage.backedUp.contains(key) { try? DeviceStorage.excludeFromBackup(file(key)) }
     }
@@ -117,12 +119,39 @@ public final class DeviceStorage: @unchecked Sendable {
             return (status, local)
         }
         guard status == errSecItemNotFound else { return (status, nil) }
+        // The old app's own copy comes before the backup: where the two differ, it used its own.
+        let (oldStatus, old) = readOld("gryt.identity.seed")
+        guard oldStatus == errSecSuccess || oldStatus == errSecItemNotFound else { return (oldStatus, nil) }
+        if let old {
+            guard let seed = DeviceStorage.bytes(old) else { return (errSecDecode, nil) }
+            let added = add(seed, synced: false)
+            guard added == errSecSuccess else { return (added, nil) }
+            synced = [errSecSuccess, errSecDuplicateItem].contains(add(seed, synced: true))
+            return (added, seed)
+        }
         let (backup, hex) = read(synced: true)
         if backup == errSecItemNotFound { return (errSecSuccess, nil) }
         guard let hex else { return (backup, nil) }
         guard let seed = DeviceStorage.bytes(hex) else { return (errSecDecode, nil) }
         let added = add(seed, synced: false)
         return added == errSecSuccess ? (added, seed) : (added, nil)
+    }
+
+    // expo-secure-store's item; the plain service name is from its versions before 12.
+    private func readOld(_ key: String) -> (OSStatus, Data?) {
+        for name in ["\(oldService):no-auth", oldService] {
+            let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: name, kSecAttrAccount: Data(key.utf8), kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]
+            var found: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &found)
+            if status != errSecItemNotFound { return (status, found as? Data) }
+        }
+        return (errSecItemNotFound, nil)
+    }
+
+    func oldItem(_ key: String) throws -> Data? {
+        let (status, data) = readOld(key)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        return data
     }
 
     // With a seed already here this is a restore from words, the one time the backup is overwritten.
