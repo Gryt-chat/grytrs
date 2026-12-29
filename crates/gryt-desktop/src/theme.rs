@@ -691,8 +691,24 @@ fn mapped_alpha(hex: u32) -> Option<u32> {
     TABLE.read().expect("theme table").as_ref().and_then(|t| t.alpha.get(&hex).copied())
 }
 
+// A table formats a few hundred var names, and previews ask for one per colour on every frame.
+fn table_for(vars: &std::collections::BTreeMap<String, String>) -> std::rc::Rc<Table> {
+    type Recent = Vec<(std::collections::BTreeMap<String, String>, std::rc::Rc<Table>)>;
+    thread_local!(static RECENT: std::cell::RefCell<Recent> = const { std::cell::RefCell::new(Vec::new()) });
+    RECENT.with_borrow_mut(|recent| {
+        let hit = match recent.iter().position(|(v, _)| v == vars) {
+            Some(i) => recent.remove(i),
+            None => (vars.clone(), std::rc::Rc::new(build(vars))),
+        };
+        let table = hit.1.clone();
+        recent.insert(0, hit);
+        recent.truncate(4);
+        table
+    })
+}
+
 pub fn scoped<R>(vars: &std::collections::BTreeMap<String, String>, light: bool, build: impl FnOnce() -> R) -> R {
-    let before = SCOPED.replace(Some(std::rc::Rc::new(self::build(vars))));
+    let before = SCOPED.replace(Some(table_for(vars)));
     let was = SCOPED_LIGHT.replace(Some(light));
     let out = build();
     SCOPED.set(before);
