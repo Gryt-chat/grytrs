@@ -110,7 +110,7 @@ impl Client {
         let (editing, inbox, online) = {
             let mut st = self.shared.lock().expect("ui state");
             let editing = st.readme.edit.as_ref().and_then(|e| e.page_id.clone());
-            (editing, std::mem::take(&mut st.readme.drafts), st.status == "joined")
+            (editing, std::mem::take(&mut st.readme.drafts), st.connected())
         };
         if editing.as_deref() != Some(page_id.as_str()) {
             return self.end_draft(cx);

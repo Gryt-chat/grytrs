@@ -77,10 +77,6 @@ impl Client {
     }
 }
 
-fn joined(st: &Shared) -> bool {
-    st.status == "joined" && !st.failed
-}
-
 fn found(st: &Shared, hit: SearchHit, channel: Option<String>) -> Found {
     let member = st.members.iter().find(|m| m.id == hit.sender_server_id);
     Found {
@@ -147,7 +143,7 @@ pub fn ask_servers(this: &Client) {
     }
     for server in &this.servers {
         let mut st = server.shared.lock().expect("ui state");
-        if joined(&st) {
+        if st.connected() {
             let ask = st.state.ask_search(SearchRequest { query: query.clone(), limit: PER_SERVER, ..Default::default() }, false);
             let _ = server.commands.send(ask);
         }
@@ -175,7 +171,7 @@ fn results(this: &Client, view: &Shared, query: &str) -> Results {
         let st = server.shared.lock().expect("ui state");
         let tab = &st.search_answers.tabs[0];
         searching |= tab.loading;
-        if !joined(&st) || tab.error.is_some() {
+        if !st.connected() || tab.error.is_some() {
             missed.push(crate::dm_feeds::store().name(&server.host));
         }
         messages.extend(tab.items.iter().filter(|h| h.sender_server_id != "system").filter_map(|h| {
