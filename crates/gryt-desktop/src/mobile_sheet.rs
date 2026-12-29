@@ -45,6 +45,7 @@ pub fn sheet(side: Side, body: AnyElement, window_h: f32, closing: f32, cx: &mut
         .id("sheet")
         .absolute()
         .inset_0()
+        .occlude()
         .child(
             div()
                 .id("sheet-backdrop")
@@ -105,7 +106,17 @@ pub fn voice_sheet(view: &Shared, window_h: f32, cx: &mut Context<Client>) -> Op
     if held <= 0.0 {
         return None;
     }
+    let room = view.in_voice.clone().filter(|id| view.channels.iter().any(|c| c.id == *id && c.text_in_voice));
+    let chat = room.map(|id| {
+        let open = move |c: &mut Client| {
+            c.open_channel(&id);
+            c.close_voice_sheet();
+            c.shared.lock().expect("ui state").tiny_home = false;
+        };
+        div().absolute().top(px(20.0)).right(px(20.0)).child(crate::phone_size::round("voice-open-chat", gryt_core::lang::tr("Open the chat"), icons::CHAT_TEARDROP_TEXT_FILL, 20.0, open, cx))
+    });
     let body = div()
+        .relative()
         .flex()
         .flex_1()
         .overflow_hidden()
@@ -118,6 +129,7 @@ pub fn voice_sheet(view: &Shared, window_h: f32, cx: &mut Context<Client>) -> Op
             0.0,
             cx,
         ))
+        .children(chat)
         .into_any_element();
     Some(sheet(Side::Bottom, body, window_h, if view.voice_sheet { 0.0 } else { 1.0 - held }, cx))
 }

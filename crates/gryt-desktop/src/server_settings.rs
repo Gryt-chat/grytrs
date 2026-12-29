@@ -2,6 +2,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 
+use gryt_core::lang::tr;
 use gryt_core::server_settings as ss;
 
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -19,6 +20,100 @@ fn glyph(value: &str) -> &'static str {
         "moderation" => icons::FLAG_FILL,
         "integrations" => icons::ROBOT_FILL,
         _ => icons::HARD_DRIVES_FILL,
+    }
+}
+
+fn content(c: &Client, view: &Shared, open: Option<(ss::Tab, ss::Page)>, emoji: &crate::emoji_upload::Fields<'_>, overview: &crate::server_overview::Fields, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::Div {
+    let page = page(c, view, open, emoji, overview, scroll, cx);
+    let page = div().relative().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(crate::ui::scrollbar("server-settings-page-bar", scroll));
+    let footer = (open.is_some_and(|(_, p)| p.shows.starts_with("settings-")) && holds(view, gryt_core::server_overview::NEEDS)).then(|| crate::server_details::footer(view, overview, cx));
+    let roles_footer = open.is_some_and(|(_, p)| p.shows == "role-editor").then(|| crate::server_details::roles_footer(view, overview, cx));
+    div().flex().flex_col().gap_3().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(footer).children(roles_footer)
+}
+
+const PAGE: &str = "server-settings";
+const SUB: &str = "server-settings-sub";
+
+fn to_list(c: &mut Client) {
+    c.shared.lock().expect("ui state").server_settings_tab.clear();
+}
+
+// In a phone-sized window the settings are a page with a list, and each part slides in over it.
+pub fn phone_page(c: &Client, view: &Shared, emoji: &crate::emoji_upload::Fields<'_>, overview: &crate::server_overview::Fields, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
+    thread_local!(static SHOWN: crate::chat_motion::Ghost<Shared> = const { crate::chat_motion::Ghost::new() });
+    thread_local!(static LAST: std::cell::RefCell<(String, String)> = Default::default());
+    let live = view.server_settings_open;
+    let p = crate::pages::slide(PAGE, live);
+    let view = &SHOWN.with(|g| g.hold(live.then(|| view.clone()), p)).filter(|_| p > 0.0)?;
+    let inside = !view.server_settings_tab.is_empty();
+    let q = crate::pages::slide(SUB, inside);
+    if inside {
+        let at = (view.server_settings_tab.clone(), view.server_settings_page.clone());
+        if LAST.replace(at.clone()) != at {
+            scroll.set_offset(gpui::Point::default());
+        }
+    }
+    if live {
+        crate::confirm_dialog::escape_closes(cx, move |c, _, cx| if inside { to_list(c) } else { c.ask_close_server_settings(cx) });
+    }
+    let has = |p: &str| holds(view, p);
+    let hosted = view.cloud_usage.is_some() || crate::embedded_server::hosted_at(&view.host).is_some();
+    let tabs = ss::visible(view.permissions_known, &has, hosted);
+    let sheet = || div().flex().flex_col().flex_1().min_w(px(0.0)).h_full().bg(rgb(t::BG)).text_color(rgb(t::TEXT));
+    let list = |cx: &mut Context<Client>| {
+        let may = ss::can_manage(view.permissions_known, has, hosted);
+        let none = (!may).then(|| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ss::NO_PERMISSIONS));
+        let rows = div().id("server-settings-list").size_full().flex().flex_col().gap_5().px_4().pt_3().pb_6().overflow_y_scroll().children(none).children(may.then(|| groups(view, &tabs, cx)).unwrap_or_default()).child(versions(view, cx));
+        let back = |c: &mut Client, _: &mut gpui::Window, cx: &mut Context<Client>| c.ask_close_server_settings(cx);
+        sheet().child(crate::pages::header("server-settings-back", ss::TITLE, back, cx)).child(ui::with_bar("server-settings-list-bar", rows).flex_1()).into_any_element()
+    };
+    let part = |cx: &mut Context<Client>| {
+        let (tab, page) = LAST.with_borrow(Clone::clone);
+        let open = ss::settle(&tabs, &tab, &page, view.permissions_known, &has);
+        let label = open.map_or(ss::TITLE, |(_, p)| p.label);
+        sheet().child(crate::pages::header("server-settings-sub-back", label, |c, _, _| to_list(c), cx)).child(content(c, view, open, emoji, overview, scroll, cx).pr_4().pt_3().pb_4()).into_any_element()
+    };
+    let page = crate::pages::over(q, list, part, cx);
+    Some(if inside {
+        crate::pages::cover(SUB, p, page, |c, _, _| to_list(c), cx)
+    } else {
+        crate::pages::cover(PAGE, p, page, |c, _, cx| c.ask_close_server_settings(cx), cx)
+    })
+}
+
+fn groups(view: &Shared, tabs: &[ss::Tab], cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let has = |p: &str| holds(view, p);
+    let mut out = Vec::new();
+    let mut alone = Vec::new();
+    for tab in tabs {
+        let pages = ss::pages(view.permissions_known, &has, tab);
+        let mut row = |icon: &'static str, page: &ss::Page| {
+            let (tab, page, label) = (tab.value, page.value, page.label);
+            crate::you::row(format!("server-settings-{tab}-{page}"), icon, tr(label), move |c, _, cx| c.set_server_settings_tab(tab, page, cx), cx)
+        };
+        if let [only] = pages[..] {
+            alone.push(row(glyph(tab.value), &only));
+            continue;
+        }
+        let rows = pages.iter().map(|p| row(page_glyph(tab.value, p.value), p)).collect();
+        out.push(crate::you::group(Some(tr(tab.label)), crate::phone_size::plate(rows)));
+    }
+    out.insert(0, crate::you::group(None, crate::phone_size::plate(alone)));
+    out
+}
+
+fn page_glyph(tab: &str, page: &str) -> &'static str {
+    match page {
+        "uploads" => icons::CLOUD_ARROW_UP_FILL,
+        "chat" => icons::CHATS_TEARDROP_FILL,
+        "joining" => icons::SIGN_IN_FILL,
+        "waiting" => icons::CLOCK_FILL,
+        "channels" => icons::LOCK_FILL,
+        "bans" => icons::PROHIBIT_FILL,
+        "audit" => icons::LIST_CHECKS_FILL,
+        "webhooks" => icons::PLUGS_FILL,
+        "discord" => icons::DISCORD_LOGO,
+        _ => glyph(tab),
     }
 }
 
@@ -95,11 +190,7 @@ pub fn dialog(
     } else {
         let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
         let rail = rail(view, &tabs, open, &pages, drawer, cx);
-        let page = page(c, view, open, emoji, overview, scroll, cx);
-        let page = div().relative().flex().flex_col().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(crate::ui::scrollbar("server-settings-page-bar", scroll));
-        let footer = (open.is_some_and(|(_, p)| p.shows.starts_with("settings-")) && holds(view, gryt_core::server_overview::NEEDS)).then(|| crate::server_details::footer(view, overview, cx));
-        let roles_footer = open.is_some_and(|(_, p)| p.shows == "role-editor").then(|| crate::server_details::roles_footer(view, overview, cx));
-        let page = div().flex().flex_col().gap_3().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(page).children(footer).children(roles_footer).into_any_element();
+        let page = content(c, view, open, emoji, overview, scroll, cx).into_any_element();
         card = card.child(if drawer {
             crate::settings_drawer::layer(view.settings_drawer_open, page, rail, w - 2.0 * 20.0, cx)
         } else {
@@ -192,20 +283,11 @@ fn rail(
         }
     }
 
-    rail.child(list).child(
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .px_4()
-            .py_3()
-            .font_family(t::font_mono())
-            .text_size(px(t::TEXT_XS))
-            .line_height(px(16.0))
-            .text_color(rgb(t::MUTED))
-            .children(version_lines(view, cx)),
-    )
-    .into_any_element()
+    rail.child(list).child(versions(view, cx)).into_any_element()
+}
+
+fn versions(view: &Shared, cx: &mut Context<Client>) -> gpui::Div {
+    div().flex().flex_col().gap_1().px_4().py_3().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).children(version_lines(view, cx))
 }
 
 fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
@@ -382,6 +464,9 @@ pub fn shown(view: &Shared) -> Option<&'static str> {
 }
 
 pub fn page_width(view: &Shared) -> f32 {
+    if view.tiny() {
+        return view.window_width() as f32 - 2.0 * 16.0;
+    }
     ss::width(view.window_width() as f32) - 2.0 * 20.0 - RAIL - 2.0 * 16.0
 }
 
