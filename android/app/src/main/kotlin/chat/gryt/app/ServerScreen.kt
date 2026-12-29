@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import org.json.JSONObject
 
 
@@ -213,6 +214,11 @@ private val LABEL_MAX = 220.dp
 
 private fun ServerConnection.waitingIn(id: String) = (unread[id] ?: 0) + (threadUnreadIn[id] ?: 0) to (mentions[id] ?: 0)
 
+private fun moves(connection: ServerConnection, row: SidebarRow?): List<SheetOption> {
+    fun move(up: Boolean) = connection.ask(JSONObject(mapOf("type" to "sidebar_move", "id" to row?.id, "up" to up)))
+    return listOfNotNull(SheetOption(tr("Move up")) { move(true) }.takeIf { row?.up == true }, SheetOption(tr("Move down")) { move(false) }.takeIf { row?.down == true })
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderRow(shell: Shell, connection: ServerConnection, row: SidebarRow, closed: Boolean) {
@@ -224,7 +230,7 @@ private fun FolderRow(shell: Shell, connection: ServerConnection, row: SidebarRo
     val hold = {
         val read = SheetOption("Mark as read") { inside.forEach(connection::markRead) }.takeIf { unread + mentions > 0 }
         val create = SheetOption("Create channel in this folder") { shell.channelEditing = ChannelEditing(folder = row.id) }.takeIf { connection.managesChannels }
-        listOfNotNull(read, create).takeIf { it.isNotEmpty() }?.let { shell.sheet = Sheet(name, null, it) }
+        (listOfNotNull(read, create) + moves(connection, row)).takeIf { it.isNotEmpty() }?.let { shell.sheet = Sheet(name, null, it) }
         Unit
     }
     Row(
@@ -262,6 +268,7 @@ private fun ChannelCard(shell: Shell, connection: ServerConnection, block: ListB
                         SheetOption("Notifications") { connection.ask(JSONObject(mapOf("type" to "notify_menu", "conversation_id" to channel.id))) },
                         SheetOption("Edit channel") { shell.channelEditing = ChannelEditing(channel) }.takeIf { manages },
                         SheetOption("Channel permissions") { connection.openScope(channel) }.takeIf { manages },
+                    ) + moves(connection, connection.sidebar.find { it.channelId == channel.id }) + listOfNotNull(
                         SheetOption("Delete channel", destructive = true) { shell.sheet = deleteChannel(connection, channel) }.takeIf { manages },
                     ))
                 },

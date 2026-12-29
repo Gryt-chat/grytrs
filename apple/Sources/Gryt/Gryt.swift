@@ -12,6 +12,7 @@ public enum Command: Encodable, Sendable {
     case channelPoster(channelId: String, server: String, width: Double, height: Double, scale: Double, light: Bool)
     case channelSave(channelId: String?, name: String, kind: String, description: String, folder: String? = nil)
     case channelDelete(channelId: String)
+    case sidebarMove(id: String, up: Bool)
     case scopeChoose(value: String)
     case scopeRole(roleId: String)
     case scopeCell(roleId: String, permission: String)
@@ -160,7 +161,7 @@ public enum Command: Encodable, Sendable {
     case memberCard(memberId: String, width: Double, cardHeight: Double?, scale: Double, light: Bool, surface: String)
 
     private enum Key: String, CodingKey {
-        case dir, saving, previews, from, older, through, pictures, accept
+        case dir, saving, previews, from, older, through, pictures, accept, up
         case replyTo = "reply_to"
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
@@ -250,6 +251,10 @@ public enum Command: Encodable, Sendable {
         case let .channelDelete(channelId):
             try c.encode("channel_delete", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
+        case let .sidebarMove(id, up):
+            try c.encode("sidebar_move", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(up, forKey: .up)
         case let .scopeOpen(channelId):
             try c.encode("scope_open", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
@@ -1666,9 +1671,11 @@ public struct SidebarRow: Decodable, Sendable, Equatable, Identifiable {
     public let label: String?
     public let spacerHeight: Double?
     public let channel: Room?
+    public let up: Bool?
+    public let down: Bool?
 
     public init(id: String, channelId: String) {
-        (self.id, kind, depth, parent, label, spacerHeight, channel) = (id, "channel", 0, nil, nil, nil, Room(id: channelId, voice: []))
+        (self.id, kind, depth, parent, label, spacerHeight, channel, up, down) = (id, "channel", 0, nil, nil, nil, Room(id: channelId, voice: []), nil, nil)
     }
 }
 

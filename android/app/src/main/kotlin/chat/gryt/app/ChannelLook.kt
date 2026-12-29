@@ -70,7 +70,7 @@ data class WebhookCard(
     val fields: List<Pair<String, String>>, val thumbnail: String?, val image: String?, val footer: String?, val timestamp: String?,
 )
 
-data class SidebarRow(val id: String, val kind: String, val depth: Int = 0, val parent: String? = null, val label: String? = null, val spacer: Int? = null, val channelId: String? = null)
+data class SidebarRow(val id: String, val kind: String, val depth: Int = 0, val parent: String? = null, val label: String? = null, val spacer: Int? = null, val channelId: String? = null, val up: Boolean = false, val down: Boolean = false)
 
 // The list the way it's cut up on screen: runs of channels in one card, with folders, lines and gaps between them.
 data class ListBlock(val row: SidebarRow, val channels: List<Channel> = emptyList())
@@ -98,6 +98,7 @@ fun channelLook(o: JSONObject) = ChannelLook(
 
 fun sidebarRow(o: JSONObject) = SidebarRow(
     o.getString("id"), o.optString("kind"), o.optInt("depth"), o.text("parent"), o.text("label"), o.optInt("spacer_height", -1).takeIf { it >= 0 }, o.optJSONObject("channel")?.getString("id"),
+    o.optBoolean("up"), o.optBoolean("down"),
 )
 
 fun channelPoster(o: JSONObject): ChannelPoster {
