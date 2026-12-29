@@ -104,9 +104,10 @@ pub fn status(store: &dyn Storage) -> Value {
     json!({ "type": "account", "signed_in": true, "sub": a.certificate.sub, "email": id["email"], "username": id["preferred_username"] })
 }
 
-pub fn sign_in_url(at: &Where, register: bool) -> (String, Pkce) {
+// `another` asks for a login even where the browser still has one from another account.
+pub fn sign_in_url(at: &Where, register: bool, another: bool) -> (String, Pkce) {
     let pkce = Pkce::new();
-    (oidc::authorize_url(&at.issuer, REDIRECT, &pkce, register, false, None), pkce)
+    (oidc::authorize_url(&at.issuer, REDIRECT, &pkce, register, another, None), pkce)
 }
 
 async fn post_form(url: &str, form: &str) -> Result<(u16, Value), String> {
