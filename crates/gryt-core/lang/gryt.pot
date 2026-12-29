@@ -5,8 +5,9 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#. Android
+#. Android, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/BottomSheet.kt
+#: crates/gryt-desktop/src/search_window.rs
 msgid "Close"
 msgstr ""
 
@@ -28,9 +29,10 @@ msgstr ""
 msgid "Friends"
 msgstr ""
 
-#. Android, iPhone, Phones
+#. Android, iPhone, Everywhere, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-ffi/src/inbox.rs
 msgid "now"
 msgstr ""
@@ -38,6 +40,7 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-core/src/invites.rs
 msgid "{count}d"
@@ -46,6 +49,7 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-core/src/invites.rs
 msgid "{count}h"
@@ -54,14 +58,16 @@ msgstr ""
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/dm_rows.rs
 #: crates/gryt-core/src/forum.rs
 #: crates/gryt-core/src/invites.rs
 msgid "{count}m"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
+#: crates/gryt-core/src/dm_rows.rs
 msgid "{count}w"
 msgstr ""
 
@@ -117,9 +123,10 @@ msgstr ""
 msgid "Results for “{query}”"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
 #: apple/App/Gryt/EmojiPicker.swift
+#: crates/gryt-desktop/src/main.rs
 msgid "Search"
 msgstr ""
 
@@ -561,8 +568,9 @@ msgstr ""
 msgid "Objects"
 msgstr ""
 
-#. Everywhere
+#. Everywhere, Desktop
 #: crates/gryt-core/src/emoji.rs
+#: crates/gryt-desktop/src/search_window.rs
 msgid "People"
 msgstr ""
 
@@ -942,6 +950,7 @@ msgstr ""
 
 #. Desktop, Phones
 #: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-desktop/src/search_window.rs
 #: crates/gryt-ffi/src/reactions.rs
 msgid "Someone"
 msgstr ""
@@ -1053,6 +1062,51 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/search_panel.rs
 msgid "{month} {day}, {year}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Chats"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Direct message"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Messages"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Not searched: {servers}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Nothing matches “{query}”."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Recent"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Results"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Searching…"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/search_window.rs
+msgid "You: "
 msgstr ""
 
 #. Phones
