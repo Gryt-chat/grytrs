@@ -326,6 +326,7 @@ msgstr "Ingenting ennå"
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
+#: crates/gryt-desktop/src/channel_sheet.rs
 #: crates/gryt-desktop/src/inbox.rs
 #: crates/gryt-desktop/src/phone_size.rs
 msgid "Notifications"
@@ -956,6 +957,22 @@ msgid "Best quality"
 msgstr "Best kvalitet"
 
 #. Desktop
+#: crates/gryt-desktop/src/channel_sheet.rs
+msgid "Mark as read"
+msgstr "Merk som lest"
+
+#. Desktop
+#: crates/gryt-desktop/src/channel_sheet.rs
+#: crates/gryt-desktop/src/panels.rs
+msgid "Pinned messages"
+msgstr "Festede meldinger"
+
+#. Desktop
+#: crates/gryt-desktop/src/channel_sheet.rs
+msgid "Search this channel"
+msgstr "Søk i kanalen"
+
+#. Desktop
 #: crates/gryt-desktop/src/chat.rs
 msgid "Add reaction"
 msgstr "Legg til reaksjon"
@@ -1117,6 +1134,7 @@ msgstr "Prøv igjen"
 #. Desktop
 #: crates/gryt-desktop/src/pages.rs
 #: crates/gryt-desktop/src/phone_size.rs
+#: crates/gryt-desktop/src/search_panel.rs
 msgid "Back"
 msgstr "Tilbake"
 

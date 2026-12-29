@@ -1624,9 +1624,7 @@ pub fn phone_page(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option
         .child(crate::pages::header("settings-back", label, crate::profile::ask_close, cx))
         .child(body.px_4().pt_3().pb_4())
         .into_any_element();
-    let page = crate::pages::pulled(NAME, page, crate::profile::ask_close, cx);
-    let sliding = crate::pages::over(p, |_| div().into_any_element(), |_| page, cx);
-    Some(div().id("settings-phone").absolute().inset_0().flex().when(p >= 1.0, |d| d.occlude()).child(sliding).into_any_element())
+    Some(crate::pages::cover(NAME, p, page, crate::profile::ask_close, cx))
 }
 
 pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {

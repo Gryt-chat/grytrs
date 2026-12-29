@@ -110,16 +110,11 @@ fn drawer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 fn aside() -> gpui::Stateful<gpui::Div> {
-    div()
-        .id("dm-info")
-        .flex()
-        .flex_none()
-        .flex_col()
-        .w(px(PANEL_WIDTH))
-        .h_full()
-        .overflow_y_scroll()
-        .rounded(px(t::radius_lg()))
-        .bg(rgb(t::NEUTRAL_2))
+    crate::phone_pages::column(div(), PANEL_WIDTH).id("dm-info").overflow_y_scroll().bg(rgb(t::NEUTRAL_2))
+}
+
+fn phone_header(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    view.tiny().then(|| crate::pages::header("dm-info-back", tr("Conversation info"), |c, _, _| crate::phone_pages::close(c), cx))
 }
 
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
@@ -144,6 +139,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
     aside()
         .gap_3()
         .p_2()
+        .children(phone_header(view, cx))
         .child(match member {
             Some(m) if view.dm_full_card => div()
                 .flex_none()
@@ -591,6 +587,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
         .px_4()
         .pb_2()
         .pt_5()
+        .children(phone_header(view, cx))
         .child(
             div()
                 .flex()

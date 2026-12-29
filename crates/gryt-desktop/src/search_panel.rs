@@ -259,6 +259,7 @@ fn chip(f: &Chip, cx: &mut Context<Client>) -> AnyElement {
 
 fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.search;
+    let phone = view.tiny();
     let tabs = searching.then(|| {
         let tab = |kind: SearchKind, label: &str| {
             let on = s.tab == kind;
@@ -303,6 +304,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                 .flex()
                 .items_center()
                 .gap_2()
+                .children(phone.then(|| crate::phone_size::round("search-back", tr("Back"), icons::CARET_LEFT_BOLD, 20.0, |c| close(c), cx)))
                 .child(
                     div()
                         .flex()
@@ -322,7 +324,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                         .children(s.filters.iter().map(|f| chip(f, cx)))
                         .child(div().flex_1().min_w(px(80.0)).text_size(px(t::TEXT_SM)).child(field.clone())),
                 )
-                .child(
+                .children((!phone).then(|| {
                     div()
                         .id("search-close")
                         .flex()
@@ -335,8 +337,8 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                                 close(this);
                                 cx.notify();
                             }),
-                        ),
-                ),
+                        )
+                })),
         )
         .children(tabs)
         .into_any_element()
@@ -533,6 +535,11 @@ fn open(this: &mut Client, id: &str, conversation: &str, message: &str) {
         st.search.opened = Some(id.to_string());
         st.dm_search && st.dm_messages.contains_key(conversation)
     };
+    // There it's a page over the chat the message is in.
+    if crate::phone_sheet::on() {
+        close(this);
+        this.shared.lock().expect("ui state").dm_info_drawer.shut(crate::now_ms());
+    }
     if in_dm {
         this.open_dm(conversation);
     } else {
@@ -692,14 +699,8 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
         this.search_box.update(cx, |b, _| b.set_placeholder(prompt));
     }
     let searching = !query.trim().is_empty() || !view.search.filters.is_empty();
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(PANEL_WIDTH))
-        .h_full()
+    crate::phone_pages::column(div(), PANEL_WIDTH)
         .overflow_hidden()
-        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
         .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
             if key_down(this, e, cx) {

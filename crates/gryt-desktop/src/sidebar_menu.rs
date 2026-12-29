@@ -323,28 +323,32 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'static str>, cx: &mut Context<Client>) -> AnyElement {
+    let open = SUB.load(std::sync::atomic::Ordering::Relaxed) == NOTIFY;
+    let rows = if open { level_rows(view, &host, &scope, cx) } else { Vec::new() };
+    submenu("row-menu-notify", NOTIFY, icon, "Notifications", rows, cx)
+}
+
+pub fn level_rows(view: &Shared, host: &str, scope: &np::Scope, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let p = crate::notify_prefs::prefs().clone();
-    let own = p.own_level(&host, &scope);
-    let inherited = match &scope {
-        np::Scope::Channel(id) => p.inherited(&host, Some(&crate::notify_prefs::placement(view, id))),
-        _ => p.own_level(&host, &np::Scope::Server).unwrap_or_default(),
+    let own = p.own_level(host, scope);
+    let inherited = match scope {
+        np::Scope::Channel(id) => p.inherited(host, Some(&crate::notify_prefs::placement(view, id))),
+        _ => p.own_level(host, &np::Scope::Server).unwrap_or_default(),
     };
     let overruled = np::global_overrules(p.global, own.unwrap_or(inherited));
     let mut rows: Vec<AnyElement> = Vec::new();
-    if SUB.load(std::sync::atomic::Ordering::Relaxed) == NOTIFY {
-        for (n, (label, level)) in np::menu_choices(inherited).into_iter().enumerate() {
-            let (host, scope) = (host.clone(), scope.clone());
-            rows.push(radio_row(("notify-choice", n), label, own == level, move |_| {
-                crate::notify_prefs::prefs().set_level(&host, &scope, level);
-                crate::notify_prefs::save();
-            }, cx));
-        }
-        if overruled {
-            rows.push(rule());
-            rows.push(group_label(np::menu_overruled(p.global)));
-        }
+    for (n, (label, level)) in np::menu_choices(inherited).into_iter().enumerate() {
+        let (host, scope) = (host.to_string(), scope.clone());
+        rows.push(radio_row(("notify-choice", n), label, own == level, move |_| {
+            crate::notify_prefs::prefs().set_level(&host, &scope, level);
+            crate::notify_prefs::save();
+        }, cx));
     }
-    submenu("row-menu-notify", NOTIFY, icon, "Notifications", rows, cx)
+    if overruled {
+        rows.push(rule());
+        rows.push(group_label(np::menu_overruled(p.global)));
+    }
+    rows
 }
 
 pub fn contact_menus(stored: &gryt_core::contact_prefs::Stored, host: &str, cx: &mut Context<Client>) -> Vec<AnyElement> {

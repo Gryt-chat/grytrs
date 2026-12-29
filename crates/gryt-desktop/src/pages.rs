@@ -137,6 +137,13 @@ pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client, &
     div().relative().flex().flex_1().min_w(px(0.0)).h_full().child(page).child(hold.absolute().inset_0()).into_any_element()
 }
 
+// A page over everything in its parent, drawn while it's open or on its way.
+pub fn cover(name: &'static str, p: f32, page: AnyElement, back: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    let page = pulled(name, page, back, cx);
+    let sliding = over(p, |_| div().into_any_element(), |_| page, cx);
+    div().id(name).absolute().inset_0().flex().when(p >= 1.0, |d| d.occlude()).child(sliding).into_any_element()
+}
+
 pub fn header(id: &'static str, title: impl Into<Msg>, back: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()

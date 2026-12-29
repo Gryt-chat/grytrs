@@ -2,22 +2,22 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
 
+use gryt_core::lang::tr;
+
 use crate::icons;
+use crate::phone_pages::column;
 use crate::theme as t;
 use crate::ui;
 use crate::{clock, Client, Panel, Shared};
 
 const PANEL_WIDTH: f32 = 380.0;
 
-fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(PANEL_WIDTH))
-        .h_full()
+fn shell(title: &'static str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+    if crate::phone_sheet::on() {
+        return column(div(), PANEL_WIDTH).child(crate::pages::header("close-panel", tr(title), |c, _, _| crate::phone_pages::close(c), cx)).child(body).into_any_element();
+    }
+    column(div(), PANEL_WIDTH)
         .overflow_hidden()
-        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
         .child(
             div()
@@ -99,10 +99,19 @@ pub(crate) fn pins_popover(view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                 .line_height(px(20.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Pinned messages"),
+                .child(tr("Pinned messages")),
         )
         .child(pins(view, cx))
         .into_any_element()
+}
+
+pub(crate) fn pins_sheet(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.panel != Panel::Pins || !view.tiny() {
+        return None;
+    }
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| close_pins(c));
+    let title = div().px_4().pt_6().pb_2().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr("Pinned messages"));
+    Some(crate::ui::scrim("pins-sheet").child(crate::ui::dialog(div().flex().flex_col()).pb_4().text_color(rgb(t::TEXT)).child(title).child(pins(view, cx))).into_any_element())
 }
 
 fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {

@@ -330,6 +330,22 @@ pub fn plate_of(rows: Vec<AnyElement>) -> AnyElement {
     surface().p_1().children(rows).into_any_element()
 }
 
+pub fn row(id: impl Into<gpui::SharedString>, icon: &'static str, label: &'static str, press: impl Fn(&mut Client, &mut gpui::Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> crate::fade::Fade {
+    crate::fade::fill(div().id(id.into()).role(gpui::Role::Button).aria_label(label), gpui::transparent_black(), rgb(t::NEUTRAL_4))
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py(px(14.0))
+        .cursor_pointer()
+        .child(icons::icon(icon, 22.0, t::TEXT))
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::TEXT)).child(label))
+        .on_release(cx.listener(move |this, _, window, cx| {
+            press(this, window, cx);
+            cx.notify();
+        }))
+}
+
 pub fn plate(rows: Vec<crate::fade::Fade>) -> AnyElement {
     let last = rows.len().saturating_sub(1);
     let rows = rows.into_iter().enumerate().map(|(i, r)| ends(r, i == 0, i == last).when(i < last, |r| r.border_b_1().border_color(rgb(t::BORDER))));

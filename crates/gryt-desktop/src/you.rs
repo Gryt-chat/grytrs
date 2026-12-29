@@ -21,21 +21,9 @@ pub fn show(open: bool) {
     crate::accounts_menu::forget();
 }
 
+// Goes somewhere, so it has the arrow.
 fn row(id: String, icon: &'static str, label: &'static str, press: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> Fade {
-    crate::fade::fill(div().id(gpui::SharedString::from(id)).role(gpui::Role::Button).aria_label(label), gpui::transparent_black(), rgb(t::NEUTRAL_4))
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_4()
-        .py(px(14.0))
-        .cursor_pointer()
-        .child(icons::icon(icon, 22.0, t::TEXT))
-        .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::TEXT)).child(label))
-        .child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED))
-        .on_release(cx.listener(move |this, _, window, cx| {
-            press(this, window, cx);
-            cx.notify();
-        }))
+    crate::phone_size::row(id, icon, label, press, cx).child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED))
 }
 
 fn settings_row(d: &Destination, page: Option<&us::Page>, cx: &mut Context<Client>) -> Fade {
