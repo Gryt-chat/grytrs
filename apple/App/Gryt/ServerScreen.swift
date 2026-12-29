@@ -255,8 +255,19 @@ private struct FolderRow: View {
         .contextMenu {
             if unread + mentions > 0 { Button("Mark as read") { inside.forEach { connection.markRead($0) } } }
             if connection.managesChannels { Button("Create channel in this folder") { shell.channelEditing = ChannelEditing(folder: row.id) } }
+            MoveButtons(connection: connection, row: row)
         }
         .accessibilityLabel("\(row.label ?? "Folder"), folder").accessibilityValue(closed ? "Closed" : "Open")
+    }
+}
+
+private struct MoveButtons: View {
+    let connection: ServerConnection
+    let row: SidebarRow?
+
+    var body: some View {
+        if let row, row.up == true { Button(tr("Move up")) { connection.ask(.sidebarMove(id: row.id, up: true)) } }
+        if let row, row.down == true { Button(tr("Move down")) { connection.ask(.sidebarMove(id: row.id, up: false)) } }
     }
 }
 
@@ -369,6 +380,7 @@ private struct ChannelRow: View {
             if shell.connection?.managesChannels == true {
                 Button("Edit channel") { shell.channelEditing = ChannelEditing(channel: channel) }
                 Button("Channel permissions") { shell.connection?.openScope(channel) }
+                if let connection = shell.connection { MoveButtons(connection: connection, row: connection.sidebar.first { $0.channel?.id == channel.id }) }
                 Button("Delete channel", role: .destructive, action: delete)
             }
         }

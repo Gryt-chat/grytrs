@@ -475,7 +475,7 @@ emulator when it's given one of each.
   reason; both say so after 8 seconds with nothing found. A server already added stays tappable and says it is in the list. The React Native app uses `NWBrowser` and `NsdManager` for the same job, which need no entitlement.
 - A `sidebar` event follows every change to the channel list: the rows in drawn order with their `depth`, each
   channel's `unread`, `mentions` and who's in it in `voice` (core's `voice_seats`, which the desktop's sidebar uses), and
-  each folder's rollup, plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
+  each folder's rollup, `up` and `down` where somebody who manages channels can move it (`sidebar_move` with its `id` and `up`), plus the server's `unread`, `mentions`, `online` and `in_voice` for the rail and the header. A
   shut folder is the app's to hide. `join` marks the channel read the way the desktop does
   (`ServerState::mark_opened_read`).
 - Server settings and moderation (step 17). After `ready`, and whenever the server's info changes, `rights` carries your

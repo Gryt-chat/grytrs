@@ -21,4 +21,19 @@ final class ChannelUITests: GrytUITestCase {
             XCTAssert(app.buttons["general"].waitForExistence(timeout: 3))
         }
     }
+
+    func testMoveAChannel() throws {
+        guard let other = env["GRYT_TEST_BELOW"] else { throw XCTSkip("GRYT_TEST_BELOW names the channel under general, on a server where members manage channels") }
+        if app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        let (row, below) = (app.buttons["general"], app.buttons[other])
+        XCTAssertLessThan(row.frame.minY, below.frame.minY)
+        row.press(forDuration: 1)
+        XCTAssert(app.buttons["Move down"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Move up"].exists, "the first channel can't go up")
+        shot("move-channel")
+        app.buttons["Move down"].tap()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in MainActor.assumeIsolated { row.frame.minY > below.frame.minY } }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed, "the channel stayed where it was")
+        shot("channel-moved")
+    }
 }
