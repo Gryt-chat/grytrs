@@ -1044,6 +1044,11 @@ msgid "You compared codes on {date}."
 msgstr "Dere sammenlignet koder {date}."
 
 #. Desktop
+#: crates/gryt-desktop/src/composer.rs
+msgid "Record a voice message"
+msgstr "Spill inn en talemelding"
+
+#. Desktop
 #: crates/gryt-desktop/src/dm_list.rs
 #: crates/gryt-desktop/src/inbox.rs
 msgid "{name}, unread"
@@ -1262,6 +1267,41 @@ msgstr "Søker …"
 #: crates/gryt-desktop/src/search_window.rs
 msgid "You: "
 msgstr "Du: "
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Couldn’t record from your microphone."
+msgstr "Kunne ikke spille inn fra mikrofonen din."
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Gryt can’t use your microphone. Allow it in System Settings, under Privacy & Security."
+msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Systeminnstillinger, under Personvern og sikkerhet."
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Recorded, {time}"
+msgstr "Spilt inn, {time}"
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Recording, {time}"
+msgstr "Spiller inn, {time}"
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Send voice message"
+msgstr "Send talemeldingen"
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Throw away"
+msgstr "Kast"
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "You’re in a call. Hang up to record a voice message."
+msgstr "Du er i en samtale. Legg på for å spille inn en talemelding."
 
 #. Desktop
 #: crates/gryt-desktop/src/you.rs

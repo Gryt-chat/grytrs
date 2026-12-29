@@ -276,13 +276,14 @@ pub struct Staged {
     pub mime: &'static str,
     pub kept: Option<String>,
     pub url: Option<String>,
+    pub voice: Option<gryt_core::voice_note::VoiceNote>,
 }
 
 impl Staged {
     pub fn kept(f: &gryt_core::protocol::Attachment, url: Option<String>) -> Self {
         let name = f.name().to_string();
         let mime = gryt_core::attach_files::mime_for(&name);
-        Self { path: std::path::PathBuf::new(), name, size: f.size.unwrap_or(0), mime, kept: Some(f.file_id.clone()), url }
+        Self { path: std::path::PathBuf::new(), name, size: f.size.unwrap_or(0), mime, kept: Some(f.file_id.clone()), url, voice: None }
     }
 }
 
@@ -1098,7 +1099,7 @@ impl Composer {
                 continue;
             }
             let mime = gryt_core::attach_files::mime_for(&name);
-            self.staged.push(Staged { path, name, size: meta.len(), mime, kept: None, url: None });
+            self.staged.push(Staged { path, name, size: meta.len(), mime, kept: None, url: None, voice: None });
         }
         cx.notify();
     }
@@ -2909,6 +2910,12 @@ impl Render for Composer {
             let st = target.shared.lock().expect("ui state");
             st.rate_limited_until.filter(|_| st.editing.is_none()).map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32)
         };
+        let (voice, recorded) = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            let press = self.on_button.clone().filter(|_| !self.thread);
+            (press.is_some() && empty && live && crate::voice_recorder::offered(&st), press.and_then(|p| crate::voice_recorder::bar(&st, p)))
+        };
         let plus_open = !self.thread && self.target.lock().expect("active target").shared.lock().expect("ui state").plus_menu;
         let apple = t::cupertino();
         let s = crate::chat::imessage::scale();
@@ -2980,7 +2987,10 @@ impl Render for Composer {
                         if plus_open { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     )),
             )
-            .child(
+            .child(if let Some(bar) = recorded {
+                emoji = None;
+                bar
+            } else {
                 div()
                     .key_context("GrytComposer")
                     .track_focus(&self.focus_handle)
@@ -3115,8 +3125,32 @@ impl Render for Composer {
                                     this.submit(&Submit, window, cx);
                                 }),
                             )
-                    }))),
-            )
+                    }))
+                    .children(voice.then(|| {
+                        div()
+                            .id("composer-voice")
+                            .role(gpui::Role::Button)
+                            .aria_label(gryt_core::lang::tr("Record a voice message"))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .mt(px(4.0))
+                            .mb(px(5.0))
+                            .mr(px(4.0))
+                            .rounded(px(t::radius_full()))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                            .child(crate::icons::icon(crate::icons::MICROPHONE_FILL, 18.0, t::NEUTRAL_9))
+                            .on_release(cx.listener(|this, _, _, cx| {
+                                if let Some(press) = this.on_button.clone() {
+                                    press("voice:start");
+                                    cx.notify();
+                                }
+                            }))
+                    }))).into_any_element()
+            })
             .children(emoji.take())
             .into_any_element()
     }

@@ -1043,6 +1043,11 @@ msgid "You compared codes on {date}."
 msgstr ""
 
 #. Desktop
+#: crates/gryt-desktop/src/composer.rs
+msgid "Record a voice message"
+msgstr ""
+
+#. Desktop
 #: crates/gryt-desktop/src/dm_list.rs
 #: crates/gryt-desktop/src/inbox.rs
 msgid "{name}, unread"
@@ -1260,6 +1265,41 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/search_window.rs
 msgid "You: "
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Couldn’t record from your microphone."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Gryt can’t use your microphone. Allow it in System Settings, under Privacy & Security."
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Recorded, {time}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Recording, {time}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Send voice message"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Throw away"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
+msgid "You’re in a call. Hang up to record a voice message."
 msgstr ""
 
 #. Desktop
