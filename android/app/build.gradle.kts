@@ -16,6 +16,9 @@ android {
     }
     buildTypes { debug { applicationIdSuffix = ".native" } }
     buildFeatures { compose = true }
+    // The desktop app's emoji pictures, read straight out of the APK.
+    sourceSets["main"].assets.srcDir("../../crates/gryt-desktop/assets/emoji")
+    androidResources { noCompress += "pack" }
 }
 
 dependencies {

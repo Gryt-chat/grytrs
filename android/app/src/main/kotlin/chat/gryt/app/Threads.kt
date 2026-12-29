@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,8 +39,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.GrytSession
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class ThreadSummary(
@@ -67,7 +72,17 @@ data class OpenThread(
     val hasOlder: Boolean = false,
     val error: String? = null,
     val gone: String? = null,
+    // Put together on the phone out of a chain of replies, so there's nothing of it on the server.
+    val chained: Boolean = false,
 )
+
+// The message somebody held with everything it answers and everything that answers it.
+data class ReplyChain(val conversation: String, val ids: List<String>) {
+    val key get() = "$conversation/${ids[0]}"
+}
+
+// A chat's own message box, inside a chain: its draft is kept apart, and it answers the newest message unless told otherwise.
+class ChainBox(val key: String, val newest: String?)
 
 fun threadSummary(j: JSONObject) = ThreadSummary(
     j.getString("thread_id"), j.optString("root_message_id"), j.text("conversation_id"), j.text("title"), j.text("created_by"), j.text("status"),
@@ -78,6 +93,33 @@ fun threadSummary(j: JSONObject) = ThreadSummary(
 fun repliesLabel(n: Int) = "$n ${if (n == 1) "reply" else "replies"}"
 
 private fun ServerConnection.conversationOf(t: ThreadSummary) = t.conversationId ?: joined.orEmpty()
+
+// The loaded messages in the chain with the first of these that's still here.
+private fun ServerConnection.inChain(ids: List<String>, conversation: String): List<ChatMessage> {
+    val list = dms[conversation] ?: messages[conversation].orEmpty()
+    val id = ids.firstOrNull { id -> list.any { it.id == id } } ?: return emptyList()
+    val links = JSONArray(list.map { JSONArray(listOf(it.id, it.replyTo)) })
+    val at = GrytSession.ask(JSONObject().put("type", "reply_chain").put("id", id).put("links", links))?.optJSONArray("at") ?: return emptyList()
+    return (0 until at.length()).map { list[at.getInt(it)] }
+}
+
+@Composable
+fun openChain(connection: ServerConnection?, conversation: String?): OpenThread? = remember(connection, conversation) {
+    derivedStateOf {
+        val chain = connection?.chain?.takeIf { it.conversation == conversation } ?: return@derivedStateOf null
+        val list = connection.inChain(chain.ids, chain.conversation)
+        val summary = ThreadSummary(chain.ids[0], chain.ids[0], conversation, null, null, null, maxOf(list.size - 1, 0), false, null, emptyList())
+        OpenThread(summary, list.firstOrNull(), list.drop(1), loading = false, gone = "These messages are gone.".takeIf { list.isEmpty() }, chained = true)
+    }
+}.value
+
+// Its own thread, or else the chain it's in when there's more in it.
+fun ServerConnection.threadAction(m: ChatMessage): Action? {
+    threads[m.id]?.let { t -> return Action(if (t.replies > 0) "Open thread (${t.replies})" else "Open thread", Icon.ChatsTeardropFill) { openThread(t) } }
+    if (chain != null) return null
+    val ids = inChain(listOf(m.id), m.conversation).map { it.id }
+    return if (ids.size > 1) Action("View thread", Icon.ChatsTeardropFill) { chain = ReplyChain(m.conversation, ids) } else null
+}
 
 fun ServerConnection.openThread(t: ThreadSummary) {
     thread = OpenThread(t)
@@ -159,49 +201,55 @@ fun RepliesLine(shell: Shell, connection: ServerConnection, t: ThreadSummary) {
     }
 }
 
-// The message it hangs off, then its replies, then the composer. Shown in place of the channel.
+// The message it hangs off, then its replies, then the composer. Over its chat, which is a channel or a DM.
 @Composable
-fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel, open: OpenThread, beside: Boolean) {
+fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel?, open: OpenThread, beside: Boolean, conversation: Conversation? = null) {
     val c = colors
-    BackHandler { connection.thread = null }
-    Column(Modifier.fillMaxSize().background(c.bg)) {
-        ThreadHeader(shell, connection, channel, open)
-        if (channel.tags.isNotEmpty() && open.gone == null) Box(Modifier.drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }) {
+    val key = "${channel?.id ?: conversation?.id}/${open.summary.threadId}"
+    val close = { if (open.chained) connection.chain = null else connection.thread = null }
+    BackHandler(beside, close)
+    ChatGround(shell, if (beside) Modifier.clickable(remember { MutableInteractionSource() }, null) {} else Modifier) { Column(Modifier.fillMaxSize()) {
+        ThreadHeader(shell, connection, channel, open, close)
+        if (channel != null && channel.tags.isNotEmpty() && !open.chained && open.gone == null) Box(Modifier.fillMaxWidth().background(c.bg).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }) {
             val picked = open.summary.tags
             TagRow(channel.tags, picked, if (moderates(connection, channel, open)) { id -> connection.setThreadTags(if (id in picked) picked - id else picked + id) } else null)
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        OverComposer(Modifier.weight(1f).fillMaxWidth(), {
+            if (open.gone == null) {
+                offered(connection, channel, open)?.let { SolvedOffer(connection, it) }
+                if (open.summary.takesReplies) {
+                    TypingLine(connection.threadTypingLine?.takeIf { it.first == open.summary.threadId }?.second)
+                    // One still on its way can't be answered yet.
+                    val box = if (open.chained) ChainBox(key, (open.replies.lastOrNull { canReplyTo(it) && connection.acknowledged(it.id) } ?: open.root)?.id) else null
+                    if (conversation != null) DmComposer(shell, connection, conversation, box)
+                    else if (channel != null && connection.canWrite(channel, key)) Composer(shell, connection, channel, beside, open.summary.threadId.takeIf { box == null }, box) else ReadOnlyLine(beside)
+                }
+                else Txt(
+                    "This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.", c.muted, 13.sp,
+                    Modifier.fillMaxWidth().background(c.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(horizontal = space(6), vertical = space(3)).padding(bottom = if (beside) Bar.space() else 0.dp), align = TextAlign.Center,
+                )
+            }
+        }) { below ->
             val center = Modifier.align(Alignment.Center).padding(space(8))
             when {
                 open.gone != null -> Column(center, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(space(4))) {
-                    Txt(open.gone, c.muted, 15.sp, lineHeight = 21.sp, align = TextAlign.Center)
-                    GrytButton("Back to the conversation", Tone.Neutral) { connection.thread = null }
+                    Txt(open.gone, c.muted, 15.sp, Modifier.onPill(), lineHeight = 21.sp, align = TextAlign.Center)
+                    GrytButton("Back to the conversation", Tone.Neutral, onClick = close)
                 }
-                open.error != null -> Txt(open.error, c.danger, 15.sp, center, align = TextAlign.Center)
+                open.error != null -> Txt(open.error, c.dangerText, 15.sp, center.onPill(), align = TextAlign.Center)
                 open.loading -> Box(center) { Spinner(c.muted) }
-                else -> ThreadList(shell, connection, open)
+                else -> ThreadList(shell, connection, open, conversation, below)
             }
         }
-        if (open.gone == null) {
-            offered(connection, channel, open)?.let { SolvedOffer(connection, it) }
-            if (open.summary.takesReplies) {
-                TypingLine(connection.threadTypingLine?.takeIf { it.first == open.summary.threadId }?.second)
-                Composer(shell, connection, channel, beside, open.summary.threadId)
-            }
-            else Txt(
-                "This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.", c.muted, 13.sp,
-                Modifier.fillMaxWidth().padding(WindowInsets.navigationBars.asPaddingValues()).padding(horizontal = space(6), vertical = space(3)).padding(bottom = if (beside) Bar.space() else 0.dp), align = TextAlign.Center,
-            )
-        }
-    }
+    } }
 }
 
-private fun moderates(connection: ServerConnection, channel: Channel, open: OpenThread) =
-    open.summary.createdBy == connection.me || connection.may(channel.id, "manage_messages")
+private fun moderates(connection: ServerConnection, channel: Channel?, open: OpenThread) =
+    channel != null && !open.chained && (open.summary.createdBy == connection.me || connection.may(channel.id, "manage_messages"))
 
 // The newest reply from someone else, offered as the answer while the topic is open.
-private fun offered(connection: ServerConnection, channel: Channel, open: OpenThread) =
-    if (!channel.forum || !moderates(connection, channel, open) || open.summary.status != "open") null
+private fun offered(connection: ServerConnection, channel: Channel?, open: OpenThread) =
+    if (channel?.forum != true || !moderates(connection, channel, open) || open.summary.status != "open") null
     else open.replies.lastOrNull { it.sender != connection.me && it.id != open.root?.id }
 
 @Composable
@@ -220,19 +268,19 @@ private fun SolvedOffer(connection: ServerConnection, m: ChatMessage) {
 }
 
 @Composable
-private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Channel, open: OpenThread) {
+private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Channel?, open: OpenThread, close: () -> Unit) {
     val c = colors
     val t = open.summary
     val moderate = moderates(connection, channel, open)
     Row(
-        Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+        Modifier.fillMaxWidth().background(c.bg).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
             .padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(1), bottom = space(2), start = space(2), end = space(4)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                .semantics { contentDescription = "Back to the conversation" }.clickable(role = Role.Button) { connection.thread = null },
+                .semantics { contentDescription = "Back to the conversation" }.clickable(role = Role.Button, onClick = close),
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
@@ -242,7 +290,7 @@ private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Ch
             Column(Modifier.weight(1f)) {
                 Txt(t.title ?: "Thread", c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 Row {
-                    Txt("Thread in #${channel.name}", c.muted, 12.sp, Modifier.weight(1f, fill = false), oneLine = true)
+                    Txt(if (open.chained) repliesLabel(t.replies) else "Thread in #${channel?.name}", c.muted, 12.sp, Modifier.weight(1f, fill = false), oneLine = true)
                     if (t.status == "solved") Txt(" · Solved", c.success, 12.sp, weight = FontWeight.W600)
                     if (!t.takesReplies) Txt(" · Closed", c.muted, 12.sp)
                 }
@@ -262,45 +310,38 @@ private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Ch
 }
 
 @Composable
-private fun ThreadList(shell: Shell, connection: ServerConnection, open: OpenThread) {
+private fun ThreadList(shell: Shell, connection: ServerConnection, open: OpenThread, conversation: Conversation?, below: Dp) {
     val c = colors
-    val replies = open.replies
+    val replies = remember(open.replies, connection.blocked) { connection.unblocked(open.replies) }
     val newestFirst = replies.asReversed()
     val list = rememberLazyListState()
-    LaunchedEffect(newestFirst.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) }
-    LaunchedEffect(shell.jumpTo) {
-        val id = shell.jumpTo ?: return@LaunchedEffect
-        val at = newestFirst.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (id == open.root?.id) newestFirst.size + 1 else -1
-        if (at >= 0) list.animateScrollToItem(at)
-        shell.jumpTo = null
-    }
+    val follow = remember(list) { Follow(list) }
+    LaunchedEffect(newestFirst.firstOrNull()?.id) { follow.arrived(newestFirst.firstOrNull()?.sender == connection.me) }
+    val lit = lit(shell, list, open.root != null || replies.isNotEmpty()) { id -> newestFirst.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (id == open.root?.id) newestFirst.size + 1 else -1 }
     val byId = remember(open.root, replies) { (replies + listOfNotNull(open.root)).associateBy { it.id } }
-    val row = @Composable { m: ChatMessage, header: Boolean, stub: Boolean ->
-        MessageRow(
-            m, showHeader = header, pinned = false, picture = shell.picture(connection, m.sender), layout = shell.messageLayout, side = shell.ownSide, mine = m.sender == connection.me,
-            cards = { LinkCards(shell, connection, m.links, m.conversation) }, files = { Attachments(shell, m.files) }, reactions = { ReactionChips(shell, connection, m) }, links = shell.channelLinks(connection.server.host),
-            nameColor = connection.nameColor(m.sender, c.bg.luminance() < 0.5f), reply = m.replyTo?.takeIf { stub }?.let { id -> @Composable { ReplyStub(byId[id], byId[id]?.let { { shell.jumpTo = id } }) } }, answer = m.id == open.summary.answer, onVote = { connection.vote(m, it) },
-            onOpen = connection.members.firstOrNull { it.id == m.sender }?.let { mem -> { shell.card = CardOpen(connection.server.host, mem) } },
-        ) { shell.held = Held(m, it) }
+    val pinned = if (open.chained) pinnedIn(connection, open.summary.conversationId) else emptySet()
+    val row: @Composable (ChatMessage, MessagePlace, Boolean) -> Unit = { m, place, replies ->
+        val named = @Composable { it: ChatMessage -> if (conversation == null) it else connection.named(it, conversation) }
+        val shown = named(m)
+        MessageView(
+            shell, connection, shown, place, parent = byId[m.replyTo]?.let { named(it) }, named = conversation == null || conversation.kind == "group", pinned = m.id in pinned, threads = replies, answer = m.id == open.summary.answer, lit = lit == m.id,
+            jump = m.replyTo?.takeIf { it in byId }?.let { id -> { shell.jumpTo = id } },
+            reply = ({ connection.replying["${m.conversation}/${open.summary.threadId}"] = shown }).takeIf { replies && canReplyTo(m) && connection.dmStates[m.id] == null && connection.may(m.conversation, "send_messages") },
+        )
     }
-    LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(3))) {
-        val places = messagePlaces(replies)
+    val places = remember(replies) { messagePlaces(replies) }
+    LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(top = space(3), bottom = below + space(3))) {
         itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, m ->
-            val place = places[replies.lastIndex - i]
-            Column {
-                place.day?.let { DayDivider(it) }
-                val key = "${m.conversation}/${open.summary.threadId}"
-                SwipeToReply(canReplyTo(m) && connection.may(m.conversation, "send_messages"), { connection.replying[key] = m }) { row(m, place.header, true) }
-            }
+            row(m, places[replies.lastIndex - i], true)
         }
         item(key = "count") {
-            if (open.summary.replies > 0) Txt(repliesLabel(open.summary.replies), c.muted, 12.sp, Modifier.padding(start = space(4), top = space(3)), weight = FontWeight.W600)
+            if (open.chained) Unit else if (open.summary.replies > 0) Txt(repliesLabel(open.summary.replies), c.muted, 12.sp, Modifier.padding(start = space(4), top = space(3)), weight = FontWeight.W600)
             else if (replies.isEmpty() && open.root != null) Txt("No replies yet. Start the conversation.", c.muted, 14.sp, Modifier.padding(space(4)))
         }
         item(key = "root") {
             val shape = RoundedCornerShape(18.dp)
             Box(Modifier.padding(horizontal = space(3)).fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(vertical = space(2))) {
-                open.root?.let { row(it, true, false) } ?: Txt("The message this thread started from is gone.", c.muted, 14.sp, Modifier.padding(space(4)))
+                open.root?.let { row(it, MessagePlace(null, null, first = true, last = true), open.chained) } ?: Txt("The message this thread started from is gone.", c.muted, 14.sp, Modifier.padding(space(4)))
             }
         }
         if (open.hasOlder) item(key = "older") {

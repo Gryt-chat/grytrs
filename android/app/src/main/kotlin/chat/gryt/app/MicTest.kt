@@ -85,7 +85,7 @@ fun MicTestScreen(shell: Shell) {
     val verdict = check.verdict
     val tone = when (verdict) {
         MicVerdict.Working -> c.success
-        MicVerdict.Blocked -> c.danger
+        MicVerdict.Blocked -> c.dangerText
         MicVerdict.Silent -> c.warning8
         else -> c.muted
     }

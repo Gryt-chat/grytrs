@@ -2,6 +2,7 @@ package chat.gryt.app
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,10 +31,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.scale
@@ -65,40 +67,45 @@ fun PinnedMessagesIcon(size: Dp, color: Color) {
 }
 
 @Composable
-fun PinsDrawer(connection: ServerConnection, conversation: String, onClose: () -> Unit, onPick: (String) -> Unit) {
+fun PinsSheet(connection: ServerConnection, conversation: String, onClose: () -> Unit, onPick: (String) -> Unit) {
     val c = colors
     val items = connection.pins[conversation]
     val names = connection.members.associate { it.id to it.name }
-    BackHandler(onBack = onClose)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
-        val top = RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * 0.6f).fillMaxHeight(0.6f).clip(top).background(c.surface)
-                .clickable(remember { MutableInteractionSource() }, null) {}.padding(WindowInsets.navigationBars.asPaddingValues()).padding(top = space(2)),
-        ) {
-            Txt("Pinned messages", c.text, 16.sp, Modifier.padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W700)
-            if (items.isNullOrEmpty()) {
-                Txt(
-                    if (items == null) "Loading…" else "Nothing pinned yet. Hold a message and pick Pin.", c.muted, 15.sp,
-                    Modifier.fillMaxWidth().padding(top = space(6)), align = TextAlign.Center,
-                )
-            }
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = space(2)), contentPadding = PaddingValues(bottom = space(6))) {
-                items(items.orEmpty(), key = { it.id }) { item ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).clickable(role = Role.Button) { onClose(); onPick(item.id) }
-                            .padding(space(2)),
-                    ) {
-                        Txt(names[item.sender] ?: item.name.ifEmpty { "Someone" }, c.text, 14.sp, weight = FontWeight.W600)
-                        Txt(item.text.ifEmpty { if (item.sealed) "Encrypted message" else if (item.files.isNotEmpty()) "Attachment" else "" }, c.text, 15.sp, maxLines = 3)
-                    }
+    BottomSheet(onClose, 0.6f) {
+        Txt("Pinned messages", c.text, 16.sp, Modifier.padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W700)
+        if (items.isNullOrEmpty()) {
+            Txt(
+                if (items == null) "Loading…" else "Nothing pinned yet. Hold a message and pick Pin.", c.muted, 15.sp,
+                Modifier.fillMaxWidth().padding(top = space(6)), align = TextAlign.Center,
+            )
+        }
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = space(2)), contentPadding = PaddingValues(bottom = space(6))) {
+            items(items.orEmpty(), key = { it.id }) { item ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).clickable(role = Role.Button) { onClose(); onPick(item.id) }
+                        .padding(space(2)),
+                ) {
+                    Txt(names[item.sender] ?: item.name.ifEmpty { "Someone" }, c.text, 14.sp, weight = FontWeight.W600)
+                    Txt(item.text.ifEmpty { if (item.sealed) "Encrypted message" else if (item.files.isNotEmpty()) "Attachment" else "" }, c.text, 15.sp, maxLines = 3)
                 }
             }
         }
     }
 }
 
-class Held(val message: ChatMessage, val anchorY: Float)
+class Held(val message: ChatMessage, val anchorY: Float, val bounds: Rect? = null, val place: MessagePlace? = null)
+
+// The menu for a held message: lifted out of a blurred chat in Bubbles, a plain list in the other layouts.
+@Composable
+fun HeldMenu(shell: Shell, connection: ServerConnection, held: Held, channel: Boolean) = DmThemed(shell) {
+    val close = { shell.held = null }
+    val actions = messageActions(shell, LocalContext.current, connection, held.message, channel) { shell.sheet = it }
+    if (held.bounds != null && held.place != null) DmHoldMenu(shell, connection, held, held.bounds, held.place, actions, close)
+    else MessageActions(connection, held, shell.picture(connection, held.message.sender), actions, emoji = { shell.image(connection.emojiPicture(it)) }, onClose = close)
+}
+
+// Under the lifted bubble the chat goes out of focus.
+fun Modifier.behindHeld(shell: Shell) = if (shell.held?.bounds != null) blur(32.dp) else this
 
 @Composable
 private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
@@ -113,44 +120,52 @@ private fun HeldPreview(message: ChatMessage, picture: ImageBitmap?) {
     }
 }
 
-private data class Action(val label: String, val icon: Icon, val danger: Boolean = false, val run: () -> Unit)
+data class Action(val label: String, val icon: Icon, val danger: Boolean = false, val run: () -> Unit)
 
-@Composable
-fun MessageActions(connection: ServerConnection, conversation: String, held: Held, picture: ImageBitmap?, channel: Boolean, ask: (Sheet) -> Unit = {}, emoji: @Composable (String) -> ImageBitmap? = { null }, onClose: () -> Unit) {
-    val c = colors
-    val context = LocalContext.current
-    val m = held.message
+fun canReact(connection: ServerConnection, m: ChatMessage) = m.sender != "system" && connection.acknowledged(m.id) && connection.may(m.conversation, "add_reactions") && connection.quickReactions.isNotEmpty()
+
+fun reportOf(connection: ServerConnection, m: ChatMessage): (() -> Unit)? {
+    val may = m.sender != "system" && m.sender != connection.me && connection.acknowledged(m.id) && connection.may(m.conversation, "report_messages")
+    return if (may && (m.conversation !in connection.dms || connection.mlsReports)) { { connection.report(m.conversation, m) } } else null
+}
+
+fun messageActions(shell: Shell, context: Context, connection: ServerConnection, m: ChatMessage, channel: Boolean, ask: (Sheet) -> Unit): List<Action> {
+    val conversation = m.conversation
     val pinned = connection.pins[conversation].orEmpty().any { it.id == m.id }
     val ours = m.sender != "system" && connection.acknowledged(m.id)
     val mine = m.sender == connection.me
     val mls = conversation in connection.dms
     val may = { p: String -> connection.may(conversation, p) }
     val open = connection.thread.takeIf { channel }
-    val key = open?.let { "$conversation/${it.summary.threadId}" } ?: conversation
+    val key = open?.let { "$conversation/${it.summary.threadId}" } ?: connection.chain?.key ?: conversation
     val root = m.id == open?.root?.id
     val thread = connection.threads[m.id].takeIf { channel && open == null }
     val replies = thread?.replies ?: 0
     val delete = { connection.delete(conversation, m.id) }
-    val actions = listOfNotNull(
+    val pictures = connection.opened(m.files, shell.sealedDir).filter { it.state == "image" }
+    return listOfNotNull(
         Action("Reply", Icon.ArrowBendUpLeftBold) { connection.replying[key] = m }.takeIf { !root && canReplyTo(m) && connection.dmStates[m.id] == null && may("send_messages") },
-        when {
-            !channel || open != null || !ours -> null
-            thread != null -> Action(if (replies > 0) "Open thread ($replies)" else "Open thread", Icon.ChatsTeardropFill) { connection.openThread(thread) }
-            may("send_messages") -> Action("Start thread", Icon.ChatsTeardropFill) { connection.startThread(m) }
-            else -> null
-        },
+        if (open != null) null else connection.threadAction(m) ?: Action("Start thread", Icon.ChatsTeardropFill) { connection.startThread(m) }.takeIf { channel && connection.chain == null && ours && may("send_messages") },
         Action("Copy text", Icon.Copy) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", m.text))
         }.takeIf { m.text.isNotEmpty() },
-        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlash else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
+        pictures.singleOrNull()?.let { Action("Copy image", Icon.ImageFill) { shell.copyPicture(context, it) } },
+        Action(if (pictures.size == 1) "Save image" else "Save ${pictures.size} images", Icon.DownloadSimpleFill) { shell.savePictures(context, pictures) }.takeIf { pictures.isNotEmpty() },
+        Action(if (pinned) "Unpin" else "Pin", if (pinned) Icon.PushPinSlashFill else Icon.PushPin) { connection.pin(conversation, m.id, !pinned) }.takeIf { ours && if (channel) may("manage_messages") else !mls },
         Action("Edit", Icon.PencilSimpleFill) { connection.replying.remove(key); connection.editing[key] = m }.takeIf { ours && mine && m.text.isNotBlank() && !m.sealed && may("edit_own_messages") },
-        Action("Report", Icon.FlagFill, danger = true) { connection.report(conversation, m) }.takeIf { ours && !mine && (!mls || connection.mlsReports) && may("report_messages") },
+        reportOf(connection, m)?.let { Action("Report", Icon.FlagFill, danger = true, it) },
         Action("Delete", Icon.TrashSimpleFill, danger = true) {
             if (replies == 0) delete()
             else ask(Sheet("Delete message?", "This deletes the message and the ${repliesLabel(replies)} in its thread. You can’t undo it.", listOf(SheetOption("Delete", destructive = true, run = delete))))
         }.takeIf { !root && ours && mine && may("delete_own_messages") },
     )
-    val react = ours && may("add_reactions") && connection.quickReactions.isNotEmpty()
+}
+
+@Composable
+fun MessageActions(connection: ServerConnection, held: Held, picture: ImageBitmap?, actions: List<Action>, emoji: @Composable (String) -> ImageBitmap? = { null }, onClose: () -> Unit) {
+    val c = colors
+    val m = held.message
+    val react = canReact(connection, m)
     BackHandler(onBack = onClose)
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(5, 6, 10, 158)).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
         val stack = 120.dp + 50.dp * actions.size + 20.dp + if (react) 58.dp else 0.dp
@@ -173,8 +188,8 @@ fun MessageActions(connection: ServerConnection, conversation: String, held: Hel
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(space(3)),
                     ) {
-                        IconView(icon, 19.dp, if (danger) c.danger else c.muted)
-                        Txt(label, if (danger) c.danger else c.text, 16.sp)
+                        IconView(icon, 19.dp, if (danger) c.dangerText else c.muted)
+                        Txt(label, if (danger) c.dangerText else c.text, 16.sp)
                     }
                 }
             }

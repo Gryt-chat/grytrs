@@ -96,17 +96,22 @@ fun pagesFor(tabs: List<SettingsTab>) = tabs.filter { it.value != "moderation" |
 
 @Composable
 fun ServerSettingsScreen(shell: Shell, server: JoinedServer, connection: ServerConnection) {
-    when (shell.settingsPage) {
+    AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
+        LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "server_settings"))) }
+        Overview(shell, server, connection)
+    }
+    SlidePage(shell.settingsPage, { it }, { shell.settingsPage = null }, shell.bare) { AdminPageScreen(shell, connection, it) }
+}
+
+@Composable
+private fun AdminPageScreen(shell: Shell, connection: ServerConnection, page: AdminPage) {
+    when (page) {
         AdminPage.Emoji -> EmojiAdmin(shell, connection)
         AdminPage.Roles -> DefinitionsScreen(shell, connection)
         AdminPage.Folders -> FoldersScreen(shell, connection)
         AdminPage.Storage -> StorageScreen(shell, connection)
         AdminPage.Invites -> InvitesScreen(shell, connection)
         AdminPage.Bans -> BansScreen(shell, connection)
-        null -> AdminPageFrame("Server settings", { shell.settingsOpen = false }) {
-            LaunchedEffect(Unit) { connection.ask(JSONObject(mapOf("type" to "server_settings"))) }
-            Overview(shell, server, connection)
-        }
     }
 }
 
@@ -125,7 +130,7 @@ fun AdminPageFrame(title: String, back: () -> Unit, content: @Composable ColumnS
 private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConnection) {
     val c = colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
-        ServerIcon(56.dp)
+        ServerIcon(shell, server, 56.dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(server.name.ifEmpty { server.host }, c.text, 18.sp, weight = FontWeight.W600, oneLine = true)
             BasicTextOneLine(server.host)
@@ -144,7 +149,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
     if (pages.isEmpty()) Txt("Your role does not include any of the permissions these settings need.", c.muted, 14.sp)
     pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
     if (connection.owner) {
-        Txt("Show me around", colors.accent, 14.sp, Modifier.clickable(role = Role.Button) { shell.touring = TourKind.Owner }.padding(vertical = 4.dp), weight = FontWeight.W600)
+        Txt("Show me around", colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.startTour(TourKind.Owner, asks = false) }.padding(vertical = 4.dp), weight = FontWeight.W600)
     }
 }
 
@@ -421,7 +426,7 @@ private data class DefinitionDraft(val template: Boolean, val source: JSONObject
 private fun DefinitionsScreen(shell: Shell, connection: ServerConnection) {
     var draft by remember(connection) { mutableStateOf<DefinitionDraft?>(null) }
     var refresh by remember(connection) { mutableStateOf(0) }
-    AdminPageFrame("Roles and templates", { if (draft != null) draft = null else shell.settingsPage = null }) {
+    AdminPageFrame("Roles and templates", { shell.settingsPage = null }) {
         if (!connection.canManageRoles) {
             Hint("Manage roles permission required.")
             return@AdminPageFrame
@@ -432,29 +437,30 @@ private fun DefinitionsScreen(shell: Shell, connection: ServerConnection) {
         }
         val roles = connection.roleDefinitions
         val templates = connection.templateDefinitions
-        val edit = draft
-        if (edit == null) {
-            GrytButton("Refresh", Tone.Neutral) { refresh++ }
-            for ((isTemplate, data) in listOf(false to roles, true to templates)) {
-                val key = if (isTemplate) "templates" else "roles"
-                Hint(if (isTemplate) "Permission templates" else "Roles")
-                if (data == null || roles == null) {
-                    Hint("Loading…")
-                    continue
-                }
-                GrytButton(if (isTemplate) "New template" else "New role") {
-                    draft = DefinitionDraft(isTemplate, JSONObject().put("id", "__new__"))
-                }
-                for (item in data.getJSONArray(key).objects()) {
-                    val label = item.text("name") ?: item.getString("id")
-                    if (item.optBoolean("editable")) {
-                        val detail = if (isTemplate) "Channels using this template: " + item.optInt("channels") else "Rank " + item.optInt("rank")
-                        AdminRow(Icon.FileTextFill, label, detail) { draft = DefinitionDraft(isTemplate, item) }
-                    } else Hint("$label (read only)")
-                }
+        GrytButton("Refresh", Tone.Neutral) { refresh++ }
+        for ((isTemplate, data) in listOf(false to roles, true to templates)) {
+            val key = if (isTemplate) "templates" else "roles"
+            Hint(if (isTemplate) "Permission templates" else "Roles")
+            if (data == null || roles == null) {
+                Hint("Loading…")
+                continue
             }
-        } else if (roles != null) {
-            val data = if (edit.template) templates ?: return@AdminPageFrame else roles
+            GrytButton(if (isTemplate) "New template" else "New role") {
+                draft = DefinitionDraft(isTemplate, JSONObject().put("id", "__new__"))
+            }
+            for (item in data.getJSONArray(key).objects()) {
+                val label = item.text("name") ?: item.getString("id")
+                if (item.optBoolean("editable")) {
+                    val detail = if (isTemplate) "Channels using this template: " + item.optInt("channels") else "Rank " + item.optInt("rank")
+                    AdminRow(Icon.FileTextFill, label, detail) { draft = DefinitionDraft(isTemplate, item) }
+                } else Hint("$label (read only)")
+            }
+        }
+    }
+    SlidePage(draft, { it }, { draft = null }, shell.bare) { edit ->
+        AdminPageFrame("Roles and templates", { draft = null }) {
+            val roles = connection.roleDefinitions ?: return@AdminPageFrame
+            val data = if (edit.template) connection.templateDefinitions ?: return@AdminPageFrame else roles
             DefinitionEditor(edit, roles, data) { command ->
                 connection.ask(command)
                 shell.show("Edit sent. Check the refreshed list to confirm it was saved.")

@@ -1,6 +1,5 @@
 package chat.gryt.app
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,7 +40,6 @@ import org.json.JSONObject
 fun ChannelPermissionsScreen(connection: ServerConnection, channel: Channel) {
     val c = colors
     val close = { connection.scopeChannel = null }
-    BackHandler(onBack = close)
     val target = if (channel.kind == "folder") "folder_id" else "channel_id"
     val view = connection.scopeView?.takeIf { it.text(target) == channel.id }
     Column(Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.padding(WindowInsets.systemBars.asPaddingValues())) {
@@ -109,7 +107,7 @@ private fun ScopeContent(connection: ServerConnection, view: JSONObject, close: 
                 rows.forEachIndexed { i, row ->
                     val state = row.getString("state")
                     val word = when (state) { "allow" -> "Allowed"; "deny" -> "Denied"; else -> "Inherits" }
-                    val tint = when (state) { "allow" -> c.success; "deny" -> c.danger; else -> c.muted }
+                    val tint = when (state) { "allow" -> c.success; "deny" -> c.dangerText; else -> c.muted }
                     val label = row.getString("label")
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
                     Row(

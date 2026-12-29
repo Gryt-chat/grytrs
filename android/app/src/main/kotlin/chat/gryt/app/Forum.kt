@@ -1,35 +1,26 @@
 package chat.gryt.app
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,7 +94,7 @@ fun TagRow(palette: List<ForumTag>, picked: List<String>, toggle: ((String) -> U
     }
 }
 
-private fun Modifier.underline(c: GrytColors) = drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+fun Modifier.underline(c: GrytColors) = drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
 
 // A forum's topics rather than a timeline, filtered the way the desktop's ForumView is.
 @Composable
@@ -182,19 +173,9 @@ fun NewTopicSheet(connection: ServerConnection, palette: List<ForumTag>) {
     var tags by remember { mutableStateOf(listOf<String>()) }
     var posted by remember { mutableStateOf(false) }
     val close = { connection.composingTopic = false }
-    BackHandler(onBack = close)
     val f = connection.forum
-    val card = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = close)
-            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues()).padding(space(3.5f)),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)
-                .clickable(remember { MutableInteractionSource() }, null) {}.verticalScroll(rememberScrollState()).padding(space(5)),
-            verticalArrangement = Arrangement.spacedBy(space(3)),
-        ) {
+    BottomSheet(close) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt("New topic", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
                 Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
@@ -207,7 +188,7 @@ fun NewTopicSheet(connection: ServerConnection, palette: List<ForumTag>) {
                 TagRow(palette, tags) { id -> tags = if (id in tags) tags - id else tags + id }
             }
             TopicField(text, "What’s going on?", single = false) { text = it }
-            if (posted) f?.error?.let { Txt(it, c.danger, 14.sp, Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.danger.copy(alpha = 0.12f)).padding(space(3))) }
+            if (posted) f?.error?.let { Txt(it, c.dangerText, 14.sp, Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.danger.copy(alpha = 0.12f)).padding(space(3))) }
             GrytButton(if (f?.creating == true) "Posting…" else "Post topic", modifier = Modifier.fillMaxWidth()) {
                 posted = true
                 connection.ask(JSONObject().put("type", "forum_create").put("title", title).put("text", text).put("tag_ids", JSONArray(tags)))
@@ -217,7 +198,7 @@ fun NewTopicSheet(connection: ServerConnection, palette: List<ForumTag>) {
 }
 
 @Composable
-private fun TopicField(value: String, placeholder: String, single: Boolean, onChange: (String) -> Unit) {
+fun TopicField(value: String, placeholder: String, single: Boolean, onChange: (String) -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     BasicTextField(
@@ -239,9 +220,6 @@ private fun TopicField(value: String, placeholder: String, single: Boolean, onCh
 fun ForumBody(shell: Shell, connection: ServerConnection, channel: Channel, modifier: Modifier) {
     Column(modifier) {
         ForumTopics(connection, channel, Modifier.weight(1f).fillMaxWidth())
-        if (!connection.may(channel.id, "send_messages")) Txt(
-            "You can read here, but not post.", colors.muted, 15.sp,
-            Modifier.fillMaxWidth().padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)).padding(bottom = if (twoPane(shell)) Bar.space() else 0.dp), align = TextAlign.Center,
-        )
+        if (!connection.may(channel.id, "send_messages")) ReadOnlyLine(twoPane(shell))
     }
 }

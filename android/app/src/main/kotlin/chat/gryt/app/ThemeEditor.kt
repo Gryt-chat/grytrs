@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,16 +14,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,19 +109,8 @@ fun ColourSheet(shell: Shell, row: ColourRow) {
     var v by remember(row) { mutableFloatStateOf(start[2]) }
     var text by remember(row) { mutableStateOf(hexOf(h, s, v)) }
     fun commit() = shell.editColour(row, hexOf(h, s, v), appearance)
-    val card = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxSize().background(Color(5, 6, 10, 158))
-            .clickable(remember { MutableInteractionSource() }, null) { shell.editingColour = null }
-            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues())
-            .padding(start = space(3.5f), end = space(3.5f), top = space(3), bottom = space(3.5f)),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)
-                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
-            verticalArrangement = Arrangement.spacedBy(space(4)),
-        ) {
+    BottomSheet({ shell.editingColour = null }) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(4))) {
             Txt(row.label, c.text, 19.sp, weight = FontWeight.W700)
             Box(
                 Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Radius.md)).semantics { contentDescription = "Saturation and brightness" }

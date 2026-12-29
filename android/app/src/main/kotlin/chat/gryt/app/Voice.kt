@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -78,13 +77,13 @@ data class CallPerson(val id: String, val name: String, val muted: Boolean, val 
 
 fun ServerConnection.people(call: VoiceCall): List<CallPerson> {
     val seats = voiceSeats[call.channelId].orEmpty()
-    val myName = seats.firstOrNull { it.user == me }?.name ?: members.firstOrNull { it.id == me }?.name ?: "You"
+    val myName = seats.firstOrNull { it.user == me }?.name ?: member(me)?.name ?: "You"
     val mine = CallPerson(me ?: "me", myName, call.muted || serverMuted, call.deafened || serverDeafened, call.micSpeaking && !call.muted, this.mine?.picture)
-    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking, members.firstOrNull { m -> m.id == it.user }?.picture, it.camera, it.shares) }
+    if (!call.conversation) return listOf(mine) + seats.filter { it.user != me }.map { CallPerson(it.user, it.name, it.muted, it.deafened, it.user in call.speaking, member(it.user)?.picture, it.camera, it.shares) }
     val convo = conversations.firstOrNull { it.id == call.channelId }
     val people = listOfNotNull(convo?.other) + convo?.members.orEmpty()
-    fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: members.firstOrNull { it.id == id }?.name ?: "Someone"
-    return listOf(mine) + callMembers[call.channelId].orEmpty().filter { it.user != me }.map { CallPerson(it.user, name(it.user), it.muted, it.deafened, it.user in call.speaking, members.firstOrNull { m -> m.id == it.user }?.picture) }
+    fun name(id: String) = people.firstOrNull { it.id == id }?.nickname ?: member(id)?.name ?: "Someone"
+    return listOf(mine) + callMembers[call.channelId].orEmpty().filter { it.user != me }.map { CallPerson(it.user, name(it.user), it.muted, it.deafened, it.user in call.speaking, member(it.user)?.picture) }
 }
 
 fun callClock(seconds: Long): String {
@@ -207,14 +206,11 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
         }
     }
     var cameraMenu by remember { mutableStateOf(false) }
-    BackHandler { if (routes != null || cameraMenu) { routes = null; cameraMenu = false } else shell.callOpen = false }
-    Column(
-        Modifier.fillMaxSize().background(c.bg).clickable(enabled = false) {}
-            .padding(WindowInsets.statusBars.asPaddingValues()).padding(WindowInsets.navigationBars.asPaddingValues()),
-    ) {
-        CallHeader(shell.serverName(connection.server.host), call) { shell.callOpen = false }
+    BottomSheet({ shell.callOpen = false }, 0.94f) {
+        BackHandler(routes != null || cameraMenu) { routes = null; cameraMenu = false }
+        CallHeader(shell, connection.server, call, connection.channels.firstOrNull { it.id == call.channelId && it.textInVoice }?.let { { shell.openVoiceChat(connection, it) } }) { shell.callOpen = false }
         if (connection.sharing || connection.canShareScreen()) {
-            Txt(if (connection.sharing) "Stop sharing screen" else "Share screen", if (connection.sharing) c.danger else c.text, 14.sp,
+            Txt(if (connection.sharing) "Stop sharing screen" else "Share screen", if (connection.sharing) c.dangerText else c.text, 14.sp,
                 Modifier.fillMaxWidth().clickable(enabled = pendingShare == null) {
                     if (connection.sharing) ScreenService.stop(connection)
                     else call.since?.let { since ->
@@ -235,7 +231,7 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
             is CallPhase.Failed -> p.message to true
         }
         line?.let { (text, problem) ->
-            Txt(text, if (problem) c.danger else c.muted, 14.sp, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W600, align = TextAlign.Center)
+            Txt(text, if (problem) c.dangerText else c.muted, 14.sp, Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)), weight = FontWeight.W600, align = TextAlign.Center)
         }
         Box(Modifier.weight(1f)) {
             CallTiles(connection, connection.people(call), shell::image)
@@ -275,7 +271,7 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
 val ON_DANGER = Color(0xFF2A0C0A)
 
 @Composable
-private fun CallHeader(serverName: String, call: VoiceCall, shrink: () -> Unit) {
+private fun CallHeader(shell: Shell, server: JoinedServer, call: VoiceCall, chat: (() -> Unit)?, shrink: () -> Unit) {
     val c = colors
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(call.since) {
@@ -288,12 +284,17 @@ private fun CallHeader(serverName: String, call: VoiceCall, shrink: () -> Unit) 
         Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = shrink).semantics { contentDescription = "Shrink the call" }, contentAlignment = Alignment.Center) {
             IconView(Icon.CaretDownBold, 20.dp, c.text)
         }
-        ServerIcon(34.dp)
+        ServerIcon(shell, server, 34.dp)
         Column(Modifier.weight(1f)) {
             Txt(call.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
             Row {
-                Txt(serverName, c.muted, 12.sp, oneLine = true)
+                Txt(shell.serverName(server.host), c.muted, 12.sp, oneLine = true)
                 call.since?.let { Txt(" · ${callClock(maxOf(0, now - it) / 1000)}", c.success, 12.sp, oneLine = true) }
+            }
+        }
+        chat?.let {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape).clickable(role = Role.Button, onClick = it).semantics { contentDescription = "Open the chat" }, contentAlignment = Alignment.Center) {
+                IconView(Icon.ChatTeardropTextFill, 20.dp, c.text)
             }
         }
     }
@@ -405,8 +406,8 @@ private fun ControlButton(icon: Icon, label: String, off: Boolean = false, selec
         Modifier.size(52.dp).alpha(if (blocked) 0.6f else 1f).clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        IconView(icon, 22.dp, if (off || blocked) c.danger else if (live) c.success else c.text)
-        if (blocked) IconView(Icon.LockSimpleFill, 12.dp, c.danger, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+        IconView(icon, 22.dp, if (off || blocked) c.dangerText else if (live) c.success else c.text)
+        if (blocked) IconView(Icon.LockSimpleFill, 12.dp, c.dangerText, Modifier.align(Alignment.BottomEnd).padding(8.dp))
     }
 }
 
@@ -436,7 +437,7 @@ private fun BoxScope.CameraMenu(switch: () -> Unit, off: () -> Unit) {
     val c = colors
     val shape = RoundedCornerShape(Radius.lg)
     Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = space(4), vertical = space(2)).fillMaxWidth().clip(shape).background(c.surfaceRaised).border(1.dp, c.border, shape)) {
-        listOf(Triple("Switch camera", c.text, switch), Triple("Turn camera off", c.danger, off)).forEach { (label, tint, act) ->
+        listOf(Triple("Switch camera", c.text, switch), Triple("Turn camera off", c.dangerText, off)).forEach { (label, tint, act) ->
             Txt(label, tint, 16.sp, Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = act).padding(horizontal = space(4), vertical = space(3)))
         }
     }
@@ -465,10 +466,10 @@ fun BoxScope.CallButton(shell: Shell, connection: ServerConnection, call: VoiceC
     if (fanned) {
         Column(Modifier.align(corner).then(side).padding(bottom = bottom + 68.dp), horizontalAlignment = if (left) Alignment.Start else Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt(call.name, c.success, 12.sp, Modifier.padding(end = 6.dp), weight = FontWeight.W700, oneLine = true)
-            FanItem(if (call.muted) "Unmute" else "Mute", if (call.muted) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted) c.danger else c.text) {
+            FanItem(if (call.muted) "Unmute" else "Mute", if (call.muted) Icon.MicrophoneSlashFill else Icon.MicrophoneFill, if (call.muted) c.dangerText else c.text) {
                 connection.setVoice(!call.muted, call.deafened)
             }
-            FanItem(if (call.deafened) "Undeafen" else "Deafen", if (call.deafened) Icon.EarSlashFill else Icon.EarFill, if (call.deafened) c.danger else c.text) {
+            FanItem(if (call.deafened) "Undeafen" else "Deafen", if (call.deafened) Icon.EarSlashFill else Icon.EarFill, if (call.deafened) c.dangerText else c.text) {
                 connection.setVoice(call.muted, !call.deafened)
             }
             FanItem("Leave", Icon.SignOutFill, ON_DANGER, c.danger) {
@@ -485,7 +486,7 @@ fun BoxScope.CallButton(shell: Shell, connection: ServerConnection, call: VoiceC
             }
             .semantics { contentDescription = "Show the call, ${call.name}" },
         contentAlignment = Alignment.Center,
-    ) { ServerIcon(50.dp, Modifier.clip(CircleShape)) }
+    ) { ServerIcon(shell, connection.server, 50.dp, Modifier.clip(CircleShape)) }
     Box(
         Modifier.align(corner).padding(start = if (left) Bar.inset + 39.dp else 0.dp, end = if (left) 0.dp else Bar.inset - 5.dp, bottom = bottom - 5.dp).size(22.dp).clip(CircleShape).background(c.success).border(2.dp, c.bg, CircleShape),
         contentAlignment = Alignment.Center,
@@ -544,7 +545,7 @@ fun VoiceSeats(seats: List<Seat>, picture: (String) -> ImageBitmap? = { null }) 
             Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(start = 60.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Avatar(22.dp, picture = picture(seat.user))
                 Txt(seat.name, c.muted, 14.sp, Modifier.weight(1f), oneLine = true)
-                if (seat.deafened) IconView(Icon.EarSlashFill, 14.dp, c.danger) else if (seat.muted) IconView(Icon.MicrophoneSlashFill, 14.dp, c.danger)
+                if (seat.deafened) IconView(Icon.EarSlashFill, 14.dp, c.dangerText) else if (seat.muted) IconView(Icon.MicrophoneSlashFill, 14.dp, c.dangerText)
             }
         }
     }

@@ -1,9 +1,24 @@
 package chat.gryt.app
 
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -111,32 +126,56 @@ fun ReplyStub(parent: ChatMessage?, onJump: (() -> Unit)?) {
 }
 
 @Composable
-fun ReplyBar(parent: ChatMessage, onCancel: () -> Unit) {
-    val author = if (parent.sender == "system") "System" else parent.name.ifEmpty { parent.sender }
-    ComposerContext(Icon.ArrowBendUpLeftBold, "Replying to $author", parent.quote, "Cancel reply", onCancel)
+fun ReplyBar(shell: Shell, parent: ChatMessage, mine: Boolean, onCancel: () -> Unit) {
+    val author = if (mine) "yourself" else if (parent.sender == "system") "System" else parent.name.ifEmpty { parent.sender }
+    ComposerContext("Replying to $author", parent.quote, "Cancel reply", onCancel, shell.image(parent.files.firstOrNull { it.state == "image" }?.url, PICTURE))
 }
 
 @Composable
-fun EditBar(message: ChatMessage, onCancel: () -> Unit) = ComposerContext(Icon.PencilSimpleFill, "Editing message", message.quote, "Stop editing", onCancel)
+fun EditBar(message: ChatMessage, onCancel: () -> Unit) = ComposerContext("Editing message", message.quote, "Stop editing", onCancel)
 
 @Composable
-private fun ComposerContext(icon: Icon, label: String, quote: String, cancel: String, onCancel: () -> Unit) {
+private fun ComposerContext(label: String, quote: String, cancel: String, onCancel: () -> Unit, picture: ImageBitmap? = null) {
     val c = colors
-    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)
-            .padding(start = space(3), end = space(1.5f), top = space(1.5f), bottom = space(1.5f)),
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = space(2)),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space(2)),
+        horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        IconView(icon, 15.dp, c.accent)
-        Column(Modifier.weight(1f)) {
-            Txt(label, c.accent, 13.sp, weight = FontWeight.W600, oneLine = true)
-            if (quote.isNotEmpty()) Txt(quote, c.muted, 13.sp, oneLine = true)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt(label, c.text, 14.sp, oneLine = true)
+            if (quote.isNotEmpty()) Txt(quote, c.text, 14.sp, oneLine = true)
         }
+        picture?.let { Image(it, null, Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
         Box(
-            Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onCancel).semantics { contentDescription = cancel },
+            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onCancel).semantics { contentDescription = cancel },
             contentAlignment = Alignment.Center,
-        ) { IconView(Icon.XBold, 15.dp, c.muted) }
+        ) { IconView(Icon.XBold, 18.dp, c.text) }
+    }
+}
+
+// Solid from the middle of the box down, so messages show in the curve above it. While replying or editing it covers the line above too.
+@Composable
+fun Modifier.composerGround(on: Boolean, middle: Dp): Modifier {
+    val c = colors
+    // A painted theme's surface is the colour at the bottom of its picture.
+    val ground = if (LocalDmLook.current?.art == true) c.surface else c.bg
+    val density = LocalDensity.current
+    val solid = WindowInsets.navigationBars.union(WindowInsets.ime).getBottom(density) + with(density) { middle.toPx() }
+    return drawBehind {
+        val top = if (on) 0f else size.height - solid
+        drawRect(ground, Offset(0f, top), Size(size.width, size.height - top))
+        if (on) drawLine(c.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
+    }.padding(top = if (on) space(2) else 0.dp)
+}
+
+// What's in the chat, with the message box over its lower end. The content gets the height that's covered.
+@Composable
+fun OverComposer(modifier: Modifier, box: @Composable () -> Unit, content: @Composable BoxScope.(Dp) -> Unit) {
+    val density = LocalDensity.current
+    var below by remember { mutableStateOf(0.dp) }
+    Box(modifier) {
+        content(below)
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { below = with(density) { it.height.toDp() } }) { box() }
     }
 }

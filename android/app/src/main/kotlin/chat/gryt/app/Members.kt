@@ -25,10 +25,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -107,20 +108,24 @@ private fun MembersList(shell: Shell, inline: Boolean) {
             ) { IconView(Icon.XBold, 20.dp, c.muted) }
         }
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = space(6))) {
-        if (members.isEmpty()) {
+    val groups = remember(members) { groupMembers(members) }
+    // No keys: they'd make the list follow somebody who goes offline while you read it.
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = space(6))) {
+        if (members.isEmpty()) item {
             Txt("Waiting for the member list.", c.muted, 15.sp, Modifier.fillMaxWidth().padding(space(8)), align = TextAlign.Center)
         }
-        for (group in groupMembers(members)) {
-            Row(
+        for (group in groups) {
+            item { Row(
                 Modifier.padding(start = space(4), end = space(4), top = space(4), bottom = space(1)),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(space(2)),
             ) {
                 Txt(group.title.uppercase(), c.muted, 11.5.sp, weight = FontWeight.W700, letterSpacing = 0.6.sp)
                 Txt("${group.members.size}", c.muted, 11.5.sp)
+            } }
+            items(group.members, contentType = { "member" }) { member ->
+                MemberRow(member, shell.image(member.picture, FACE), faded = group.key == "offline", onTap = { shell.activeHost?.let { shell.card = CardOpen(it, member) { shell.openMember(member) } } }) { shell.openMember(member) }
             }
-            for (member in group.members) MemberRow(member, shell.image(member.picture), faded = group.key == "offline", onTap = { shell.activeHost?.let { shell.card = CardOpen(it, member) { shell.openMember(member) } } }) { shell.openMember(member) }
         }
     }
 }
