@@ -44,8 +44,8 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
         .items_center()
         .justify_between()
         .gap_4()
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(description)))
-        .child(ui::switch((id, 0usize), enabled).on_release(cx.listener(move |_, _, _, cx| {
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(description))
+        .child(ui::switch((id, 0usize), enabled).flex_none().on_release(cx.listener(move |_, _, _, cx| {
             store(spec.enabled, serde_json::json!(!enabled));
             cx.notify();
         })));

@@ -132,7 +132,7 @@ fn copy(key: String, url: String, cx: &mut Context<Client>) {
 }
 
 pub fn card(ix: usize, n: usize, url: &str, who: Option<&str>, mine: bool, cx: &mut Context<Client>) -> AnyElement {
-    let width = crate::invite_card::WIDTH;
+    let width = crate::chat::room(crate::invite_card::WIDTH);
     let shell = || {
         div()
             .id(("theme-card", (ix * 8 + n) as u64))

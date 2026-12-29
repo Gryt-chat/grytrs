@@ -327,15 +327,18 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
             .items_center()
             .justify_between()
             .min_h(px(24.0))
+            .gap_4()
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .gap_1()
                     .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(title))))
                     .children(status.map(|s| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(s)))),
             )
-            .child(ui::switch(id, on).on_release(
+            .child(ui::switch(id, on).flex_none().on_release(
                 cx.listener(move |this, _, _, cx| {
                     flip(this, !on);
                     cx.notify();

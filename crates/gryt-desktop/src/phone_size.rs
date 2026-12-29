@@ -87,8 +87,68 @@ pub fn channel_face(view: &Shared) -> AnyElement {
     server_icon(&view.host, &view.server, 32.0).into_any_element()
 }
 
-pub fn with_tabs(view: &Shared, dms_waiting: usize, page: AnyElement, cx: &mut Context<Client>) -> AnyElement {
-    div().relative().flex().flex_1().min_w(px(0.0)).h_full().bg(rgb(t::BG)).child(page).child(tab_bar(view, dms_waiting, cx)).into_any_element()
+static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn note(on: bool) {
+    ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+// For what's drawn without the window's state at hand.
+pub fn on() -> bool {
+    ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+const TAB_MS: f32 = 300.0;
+const TABS: f32 = 4.0;
+
+// Where the tabs are sliding from and to, as places along the bar, and since when.
+thread_local!(static SLIDE: std::cell::Cell<(f32, usize, usize, i64)> = const { std::cell::Cell::new((0.0, 0, 0, 0)) });
+
+fn tab(view: &Shared) -> usize {
+    if crate::inbox::is_open() { 2 } else if crate::you::is_open() { 3 } else { usize::from(view.panel == Panel::Messages) }
+}
+
+fn tab_place((start, _, to, since): (f32, usize, usize, i64), now: i64) -> f32 {
+    let p = if gryt_core::spring::reduced() { 1.0 } else { ((now - since) as f32 / TAB_MS).clamp(0.0, 1.0) };
+    start + (to as f32 - start) * t::cubic_bezier(0.0, 0.0, 0.58, 1.0, p)
+}
+
+// With the tabs out of sight there's nothing to slide from.
+pub fn rest_tabs(view: &Shared) {
+    let at = tab(view);
+    SLIDE.set((at as f32, at, at, 0));
+}
+
+// The four tabs lie side by side, so picking one slides there from the one before. `server` stands in for the channels.
+pub fn tabs(view: &Shared, c: &Client, dms_waiting: usize, server: Option<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
+    let to = tab(view);
+    let now = crate::now_ms();
+    let was = SLIDE.get();
+    if was.2 != to {
+        SLIDE.set((tab_place(was, now), was.2, to, now));
+    }
+    let from = SLIDE.get().1;
+    let at = tab_place(SLIDE.get(), now);
+    let left = ((to as f32 - at) / (to as f32 - from as f32)).clamp(0.0, 1.0);
+    if at != to as f32 {
+        crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+    }
+    let mut server = server;
+    let mut page = |n: usize, cx: &mut Context<Client>| match n {
+        0 => server.take().unwrap_or_else(|| server_page(view, cx)),
+        1 => crate::dm_space::column(view, cx),
+        2 => crate::inbox::page(view, &c.servers, TAB_SPACE, cx),
+        _ => crate::you::page(view, &c.settings_search, TAB_SPACE, cx),
+    };
+    let body = div().relative().flex().flex_1().min_w(px(0.0)).h_full().overflow_hidden().bg(rgb(t::BG));
+    let body = if from == to || at == to as f32 {
+        body.child(page(to, cx))
+    } else {
+        let side = if to > from { 1.0 } else { -1.0 };
+        let layer = |x: f32| div().absolute().top_0().bottom_0().w_full().flex().left(relative(x));
+        body.child(layer(side * (left - 1.0)).child(page(from, cx))).child(layer(side * left).child(page(to, cx)))
+    };
+    body.child(tab_bar(view, at, dms_waiting, cx)).into_any_element()
 }
 
 pub fn leave_own_pages() {
@@ -100,14 +160,11 @@ fn count(icon: impl IntoElement, waiting: usize) -> gpui::Div {
     div().relative().child(icon).children((waiting > 0).then(|| div().absolute().top(px(-7.0)).left(px(12.0)).child(ui::badge(waiting, false))))
 }
 
-fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyElement {
-    let notices = crate::inbox::is_open();
-    let you = crate::you::is_open();
-    let messages = view.panel == Panel::Messages && !notices && !you;
-    let server = !messages && !notices && !you;
+fn tab_bar(view: &Shared, at: f32, dms_waiting: usize, cx: &mut Context<Client>) -> AnyElement {
+    let [server, messages, notices, you] = [0, 1, 2, 3].map(|n| tab(view) == n);
     let unseen = crate::inbox::unseen();
     let slot = |id: &'static str, label: String, on: bool| {
-        div().id(id).role(gpui::Role::Tab).aria_label(label).aria_selected(on).relative().flex().flex_1().h_full().items_center().justify_center().cursor_pointer().when(on, |d| d.child(div().absolute().top(px(6.0)).bottom(px(6.0)).left(px(6.0)).right(px(6.0)).rounded_full().bg(t::rgba(t::NEUTRAL_A4))))
+        div().id(id).role(gpui::Role::Tab).aria_label(label).aria_selected(on).relative().flex().flex_1().h_full().items_center().justify_center().cursor_pointer()
     };
     let icon = |on: bool, line: &'static str, fill: &'static str| icons::icon(if on { fill } else { line }, 21.0, if on { t::ACCENT_11 } else { t::TEXT });
     let me = view.members.iter().find(|m| m.id == view.me);
@@ -119,6 +176,7 @@ fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyEl
         .border_1()
         .border_color(rgb(t::BORDER))
         .shadow_lg()
+        .child(div().absolute().top_0().bottom_0().left(relative(at / TABS)).w(relative(1.0 / TABS)).p(px(6.0)).child(div().size_full().rounded_full().bg(t::rgba(t::NEUTRAL_A4))))
         .child(slot("tab-server", tr("Server").into(), server).child(icon(server, icons::HOUSE_LINE, icons::HOUSE_LINE_FILL)).on_release(cx.listener(move |this, _, _, cx| {
             if server {
                 this.phone_drawer(Some(Drawer::Servers));
@@ -160,57 +218,22 @@ fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyEl
 }
 
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let online = view.members.iter().filter(|m| m.presence != "offline").count();
-    let (line, colour, dot) = if view.failed {
-        (tr("Can\u{2019}t reach it").to_string(), t::WARNING_11, true)
-    } else if view.link != gryt_core::server_ring::Link::Up {
-        (tr("Connecting\u{2026}").to_string(), t::MUTED, true)
-    } else {
-        (trf!("{count} online", count = online), t::MUTED, false)
-    };
-    let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .pt(px(6.0))
-        .pb_2()
-        .child(
-            div()
-                .id(crate::server_menu::TRIGGER)
-                .role(gpui::Role::Button)
-                .aria_label(trf!("{name}. Switch server, or right-click for more", name = name))
-                .relative()
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .items_center()
-                .gap_2()
-                .p_1()
-                .cursor_pointer()
-                .child(crate::probe::probe(crate::server_menu::TRIGGER))
-                .child(server_icon(&view.host, &name, 44.0).when(view.failed, |i| i.opacity(0.6)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w(px(0.0))
-                        .child(div().flex().items_center().gap(px(6.0)).child(weight(clipped(), true).text_size(px(24.0)).line_height(px(30.0)).text_color(rgb(t::TEXT)).child(name)).child(icons::icon(icons::CARET_DOWN_BOLD, 18.0, t::MUTED)))
-                        .child(div().flex().items_center().gap(px(6.0)).text_size(px(13.0)).line_height(px(16.0)).text_color(rgb(colour)).when(dot, |d| d.child(div().flex_none().size(px(8.0)).rounded_full().bg(rgb(colour)))).child(line)),
-                )
-                .on_release(cx.listener(|this, _, _, cx| {
-                    this.phone_drawer(Some(Drawer::Servers));
-                    cx.notify();
-                }))
-                .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-                    this.press_server_menu(e.position);
-                    cx.notify();
-                })),
-        )
-        .child(round("tiny-members", tr("Who\u{2019}s about"), icons::USERS_THREE_BOLD, 20.0, |c| c.phone_drawer(Some(Drawer::Members)), cx))
-        .into_any_element()
+    // The card opens the server's menu, so what sits on it keeps its own press.
+    let own = |d: gpui::Div, child: AnyElement| d.relative().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(child);
+    let lead = div()
+        .id("tiny-servers")
+        .role(gpui::Role::Button)
+        .aria_label(tr("Your servers"))
+        .cursor_pointer()
+        .child(server_icon(&view.host, &view.server, 44.0).when(view.failed, |i| i.opacity(0.6)))
+        .on_release(cx.listener(|this, _, _, cx| {
+            this.phone_drawer(Some(Drawer::Servers));
+            cx.notify();
+        }));
+    let members = round("tiny-members", tr("Who\u{2019}s about"), icons::USERS_THREE_BOLD, 20.0, |c| c.phone_drawer(Some(Drawer::Members)), cx);
+    let online = trf!("{count} online", count = view.members.iter().filter(|m| m.presence != "offline").count());
+    let phone = crate::server_card::Phone { lead: own(div(), lead.into_any_element()).into_any_element(), online, tail: own(div(), members).into_any_element() };
+    div().flex().flex_none().px_2().pt_2().pb(px(2.0)).child(crate::server_card::card(view, view.window_width() as f32 - 16.0, Some(phone), cx)).into_any_element()
 }
 
 // The server with something other than its channels under it, such as why it can't be reached.
@@ -218,7 +241,7 @@ pub fn server_with(view: &Shared, body: AnyElement, cx: &mut Context<Client>) ->
     div().flex().flex_col().flex_1().min_w(px(0.0)).h_full().child(header(view, cx)).child(div().flex().flex_1().min_h(px(0.0)).pb(px(BAR_HEIGHT + BAR_INSET)).child(body)).into_any_element()
 }
 
-pub fn server_page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn server_page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let rows = crate::list_rows(view);
     let mut list = div().id("phone-channels").role(gpui::Role::Navigation).aria_label(tr("Channels")).size_full().flex().flex_col().gap(px(10.0)).px_4().pt_4().pb(px(TAB_SPACE)).overflow_y_scroll();
     let mut run: Vec<(&Row, &ChannelRow)> = Vec::new();
@@ -355,14 +378,6 @@ pub fn plate(rows: Vec<crate::fade::Fade>) -> AnyElement {
 // Clipping doesn't follow the card's corners, so the rows at its ends have them too.
 fn ends(row: crate::fade::Fade, first: bool, last: bool) -> crate::fade::Fade {
     row.when(first, |d| d.rounded_t(px(t::radius_lg() - 1.0))).when(last, |d| d.rounded_b(px(t::radius_lg() - 1.0)))
-}
-
-// The tabs that belong to no server.
-pub fn own_page(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if crate::inbox::is_open() {
-        return Some(crate::inbox::page(view, &c.servers, TAB_SPACE, cx));
-    }
-    crate::you::is_open().then(|| crate::you::page(view, &c.settings_search, TAB_SPACE, cx))
 }
 
 fn channel_row(view: &Shared, row: &Row, c: &ChannelRow, line: bool, (first, last): (bool, bool), cx: &mut Context<Client>) -> AnyElement {

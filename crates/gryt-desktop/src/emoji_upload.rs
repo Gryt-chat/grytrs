@@ -150,7 +150,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::MUTED))
                 .flex()
                 .flex_wrap()
-                .child("Upload custom emojis for this server. Members can use them with\u{a0}")
+                .child(div().max_w_full().child("Upload custom emojis for this server. Members can use them with\u{a0}"))
                 .child(div().font_family(t::font_mono()).child(":name:"))
                 .child("\u{a0}syntax."),
         )

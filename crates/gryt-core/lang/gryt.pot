@@ -1086,6 +1086,14 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/pages.rs
+#: crates/gryt-desktop/src/phone_size.rs
+#: crates/gryt-desktop/src/search_panel.rs
+msgid "Back"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
 msgid "Yesterday at {time}"
 msgstr ""
 
@@ -1158,13 +1166,6 @@ msgstr ""
 msgid "Try again"
 msgstr ""
 
-#. Desktop
-#: crates/gryt-desktop/src/pages.rs
-#: crates/gryt-desktop/src/phone_size.rs
-#: crates/gryt-desktop/src/search_panel.rs
-msgid "Back"
-msgstr ""
-
 #. Desktop, Phones
 #: crates/gryt-desktop/src/pairing.rs
 #: crates/gryt-ffi/src/forum.rs
@@ -1178,17 +1179,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/phone_size.rs
-msgid "Can’t reach it"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
 msgid "Channels"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "Connecting…"
 msgstr ""
 
 #. Desktop
@@ -1224,11 +1215,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/phone_size.rs
 msgid "{count} online"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "{name}. Switch server, or right-click for more"
 msgstr ""
 
 #. Desktop

@@ -130,6 +130,7 @@ mod addons_page;
 mod call_devices;
 mod card_page;
 mod tile_picker;
+mod server_card;
 mod server_menu;
 mod plus_menu;
 mod attach_upload;
@@ -10898,7 +10899,6 @@ fn sidebar(
 
     let base = view.http_base();
     let side = 6.0;
-    let corner = if t::cupertino() { 10.0 } else { t::radius_lg() };
     crate::call_motion::step_scroll("channels", &scroll);
     let waiting_above = waiting(&scroll, &drawn, true);
     let waiting_below = waiting(&scroll, &drawn, false);
@@ -10913,30 +10913,6 @@ fn sidebar(
     let channels = view.channels.clone();
     let collapsed = view.collapsed.clone();
     let may_drag = view.permissions.iter().any(|p| p == "manage_channels");
-    let name = if view.server.is_empty() {
-        "Gryt".to_string()
-    } else {
-        view.server.clone()
-    };
-    let banner = view.overview.banner.clone().flatten().filter(|_| !view.host.is_empty()).and_then(|v| {
-        crate::images::cache().get(&format!("{}://{}/banner?v={v}", if view.secure { "https" } else { "http" }, view.host))
-    });
-    let moving = view.overview.banner.clone().flatten().filter(|v| !view.host.is_empty() && gryt_core::server_overview::art_is_video(v)).map(|v| format!("{}/banner/video?v={v}", view.http_base()));
-    let on_art = banner.is_some();
-    let colour = view.overview.banner_colour.as_deref().filter(|_| !on_art && !view.host.is_empty()).and_then(gryt_core::links::parse_hex);
-    let (name_colour, muted_colour) = match colour {
-        _ if on_art => (0xffffff, 0xffffff),
-        Some(c) => {
-            let ink = gryt_core::links::parse_hex(&gryt_core::theme::editor::readable_on(&format!("#{c:06x}"))).unwrap_or(0xffffff);
-            (ink, ink)
-        }
-        None => (t::TEXT, t::MUTED),
-    };
-    let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
-        this.press_server_menu(e.position);
-        cx.notify();
-    };
-    let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
     let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
         .iter()
         .map(|r| (r.item.id.clone(), r.clone(), r.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).cloned()))
@@ -11082,71 +11058,7 @@ fn sidebar(
         .items_center()
         .gap_4()
         .child(
-            (if t::cupertino() { div() } else { ui::surface(false) })
-                .p_0()
-                .w(px(SIDEBAR_WIDTH - 2.0 * side))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .child(
-                    fade::fill(div().id(server_menu::TRIGGER).role(gpui::Role::Button).aria_label("Server menu"), rgba(t::NEUTRAL_3 << 8), rgb(t::NEUTRAL_3))
-                        .relative()
-                        .flex()
-                        .w_full()
-                        .p_4()
-                        .when(t::cupertino(), |d| d.px_2().py_2())
-                        .items_center()
-                        .gap_2()
-                        .rounded(px(corner))
-                        .cursor_pointer()
-                        .when_some(colour, |d, c| d.fills(rgb(c), rgb(t::mix(0xffffff, c, 0.12))))
-                        .when_some(banner, |d, art| {
-                            let r = px(corner);
-                            let shade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::rgba(0x0000_0010), 0.3), gpui::linear_color_stop(gpui::rgba(0x0000_00b8), 1.0));
-                            d.h(px(96.0))
-                                .items_end()
-                                .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
-                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (SIDEBAR_WIDTH - 2.0 * side) / 96.0, "none", move |i| i.rounded(r)))))
-                                .child(div().absolute().inset_0().rounded(r).bg(shade))
-                        })
-                        .child(probe::probe(server_menu::TRIGGER))
-                        .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(px(if t::cupertino() { 15.0 } else { t::TEXT_BASE }))
-                                        .line_height(px(if t::cupertino() { 20.0 } else { 24.0 }))
-                                        .text_color(rgb(name_colour))
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .child(ui::lift(name)),
-                                )
-                                .children(status.map(|status| {
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(6.0))
-                                        .text_size(px(t::TEXT_XS))
-                                        .text_color(rgb(t::WARNING_11))
-                                        .child(div().size(px(7.0)).rounded(px(3.5)).bg(rgb(t::WARNING_9)))
-                                        .child(status)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(rgb(muted_colour))
-                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, muted_colour)),
-                        ),
-                ),
+            (if t::cupertino() { div() } else { ui::surface(false) }).p_0().w(px(SIDEBAR_WIDTH - 2.0 * side)).flex_none().flex().flex_col().child(server_card::card(view, SIDEBAR_WIDTH - 2.0 * side, None, cx)),
         )
         .child(
             div()
@@ -11612,7 +11524,9 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> 
 }
 
 pub fn shown(mut s: Shared) -> Shared {
-    let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
+    // Back at the list in a phone-sized window, the chat takes its theme with it once it has slid away.
+    let away = s.tiny_list() && pages::slide("tiny-chat", false) <= 0.0;
+    let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages && !away);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
     let dm_worn = dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored));
     let own = dm_worn.is_none() && (s.panel == Panel::Messages || server_theme_ui::worn(&s).is_none());
@@ -13055,8 +12969,11 @@ impl Render for Client {
         let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
         let special = special.map(|pane| {
             if view.tiny() && view.discovery_opened.is_none() && !self.servers.is_empty() {
-                let page = match phone_size::own_page(&view, self, cx) { Some(page) => page, None => phone_size::server_with(&view, pane, cx) };
-                phone_size::with_tabs(&view, dms_waiting, page, cx)
+                let page = phone_size::server_with(&view, pane, cx);
+                phone_size::tabs(&view, self, dms_waiting, Some(page), cx)
+            } else if view.tiny() && view.discovery_opened.is_some() {
+                let back = phone_size::round("tiny-discovery-back", gryt_core::lang::tr("Back"), icons::CARET_LEFT_BOLD, 20.0, |c| c.toggle_discovery(), cx);
+                div().flex().flex_col().flex_1().min_w(px(0.0)).h_full().child(div().flex().flex_none().px_3().pt_2().child(back)).child(div().flex().flex_1().min_h(px(0.0)).child(pane)).into_any_element()
             } else {
                 pane
             }
@@ -13296,10 +13213,11 @@ impl Render for Client {
         let in_messages = view.panel == Panel::Messages;
         let page_name = if in_messages { "tiny-chat" } else { "tiny-channel" };
         let page = if view.tiny() { pages::slide(page_name, !view.phone_list()) } else { 1.0 };
-        let list = |cx: &mut Context<Client>| {
-            let list = match phone_size::own_page(&view, self, cx) { Some(page) => page, None if in_messages => dm_space::column(&view, cx), None => phone_size::server_page(&view, cx) };
-            phone_size::with_tabs(&view, dms_waiting, list, cx)
-        };
+        let list = |cx: &mut Context<Client>| phone_size::tabs(&view, self, dms_waiting, None, cx);
+        phone_size::note(view.tiny());
+        if page >= 1.0 && !view.phone_list() || !view.tiny() {
+            phone_size::rest_tabs(&view);
+        }
         let nothing_open = if in_messages { view.dm_open.is_none() } else { view.open.is_none() };
         if let Some(id) = if in_messages { &view.dm_open } else { &view.open } && special.is_none() && !(view.tiny() && view.phone_list()) && away::focused() {
             inbox::reading(&view.host, id);

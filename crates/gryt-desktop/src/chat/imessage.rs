@@ -416,8 +416,10 @@ pub fn row(
     let attachments = m.attachment_count();
     let bar = super::hover_bar(ix, &id, held, p.toolbar, if sent { super::BarAt::Right } else { super::BarAt::Left });
 
+    let hover_id = super::row_key(&id);
     let column = div()
         .id(("msg-box", ix))
+        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .opacity(dim)
         .child(crate::probe::probe(format!("msg-box:{}", super::row_key(&id))))
@@ -488,12 +490,10 @@ pub fn row(
         .when(!sent, |d| d.child(time()));
 
     let menu_for = id.clone();
-    let hover_id = super::row_key(&id);
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
         .group(group)
-        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .child(crate::probe::probe(format!("msg-row:{id}")))
         .flex()
