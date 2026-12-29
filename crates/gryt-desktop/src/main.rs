@@ -768,7 +768,7 @@ pub struct Shared {
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
-    pub dm_friends_tab: bool,
+    pub friend_requests_open: bool,
     pub dm_hidden_expanded: bool,
     pub dm_open: Option<String>,
     // Mini mode's list was opened over this conversation; picking any conversation clears it.
@@ -3116,7 +3116,7 @@ impl Client {
                     Some(("wear", _)) => theme_pictures::wear(self, cx),
                     Some(("make", to)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures, to == "server"),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
-                    Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
+                    Some(("asks", on)) => self.show_friend_requests(on.trim() == "on"),
                     Some(("pin", id)) => {
                         let st = self.shared.lock().expect("ui state");
                         let pin = gryt_core::dm_rows::Pin {
@@ -5668,8 +5668,8 @@ impl Client {
         self.set_deafened(!deafened);
     }
 
-    pub fn set_dm_tab(&self, friends: bool) {
-        self.shared.lock().expect("ui state").dm_friends_tab = friends;
+    pub fn show_friend_requests(&self, open: bool) {
+        self.shared.lock().expect("ui state").friend_requests_open = open;
     }
 
     pub fn toggle_dm_hidden(&self) {
@@ -5777,14 +5777,6 @@ impl Client {
         contact_store::save_friends(host);
     }
 
-    pub fn message_person(&self, host: &str, server_user_id: &str) {
-        let Some(server) = self.servers.iter().find(|s| s.host == host) else { return };
-        let_in::store().expect_open(host, server_user_id);
-        let _ = server.commands.send(Command::OpenDirectMessage {
-            target_server_user_id: server_user_id.to_string(),
-        });
-    }
-
     // Every server says who you can write to there, while something that lists them is open.
     pub fn ask_reachable(&self, open: impl Fn(&mut Shared)) {
         for server in &self.servers {
@@ -5877,6 +5869,7 @@ impl Client {
         )
         .map(|c| c.conversation_id.clone());
         if let Some(id) = existing {
+            self.shared.lock().expect("ui state").panel = Panel::Messages;
             self.open_dm(&id);
             self.close_new_message();
             return;
@@ -11739,6 +11732,8 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
         st.group_name.clear();
         st.group_picked.clear();
     }
+    st.panel = Panel::Messages;
+    st.tiny_list_over = None;
     st.dm_open = Some(id.clone());
     st.unread.remove(&id);
     Some(id)
@@ -13031,6 +13026,9 @@ impl Render for Client {
         let (incoming, unconfirmed, _) = friends::store().groups();
         let dms_waiting = dm_unread.values().sum::<usize>() + incoming.len() + unconfirmed.len();
         dm_list::set_unread(dm_unread);
+        if view.panel == Panel::Messages {
+            friends::note(&self.servers);
+        }
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         {
             let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();

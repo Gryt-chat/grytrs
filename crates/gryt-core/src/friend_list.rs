@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::contact_prefs::{Prefs, Rule};
+use crate::lang::{msg, Msg};
 
 pub const ASK_GRACE_MS: i64 = 30_000;
 
@@ -256,7 +257,8 @@ pub fn by_name(rows: &mut [Row]) {
 
 pub const WANTS_LINE: &str = "Wants to be friends";
 pub const UNCONFIRMED_LINE: &str = "The server says you\u{2019}re friends. Until you add them here, they can\u{2019}t call you on this device.";
-pub const EMPTY_NOTE: &str = "No friends yet. Right-click somebody on a server, or open your conversation with them, and pick Add friend.";
+pub const REQUESTS: Msg = msg("Friend requests");
+pub const NO_REQUESTS: Msg = msg("No friend requests.");
 
 pub fn status_line(
     present_status: Option<&str>,

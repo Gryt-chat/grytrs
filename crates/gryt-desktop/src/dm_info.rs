@@ -159,6 +159,7 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
+                        .children(friend_options(view, &who.server_user_id, &name, cx))
                         .child(option(
                             "dm-info-search",
                             icons::MAGNIFYING_GLASS_BOLD,
@@ -410,6 +411,24 @@ fn heading(title: &str, detail: Option<String>) -> AnyElement {
         .into_any_element()
 }
 
+fn friend_options(view: &Shared, id: &str, name: &str, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    if view.host.is_empty() || id.is_empty() {
+        return Vec::new();
+    }
+    gryt_core::friend_button::steps(crate::friend_button::state_of(&view.host, id), name)
+        .into_iter()
+        .map(|step| {
+            let (host, id) = (view.host.clone(), id.to_string());
+            option_row(match step.action { "decline" => "dm-info-friend-no", _ => "dm-info-friend" }, crate::friend_button::glyph(step.icon), step.label, None, true)
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    this.friend_step(&host, &id, &step);
+                    cx.notify();
+                }))
+                .into_any_element()
+        })
+        .collect()
+}
+
 fn option(
     id: &'static str,
     icon: &'static str,
@@ -419,6 +438,31 @@ fn option(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let what = label.to_string();
+    option_row(id, icon, label, detail, enabled)
+        .when(enabled, |d| {
+            d.on_release(
+                cx.listener(move |this, _, _, cx| {
+                    if what == info::IMPORT_LABEL {
+                        this.open_discord_dialog();
+                    } else if what == info::CODES_LABEL {
+                        let (peer, name) = {
+                            let st = this.shared.lock().expect("ui state");
+                            (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
+                        };
+                        if let (Some(peer), Some(name)) = (peer, name) {
+                            crate::compare_codes::open(this, &peer, &name);
+                        }
+                    } else {
+                        crate::search_panel::toggle_dm(this);
+                    }
+                    cx.notify();
+                }),
+            )
+        })
+        .into_any_element()
+}
+
+fn option_row(id: &'static str, icon: &'static str, label: &str, detail: Option<String>, enabled: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .flex()
         .w_full()
@@ -444,27 +488,6 @@ fn option(
                 .child(d)
         }))
         .id(id)
-        .when(enabled, |d| {
-            d.on_release(
-                cx.listener(move |this, _, _, cx| {
-                    if what == info::IMPORT_LABEL {
-                        this.open_discord_dialog();
-                    } else if what == info::CODES_LABEL {
-                        let (peer, name) = {
-                            let st = this.shared.lock().expect("ui state");
-                            (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
-                        };
-                        if let (Some(peer), Some(name)) = (peer, name) {
-                            crate::compare_codes::open(this, &peer, &name);
-                        }
-                    } else {
-                        crate::search_panel::toggle_dm(this);
-                    }
-                    cx.notify();
-                }),
-            )
-        })
-        .into_any_element()
 }
 
 fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {

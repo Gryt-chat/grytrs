@@ -858,7 +858,7 @@ fn render(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Focu
         .when(can_message, |d| {
             d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).aria_label("Message").on_release(
                 cx.listener(move |this, _, _, cx| {
-                    this.message_person(&dm_host, &dm_id);
+                    this.start_direct_message(&dm_host, &dm_id);
                     this.shared.lock().expect("ui state").card = None;
                     cx.notify();
                 }),

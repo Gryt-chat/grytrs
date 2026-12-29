@@ -58,7 +58,7 @@ fn row(ix: usize, item: Item, open: &Open, host: &str, cx: &mut Context<Client>)
                 this.close_row_menu();
                 match item {
                     Item::EditProfile => this.open_user_settings("profile"),
-                    Item::Message => this.message_person(&host, &id),
+                    Item::Message => this.start_direct_message(&host, &id),
                     Item::Friend(action, _) => this.friend_action(&host, action, &id),
                     Item::Mention => this.mention(&name, window, cx),
                     Item::CopyId => this.copy_user_id(&id, cx),

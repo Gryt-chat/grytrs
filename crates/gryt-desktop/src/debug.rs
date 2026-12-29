@@ -309,7 +309,7 @@ fn snapshot(st: &Shared) -> Value {
         "dmHosts": crate::dm_feeds::store().host_count(),
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
-        "dmTab": if st.dm_friends_tab { "friends" } else { "chats" },
+        "friendRequestsOpen": st.friend_requests_open,
         "dmHiddenExpanded": st.dm_hidden_expanded,
         "dmOpen": st.dm_open,
         "dmMessages": st.dm_open.as_ref().and_then(|id| st.dm_messages.get(id).or_else(|| st.state.cache.get(id))).map(|l| l.iter().map(|m| json!({ "from": m.sender_id, "text": m.text, "sealed": m.sealed_state.map(|s| format!("{s:?}")) })).collect::<Vec<_>>()),
