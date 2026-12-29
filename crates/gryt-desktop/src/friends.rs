@@ -188,9 +188,9 @@ fn picture(view: &Shared, r: &Row) -> Option<std::sync::Arc<gpui::Image>> {
         .or_else(|| file.as_deref().and_then(|f| crate::file_url_on(view, &r.host, f, true)).and_then(|url| images::cache().get(&url)))
 }
 
-fn server_mark(host: &str, server_name: &str) -> AnyElement {
+pub(crate) fn server_mark(host: &str, server_name: &str, size: f32) -> AnyElement {
     let icon = crate::server_icon_for(host).unwrap_or_else(|| crate::owls::for_server(server_name));
-    img(icon).flex_none().size(px(14.0)).rounded(px(5.0)).into_any_element()
+    img(icon).flex_none().size(px(size)).rounded(px(size / 3.0)).into_any_element()
 }
 
 fn face_at(view: &Shared, r: &Row, side: f32) -> AnyElement {
@@ -273,7 +273,7 @@ pub(crate) fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
                         .gap(px(6.0))
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(server_mark(&r.host, server_name))
+                        .child(server_mark(&r.host, server_name, 14.0))
                         .child(server_name.to_string()),
                 ),
         )
@@ -562,7 +562,7 @@ fn who_for_request(view: &Shared, r: &Row, server_name: &str, cx: &mut Context<C
                         .gap(px(6.0))
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(server_mark(&r.host, server_name))
+                        .child(server_mark(&r.host, server_name, 14.0))
                         .child(server_name.to_string()),
                 ),
         )

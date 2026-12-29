@@ -104,7 +104,7 @@ fn row(
     .py(px(10.0))
     .rounded(px(t::radius_lg()))
     .when(hidden && !selected, |d| d.opacity(0.55))
-    .child(face(view, entry, selected, cx))
+    .child(face(view, entry, FACE, if selected { t::ACCENT_9 } else { t::NEUTRAL_2 }))
     .child(
         div()
             .flex()
@@ -178,14 +178,30 @@ fn row(
     .into_any_element()
 }
 
-fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) -> AnyElement {
-    let _ = cx;
+// Somebody's picture, or their owl when this app hasn't got one.
+pub fn disc(view: &Shared, host: &str, name: &str, worn: Option<&str>, file: Option<&str>, seed: &str, size: f32) -> AnyElement {
+    match crate::owls::designed_for(name, worn).or_else(|| file.and_then(|f| crate::file_url_on(view, host, f, true)).and_then(|url| images::cache().get(&url))) {
+        Some(image) => img(image).flex_none().size(px(size)).rounded(px(size / 2.0)).into_any_element(),
+        None => div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .size(px(size))
+            .rounded(px(size / 2.0))
+            .bg(rgb(t::tile_colour(seed)))
+            .text_size(px(size * 0.4))
+            .text_color(rgb(t::ON_ACCENT))
+            .child(crate::ui::owl_fill(name))
+            .into_any_element(),
+    }
+}
+
+pub fn face(view: &Shared, entry: &Entry, size: f32, rim: u32) -> AnyElement {
     let c = &entry.conversation;
     let who = c.other.clone().unwrap_or_default();
-    let seed = &who.server_user_id;
-
     if c.is_group() {
-        return crate::group_face::face_on(view, &entry.host, c, FACE);
+        return crate::group_face::face_on(view, &entry.host, c, size);
     }
 
     // The conversation keeps the picture they had when it was listed. The member list follows a change.
@@ -193,27 +209,7 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
         Some(m) => (m.worn.as_deref(), m.avatar.as_deref()),
         None => (who.avatar_worn.as_deref(), who.avatar_file_id.as_deref()),
     };
-    let disc = match crate::owls::designed_for(&who.nickname, worn)
-        .or_else(|| file.and_then(|f| crate::file_url_on(view, &entry.host, f, true)).and_then(|url| images::cache().get(&url)))
-    {
-        Some(image) => img(image)
-            .flex_none()
-            .size(px(FACE))
-            .rounded(px(FACE / 2.0))
-            .into_any_element(),
-        None => div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_none()
-            .size(px(FACE))
-            .rounded(px(FACE / 2.0))
-            .bg(rgb(t::tile_colour(seed)))
-            .text_size(px(FACE * 0.4))
-            .text_color(rgb(t::ON_ACCENT))
-            .child(crate::ui::owl_fill(&who.nickname))
-            .into_any_element(),
-    };
+    let disc = disc(view, &entry.host, &who.nickname, worn, file, &who.server_user_id, size);
 
     let presence = (!c.is_group())
         .then(|| {
@@ -236,7 +232,7 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
                 .bottom(px(-1.0))
                 .p(px(3.0))
                 .rounded_full()
-                .bg(rgb(if selected { t::ACCENT_9 } else { t::NEUTRAL_2 }))
+                .bg(rgb(rim))
                 .child(
                     div()
                         .size(px(10.0))
