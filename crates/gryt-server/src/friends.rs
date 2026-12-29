@@ -5,6 +5,7 @@ use crate::auth::tokens::TokenPayload;
 use crate::db::members::{self, User};
 use crate::dm::{either_has_blocked, sockets_of};
 use crate::http::State;
+use crate::message_requests::Gate;
 use crate::socket::Conn;
 
 const FRIEND_REQUEST_TTL_MS: i64 = 30 * 24 * 60 * 60_000;
@@ -86,20 +87,26 @@ fn drop_requests_between(db: &Connection, a: &str, b: &str) -> rusqlite::Result<
     db.execute("DELETE FROM friend_requests WHERE (from_gryt_user_id = ? AND to_gryt_user_id = ?) OR (from_gryt_user_id = ? AND to_gryt_user_id = ?)", [a, b, b, a]).map(drop)
 }
 
-fn make_friends(db: &Connection, a: &str, b: &str) -> rusqlite::Result<()> {
-    let (x, y) = ordered(a, b);
+fn make_friends(state: &State, db: &Connection, a: (&str, &str), b: (&str, &str)) -> rusqlite::Result<()> {
+    let (x, y) = ordered(a.0, b.0);
     db.execute("INSERT OR IGNORE INTO friendships (a_gryt_user_id, b_gryt_user_id, created_at) VALUES (?, ?, ?)", [x, y, &crate::time::iso_now()])?;
-    drop_requests_between(db, a, b)
+    drop_requests_between(db, a.0, b.0)?;
+    crate::message_requests::befriended(state, db, a.1, b.1)
 }
 
-fn unfriend(db: &Connection, a: &str, b: &str) -> rusqlite::Result<()> {
-    let (x, y) = ordered(a, b);
-    db.execute("DELETE FROM friendships WHERE a_gryt_user_id = ? AND b_gryt_user_id = ?", [x, y]).map(drop)
+fn unfriend(state: &State, db: &Connection, a: (&str, &str), b: (&str, &str)) -> rusqlite::Result<()> {
+    let (x, y) = ordered(a.0, b.0);
+    db.execute("DELETE FROM friendships WHERE a_gryt_user_id = ? AND b_gryt_user_id = ?", [x, y])?;
+    crate::message_requests::ended(state, db, a, b)
 }
 
-fn forget_friendship(db: &Connection, a: &str, b: &str) -> rusqlite::Result<()> {
-    unfriend(db, a, b)?;
-    drop_requests_between(db, a, b)
+fn forget_friendship(state: &State, db: &Connection, a: (&str, &str), b: (&str, &str)) -> rusqlite::Result<()> {
+    unfriend(state, db, a, b)?;
+    drop_requests_between(db, a.0, b.0)
+}
+
+fn ids(u: &User) -> (&str, &str) {
+    (&u.gryt_user_id, &u.server_user_id)
 }
 
 fn friend_error(conn: &Conn, v: Value) {
@@ -160,7 +167,7 @@ pub(crate) fn request(state: &State, conn: &Conn, p: &Value) {
             if either_has_blocked(db, me, them)? {
                 return push_list(state, db, me_sid, me);
             }
-            make_friends(db, me, them)?;
+            make_friends(state, db, (me, me_sid), ids(&target))?;
             push_list(state, db, me_sid, me)?;
             return push_list(state, db, them_sid, them);
         }
@@ -213,7 +220,7 @@ pub(crate) fn accept(state: &State, conn: &Conn, p: &Value) {
             db.execute("DELETE FROM friend_requests WHERE from_gryt_user_id = ? AND to_gryt_user_id = ?", [them, me])?;
             return push_list(state, db, &auth.server_user_id, me);
         }
-        make_friends(db, me, them)?;
+        make_friends(state, db, (me, &auth.server_user_id), ids(&target))?;
         push_list(state, db, &auth.server_user_id, me)?;
         push_list(state, db, &target.server_user_id, them)
     });
@@ -239,7 +246,7 @@ pub(crate) fn cancel(state: &State, conn: &Conn, p: &Value) {
 pub(crate) fn remove(state: &State, conn: &Conn, p: &Value) {
     run(state, conn, "Couldn't remove the friend.", |db| {
         let Some((auth, target)) = begin(state, db, conn, p)? else { return Ok(()) };
-        unfriend(db, &auth.gryt_user_id, &target.gryt_user_id)?;
+        unfriend(state, db, (&auth.gryt_user_id, &auth.server_user_id), ids(&target))?;
         push_list(state, db, &auth.server_user_id, &auth.gryt_user_id)?;
         push_list(state, db, &target.server_user_id, &target.gryt_user_id)
     });
@@ -275,7 +282,7 @@ pub(crate) fn block(state: &State, conn: &Conn, p: &Value) {
         db.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) VALUES (?, ?, ?)", [&auth.gryt_user_id, &target.gryt_user_id, &crate::time::iso_now()])?;
         crate::voice::end_one_to_one_call(state, &auth.server_user_id, &target.server_user_id);
         crate::voice::sync_hidden_peers(state, db, &auth.server_user_id)?;
-        forget_friendship(db, &auth.gryt_user_id, &target.gryt_user_id)?;
+        forget_friendship(state, db, (&auth.gryt_user_id, &auth.server_user_id), ids(&target))?;
         push_list(state, db, &auth.server_user_id, &auth.gryt_user_id)?;
         push_list(state, db, &target.server_user_id, &target.gryt_user_id)?;
         conn.emit("user:blocked", json!({ "serverUserId": p["serverUserId"] }));
@@ -292,7 +299,7 @@ pub(crate) fn unblock(state: &State, conn: &Conn, p: &Value) {
         if let Some(target) = p["serverUserId"].as_str().map(|t| members::user_by_server_id(db, t)).transpose()?.flatten() {
             db.execute("DELETE FROM blocks WHERE blocker_gryt_user_id = ? AND blocked_gryt_user_id = ?", [&auth.gryt_user_id, &target.gryt_user_id])?;
             crate::voice::sync_hidden_peers(state, db, &auth.server_user_id)?;
-            forget_friendship(db, &auth.gryt_user_id, &target.gryt_user_id)?;
+            forget_friendship(state, db, (&auth.gryt_user_id, &auth.server_user_id), ids(&target))?;
             push_list(state, db, &target.server_user_id, &target.gryt_user_id)?;
         }
         conn.emit("user:unblocked", json!({ "serverUserId": p["serverUserId"] }));
@@ -351,6 +358,9 @@ pub(crate) fn prefs_set(state: &State, conn: &Conn, p: &Value) {
                 params![auth.gryt_user_id, messages, calls, crate::time::iso_now()],
             )?;
         }
+        if messages == "everyone" {
+            crate::message_requests::open_to_all(state, db, &auth.gryt_user_id)?;
+        }
         send_prefs(db, conn, &auth.gryt_user_id)
     });
 }
@@ -363,7 +373,8 @@ pub(crate) fn reachable(state: &State, conn: &Conn, p: &Value) {
         let Some(auth) = crate::send::require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
         let me = auth.server_user_id.as_str();
         let mut seen: Vec<&str> = Vec::new();
-        let mut out = Vec::new();
+        let (mut out, mut requests) = (Vec::new(), Vec::new());
+        let asks = crate::message_requests::takes_requests(state, conn);
         for id in ids.iter().filter_map(Value::as_str) {
             if seen.contains(&id) || id == me {
                 seen.push(id);
@@ -371,11 +382,14 @@ pub(crate) fn reachable(state: &State, conn: &Conn, p: &Value) {
             }
             seen.push(id);
             let open: bool = db.query_row("SELECT 1 FROM conversations WHERE conversation_id = ?", [crate::dm::direct_conversation_id(me, id)], |_| Ok(())).optional()?.is_some();
-            if open || crate::dm::may_message(db, me, id)? {
+            let gate = crate::message_requests::gate(db, me, id)?;
+            if open || gate == Gate::Open {
                 out.push(id);
+            } else if asks && gate == Gate::Request {
+                requests.push(id);
             }
         }
-        conn.emit("contact:reachable", json!({ "ids": out }));
+        conn.emit("contact:reachable", if asks { json!({ "ids": out, "requests": requests }) } else { json!({ "ids": out }) });
         Ok(())
     });
 }

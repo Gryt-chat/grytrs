@@ -670,3 +670,11 @@ CREATE TABLE tips_seen (
       seen_at TEXT NOT NULL,
       PRIMARY KEY (gryt_user_id, tip)
     );
+
+CREATE TABLE message_requests (
+      from_gryt_user_id TEXT NOT NULL,
+      to_gryt_user_id TEXT NOT NULL,
+      state TEXT NOT NULL,
+      sent_at TEXT,
+      PRIMARY KEY (from_gryt_user_id, to_gryt_user_id)
+    );

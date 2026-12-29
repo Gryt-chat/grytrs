@@ -58,7 +58,7 @@ pub fn export(dir: &Path, out: &Path, server_version: &str) -> Result<(), String
         drop(live);
         let manifest = json!({ "format": 1, "createdAt": crate::time::iso_now(), "serverVersion": server_version, "uploadsFolder": crate::storage::folder() });
         std::fs::write(stage.join(MANIFEST), serde_json::to_string_pretty(&manifest).unwrap() + "\n").map_err(|e| e.to_string())?;
-        let mut rest: Vec<_> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.file_name())).filter(|n| !DB_FILES.iter().any(|f| n == f)).collect();
+        let mut rest: Vec<_> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|e| e.file_name())).filter(|n| !DB_FILES.iter().any(|f| n == f) && n != crate::theme_art::FOLDER).collect();
         rest.sort_by(|a, b| a.as_encoded_bytes().cmp(b.as_encoded_bytes()));
         let out = resolve(out);
         let mut args: Vec<&std::ffi::OsStr> = vec!["-czf".as_ref(), out.as_os_str(), "-C".as_ref(), stage.as_os_str(), "gryt.db".as_ref(), MANIFEST.as_ref()];

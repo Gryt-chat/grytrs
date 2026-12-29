@@ -446,7 +446,7 @@ impl Worker {
     }
 
     fn check_image_jail(&self) {
-        let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| Path::new(s).exists()) else { return };
+        let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| jail::starter(s).is_some()) else { return };
         let mut sample = Vec::new();
         let _ = image::RgbImage::from_pixel(8, 8, image::Rgb([0x88, 0x88, 0x88])).write_to(&mut std::io::Cursor::new(&mut sample), image::ImageFormat::Png);
         match jail::reencode_in_jail(&sample, Use::Emoji, Some(socket), self.cfg.allow_unjailed) {

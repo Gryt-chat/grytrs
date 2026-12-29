@@ -49,7 +49,8 @@ async fn next(ws: &mut Ws) -> String {
 async fn until(ws: &mut Ws, last: &str) -> Vec<(String, Value)> {
     let mut seen = Vec::new();
     loop {
-        let v: Value = serde_json::from_str(next(ws).await.strip_prefix("42").unwrap()).unwrap();
+        let frame = next(ws).await;
+        let v: Value = serde_json::from_str(frame.strip_prefix("42").unwrap_or_else(|| panic!("{frame} after {seen:?}"))).unwrap();
         seen.push((v[0].as_str().unwrap().to_string(), v[1].clone()));
         if v[0] == last {
             return seen;
@@ -162,7 +163,7 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     let (event, info) = emit(&mut ws, "server:info", json!(null)).await;
     assert_eq!((event.as_str(), info["version"].clone(), info["members"].clone()), ("server:info", json!("9.9.9"), json!("1")));
     let keys: Vec<&str> = info.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["name", "description", "members", "version", "identityTiers", "joinPolicy", "encryptedDirectMessages", "mls"]);
+    assert_eq!(keys, ["name", "description", "members", "version", "identityTiers", "joinPolicy", "encryptedDirectMessages", "mls", "messageRequests"]);
 
     let mut other = open(&url).await;
     let (event, key) = emit(&mut other, "session:restore", json!({ "accessToken": token })).await;
@@ -301,13 +302,32 @@ async fn history_pages_hide_nothing_they_should_show_and_prune_empty_messages() 
     let (event, h) = emit(&mut ws, "chat:fetch", json!({ "conversationId": "general", "limit": 2 })).await;
     assert_eq!(event, "chat:history", "{h}");
     let ids: Vec<&str> = h["items"].as_array().unwrap().iter().map(|m| m["message_id"].as_str().unwrap()).collect();
-    assert_eq!((ids, &h["hasMore"], &h["items"][0]["sender_nickname"]), (vec!["c"], &json!(false), &json!("Kari")));
+    assert_eq!((ids, &h["hasMore"], &h["items"][0]["sender_nickname"]), (vec!["c"], &json!(true), &json!("Kari")), "a is still there to ask for");
     let left: i64 = db.query_row("SELECT count(*) FROM messages WHERE message_id = 'b'", [], |r| r.get(0)).unwrap();
     assert_eq!(left, 0, "a message with no text and no files left is deleted on read, as TS does");
 
     let mut stranger = open(&url).await;
     let (_, refusal) = emit(&mut stranger, "chat:fetch", json!({ "conversationId": "general" })).await;
     assert_eq!(refusal["error"], "unidentified");
+}
+
+#[tokio::test]
+async fn blocking_somebody_doesnt_end_the_history_early() {
+    let (dir, url, mut owner) = open_server().await;
+    let nils = Person::join(&url, "Nils", true).await;
+    let db = gryt_server::db::open(&dir).unwrap();
+    db.execute("DELETE FROM messages WHERE conversation_id = 'general'", []).unwrap();
+    for (n, from) in [&owner.sid, &owner.sid, &nils.sid, &nils.sid, &nils.sid, &owner.sid].into_iter().enumerate() {
+        db.execute("INSERT INTO messages (conversation_id, message_id, sender_server_id, text, created_at) VALUES ('general', ?, ?, 'hi', ?)", rusqlite::params![format!("m{n}"), from, format!("2026-11-01T00:00:0{n}.000Z")]).unwrap();
+    }
+    owner.ask_all("user:block", json!({ "serverUserId": nils.sid }), "user:blocked").await;
+    let ids = |h: &Value| h["items"].as_array().unwrap().iter().map(|m| m["message_id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let newest = owner.ask("chat:fetch", json!({ "conversationId": "general", "limit": 2 }), "chat:history").await;
+    assert_eq!((ids(&newest), &newest["hasMore"]), (vec!["m1".into(), "m5".into()], &json!(true)));
+    let older = owner.ask("chat:fetch", json!({ "conversationId": "general", "limit": 2, "before": newest["items"][0]["created_at"] }), "chat:history").await;
+    assert_eq!((ids(&older), &older["hasMore"]), (vec!["m0".into()], &json!(false)));
+    let there = owner.ask("chat:fetch", json!({ "conversationId": "general", "limit": 4, "around": "m3" }), "chat:history").await;
+    assert_eq!((ids(&there), &there["anchorFound"]), (vec!["m0".into(), "m1".into(), "m5".into()], &json!(true)));
 }
 
 #[tokio::test]
@@ -642,6 +662,188 @@ async fn an_edit_can_drop_and_add_files() {
     assert_eq!(kept["attachments"], json!(["f1", "f3"]), "no attachments key leaves the files alone");
 }
 
+struct Person {
+    ws: Ws,
+    token: Value,
+    sid: String,
+}
+
+impl Person {
+    async fn join(url: &str, nickname: &str, new_app: bool) -> Self {
+        let mut ws = open(url).await;
+        let (event, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), nickname).await;
+        assert_eq!(event, "server:joined", "{joined}");
+        let access = gryt_server::auth::tokens::verify_access_token(joined["accessToken"].as_str().unwrap(), "s", now_s(), false).unwrap();
+        let mut p = Self { ws, token: joined["accessToken"].clone(), sid: access.server_user_id };
+        if new_app {
+            assert_eq!(p.ask("dm:requests", json!({}), "dm:requests").await["items"], json!([]));
+        }
+        p
+    }
+
+    // The answer, and everything that came before it.
+    async fn ask_all(&mut self, event: &str, mut data: Value, expect: &str) -> Vec<(String, Value)> {
+        data["accessToken"] = self.token.clone();
+        self.ws.send(Message::text(format!("42{}", json!([event, data])))).await.unwrap();
+        until(&mut self.ws, expect).await
+    }
+
+    async fn ask(&mut self, event: &str, data: Value, expect: &str) -> Value {
+        self.ask_all(event, data, expect).await.pop().unwrap().1
+    }
+
+    async fn write(&mut self, conversation_id: &Value, text: &str, expect: &str) -> Value {
+        self.ask("chat:send", json!({ "conversationId": conversation_id, "text": text }), expect).await
+    }
+
+    async fn chats(&mut self) -> Vec<Value> {
+        self.ask("dm:list", json!({}), "dm:list").await["items"].as_array().unwrap().iter().map(|c| c["conversation_id"].clone()).collect()
+    }
+
+    // Everything sent to this person until now.
+    async fn heard(&mut self) -> Vec<String> {
+        let seen = self.ask_all("contact:prefs:get", json!({}), "contact:prefs").await;
+        names(&seen).into_iter().map(String::from).collect()
+    }
+}
+
+async fn open_server() -> (std::path::PathBuf, String, Person) {
+    let dir = scratch();
+    let (_, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("JWT_SECRET", "s")], Some(&dir)).await;
+    let owner = Person::join(&url, "Owner", true).await;
+    gryt_server::db::open(&dir).unwrap().execute_batch("UPDATE server_config SET join_policy = 'open'").unwrap();
+    (dir, url, owner)
+}
+
+#[tokio::test]
+async fn a_stranger_gets_one_message_in_until_its_accepted() {
+    let (dir, url, _owner) = open_server().await;
+    let (mut mia, mut nils) = (Person::join(&url, "Mia", true).await, Person::join(&url, "Nils", true).await);
+    let opened = mia.ask("dm:open", json!({ "targetServerUserId": nils.sid }), "dm:opened").await;
+    let id = opened["conversation_id"].clone();
+    assert_eq!(opened["request"], "first");
+    assert_eq!(mia.write(&id, &"x".repeat(1001), "chat:error").await["error"], "request_too_long");
+    let file = json!({ "conversationId": id, "text": "look", "attachments": ["0f8fad5b-d9cb-469f-a165-70867728950e"] });
+    assert_eq!(mia.ask("chat:send", file, "chat:error").await["error"], "request_text_only");
+
+    let sent = mia.ask_all("chat:send", json!({ "conversationId": id, "text": "hi, @Nils" }), "chat:new").await;
+    assert_eq!(sent.iter().find(|(e, _)| e == "dm:opened").unwrap().1["request"], "waiting");
+    assert_eq!(mia.write(&id, "are you there?", "chat:error").await["error"], "request_waiting");
+    assert_eq!(mia.ask("call:ring", json!({ "conversationId": id }), "call:error").await["error"], "contact_refused");
+
+    let heard = nils.ask_all("contact:prefs:get", json!({}), "contact:prefs").await;
+    let asked = heard.iter().find(|(e, _)| e == "dm:requests").unwrap().1["items"][0].clone();
+    assert_eq!((&asked["conversation_id"], &asked["other"]["nickname"], asked.get("request")), (&id, &json!("Mia"), None));
+    assert!(heard.iter().any(|(e, v)| e == "chat:new" && v["text"] == "hi, @Nils"));
+    assert!(!heard.iter().any(|(e, _)| e == "dm:opened" || e == "mention:new"), "{:?}", names(&heard));
+    assert!(nils.chats().await.is_empty());
+
+    nils.ws.send(Message::text(format!("42{}", json!(["dm:request:accept", { "accessToken": nils.token, "conversationId": id }])))).await.unwrap();
+    let after = until(&mut nils.ws, "dm:opened").await;
+    assert_eq!((&after[0].1["items"], &after[1].1["conversation_id"], after[1].1.get("request")), (&json!([]), &id, None));
+    assert_eq!(until(&mut mia.ws, "dm:opened").await.pop().unwrap().1.get("request"), None);
+    assert_eq!((mia.chats().await, nils.chats().await), (vec![id.clone()], vec![id.clone()]));
+    assert_eq!(mia.write(&id, "great", "chat:new").await["text"], "great");
+    assert_eq!(mia.ask("call:ring", json!({ "conversationId": id }), "call:ringing").await["conversation_id"], id, "accepting lets them call");
+    nils.ask("contact:prefs:set", json!({ "messages": "friends", "calls": "nobody" }), "contact:prefs").await;
+    mia.ask("call:cancel", json!({ "conversationId": id }), "call:withdrawn").await;
+    assert_eq!(mia.ask("call:ring", json!({ "conversationId": id }), "call:error").await["error"], "contact_refused", "nobody means nobody");
+    assert_eq!(nils.write(&id, "hello", "chat:new").await["text"], "hello");
+    let friends: i64 = gryt_server::db::open(&dir).unwrap().query_row("SELECT count(*) FROM friendships", [], |r| r.get(0)).unwrap();
+    assert_eq!(friends, 0);
+}
+
+#[tokio::test]
+async fn a_deleted_request_stays_gone_and_the_sender_isnt_told() {
+    let (dir, url, _owner) = open_server().await;
+    let (mut mia, mut nils) = (Person::join(&url, "Mia", true).await, Person::join(&url, "Nils", true).await);
+    let open = json!({ "targetServerUserId": nils.sid });
+    let id = mia.ask("dm:open", open.clone(), "dm:opened").await["conversation_id"].clone();
+    mia.write(&id, "hi", "chat:new").await;
+    mia.heard().await;
+    assert_eq!(nils.ask("dm:request:delete", json!({ "conversationId": id }), "dm:requests").await["items"].as_array().unwrap().len(), 1, "the one it came with");
+    assert_eq!(until(&mut nils.ws, "dm:requests").await.pop().unwrap().1["items"], json!([]));
+    assert_eq!(mia.heard().await, ["contact:prefs"]);
+    assert_eq!(mia.ask("dm:open", open.clone(), "dm:opened").await["request"], "waiting");
+    assert_eq!(mia.write(&id, "hello?", "chat:error").await["error"], "request_waiting");
+    mia.ask_all("user:block", json!({ "serverUserId": nils.sid }), "user:blocked").await;
+    mia.ask_all("user:unblock", json!({ "serverUserId": nils.sid }), "user:unblocked").await;
+    assert_eq!(mia.write(&id, "hello?", "chat:error").await["error"], "request_waiting", "blocking doesn't start it over");
+    nils.heard().await;
+    assert!(nils.chats().await.is_empty());
+
+    gryt_server::db::open(&dir).unwrap().execute("UPDATE message_requests SET sent_at = '2026-01-01T00:00:00.000Z' WHERE sent_at IS NOT NULL", []).unwrap();
+    assert_eq!(mia.ask("dm:open", open, "dm:opened").await["request"], "first");
+    mia.write(&id, "a month later", "chat:new").await;
+    assert!(nils.heard().await.contains(&"dm:requests".to_string()));
+
+    let back = nils.ask("dm:open", json!({ "targetServerUserId": mia.sid }), "dm:opened").await;
+    assert_eq!(back.get("request"), None);
+    nils.write(&id, "oh, hi", "chat:new").await;
+    mia.heard().await;
+    mia.write(&id, "hey", "chat:new").await;
+    assert_eq!(nils.chats().await, [id], "writing back accepts it");
+}
+
+#[tokio::test]
+async fn only_so_many_requests_a_day_and_the_setting_decides() {
+    let (dir, url, _owner) = open_server().await;
+    let mut mia = Person::join(&url, "Mia", true).await;
+    let (mut nils, mut old) = (Person::join(&url, "Nils", true).await, Person::join(&url, "Old", false).await);
+    let to = |p: &Person| json!({ "targetServerUserId": p.sid });
+
+    assert_eq!(old.ask("dm:open", to(&nils), "dm:error").await["error"], "contact_refused", "an app from before requests");
+    let id = mia.ask("dm:open", to(&old), "dm:opened").await["conversation_id"].clone();
+    old.heard().await;
+    mia.write(&id, "hi", "chat:new").await;
+    assert_eq!(old.heard().await, ["contact:prefs"], "an old app hears nothing");
+    assert!(old.chats().await.is_empty());
+    let reach = |a: &Person, b: &Person| json!({ "ids": [a.sid, b.sid] });
+    let ids = reach(&nils, &old);
+    assert_eq!(mia.ask("contact:reachable", ids, "contact:reachable").await, json!({ "ids": [old.sid], "requests": [nils.sid] }));
+    let ids = reach(&nils, &mia);
+    assert_eq!(old.ask("contact:reachable", ids, "contact:reachable").await, json!({ "ids": [mia.sid] }), "mia wrote to them");
+
+    nils.ask("contact:prefs:set", json!({ "messages": "nobody", "calls": "nobody" }), "contact:prefs").await;
+    assert_eq!(mia.ask("dm:open", to(&nils), "dm:error").await["error"], "contact_refused");
+    nils.ask("contact:prefs:set", json!({ "messages": "friends", "calls": "friends" }), "contact:prefs").await;
+    let id = mia.ask("dm:open", to(&nils), "dm:opened").await["conversation_id"].clone();
+    mia.write(&id, "hi", "chat:new").await;
+    nils.heard().await;
+    let seen = nils.ask_all("contact:prefs:set", json!({ "messages": "everyone", "calls": "friends" }), "contact:prefs").await;
+    assert_eq!(names(&seen), ["dm:requests", "dm:opened", "contact:prefs"]);
+    mia.heard().await;
+    mia.write(&id, "again", "chat:new").await;
+    assert_eq!(nils.chats().await, [id]);
+
+    let db = gryt_server::db::open(&dir).unwrap();
+    let mine: String = db.query_row("SELECT gryt_user_id FROM users WHERE server_user_id = ?", [&mia.sid], |r| r.get(0)).unwrap();
+    for n in 0..8 {
+        db.execute("INSERT INTO message_requests (from_gryt_user_id, to_gryt_user_id, state, sent_at) VALUES (?, ?, 'accepted', ?)", [&mine, &format!("other{n}"), &"9999".to_string()]).unwrap();
+    }
+    let mut last = Person::join(&url, "Last", true).await;
+    assert_eq!(mia.ask("dm:open", to(&last), "dm:error").await["error"], "too_many_requests");
+    last.heard().await;
+}
+
+#[tokio::test]
+async fn friends_and_unfriending_move_a_request() {
+    let (_dir, url, _owner) = open_server().await;
+    let (mut mia, mut nils) = (Person::join(&url, "Mia", true).await, Person::join(&url, "Nils", true).await);
+    let id = mia.ask("dm:open", json!({ "targetServerUserId": nils.sid }), "dm:opened").await["conversation_id"].clone();
+    mia.write(&id, "hi", "chat:new").await;
+    mia.ask("friend:request", json!({ "serverUserId": nils.sid }), "friend:list").await;
+    nils.ask_all("friend:accept", json!({ "serverUserId": mia.sid }), "dm:opened").await;
+    mia.heard().await;
+    mia.write(&id, "friends now", "chat:new").await;
+    nils.heard().await;
+    assert_eq!(nils.chats().await, [id.clone()]);
+    nils.ask("friend:remove", json!({ "serverUserId": mia.sid }), "friend:list").await;
+    mia.heard().await;
+    assert_eq!(nils.chats().await, [id.clone()], "the chat stays");
+    assert_eq!(mia.write(&id, "wait", "chat:error").await["error"], "request_waiting");
+}
+
 #[tokio::test]
 async fn a_sealed_message_is_edited_only_by_a_new_seal() {
     let dir = scratch();
@@ -698,7 +900,7 @@ async fn an_edit_is_held_to_what_a_new_message_is() {
     let refused = wait_for(&mut ws, "chat:edit", json!({ "conversationId": "general", "messageId": sent["message_id"], "accessToken": token, "text": "shit" }), "chat:error").await;
     assert_eq!(refused, "Message blocked: contains profanity.");
 
-    db.execute_batch("INSERT INTO conversations (conversation_id, kind, created_at) VALUES ('dm_x', 'dm', '2026-01-01T00:00:00.000Z')").unwrap();
+    db.execute_batch("INSERT INTO conversations (conversation_id, kind, created_at, last_message_at) VALUES ('dm_x', 'dm', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')").unwrap();
     for sid in [&me, &peer] {
         db.execute("INSERT INTO conversation_members (conversation_id, server_user_id, created_at) VALUES ('dm_x', ?, '2026-01-01T00:00:00.000Z')", [sid]).unwrap();
     }

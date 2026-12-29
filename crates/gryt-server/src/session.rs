@@ -28,6 +28,7 @@ pub fn send_info(state: &State, conn: &Conn) {
     info["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
     info["encryptedDirectMessages"] = true.into();
     info["mls"] = json!({ "version": 1, "ciphersuites": [1], "retentionDays": cfg.mls_retention_days, "reports": true });
+    info["messageRequests"] = true.into();
     conn.emit("server:info", info);
 }
 

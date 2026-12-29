@@ -2,7 +2,17 @@ use gryt_server::{Config, serve};
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    if let Some(code) = gryt_server::cli::run(&std::env::args().skip(1).collect::<Vec<_>>()) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = gryt_server::cli::run(&args) {
+        std::process::exit(code);
+    }
+    if args.first().is_some_and(|a| a == "host") {
+        let code = tokio::select! {
+            code = tokio::task::spawn_blocking(move || gryt_server::host::main(&args[1..])) => code.unwrap_or(1),
+            _ = tokio::signal::ctrl_c() => 0,
+            _ = terminated() => 0,
+        };
+        gryt_server::host::shut_down();
         std::process::exit(code);
     }
     let cfg = Config::from_env();
