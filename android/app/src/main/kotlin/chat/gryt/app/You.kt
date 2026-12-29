@@ -70,7 +70,7 @@ import chat.gryt.core.Lang
 import chat.gryt.core.Language
 import chat.gryt.core.tr
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer }
+enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Feedback, Bug }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -96,6 +96,8 @@ private fun YouPageScreen(shell: Shell, page: YouPage) {
         YouPage.Notifications -> NotificationsScreen(shell)
         YouPage.MicTest -> MicTestScreen(shell)
         YouPage.AuthServer -> AuthServerScreen(shell)
+        YouPage.Feedback -> FeedbackScreen(shell, "feedback")
+        YouPage.Bug -> FeedbackScreen(shell, "bug")
     }
 }
 
@@ -159,6 +161,10 @@ private fun YouHome(shell: Shell) {
         }
         YouGroup("Advanced") {
             YouRow("Auth server", shell.authIssuer.ifEmpty { "Gryt" }, Icon.ShieldCheckFill) { shell.youPage = YouPage.AuthServer }
+        }
+        YouGroup("Help") {
+            YouRow(tr("Give feedback"), icon = Icon.ChatTeardropDotsFill) { shell.youPage = YouPage.Feedback }
+            YouRow(tr("Report a bug"), icon = Icon.BugFill) { shell.youPage = YouPage.Bug }
         }
         YouGroup("About") {
             YouRow("Show the tour again", icon = Icon.CompassFill) { shell.showTour() }
