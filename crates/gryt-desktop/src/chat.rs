@@ -1490,8 +1490,14 @@ pub fn picker_triggers(id: &str) -> Vec<String> {
     ["react-add:", "msg-bar:", "react-add:thread-", "msg-bar:thread-"].iter().map(|at| format!("{at}{id}")).collect()
 }
 
+pub fn picker_sheet(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.picking_for.clone().filter(|_| view.tiny())?;
+    crate::confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").picking_for = None);
+    Some(crate::ui::scrim("emoji-sheet").child(picker(&id, view, search, scroll, cx)).into_any_element())
+}
+
 pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let id = view.picking_for.clone()?;
+    let id = view.picking_for.clone().filter(|_| !view.tiny())?;
     if id == CARD_EMOJI {
         let anchor = crate::probe::bounds(CARD_EMOJI)?;
         return Some(
@@ -1582,11 +1588,13 @@ fn picker(
         all
     };
     let count: usize = sections.iter().map(|s| s.2.len()).sum();
+    // As many as fit beside the rail.
+    let per_row = if view.tiny() { ((view.window_width() as f32 - 68.0) / 44.0).clamp(4.0, 8.0) as usize } else { 8 };
     let mut starts = Vec::with_capacity(sections.len());
     let mut at = 0;
     for s in &sections {
         starts.push(at);
-        at += 1 + s.2.len().div_ceil(8);
+        at += 1 + s.2.len().div_ceil(per_row);
     }
     let grid_top = scroll.bounds().top();
     let active = starts
@@ -1610,7 +1618,7 @@ fn picker(
         .h(px(520.0))
         .overflow_hidden()
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -1696,7 +1704,7 @@ fn picker(
                                         .child(crate::ui::lift(label.to_uppercase()))
                                         .into_any_element(),
                                 );
-                                for chunk in items.chunks(8) {
+                                for chunk in items.chunks(per_row) {
                                     let (first, cells, id, client) = (cell, chunk.to_vec(), id.clone(), cx.entity().downgrade());
                                     cell += chunk.len();
                                     let row = crate::lazy::lazy(gpui::size(px(352.0), px(44.0)), move |_, cx| {
@@ -4129,6 +4137,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         }
         None => dm_parts,
     };
+    let of_channel = channel.is_some();
     let lead = div()
         .flex()
         .min_w(px(0.0))
@@ -4155,12 +4164,13 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .min_w(px(0.0))
                 .items_center()
                 .gap(px(10.0))
-                .when(!view.tiny(), |d| {
-                    d.cursor_pointer().on_release(cx.listener(|this, _, _, cx| {
-                        crate::dm_info::toggle(&mut this.shared.lock().expect("ui state"));
-                        cx.notify();
-                    }))
-                })
+                .cursor_pointer()
+                .on_release(cx.listener(move |this, _, _, cx| {
+                    let mut st = this.shared.lock().expect("ui state");
+                    if of_channel { st.channel_sheet = Some(crate::channel_sheet::Page::About) } else { crate::dm_info::toggle(&mut st) }
+                    drop(st);
+                    cx.notify();
+                }))
                 .child(face)
                 .child(
                     div()
@@ -4176,7 +4186,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                     Some(c) => channel_name(&c.name, &view.http_base(), true),
                                     None => title.clone().into_any_element(),
                                 }))
-                                .when(!view.tiny(), |d| d.child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::NEUTRAL_11))),
+                                .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::NEUTRAL_11)),
                         )
                         .child(subtitle),
                 )
@@ -4232,7 +4242,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     |this, _, _| crate::panels::toggle_pins(this),
                     cx,
                 ))
-                .when(view.panel == Panel::Pins, |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1)))
+                .when(view.panel == Panel::Pins && !view.tiny(), |d| d.child(gpui::deferred(crate::panels::pins_popover(view, cx)).with_priority(1)))
         }))
         .children((channel.is_some() && !view.tiny()).then(|| {
             div()

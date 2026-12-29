@@ -272,7 +272,7 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
                 }),
             )
     }))
-    .child(
+    .children(beside.then(|| {
         ui::icon_button("thread-expand", Tone::Neutral, Size::XSmall)
             .aria_label(if open.expanded { "Back to the small panel" } else { "Expand thread" })
             .child(icons::icon(
@@ -289,8 +289,8 @@ fn header(open: &Open, chain: bool, beside: bool, cx: &mut Context<Client>) -> A
                     this.toggle_thread_expanded();
                     cx.notify();
                 }),
-            ),
-    )
+            )
+    }))
     .children(beside.then(|| {
         ui::icon_button("thread-close", Tone::Ghost, Size::XSmall)
             .aria_label("Close the thread panel")
@@ -356,6 +356,8 @@ thread_local! {
     static SHOWN: crate::chat_motion::Ghost<(Open, bool)> = const { crate::chat_motion::Ghost::new() };
 }
 
+const PAGE: &str = "tiny-thread";
+
 pub fn panel(
     view: &Shared,
     beside: bool,
@@ -365,7 +367,9 @@ pub fn panel(
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     // A closing panel keeps drawing its thread while it fades and slides away.
-    let shown = crate::chat_motion::amount("thread-panel", view.thread.is_some(), gryt_core::spring::PANEL);
+    let phone = view.tiny();
+    let beside = beside && !phone;
+    let shown = if phone { crate::pages::slide(PAGE, view.thread.is_some()) } else { crate::chat_motion::amount("thread-panel", view.thread.is_some(), gryt_core::spring::PANEL) };
     let (open, chain) = SHOWN.with(|g| g.hold(view.thread.clone().map(|o| (o, view.chain.is_some())), shown))?;
     let palette = view
         .channels
@@ -507,18 +511,16 @@ pub fn panel(
             this.thread_composer.update(cx, |c, cx| c.stage(paths.paths().to_vec(), cx));
         }))
         .drag_over::<gpui::ExternalPaths>(|s, _, _, _| s.border_color(rgb(t::ACCENT_9)))
-        .absolute()
-        .top(px(INSET))
-        .bottom(px(INSET))
-        .right(px(INSET))
         .flex()
         .flex_col()
         .min_w(px(0.0))
         .overflow_hidden()
-        .rounded(px(t::radius_md()))
-        .border_1()
-        .border_color(rgb(t::NEUTRAL_6))
-        .bg(rgb(t::NEUTRAL_1));
+        .bg(rgb(if phone { t::NEUTRAL_2 } else { t::NEUTRAL_1 }));
+    if phone {
+        let page = aside.flex_1().h_full().child(header(&open, chain, beside, cx)).children(tags(&open, &palette, true, cx)).child(body).child(reply).into_any_element();
+        return Some(crate::pages::cover(PAGE, shown, page, |c, _, _| c.close_thread(), cx));
+    }
+    aside = aside.absolute().top(px(INSET)).bottom(px(INSET)).right(px(INSET)).rounded(px(t::radius_md())).border_1().border_color(rgb(t::NEUTRAL_6));
     let k = crate::panel_motion::expand(open.expanded).min(1.0);
     let room = crate::probe::bounds("thread-slot").map_or(WIDTH, |b| f32::from(b.size.width)).max(WIDTH);
     aside = if k >= 1.0 { aside.left(px(INSET)) } else { aside.w(px(WIDTH - INSET + (room - WIDTH - INSET) * k)).right(px(INSET - 16.0 * (1.0 - shown))) };
