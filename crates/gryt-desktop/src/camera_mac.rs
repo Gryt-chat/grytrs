@@ -338,7 +338,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                 if encoder.is_none() {
                     let (w, h) = (objc2_core_video::CVPixelBufferGetWidth(picture) as u32, objc2_core_video::CVPixelBufferGetHeight(picture) as u32);
                     *SIZE.lock().unwrap() = (w, h);
-                    set_kbps = kbps.max(gryt_core::stream_quality::share_kbps_floor(w, h, fps));
+                    set_kbps = crate::screen_share_settings::send_kbps(kbps, w, h, fps);
                     rate = Some(RateControl::new(set_kbps as f64 * 1000.0, MIN_BITRATE, set_kbps as f64 * 1000.0));
                     TARGET_KBPS.store(u64::from(set_kbps), Ordering::Relaxed);
                     match Encoder::new(w, h, fps, set_kbps) {

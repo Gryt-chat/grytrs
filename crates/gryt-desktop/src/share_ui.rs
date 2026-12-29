@@ -380,6 +380,8 @@ fn sync_sound() {
 }
 
 fn start_track(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
+    let max = crate::screen_share_settings::video_max();
+    let (height, fps, kbps) = max.map_or((height, fps, kbps), |m| (height.min(m.max_height), fps.min(m.max_fps), kbps.min(m.kbps())));
     println!("share    track {track}: {fps} fps, height {}, {kbps} kbps", if height == u32::MAX { "native".into() } else { height.to_string() });
     if !dry() {
         crate::video_send::start_on(track, source, fps, height, kbps);
@@ -408,7 +410,7 @@ fn set_sound(track: u8, on: bool) {
 
 fn announce(c: &mut Client) {
     let shares = screen_shares();
-    let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares });
+    let _ = c.call_server().1.send(gryt_core::session::Command::ScreenState { shares });
 }
 
 fn screen_shares() -> Vec<(String, String)> {
@@ -435,7 +437,7 @@ pub fn stop(c: &mut Client) {
     *AUDIO.lock().unwrap() = Audio { open: false, extra: Vec::new(), windows: Vec::new() };
     if !std::mem::take(&mut *SHARING.lock().unwrap()).is_empty() {
         crate::video_send::stop();
-        let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares: Vec::new() });
+        let _ = c.call_server().1.send(gryt_core::session::Command::ScreenState { shares: Vec::new() });
     }
     *MENU.lock().unwrap() = false;
 }
@@ -464,7 +466,7 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
 
 fn custom_row(i: usize, track: u8, source: &Source, current: ShareChoice, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::stream_quality as sq;
-    let (max_height, max_fps) = source.limits();
+    let (max_height, max_fps) = limits(source);
     let pick = move |choice: ShareChoice| -> crate::select::Pick { std::rc::Rc::new(move |_: &mut Client| set_quality(track, choice)) };
     let size = |h: u32| if h == 0 { "Native".to_string() } else { format!("{h}p") };
     let heights = sq::share_heights(max_height, current.height)
@@ -690,8 +692,13 @@ fn sound_hint(picks_screen: bool) -> String {
     }
 }
 
-fn within(source: &Source, choice: ShareChoice) -> ShareChoice {
+fn limits(source: &Source) -> (u32, u32) {
     let (height, fps) = source.limits();
+    crate::screen_share_settings::video_max().map_or((height, fps), |m| (height.min(m.max_height), fps.min(m.max_fps)))
+}
+
+fn within(source: &Source, choice: ShareChoice) -> ShareChoice {
+    let (height, fps) = limits(source);
     choice.clamped(height, fps)
 }
 
@@ -768,7 +775,7 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
 
 fn sliders(index: usize, source: &Source, current: ShareChoice, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::stream_quality as sq;
-    let (max_height, max_fps) = source.limits();
+    let (max_height, max_fps) = limits(source);
     let pick = move |choice: ShareChoice| -> crate::select::Pick {
         std::rc::Rc::new(move |_: &mut Client| {
             if let Some(pick) = PICKER.lock().unwrap().as_mut().and_then(|p| p.picks.get_mut(index)) {

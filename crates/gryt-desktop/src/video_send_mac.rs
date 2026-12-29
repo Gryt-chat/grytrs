@@ -70,7 +70,7 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32) {
     let (dw, dh) = source.pixels();
     let height = height.min(dh) & !1;
     let width = ((dw as u64 * height as u64 / dh.max(1) as u64) as u32 & !1).max(2);
-    let kbps = kbps.max(gryt_core::stream_quality::share_kbps_floor(width, height, fps));
+    let kbps = crate::screen_share_settings::send_kbps(kbps, width, height, fps);
     *TARGET_KBPS.lock().unwrap() = kbps;
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
