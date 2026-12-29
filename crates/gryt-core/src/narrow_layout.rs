@@ -3,17 +3,6 @@ const VOICE_SIDEBAR_WIDTH: i64 = 600;
 const VOICE_PRESET_1: i64 = 352;
 const MIN_CHAT_WIDTH: i64 = 200;
 
-pub const CHANNEL_ICONS_MAX_WIDTH: i64 = 960;
-pub const CHANNEL_ICON_LIST_WIDTH: i64 = 56;
-
-pub fn channel_list_width(window_width: i64) -> i64 {
-    if window_width <= CHANNEL_ICONS_MAX_WIDTH {
-        CHANNEL_ICON_LIST_WIDTH
-    } else {
-        SIDEBAR_WIDTH
-    }
-}
-
 const RAIL_WIDTH: i64 = 32;
 const PAGE_PADDING: i64 = 16 * 2;
 const GAP: i64 = 16;
@@ -52,7 +41,7 @@ pub fn has_room_for_member_list(
     let needed = PAGE_PADDING
         + RAIL_WIDTH
         + GAP
-        + channel_list_width(window_width)
+        + SIDEBAR_WIDTH
         + if voice_panel_width > 0 { GAP + voice_panel_width } else { 0 }
         + if thread_panel_width > 0 { GAP } else { 0 }
         + chat
@@ -96,9 +85,7 @@ pub fn member_list_mode(
     }
     let row = |chat: i64, members: i64| {
         PAGE_PADDING
-            + RAIL_WIDTH
-            + GAP
-            + if channel_list_shown { channel_list_width(window_width) + GAP } else { 0 }
+            + if channel_list_shown { RAIL_WIDTH + GAP + SIDEBAR_WIDTH + GAP } else { 0 }
             + voice_panel_width
             + chat
             + GAP
@@ -117,7 +104,7 @@ pub fn has_room_for_thread_beside(window_width: i64, voice_panel_width: i64) -> 
     let needed = PAGE_PADDING
         + RAIL_WIDTH
         + GAP
-        + channel_list_width(window_width)
+        + SIDEBAR_WIDTH
         + if voice_panel_width > 0 { GAP + voice_panel_width } else { 0 }
         + GAP
         + MIN_CHAT_BESIDE_THREAD
@@ -133,7 +120,7 @@ pub fn has_room_for_voice_panel(window_width: i64) -> bool {
     let needed = PAGE_PADDING
         + RAIL_WIDTH
         + GAP
-        + channel_list_width(window_width)
+        + SIDEBAR_WIDTH
         + GAP
         + VOICE_PRESET_1
         + 16
@@ -146,10 +133,6 @@ pub fn has_room_for_voice_panel(window_width: i64) -> bool {
 
 pub fn is_tiny_window(window_width: i64, pointer_fine: bool) -> bool {
     pointer_fine && window_width <= TINY_MAX_WIDTH
-}
-
-pub fn channel_icons(window_width: i64, pointer_fine: bool) -> bool {
-    window_width <= CHANNEL_ICONS_MAX_WIDTH && !is_tiny_window(window_width, pointer_fine)
 }
 
 pub const SERVER_SETTINGS_CHROME: i64 = 64 + 42 + 200 + 16;
@@ -168,19 +151,6 @@ mod tests {
     fn a_side_panel_fits_while_the_chat_keeps_its_floor() {
         assert!(side_panel_fits(DRAWER_CHAT_FLOOR as f32));
         assert!(!side_panel_fits(DRAWER_CHAT_FLOOR as f32 - 1.0));
-    }
-
-    #[test]
-    fn the_icon_list_stops_at_the_tiny_window_with_a_mouse() {
-        assert!(channel_icons(960, true) && !channel_icons(961, true));
-        assert!(channel_icons(TINY_MAX_WIDTH, false) && !channel_icons(TINY_MAX_WIDTH, true));
-    }
-
-    #[test]
-    fn the_channel_list_folds_to_icons_at_960_and_under() {
-        assert_eq!(channel_list_width(961), SIDEBAR_WIDTH);
-        assert_eq!(channel_list_width(960), CHANNEL_ICON_LIST_WIDTH);
-        assert_eq!(channel_list_width(400), CHANNEL_ICON_LIST_WIDTH);
     }
 
     #[test]

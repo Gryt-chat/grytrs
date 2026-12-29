@@ -234,13 +234,6 @@ pub fn row_name(member_nickname: Option<&str>, person_nickname: Option<&str>) ->
     "Somebody".into()
 }
 
-pub fn matches(row: &Row, server_name: &str, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    needle.is_empty()
-        || row.name.to_lowercase().contains(&needle)
-        || server_name.to_lowercase().contains(&needle)
-}
-
 pub fn clashes(rows: &[Row]) -> BTreeSet<String> {
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     for r in rows {
@@ -264,10 +257,6 @@ pub fn by_name(rows: &mut [Row]) {
 pub const WANTS_LINE: &str = "Wants to be friends";
 pub const UNCONFIRMED_LINE: &str = "The server says you\u{2019}re friends. Until you add them here, they can\u{2019}t call you on this device.";
 pub const EMPTY_NOTE: &str = "No friends yet. Right-click somebody on a server, or open your conversation with them, and pick Add friend.";
-
-pub fn no_match_note(query: &str) -> String {
-    format!("Nobody matches \u{201c}{}\u{201d}.", query.trim())
-}
 
 pub fn status_line(
     present_status: Option<&str>,
@@ -528,15 +517,6 @@ mod tests {
         let clashing = clashes(&rows);
         assert!(clashing.contains("Kari"));
         assert!(!clashing.contains("Jonas"));
-    }
-
-    #[test]
-    fn the_search_matches_the_server_as_well_as_the_name() {
-        let r = row("127.0.0.1:5099", "Kari");
-        assert!(matches(&r, "Gryt Rust POC", ""));
-        assert!(matches(&r, "Gryt Rust POC", "kar"));
-        assert!(matches(&r, "Gryt Rust POC", "rust"));
-        assert!(!matches(&r, "Gryt Rust POC", "jonas"));
     }
 
     #[test]

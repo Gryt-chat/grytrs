@@ -44,17 +44,12 @@ pub fn toggle(st: &mut Shared) {
 }
 
 pub fn fits(view: &Shared) -> bool {
-    let list = if view.left_fold.inline() { crate::dm_space::WIDTH } else { crate::side_fold::HOVER_PX };
-    let chat = view.window_width() as f32 - (crate::voice_view::MIDDLE_LEFT - crate::SIDEBAR_WIDTH + list) - 16.0;
+    let chat = view.window_width() as f32 - view.middle_left() - 16.0;
     gryt_core::narrow_layout::side_panel_fits(chat - PANEL_WIDTH - 16.0)
 }
 
-pub fn shown(view: &Shared) -> bool {
-    (if fits(view) { !view.dm_info_shut } else { view.dm_info_drawer }) && !view.dm_search
-}
-
 pub fn drawer_amount(view: &Shared) -> f32 {
-    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !fits(view);
+    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !view.tiny() && !fits(view);
     crate::chat_motion::amount("dm-info-drawer", open, gryt_core::spring::PANEL)
 }
 
@@ -115,10 +110,15 @@ fn aside() -> gpui::Stateful<gpui::Div> {
 }
 
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
-    if crate::dm_theme_sheet::is_open(&c.conversation_id) {
+    let themes = |cx: &mut Context<Client>| {
         let back = |_: &mut Client| crate::dm_theme_sheet::close();
-        return aside().gap_3().p_2().child(crate::dm_theme_sheet::header(crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(gryt_core::dm::conversation_title(c), cx)).into_any_element();
-    }
+        aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
+    };
+    let p = crate::pages::slide("dm-themes", crate::dm_theme_sheet::is_open(&c.conversation_id));
+    crate::pages::over(p, |cx| person_info(view, c, cx), themes, cx)
+}
+
+fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
     let who = c.other.clone().unwrap_or_default();
     let member = view.members.iter().find(|m| m.id == who.server_user_id).cloned();
     let name = member
@@ -163,6 +163,14 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                             icons::ARCHIVE_FILL,
                             info::IMPORT_LABEL,
                             None,
+                            true,
+                            cx,
+                        ))
+                        .child(option(
+                            "dm-info-codes",
+                            icons::SHIELD_CHECK_FILL,
+                            info::CODES_LABEL,
+                            crate::compare_codes::code(view, &who.server_user_id).and_then(|(_, at)| at).map(|_| info::CODES_COMPARED.to_string()),
                             true,
                             cx,
                         ))
@@ -432,6 +440,14 @@ fn option(
                 cx.listener(move |this, _, _, cx| {
                     if what == info::IMPORT_LABEL {
                         this.open_discord_dialog();
+                    } else if what == info::CODES_LABEL {
+                        let (peer, name) = {
+                            let st = this.shared.lock().expect("ui state");
+                            (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
+                        };
+                        if let (Some(peer), Some(name)) = (peer, name) {
+                            crate::compare_codes::open(this, &peer, &name);
+                        }
                     } else {
                         crate::search_panel::toggle_dm(this);
                     }
