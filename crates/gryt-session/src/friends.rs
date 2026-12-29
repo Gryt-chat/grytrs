@@ -1,21 +1,20 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use gryt_core::friend_list::{self as fl, Book, List};
 
+use crate::turn::PerAccount;
+
+#[derive(Default)]
 pub struct Books {
     books: Mutex<HashMap<String, Book>>,
     lists: Mutex<HashMap<String, List>>,
     notified: Mutex<HashMap<String, Vec<String>>>,
 }
 
-pub fn store() -> &'static Books {
-    static BOOKS: OnceLock<Books> = OnceLock::new();
-    BOOKS.get_or_init(|| Books {
-        books: Mutex::new(HashMap::new()),
-        lists: Mutex::new(HashMap::new()),
-        notified: Mutex::new(HashMap::new()),
-    })
+pub fn store() -> Arc<Books> {
+    static BOOKS: PerAccount<Books> = PerAccount::new();
+    BOOKS.get()
 }
 
 impl Books {

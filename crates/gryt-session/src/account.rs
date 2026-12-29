@@ -199,9 +199,13 @@ async fn renewed(store: &dyn Storage, seed: &[u8; SEED_BYTES], refresh_tokens: b
     Some(a)
 }
 
+pub async fn log_out(at: &Where, tokens: &Tokens) {
+    let _ = post_form(&oidc::logout_url(&at.issuer), &oidc::logout_body(&tokens.refresh_token)).await;
+}
+
 pub async fn sign_out(store: &dyn Storage) -> Result<(), String> {
     if let Some(a) = load(store) {
-        let _ = post_form(&oidc::logout_url(&a.at.issuer), &oidc::logout_body(&a.tokens.refresh_token)).await;
+        log_out(&a.at, &a.tokens).await;
     }
     store.delete(crate::mls_dm::OWN_IDS_KEY)?;
     save(store, None)

@@ -1,8 +1,11 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use gryt_core::dm::{Conversation, Directory, Entry};
 
+use crate::turn::PerAccount;
+
+#[derive(Default)]
 pub struct Feeds {
     held: Mutex<Directory>,
     previews: Mutex<HashMap<String, String>>,
@@ -10,14 +13,9 @@ pub struct Feeds {
     requests: Mutex<Vec<Entry>>,
 }
 
-pub fn store() -> &'static Feeds {
-    static FEEDS: OnceLock<Feeds> = OnceLock::new();
-    FEEDS.get_or_init(|| Feeds {
-        held: Mutex::new(Directory::default()),
-        previews: Mutex::new(HashMap::new()),
-        names: Mutex::new(HashMap::new()),
-        requests: Mutex::new(Vec::new()),
-    })
+pub fn store() -> Arc<Feeds> {
+    static FEEDS: PerAccount<Feeds> = PerAccount::new();
+    FEEDS.get()
 }
 
 impl Feeds {
