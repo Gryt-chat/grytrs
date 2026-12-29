@@ -1093,6 +1093,11 @@ msgstr ""
 msgid "Try again"
 msgstr ""
 
+#. Desktop
+#: crates/gryt-desktop/src/pages.rs
+msgid "Back"
+msgstr ""
+
 #. Desktop, Phones
 #: crates/gryt-desktop/src/pairing.rs
 #: crates/gryt-ffi/src/forum.rs

@@ -6,7 +6,7 @@ use gryt_core::dm::Entry;
 use gryt_core::dm_rows;
 use gryt_core::lang::tr;
 
-use crate::{icons, theme as t, ui, Client, Shared};
+use crate::{icons, pages, theme as t, ui, Client, Shared};
 
 pub const WIDTH: f32 = 320.0;
 
@@ -43,33 +43,35 @@ pub fn first(view: &Shared) -> Option<String> {
 }
 
 pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let mut rows = div().id("dm-groups").flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().px_2().pb_2();
-    if view.dm_friends_tab {
-        rows = crate::friends::sections(view, rows, cx);
-    } else {
-        let (shown, hidden) = chats(view);
-        let (pinned, unpinned) = dm_rows::split_pinned(&shown, &crate::dm_menu::pins(), &view.me);
-        rows = rows
-            .children(crate::message_requests::strip(view, cx))
-            .when(!pinned.is_empty(), |d| d.child(crate::dm_list::pinned(view, &pinned, cx)))
-            .child(crate::dm_list::list(view, &unpinned, false, cx))
-            .children((!hidden.is_empty()).then(|| hidden_chats(view, &hidden, cx)))
-            .when(shown.is_empty() && hidden.is_empty(), |d| d.child(div().px_2().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(dm_rows::EMPTY_NOTE)));
-    }
-    div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .when(view.tiny(), |d| d.flex_1())
-        .when(!view.tiny(), |d| d.w(px(WIDTH)).rounded(px(t::radius_lg())))
-        .h_full()
-        .overflow_hidden()
-        .bg(rgb(t::NEUTRAL_2))
-        .child(header(view, cx))
-        .child(search(cx))
-        .child(tab(view, cx))
-        .child(rows)
-        .into_any_element()
+    let requests = pages::slide("dm-requests", view.requests_expanded);
+    let friends = pages::slide("dm-friends", view.dm_friends_tab);
+    let list = |cx: &mut Context<Client>| {
+        let header = |cx: &mut Context<Client>| pages::header("dm-requests-back", gryt_core::message_requests::TITLE, |c| c.toggle_requests(), cx);
+        pages::over(requests, |cx| chat_list(view, cx), |cx| sheet(view).child(header(cx)).child(crate::message_requests::rows(view, scroller("dm-request-rows"), cx)).into_any_element(), cx)
+    };
+    let friends_page = |cx: &mut Context<Client>| sheet(view).child(pages::header("dm-friends-back", gryt_core::lang::msg("Friends"), |c| c.set_dm_tab(false), cx)).child(crate::friends::sections(view, scroller("dm-friends"), cx)).into_any_element();
+    let column = pages::over(friends, list, friends_page, cx);
+    div().flex().flex_none().h_full().overflow_hidden().when(view.tiny(), |d| d.flex_1()).when(!view.tiny(), |d| d.w(px(WIDTH)).rounded(px(t::radius_lg()))).child(column).into_any_element()
+}
+
+fn sheet(view: &Shared) -> gpui::Div {
+    div().flex().flex_1().min_w(px(0.0)).flex_col().h_full().overflow_hidden().bg(rgb(t::NEUTRAL_2)).when(!view.tiny(), |d| d.rounded(px(t::radius_lg())))
+}
+
+fn scroller(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div().id(id).flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().px_2().pb_2()
+}
+
+fn chat_list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let (shown, hidden) = chats(view);
+    let (pinned, unpinned) = dm_rows::split_pinned(&shown, &crate::dm_menu::pins(), &view.me);
+    let rows = scroller("dm-groups")
+        .children(crate::message_requests::entry(cx))
+        .when(!pinned.is_empty(), |d| d.child(crate::dm_list::pinned(view, &pinned, cx)))
+        .child(crate::dm_list::list(view, &unpinned, false, cx))
+        .children((!hidden.is_empty()).then(|| hidden_chats(view, &hidden, cx)))
+        .when(shown.is_empty() && hidden.is_empty(), |d| d.child(div().px_2().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(dm_rows::EMPTY_NOTE)));
+    sheet(view).child(header(view, cx)).child(search(cx)).child(tab(cx)).child(rows).into_any_element()
 }
 
 fn bold(d: gpui::Div) -> gpui::Div {
@@ -78,7 +80,7 @@ fn bold(d: gpui::Div) -> gpui::Div {
 
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let me = view.members.iter().find(|m| m.id == view.me).map(|m| crate::emoji::shortcodes(&m.name).into_owned());
-    let title = if view.dm_friends_tab { tr("Friends").to_string() } else { me.unwrap_or_else(|| tr("Messages").into()) };
+    let title = me.unwrap_or_else(|| tr("Messages").into());
     div()
         .flex()
         .flex_none()
@@ -136,10 +138,9 @@ fn search(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let friends = view.dm_friends_tab;
+fn tab(cx: &mut Context<Client>) -> AnyElement {
     let (incoming, unconfirmed, _) = crate::friends::store().groups();
-    let waiting = if friends { 0 } else { incoming.len() + unconfirmed.len() };
+    let waiting = incoming.len() + unconfirmed.len();
     div()
         .flex()
         .flex_none()
@@ -147,7 +148,7 @@ fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .justify_between()
         .px_4()
         .pb_1()
-        .child(bold(div()).text_size(px(17.0)).when(!friends, |d| d.child(tr("Messages"))))
+        .child(bold(div()).text_size(px(17.0)).child(tr("Messages")))
         .child(
             crate::fade::fill(div().id("dm-tab").role(gpui::Role::Button), gpui::transparent_black(), gpui::transparent_black())
                 .text(rgb(t::MUTED), rgb(t::TEXT))
@@ -160,10 +161,10 @@ fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .when(waiting > 0, |d| d.aria_label(gryt_core::trf!("Friends, {count} waiting", count = waiting)))
-                .child(if friends { tr("Messages") } else { tr("Friends") })
+                .child(tr("Friends"))
                 .children((waiting > 0).then(|| ui::badge(waiting, false)))
-                .on_release(cx.listener(move |this, _, _, cx| {
-                    this.set_dm_tab(!friends);
+                .on_release(cx.listener(|this, _, _, cx| {
+                    this.set_dm_tab(true);
                     cx.notify();
                 })),
         )

@@ -114,10 +114,15 @@ fn aside() -> gpui::Stateful<gpui::Div> {
 }
 
 fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
-    if crate::dm_theme_sheet::is_open(&c.conversation_id) {
+    let themes = |cx: &mut Context<Client>| {
         let back = |_: &mut Client| crate::dm_theme_sheet::close();
-        return aside().gap_3().p_2().child(crate::dm_theme_sheet::header(crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(gryt_core::dm::conversation_title(c), cx)).into_any_element();
-    }
+        aside().id("dm-info-themes").gap_3().p_2().child(crate::pages::header("dm-theme-back", crate::dm_theme_sheet::TITLE, back, cx)).child(crate::dm_theme_sheet::sheet(c, cx)).into_any_element()
+    };
+    let p = crate::pages::slide("dm-themes", crate::dm_theme_sheet::is_open(&c.conversation_id));
+    crate::pages::over(p, |cx| person_info(view, c, cx), themes, cx)
+}
+
+fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> AnyElement {
     let who = c.other.clone().unwrap_or_default();
     let member = view.members.iter().find(|m| m.id == who.server_user_id).cloned();
     let name = member
