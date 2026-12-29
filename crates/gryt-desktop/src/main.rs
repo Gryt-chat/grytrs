@@ -1041,6 +1041,11 @@ impl Shared {
 }
 
 impl Shared {
+    // `status` is a line for the log that voice writes over, so it can't answer this.
+    pub fn connected(&self) -> bool {
+        self.link == gryt_core::server_ring::Link::Up && !self.failed
+    }
+
     pub fn window_width(&self) -> i64 {
         self.pretend_width.or(self.real_width).unwrap_or(1600)
     }

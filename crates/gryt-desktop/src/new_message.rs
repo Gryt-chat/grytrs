@@ -40,7 +40,7 @@ pub(crate) fn people(view: &Shared, servers: &[crate::Server], active: &std::syn
     let mut all = vec![people_on(view)];
     for server in servers.iter().filter(|s| !std::sync::Arc::ptr_eq(&s.shared, active)) {
         let other = server.shared.lock().expect("ui state");
-        if other.status == "joined" {
+        if other.connected() {
             all.push(people_on(&other));
         }
     }
