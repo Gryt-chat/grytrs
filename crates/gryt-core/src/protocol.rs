@@ -272,6 +272,8 @@ pub struct ServerInfo {
     #[serde(default)]
     pub video_profiles: bool,
     #[serde(default)]
+    pub video_max: Option<crate::stream_quality::VideoMax>,
+    #[serde(default)]
     pub polls: bool,
     #[serde(default)]
     pub readme_channels: bool,

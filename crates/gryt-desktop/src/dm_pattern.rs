@@ -151,14 +151,12 @@ pub fn behind_card(flush: bool) -> Option<AnyElement> {
     )
 }
 
-// Under the header, solid, since its grey text has no contrast to spare for a picture showing through.
-pub fn header_slab(flush: bool) -> gpui::Div {
-    let d = div().flex_none().relative();
-    if !over_art() {
-        return d;
-    }
-    let d = d.mx(px(-12.0)).mt(px(-12.0)).px(px(12.0)).pt(px(12.0)).bg(t::rgb(t::NEUTRAL_3));
-    if flush { d } else { d.rounded_t(px(t::radius_lg())) }
+// Behind the header, as on the phone: the messages blur through it, and there's no line under it.
+pub fn header_bar(flush: bool) -> AnyElement {
+    // Glass rounds all four corners alike, so the lower two are drawn below the clip.
+    let radius = if flush { 0.0 } else { t::radius_lg() };
+    let bar = div().absolute().top_0().left_0().right_0().bottom(px(-radius)).rounded(px(radius));
+    div().absolute().inset_0().overflow_hidden().child(crate::ui::frosted(bar, t::NEUTRAL_3, 0.8)).into_any_element()
 }
 
 // The open DM's picture or pattern behind its messages, if it has one.

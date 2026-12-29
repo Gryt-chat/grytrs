@@ -308,7 +308,6 @@ fn snapshot(st: &Shared) -> Value {
         "dmHosts": crate::dm_feeds::store().host_count(),
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
-        "dmQuery": st.dm_query,
         "dmTab": if st.dm_friends_tab { "friends" } else { "chats" },
         "dmHiddenExpanded": st.dm_hidden_expanded,
         "dmOpen": st.dm_open,

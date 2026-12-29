@@ -537,7 +537,7 @@ fn capture(generation: u64, mut next: impl FnMut() -> io::Result<Option<Nv12>>, 
             KEYFRAME.store(true, Ordering::Relaxed);
         }
         if encoder.as_ref().is_none_or(|e| e.size() != size) {
-            set_kbps = kbps.max(sq::share_kbps_floor(size.0, size.1, fps));
+            set_kbps = crate::screen_share_settings::send_kbps(kbps, size.0, size.1, fps);
             rate = Some(RateControl::new(set_kbps as f64 * 1000.0, MIN_BITRATE, set_kbps as f64 * 1000.0));
             match Encoder::new(size.0, size.1, fps, set_kbps) {
                 Ok(e) => encoder = Some(e),
