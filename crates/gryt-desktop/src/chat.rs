@@ -1130,6 +1130,23 @@ fn action(
         .into_any_element()
 }
 
+fn round(id: &'static str, label: &'static str, glyph: &'static str, colour: u32, on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    round_face(crate::fade::fill(div().id(id).role(gpui::Role::Button).aria_label(label), rgb(t::NEUTRAL_4), rgb(t::NEUTRAL_6)))
+        .size(px(40.0))
+        .justify_center()
+        .cursor_pointer()
+        .child(icons::icon(glyph, 18.0, colour))
+        .on_release(cx.listener(move |this, _, window, cx| {
+            on_click(this, window, cx);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+fn round_face<E: gpui::Styled>(e: E) -> E {
+    e.flex().flex_none().items_center().rounded_full()
+}
+
 fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let count = view.thread_summaries.reply_count(&m.message_id).filter(|&n| n > 0)?;
     let id = m.message_id.clone();
@@ -3985,25 +4002,6 @@ pub(crate) fn open_dm_title(view: &Shared) -> Option<String> {
     Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
 }
 
-fn server_chip(name: &str) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .min_w(px(14.0 + 16.0 + 2.0))
-        .overflow_hidden()
-        .px_2()
-        .py(px(2.0))
-        .rounded_full()
-        .border_1()
-        .border_color(rgb(t::BORDER))
-        .bg(rgb(t::SURFACE_RAISED))
-        .text_color(rgb(t::MUTED))
-        .child(gpui::img(crate::owls::for_server(name)).flex_none().size(px(14.0)).rounded(px(4.0)))
-        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string()))
-        .into_any_element()
-}
-
 pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
     let id = view.dm_open.as_deref()?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
@@ -4013,8 +4011,8 @@ pub(crate) fn dm_peer(view: &Shared) -> Option<String> {
 fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElement, AnyElement)> {
     let id = view.dm_open.as_deref().filter(|_| view.panel == Panel::Messages && view.mls.is_some())?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
-    // Mini mode takes the phone app's header: a 38 px face and the server as plain text.
-    let side = if view.tiny() { 38.0 } else { 36.0 };
+    // The phone app's header: the name with the server under it, and round buttons.
+    let side = 36.0;
     let face = if c.is_group() {
         crate::group_face::face(view, &c, side)
     } else {
@@ -4031,38 +4029,28 @@ fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElemen
             .into_any_element()
     };
     let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-    let lead = if c.is_group() { format!("{} people \u{b7}", c.members.len() + 1) } else { "on".to_string() };
-    let peer = (!c.is_group()).then(|| c.other.clone().unwrap_or_default());
-    let compared = peer.as_ref().and_then(|p| crate::compare_codes::code(view, &p.server_user_id)).and_then(|(_, at)| at).is_some();
     let clear = c.is_group() && view.dm_seal != gryt_core::dm_privacy::Decision::Seal;
-    let ink = if clear { t::DANGER_11 } else if compared { t::SUCCESS_9 } else { t::NEUTRAL_10 };
-    let encrypted = div()
-        .id("dm-header-encrypted")
-        .flex()
-        .items_center()
-        .gap_1()
-        .text_color(rgb(ink))
-        .child(icons::icon(if clear { icons::SHIELD_SLASH_FILL } else { icons::SHIELD_CHECK_FILL }, 11.0, ink))
-        .child(if clear { "Not encrypted" } else if compared { "Encrypted, codes compared" } else { "Encrypted" });
-    let encrypted = match peer {
-        Some(p) => encrypted.role(gpui::Role::Button).cursor_pointer().underline().on_release(cx.listener(move |this, _, _, cx| {
-            crate::compare_codes::open(this, &p.server_user_id, &p.nickname);
-            cx.notify();
-        })).into_any_element(),
-        None if clear => crate::not_encrypted::badge(encrypted, view, &c, &server, cx),
-        None => encrypted.into_any_element(),
-    };
+    let warning = clear.then(|| {
+        let badge = div()
+            .id("dm-header-encrypted")
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_color(rgb(t::DANGER_11))
+            .child(icons::icon(icons::SHIELD_SLASH_FILL, 11.0, t::DANGER_11))
+            .child(tr("Not encrypted"));
+        div().flex().flex_none().items_center().gap(px(6.0)).child("\u{b7}").child(crate::not_encrypted::badge(badge, view, &c, &server, cx))
+    });
     let subtitle = div()
         .flex()
         .min_w(px(0.0))
         .items_center()
         .gap(px(6.0))
-        .text_size(px(t::TEXT_XS))
-        .text_color(rgb(t::NEUTRAL_10))
-        .child(lead)
-        .child(if view.tiny() { div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(server.clone()).into_any_element() } else { server_chip(&server) })
-        .child("\u{b7}")
-        .child(encrypted)
+        .text_size(px(13.0))
+        .line_height(px(17.0))
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(server.clone()))
+        .children(warning)
         .into_any_element();
     Some((face, subtitle))
 }
@@ -4114,7 +4102,7 @@ fn call_action(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .into_any_element(),
         );
     }
-    Some(action("dm-call", "Call", icons::PHONE_FILL, t::NEUTRAL_11, move |this, _, _| this.start_call(&id), cx))
+    Some(round("dm-call", "Call", icons::PHONE_FILL, t::TEXT, move |this, _, _| this.start_call(&id), cx))
 }
 
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -4175,18 +4163,33 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         }))
         .child(match dm_parts {
             Some((face, subtitle)) => div()
+                .id("dm-info-toggle")
+                .role(gpui::Role::Button)
+                .aria_label(tr("Conversation info"))
                 .flex()
                 .min_w(px(0.0))
                 .items_center()
-                .gap_2()
+                .gap(px(10.0))
+                .when(!view.tiny(), |d| {
+                    d.cursor_pointer().on_release(cx.listener(|this, _, _, cx| {
+                        crate::dm_info::toggle(&mut this.shared.lock().expect("ui state"));
+                        cx.notify();
+                    }))
+                })
                 .child(face)
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(title.clone()))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).line_height(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(title.clone()))
+                                .when(!view.tiny(), |d| d.child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::NEUTRAL_11))),
+                        )
                         .child(subtitle),
                 )
                 .into_any_element(),
@@ -4217,32 +4220,19 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .gap_1()
         // Cupertino: trailing toolbar items share one glass capsule, as in Apple's Mac toolbars.
         .when(t::cupertino(), |d| d.px_1().py(px(3.0)).rounded_full().map(crate::ui::bar_glass))
-        .children(crate::side_fold::call_controls(view, cx))
+        .when(dm_open, |d| d.gap_2())
+        .children(crate::side_fold::call_controls(view, cx).map(|c| if dm_open { round_face(div()).h(px(40.0)).px(px(6.0)).bg(rgb(t::NEUTRAL_4)).child(c).into_any_element() } else { c }))
         .children(call_action(view, cx))
-        .children((!view.tiny()).then(|| action(
-            "search-panel",
-            "Search",
-            icons::MAGNIFYING_GLASS_BOLD,
-            if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else { t::NEUTRAL_11 },
-            |this, _, _| {
+        .children((!view.tiny()).then(|| {
+            let colour = if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else if dm_open { t::TEXT } else { t::NEUTRAL_11 };
+            let press = |this: &mut Client, _: &mut Window, _: &mut Context<Client>| {
                 if this.shared.lock().expect("ui state").panel == Panel::Messages {
                     crate::search_panel::toggle_dm(this);
                 } else {
                     this.open_panel(Panel::Search);
                 }
-            },
-            cx,
-        )))
-        .children((dm_open && !view.tiny()).then(|| {
-            let on = crate::dm_info::shown(view);
-            action(
-                "dm-info-toggle",
-                "Conversation info",
-                icons::SIDEBAR_SIMPLE_FILL_MIRRORED,
-                if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                |this, _, _| crate::dm_info::toggle(&mut this.shared.lock().expect("ui state")),
-                cx,
-            )
+            };
+            if dm_open { round("search-panel", "Search", icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) } else { action("search-panel", "Search", icons::MAGNIFYING_GLASS_BOLD, colour, press, cx) }
         }))
         .children((!dm_open).then(|| {
             div()
@@ -4283,9 +4273,8 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .min_w(px(0.0))
             .items_center()
             .gap_2()
-            .mb_4()
-            .pb_3()
-            .when(!t::cupertino(), |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
+            .map(|d| if dm_open { d.pb_2() } else { d.mb_4().pb_3() })
+            .when(!t::cupertino() && !dm_open, |d| d.border_b_1().border_color(rgb(t::NEUTRAL_6)))
             .child(lead.when(crate::ui::over_picture(), |d| d.px_3().py(px(5.0)).rounded_full().map(crate::ui::bar_glass)))
             .child(div().flex_1().min_w(px(0.0)).self_stretch().when(crate::titlebar::flush(), window_drag))
             .child(buttons)
@@ -4987,6 +4976,8 @@ fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'st
 }
 
 #[allow(clippy::too_many_arguments)]
+const CARD_PAD: f32 = 12.0;
+
 pub(crate) fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id("conversation")
@@ -4998,7 +4989,7 @@ pub(crate) fn card(flush: bool) -> gpui::Stateful<gpui::Div> {
         .flex_1()
         .min_w(px(0.0))
         .h_full()
-        .p_3()
+        .p(px(CARD_PAD))
         .when(!flush, |d| d.rounded(px(t::radius_lg())))
         .map(|d| if crate::ui::over_picture() { d } else if t::cupertino() { d.bg(imessage::transcript()) } else { d.bg(rgb(t::NEUTRAL_3)) })
 }
@@ -5264,6 +5255,8 @@ pub fn pane(
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
     let floating = (t::cupertino() || crate::dm_pattern::over_art()) && !hidden && !empty;
+    // Over a picture the messages pass behind the header too. A poster fills the header itself, so it keeps its own row.
+    let under_header = crate::dm_pattern::over_art() && !hidden && !t::cupertino() && !channel.is_some_and(crate::poster::has_strip);
     let mut jump = jump_to_present(new_below, view.present.is_some() || far, cx);
     let mut dock = Some(
         div()
@@ -5291,18 +5284,13 @@ pub fn pane(
                 ),
             }),
     );
+    // The header's Encrypted badge already covers a fully encrypted DM.
+    let one_way = open_dm_title(view).is_some() && gryt_core::dm_privacy::shape(view.dm_seal, view.dm_peer_in_clear.as_deref()) == gryt_core::dm_privacy::Shape::OneWay;
+    let header = div().flex_none().relative().child(header(view, cx)).children(crate::server_notice::panel(view, cx)).children(one_way.then(|| div().px_1().child(crate::dm_privacy::notice(view))));
+    let (above, over) = if under_header { (None, Some(header)) } else { (Some(header), None) };
     card(view.tiny())
         .children(crate::dm_pattern::behind_card(view.tiny()))
-        .child(
-            crate::dm_pattern::header_slab(view.tiny())
-                .child(header(view, cx))
-                .children(crate::server_notice::panel(view, cx))
-                .children(
-                    // The header's Encrypted badge already covers a fully encrypted DM.
-                    (open_dm_title(view).is_some() && gryt_core::dm_privacy::shape(view.dm_seal, view.dm_peer_in_clear.as_deref()) == gryt_core::dm_privacy::Shape::OneWay)
-                        .then(|| div().px_1().child(crate::dm_privacy::notice(view))),
-                ),
-        )
+        .children(above)
         .child(if hidden {
             div()
                 .flex()
@@ -5358,6 +5346,7 @@ pub fn pane(
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
+                .when(under_header, |d| d.mt(px(-CARD_PAD)))
                 .when(frozen.is_some(), |d| d.overflow_hidden())
                 .child(crate::probe::probe(MESSAGES_PROBE))
                 .children(crate::dm_pattern::behind_messages())
@@ -5378,7 +5367,8 @@ pub fn pane(
                     .flex_1()
                     .when_some(frozen, |l, w| l.w(px(w)).flex_shrink_0())
                     .pr(px(room))
-                    .when(floating, |l| l.pb(px(dock_room()))),
+                    .when(floating, |l| l.pb(px(dock_room())))
+                    .when(under_header, |l| l.pt(px(4.0 + HEADER_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))),
                 )
                 .children(bar)
                 .children(floating.then(|| floating_dock(jump.take(), dock.take())).flatten())
@@ -5386,9 +5376,14 @@ pub fn pane(
         })
         .children(jump)
         .children(dock)
+        .children(over.map(|h| {
+            let bar = div().absolute().top_0().left_0().right_0().occlude().child(crate::dm_pattern::header_bar(view.tiny()));
+            bar.child(h.px(px(CARD_PAD)).pt(px(CARD_PAD))).child(measured(&HEADER_HEIGHT))
+        }))
         .into_any_element()
 }
 
+static HEADER_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
 static DOCK_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 const BAR_INSET: f32 = 3.0;
@@ -5419,20 +5414,24 @@ fn dock_room() -> f32 {
     }
 }
 
-// Cupertino: the composer floats on glass over the transcript, like Music's player bar.
-fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<AnyElement> {
-    let dock = dock?;
-    let measure = gpui::canvas(
-        |b, window, _| {
+fn measured(into: &'static std::sync::atomic::AtomicU32) -> impl IntoElement {
+    gpui::canvas(
+        move |b, window, _| {
             let h = f32::from(b.size.height).round() as u32;
-            if DOCK_HEIGHT.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
+            if into.swap(h, std::sync::atomic::Ordering::Relaxed) != h {
                 window.refresh();
             }
         },
         |_, _, _, _| {},
     )
     .absolute()
-    .inset_0();
+    .inset_0()
+}
+
+// Cupertino: the composer floats on glass over the transcript, like Music's player bar.
+fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<AnyElement> {
+    let dock = dock?;
+    let measure = measured(&DOCK_HEIGHT);
     Some(
         div()
             .absolute()

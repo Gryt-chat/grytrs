@@ -48,12 +48,8 @@ pub fn fits(view: &Shared) -> bool {
     gryt_core::narrow_layout::side_panel_fits(chat - PANEL_WIDTH - 16.0)
 }
 
-pub fn shown(view: &Shared) -> bool {
-    (if fits(view) { !view.dm_info_shut } else { view.dm_info_drawer }) && !view.dm_search
-}
-
 pub fn drawer_amount(view: &Shared) -> f32 {
-    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !fits(view);
+    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !view.tiny() && !fits(view);
     crate::chat_motion::amount("dm-info-drawer", open, gryt_core::spring::PANEL)
 }
 
@@ -167,6 +163,14 @@ fn person_info(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                             icons::ARCHIVE_FILL,
                             info::IMPORT_LABEL,
                             None,
+                            true,
+                            cx,
+                        ))
+                        .child(option(
+                            "dm-info-codes",
+                            icons::SHIELD_CHECK_FILL,
+                            info::CODES_LABEL,
+                            crate::compare_codes::code(view, &who.server_user_id).and_then(|(_, at)| at).map(|_| info::CODES_COMPARED.to_string()),
                             true,
                             cx,
                         ))
@@ -436,6 +440,14 @@ fn option(
                 cx.listener(move |this, _, _, cx| {
                     if what == info::IMPORT_LABEL {
                         this.open_discord_dialog();
+                    } else if what == info::CODES_LABEL {
+                        let (peer, name) = {
+                            let st = this.shared.lock().expect("ui state");
+                            (crate::chat::dm_peer(&st), crate::chat::open_dm_title(&st))
+                        };
+                        if let (Some(peer), Some(name)) = (peer, name) {
+                            crate::compare_codes::open(this, &peer, &name);
+                        }
                     } else {
                         crate::search_panel::toggle_dm(this);
                     }
