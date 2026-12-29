@@ -149,3 +149,5 @@ index	sqlite_autoindex_link_previews_1	link_previews
 index	idx_link_previews_image	link_previews	CREATE INDEX idx_link_previews_image ON link_previews(image_id)
 table	tips_seen	tips_seen	CREATE TABLE tips_seen (\n      gryt_user_id TEXT NOT NULL,\n      tip TEXT NOT NULL,\n      seen_at TEXT NOT NULL,\n      PRIMARY KEY (gryt_user_id, tip)\n    )
 index	sqlite_autoindex_tips_seen_1	tips_seen	
+table	message_requests	message_requests	CREATE TABLE message_requests (\n      from_gryt_user_id TEXT NOT NULL,\n      to_gryt_user_id TEXT NOT NULL,\n      state TEXT NOT NULL,\n      sent_at TEXT,\n      PRIMARY KEY (from_gryt_user_id, to_gryt_user_id)\n    )
+index	sqlite_autoindex_message_requests_1	message_requests	

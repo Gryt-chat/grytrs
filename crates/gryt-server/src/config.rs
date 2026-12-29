@@ -26,6 +26,7 @@ pub struct Config {
     pub identity_tiers: Vec<&'static str>,
     pub require_server_key: bool,
     pub uploads_disabled: bool,
+    pub theme_art: bool,
     pub sockets_per_ip: usize,
     pub production: bool,
     pub jwt_secret: String,
@@ -107,6 +108,7 @@ impl Config {
             cors_origins,
             identity_tiers: identity_tiers(get("GRYT_IDENTITY_TIERS").unwrap_or("")),
             require_server_key: get("GRYT_REQUIRE_SERVER_KEY") == Some("true"),
+            theme_art: !env.get("DISABLE_THEME_ART").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")),
             uploads_disabled: ["DISABLE_UPLOADS", "DISABLE_S3"]
                 .iter()
                 .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),

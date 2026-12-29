@@ -64,10 +64,14 @@ pub fn message_by_id(db: &Connection, conversation_id: &str, message_id: &str) -
     db.query_row("SELECT * FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id], row_to_message).optional()
 }
 
-pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before: Option<&str>) -> rusqlite::Result<Vec<Message>> {
+// Left out in the query and not after it, or a page with blocked people in it would look like the last one.
+const SHOWN: &str = "sender_server_id NOT IN (SELECT value FROM json_each(?1)) AND IFNULL(mls_sender_server_id, '') NOT IN (SELECT value FROM json_each(?1))";
+
+pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before: Option<&str>, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
+    let hidden = json!(hidden).to_string();
     let mut rows = match before {
-        Some(b) => collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS NULL AND created_at < ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&conversation_id, &b, &limit])?,
-        None => collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS NULL ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&conversation_id, &limit])?,
+        Some(b) => collect(db, &format!("SELECT * FROM messages WHERE conversation_id = ?2 AND thread_id IS NULL AND created_at < ?3 AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?4"), &[&hidden, &conversation_id, &b, &limit])?,
+        None => collect(db, &format!("SELECT * FROM messages WHERE conversation_id = ?2 AND thread_id IS NULL AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?3"), &[&hidden, &conversation_id, &limit])?,
     };
     rows.reverse();
     Ok(rows)
@@ -77,8 +81,8 @@ pub fn pinned_messages(db: &Connection, conversation_id: &str, limit: i64) -> ru
     collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL ORDER BY pinned_at DESC LIMIT ?", &[&conversation_id, &limit])
 }
 
-pub fn list_messages_after(db: &Connection, conversation_id: &str, limit: i64, after: &str) -> rusqlite::Result<Vec<Message>> {
-    collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS NULL AND created_at > ? ORDER BY created_at ASC, message_id ASC LIMIT ?", &[&conversation_id, &after, &limit])
+pub fn list_messages_after(db: &Connection, conversation_id: &str, limit: i64, after: &str, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
+    collect(db, &format!("SELECT * FROM messages WHERE conversation_id = ?2 AND thread_id IS NULL AND created_at > ?3 AND {SHOWN} ORDER BY created_at ASC, message_id ASC LIMIT ?4"), &[&json!(hidden).to_string(), &conversation_id, &after, &limit])
 }
 
 pub fn delete_message(db: &Connection, conversation_id: &str, message_id: &str) -> rusqlite::Result<()> {
@@ -241,10 +245,11 @@ pub fn thread_by_root(db: &Connection, root_message_id: &str) -> rusqlite::Resul
     db.query_row("SELECT * FROM threads WHERE root_message_id = ?", [root_message_id], row_to_thread).optional()
 }
 
-pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Option<&str>) -> rusqlite::Result<Vec<Message>> {
+pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Option<&str>, hidden: &HashSet<String>) -> rusqlite::Result<Vec<Message>> {
+    let hidden = json!(hidden).to_string();
     let mut rows = match before {
-        Some(b) => collect(db, "SELECT * FROM messages WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&thread_id, &b, &limit])?,
-        None => collect(db, "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&thread_id, &limit])?,
+        Some(b) => collect(db, &format!("SELECT * FROM messages WHERE thread_id = ?2 AND created_at < ?3 AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?4"), &[&hidden, &thread_id, &b, &limit])?,
+        None => collect(db, &format!("SELECT * FROM messages WHERE thread_id = ?2 AND {SHOWN} ORDER BY created_at DESC, message_id DESC LIMIT ?3"), &[&hidden, &thread_id, &limit])?,
     };
     rows.reverse();
     Ok(rows)

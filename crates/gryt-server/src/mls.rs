@@ -3,6 +3,7 @@ use serde_json::{Map, Value, json};
 
 use crate::auth::tokens::TokenPayload;
 use crate::http::State;
+use crate::message_requests::{Gate, Shown};
 use crate::permissions::Standing;
 use crate::socket::{Conn, binary, bytes};
 
@@ -136,13 +137,16 @@ fn claim_key_package(db: &Connection, sid: &str, device: &str) -> rusqlite::Resu
         db.execute("UPDATE mls_key_packages SET data = NULL, claimed_at = ? WHERE key_package_ref = ?", params![crate::time::iso_now(), reference])?;
         return Ok(Some((data, false)));
     }
+    Ok(last_resort_package(db, sid, device)?.map(|d| (d, true)))
+}
+
+fn last_resort_package(db: &Connection, sid: &str, device: &str) -> rusqlite::Result<Option<Vec<u8>>> {
     db.query_row(
         "SELECT data FROM mls_key_packages WHERE server_user_id = ? AND device_id = ? AND last_resort = 1 AND claimed_at IS NULL AND not_before <= ? AND not_after >= ?",
-        params![sid, device, now, until],
-        |r| r.get::<_, Vec<u8>>(0),
+        params![sid, device, now_s(), now_s() + CLAIM_MARGIN],
+        |r| r.get(0),
     )
     .optional()
-    .map(|d| d.map(|d| (d, true)))
 }
 
 fn last_resort_packages(db: &Connection, sid: &str) -> rusqlite::Result<std::collections::HashMap<String, Vec<u8>>> {
@@ -208,7 +212,7 @@ fn dm_of(db: &Connection, conn: &Conn, ack: Option<u64>, conversation: Option<&V
     }
 }
 
-fn write_refusal(db: &Connection, sid: &str, standing: &Standing, members: &[String]) -> rusqlite::Result<Option<Value>> {
+fn write_refusal(state: &State, conn: &Conn, db: &Connection, sid: &str, standing: &Standing, members: &[String]) -> rusqlite::Result<Option<Value>> {
     if crate::db::members::server_config(db).ok().flatten().is_some_and(|c| !c.allow_dms) {
         return Ok(Some(fail("dms_disabled", "Direct messages are turned off on this server")));
     }
@@ -217,12 +221,15 @@ fn write_refusal(db: &Connection, sid: &str, standing: &Standing, members: &[Str
         v["permission"] = "send_direct_messages".into();
         return Ok(Some(v));
     }
-    if let Some(peer) = members.iter().find(|m| *m != sid)
-        && !crate::dm::may_message(db, sid, peer)?
-    {
-        return Ok(Some(json!({ "ok": false, "error": "contact_refused", "message": "They're not taking messages from you on this server." })));
-    }
-    Ok(None)
+    Ok(gate_to(db, sid, members)?.refusal(crate::message_requests::takes_requests(state, conn)).map(not_ok))
+}
+
+fn gate_to(db: &Connection, sid: &str, members: &[String]) -> rusqlite::Result<Gate> {
+    members.iter().find(|m| *m != sid).map_or(Ok(Gate::Open), |peer| crate::message_requests::gate(db, sid, peer))
+}
+
+fn not_ok(refusal: Value) -> Value {
+    json!({ "ok": false, "error": refusal["error"], "message": refusal["message"] })
 }
 
 fn sockets_of(state: &State, sids: &[String]) -> Vec<Conn> {
@@ -396,7 +403,7 @@ pub(crate) fn claim(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             }
         }
         if !peers.is_empty() {
-            if let Some(refusal) = write_refusal(db, &me, &standing, &members)? {
+            if let Some(refusal) = write_refusal(state, conn, db, &me, &standing, &members)? {
                 reply(conn, ack, refusal);
                 return Ok(());
             }
@@ -409,8 +416,11 @@ pub(crate) fn claim(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             }
         }
         let (mut key_packages, mut missing) = (Vec::new(), Vec::new());
+        // A stranger only gets the reusable one, so requests can't use up somebody's KeyPackages.
+        let asking = gate_to(db, &me, &members)? == Gate::Request;
         for d in &targets {
-            match claim_key_package(db, &d.server_user_id, &d.device_id)? {
+            let claimed = if asking && d.server_user_id != me { last_resort_package(db, &d.server_user_id, &d.device_id)?.map(|k| (k, true)) } else { claim_key_package(db, &d.server_user_id, &d.device_id)? };
+            match claimed {
                 Some((data, last_resort)) => {
                     let mut o = Map::new();
                     o.insert("serverUserId".into(), d.server_user_id.clone().into());
@@ -557,7 +567,7 @@ fn fan_out(state: &State, db: &Connection, members: &[String], e: &Entry, conver
         audience.retain(|id| *id == e.sender || !blockers.contains(id));
     }
     let view = e.view(conversation_id);
-    for c in sockets_of(state, &audience) {
+    for c in crate::message_requests::audience(state, db, conversation_id, sockets_of(state, &audience))? {
         c.emit("mls:message", view.clone());
     }
     Ok(())
@@ -703,6 +713,10 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             reply(conn, ack, fail_with("stale_epoch", "Another commit got there first. Fetch the log and try again.", json!({ "epoch": group.epoch, "headSeq": group.head_seq })));
             return Ok(());
         }
+        if !crate::message_requests::has_room(db, &conversation_id, &group.group_id, &members, &me, commit.len() + welcome.as_ref().map_or(0, |w| w.len() * welcomes.len()))? {
+            reply(conn, ack, too_full());
+            return Ok(());
+        }
         let at = crate::time::iso_now();
         let seq = group.head_seq + 1;
         let tx = db.unchecked_transaction()?;
@@ -725,7 +739,7 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
                 asks.retain(|(d, _, _)| d != dev);
             }
             let w = json!({ "welcomeId": id, "conversationId": conversation_id, "groupId": group.group_id, "deviceId": dev, "data": binary(welcome.as_ref().unwrap()), "createdAt": at });
-            for c in sockets_of(state, std::slice::from_ref(sid)) {
+            for c in crate::message_requests::audience(state, db, &conversation_id, sockets_of(state, std::slice::from_ref(sid)))? {
                 c.emit("mls:welcome", w.clone());
             }
         }
@@ -734,7 +748,7 @@ pub(crate) fn commit(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     });
 }
 
-fn send_refusal(db: &Connection, auth: &TokenPayload, standing: &Standing, conversation_id: &str, members: &[String], files: &[String]) -> rusqlite::Result<Option<Value>> {
+fn send_refusal(state: &State, conn: &Conn, db: &Connection, auth: &TokenPayload, standing: &Standing, conversation_id: &str, members: &[String], files: &[String]) -> rusqlite::Result<Option<Value>> {
     let me = auth.server_user_id.as_str();
     if let Some(user) = crate::db::members::user_by_server_id(db, me)?
         && let Some(mut m) = crate::moderation::text_mute_error(&user, crate::time::now_ms())
@@ -745,7 +759,7 @@ fn send_refusal(db: &Connection, auth: &TokenPayload, standing: &Standing, conve
     if !crate::permissions::may_in_channel(db, conversation_id, Some(me), "send_messages", Some(&auth.gryt_user_id)) {
         return Ok(Some(fail_with("forbidden", "You don't have permission to send messages on this server.", json!({ "permission": "send_messages" }))));
     }
-    if let Some(r) = write_refusal(db, me, standing, members)? {
+    if let Some(r) = write_refusal(state, conn, db, me, standing, members)? {
         return Ok(Some(r));
     }
     if files.is_empty() {
@@ -780,7 +794,9 @@ fn write_placeholder(state: &State, db: &Connection, me: &str, members: &[String
     )?;
     crate::message_cache::appended(state, db, conversation_id, &message_id);
     let blockers = crate::db::messages::blockers_of_sender(db, me)?;
-    let audience: Vec<String> = members.iter().filter(|id| *id != me && !blockers.contains(*id)).cloned().collect();
+    let mut audience: Vec<String> = members.iter().filter(|id| *id != me && !blockers.contains(*id)).cloned().collect();
+    // Only an app that reads MLS hears of a request, and it doesn't need this.
+    audience.retain(|id| crate::message_requests::shown(db, conversation_id, id).is_ok_and(|s| s == Shown::All));
     let mut msg = Map::new();
     for (k, v) in [
         ("conversation_id", json!(conversation_id)), ("sender_server_id", json!("system")), ("text", json!(text)), ("attachments", Value::Null),
@@ -857,9 +873,15 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             reply(conn, ack, fail("invalid_payload", "Only an application message can carry files."));
             return Ok(());
         }
+        // Before the refusals: a resend whose answer got lost is already in, and may have used up a request.
+        if let Some((seq, _, _)) = recent_duplicate(db, &group, &message)? {
+            reply(conn, ack, json!({ "ok": true, "seq": seq }));
+            return Ok(());
+        }
         let mut was_empty = false;
+        let gate = gate_to(db, &me, &members)?;
         if application {
-            if let Some(r) = send_refusal(db, &auth, &standing, &conversation_id, &members, &files)? {
+            if let Some(r) = send_refusal(state, conn, db, &auth, &standing, &conversation_id, &members, &files)?.or_else(|| crate::message_requests::too_much(gate, 0, message.len(), files.len()).map(not_ok)) {
                 reply(conn, ack, r);
                 return Ok(());
             }
@@ -883,8 +905,8 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             reply(conn, ack, fail_with("future_epoch", "That epoch hasn't happened yet.", json!({ "epoch": group.epoch })));
             return Ok(());
         }
-        if let Some((seq, _, _)) = recent_duplicate(db, &group, &message)? {
-            reply(conn, ack, json!({ "ok": true, "seq": seq }));
+        if !crate::message_requests::has_room(db, &conversation_id, &group.group_id, &members, &me, message.len())? {
+            reply(conn, ack, too_full());
             return Ok(());
         }
         let at = crate::time::iso_now();
@@ -896,7 +918,7 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         }
         if application {
             crate::dm::touch(db, &conversation_id, &at)?;
-            if was_empty {
+            if !crate::message_requests::written(state, db, &conversation_id, &me, &members, gate)? && was_empty {
                 crate::send::announce_conversation(state, db, &conversation_id, &members);
             }
         }
@@ -904,6 +926,7 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         fan_out(state, db, &members, &entry, &conversation_id)?;
         if application && p.get("placeholder") != Some(&Value::Bool(false)) {
             match crate::db::messages::blockers_of_sender(db, &me) {
+                Ok(_) if gate == Gate::Request => {}
                 Ok(blockers) => {
                     let to: Vec<String> = members.iter().filter(|m| **m != me && !blockers.contains(*m)).cloned().collect();
                     let nickname = crate::db::members::user_by_server_id(db, &me).ok().flatten().map(|u| u.nickname);
@@ -923,6 +946,22 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     if timed_out.get() {
         crate::members::announce(state);
     }
+}
+
+fn too_full() -> Value {
+    fail("request_too_long", "That's too much before they've accepted your message.")
+}
+
+// The Welcomes one person's devices haven't taken in a conversation, as they're pushed.
+pub(crate) fn welcomes(db: &Connection, sid: &str, conversation_id: &str) -> rusqlite::Result<Vec<Value>> {
+    db.prepare("SELECT w.welcome_id, w.group_id, w.device_id, w.data, w.created_at FROM mls_welcomes w JOIN mls_groups g ON g.group_id = w.group_id WHERE w.server_user_id = ? AND g.conversation_id = ?")?
+        .query_map([sid, conversation_id], |r| {
+            Ok(json!({
+                "welcomeId": r.get::<_, String>(0)?, "conversationId": conversation_id, "groupId": r.get::<_, String>(1)?,
+                "deviceId": r.get::<_, String>(2)?, "data": binary(&r.get::<_, Vec<u8>>(3)?), "createdAt": r.get::<_, String>(4)?,
+            }))
+        })?
+        .collect()
 }
 
 pub(crate) fn log_fetch(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
@@ -987,7 +1026,9 @@ pub(crate) fn sync(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         if registered {
             touch_device(db, &me, &device)?;
         }
-        let waiting: Vec<Value> = if registered {
+        let asks = crate::message_requests::takes_requests(state, conn);
+        let hidden = |conversation_id: &str| crate::message_requests::shown(db, conversation_id, &me).map(|s| s == Shown::Nobody || (s == Shown::Asking && !asks));
+        let mut waiting: Vec<Value> = if registered {
             let mut stmt = db.prepare(
                 "SELECT w.welcome_id, w.group_id, g.conversation_id, w.device_id, w.data, w.created_at FROM mls_welcomes w LEFT JOIN mls_groups g ON g.group_id = w.group_id
                  WHERE w.server_user_id = ? AND w.device_id = ? ORDER BY w.created_at, w.rowid",
@@ -1002,11 +1043,16 @@ pub(crate) fn sync(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         } else {
             Vec::new()
         };
-        let groups: Vec<Value> = groups_for_member(db, &me)?.into_iter().map(|(g, o)| {
+        let mut groups: Vec<Value> = Vec::new();
+        for (g, oldest) in groups_for_member(db, &me)? {
+            if hidden(&g.conversation_id)? {
+                waiting.retain(|w| w["conversationId"] != g.conversation_id.as_str());
+                continue;
+            }
             let mut v = g.view();
-            v["oldestSeq"] = o.into();
-            v
-        }).collect();
+            v["oldestSeq"] = oldest.into();
+            groups.push(v);
+        }
         let (unclaimed, last_resort) = count_key_packages(db, &me, &device)?;
         reply(conn, ack, json!({
             "ok": true, "registered": registered, "groups": groups, "welcomes": waiting.iter().take(MAX_SYNC_WELCOMES).collect::<Vec<_>>(),
@@ -1031,7 +1077,7 @@ pub(crate) fn add_request(state: &State, conn: &Conn, p: &Value, ack: Option<u64
         let me = auth.server_user_id.clone();
         let Some(device) = own_device(db, conn, ack, &me, &p["deviceId"], true)? else { return Ok(()) };
         let Some(members) = dm_of(db, conn, ack, p.get("conversationId"), &me)? else { return Ok(()) };
-        if let Some(r) = write_refusal(db, &me, &standing, &members)? {
+        if let Some(r) = write_refusal(state, conn, db, &me, &standing, &members)? {
             reply(conn, ack, r);
             return Ok(());
         }
@@ -1050,7 +1096,7 @@ pub(crate) fn add_request(state: &State, conn: &Conn, p: &Value, ack: Option<u64
                 None => asks.push((device.clone(), me.clone(), at)),
             }
         }
-        for c in sockets_of(state, &members) {
+        for c in crate::message_requests::audience(state, db, &conversation_id, sockets_of(state, &members))? {
             c.emit("mls:add:requested", json!({ "conversationId": conversation_id, "serverUserId": me, "deviceId": device }));
         }
         Ok(())

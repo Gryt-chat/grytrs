@@ -1,0 +1,223 @@
+name: Server program
+
+# What the app downloads when somebody hosts a server. Released on its own, so hosts can be updated without the app.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel"
+        required: true
+        default: "beta"
+        type: choice
+        options:
+          - beta
+          - latest
+      bump:
+        description: "Version change"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-program
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Work out the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - id: version
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          stable=$(git tag --list "server-program-v*" --sort=-v:refname | grep -v -- -beta | head -n 1 || true)
+          stable="${stable:-server-program-v1.0.0}"
+          IFS=. read -r major minor patch <<< "${stable#server-program-v}"
+          case "$BUMP" in
+            none) ;;
+            patch) patch=$((patch + 1)) ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+          esac
+          core="$major.$minor.$patch"
+          if [[ "$CHANNEL" == "latest" ]]; then
+            version="$core"
+          else
+            last=$(git tag --list "server-program-v$core-beta.*" | sed "s/^server-program-v$core-beta\.//" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)
+            version="$core-beta.$(( ${last:-0} + 1 ))"
+          fi
+          if git rev-parse -q --verify "refs/tags/server-program-v$version" >/dev/null; then
+            echo "::error::server-program-v$version is already tagged"
+            exit 1
+          fi
+          echo "::notice::Releasing server program $version"
+          {
+            echo "version=$version"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - platform: mac-arm64
+            runner: macos-latest
+          - platform: win-x64
+            runner: windows-2022
+          - platform: linux-x64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: server-program
+
+      - if: runner.os == 'macOS'
+        run: brew install dav1d pkg-config
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y pkg-config libdav1d-dev
+      - id: dav1d
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-installed
+          key: dav1d-x64-windows-static-md-v1
+      - if: runner.os == 'Windows' && steps.dav1d.outputs.cache-hit != 'true'
+        run: vcpkg install dav1d:x64-windows-static-md --x-install-root=C:\vcpkg-installed
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "SYSTEM_DEPS_DAV1D_NO_PKG_CONFIG=1" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_LIB=dav1d" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_LINK=static" >> "$GITHUB_ENV"
+          echo "SYSTEM_DEPS_DAV1D_SEARCH_NATIVE=C:\\vcpkg-installed\\x64-windows-static-md\\lib" >> "$GITHUB_ENV"
+
+      - name: Prepare the signing keychain
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ -n "$CERT" && -n "$CERT_PASSWORD" ]] || { echo "::error::MACOS_CERT_P12_BASE64 and MACOS_CERT_PASSWORD must be set"; exit 1; }
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          printf '%s' "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security default-keychain -s "$keychain"
+
+      - name: Bundle, sign and notarize for macOS
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          APPLE_KEY: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$APPLE_KEY" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER" ]] || { echo "::error::the APPLE_API_* secrets must be set"; exit 1; }
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          export NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8"
+          key="$RUNNER_TEMP/update.key"
+          trap 'rm -f "$NOTARY_KEY" "$key"' EXIT
+          printf '%s' "$APPLE_KEY" | base64 --decode > "$NOTARY_KEY"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          scripts/bundle-server.sh "${{ matrix.platform }}" "$CHANNEL" "$key" dist "Developer ID Application"
+
+      - name: Bundle
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          key="$RUNNER_TEMP/update.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-server.sh "${{ matrix.platform }}" "$CHANNEL" "$key" dist
+
+      - if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-server-${{ matrix.platform }}-${{ needs.prepare.outputs.version }}
+          path: dist/symbols
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.platform }}
+          path: |
+            dist/*.z
+            dist/*.json
+          if-no-files-found: error
+          overwrite: true
+
+  # After every platform is built, so no computer is told about a version another one doesn't have.
+  publish:
+    name: Publish
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          path: files
+          merge-multiple: true
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if ! gh release view server-program >/dev/null 2>&1; then
+            gh release create server-program --target "$SHA" --latest=false --title "Server program" \
+              --notes "The programs GrytRS downloads to host a server on your computer. There's nothing to install from here."
+          fi
+          gh release upload server-program --clobber files/*.z
+          # Last, since a list is what makes the app look for its files.
+          gh release upload server-program --clobber files/*.json
+          git tag "server-program-v$VERSION" "$SHA"
+          git push origin "server-program-v$VERSION"

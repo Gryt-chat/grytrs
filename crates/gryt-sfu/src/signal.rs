@@ -45,6 +45,8 @@ fn webrtc_audio_wanted(sfu: &Sfu, room_id: &str, senders: &std::collections::Has
 }
 
 fn room_changed(sfu: &Sfu, room_id: &str) {
+    // Counted here and not only by the sweep: a host that restarts this for an update asks first whether anybody is in a call.
+    crate::metrics::PEERS.store(sfu.rooms.stats().1 as i64, Relaxed);
     if sfu.wt.is_some() {
         webrtc_audio_wanted(sfu, room_id, &sfu.audio.senders(room_id));
     }

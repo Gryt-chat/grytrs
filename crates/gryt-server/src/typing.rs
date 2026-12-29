@@ -29,7 +29,7 @@ fn audience(state: &State, db: &Connection, conversation_id: &str, typist: &str,
             out.push(conn);
         }
     }
-    Ok(Some(out))
+    Ok(Some(if kind == "dm" { crate::message_requests::audience(state, db, conversation_id, out)? } else { out }))
 }
 
 fn stop(state: &State, db: &Connection, sid: &str, conversation_id: &str, thread_id: Option<&str>, own_socket: &str) -> rusqlite::Result<()> {

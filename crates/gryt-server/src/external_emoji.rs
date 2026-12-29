@@ -26,11 +26,11 @@ const FAILED_MAX: usize = 4000;
 
 static FAILED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
-fn failed_recently(src: &str) -> bool {
+pub(crate) fn failed_recently(src: &str) -> bool {
     FAILED.lock().unwrap().as_ref().and_then(|f| f.get(src)).is_some_and(|at| at.elapsed() < crate::link_preview::FAILED_FRESH)
 }
 
-fn remember_failure(src: &str) {
+pub(crate) fn remember_failure(src: &str) {
     let mut lock = FAILED.lock().unwrap();
     let failed = lock.get_or_insert_default();
     failed.retain(|_, at| at.elapsed() < crate::link_preview::FAILED_FRESH);
@@ -78,15 +78,15 @@ pub(crate) async fn get(state: &State, query: Option<&str>, host: &str, ip: &str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::auth::jws::{b64url, b64url_decode};
     use hmac::Mac;
 
     const SRC: &str = "https://other.example/api/emojis/img/kek?v=f1";
-    const HOST: &str = "127.0.0.1:5001";
+    pub(crate) const HOST: &str = "127.0.0.1:5001";
 
-    fn state() -> (State, String) {
+    pub(crate) fn state() -> (State, String) {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("gryt-server-extemoji-{}-{n}", std::process::id()));
@@ -95,19 +95,24 @@ mod tests {
         let now = crate::time::now_ms();
         crate::db::members::create_server_config_if_not_exists(&db, now).unwrap();
         let user = crate::db::members::upsert_user(&db, "acct-reader", "reader", None, now).unwrap();
-        let cfg = crate::Config::from_map(&[("JWT_SECRET".to_string(), "s".repeat(64))].into_iter().collect());
+        let mut cfg = crate::Config::from_map(&[("JWT_SECRET".to_string(), "s".repeat(64))].into_iter().collect());
+        cfg.data_dir = dir;
         (State::new(cfg, Some(db)), user.server_user_id)
     }
 
     fn signed(state: &State, sid: &str, src: &str, signed_for: &str) -> String {
+        format!("{}&{}", url::form_urlencoded::Serializer::new(String::new()).append_pair("src", src).finish(), signed_id(state, sid, &file_id(signed_for)))
+    }
+
+    pub(crate) fn signed_id(state: &State, sid: &str, id: &str) -> String {
         let payload = crate::auth::tokens::TokenPayload { gryt_user_id: "acct-reader".into(), server_user_id: sid.into(), nickname: "reader".into(), server_host: HOST.into(), token_version: 0, user_token_version: Some(0) };
         let fk = crate::auth::tokens::file_url_key(&payload, &state.cfg.jwt_secret, crate::time::now_ms());
         let expires = crate::time::now_ms() / 1000 + 300;
         let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(&b64url_decode(fk["key"].as_str().unwrap()).unwrap()).unwrap();
-        mac.update(format!("file-url\n{}\nfull\n{expires}", file_id(signed_for)).as_bytes());
+        mac.update(format!("file-url\n{id}\nfull\n{expires}").as_bytes());
         let s = b64url(&mac.finalize().into_bytes());
         url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs([("src", src), ("u", sid), ("k", &fk["until"].to_string()), ("e", &expires.to_string()), ("s", &s)])
+            .extend_pairs([("u", sid), ("k", &fk["until"].to_string()), ("e", &expires.to_string()), ("s", &s)])
             .finish()
     }
 
