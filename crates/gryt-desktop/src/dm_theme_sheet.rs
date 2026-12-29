@@ -202,13 +202,13 @@ impl Tile {
 }
 
 // The same tiles in Settings, where one becomes the whole app's theme.
-pub fn app_tiles(presets: &[&dt::Preset], active: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+pub fn app_tiles(presets: &[&'static dt::Preset], active: Option<&str>) -> AnyElement {
     use gryt_core::dm_theme_art::APP_PREFIX;
     let dark = crate::appearance::is_dark();
-    let base = crate::appearance::vars(!dark);
+    let base = std::rc::Rc::new(crate::appearance::vars(!dark));
     let on = active.and_then(|id| id.strip_prefix(APP_PREFIX));
     let chosen = |d: Option<DmTheme>| crate::theme_library::use_theme(d.map(|d| format!("{APP_PREFIX}{}", d.id)).as_deref());
-    rows(presets.iter().map(|p| tile(Tile::of(p), on == Some(p.id.as_str()), &base, !dark, chosen, cx)).collect())
+    lazy_tiles(presets, |id| on == Some(id), &base, !dark, chosen)
 }
 
 // Dev builds also show the unreleased themes in the git-ignored local-themes folder.
@@ -225,12 +225,13 @@ pub fn load_with_art() {
 
 // Tall like a phone. A picture speaks for itself; a theme that's only colours needs bubbles to show them.
 const TILE_H: f32 = 180.0;
+const LABEL_H: f32 = 18.0;
 
 // A small chat without words: whose bubble, how wide, and whether it starts a new group. The phones draw the same one.
 const CHAT: [(bool, f32, bool); 9] =
     [(false, 0.58, false), (false, 0.4, false), (true, 0.62, true), (true, 0.46, false), (false, 0.5, true), (true, 0.66, true), (true, 0.52, false), (true, 0.36, false), (false, 0.44, true)];
 
-fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>, light: bool, chosen: impl Fn(Option<DmTheme>) + 'static, cx: &mut Context<Client>) -> AnyElement {
+fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>, light: bool, chosen: impl Fn(Option<DmTheme>) + 'static) -> AnyElement {
     let preview = t::scoped(base, light, || {
         let (bg, recv, sent): (gpui::Background, gpui::Background, gpui::Background) = match &tile.look {
             Some(l) => (ground(&l.background).unwrap_or_else(|| rgb(t::BG).into()), colour(&l.received).into(), paint(&l.sent)),
@@ -308,33 +309,34 @@ fn tile(tile: Tile, on: bool, base: &std::collections::BTreeMap<String, String>,
         .child(
             div()
                 .text_size(px(t::TEXT_XS))
+                .line_height(px(LABEL_H))
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .when(on, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD))
                 .child(tile.name),
         )
-        .on_release(cx.listener(move |_, _, _, cx| {
+        .on_release(move |_, _, cx| {
             if let Some(art) = &retry {
                 crate::images::cache().retry(art);
             }
             chosen(picked.clone());
             cx.refresh_windows();
-        }))
+        })
         .into_any_element()
 }
 
 fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BTreeMap<String, String>, light: bool, cx: &mut Context<Client>) -> AnyElement {
     let look = custom.as_ref().map(|d| dt::look(d, mode()));
     let inner = match custom.clone() {
-        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d), credit: None }, true, base, light, pick, cx),
+        Some(d) => tile(Tile { key: "custom".into(), name: CUSTOM.into(), look, theme: Some(d), credit: None }, true, base, light, pick),
         None => div()
             .flex()
             .flex_col()
             .gap(px(5.0))
             .min_w(px(0.0))
             .child(div().flex().items_center().justify_center().h(px(TILE_H)).rounded(px(12.0)).border_1().border_dashed().border_color(rgb(t::MUTED)).child(icons::icon(icons::PLUS, 18.0, t::MUTED)))
-            .child(div().text_size(px(t::TEXT_XS)).child(CUSTOM))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(LABEL_H)).child(CUSTOM))
             .into_any_element(),
     };
     div()
@@ -349,18 +351,31 @@ fn custom_tile(custom: Option<DmTheme>, who: String, base: &std::collections::BT
         .into_any_element()
 }
 
+fn tile_row(cells: Vec<AnyElement>) -> gpui::Div {
+    let pad = 3 - cells.len();
+    div().flex().gap(px(12.0)).children(cells.into_iter().map(|c| div().flex_1().min_w(px(0.0)).child(c))).children((0..pad).map(|_| div().flex_1()))
+}
+
 fn rows(tiles: Vec<AnyElement>) -> AnyElement {
     let mut tiles = tiles.into_iter().peekable();
     let mut rows = Vec::new();
     while tiles.peek().is_some() {
-        let cells: Vec<AnyElement> = tiles.by_ref().take(3).map(|c| div().flex_1().min_w(px(0.0)).child(c).into_any_element()).collect();
-        let pad = 3 - cells.len();
-        rows.push(div().flex().gap(px(12.0)).children(cells).children((0..pad).map(|_| div().flex_1())));
+        rows.push(tile_row(tiles.by_ref().take(3).collect()));
     }
     div().flex().flex_col().gap(px(14.0)).children(rows).into_any_element()
 }
 
-fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, tiles: Vec<AnyElement>) -> AnyElement {
+// A collection can hold a hundred tiles, so only the rows inside the clip get built.
+fn lazy_tiles(presets: &[&'static dt::Preset], on: impl Fn(&str) -> bool, base: &std::rc::Rc<std::collections::BTreeMap<String, String>>, light: bool, chosen: impl Fn(Option<DmTheme>) + Copy + 'static) -> AnyElement {
+    let rows = presets.chunks(3).map(|three| {
+        let cells: Vec<_> = three.iter().map(|p| (*p, on(&p.id))).collect();
+        let base = base.clone();
+        crate::lazy::lazy_row(px(TILE_H + 5.0 + LABEL_H), move |_, _| tile_row(cells.into_iter().map(|(p, on)| tile(Tile::of(p), on, &base, light, chosen)).collect()).w_full().into_any_element())
+    });
+    div().flex().flex_col().gap(px(14.0)).children(rows).into_any_element()
+}
+
+fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, grid: AnyElement) -> AnyElement {
     let label = |s: &str| div().text_size(px(13.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(s.to_string());
     div()
         .flex()
@@ -379,7 +394,7 @@ fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, tiles:
         }))
         .children(title.map(label))
         .children(note.map(|n| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(n.to_string())))
-        .child(rows(tiles))
+        .child(grid)
         .into_any_element()
 }
 
@@ -390,19 +405,16 @@ pub fn sheet(conversation: &Conversation, cx: &mut Context<Client>) -> AnyElemen
     let current = if is_open(&conversation.conversation_id) { draft() } else { stored(conversation) };
     let current_key = current.as_ref().map_or("default".to_string(), |d| if dt::preset(&d.id).is_some() { d.id.clone() } else if d.image.is_some() { "picture".into() } else { "custom".into() });
     let dark = crate::appearance::is_dark();
-    let base = crate::appearance::vars(!dark);
-    let make = |tiles: Vec<Tile>, cx: &mut Context<Client>| -> Vec<AnyElement> { tiles.into_iter().map(|x| { let on = x.key == current_key; tile(x, on, &base, !dark, pick, cx) }).collect() };
-    let yours = vec![Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None, credit: None }];
+    let base = std::rc::Rc::new(crate::appearance::vars(!dark));
+    let yours = Tile { key: "default".into(), name: DEFAULT.into(), look: None, theme: None, credit: None };
     let custom = current.clone().filter(|d| dt::preset(&d.id).is_none() && d.image.is_none());
-    let mut first = make(yours, cx);
-    first.push(custom_tile(custom, title.clone(), &base, !dark, cx));
-    first.push(picture_tile(current_key == "picture", title, cx));
-    let mut sections = vec![section(None, None, None, first)];
+    let first = vec![tile(yours, current_key == "default", &base, !dark, pick), custom_tile(custom, title.clone(), &base, !dark, cx), picture_tile(current_key == "picture", title, cx)];
+    let mut sections = vec![section(None, None, None, rows(first))];
     if current_key == "picture" {
         sections.push(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(NOT_ENCRYPTED).into_any_element());
     }
     for s in dt::sections() {
-        sections.push(section(s.over, Some(s.title), s.note, make(s.presets.into_iter().map(Tile::of).collect(), cx)));
+        sections.push(section(s.over, Some(s.title), s.note, lazy_tiles(&s.presets, |id| id == current_key, &base, !dark, pick)));
     }
     crate::ui::with_bar(
         "dm-theme-grid",

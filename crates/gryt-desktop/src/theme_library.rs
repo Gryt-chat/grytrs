@@ -434,7 +434,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
     for s in painted {
         let is_open = open.iter().any(|c| c == s.title);
         let accents = s.presets.iter().take(4).filter_map(|p| gryt_core::dm_theme::tokens(&gryt_core::dm_theme::of_preset(p), crate::dm_theme_sheet::mode()).first().and_then(|(_, c)| crate::member_card::css_colour(c))).collect();
-        let tiles = if is_open { vec![crate::dm_theme_sheet::app_tiles(&s.presets, active.as_deref(), cx)] } else { Vec::new() };
+        let tiles = if is_open { vec![crate::dm_theme_sheet::app_tiles(&s.presets, active.as_deref())] } else { Vec::new() };
         groups.push(collection(s.title, s.note.unwrap_or_default(), accents, s.presets.len(), tiles, is_open, cx));
     }
     for (name, note, presets) in by_collection() {
