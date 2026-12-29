@@ -483,7 +483,7 @@ fn twitch_loading(n: usize, width: f32, large: bool) -> AnyElement {
 }
 
 pub fn max_width(large: bool) -> f32 {
-    if large { gryt_core::embeds::LARGE_WIDTH as f32 } else { 420.0 }
+    crate::chat::room(if large { gryt_core::embeds::LARGE_WIDTH as f32 } else { 420.0 })
 }
 
 fn container(large: bool) -> gpui::Div {

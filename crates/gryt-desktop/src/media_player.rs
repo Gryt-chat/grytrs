@@ -15,6 +15,7 @@ use crate::{icons, now_ms, theme as t, ui, Client};
 // Gryt's .chat-video-player: 480 wide and at most 480 tall, or 700 and 620 from 1500px.
 fn video_box(large: bool, ratio: f32) -> (f32, f32) {
     let (w, tallest) = if large { (700.0, 620.0) } else { (480.0, 480.0) };
+    let w = crate::chat::room(w);
     (w, (w / ratio).min(tallest))
 }
 

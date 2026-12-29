@@ -284,7 +284,7 @@ pub fn row(
         .children(quote(m, messages, &p.channels, view, right, cx))
         .child(boxed)
         // Reactions hang over the bubble's bottom edge.
-        .children(reactions.map(|r| div().id(("reactions", ix)).on_hover(hovers(4)).on_mouse_down(MouseButton::Right, cx.listener(menu())).relative().self_start().mt(px(-8.0)).ml(px(6.0)).child(r)))
+        .children(reactions.map(|r| div().id(("reactions", ix)).on_mouse_down(MouseButton::Right, cx.listener(menu())).relative().self_start().mt(px(-8.0)).ml(px(6.0)).child(r)))
         .children(marks)
         .children(super::thread_button(m, view, cx))
         .children(m.failed.then(|| super::failed_line(m)))

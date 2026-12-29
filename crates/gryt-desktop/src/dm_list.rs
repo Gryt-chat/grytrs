@@ -75,7 +75,7 @@ fn row(
     let c = &entry.conversation;
     let title = conversation_title(c);
     let id = c.conversation_id.clone();
-    let selected = view.dm_open.as_deref() == Some(id.as_str());
+    let selected = !view.tiny() && view.dm_open.as_deref() == Some(id.as_str());
     let unread = unread(&entry.host, &id);
     let pin = dm_rows::pin_for(entry, &view.me);
     let pinned = crate::dm_menu::pins().is_pinned(&pin);
@@ -113,6 +113,7 @@ fn row(
 }
 
 pub fn friend(view: &Shared, f: &crate::friends::Friend, selected: bool, clash: bool, cx: &mut Context<Client>) -> AnyElement {
+    let selected = selected && !view.tiny();
     let server = crate::dm_feeds::store().name(&f.host);
     let presence = f.member.as_ref().map(|m| m.presence.as_str());
     let status = gryt_core::friend_list::status_line(presence, presence.map(t::presence_label), f.member.as_ref().and_then(|m| m.activity.as_deref()), &server, false);

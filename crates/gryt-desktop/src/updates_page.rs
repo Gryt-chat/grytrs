@@ -28,8 +28,8 @@ fn switch_row(id: &'static str, title: &'static str, line: &'static str, on: boo
         .items_center()
         .justify_between()
         .gap_4()
-        .child(div().flex().flex_col().gap_1().child(medium(title)).child(div().text_color(rgb(t::MUTED)).child(line)))
-        .child(ui::switch(id, on).on_release(
+        .child(div().flex().flex_col().flex_1().min_w(px(0.0)).gap_1().child(medium(title)).child(div().text_color(rgb(t::MUTED)).child(line)))
+        .child(ui::switch(id, on).flex_none().on_release(
             cx.listener(move |_, _, _, cx| {
                 flip(!on);
                 cx.notify();
