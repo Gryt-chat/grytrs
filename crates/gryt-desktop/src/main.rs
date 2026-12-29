@@ -11761,16 +11761,48 @@ fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Clie
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
+    open: f32,
     scroll: &gpui::ScrollHandle,
     window_zoom: f32,
     cx: &mut Context<Client>,
 ) -> (gpui::AnyElement, Option<gpui::AnyElement>) {
-    match panel {
-        Some(panel) => (panel, None),
-        None if view.panel == Panel::Messages => {
-            dm_info::slot(view, cx)
-        }
-        None => {
+    let Some(panel) = panel else { return members_or_info(view, scroll, window_zoom, cx) };
+    if open >= 1.0 {
+        return (panel, None);
+    }
+    // Opening or closing, the column's width moves between what the members or the DM info had and what the panel takes.
+    let width = |name: &str, or: f32| probe::bounds(name).map_or(or, |b| f32::from(b.size.width));
+    let from = match view.panel {
+        Panel::Messages if dm_info::fits(view) && !view.dm_info_shut => dm_info::PANEL_WIDTH,
+        Panel::Messages => 0.0,
+        _ => width("right-fold", SIDEBAR_WIDTH),
+    };
+    let to = width("right-panel", 380.0);
+    // The members fade out under the panel as it opens and back in as it folds away, so neither pops at the end.
+    let (under, drawer) = members_or_info(view, scroll, window_zoom, cx);
+    let under = div().absolute().top_0().left_0().h_full().flex().opacity(1.0 - open).child(under);
+    let inner = div().relative().flex().flex_none().h_full().opacity(open).child(panel).child(probe::probe("right-panel"));
+    let slot = div()
+        .relative()
+        .flex()
+        .flex_none()
+        .h_full()
+        .overflow_hidden()
+        .occlude()
+        .rounded(px(t::radius_lg()))
+        .bg(rgb(t::NEUTRAL_3))
+        .w(px(from + (to - from) * open))
+        // A shut DM info gives back the row's gap, so the panel takes it from there.
+        .when(from <= 0.0, |d| d.ml(px(-16.0 * (1.0 - open))))
+        .child(under)
+        .child(inner);
+    (slot.into_any_element(), drawer)
+}
+
+fn members_or_info(view: &Shared, scroll: &gpui::ScrollHandle, window_zoom: f32, cx: &mut Context<Client>) -> (gpui::AnyElement, Option<gpui::AnyElement>) {
+    match view.panel {
+        Panel::Messages => dm_info::slot(view, cx),
+        _ => {
             let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
             let k = member_mix(view.members_drag(), view.member_faces);
             let list = |cx: &mut Context<Client>| {
@@ -13263,7 +13295,7 @@ impl Render for Client {
         }
         // The grip is deferred, so it would paint over any open menu or dialog.
         let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
-        let panel = panels::pane(self, &view, cx);
+        let (panel, panel_open) = panels::held(self, &view, cx);
         // In a phone-sized window the chat is a page over the list.
         let in_messages = view.panel == Panel::Messages;
         let page = if view.tiny() { pages::slide(if in_messages { "tiny-chat" } else { "tiny-channel" }, !view.phone_list()) } else { 1.0 };
@@ -13539,7 +13571,7 @@ impl Render for Client {
                     }
                 }])
                 .chain((!view.tiny()).then(|| {
-                    let (pane, drawer) = members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx);
+                    let (pane, drawer) = members_pane_or_panel(&view, panel, panel_open, &self.members_scroll, window.zoom(), cx);
                     drawers.extend(drawer);
                     pane
                 }))
