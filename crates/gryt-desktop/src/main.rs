@@ -4742,7 +4742,11 @@ impl Client {
                 }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
-                gryt_core::tray::Command::Quit if linking::holds_quit() => {}
+                gryt_core::tray::Command::Quit | gryt_core::tray::Command::Restart if linking::holds_quit() => {}
+                gryt_core::tray::Command::Restart => {
+                    tray::stop();
+                    crash::restart_from_tray();
+                }
                 gryt_core::tray::Command::Quit => {
                     tray::stop();
                     cx.quit();
