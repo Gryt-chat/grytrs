@@ -201,6 +201,9 @@ pub fn panel(
         && view.channels.iter().any(|c| c.id == open && c.text_in_voice)
         && gryt_core::voice_grip::forced_full(view.voice_room());
 
+    // Over the chat, the call covers the chat's own button for the servers and channels.
+    let covers_chat = !popout && !view.voice_sheet && view.voice_full();
+
     let body = if here.is_empty() && connected {
         crate::skeletons::voice_view()
     } else if here.is_empty() {
@@ -234,7 +237,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.child(fullscreen_label(&name, &server, here.len(), shown))
                         } else {
-                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx))))
+                            d.child(header(&name, &view.http_base(), here.len(), covers_chat.then(|| crate::side_fold::opener(view, cx)).flatten(), text_chat.then(|| text_chat_button(&name, open, cx))))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -253,7 +256,7 @@ pub fn panel(
     )
 }
 
-fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyElement>) -> AnyElement {
+fn header(channel_name: &str, base: &str, people: usize, opener: Option<AnyElement>, text_chat: Option<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -263,6 +266,7 @@ fn header(channel_name: &str, base: &str, people: usize, text_chat: Option<AnyEl
         .overflow_hidden()
         .px_2()
         .pt_2()
+        .children(opener.map(|b| div().self_center().child(b)))
         .child(
             div()
                 .flex_shrink(1.0)
@@ -368,8 +372,8 @@ fn empty(connected: bool) -> AnyElement {
         .into_any_element()
 }
 
-const RAIL: f32 = 40.0;
-const GUTTER: f32 = 16.0;
+pub const RAIL: f32 = 40.0;
+pub const GUTTER: f32 = 16.0;
 
 pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
 

@@ -25,7 +25,7 @@ pub struct Inputs<'a> {
     pub tint: f32,
     pub collapsed: bool,
     pub rollup: Option<&'a Rollup>,
-    pub icons: bool,
+    pub drawer: bool,
     pub width: f32,
 }
 
@@ -33,7 +33,7 @@ pub fn key(i: &Inputs) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     format!("{:?}", (i.row, i.channel)).hash(&mut h);
     let rollup = i.rollup.map(|r| (r.children, r.unread, r.mentions, r.holds_selected));
-    (i.n, i.selected, i.unread, i.thread_unread, i.mentions, i.muted, i.connected, i.collapsed, rollup, i.icons, i.width.to_bits(), i.tint.to_bits()).hash(&mut h);
+    (i.n, i.selected, i.unread, i.thread_unread, i.mentions, i.muted, i.connected, i.collapsed, rollup, i.drawer, i.width.to_bits(), i.tint.to_bits()).hash(&mut h);
     (crate::display::ui_scale().to_bits(), crate::theme::generation(), crate::theme::is_light()).hash(&mut h);
     h.finish()
 }
@@ -63,7 +63,7 @@ mod tests {
     }
 
     fn inputs(row: &Row) -> Inputs<'_> {
-        Inputs { n: 0, row, channel: None, selected: false, unread: 0, thread_unread: 0, mentions: 0, muted: false, connected: false, tint: 0.0, collapsed: false, rollup: None, icons: false, width: 240.0 }
+        Inputs { n: 0, row, channel: None, selected: false, unread: 0, thread_unread: 0, mentions: 0, muted: false, connected: false, tint: 0.0, collapsed: false, rollup: None, drawer: false, width: 240.0 }
     }
 
     #[test]
@@ -79,7 +79,7 @@ mod tests {
         assert_ne!(base, key(&Inputs { muted: true, ..inputs(&a) }));
         assert_ne!(base, key(&Inputs { connected: true, ..inputs(&a) }));
         assert_ne!(base, key(&Inputs { collapsed: true, ..inputs(&a) }));
-        assert_ne!(base, key(&Inputs { icons: true, ..inputs(&a) }));
+        assert_ne!(base, key(&Inputs { drawer: true, ..inputs(&a) }));
         assert_ne!(base, key(&Inputs { n: 3, ..inputs(&a) }));
         assert_ne!(base, key(&Inputs { width: 64.0, ..inputs(&a) }));
         let inside = Rollup { children: 2, unread: 1, mentions: 0, holds_selected: false };

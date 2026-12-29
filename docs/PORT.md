@@ -256,21 +256,11 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
-- [x] The channel column as icons (GRYT-2630), `useChannelIcons` and
-      `iconsOnly`. At 960px and under, outside mini mode, the column is 56px
-      of 40px squares with names in tooltips, which #926 had already done.
-      This row adds the two parts it didn't have. The header is Gryt's
-      icons branch: a 32px neutral `IconButton` with the initials in muted
-      text inside the surface's own 16px padding, so 66px tall rather than
-      50px. And the column glides between 200 and 56 on `SIDEBAR_SPRING`
-      while the rows switch at once, as the web's inner div does.
-      Checked with `width 961`, `width 960` (and a shot mid-glide), `width
-      521` and `width 520` on the debug socket: the trigger probe went from
-      198 by 56 to 28 by 32, centred on the column, and the menu still opens
-      from it.
-      A channel in a folder keeps its 14px indent in the icon column, the
-      way Gryt's does, so its 40px square starts 20px into the 56px column
-      and the column cuts off its last 4px. The server menu opens 8px off
+- [x] The left drawer (GRYT-3438), which replaced the icon column. When the chat would
+      get under 480px, or the list is hidden, the server rail and the channels both leave
+      the row (`side_fold.rs`). The button by the channel name or the window's left edge
+      brings them back over the chat, and picking a channel closes them.
+      The server menu opens 8px off
       the window edge, as `@gryt/ui`'s `popupCollisionPadding` has it.
       `ui::edge_padded` does that, and the account, rail and list menus use
       it too. Still on GPUI's own snap: the row and user context menus, the
