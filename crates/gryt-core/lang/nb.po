@@ -955,8 +955,18 @@ msgstr "Legg til reaksjon"
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
+msgid "Conversation info"
+msgstr "Om samtalen"
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
 msgid "No emoji found"
 msgstr "Fant ingen emoji"
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "Not encrypted"
+msgstr "Ikke kryptert"
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
