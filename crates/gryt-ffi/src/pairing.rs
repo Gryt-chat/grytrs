@@ -13,6 +13,7 @@ use gryt_core::pairing_relay::{b64, unb64, Relay};
 use gryt_core::pairing_steps::{Linking, Step};
 use gryt_session::mls_dm::Input;
 use gryt_session::storage::{imported_keys, load_peer_pins, try_load_pins, put_imported_keys, save_peer_pin_changes, seed_or_create, Storage};
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{oneshot, watch};
@@ -27,14 +28,14 @@ struct Joined {
     token: Option<String>,
 }
 
-static DRIVERS: Mutex<Option<HashMap<String, Joined>>> = Mutex::new(None);
+static DRIVERS: PerAccount<Mutex<Option<HashMap<String, Joined>>>> = PerAccount::new();
 
 pub fn register(host: &str, mls: &UnboundedSender<Input>) {
-    DRIVERS.lock().expect("drivers").get_or_insert_default().insert(host.into(), Joined { mls: mls.clone(), base: None, token: None });
+    DRIVERS.get().lock().expect("drivers").get_or_insert_default().insert(host.into(), Joined { mls: mls.clone(), base: None, token: None });
 }
 
 pub fn unregister(host: &str, mls: &UnboundedSender<Input>) {
-    if let Some(drivers) = DRIVERS.lock().expect("drivers").as_mut()
+    if let Some(drivers) = DRIVERS.get().lock().expect("drivers").as_mut()
         && drivers.get(host).is_some_and(|d| d.mls.same_channel(mls))
     {
         drivers.remove(host);
@@ -42,7 +43,7 @@ pub fn unregister(host: &str, mls: &UnboundedSender<Input>) {
 }
 
 pub fn signed_in(host: &str, secure: bool, token: Option<&str>) {
-    if let Some(j) = DRIVERS.lock().expect("drivers").as_mut().and_then(|d| d.get_mut(host))
+    if let Some(j) = DRIVERS.get().lock().expect("drivers").as_mut().and_then(|d| d.get_mut(host))
         && (j.token.as_deref() != token || j.base.is_none())
     {
         j.base = Some(format!("{}://{host}", if secure { "https" } else { "http" }));
@@ -51,16 +52,16 @@ pub fn signed_in(host: &str, secure: bool, token: Option<&str>) {
 }
 
 fn driver(host: &str) -> Option<UnboundedSender<Input>> {
-    DRIVERS.lock().expect("drivers").as_ref()?.get(host).map(|j| j.mls.clone())
+    DRIVERS.get().lock().expect("drivers").as_ref()?.get(host).map(|j| j.mls.clone())
 }
 
 fn joined() -> Vec<(String, UnboundedSender<Input>)> {
-    DRIVERS.lock().expect("drivers").as_ref().map(|d| d.iter().map(|(h, j)| (h.clone(), j.mls.clone())).collect()).unwrap_or_default()
+    DRIVERS.get().lock().expect("drivers").as_ref().map(|d| d.iter().map(|(h, j)| (h.clone(), j.mls.clone())).collect()).unwrap_or_default()
 }
 
 fn token_for(host: &str) -> ph::TokenFor {
     let host = host.to_string();
-    Arc::new(move || DRIVERS.lock().expect("drivers").as_ref()?.get(&host)?.token.clone())
+    Arc::new(move || DRIVERS.get().lock().expect("drivers").as_ref()?.get(&host)?.token.clone())
 }
 
 async fn ask<T: Default>(tx: &UnboundedSender<Input>, input: impl FnOnce(oneshot::Sender<T>) -> Input) -> T {
@@ -153,7 +154,7 @@ fn history_source(events: Events, steps: Steps) -> pa::HistorySource {
     let choose = Box::new(|wanted: Vec<Server>| {
         Box::pin(async move {
             for w in wanted {
-                let base = DRIVERS.lock().expect("drivers").as_ref().and_then(|d| d.get(&w.host)).filter(|j| j.token.is_some()).and_then(|j| j.base.clone());
+                let base = DRIVERS.get().lock().expect("drivers").as_ref().and_then(|d| d.get(&w.host)).filter(|j| j.token.is_some()).and_then(|j| j.base.clone());
                 let Some(base) = base else { continue };
                 if ph::takes_link_history(&base).await {
                     let token = token_for(&w.host);
@@ -291,11 +292,12 @@ fn text(command: &Value, key: &str) -> Option<String> {
 }
 
 fn spawn(name: &str, run: impl std::future::Future<Output = ()> + Send + 'static) {
+    let turn = turn::current();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
             if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                rt.block_on(run);
+                turn::during(turn, || rt.block_on(run));
             }
         })
         .expect("pairing thread");

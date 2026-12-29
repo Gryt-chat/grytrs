@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use gryt_core::contact_filter::{keys_now, Guard, LetIn};
 use gryt_core::contact_prefs::Prefs;
@@ -13,6 +13,7 @@ use gryt_core::session::Event;
 
 use crate::mls_dm::key;
 use crate::storage::Storage;
+use crate::turn::PerAccount;
 
 const LABEL: &str = "gryt let in";
 const KIND: &str = "let-in";
@@ -61,11 +62,12 @@ fn own(m: &Archived, me: &str) -> bool {
     m.sender_id == me && m.shared_by.is_none() && m.imported_from.is_none()
 }
 
+#[derive(Default)]
 pub struct Doors(Mutex<HashMap<String, Here>>);
 
-pub fn store() -> &'static Doors {
-    static DOORS: OnceLock<Doors> = OnceLock::new();
-    DOORS.get_or_init(|| Doors(Mutex::new(HashMap::new())))
+pub fn store() -> Arc<Doors> {
+    static DOORS: PerAccount<Doors> = PerAccount::new();
+    DOORS.get()
 }
 
 impl Doors {

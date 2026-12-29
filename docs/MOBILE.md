@@ -405,6 +405,11 @@ emulator when it's given one of each.
   `open`, where a tap goes (core's `tap_target`: `friends`, `you`, or a `channel` or `conversation` `id`).
   `push_presence` (`background`) tells the server whether the app is in the background, which is when it pushes. Sent DMs seal their line to the other person's phones. With a relay port,
   `tests/dm.c` checks a line Ada seals opens on Bo's store.
+- `gryt_accounts` keeps the list of accounts on the phone, with the desktop's rules (`accounts` in core); the apps give each
+  one its own storage, settings and key. Everything held in memory per account is a `turn::PerAccount`, so when another
+  account comes into use the sessions made after it start with nothing, and a thread left over from an old session can't
+  tell them anything. `account_sign_in` with `accounts` (the list's folder) refuses one that's already there. `push_leave`
+  makes the relay stop delivering for the session's account and answers `push_left`.
 - `voice_join` (a `channel_id`) asks the server for a seat. Once it's granted, the session joins the SFU and starts the C
   voice engine linked into the library (`gryt-voice-engine`, built from `GRYT_VOICE_SRC`; without it `voice_join` answers
   with an error). `voice_started`, `voice_failed`, `voice_dropped` and `voice_left` say where the call is, and

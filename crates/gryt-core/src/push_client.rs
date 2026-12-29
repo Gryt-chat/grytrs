@@ -132,8 +132,8 @@ impl PushState {
     }
 }
 
-async fn drop_at_relay(relay_url: &str, capability: &str) {
-    let _ = http::send("DELETE", &format!("{relay_url}/v1/push"), RESPONSE_CAP, Some(capability), None).await;
+async fn drop_at_relay(relay_url: &str, capability: &str) -> bool {
+    http::send("DELETE", &format!("{relay_url}/v1/push"), RESPONSE_CAP, Some(capability), None).await.is_ok_and(|r| r.status < 500)
 }
 
 pub async fn capability_for(state: &mut PushState, relay: &Relay<'_>, host: &str, token: &str, now: i64, rng: &mut impl RngCore) -> Option<String> {
@@ -181,13 +181,26 @@ pub async fn capability_for(state: &mut PushState, relay: &Relay<'_>, host: &str
 
 pub async fn forget_capability(state: &mut PushState, relay_url: &str, host: &str) -> Option<String> {
     let cap = state.caps.get(host).filter(|c| !c.is_empty())?.clone();
+    forget(state, host);
+    drop_at_relay(relay_url, &cap).await;
+    Some(cap)
+}
+
+fn forget(state: &mut PushState, host: &str) {
     state.caps.remove(host);
     state.issued.remove(host);
     state.keys.remove(host);
     state.opens.remove(host);
     state.dm.remove(host);
-    drop_at_relay(relay_url, &cap).await;
-    Some(cap)
+}
+
+// Every server's capability. One the relay didn't answer about stays, so the next try can drop it.
+pub async fn leave(state: &mut PushState, relay_url: &str) {
+    for (host, cap) in state.caps.clone() {
+        if drop_at_relay(relay_url, &cap).await {
+            forget(state, &host);
+        }
+    }
 }
 
 fn through_key(list: &[String]) -> Vec<String> {
