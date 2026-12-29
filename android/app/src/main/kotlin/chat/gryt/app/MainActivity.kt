@@ -283,6 +283,7 @@ private fun Screens(shell: Shell) {
         shell.touring?.let { key(it) { TourOverlay(shell, it) } }
         shell.card?.let { open -> shell.connections[open.host]?.let { MemberCardSheet(shell, open, it) } }
         shell.sheet?.let { ActionSheet(shell, it) }
+        shell.accounts.switching?.let { Switching(it) }
         PushPrompt(shell)
         ApprovePrompt(shell)
         TermsPrompt(shell)

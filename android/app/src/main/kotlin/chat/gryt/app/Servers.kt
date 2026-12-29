@@ -26,6 +26,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.graphics.scale
+import chat.gryt.core.AccountList
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.Lang
@@ -1176,10 +1179,10 @@ val PICTURE = (300 * Resources.getSystem().displayMetrics.density).toInt()
 private const val IMAGES_KEPT = 96L shl 20
 
 class Shell(private val context: Context, intent: Intent, internal val scope: CoroutineScope) {
-    private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
+    private val prefs = accountPrefs(context, AccountList.inUse(context))
     init { GrytEmoji.load(context, prefs.getString("gryt.emojiStyle", null)) }
     private val storage = DeviceStorage(context)
-    init { takeOldApp() }
+    init { if (AccountList.inUse(context) == AccountList.FIRST) takeOldApp() }
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     init { speak(prefs.getString("gryt.language", null) ?: "system") }
@@ -1672,6 +1675,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var account by mutableStateOf<GrytAccount?>(null)
     private var accountKnown = false
         private set
+    val accounts = Accounts(context, this, scope)
+    private var pushLeft = false
     var owl by mutableStateOf<ImageBitmap?>(null)
         private set
     var contact by mutableStateOf(prefs.getString("gryt.contactPrefs", null)?.let { JSONObject(it) }.let { ContactPrefs(it?.optString("messages")?.ifEmpty { null } ?: "friends", it?.optString("calls")?.ifEmpty { null } ?: "friends") })
@@ -1734,6 +1739,25 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         GrytConnectionService.shell = this
         // Not Main.immediate: a reply comes back inside send, and sending again from there deadlocks the session.
         startAccountEvents()
+        accounts.start()
+    }
+
+    val pushRelay get() = dev.pushRelay
+
+    // What the account was picked for, once it's the one in use: a page, or something to say.
+    fun start(then: String?) {
+        when (then) {
+            "words" -> {
+                tab = Tab.You
+                youPage = YouPage.Identity
+                revealWords()
+            }
+            "sign-in" -> {
+                tab = Tab.You
+                signIn()
+            }
+            else -> then?.let(::show)
+        }
     }
 
     private fun startAccountEvents() {
@@ -1768,9 +1792,11 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
                 accountKnown = true
                 e.text("error")?.let { show(it) }
                 if (changed) connections.values.forEach { it.reconnect() }
+                noteAccount()
             }
+            "push_left" -> pushLeft = true
             "image" -> gotImage(e.getString("url")) { e.text("data")?.let { Base64.decode(it, Base64.DEFAULT) } }
-            "account_sign_in" -> context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.getString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "account_sign_in" -> browse(e.getString("url"))
             "art" -> if (e.optString("kind") == "owl" && e.optString("key") == owlName) {
                 owl = e.optString("png").ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
             }
@@ -1855,15 +1881,22 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     fun signIn(register: Boolean = false) {
-        you.send(JSONObject(mapOf("type" to "account_sign_in", "device" to Build.MODEL, "platform" to "android", "register" to register, "issuer" to (dev.issuer ?: authIssuer), "identity_service" to (dev.identityService ?: authIdentity))))
+        accounts.cancel()
+        you.send(signInCommand(register))
     }
+
+    fun signInCommand(register: Boolean, adding: File? = null) =
+        JSONObject(mapOf("type" to "account_sign_in", "device" to Build.MODEL, "platform" to "android", "register" to register, "issuer" to (dev.issuer ?: authIssuer), "identity_service" to (dev.identityService ?: authIdentity), "accounts" to adding?.path))
+
+    fun browse(url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     fun signOut() {
         you.send(JSONObject(mapOf("type" to "account_sign_out")))
     }
 
     fun signedInAt(url: String) {
-        you.send(JSONObject(mapOf("type" to "account_callback", "url" to url)))
+        val back = JSONObject(mapOf("type" to "account_callback", "url" to url))
+        if (!accounts.signedInAt(back)) you.send(back)
     }
 
     fun revealWords() {
@@ -1929,9 +1962,14 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     private val relay get() = dev.relay ?: "https://id.gryt.chat"
 
+    // The other device has said yes and this one is still keeping what it got.
+    val linkFinishing get() = pairing != null && linkCommitted && link?.phase !in listOf("done", "ended")
+
+    fun showLinking() = show("Linking is still finishing", "Try again once it’s done.")
+
     private fun openPairing(role: LinkRole): GrytSession? {
-        if (pairing != null && linkCommitted && link?.phase !in listOf("done", "ended")) {
-            show("Linking is still finishing", "Try again once it’s done.")
+        if (linkFinishing) {
+            showLinking()
             return null
         }
         cancelPairing()
@@ -2060,6 +2098,26 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         drawOwl()
     }
 
+    fun noteAccount() {
+        val name = shownName
+        if (accountKnown && name != null) accounts.note(name, account?.let { it.email ?: "Signed in" })
+    }
+
+    // Everything this account has going, before the app starts again. Its servers go first, so nothing registers for notifications after push_leave.
+    suspend fun close() {
+        connection?.mine?.picture?.let(::wholeImage)?.let { face ->
+            storage.face = java.io.ByteArrayOutputStream().also { face.asAndroidBitmap().scale(FACE, FACE).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+        leaveCall()
+        cancelPairing()
+        connections.values.forEach { it.stop() }
+        you.send(JSONObject(mapOf("type" to "push_leave", "relay" to dev.pushRelay)))
+        repeat(30) { if (!pushLeft) delay(100) }
+        // Drafts are written 350 ms after the last key.
+        delay(400)
+        prefs.edit().commit()
+    }
+
     val shownName: String? get() = connection?.mine?.name ?: nickname
     val picture: ImageBitmap? get() = image(connection?.mine?.picture)
 
@@ -2155,6 +2213,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         val name = shownName ?: return
         if (name == owlName) return
         owlName = name
+        noteAccount()
         you.send(JSONObject(mapOf("type" to "owl", "nickname" to name, "px" to 192)))
     }
 
