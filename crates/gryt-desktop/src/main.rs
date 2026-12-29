@@ -6086,8 +6086,9 @@ impl Client {
     pub fn open_server_settings(&mut self, tab: &str, cx: &mut Context<Self>) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
+        let listed = tab.is_empty() && st.tiny();
         let (tab, page) = gryt_core::server_settings::moved(tab);
-        (st.server_settings_tab, st.server_settings_page) = (tab.into(), page.into());
+        (st.server_settings_tab, st.server_settings_page) = (if listed { "" } else { tab }.into(), page.into());
         if matches!(tab, "overview" | "settings") {
             let _ = self.commands.send(Command::GetServerSettings);
         }
@@ -13681,7 +13682,10 @@ impl Render for Client {
             )),
                 "search_window" => pop("search_window", &view, |view| search_window::dialog(self, view, cx)),
                 "new_message_dialog" => pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)),
-                "server_settings_dialog" => pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)),
+                "server_settings_dialog" => if view.tiny() {
+                OVERLAYS.lock().unwrap().get_or_insert_default().remove("server_settings_dialog");
+                server_settings::phone_page(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)
+            } else { pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)) },
                 "emote_import_dialog" => pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)),
                 "overview_clear_icon" => pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)),
                 "details_discard" => pop("details_discard", &view, |view| server_details::discard_confirm(&view, cx)),

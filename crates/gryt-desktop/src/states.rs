@@ -231,7 +231,8 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .size_full()
         .min_w(px(0.0))
         .gap_4()
-        .child(
+        // The phone-sized page says this in its header already.
+        .children((!view.tiny()).then(|| {
             div()
                 .flex()
                 .flex_col()
@@ -270,8 +271,8 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .line_height(px(t::TEXT_SM * 1.45))
                         .text_color(rgb(t::MUTED))
                         .child("The channels show up once it answers."),
-                ),
-        )
+                )
+        }))
         .child(
             div()
                 .flex()
