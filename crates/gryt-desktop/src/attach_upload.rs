@@ -137,13 +137,16 @@ pub fn upload_sealed(base: &str, token: &str, conversation_id: &str, files: &[St
     let mut ids = Vec::with_capacity(files.len());
     for f in files {
         let (id, key) = std::fs::read(&f.path).map_err(|_| format!("{} couldn't be read.", f.name)).and_then(|bytes| {
-            let (ciphertext, key) = gryt_core::sealed_attachment::seal(&bytes, conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
+            let (ciphertext, mut key) = gryt_core::sealed_attachment::seal(&bytes, conversation_id, Some(&f.name), Some(f.mime), dimensions(f));
             let id = rt.block_on(upload(base, token, "sealed.bin", "application/octet-stream", &ciphertext, &[("sealed", "1")]))?;
+            key.voice = f.voice.clone();
             Ok((id, key))
         }).inspect_err(|why| eprintln!("attach   a sealed file was refused: {why}"))?;
         keys.insert(id.clone(), serde_json::to_value(key).expect("a key serializes"));
         ids.push(id);
     }
+    // A recording is only on disk until it's sent.
+    files.iter().filter(|f| f.voice.is_some()).for_each(|f| drop(std::fs::remove_file(&f.path)));
     Ok((ids, keys))
 }
 
@@ -232,7 +235,7 @@ pub fn picture(shared: &Arc<Mutex<Shared>>, path: std::path::PathBuf, done: impl
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
         let sent = if mime.starts_with("image/") || matches!(mime, "video/mp4" | "video/webm") {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-            rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime, kept: None, url: None }))
+            rt.block_on(upload_file(&base, &token, &Staged { path, name, size, mime, kept: None, url: None, voice: None }))
         } else {
             Err("Pick a picture or a video for the banner.".to_string())
         };
