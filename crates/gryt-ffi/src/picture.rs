@@ -62,6 +62,14 @@ pub fn fetch(events: &Events, command: &Value) -> Option<Value> {
         });
         return None;
     }
+    if let Some(url) = command["url"].as_str().filter(|u| u.starts_with("gryt-owl:") || u.starts_with("gryt-scene:")) {
+        let (url, events) = (url.to_string(), events.clone());
+        std::thread::spawn(move || {
+            let out = crate::art::owl_png(&url).map_or_else(|| json!({ "type": "image", "url": url, "error": "no such owl" }), |data| json!({ "type": "image", "url": url, "data": data }));
+            push(&events, out);
+        });
+        return None;
+    }
     let Some(url) = command["url"].as_str().filter(|u| u.starts_with("https://") || u.starts_with("http://")) else {
         return Some(json!({ "type": "error", "message": "fetch_image needs an http(s) url" }));
     };

@@ -212,6 +212,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
             let level = view.in_voice.as_ref().and(view.gate_level).map(|raw| (raw, view.meter_shown));
             let muted = view.muted || view.server_muted;
             let rnnoise = c.rnnoise;
+            let installed = crate::noise_model::state() == crate::noise_model::State::Ready;
             vec![
                 header(cd::MICROPHONE).into_any_element(),
                 div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("mic-select", &current, options, view.os_mic.as_deref(), select_open, menu, cx)).into_any_element(),
@@ -231,15 +232,16 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                     .px(px(10.0))
                     .py_2()
                     .rounded(px(10.0))
-                    .cursor_pointer()
                     .text_size(px(t::TEXT_SM))
                     .child(div().flex_1().child(cd::NOISE_SUPPRESSION))
-                    .child(ui::switch("mic-noise-switch", rnnoise))
-                    .on_release(cx.listener(|this, _, _, cx| {
-                        this.rnnoise = !this.rnnoise;
-                        this.apply_audio();
-                        cx.notify();
-                    }))
+                    .when(!installed, |d| d.child(crate::noise_model::install_button("mic-noise-install", cx)))
+                    .when(installed, |d| {
+                        d.cursor_pointer().child(ui::switch("mic-noise-switch", rnnoise)).on_release(cx.listener(|this, _, _, cx| {
+                            this.rnnoise = !this.rnnoise;
+                            this.apply_audio();
+                            cx.notify();
+                        }))
+                    })
                     .into_any_element(),
                 settings_link(cx),
             ]

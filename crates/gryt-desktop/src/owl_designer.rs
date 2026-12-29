@@ -218,8 +218,8 @@ fn save_as(c: &Client, id: &'static str, to: Option<std::path::PathBuf>, cx: &mu
     .detach();
 }
 
-fn dirs_download() -> std::path::PathBuf {
-    std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default()
+pub(crate) fn dirs_download() -> std::path::PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default()
 }
 
 pub fn verb(c: &mut Client, verb: &str, cx: &mut Context<Client>) {

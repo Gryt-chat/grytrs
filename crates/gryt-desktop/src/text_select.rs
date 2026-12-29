@@ -53,7 +53,7 @@ impl Drop for PanelGuard {
     }
 }
 
-fn current_panel() -> Panel {
+pub fn current_panel() -> Panel {
     PANEL.with(Cell::get)
 }
 

@@ -5,8 +5,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const FLAG: &str = "--decode-picture";
-const MAX_INPUT: usize = 32 * 1024 * 1024;
+pub const MAX_INPUT: usize = 32 * 1024 * 1024;
 const MAX_PIXELS: u64 = 1 << 26;
+// Drawn larger than this, a photo only costs memory: four bytes a pixel, kept twice.
+const SHOWN_PIXELS: f64 = (1 << 24) as f64;
 const TIMEOUT: Duration = Duration::from_secs(10);
 // A child idle this long exits; the app stops reusing one well before, so none is sent work as it goes.
 const CHILD_IDLE: Duration = Duration::from_secs(60);
@@ -47,9 +49,12 @@ fn decode_here(bytes: &[u8]) -> Option<Rgba> {
     if crate::images::too_big("", bytes) {
         return None;
     }
-    // guess_format only knows the avif brand, so an avis file would fail without this.
-    let p = if crate::images::is_avif("", bytes) { image::load_from_memory_with_format(bytes, image::ImageFormat::Avif) } else { image::load_from_memory(bytes) };
-    let p = p.ok()?.into_rgba8();
+    let mut p = crate::images::upright(bytes)?;
+    let k = (SHOWN_PIXELS / (f64::from(p.width()) * f64::from(p.height()))).sqrt();
+    if k < 1.0 {
+        p = p.thumbnail((f64::from(p.width()) * k) as u32, (f64::from(p.height()) * k) as u32);
+    }
+    let p = p.into_rgba8();
     Some(Rgba { width: p.width(), height: p.height(), pixels: p.into_raw() })
 }
 

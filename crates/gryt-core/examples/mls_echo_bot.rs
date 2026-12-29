@@ -31,6 +31,10 @@ async fn retry(driver: &mut Driver, held: &mut Vec<WelcomeDelivery>, people: &Pi
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let host = std::env::args().nth(1).expect("host:port");
+    // ECHO_ASK sends its words to every member once, or to ECHO_TO. ECHO_ACCEPT takes messages from friends only and says yes to requests after that many seconds.
+    let (name, ask) = (std::env::var("ECHO_NAME").unwrap_or("Echo".into()), std::env::var("ECHO_ASK").ok());
+    let only = std::env::var("ECHO_TO").ok();
+    let accept: Option<u64> = std::env::var("ECHO_ACCEPT").ok().and_then(|s| s.parse().ok());
     // ECHO_STATE keeps the account and ECHO_MLS the device and its groups between runs; ECHO_HELLO sends once into each DM.
     let (identity, seed) = match std::env::var("ECHO_STATE").ok().and_then(|p| std::fs::read(p).ok().filter(|b| b.len() == 64)) {
         Some(b) => (Identity::from_secret(&b[..32], gryt_core::identity::SELF_ISSUER).unwrap(), <[u8; 32]>::try_from(&b[32..]).unwrap()),
@@ -43,9 +47,11 @@ async fn main() {
         }
     };
     let server_pins = Arc::new(Mutex::new(gryt_core::server_pins::Pins::default()));
-    let mut session = Session::new(identity, "Echo", host.clone()).with_seed(seed).with_pins(server_pins);
+    let mut session = Session::new(identity, name.as_str(), host.clone()).with_seed(seed).with_pins(server_pins);
     let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
-    let _ = session.apply(Command::SetContactPrefs(everyone));
+    if accept.is_none() {
+        let _ = session.apply(Command::SetContactPrefs(everyone));
+    }
     let (commands_tx, mut commands) = mpsc::unbounded_channel();
     let (requests_tx, mut requests) = mpsc::unbounded_channel();
     let (pushes, mut pushed) = mpsc::unbounded_channel::<transport::Push>();
@@ -91,11 +97,17 @@ async fn main() {
         driver.start().await.unwrap();
         let _ = commands_tx.send(Command::ListDirectMessages);
         let mut held: Vec<WelcomeDelivery> = Vec::new();
+        let mut asked = std::collections::HashSet::new();
         loop {
             tokio::select! {
                 Some((e, _)) = events.recv() => match e {
                     Event::Members(list) => {
                         member_keys::evaluate(&mut pins.lock().unwrap(), &scope, None, None, &list, Some(&me), 1);
+                        for m in list.iter().filter(|m| ask.is_some() && m.server_user_id != me && only.as_ref().is_none_or(|o| *o == m.nickname)) {
+                            if asked.insert(m.server_user_id.clone()) {
+                                let _ = commands_tx.send(Command::OpenDirectMessage { target_server_user_id: m.server_user_id.clone() });
+                            }
+                        }
                         if restored && !members_seen {
                             members_seen = true;
                             let _ = commands_tx.send(Command::ListDirectMessages);
@@ -126,8 +138,25 @@ async fn main() {
                             }
                         }
                     }
+                    Event::MessageRequests(list) => {
+                        for c in list {
+                            println!("request  from {}", gryt_core::dm::conversation_title(&c));
+                            people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
+                            let (commands, wait) = (commands_tx.clone(), std::time::Duration::from_secs(accept.unwrap_or(0)));
+                            tokio::spawn(async move {
+                                tokio::time::sleep(wait).await;
+                                let _ = commands.send(Command::AnswerMessageRequest { conversation_id: c.conversation_id, accept: true });
+                            });
+                        }
+                        retry(&mut driver, &mut held, &people).await;
+                    }
                     Event::DirectOpened(c) => {
                         people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
+                        if let (Some(text), Some("first"), Some(to)) = (&ask, c.request.as_deref(), &c.other) {
+                            let content = Content::Message { id: format!("ask-{}", c.conversation_id), text: text.clone(), reply_to: None, attachments: None };
+                            let sent = driver.fly(&mut Flight::for_content(&c.conversation_id, &to.server_user_id, &content, Some(&name), &[])).await;
+                            println!("asked    {}: {:?}", to.nickname, sent.map_err(|e| e.message));
+                        }
                         // The server lists a DM to the other side only once it has a message.
                         retry(&mut driver, &mut held, &people).await;
                     }
@@ -158,6 +187,10 @@ async fn main() {
                 Some(m) = inbox.recv() => {
                     let dm_archive::Read::Content(Content::Message { id, text, .. }) = dm_archive::read(&m.plaintext) else { continue };
                     println!("got      {text:?} from {}", m.sender_server_user_id);
+                    // An answer would accept the request by itself.
+                    if accept.is_some() {
+                        continue;
+                    }
                     let liked = Content::Reaction { id: id.clone(), emoji: "👍".into(), add: true };
                     let reply = Content::Message { id: format!("echo-{}", m.seq), text: format!("echo: {text}"), reply_to: Some(id), attachments: None };
                     for content in [liked, reply] {

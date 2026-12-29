@@ -4,7 +4,39 @@ use gryt_core::{owl, planets, qr};
 use serde_json::{json, Value};
 
 const OWL_SIZE: u32 = 256;
+const OWL_URL: &str = "gryt-owl:/";
 const MAX_PX: u64 = 1024;
+
+// Where a person's picture is: the owl they designed, else what they uploaded, else the owl of their name.
+pub fn avatar_url(nickname: &str, worn: Option<&str>, uploaded: Option<String>) -> Option<String> {
+    let name = crate::previews::escape(nickname);
+    Some(match face(uploaded, nickname, worn)? {
+        Face::Uploaded(url) => url,
+        Face::Designed { worn, .. } => format!("{OWL_URL}{name}/{worn}"),
+        Face::Named(_) => format!("{OWL_URL}{name}"),
+    })
+}
+
+// A tiny picture of the colours in a bigger one, stretched over its space until it's in.
+pub fn blur(points: &[gryt_core::links::PalettePoint], w: u32, h: u32) -> Option<String> {
+    if points.is_empty() {
+        return None;
+    }
+    let (w, h) = gryt_core::palette_mesh::size(w, h);
+    let size = resvg::tiny_skia::IntSize::from_wh(w, h)?;
+    let pixmap = resvg::tiny_skia::Pixmap::from_vec(gryt_core::palette_mesh::mesh(points, w, h), size)?;
+    Some(base64::engine::general_purpose::STANDARD.encode(pixmap.encode_png().ok()?))
+}
+
+// The PNG behind an avatar_url that is an owl, or behind a drawn banner.
+pub fn owl_png(url: &str) -> Option<String> {
+    if url.starts_with(crate::readme::SCENE_URL) {
+        return crate::readme::scene_png(url);
+    }
+    let mut parts = url.strip_prefix(OWL_URL)?.split('/');
+    let bytes = gryt_core::md_image::percent_decode(parts.next()?)?;
+    owl(&json!({ "nickname": bytes, "worn": parts.next(), "px": 192 }))["png"].as_str().map(String::from)
+}
 
 pub fn owl(command: &Value) -> Value {
     let text = |key: &str| command.get(key).and_then(Value::as_str);
@@ -54,6 +86,10 @@ fn png(svg: &str, px: u32) -> Option<String> {
 }
 
 pub fn png_sized(svg: &str, w: u32, h: u32) -> Option<String> {
+    draw(svg, w, h, |iw, ih| resvg::tiny_skia::Transform::from_scale(w as f32 / iw, h as f32 / ih))
+}
+
+fn draw(svg: &str, w: u32, h: u32, place: impl Fn(f32, f32) -> resvg::tiny_skia::Transform) -> Option<String> {
     // Card patterns come from other people's profiles; usvg's default reads any path an href names.
     let options = resvg::usvg::Options {
         image_href_resolver: resvg::usvg::ImageHrefResolver {
@@ -65,8 +101,7 @@ pub fn png_sized(svg: &str, w: u32, h: u32) -> Option<String> {
     let tree = resvg::usvg::Tree::from_str(svg, &options).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)?;
     let size = tree.size();
-    let scale = resvg::tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
-    resvg::render(&tree, scale, &mut pixmap.as_mut());
+    resvg::render(&tree, place(size.width(), size.height()), &mut pixmap.as_mut());
     Some(base64::engine::general_purpose::STANDARD.encode(pixmap.encode_png().ok()?))
 }
 

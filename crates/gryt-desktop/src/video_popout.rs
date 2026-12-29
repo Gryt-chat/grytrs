@@ -5,10 +5,10 @@ use std::sync::Mutex;
 use crate::theme::{rgb, rgba};
 use crate::{icons, Client};
 
-const TOOLBAR: u32 = 0x111318;
-const TEXT: u32 = 0xe0e0e6;
-const BORDER: u32 = 0x444444;
-const PINNED: u32 = 0x3b82f6;
+const TOOLBAR: u32 = crate::theme::BG;
+const TEXT: u32 = crate::theme::TEXT;
+const BORDER: u32 = crate::theme::BORDER;
+const PINNED: u32 = crate::theme::ACCENT_11;
 
 static OPEN: Mutex<Vec<(String, AnyWindowHandle)>> = Mutex::new(Vec::new());
 
@@ -94,7 +94,7 @@ impl Render for VideoPopout {
                             .p(px(4.0))
                             .rounded(px(4.0))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgba(0xffffff14)))
+                            .hover(|s| s.bg(rgba(crate::theme::NEUTRAL_A4)))
                             .aria_label(if at > 0 { "Mute" } else { "Unmute" })
                             .child(icons::icon(if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 16.0, TEXT))
                             .on_release(cx.listener(move |this, _, _, cx| {
@@ -130,7 +130,7 @@ impl Render for VideoPopout {
             .text_color(rgb(if pinned { PINNED } else { TEXT }))
             .cursor_pointer()
             .occlude()
-            .hover(|s| s.bg(rgba(0xffffff14)))
+            .hover(|s| s.bg(rgba(crate::theme::NEUTRAL_A4)))
             .child(icons::icon(icons::PUSH_PIN_FILL, 14.0, if pinned { PINNED } else { TEXT }))
             .child(if pinned { "Pinned" } else { "Pin" })
             .on_release(cx.listener(|this, _, _, cx| {

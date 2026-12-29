@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use gryt_core::lang;
 use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::{Message, SearchKind, SearchRequest};
 use gryt_core::sealed_message::{self, SealedState};
@@ -10,7 +11,7 @@ use gryt_core::seed::{identity_scope_for, local_identity, SEED_BYTES};
 use gryt_core::server_pins::Pins;
 use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
-use gryt_session::{dm_feeds, friends};
+use gryt_session::{dm_feeds, friends, let_in};
 use gryt_session::state::ServerState;
 use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
 use serde_json::{json, Value};
@@ -23,12 +24,17 @@ mod definitions;
 mod art;
 mod attach;
 mod card;
+mod cards;
+mod channels;
 mod contacts;
 mod discord;
 mod forum;
 mod history;
 mod dm;
+mod dm_theme;
+mod editor;
 mod identity;
+mod inbox;
 mod lan;
 mod lookup;
 mod markdown;
@@ -38,6 +44,7 @@ mod pairing;
 mod picture;
 mod poll;
 mod reactions;
+mod readme;
 mod suggestions;
 mod previews;
 mod theme;
@@ -192,6 +199,12 @@ struct Link {
     dm_reactions: dm::Reactions,
 }
 
+impl Link {
+    fn push_lists(&self, events: &Events, store: Option<&dyn Storage>) {
+        contacts::push_lists(events, store, &self.host, &|id, thumb| sealed::link(&self.files, id, thumb).unwrap_or_default());
+    }
+}
+
 impl Drop for Link {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
@@ -217,7 +230,7 @@ fn members_json(st: &ServerState, sign: &dyn Fn(&str, bool) -> String) -> Value 
     let voice = |m: &gryt_session::state::MemberRow| m.voice.as_ref().and_then(|v| st.channels.iter().find(|c| &c.id == v)).map(|c| c.name.clone());
     json!({ "type": "members", "members": st.members.iter().map(|m| {
         let (color, color_light) = name_colors(st, &m.role);
-        let picture = m.avatar.as_ref().map(|id| sign(id, m.avatar_video));
+        let picture = art::avatar_url(&m.name, m.worn.as_deref(), m.avatar.as_ref().map(|id| sign(id, m.avatar_video)));
         let banner = m.banner.as_ref().map(|(id, video)| sign(id, *video));
         let banner_video = m.banner.as_ref().filter(|(_, video)| *video).map(|(id, _)| sign(id, false));
         json!({ "id": m.id, "name": m.name, "presence": m.presence, "picture": picture, "color": color, "color_light": color_light, "banner": banner, "banner_video": banner_video, "tag": m.tag, "voice_channel": voice(m) })
@@ -242,10 +255,12 @@ fn file_json(a: &gryt_core::protocol::Attachment, url: FileUrl) -> Value {
     let url = |id: &str, thumb: bool| (!a.open_sealed).then(|| url(id, thumb));
     {
         let video = a.mime.as_deref().is_some_and(|m| m.starts_with("video/"));
-        let state = if a.deleted { if a.is_image() { "image_deleted" } else { "deleted" } } else if a.processing { "checking" } else if a.refused { "refused" } else if a.is_image() { "image" } else if video { "video" } else { "file" };
+        let state = if a.voice.is_some() && !a.deleted { "voice" } else if a.deleted { if a.is_image() { "image_deleted" } else { "deleted" } } else if a.processing { "checking" } else if a.refused { "refused" } else if a.is_image() { "image" } else if video { "video" } else { "file" };
         let image = state == "image";
-        json!({ "id": a.file_id, "name": a.name(), "state": state, "size": a.human_size(), "width": a.width, "height": a.height,
-                "url": image.then(|| url(&a.file_id, a.has_thumbnail)).flatten(), "full": (image || state == "video").then(|| url(&a.file_id, false)).flatten(), "sealed": a.open_sealed })
+        // A GIF moves, and the server makes other moving pictures WebP. Their small version stands still.
+        let small = a.has_thumbnail && !matches!(a.mime.as_deref(), Some("image/gif" | "image/webp"));
+        json!({ "id": a.file_id, "name": a.name(), "state": state, "size": a.human_size(), "width": a.width, "height": a.height, "blur": image.then(|| art::blur(&a.palette, a.width.unwrap_or(1) as u32, a.height.unwrap_or(1) as u32)).flatten(),
+                "url": (image || state == "video" && a.has_thumbnail).then(|| url(&a.file_id, if image { small } else { true })).flatten(), "full": (image || state == "video").then(|| url(&a.file_id, false)).flatten(), "sealed": a.open_sealed, "voice": a.voice.as_ref().map(|v| json!({ "seconds": v.seconds, "wave": v.bars() })) })
     }
 }
 
@@ -277,6 +292,10 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
         }
         out["blocks"] = markdown::blocks(st, m.body()).unwrap_or(Value::Null);
         out["draft"] = json!(markdown::draft(st, &m.body()));
+    }
+    channels::add_sender(st, m, url, &mut out);
+    if m.mls_placeholder.is_some() {
+        out["placeholder"] = json!(true);
     }
     out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
     out["reactions"] = reactions::json(st, m);
@@ -361,8 +380,15 @@ impl GrytSession {
             (Some("connect"), Some(_)) => Some(json!({ "type": "error", "message": "already connected" })),
             (Some("account" | "account_sign_in" | "account_callback" | "account_sign_out"), _) => account::handle(&command, self.storage.clone(), &self.events),
             (Some("owl"), _) => Some(art::owl(&command)),
+            (Some("owl_png"), _) => Some(json!({ "type": "owl_png", "png": text("url").and_then(|u| art::owl_png(&u)) })),
             (Some("open_file"), Some(l)) => sealed::open(&l.files, &self.events, &command),
+            (Some("file_link"), Some(l)) => text("url").map(|url| json!({ "type": "file_link", "url": url, "fresh": sealed::relink(&l.files, &url) })),
             (Some("member_card"), Some(l)) => Some(card::answer(&l.state, &l.files, &l.emojis, &self.events, &command)),
+            (Some("channel_poster"), Some(l)) => channels::poster(&l.state.lock().expect("state"), &text("server").unwrap_or_default(), &|id, thumb| sealed::link(&l.files, id, thumb), &command),
+            (Some(kind), Some(l)) if channels::COMMANDS.contains(&kind) => {
+                let made = channels::edit(&l.state.lock().expect("state"), &l.commands, &discord::new_id, &command);
+                made.err().map(|message| json!({ "type": "refused", "message": message, "fatal": false }))
+            }
             (Some("fetch_image"), _) => picture::fetch(&self.events, &command),
             (Some("discord_open"), _) => discord::open(&self.events, &command),
             (Some("discord_plan"), _) => discord::plan(&self.events, &command),
@@ -373,11 +399,28 @@ impl GrytSession {
             (Some("mic_test"), _) => voice::mic_test(&self.mic_test, &self.events, &command),
             (Some("notify_prefs"), _) => Some(notify::view(self.storage.as_deref().map(|s| s as &dyn Storage))),
             (Some("notify_set"), _) => Some(notify::set(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("editor_format"), _) => Some(editor::format(&command)),
+            (Some("editor_look"), _) => Some(editor::look(&command)),
+            (Some("reply_chain"), _) => Some(lookup::reply_chain(&command)),
+            (Some("server_input"), _) => Some(lookup::typed(command["input"].as_str().unwrap_or_default())),
             (Some("tour_script"), _) => Some(gryt_core::phone_tour::script()),
             (Some("guide_owl"), _) => Some(tour::owl(&command)),
             (Some("tour_place"), _) => Some(tour::placed(&command)),
+            (Some("dm_themes"), _) => Some(dm_theme::open(&self.events)),
+            (Some("theme_store"), _) => dm_theme::store(&command),
+            (Some("dm_art"), _) => dm_theme::art(&self.events, &command),
+            (Some("theme_make"), _) => Some(dm_theme::make(&command)),
+            (Some("theme_turn"), _) => dm_theme::turn(&self.events, &command),
+            (Some("theme_wear"), Some(l)) => dm_theme::wear(&l.upload, &l.commands, &l.host, &self.events, &command),
+            (Some("dm_theme_set"), Some(l)) => match dm_theme::set(&l.commands, &l.host, &command) {
+                Ok(()) => Some(dms_json(&l.host, &|id, thumb| sealed::link(&l.files, id, thumb).unwrap_or_default())),
+                Err(message) => Some(json!({ "type": "chat_error", "message": message })),
+            },
             (Some("theme_presets"), _) => Some(theme::presets(self.storage.as_deref().map(|s| s as &dyn Storage))),
-            (Some("theme"), _) => Some(theme::resolve(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
+            (Some("theme"), _) => {
+                dm_theme::when_new_for(&self.events, &command);
+                Some(theme::resolve(self.storage.as_deref().map(|s| s as &dyn Storage), &command))
+            }
             (Some("theme_read"), _) => Some(theme::read(&command)),
             (Some("theme_save"), _) => Some(theme::save(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
             (Some("theme_delete"), _) => Some(theme::delete(self.storage.as_deref().map(|s| s as &dyn Storage), &command)),
@@ -406,8 +449,9 @@ impl GrytSession {
                 Some(store) => identity::restore(store, &command),
             }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
-            (Some("link_start" | "link_ready" | "link_committed" | "link_history_kept" | "link_match" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
+            (Some("link_start" | "link_ready" | "link_joined" | "link_committed" | "link_history_kept" | "link_match" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
+            (Some("notices" | "notices_read" | "notices_seen" | "notices_clear"), _) => inbox::handle(self.storage.as_deref().map(|s| s as &dyn Storage), &command),
             (Some("reconnect"), Some(l)) => {
                 l.nudge.notify_one();
                 None
@@ -416,8 +460,8 @@ impl GrytSession {
                 Some(store) => dm::push_open(store, &command),
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
-            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "set_picture" | "open_file" | "member_card" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
-            (Some(kind), None) if admin::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "owner_tour_seen" | "mark_read" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "voice_gains" | "call_ring" | "call_decline" | "call_cancel" | "dm_theme_set" | "theme_wear" | "set_picture" | "open_file" | "file_link" | "member_card" | "channel_poster" | "channel_save" | "channel_delete" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some(kind), None) if admin::COMMANDS.contains(&kind) || readme::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("cloud_usage"), Some(l)) => {
                 if l.state.lock().expect("state").is_owner && gryt_core::cloud::is_cloud_host(&l.host) {
                     account::cloud_usage(l.host.clone(), self.storage.clone(), self.events.clone());
@@ -444,7 +488,11 @@ impl GrytSession {
                         let _ = l.commands.send(read);
                     }
                     push(&self.events, unread_json(&st));
-                    let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: history::PAGE });
+                    if readme::joined(&st, &id, &l.commands) {
+                        readme::view(&st, &|id, thumb| sealed::link(&l.files, id, thumb).unwrap_or_default()).into_iter().for_each(|v| push(&self.events, v));
+                    } else {
+                        let _ = l.commands.send(Command::FetchHistory { conversation_id: id, limit: history::PAGE });
+                    }
                     Some(sidebar::json(&st))
                 }
                 None => Some(json!({ "type": "error", "message": "join needs a conversation_id" })),
@@ -456,7 +504,7 @@ impl GrytSession {
                 }
                 None
             }
-            (Some("link_preview"), Some(l)) => previews::fetch(&l.upload, &l.state, &self.events, &command),
+            (Some("link_preview"), Some(l)) => previews::fetch(l, self.storage.clone(), &self.events, &command),
             (Some("link_preview"), None) => None,
             (Some("set_picture"), Some(l)) => picture::set(&l.upload, &l.commands, &self.events, &command),
             (Some("voice_join"), Some(l)) => voice::join(&l.call, &self.events, &l.state, &l.commands, &command),
@@ -498,18 +546,37 @@ impl GrytSession {
             }
             (Some("dm_open"), Some(l)) => match text("server_user_id") {
                 Some(target_server_user_id) => {
+                    let_in::store().expect_open(&l.host, &target_server_user_id);
                     let _ = l.commands.send(Command::OpenDirectMessage { target_server_user_id });
                     None
                 }
                 None => Some(json!({ "type": "error", "message": "dm_open needs a server_user_id" })),
             },
-            (Some("friends" | "friend" | "friend_confirm" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave"), Some(l)) => contacts::handle(&l.commands, &l.host, &command),
-            (Some("contact_prefs"), Some(l)) => dm::contact_prefs(&l.commands, &command),
+            (Some("friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave"), Some(l)) => {
+                let out = contacts::handle(&l.commands, &l.host, &command);
+                let kept = self.storage.as_deref().map(|s| s as &dyn Storage);
+                contacts::keep(kept, &l.host);
+                if let (Some(inputs), Some(id), false) = (&l.mls, command["conversation_id"].as_str(), command["accept"] != false) {
+                    let _ = inputs.send(gryt_session::mls_dm::Input::Forget { conversation_id: id.into() });
+                }
+                if matches!(command["type"].as_str(), Some("friend_confirm" | "friend" | "block" | "message_request")) {
+                    l.push_lists(&self.events, kept);
+                }
+                out
+            }
+            (Some("contact_prefs"), Some(l)) => {
+                let out = dm::contact_prefs(&l.commands, &l.host, &command);
+                l.push_lists(&self.events, self.storage.as_deref().map(|s| s as &dyn Storage));
+                out
+            }
             (Some("push_presence"), Some(l)) => {
                 let _ = l.commands.send(Command::SetBackground(command.get("background").and_then(Value::as_bool).unwrap_or(false)));
                 None
             }
             (Some("push_presence"), None) => None,
+            // An edit or a delete is one more message to the server, so it waits like the rest.
+            (Some("dm_send"), Some(l)) if command["content"].is_object() && contacts::waits(&l.host, &text("conversation_id").unwrap_or_default()).is_some() => contacts::waits(&l.host, &text("conversation_id").unwrap_or_default()),
+            (Some("dm_send"), Some(Link { mls: Some(mls), upload, .. })) if command["files"].as_array().is_some_and(|f| !f.is_empty()) => attach::dm_send(upload, mls, &self.events, &command),
             (Some("dm_send"), Some(Link { mls: Some(mls), state, .. })) => {
                 let mut command = command.clone();
                 if let (Some(original), Some(text)) = (command["content"]["original"].as_str().map(str::to_string), command["content"]["text"].as_str().map(str::to_string)) {
@@ -520,6 +587,8 @@ impl GrytSession {
             }
             (Some("group_send"), Some(Link { mls: Some(mls), .. })) => dm::group_send(mls, &command),
             (Some("dm_mode"), Some(Link { mls: Some(mls), .. })) => dm::mode(mls, &command),
+            (Some("dm_find"), Some(Link { mls: Some(mls), .. })) => dm::find(mls, &command),
+            (Some("dm_find"), _) => None,
             (Some("dm_history"), Some(Link { mls: Some(mls), .. })) => dm::history(mls, &command),
             (Some("dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign"), Some(Link { mls: Some(mls), .. })) => dm::own(mls, &command),
             (Some("dm_ask"), Some(Link { mls: Some(mls), .. })) => dm::ask(mls, &command),
@@ -530,8 +599,7 @@ impl GrytSession {
                 None
             }
             (Some("push_register"), Some(Link { mls: Some(mls), host, state, .. })) => {
-                let ids: Vec<String> = state.lock().expect("state").channels.iter().map(|c| c.id.clone()).collect();
-                let push = notify::push(self.storage.as_deref().map(|s| s as &dyn Storage), host, &ids);
+                let push = notify::push(self.storage.as_deref().map(|s| s as &dyn Storage), host, &state.lock().expect("state"));
                 if push.off { dm::push_unregister(mls, host, &command) } else { dm::push_register(mls, host, &command, push) }
             }
             (Some("push_unregister"), Some(Link { mls: Some(mls), host, .. })) => dm::push_unregister(mls, host, &command),
@@ -560,6 +628,7 @@ impl GrytSession {
             (Some("emoji_search"), Some(l)) => Some(reactions::search(text("query").as_deref().unwrap_or(""), &l.emojis.lock().expect("emojis"))),
             (Some("quick_reactions"), Some(l)) => Some(reactions::quick(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host)),
             (Some("react"), Some(l)) => match (text("conversation_id"), text("message_id"), text("src")) {
+                (Some(conversation_id), ..) if contacts::waits(&l.host, &conversation_id).is_some() => contacts::waits(&l.host, &conversation_id),
                 (Some(conversation_id), Some(message_id), Some(src)) => {
                     let me = l.state.lock().expect("state").me.clone();
                     let mls = l.mls.as_ref().is_some_and(|m| dm::react(m, &l.dm_reactions, &me, &conversation_id, &message_id, &src));
@@ -597,6 +666,7 @@ impl GrytSession {
                 _ => Some(json!({ "type": "error", "message": "pin needs a conversation_id and message_id" })),
             },
             (Some("forum_filter" | "forum_create"), Some(l)) => forum::handle(&l.commands, &l.state, &command),
+            (Some(kind), Some(l)) if readme::COMMANDS.contains(&kind) => readme::handle(&mut l.state.lock().expect("state"), &l.commands, &l.upload, &self.events, &command),
             (Some(kind), Some(l)) if scope::COMMANDS.contains(&kind) => scope::handle(&l.commands, &l.state, &command),
             (Some("thread_start"), Some(l)) => match (text("conversation_id"), text("root_message_id")) {
                 (Some(conversation_id), Some(root_message_id)) => {
@@ -662,7 +732,12 @@ impl GrytSession {
                 Some(id) => Some(notify::menu(self.storage.as_deref().map(|s| s as &dyn Storage), &l.host, &l.state.lock().expect("state"), &id)),
                 None => Some(json!({ "type": "error", "message": "notify_menu needs a conversation_id" })),
             },
+            (Some("owner_tour_seen"), Some(l)) => {
+                let _ = l.commands.send(Command::SeeTip(gryt_core::tour::OWNER_TIP));
+                None
+            }
             (Some("unread"), Some(l)) => {
+                let _ = l.commands.send(Command::ListTips);
                 let _ = l.commands.send(Command::ListRead);
                 let _ = l.commands.send(Command::ListMentions);
                 let mut st = l.state.lock().expect("state");
@@ -783,6 +858,9 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             out.into_iter().for_each(|o| push(&told, o));
         }
     });
+    if let Some(store) = storage.as_deref() {
+        contacts::restore(store, &phone.host);
+    }
     let dm_seed = phone.seed;
     let mut mls = phone.seed.zip(storage.clone()).map(|(seed, store)| dm::spawn(&rt, seed, phone.nickname.clone(), store, phone.host.clone(), state.clone(), commands.clone(), events.clone(), files.clone()));
     let mls_inputs = mls.as_ref().map(|m| m.inputs.clone());
@@ -827,11 +905,21 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                     Err(message) => push(&events, json!({ "type": "error", "message": message })),
                 }
             }
+            if matches!(event, Event::Ready) {
+                let place = dm_seed.zip(storage.clone()).map(|(seed, store)| let_in::Place { store, seed, scope: s.identity_scope() });
+                let pins = storage.as_deref().and_then(|st| gryt_session::storage::load_peer_pins(st).ok()).unwrap_or_default();
+                let_in::store().open(&host, &s.server_user_id().unwrap_or_default(), place, &pins, None);
+            }
+            if !let_in::store().comes_in(&host, &event, now_ms()) {
+                contacts::push_lists(&events, storage.as_deref().map(|st| st as &dyn Storage), &host, &|id, thumb| s.file_access().url(&host, secure, id, thumb, now_ms()));
+                return true;
+            }
             picture::signed_in(&token, &host, secure, s.access_token());
             if matches!(event, Event::Ready | Event::EmojisUpdated) {
                 custom_emoji::load(format!("{}://{host}", if secure { "https" } else { "http" }), emoji_list.clone(), events.clone());
             }
             sealed::signed_in(&files, &host, secure, s.file_access());
+            dm_theme::signed_in(&host, secure, s.file_access(), &tx);
             if let Some(inputs) = &inputs {
                 dm::forward(inputs, s, &event);
                 pairing::signed_in(&host, secure, s.access_token());
@@ -855,7 +943,19 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
             let before = matches!(event, Event::Roster(_) | Event::CallMembers { .. }).then(|| state.call_members.clone());
             let unread_before = matches!(event, Event::Message(_)).then(|| unread_json(&state));
             let notice = if let Event::Message(m) = &event { notify::notice(storage.as_deref().map(|s| s as &dyn Storage), &state, &host, m) } else { None };
+            let kept = storage.as_deref().map(|s| s as &dyn Storage);
+            let missed = if let (Event::Message(m), Some(n)) = (&event, &notice) { inbox::add(kept, inbox::from_message(&host, &state, m, n, &files)) } else { None };
+            let last = if let Event::Message(m) = &event { group_line(&state, &host, m) } else { false };
+            let friends = matches!(event, Event::Friends(_));
+            let requests = matches!(event, Event::Ready | Event::Friends(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) | Event::DirectLeft(_) | Event::MessageRequests(_));
             let channels = matches!(event, Event::Channels(_));
+            let book = channels.then(|| state.open.as_deref().and_then(|id| state.book(id)).cloned());
+            let pages = readme::changes(&event);
+            let unsaved = match &event {
+                Event::Ready => Some(Some("The connection dropped. Save again.")),
+                Event::Refused(..) => Some(None),
+                _ => None,
+            };
             let mut out = apply(&mut state, &host, secure, s, event, at, &tx);
             if channels {
                 state.muted = notify::muted(storage.as_deref().map(|s| s as &dyn Storage), &host, &state);
@@ -867,13 +967,26 @@ fn start(mut phone: Phone, secure: Option<bool>, storage: Option<Arc<HostStorage
                 voice::sound(&events, peer);
             }
             let unread = unread_before.map(|b| (b, unread_json(&state))).and_then(|(b, now)| (b != now).then_some(now)).or_else(|| channels.then(|| unread_json(&state)));
+            if let Some(was) = book {
+                readme::changed(&state, was, &tx);
+            }
+            let unsaved = unsaved.and_then(|why| readme::save_failed(&mut state, why));
+            let pages = pages.then(|| readme::view(&state, &|id, thumb| s.file_access().url(&host, secure, id, thumb, now_ms()))).flatten();
             let side = redraw.then(|| sidebar::json(&state));
             // The channel list can land before the info that says what we hold, so its may lists are redone here.
-            let held = (rights && !state.channels.is_empty()).then(|| channels_json(&state));
+            let held = (rights && !state.channels.is_empty()).then(|| channels::json(&state));
             let rights = rights.then(|| admin::rights(&state));
             drop(state);
-            for out in out.into_iter().chain(unread).chain(side).chain(rights).chain(held) {
+            let dms = last.then(|| dms_json(&host, &|id, thumb| sealed::link(&files, id, thumb).unwrap_or_default()));
+            if friends {
+                contacts::keep(kept, &host);
+            }
+            let asked = if friends { inbox::friend_requests(kept, &host) } else { None };
+            for out in out.into_iter().chain(missed).chain(dms).chain(asked).chain(unread).chain(side).chain(rights).chain(held).chain(pages).chain(unsaved) {
                 push(&events, out);
+            }
+            if requests {
+                contacts::push_lists(&events, kept, &host, &|id, thumb| s.file_access().url(&host, secure, id, thumb, now_ms()));
             }
             !at.refused
         }));
@@ -893,7 +1006,7 @@ fn guarded(closing: &AtomicBool, state: &Mutex<ServerState>, events: &Events, bo
 fn channels_json(st: &ServerState) -> Value {
     let may = |c: Option<&gryt_core::permissions::ChannelAnswers>| HOLD_MENU.iter().filter(|p| gryt_core::permissions::can_in(c, |p| st.can(p), p)).collect::<Vec<_>>();
     let poll_roles: Vec<Value> = st.roles.iter().filter(|r| r.id != "owner").map(|r| json!({ "id": r.id, "name": if r.name.is_empty() { &r.id } else { &r.name }, "color": r.color })).collect();
-    json!({ "type": "channels", "open": st.open, "may": may(None), "polls": st.polls, "poll_roles": poll_roles, "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "tags": c.forum_tags, "description": c.description, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() })
+    json!({ "type": "channels", "open": st.open, "may": may(None), "polls": st.polls, "poll_roles": poll_roles, "channels": st.channels.iter().map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "forum": c.layout.as_deref() == Some("forum"), "readme": c.readme.is_some(), "tags": c.forum_tags, "description": c.description, "may": may(Some(&c.answers)) })).collect::<Vec<_>>() })
 }
 
 fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Event, at: &mut Attempt, tx: &UnboundedSender<Command>) -> Option<Value> {
@@ -913,7 +1026,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::Channels(cs) => {
             st.apply_channels(cs);
-            Some(channels_json(st))
+            Some(channels::json(st))
         }
         Event::Scope(state) => {
             if state.channel_id.is_none() != st.scope.editing_folder { return None; }
@@ -972,6 +1085,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             let [messages, files] = &st.search_answers.tabs;
             Some(json!({ "type": "search", "messages": tab(messages), "files": tab(files) }))
         }
+        Event::Blocks(list) => Some(contacts::blocks_json(&list)),
         Event::Friends(list) => {
             friends::store().reconcile(host, list, now_ms());
             Some(contacts::friends_json(host))
@@ -1017,16 +1131,20 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             None
         }
         Event::DirectMessages { conversations, allow_dms } => {
-            dm_feeds::store().apply_list(host, conversations, allow_dms);
-            Some(dms_json(host))
+            let_in::store().list(host, conversations, allow_dms);
+            None
+        }
+        Event::MessageRequests(list) => {
+            let_in::store().asked(host, list);
+            None
         }
         Event::DirectOpened(c) => {
-            dm_feeds::store().apply_opened(host, *c);
-            Some(dms_json(host))
+            let_in::store().opened(host, *c, now_ms());
+            None
         }
         Event::DirectLeft(id) => {
-            dm_feeds::store().apply_left(host, &id);
-            Some(dms_json(host))
+            let_in::store().left(host, &id);
+            None
         }
         Event::ThreadSummary { kind, payload } => {
             if let Some(id) = st.open.clone().filter(|id| kind != "history" && forum::is_forum(st, id)) {
@@ -1034,6 +1152,12 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             }
             Some(threads_json(st, kind, payload))
         }
+        Event::ReadmePages { channel_id, messages } => {
+            st.apply_readme(&channel_id, messages);
+            None
+        }
+        Event::ReadmeSaved { page_id } => Some(readme::saved(st, tx, page_id)),
+        Event::ReadmeDraft { event, data } => readme::draft_event(st, tx, &event, &data),
         Event::Topics(list) => {
             st.apply_topics(list);
             Some(forum::view(st))
@@ -1093,6 +1217,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             st.apply_read_list(&counts, &marked);
             Some(unread_json(st))
         }
+        Event::TipsSeen(seen) => Some(json!({ "type": "owner_tour", "seen": seen.iter().any(|t| t == gryt_core::tour::OWNER_TIP) })),
         Event::MentionCounts(counts, rows) => {
             st.apply_thread_mentions(&rows, false);
             send(st.apply_mention_counts(&counts, &rows, false));
@@ -1299,21 +1424,43 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-fn dms_json(host: &str) -> Value {
+// A group's last line for the message list. True when this message is one.
+fn group_line(st: &ServerState, host: &str, m: &Message) -> bool {
+    let feeds = dm_feeds::store();
+    let Some(entry) = feeds.all().into_iter().find(|e| e.host == host && e.conversation.conversation_id == m.conversation_id && e.conversation.is_group()) else { return false };
+    let text = gryt_core::mentions::plain_text(m.body(), &|_, _| None);
+    let line = gryt_core::dm_rows::preview_line(&entry, m.sender_id.as_deref().unwrap_or_default(), &text, !m.files().is_empty(), Some(&st.me));
+    if let Some(at) = m.created_at_ms() {
+        let_in::store().written(host, &m.conversation_id, &gryt_core::protocol::ms_to_iso(at));
+    }
+    if !line.is_empty() {
+        feeds.set_preview(gryt_core::dm_rows::preview_key(host, &m.conversation_id), line);
+    }
+    true
+}
+
+fn dms_json(host: &str, url: FileUrl) -> Value {
     let feeds = dm_feeds::store();
     let conversations: Vec<Value> = feeds
         .for_host(host)
         .iter()
         .map(|c| {
-            let person = |p: &gryt_core::dm::Participant| json!({ "id": p.server_user_id, "nickname": p.nickname });
+            let person = |p: &gryt_core::dm::Participant| {
+                let picture = art::avatar_url(&p.nickname, p.avatar_worn.as_deref(), p.avatar_file_id.as_ref().map(|id| url(id, false)).filter(|u| !u.is_empty()));
+                json!({ "id": p.server_user_id, "nickname": p.nickname, "picture": picture })
+            };
             json!({
                 "id": c.conversation_id,
                 "kind": c.kind,
                 "title": gryt_core::dm::conversation_title(c),
                 "name": c.name,
                 "last_message_at": c.last_message_at,
+                "request": contacts::standing_json(c),
+                "preview": feeds.preview(&gryt_core::dm_rows::preview_key(host, &c.conversation_id)),
                 "other": c.other.as_ref().map(person),
                 "members": c.members.iter().map(person).collect::<Vec<_>>(),
+                "themes": c.theme.is_some(),
+                "theme": dm_theme::stored(c.theme.as_ref(), url),
             })
         })
         .collect();
@@ -1401,6 +1548,22 @@ pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, 
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
+    let Some(ask) = parse(request_json) else { return std::ptr::null_mut() };
+    let system: Vec<String> = ask["system"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let unfinished = ask["unfinished"].as_bool().unwrap_or(false);
+    let code = lang::set(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished);
+    let languages: Vec<Value> = lang::available(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
+    let answer = json!({ "code": code, "languages": languages, "lines": lang::lines() });
+    CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gryt_lang_form(n: u64) -> c_uint {
+    lang::current_form(n) as c_uint
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn gryt_string_free(s: *mut c_char) {
     if !s.is_null() {
         // SAFETY: only strings this library handed out come back here.
@@ -1474,6 +1637,11 @@ mod tests {
         let out = members_json(&st, &|id, thumb| format!("{id}:{thumb}"));
         let m = &out["members"][0];
         assert_eq!((m["picture"].as_str(), m["banner"].as_str(), m["banner_video"].as_str()), (Some("a1:false"), Some("b1:true"), Some("b1:false")));
+        st.apply_members(serde_json::from_value(json!([{ "serverUserId": "u1", "nickname": "Kari N/å" }, { "serverUserId": "u2", "nickname": "Finch", "avatarFileId": "a1", "avatarWorn": "----aw----acabab" }])).unwrap());
+        let out = members_json(&st, &|id, thumb| format!("{id}:{thumb}"));
+        let urls: Vec<&str> = out["members"].as_array().unwrap().iter().filter_map(|m| m["picture"].as_str()).collect();
+        assert!(urls.contains(&"gryt-owl:/Kari%20N%2F%C3%A5") && urls.contains(&"gryt-owl:/Finch/----aw----acabab"), "{urls:?}");
+        assert!(urls.iter().all(|u| art::owl_png(u).is_some()));
     }
 
     #[test]

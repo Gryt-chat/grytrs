@@ -437,7 +437,7 @@ fn icon_button(
         .size(px(40.0))
         .rounded(px(t::radius_control()))
         .cursor_pointer()
-        .hover(move |d| d.bg(if danger { rgb(t::DANGER_3) } else { rgba(0xffffff14) }))
+        .hover(move |d| d.bg(if danger { rgb(t::DANGER_3) } else { rgba(t::NEUTRAL_A4) }))
         .child(icons::icon(glyph, 18.0, if danger { t::DANGER_11 } else { t::MUTED }))
         .on_release(on_click)
         .into_any_element()

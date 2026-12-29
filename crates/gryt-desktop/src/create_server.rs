@@ -37,7 +37,7 @@ impl Default for Draft {
 static SUGGESTED: Mutex<Option<Option<u16>>> = Mutex::new(None);
 static CHECKED: Mutex<Option<(u64, bool)>> = Mutex::new(None);
 static CHECKS: AtomicU64 = AtomicU64::new(0);
-static CREATED: Mutex<Option<Option<es::State>>> = Mutex::new(None);
+static CREATED: Mutex<Option<Result<es::State, String>>> = Mutex::new(None);
 static PENDING_ICON: Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(Vec::new());
 
 pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
@@ -49,6 +49,7 @@ pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
     }
     crate::reveal::forget("create-");
     crate::picture_crop::forget();
+    crate::server_program::look_up();
     std::thread::spawn(|| {
         *SUGGESTED.lock().expect("suggested") = Some(gryt_core::embedded_config::suggest_server_port());
         crate::wake();
@@ -58,7 +59,7 @@ pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
 pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     if let Some(made) = CREATED.lock().expect("created").take() {
         match made {
-            Some(state) => {
+            Ok(state) => {
                 let host = gryt_core::invites::normalize_host(&state.server_url());
                 if let Some(p) = crate::picture_crop::picked() {
                     PENDING_ICON.lock().expect("pending icon").push((host.clone(), p.png));
@@ -68,10 +69,10 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
                 crate::tour::after_creating(&host);
                 c.add_server(&host, None);
             }
-            None => {
+            Err(e) => {
                 if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
                     s.draft.creating = false;
-                    s.draft.error = h::CREATE_FAILED.into();
+                    s.draft.error = e;
                 }
             }
         }
@@ -155,8 +156,12 @@ pub fn press_create(c: &mut Client, cx: &mut Context<Client>) {
     let port = c.host_port.read(cx).text().parse::<u16>().ok();
     let mut st = c.shared.lock().expect("ui state");
     let Some(d) = st.add_server.as_mut().map(|s| &mut s.draft) else { return };
-    if d.creating || name.is_empty() || d.port != PortState::Free {
+    if d.creating {
         return;
+    }
+    if name.is_empty() || d.port != PortState::Free {
+        let why = if name.is_empty() { h::NAME_FIRST } else { h::PORT_FIRST };
+        return toasts::push(&mut st, toasts::line("create-server", why, toasts::Tone::Plain, crate::now_ms()));
     }
     d.creating = true;
     d.since = Some(std::time::Instant::now());
@@ -380,7 +385,6 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
     let name = name_of(c, cx);
     let seed = if name.is_empty() { h::DEFAULT_NAME.to_string() } else { name.clone() };
     let progress = es::progress();
-    let disabled = d.creating || name.is_empty() || d.port != PortState::Free;
     let col = 40.0;
     let mut body = div()
         .flex()
@@ -448,13 +452,13 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
     if cfg!(windows) && d.creating && d.since.is_some_and(|s| s.elapsed() >= Duration::from_secs(5)) {
         body = body.child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(h::WINDOWS_NETWORK));
     }
-    let label = if d.creating { progress.unwrap_or(h::CREATING) } else { h::CREATE };
+    let label = if d.creating { progress.unwrap_or_else(|| h::CREATING.into()) } else { h::CREATE.into() };
+    let size = crate::server_program::download_mb().filter(|_| !d.creating).map(|mb| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(h::downloads(mb)));
     body.child(
-        div().flex().justify_end().child(
+        div().flex().items_center().justify_end().gap_3().children(size).child(
             ui::button("create-server", ui::Tone::Primary, ui::Size::Small)
                 .when(d.creating, |b| b.child(ui::spinner("create-spinner", 16.0)))
                 .child(label)
-                .when(disabled, crate::ui::off)
                 .on_release(cx.listener(|this, _, _, cx| {
                     press_create(this, cx);
                     cx.notify();

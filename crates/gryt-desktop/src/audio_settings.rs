@@ -1,13 +1,17 @@
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
+use gryt_core::lang::tr;
 use crate::theme::{rgb};
 use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
 
 use crate::user_settings::{container, group, toggle_with};
-use crate::{icons, theme as t, ui, Client};
+use crate::{icons, noise_model, theme as t, ui, Client};
 
 fn labels(p: VoicePreset) -> (&'static str, &'static str) {
     match p {
+        VoicePreset::Quality if noise_model::state() != noise_model::State::Ready => {
+            (tr("Best quality"), tr("Auto gain and the compressor are on. So is noise suppression, once you've installed it below."))
+        }
         VoicePreset::Quality => ("Best quality \u{b7} about 40 ms", "Noise suppression, auto gain and the compressor are on. Noise suppression adds about 40 ms before your voice is sent."),
         VoicePreset::LowLatency => ("Low latency \u{b7} no processing", "Noise suppression, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key."),
         VoicePreset::Esports => ("eSports \u{b7} lowest", "Everything off, push to talk, and your voice sent in 10 ms pieces. The lowest delay Gryt has."),
@@ -15,9 +19,15 @@ fn labels(p: VoicePreset) -> (&'static str, &'static str) {
     }
 }
 
+const NOISE: &str = "Noise suppression";
+const NOISE_TEXT: &str = "Removes background noise before your voice is sent. It adds about 40 ms.";
 const INPUT_MODE_TEXT: &str = "Voice activity transmits whenever you speak above the noise gate. Push to talk only transmits while you hold a key, and hides the gate below.";
 
 impl Client {
+    pub(crate) fn denoising(&self) -> bool {
+        self.rnnoise && !self.esports_mode && noise_model::state() == noise_model::State::Ready
+    }
+
     pub(crate) fn push_to_talk_now(&self) -> bool {
         self.esports_mode || self.push_to_talk
     }
@@ -211,18 +221,22 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(ui::lift(
             "While any of these is on, a limiter also runs to catch loud peaks.",
         )))
-        .child(toggle_with(
-            "noise-suppression",
-            "Noise suppression",
-            "Removes background noise before your voice is sent. It adds about 40 ms.",
-            c.rnnoise,
-            c.rnnoise.then_some("Noise suppression is on \u{2014} background noise will be filtered"),
-            |c, on| {
-                c.rnnoise = on;
-                c.apply_audio();
-            },
-            cx,
-        ))
+        .child(if noise_model::state() != noise_model::State::Ready {
+            group(NOISE, NOISE_TEXT).child(noise_model::setting(cx))
+        } else {
+            toggle_with(
+                "noise-suppression",
+                NOISE,
+                NOISE_TEXT,
+                c.rnnoise,
+                c.rnnoise.then_some("Noise suppression is on \u{2014} background noise will be filtered"),
+                |c, on| {
+                    c.rnnoise = on;
+                    c.apply_audio();
+                },
+                cx,
+            )
+        })
         .child(toggle_with(
             "auto-gain",
             "Auto gain",

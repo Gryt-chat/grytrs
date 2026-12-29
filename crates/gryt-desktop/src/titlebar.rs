@@ -6,7 +6,6 @@ use std::sync::LazyLock;
 
 const HEIGHT: f32 = 36.0;
 const NEUTRAL_A3: u32 = 0xcdcfff12;
-const NEUTRAL_A9: u32 = 0xdfe9ff67;
 const BUTTON_W: f32 = 46.0;
 const CLOSE_HOVER: u32 = 0xe81123;
 const EDGE: f32 = 6.0;
@@ -117,7 +116,7 @@ fn strip(window: &Window, over: bool) -> AnyElement {
                     .justify_center()
                     .font_family(t::font_mono_semibold())
                     .text_size(px(12.0))
-                    .text_color(if t::is_light() || crate::appearance::dm_look().is_some() { rgb(t::MUTED) } else { rgba(NEUTRAL_A9) })
+                    .text_color(rgb(t::MUTED))
                     .child(test_label().unwrap_or("gryt.chat")),
             )
         });

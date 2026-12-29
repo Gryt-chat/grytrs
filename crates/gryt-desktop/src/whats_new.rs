@@ -526,7 +526,7 @@ fn remember(version: &str) {
     }
 }
 
-fn seen() -> Option<String> {
+pub(crate) fn seen() -> Option<String> {
     seen_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 

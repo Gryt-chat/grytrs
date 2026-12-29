@@ -18,16 +18,6 @@ pub enum Menu {
     Level,
 }
 
-pub fn glyph(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Chat => icons::CHAT_TEARDROP_TEXT_FILL,
-        Kind::Voice => icons::SPEAKER_HIGH_FILL,
-        Kind::Forum => icons::CHATS_TEARDROP_FILL,
-        Kind::Automated => icons::ROBOT_FILL,
-        Kind::Readme => icons::FILE_TEXT_FILL,
-    }
-}
-
 pub fn kind_picker(
     chosen: Kind,
     id: &'static str,
@@ -54,7 +44,7 @@ pub fn kind_picker(
                 div()
                     .flex_none()
                     .mt(px(1.0))
-                    .child(icons::icon(glyph(kind), 22.0, t::ACCENT_11)),
+                    .child(icons::phosphor(kind.icon(), 22.0, t::ACCENT_11)),
             )
             .child(
                 div()
@@ -90,7 +80,7 @@ pub fn kind_picker(
         .flex()
         .flex_col()
         .gap(px(10.0))
-        .children(kinds::PICKER[..if readme || chosen == Kind::Readme { 5 } else { 4 }].chunks(2).enumerate().map(|(row, pair)| {
+        .children(kinds::picker(readme || chosen == Kind::Readme).chunks(2).enumerate().map(|(row, pair)| {
             let pair: Vec<_> = pair.to_vec();
             div()
                 .flex()

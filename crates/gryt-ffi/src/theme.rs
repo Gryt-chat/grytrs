@@ -1,4 +1,5 @@
-use gryt_core::theme::create::{create_gryt_theme, Appearance, TOKENS};
+use gryt_core::dm_theme_art::{app_theme, APP_PREFIX};
+use gryt_core::theme::create::{create_gryt_theme, with_readable_text, Appearance, TOKENS};
 use gryt_core::theme::document::{encode_gryt_theme, gryt_theme, theme_hues, theme_to_options, GrytTheme};
 use gryt_core::theme::editor::{hue_slot, HUE_GROUPS, HUE_LABELS, NEUTRAL_LABELS, SURFACE_KEYS, TEXT_KEYS};
 use gryt_core::theme::picker::{hex_to_hsv, hsv_to_hex};
@@ -11,7 +12,7 @@ use serde_json::{json, Value};
 const GENERATOR: &str = "https://ui.gryt.chat/theme/generator";
 const SWATCHES: [&str; 5] = ["accent", "secondary", "success", "warning", "danger"];
 
-fn saved(store: Option<&dyn Storage>) -> SavedThemes {
+pub fn saved(store: Option<&dyn Storage>) -> SavedThemes {
     let raw = store.and_then(|s| s.get(THEMES_KEY).ok().flatten()).map(|b| String::from_utf8_lossy(&b).into_owned());
     SavedThemes::load(raw.as_deref(), None)
 }
@@ -20,10 +21,12 @@ fn keep(store: Option<&dyn Storage>, themes: &SavedThemes) -> Result<(), String>
     store.ok_or("Nowhere to keep it on this device.")?.put(THEMES_KEY, themes.storage().0.as_bytes())
 }
 
-fn colours(theme: &GrytTheme, appearance: Appearance) -> Value {
+pub fn colours(theme: &GrytTheme, appearance: Appearance) -> Value {
     let vars = create_gryt_theme(&theme_to_options(theme, appearance));
     let kebab = |k: &str| k.chars().flat_map(|c| if c.is_ascii_uppercase() { vec!['-', c.to_ascii_lowercase()] } else { vec![c] }).collect::<String>();
-    TOKENS.iter().map(|(k, _)| (k.to_string(), json!(vars.get(&format!("--gryt-{}", kebab(k))))) ).collect::<serde_json::Map<_, _>>().into()
+    // The accent for words: the plain one is too pale to read on a light surface.
+    let words = ("accentText".to_string(), json!(with_readable_text(&vars).get("--gryt-accent-11")));
+    TOKENS.iter().map(|(k, _)| (k.to_string(), json!(vars.get(&format!("--gryt-{}", kebab(k)))))).chain([words]).collect::<serde_json::Map<_, _>>().into()
 }
 
 pub fn presets(store: Option<&dyn Storage>) -> Value {
@@ -76,6 +79,11 @@ pub fn delete(store: Option<&dyn Storage>, command: &Value) -> Value {
 fn lookup(yours: &SavedThemes, id: Option<&str>) -> Option<(GrytTheme, String)> {
     match id.filter(|id| *id != "preset:gryt") {
         None => Some((gryt_theme().clone(), "Gryt".into())),
+        Some(id) if id.starts_with(APP_PREFIX) => {
+            crate::dm_theme::load();
+            // Gryt's own colours until the index that has this theme is here. Saying it's gone would make the app forget it.
+            Some(app_theme(id).map_or_else(|| (gryt_theme().clone(), "Gryt".into()), |a| (a.theme.clone(), a.theme.name.clone().unwrap_or_default())))
+        }
         Some(id) => match id.strip_prefix("preset:") {
             Some(p) => preset(p).map(|p| (p.theme.clone(), p.name.to_string())),
             None => yours.themes.iter().find(|t| t.id == id).map(|t| (t.theme.clone(), t.name.clone())),
@@ -86,7 +94,15 @@ fn lookup(yours: &SavedThemes, id: Option<&str>) -> Option<(GrytTheme, String)> 
 pub fn resolve(store: Option<&dyn Storage>, command: &Value) -> Value {
     let id = command["id"].as_str().filter(|id| *id != "preset:gryt");
     let Some((theme, _)) = lookup(&saved(store), id) else { return json!({ "type": "theme", "id": id, "error": "That theme isn't here any more." }) };
-    json!({ "type": "theme", "id": id, "dark": colours(&theme, Appearance::Dark), "light": colours(&theme, Appearance::Light) })
+    let chat = crate::dm_theme::of_app(id);
+    let side = |key: &str, a: Appearance| {
+        let mut all = colours(&theme, a);
+        if let (Some(all), Some(over)) = (all.as_object_mut(), chat[key]["tokens"].as_object()) {
+            all.extend(over.clone());
+        }
+        all
+    };
+    json!({ "type": "theme", "id": id, "dark": side("dark", Appearance::Dark), "light": side("light", Appearance::Light), "chat": chat })
 }
 
 fn appearance(command: &Value) -> Appearance {
@@ -149,12 +165,24 @@ mod tests {
     fn gryt_is_the_default_and_a_preset_changes_the_palette() {
         let own = resolve(None, &json!({}));
         assert_eq!((own["dark"]["bg"].as_str(), own["light"]["bg"].as_str()), (Some("#111318"), Some("#f1f2f7")));
-        assert_eq!(own["dark"].as_object().unwrap().len(), TOKENS.len());
+        assert_eq!(own["dark"].as_object().unwrap().len(), TOKENS.len() + 1);
+        assert_eq!((own["dark"]["accentText"].as_str(), own["light"]["accentText"].as_str()), (Some("#c3c1ff"), Some("#5246a7")));
         let listed = presets(None);
         let other = listed["collections"].as_array().unwrap().iter().flat_map(|c| c["themes"].as_array().unwrap()).find(|t| t["id"] != "preset:gryt").unwrap();
         let picked = resolve(None, &json!({ "id": other["id"] }));
         assert_eq!(picked["dark"]["accent"], other["accent"]);
         assert!(resolve(None, &json!({ "id": "preset:nope" }))["error"].is_string());
+    }
+
+    #[test]
+    fn a_painted_theme_colours_the_app_and_dresses_its_chats() {
+        let own = resolve(None, &json!({ "id": "art:dunes" }));
+        assert_eq!((own["chat"]["id"].as_str(), own["chat"]["light"]["art"].as_bool()), (Some("dunes"), Some(true)));
+        assert_eq!(own["dark"]["bg"], own["chat"]["dark"]["tokens"]["bg"]);
+        assert_eq!(own["dark"].as_object().unwrap().len(), TOKENS.len() + 1);
+        assert!(resolve(None, &json!({}))["chat"].is_null());
+        let not_yet = resolve(None, &json!({ "id": "art:nope" }));
+        assert!(not_yet["error"].is_null() && not_yet["chat"].is_null() && not_yet["id"] == "art:nope");
     }
 
     #[test]

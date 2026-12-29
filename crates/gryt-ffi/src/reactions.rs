@@ -1,6 +1,8 @@
 use gryt_core::protocol::Message;
 use gryt_core::emoji;
+use gryt_core::lang::tr;
 use gryt_core::recent_reactions as rr;
+use gryt_core::trf;
 use gryt_session::state::ServerState;
 use gryt_session::storage::Storage;
 use serde_json::{json, Value};
@@ -39,7 +41,7 @@ pub fn picker(store: Option<&dyn Storage>, host: &str, custom: &[(String, String
         Some(name) => custom.iter().find(|c| c.0 == name).map(custom_item),
         None => all().find(|e| e.emoji == src).map(|e| json!({ "e": e.emoji, "n": e.name })),
     }).collect();
-    let groups: Vec<Value> = emoji::GROUPS.iter().map(|g| json!({ "label": g.label, "items": items(g.items) })).collect();
+    let groups: Vec<Value> = emoji::GROUPS.iter().map(|g| json!({ "label": g.label.english(), "items": items(g.items) })).collect();
     json!({ "type": "emoji_picker", "custom": custom.iter().map(custom_item).collect::<Vec<_>>(), "recent": recent, "groups": groups })
 }
 
@@ -80,11 +82,11 @@ pub fn json(st: &ServerState, m: &Message) -> Value {
 }
 
 pub fn view<'a>(st: &ServerState, list: impl Iterator<Item = (&'a str, usize, &'a [String])>) -> Value {
-    let name = |id: &str| if id == st.me { "You".to_string() } else { st.members.iter().find(|m| m.id == id).map_or("Someone".into(), |m| m.name.clone()) };
+    let name = |id: &str| if id == st.me { tr("You").to_string() } else { st.members.iter().find(|m| m.id == id).map_or(tr("Someone").into(), |m| m.name.clone()) };
     list.filter(|(src, amount, _)| *amount > 0 && !src.is_empty()).map(|(src, amount, users)| {
         let people: Vec<Value> = users.iter().map(|u| json!({ "id": u, "name": name(u) })).collect();
         let mine = users.iter().any(|u| *u == st.me);
-        json!({ "src": src, "count": amount, "mine": mine, "people": people, "label": format!("{src}, {amount}{}", if mine { ", including you" } else { "" }) })
+        json!({ "src": src, "count": amount, "mine": mine, "people": people, "label": if mine { trf!("{emoji}, {count}, including you", emoji = src, count = amount) } else { trf!("{emoji}, {count}", emoji = src, count = amount) } })
     }).collect()
 }
 

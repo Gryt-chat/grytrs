@@ -7,6 +7,7 @@ pub struct Feeds {
     held: Mutex<Directory>,
     previews: Mutex<HashMap<String, String>>,
     names: Mutex<HashMap<String, String>>,
+    requests: Mutex<Vec<Entry>>,
 }
 
 pub fn store() -> &'static Feeds {
@@ -15,6 +16,7 @@ pub fn store() -> &'static Feeds {
         held: Mutex::new(Directory::default()),
         previews: Mutex::new(HashMap::new()),
         names: Mutex::new(HashMap::new()),
+        requests: Mutex::new(Vec::new()),
     })
 }
 
@@ -39,8 +41,21 @@ impl Feeds {
 
     pub fn forget_host(&self, host: &str) {
         self.held.lock().expect("dm directory").forget_host(host);
+        self.set_requests(host, Vec::new());
         self.clear_previews(host);
         self.names.lock().expect("dm names").remove(host);
+    }
+
+    // Message requests waiting for an answer, newest first. Never in the list of chats.
+    pub fn set_requests(&self, host: &str, list: Vec<Conversation>) {
+        let mut all = self.requests.lock().expect("message requests");
+        all.retain(|e| e.host != host);
+        all.extend(list.into_iter().map(|conversation| Entry { host: host.into(), conversation }));
+        all.sort_by(gryt_core::dm::newest_first);
+    }
+
+    pub fn requests(&self) -> Vec<Entry> {
+        self.requests.lock().expect("message requests").clone()
     }
 
     pub fn set_dms_off(&self, host: &str, off: bool) {
@@ -96,37 +111,6 @@ impl Feeds {
     pub fn host_count(&self) -> usize {
         self.held.lock().expect("dm directory").host_count()
     }
-
-    pub fn apply_list(&self, host: &str, conversations: Vec<Conversation>, allow_dms: Option<bool>) {
-        self.set_host(host, conversations);
-        if let Some(allow) = allow_dms {
-            self.set_dms_off(host, !allow);
-        }
-    }
-
-    pub fn apply_opened(&self, host: &str, c: Conversation) {
-        if c.conversation_id.is_empty() {
-            return;
-        }
-        let mut held = self.for_host(host);
-        match held
-            .iter()
-            .position(|h| h.conversation_id == c.conversation_id)
-        {
-            Some(at) => held[at] = c,
-            None => held.push(c),
-        }
-        self.set_host(host, held);
-    }
-
-    pub fn apply_left(&self, host: &str, id: &str) {
-        let held: Vec<Conversation> = self
-            .for_host(host)
-            .into_iter()
-            .filter(|c| c.conversation_id != id)
-            .collect();
-        self.set_host(host, held);
-    }
 }
 
 #[cfg(test)]
@@ -142,39 +126,28 @@ mod tests {
     }
 
     #[test]
-    fn opened_replaces_or_appends_and_left_removes() {
-        let host = "opened.test";
-        store().apply_list(host, vec![dm("a", "one")], None);
-        store().apply_opened(host, dm("a", "two"));
-        store().apply_opened(host, dm("b", "three"));
-        assert_eq!(ids(host), vec!["a", "b"]);
-        assert_eq!(store().for_host(host)[0].name.as_deref(), Some("two"));
-        store().apply_left(host, "a");
-        assert_eq!(ids(host), vec!["b"]);
-        store().apply_opened(host, dm("", "nameless"));
-        assert_eq!(ids(host), vec!["b"]);
+    fn requests_are_kept_apart_from_the_chats() {
+        let (a, b) = ("requests-a.test", "requests-b.test");
+        let at = |id: &str, last: &str| Conversation { last_message_at: Some(last.into()), ..dm(id, "x") };
+        let mine = || store().requests().into_iter().filter(|e| e.host == a || e.host == b).map(|e| e.conversation.conversation_id).collect::<Vec<_>>();
+        store().set_requests(a, vec![at("one", "2026-12-01T00:00:00.000Z")]);
+        store().set_requests(b, vec![at("two", "2026-12-02T00:00:00.000Z")]);
+        assert_eq!(mine(), ["two", "one"]);
+        assert!(ids(a).is_empty());
+        store().set_requests(b, vec![]);
+        store().forget_host(a);
+        assert!(mine().is_empty());
     }
 
     #[test]
     fn forgetting_a_host_drops_its_previews_and_name() {
         let host = "forget.test";
-        store().apply_list(host, vec![dm("a", "one")], None);
+        store().set_host(host, vec![dm("a", "one")]);
         store().set_preview(format!("{host}/a"), "hi".into());
         store().set_name(host, "Forget");
         store().forget_host(host);
         assert!(ids(host).is_empty());
         assert_eq!(store().preview(&format!("{host}/a")), None);
         assert_eq!(store().name(host), host);
-    }
-
-    #[test]
-    fn a_list_without_allow_dms_keeps_the_last_answer() {
-        let host = "allow.test";
-        store().apply_list(host, vec![], Some(false));
-        assert!(store().dms_off(host));
-        store().apply_list(host, vec![], None);
-        assert!(store().dms_off(host));
-        store().apply_list(host, vec![], Some(true));
-        assert!(!store().dms_off(host));
     }
 }

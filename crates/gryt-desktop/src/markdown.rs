@@ -132,9 +132,7 @@ pub fn with_profanity(text: &str, matches: &[(usize, usize)]) -> String {
 }
 
 fn rgba(hex: u32, alpha: f32) -> Hsla {
-    let mut c: Hsla = crate::theme::rgb(hex).into();
-    c.a = alpha;
-    c
+    Hsla::from(crate::theme::rgb(hex)).opacity(alpha)
 }
 
 impl Marks {
@@ -144,9 +142,9 @@ impl Marks {
         }
         match self.mention {
             Pill::No => None,
-            Pill::Hit => Some(rgba(0x9083ff, 0.260)),
-            Pill::Plain => Some(rgba(0x968aff, 0.143)),
-            Pill::Private => Some(rgba(0xcdcfff, 0.069)),
+            Pill::Hit => Some(rgba(t::ACCENT, 0.26)),
+            Pill::Plain => Some(rgba(t::ACCENT, 0.14)),
+            Pill::Private => Some(rgba(t::NEUTRAL_12, 0.07)),
         }
     }
 

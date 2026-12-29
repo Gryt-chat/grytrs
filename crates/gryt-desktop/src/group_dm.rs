@@ -169,7 +169,7 @@ fn gate_key(conversation_id: &str, d: &SealDecision) -> Option<String> {
 
 pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, mut held: Held, asked: bool) {
     if held.edit.is_none() {
-        crate::contact_store::wrote(shared, &held.conversation_id);
+        crate::let_in::store().wrote(&shared.lock().expect("ui state").host.clone(), &held.conversation_id);
     }
     let (host, decision, edited) = {
         let mut st = shared.lock().expect("ui state");

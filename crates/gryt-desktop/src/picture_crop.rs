@@ -107,18 +107,18 @@ fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: O
         if std::fs::metadata(path).map_err(|_| pc::CANT_OPEN)?.len() > pc::MAX_PICTURE_BYTES {
             return Err(pc::TOO_LARGE);
         }
-        let reader = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|_| pc::CANT_OPEN)?;
-        if !matches!(reader.format(), Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP | image::ImageFormat::Gif | image::ImageFormat::Avif)) {
+        let bytes = std::fs::read(path).map_err(|_| pc::CANT_OPEN)?;
+        if !matches!(image::guess_format(&bytes), Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP | image::ImageFormat::Gif | image::ImageFormat::Avif)) {
             return Err(pc::CANT_OPEN);
         }
-        let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).ok().and_then(|r| r.into_dimensions().ok()).ok_or(pc::CANT_OPEN)?;
+        let (w, h) = crate::images::upright_size(&bytes).ok_or(pc::CANT_OPEN)?;
         if w as u64 * h as u64 > pc::MAX_PICTURE_PIXELS {
             return Err(pc::TOO_MANY_PIXELS);
         }
         if pc::too_narrow(w as f64, h as f64, shape.aspect, FRAME, 0.0) {
             return Err(pc::TOO_NARROW);
         }
-        Ok(reader.decode().map_err(|_| pc::CANT_OPEN)?.into_rgba8())
+        Ok(crate::images::upright(&bytes).ok_or(pc::CANT_OPEN)?.into_rgba8())
     };
     match read() {
         Ok(picture) => {

@@ -2,8 +2,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, App, Rgba};
-use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
-use gryt_core::channel_poster::{Layout, Poster, OWL_FALLBACK};
+use gryt_core::channel_poster::{Layout, Poster};
 
 use crate::theme::{self as t, rgb, rgba};
 use crate::{ChannelRow, Shared};
@@ -77,12 +76,8 @@ fn look(p: &Poster, seed: &str) -> Look {
     let held = match last.iter().find(|(k, _)| *k == key) {
         Some((_, held)) => held.clone(),
         None => {
-            let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&p.style, "", None, &|_| None);
-            let appearance = if t::is_light() { Appearance::Light } else { Appearance::Dark };
-            let owl = p.c1.as_deref().unwrap_or(OWL_FALLBACK);
-            let vars = card_vars(&p.style, owl, &VarsOptions { appearance, seed: gryt_core::card_pattern::seed_from_id(seed), tile, mark: mark.as_ref() }).vars;
-            let fill = ["--fc-bg", "--band-bg", "--base"].iter().find_map(|k| vars.get(*k)).cloned().unwrap_or_else(|| owl.to_string());
-            let held = (fill, vars.get("--pat-img").cloned(), vars.get("--gryt-text").cloned());
+            let made = gryt_core::channel_poster::look(p, seed, t::is_light());
+            let held = (made.fill, made.pattern, made.ink);
             if last.len() >= 128 {
                 last.remove(0);
             }

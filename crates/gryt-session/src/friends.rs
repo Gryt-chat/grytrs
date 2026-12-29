@@ -29,8 +29,14 @@ impl Books {
         true
     }
 
+    // The guard's friends are always the ones confirmed here.
+    fn tell_guard(&self, host: &str) {
+        crate::let_in::store().set_friends(host, self.ids_on(host));
+    }
+
     pub fn restore(&self, host: &str, book: Book, notified: Vec<String>) {
         self.books.lock().expect("friend books").entry(host.to_string()).or_insert(book);
+        self.tell_guard(host);
         self.notified.lock().expect("friend notices").entry(host.to_string()).or_insert(notified);
     }
 
@@ -48,17 +54,26 @@ impl Books {
             .lock()
             .expect("friend lists")
             .insert(host.to_string(), list);
+        drop(books);
+        self.tell_guard(host);
     }
 
     pub fn note_outbound(&self, host: &str, event: &str, server_user_id: &str, now: i64) {
         let mut books = self.books.lock().expect("friend books");
         let book = books.entry(host.to_string()).or_default();
         fl::note_outbound(book, event, server_user_id, now);
+        drop(books);
+        self.tell_guard(host);
+        if matches!(event, "friend:remove" | "user:block") {
+            crate::let_in::store().shut_out(host, server_user_id);
+        }
     }
 
     pub fn confirm(&self, host: &str, person: &fl::Person, now: i64) {
         let mut books = self.books.lock().expect("friend books");
         fl::confirm(books.entry(host.to_string()).or_default(), person, now);
+        drop(books);
+        self.tell_guard(host);
     }
 
     pub fn forget_host(&self, host: &str) {

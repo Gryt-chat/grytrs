@@ -1035,7 +1035,7 @@ dependencies = [
 [[package]]
 name = "collections"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "gpui_util",
  "indexmap",
@@ -1712,7 +1712,7 @@ dependencies = [
 [[package]]
 name = "derive_refineable"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1821,7 +1821,7 @@ checksum = "b35b4f772a1a8b88e5545a67c2d3a62a93d4edccc5a68f2145fe52e39c96d275"
 dependencies = [
  "bit-set 0.11.1",
  "cssparser",
- "foldhash",
+ "foldhash 0.2.0",
  "html5ever",
  "precomputed-hash",
  "selectors",
@@ -2277,6 +2277,12 @@ name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
+
+[[package]]
+name = "foldhash"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "foldhash"
@@ -2797,7 +2803,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.2.2"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2835,7 +2841,6 @@ dependencies = [
  "rand 0.9.5",
  "raw-window-handle",
  "refineable",
- "regex",
  "resvg",
  "scheduler",
  "schemars",
@@ -2850,6 +2855,7 @@ dependencies = [
  "taffy",
  "thiserror 2.0.21",
  "ttf-parser",
+ "unicode-properties",
  "unicode-segmentation",
  "url",
  "usvg",
@@ -2862,7 +2868,7 @@ dependencies = [
 [[package]]
 name = "gpui_apple"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2901,7 +2907,7 @@ dependencies = [
 [[package]]
 name = "gpui_ios"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2922,7 +2928,7 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2966,7 +2972,7 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3008,7 +3014,7 @@ dependencies = [
 [[package]]
 name = "gpui_macros"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3019,7 +3025,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3034,7 +3040,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "schemars",
  "serde",
@@ -3044,7 +3050,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "log",
@@ -3054,7 +3060,7 @@ dependencies = [
 [[package]]
 name = "gpui_web"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3083,7 +3089,7 @@ dependencies = [
 [[package]]
 name = "gpui_wgpu"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3109,7 +3115,7 @@ dependencies = [
 [[package]]
 name = "gpui_windows"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3224,7 +3230,7 @@ name = "gryt-desktop"
 version = "1.1.6"
 dependencies = [
  "ashpd",
- "base64 0.23.1",
+ "base64 0.22.1",
  "block2 0.6.2",
  "chrono",
  "futures-lite",
@@ -3235,6 +3241,7 @@ dependencies = [
  "gryt-core",
  "gryt-helper",
  "gryt-session",
+ "gryt-xz",
  "image",
  "libc",
  "libloading",
@@ -3254,7 +3261,8 @@ dependencies = [
  "tokio-tungstenite",
  "tract-onnx",
  "unicode-segmentation",
- "wasmtime",
+ "wasmi",
+ "wat",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "wry",
@@ -3271,6 +3279,7 @@ dependencies = [
  "gryt-session",
  "gryt-voice-engine",
  "resvg",
+ "serde",
  "serde_json",
  "tokio",
  "tungstenite",
@@ -3304,6 +3313,7 @@ dependencies = [
  "serde_json",
  "tiff",
  "weezl",
+ "windows 0.62.2",
  "zune-core",
  "zune-jpeg",
 ]
@@ -3660,13 +3670,22 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
+version = "0.15.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
+dependencies = [
+ "foldhash 0.1.5",
+]
+
+[[package]]
+name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
 dependencies = [
  "allocator-api2",
  "equivalent",
- "foldhash",
+ "foldhash 0.2.0",
 ]
 
 [[package]]
@@ -3675,7 +3694,7 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
- "foldhash",
+ "foldhash 0.2.0",
  "serde",
  "serde_core",
 ]
@@ -3903,7 +3922,7 @@ dependencies = [
 [[package]]
 name = "http_client"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4163,7 +4182,6 @@ dependencies = [
  "mp4parse",
  "num-traits",
  "png 0.18.1",
- "qoi",
  "ravif",
  "rayon",
  "rgb",
@@ -6706,15 +6724,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
-name = "qoi"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7116,7 +7125,7 @@ dependencies = [
 [[package]]
 name = "refineable"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "derive_refineable",
 ]
@@ -7435,7 +7444,7 @@ checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 [[package]]
 name = "scheduler"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "async-task",
  "backtrace",
@@ -7619,7 +7628,7 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
- "foldhash",
+ "foldhash 0.2.0",
  "indexmap",
  "itoa",
  "memchr",
@@ -8058,6 +8067,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "string-interner"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23de088478b31c349c9ba67816fa55d9355232d63c3afea8bf513e31f0f1d2c0"
+dependencies = [
+ "hashbrown 0.15.5",
+ "serde",
+]
+
+[[package]]
 name = "string_cache"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8111,7 +8130,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sum_tree"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "heapless",
  "rayon",
@@ -8712,7 +8731,7 @@ dependencies = [
  "num-traits",
  "scan_fmt",
  "smallvec",
- "string-interner",
+ "string-interner 0.15.0",
 ]
 
 [[package]]
@@ -9152,7 +9171,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b883a26aea02eaabe2d2c3fba7eb039ef5cdcb5d5201ae5551e73d5e251a81f"
 dependencies = [
  "leb128fmt",
- "wasmparser",
+ "wasmparser 0.263.0",
 ]
 
 [[package]]
@@ -9164,6 +9183,56 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "wasmi"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3f534336d3e3b8dbb46536709482591cfecfc1efa060424242c2a7b0ad1a5ce"
+dependencies = [
+ "spin 0.9.9",
+ "wasmi_collections",
+ "wasmi_core",
+ "wasmi_ir",
+ "wasmparser 0.228.0",
+]
+
+[[package]]
+name = "wasmi_collections"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b07dc3cdaeec8e0502b5fb00e92dbf1db10ee8c5324972b7045e68f896289f3"
+dependencies = [
+ "string-interner 0.19.0",
+]
+
+[[package]]
+name = "wasmi_core"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "330754f7444461731da70bfb6f675be079745f1489effa33050907dda71a0a4e"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "wasmi_ir"
+version = "2.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1087dd09108e51ea829e584f80443c1c424b811898eda4a832c660294051a3b0"
+dependencies = [
+ "wasmi_core",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.228.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4abf1132c1fdf747d56bbc1bb52152400c70f336870f968b85e89ea422198ae3"
+dependencies = [
+ "bitflags 2.13.2",
+ "indexmap",
 ]
 
 [[package]]
@@ -9187,7 +9256,7 @@ checksum = "b40c3aedc383a68866a7bae302578765c3f05c9e11ea6d242e5cc450f8300a26"
 dependencies = [
  "anyhow",
  "termcolor",
- "wasmparser",
+ "wasmparser 0.263.0",
 ]
 
 [[package]]
@@ -9215,7 +9284,7 @@ dependencies = [
  "serde_derive",
  "smallvec",
  "target-lexicon",
- "wasmparser",
+ "wasmparser 0.263.0",
  "wasmtime-environ",
  "wasmtime-internal-core",
  "wasmtime-internal-cranelift",
@@ -9252,7 +9321,7 @@ dependencies = [
  "smallvec",
  "target-lexicon",
  "wasm-encoder",
- "wasmparser",
+ "wasmparser 0.263.0",
  "wasmprinter",
  "wasmtime-internal-component-util",
  "wasmtime-internal-core",
@@ -9294,7 +9363,7 @@ dependencies = [
  "smallvec",
  "target-lexicon",
  "thiserror 2.0.21",
- "wasmparser",
+ "wasmparser 0.263.0",
  "wasmtime-environ",
  "wasmtime-internal-core",
  "wasmtime-internal-unwinder",
@@ -10932,7 +11001,7 @@ dependencies = [
 [[package]]
 name = "ztracing"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 dependencies = [
  "tracing",
  "ztracing_macro",
@@ -10941,7 +11010,7 @@ dependencies = [
 [[package]]
 name = "ztracing_macro"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=6eff4754ed51d9f753904a8554c4b522ef7c31f1#6eff4754ed51d9f753904a8554c4b522ef7c31f1"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=c6125252d71391992984c98b58cced66ca492a40#c6125252d71391992984c98b58cced66ca492a40"
 
 [[package]]
 name = "zune-core"

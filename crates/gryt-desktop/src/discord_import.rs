@@ -3,6 +3,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
 use gryt_core::discord_import as di;
+use gryt_core::lang::tr;
 
 #[derive(Debug, Clone, Default)]
 pub struct Dialog {
@@ -20,16 +21,16 @@ struct Local;
 
 impl di::Dates for Local {
     fn when(&self, ms: i64) -> String {
-        crate::locale_skeleton(ms, "EEEMMMdjjmm", "%a, %b %-d, %I:%M %p")
+        crate::locale_skeleton(ms, "EEEMMMdjjmm", tr("{wday}, {mon} {day}, {hh}:{minute} {ampm}"))
     }
     fn time(&self, ms: i64) -> String {
-        crate::locale_skeleton(ms, "jjmm", "%I:%M %p")
+        crate::locale_skeleton(ms, "jjmm", tr("{hh}:{minute} {ampm}"))
     }
     fn month_year(&self, ms: i64) -> String {
-        crate::locale_skeleton(ms, "yMMM", "%b %Y")
+        crate::locale_skeleton(ms, "yMMM", tr("{mon} {year}"))
     }
     fn day_month_year(&self, ms: i64) -> String {
-        crate::locale_skeleton(ms, "yMMMd", "%b %-d, %Y")
+        crate::locale_skeleton(ms, "yMMMd", tr("{mon} {day}, {year}"))
     }
 }
 

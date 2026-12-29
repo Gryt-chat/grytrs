@@ -4,9 +4,9 @@ use crate::theme::{rgb, rgba};
 
 use crate::{emoji, icons, images, previews, theme as t, Client, Shared};
 
-const PAPER: u32 = 0xf4f3ff;
-const INK: u32 = 0x16151f;
-const QUOTE_INK: u32 = 0x6360a0;
+const PAPER: u32 = t::SURFACE_RAISED;
+const INK: u32 = t::TEXT;
+const QUOTE_INK: u32 = t::ACCENT_11;
 const CHIP_FILL: u32 = 0x242439;
 const CHIP_BORDER: u32 = 0x3c3a64;
 const CHIP_INK: u32 = 0xe3e4ff;
@@ -263,7 +263,7 @@ fn link_card(
         .image_id
         .as_deref()
         .and_then(|id| view.preview_image_url(id))
-        .or_else(|| crate::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)))
+        .or_else(|| gryt_core::embeds::direct_picture(&data.image).filter(|_| crate::embeds::remote_images_ok(url)))
         .and_then(|src| images::cache().get(&src));
     let open = url.to_string();
 

@@ -35,6 +35,23 @@ pub fn link(files: &Files, id: &str, thumb: bool) -> Option<String> {
     access(files).map(|(host, secure, access)| access.url(&host, secure, id, thumb, crate::now_ms()))
 }
 
+pub fn preview_image(files: &Files, id: &str) -> Option<String> {
+    access(files).map(|(host, secure, access)| access.preview_image_url(&host, secure, id, crate::now_ms()))
+}
+
+// A new link for one that may have lapsed, or None when it isn't this server's file.
+pub fn relink(files: &Files, url: &str) -> Option<String> {
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    let (host, secure, access) = access(files)?;
+    let base = format!("{}://{host}/api/", if secure { "https" } else { "http" });
+    let rest = path.strip_prefix(&base)?;
+    let id = |p: &str| rest.strip_prefix(p).and_then(gryt_core::md_image::percent_decode);
+    if let Some(id) = id("uploads/files/") {
+        return Some(access.url(&host, secure, &id, query.split('&').any(|q| q == "thumb=1"), crate::now_ms()));
+    }
+    id("link-preview/image/").map(|id| access.preview_image_url(&host, secure, &id, crate::now_ms()))
+}
+
 pub fn keep(files: &Files, conversation_id: &str, keys: impl IntoIterator<Item = (String, SealedAttachmentKey)>) {
     let mut held = files.lock().expect("sealed files");
     for (id, key) in keys {
@@ -42,12 +59,16 @@ pub fn keep(files: &Files, conversation_id: &str, keys: impl IntoIterator<Item =
     }
 }
 
+pub fn key(files: &Files, id: &str) -> Option<SealedAttachmentKey> {
+    files.lock().expect("sealed files").keys.get(id).map(|(_, key)| key.clone())
+}
+
 pub fn dm_keys(attachments: Option<&Map<String, Value>>) -> Vec<(String, SealedAttachmentKey)> {
     attachments.into_iter().flatten().filter_map(|(id, k)| Some((id.clone(), serde_json::from_value(k.clone()).ok()?))).collect()
 }
 
 pub fn row(id: &str, k: &SealedAttachmentKey) -> Attachment {
-    Attachment { file_id: id.into(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, open_sealed: true, ..Default::default() }
+    Attachment { file_id: id.into(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, voice: k.voice.clone(), open_sealed: true, ..Default::default() }
 }
 
 // Opened into the app's own folder and kept there, so each file downloads once a session.
@@ -136,5 +157,17 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"hello");
         assert_eq!(open(&files, &events, &json!({ "id": "f1", "dir": dir.to_string_lossy() })).unwrap()["path"], json!(path.to_string_lossy()));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_lapsed_link_is_signed_again_only_for_its_own_server() {
+        let files = Files::default();
+        assert_eq!(relink(&files, "https://chat.example/api/uploads/files/a"), None);
+        files.lock().unwrap().access = Some(("chat.example".into(), true, gryt_core::files::Access::Token("new".into())));
+        assert_eq!(relink(&files, "https://chat.example/api/uploads/files/a%20b?t=old&thumb=1").as_deref(), Some("https://chat.example/api/uploads/files/a%20b?t=new&thumb=1"));
+        assert_eq!(relink(&files, "https://chat.example/api/link-preview/image/p?t=old").as_deref(), Some("https://chat.example/api/link-preview/image/p?t=new"));
+        for other in ["https://evil.example/api/uploads/files/a", "http://chat.example/api/uploads/files/a", "https://chat.example/icon"] {
+            assert_eq!(relink(&files, other), None);
+        }
     }
 }

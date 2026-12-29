@@ -14,6 +14,7 @@ thread_local! {
     static POPS: RefCell<HashMap<String, (Spring, i64)>> = RefCell::new(HashMap::new());
     static CHIPS: RefCell<HashMap<String, Vec<(Reaction, Spring, i64)>>> = RefCell::new(HashMap::new());
     static HOVERED: RefCell<Option<(String, u8)>> = const { RefCell::new(None) };
+    static LEFT_UNTIL: Cell<i64> = const { Cell::new(0) };
 }
 
 fn step(spring: &mut Spring, at: &mut i64, now: i64) {
@@ -49,7 +50,14 @@ pub fn follow(key: &str, open: bool, preset: Preset) -> f32 {
     spring_to(key, open, preset, true)
 }
 
+// A bubble's bar can stick out past it, so leaving a bubble holds on for the way there.
+const REACH_MS: i64 = 200;
+
 pub fn set_hovered(id: &str, part: u8, on: bool) {
+    set_parts(id, part, on, if crate::chat::bubbles::on() { REACH_MS } else { 0 });
+}
+
+fn set_parts(id: &str, part: u8, on: bool, reach: i64) {
     HOVERED.with(|h| {
         let mut h = h.borrow_mut();
         let mut parts = match h.as_ref() {
@@ -58,13 +66,18 @@ pub fn set_hovered(id: &str, part: u8, on: bool) {
             _ => return,
         };
         parts = if on { parts | part } else { parts & !part };
-        *h = (parts != 0).then(|| (id.to_string(), parts));
+        if parts == 0 {
+            let until = crate::now_ms() + reach;
+            LEFT_UNTIL.set(until);
+            crate::ANIMATE_UNTIL.fetch_max(until + 50, std::sync::atomic::Ordering::Relaxed);
+        }
+        *h = (parts != 0 || reach > 0).then(|| (id.to_string(), parts));
     });
     crate::wake();
 }
 
 pub fn hovered(id: &str) -> bool {
-    HOVERED.with(|h| h.borrow().as_ref().is_some_and(|(held, _)| held == id))
+    HOVERED.with(|h| h.borrow().as_ref().is_some_and(|(held, parts)| held == id && (*parts != 0 || crate::now_ms() < LEFT_UNTIL.get())))
 }
 
 pub fn on_bar(id: &str) -> bool {
@@ -207,16 +220,29 @@ mod tests {
 
     #[test]
     fn moving_from_the_row_onto_its_bar_keeps_it_hovered_in_either_order() {
-        set_hovered("m", 1, true);
-        set_hovered("m", 1, false);
-        set_hovered("m", 2, true);
+        let set = |part, on| set_parts("m", part, on, 0);
+        set(1, true);
+        set(1, false);
+        set(2, true);
         assert!(hovered("m"));
-        set_hovered("m", 1, true);
-        set_hovered("m", 2, true);
-        set_hovered("m", 1, false);
+        set(1, true);
+        set(2, true);
+        set(1, false);
         assert!(hovered("m"));
-        set_hovered("m", 2, false);
+        set(2, false);
         assert!(!hovered("m"));
+    }
+
+    #[test]
+    fn a_bubble_waits_for_the_way_to_its_bar_but_gives_way_to_another_at_once() {
+        set_parts("a", 1, true, 60_000);
+        set_parts("a", 1, false, 60_000);
+        assert!(hovered("a") && !on_bar("a"));
+        set_parts("b", 1, true, 60_000);
+        set_parts("a", 1, false, 60_000);
+        assert!(hovered("b") && !hovered("a"));
+        set_parts("b", 1, false, -1);
+        assert!(!hovered("b"));
     }
 
     #[test]
