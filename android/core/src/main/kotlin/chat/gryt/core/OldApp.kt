@@ -16,6 +16,8 @@ import org.json.JSONObject
 class OldSecureStore(private val prefs: SharedPreferences, private val alias: String = "AES/GCM/NoPadding:key_v1:keystoreUnauthenticated") {
     constructor(context: Context) : this(context.getSharedPreferences("SecureStore", Context.MODE_PRIVATE))
 
+    fun forget() = check(prefs.edit().remove("key_v1-gryt.identity.seed").remove("key_v1-gryt.identity.importedKeys").commit()) { "the old app's key is still there" }
+
     fun holds(key: String) = prefs.contains("key_v1-$key")
 
     // Null when it isn't there or can never be opened again; a Keystore that only failed this time throws.
@@ -37,6 +39,10 @@ class OldSecureStore(private val prefs: SharedPreferences, private val alias: St
 object OldApp {
     // Only these: the same store holds pages of old messages.
     private val wanted = listOf("servers", "activeServer", "serverPins", "peerDmKeyPins", "profile", "gryt:friends", "gryt:notificationPrefs", "gryt:push", "gryt:installId", "gryt:pushToTalk", "gryt.welcome", "gryt.onboardingTour", "lastChannels")
+
+    fun forget(context: Context) {
+        context.deleteDatabase("RKStorage")
+    }
 
     // Null when the old app was never here. Throws when it was and couldn't be read, so the next start tries again.
     fun carryOver(context: Context, storage: DeviceStorage): JSONObject? = carryOver(storage, OldSecureStore(context), context.getDatabasePath("RKStorage"))

@@ -232,14 +232,22 @@ JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionNew(JNIEnv *env, j
     return (jlong)(intptr_t)s;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_chat_gryt_core_GrytNative_lang(JNIEnv *env, jobject self, jbyteArray request) {
+static jbyteArray answered(JNIEnv *env, jbyteArray request, char *(*ask)(const char *)) {
     char *c = nul_terminated(env, request);
-    char *answer = gryt_lang(c);
+    char *answer = ask(c);
     free(c);
     if (answer == NULL) return NULL;
     jbyteArray out = byte_array(env, answer, strlen(answer));
     gryt_string_free(answer);
     return out;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_chat_gryt_core_GrytNative_lang(JNIEnv *env, jobject self, jbyteArray request) {
+    return answered(env, request, gryt_lang);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_chat_gryt_core_GrytNative_accounts(JNIEnv *env, jobject self, jbyteArray request) {
+    return answered(env, request, gryt_accounts);
 }
 
 JNIEXPORT jint JNICALL Java_chat_gryt_core_GrytNative_langForm(JNIEnv *env, jobject self, jlong n) {
