@@ -4331,7 +4331,7 @@ fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 }
 
 // As the web rows' `background 0.1s ease` when the picked row moves.
-fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
+pub(crate) fn picked_bg(key: &str, on: bool) -> gpui::Rgba {
     let a = crate::call_motion::glide(key, if on { 1.0 } else { 0.0 }, 100.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p));
     gpui::Rgba { a, ..rgb(t::NEUTRAL_4) }
 }
@@ -4351,7 +4351,7 @@ thread_local! {
 const SUGGEST_TAU_MS: f32 = 99.5;
 
 // The highlight only moves on arrow keys, so following it never pulls the list from under the mouse.
-fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
+pub(crate) fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle {
     SUGGEST.with(|s| {
         let mut s = s.borrow_mut();
         let st = s.entry(key).or_default();
@@ -4386,7 +4386,7 @@ fn suggest_scroll(key: &'static str, item: Option<usize>) -> gpui::ScrollHandle 
 }
 
 // Rows sit 4px inside the frame, so their radius is the frame's less 4 to stay concentric.
-fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
+pub(crate) fn suggest_frame(bar: &'static str, scroll: &gpui::ScrollHandle, list: gpui::Stateful<gpui::Div>) -> AnyElement {
     div()
         .absolute()
         .bottom_full()
