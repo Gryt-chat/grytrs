@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use gryt_core::embeds::{always_load, asks_first, embed_type, loads_from, twitch, LOAD};
 use gryt_core::links::{self, Layout, Preview};
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 
 use crate::{push, Events};
@@ -90,9 +91,9 @@ struct Held {
     asked: HashSet<String>,
 }
 
-fn held() -> &'static Mutex<Held> {
-    static HELD: OnceLock<Mutex<Held>> = OnceLock::new();
-    HELD.get_or_init(Mutex::default)
+fn held() -> Arc<Mutex<Held>> {
+    static HELD: PerAccount<Mutex<Held>> = PerAccount::new();
+    HELD.get()
 }
 
 // A picture the server fetched comes from the server, so the site doesn't see who looked and the app needn't ask.
@@ -133,7 +134,8 @@ pub fn fetch(link: &crate::Link, storage: Option<Arc<crate::HostStorage>>, event
         return Some(answer(files, &url, None));
     }
     let Some((base, token)) = link.upload.lock().expect("upload").clone() else { return Some(answer(files, &url, None)) };
-    let mut h = held().lock().expect("previews");
+    let held = held();
+    let mut h = held.lock().expect("previews");
     // Each server fetches its own preview, so one server's answer is never shown for another.
     let key = format!("{base} {url}");
     let had = h.cards.get(&key).cloned();
@@ -147,7 +149,7 @@ pub fn fetch(link: &crate::Link, storage: Option<Arc<crate::HostStorage>>, event
         return shown;
     }
     let (events, files) = (events.clone(), files.clone());
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let endpoint = format!("{base}/api/link-preview?url={}", escape(&url));
         let timeout = std::time::Duration::from_millis(gryt_core::preview_retry::PREVIEW_REQUEST_TIMEOUT_MS as u64);
         let got = tokio::runtime::Builder::new_current_thread()
@@ -163,7 +165,8 @@ pub fn fetch(link: &crate::Link, storage: Option<Arc<crate::HostStorage>>, event
             _ => (None, false),
         };
         let preview = preview.or_else(|| gryt_core::embeds::player(&url, false, false).map(|_| Preview::default()));
-        let mut h = held().lock().expect("previews");
+        let held = self::held();
+        let mut h = held.lock().expect("previews");
         if keep {
             h.cards.insert(key.clone(), (preview.clone(), crate::now_ms()));
         }

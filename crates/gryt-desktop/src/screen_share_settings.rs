@@ -19,6 +19,21 @@ fn flag(key: &str, fallback: bool) -> bool {
     crate::user_store_file::read().get(key, json!(fallback)).as_bool().unwrap_or(fallback)
 }
 
+static VIDEO_MAX: std::sync::Mutex<Option<sq::VideoMax>> = std::sync::Mutex::new(None);
+
+// The limit of the server the call is on, which isn't always the one on screen.
+pub fn set_video_max(max: Option<sq::VideoMax>) {
+    *VIDEO_MAX.lock().unwrap() = max;
+}
+
+pub fn video_max() -> Option<sq::VideoMax> {
+    *VIDEO_MAX.lock().unwrap()
+}
+
+pub fn send_kbps(kbps: u32, width: u32, height: u32, fps: u32) -> u32 {
+    sq::send_kbps(kbps, (width, height), fps, video_max())
+}
+
 pub fn default_preset() -> sq::ShareChoice {
     sq::ShareChoice::of(sq::known_quality(&text("screenShareQuality", "native")).unwrap_or("native"), number("screenShareFps", 30.0))
 }
