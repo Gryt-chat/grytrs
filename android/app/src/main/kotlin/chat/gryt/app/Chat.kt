@@ -1,6 +1,5 @@
 package chat.gryt.app
 
-import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
@@ -11,7 +10,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,9 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +59,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +76,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -104,35 +102,48 @@ fun ChannelScreen(shell: Shell, connection: ServerConnection, channel: Channel) 
         connection.open(channel.id)
     }
     DisposableEffect(connection, channel.id) { onDispose { connection.close(channel.id) } }
-    BackHandler(!beside) { shell.channelId = null }
-    connection.thread?.let { return ThreadScreen(shell, connection, channel, it, beside) }
     if (shell.searchingChannel) return ChannelSearch(shell, connection, channel)
     val block = if (beside) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null) {}
+    if (channel.readme) return ReadmeScreen(shell, connection, channel, beside)
     if (channel.forum) return Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
-        ChannelHeader(shell, connection, channel, beside, newTopic = if (connection.may(channel.id, "send_messages")) { { connection.composingTopic = true } } else null)
+        ChannelHeader(shell, connection, channel, beside, newTopic = if (connection.may(channel.id, "send_messages")) { { shell.whenTermsAgreed { connection.composingTopic = true } } } else null)
         ForumBody(shell, connection, channel, Modifier.weight(1f))
     }
-    Column(Modifier.fillMaxSize().background(c.bg).then(block)) {
-        ChannelHeader(shell, connection, channel, beside)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val messages = connection.messages[channel.id]
+    ChatGround(shell, block) { Column(Modifier.fillMaxSize()) {
+        AskPoster(shell, connection, channel)
+        val poster = connection.posters[channel.id]?.takeIf { channel.look.poster != null }
+        var posterSeen by remember(channel.id) { mutableStateOf(false) }
+        ChannelHeader(shell, connection, channel, beside, poster.takeIf { !posterSeen })
+        OverComposer(Modifier.weight(1f).fillMaxWidth(), {
+            TypingLine(connection.typingLine?.takeIf { it.first == channel.id }?.second)
+            if (connection.canWrite(channel, channel.id)) Composer(shell, connection, channel, beside) else ReadOnlyLine(beside)
+        }) { below ->
+            val messages = connection.messages[channel.id]?.let { remember(it, connection.blocked) { connection.unblocked(it) } }
+            val start: @Composable () -> Unit = {
+                poster?.let {
+                    PosterView(shell, channel, it)
+                    DisposableEffect(Unit) { posterSeen = true; onDispose { posterSeen = false } }
+                }
+            }
             when {
                 messages == null -> {}
-                messages.isEmpty() -> Txt("No messages yet. Say something.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)), lineHeight = 21.sp, align = TextAlign.Center)
-                else -> MessageList(shell, connection, channel.id, messages, connection.pins[channel.id].orEmpty().map { it.id }.toSet())
+                messages.isEmpty() -> {
+                    Box(Modifier.padding(top = space(3))) { start() }
+                    Txt(if (connection.may(channel.id, "send_messages")) "No messages yet. Say something." else "No messages yet.", c.muted, 15.sp, Modifier.align(Alignment.Center).padding(space(8)).onPill(), lineHeight = 21.sp, align = TextAlign.Center)
+                }
+                else -> MessageList(shell, connection, channel.id, messages, pinnedIn(connection, channel.id), below, start)
             }
         }
-        TypingLine(connection.typingLine?.takeIf { it.first == channel.id }?.second)
-        Composer(shell, connection, channel, beside)
-    }
+    } }
 }
 
 @Composable
-private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean, newTopic: (() -> Unit)? = null) {
+fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean, poster: ChannelPoster? = null, newTopic: (() -> Unit)? = null, readme: (@Composable () -> Unit)? = null) {
     val c = colors
+    val strip = poster?.takeIf { it.layout != "quiet" }
     Row(
-        Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-            .padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(1), bottom = space(2), start = space(2), end = space(4)),
+        Modifier.fillMaxWidth().background(c.bg).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(WindowInsets.statusBars.asPaddingValues()).padding(top = space(1), bottom = space(2), start = space(2), end = if (strip == null) space(4) else space(2)).posterStrip(shell, strip),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
@@ -143,29 +154,45 @@ private fun ChannelHeader(shell: Shell, connection: ServerConnection, channel: C
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
         }
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceRaised), contentAlignment = Alignment.Center) {
-                IconView(if (channel.forum) Icon.ChatsTeardropFill else Icon.HashBold, 16.dp, c.muted)
-            }
+        Row(Modifier.weight(1f).posterPlate(strip != null), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
+            ServerIcon(shell, connection.server, 32.dp)
             Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Channel options") { shell.sheet = channelSheet(shell, connection, channel) }) {
                 Txt(channel.name, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
-                shell.server?.let { Txt(it.name.ifEmpty { it.host }, c.muted, 12.sp, oneLine = true) }
+                channel.description?.trim()?.let { Txt(it, if (strip == null) c.muted else c.text, 12.5.sp, oneLine = true) }
             }
         }
         newTopic?.let { NewTopicButton(it) }
+        if (readme != null) return@Row readme()
         Box(
-            Modifier.size(40.dp).clip(CircleShape).semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) {
+            Modifier.size(40.dp).clip(CircleShape).background(if (strip == null) Color.Transparent else c.surfaceRaised.copy(alpha = 0.88f)).semantics { contentDescription = "Pinned messages" }.clickable(role = Role.Button) {
                 connection.pins.remove(channel.id)
                 connection.fetchPins(channel.id)
                 shell.pinsOpen = true
             },
             contentAlignment = Alignment.Center,
-        ) { PinnedMessagesIcon(20.dp, c.muted) }
+        ) { PinnedMessagesIcon(20.dp, if (strip == null) c.muted else c.text) }
     }
 }
 
+// Scrolls to the message asked for, and gives back which one to light up for a moment.
 @Composable
-private fun MessageList(shell: Shell, connection: ServerConnection, conversation: String, messages: List<ChatMessage>, pinned: Set<String>) {
+fun lit(shell: Shell, list: LazyListState, here: Boolean = true, indexOf: (String) -> Int): String? {
+    var lit by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(shell.jumpTo, here) {
+        val id = shell.jumpTo?.takeIf { here } ?: return@LaunchedEffect
+        val at = indexOf(id)
+        if (at >= 0) {
+            lit = id
+            list.animateScrollToItem(at, -list.layoutInfo.viewportSize.height / 3)
+        }
+        shell.jumpTo = null
+    }
+    LaunchedEffect(lit) { if (lit != null) delay(2000).also { lit = null } }
+    return lit
+}
+
+@Composable
+private fun MessageList(shell: Shell, connection: ServerConnection, conversation: String, messages: List<ChatMessage>, pinned: Set<String>, below: Dp, start: @Composable () -> Unit) {
     val c = colors
     val newestFirst = messages.asReversed()
     val list = rememberLazyListState()
@@ -177,24 +204,30 @@ private fun MessageList(shell: Shell, connection: ServerConnection, conversation
     val near by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < nearPx } }
     val far by remember { derivedStateOf { list.firstVisibleItemIndex > list.layoutInfo.visibleItemsInfo.size * 2 } }
     val top by remember { derivedStateOf { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - it.visibleItemsInfo.size } } }
-    var lit by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(top, older) { if (top && older) connection.history(conversation, "older") }
+    // A page of somebody you've blocked shows nothing, so the oldest one there says when to ask again.
+    val oldest = connection.messages[conversation]?.firstOrNull()?.id
+    LaunchedEffect(top, older, oldest) { if (top && older) connection.history(conversation, "older") }
     LaunchedEffect(near, detached, connection.openedAt, shell.jumpTo) {
         // A fresh window opens scrolled to its newest row; the jump has to land before that counts as near.
         if (near && detached && connection.openedAt == null && shell.jumpTo == null) connection.history(conversation, "newer")
         if (near && !detached) connection.newBelow.remove(conversation)
     }
+    val follow = remember(list) { Follow(list) }
     LaunchedEffect(newestFirst.firstOrNull()?.id) {
         if (detached) return@LaunchedEffect
-        if (list.firstVisibleItemIndex <= 1) list.animateScrollToItem(0) else connection.newBelow[conversation] = (connection.newBelow[conversation] ?: 0) + 1
+        if (!follow.arrived(newestFirst.firstOrNull()?.sender == connection.me)) connection.newBelow[conversation] = (connection.newBelow[conversation] ?: 0) + 1
     }
-    LaunchedEffect(shell.jumpTo) {
-        val id = shell.jumpTo ?: return@LaunchedEffect
-        val at = newestFirst.indexOfFirst { it.id == id }
-        if (at >= 0) list.animateScrollToItem(at).also { lit = id }
-        shell.jumpTo = null
+    LaunchedEffect(shell.spot) {
+        val to = shell.spot?.takeIf { it.conversation == conversation } ?: return@LaunchedEffect
+        shell.spot = null
+        connection.thread = null
+        connection.chain = null
+        if (to.thread == null) return@LaunchedEffect connection.jumpTo(conversation, to.message) { shell.jumpTo = it }
+        shell.jumpTo = to.message
+        connection.threads.values.firstOrNull { it.threadId == to.thread }?.let(connection::openThread) ?: run { shell.jumpTo = null }
     }
-    LaunchedEffect(lit) { if (lit != null) delay(1500).also { lit = null } }
+    LaunchedEffect(messages.firstOrNull()?.id, messages.lastOrNull()?.id) { shell.fetchCards(connection, messages) }
+    val lit = lit(shell, list, connection.thread == null && connection.chain == null) { id -> newestFirst.indexOfFirst { it.id == id } }
     LaunchedEffect(connection.openedAt) {
         val at = connection.openedAt ?: return@LaunchedEffect
         connection.openedAt = null
@@ -205,25 +238,22 @@ private fun MessageList(shell: Shell, connection: ServerConnection, conversation
         }
     }
     val byId = remember(messages) { messages.associateBy { it.id } }
+    val places = remember(messages) { messagePlaces(messages) }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = space(2))) {
-            val places = messagePlaces(messages)
+        LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(top = space(2), bottom = below + space(2))) {
             itemsIndexed(newestFirst, key = { _, m -> m.id }) { i, message ->
-                val place = places[messages.lastIndex - i]
-                Column(Modifier.background(if (lit == message.id) c.accent.copy(alpha = 0.15f) else Color.Transparent)) {
-                    place.day?.let { DayDivider(it) }
-                    SwipeToReply(canReplyTo(message) && connection.may(message.conversation, "send_messages"), { connection.replying[message.conversation] = message }) {
-                        MessageRow(message, showHeader = place.header, reply = message.replyTo?.let { id -> @Composable { ReplyStub(byId[id]) { connection.jumpTo(conversation, id) { shell.jumpTo = it } } } }, pinned = message.id in pinned, picture = shell.picture(connection, message.sender), layout = shell.messageLayout, side = shell.ownSide, mine = message.sender == connection.me, cards = { LinkCards(shell, connection, message.links, message.conversation) }, files = { Attachments(shell, message.files) }, reactions = { ReactionChips(shell, connection, message) }, thread = connection.threads[message.id]?.takeIf { it.replies > 0 && message.threadId == null }?.let { t -> @Composable { RepliesLine(shell, connection, t) } }, links = shell.channelLinks(connection.server.host), nameColor = connection.nameColor(message.sender, colors.bg.luminance() < 0.5f), onVote = { connection.vote(message, it) }, onOpen = connection.members.firstOrNull { it.id == message.sender }?.let { m -> { shell.card = CardOpen(connection.server.host, m) } }) {
-                            shell.held = Held(message, it)
-                        }
-                    }
-                }
+                MessageView(
+                    shell, connection, message, places[messages.lastIndex - i], parent = byId[message.replyTo], pinned = message.id in pinned, lit = lit == message.id,
+                    jump = message.replyTo?.let { id -> { connection.jumpTo(conversation, id) { shell.jumpTo = it } } },
+                    reply = ({ connection.replying[message.conversation] = message }).takeIf { canReplyTo(message) && connection.may(message.conversation, "send_messages") },
+                )
             }
+            if (!older) item("start") { start() }
         }
         if (top && older) Box(Modifier.align(Alignment.TopCenter).padding(12.dp)) { Spinner(c.muted) }
         val fresh = connection.newBelow[conversation] ?: 0
         if (detached || far || fresh > 0) Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = space(2)).shadow(12.dp, CircleShape).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = below + space(2)).shadow(12.dp, CircleShape).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
                 .semantics(mergeDescendants = true) { contentDescription = if (fresh > 0) "$fresh new. Jump to latest" else "Jump to latest" }
                 .clickable(role = Role.Button) { connection.toPresent(conversation); scope.launch { list.scrollToItem(0) } }
                 .height(40.dp).padding(horizontal = 16.dp),
@@ -241,46 +271,19 @@ val MENTION = Regex("""\[([^\]]+)\]\(mention:[^)]*\)""")
 
 @Composable
 fun MessageRow(
-    message: ChatMessage,
-    showHeader: Boolean,
-    pinned: Boolean,
-    picture: ImageBitmap? = null,
-    layout: String = "cozy",
-    side: String = "left",
-    mine: Boolean = false,
-    cards: (@Composable () -> Unit)? = null,
-    files: (@Composable () -> Unit)? = null,
-    thread: (@Composable () -> Unit)? = null,
-    reactions: (@Composable () -> Unit)? = null,
-    links: ChannelLinks? = null,
-    nameColor: Color? = null,
-    reply: (@Composable () -> Unit)? = null,
-    answer: Boolean = false,
-    onVote: ((List<Int>) -> Unit)? = null,
-    onOpen: (() -> Unit)? = null,
-    onHold: (Float) -> Unit,
+    shell: Shell, connection: ServerConnection, message: ChatMessage, showHeader: Boolean, mine: Boolean, pinned: Boolean, picture: ImageBitmap?,
+    parent: ChatMessage?, answer: Boolean, thread: ThreadSummary?, jump: (() -> Unit)?, onHold: (Float) -> Unit,
 ) {
     val c = colors
     var top by remember { mutableFloatStateOf(0f) }
     val hold = Modifier.onGloballyPositioned { top = it.positionInWindow().y }
-        .pointerInput(message.id) { detectTapGestures(onLongPress = { onHold(top + it.y) }) }
-    if (message.sender == "system") {
-        return Row(
-            Modifier.fillMaxWidth().then(hold).padding(start = space(4) + 40.dp + space(3), end = space(4), top = space(1.5f), bottom = space(1.5f)),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(space(2)),
-        ) {
-            IconView(Icon.SignInBold, 14.dp, c.muted)
-            Txt(message.text.replace(MENTION, "$1"), c.muted, 14.sp)
-            messageTime(message.createdAt)?.let { Txt(it, c.muted, 12.sp) }
-        }
-    }
-    val compact = layout == "compact"
-    val bubbles = layout == "bubbles"
-    val right = mine && side == "right"
-    val face = !compact && !(bubbles && right)
-    val open = onOpen?.let { Modifier.clickable(onClickLabel = "Show card", onClick = it) } ?: Modifier
-    val avatar = @Composable { if (showHeader) Avatar(40.dp, open, picture = picture) else Spacer(Modifier.size(40.dp, 0.dp)) }
+        .onHold(message.id) { onHold(top + it.y) }
+    val compact = shell.messageLayout == "compact"
+    val right = mine && shell.ownSide == "right"
+    val face = !compact
+    val links = shell.channelLinks(connection.server.host)
+    val open = shell.cardOf(connection, message.sender)?.let { Modifier.clickable(onClickLabel = "Show card", onClick = it) } ?: Modifier
+    val avatar = @Composable { if (showHeader) Avatar(40.dp, open, picture = picture, initial = message.initial) else Spacer(Modifier.size(40.dp, 0.dp)) }
     Row(
         Modifier.fillMaxWidth().then(hold).semantics(mergeDescendants = true) {}
             .padding(start = space(4), end = space(4), top = if (showHeader) (if (compact) space(3) else space(2)) else 0.dp, bottom = 2.dp),
@@ -290,62 +293,52 @@ fun MessageRow(
         Column(
             Modifier.weight(1f),
             horizontalAlignment = if (right) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(if (bubbles) 4.dp else if (compact) 2.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 0.dp),
         ) {
-            if (answer) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconView(Icon.CheckBold, 12.dp, c.success)
-                Txt("The answer", c.success, 12.sp, weight = FontWeight.W700)
-            }
-            reply?.invoke()
+            if (answer) AnswerMark()
+            if (message.replyTo != null) ReplyStub(parent, jump)
             if (showHeader) {
                 Row(horizontalArrangement = Arrangement.spacedBy(space(2)), verticalAlignment = Alignment.Bottom) {
-                    // Your own bubbles on the right carry only the time.
-                    if (!(bubbles && right)) Txt(
+                    Txt(
                         if (compact) message.name.uppercase() else message.name,
-                        nameColor ?: if (bubbles) c.muted else c.text,
-                        if (bubbles) 13.sp else if (compact) 12.5.sp else 16.sp,
+                        connection.nameColor(message.sender, c.bg.luminance() < 0.5f) ?: c.text,
+                        if (compact) 12.5.sp else 16.sp,
                         Modifier.weight(1f, fill = false).then(open),
-                        weight = if (bubbles) FontWeight.W600 else FontWeight.W700,
-                        lineHeight = if (bubbles || compact) 17.sp else 21.sp,
+                        weight = FontWeight.W700,
+                        lineHeight = if (compact) 17.sp else 21.sp,
                         letterSpacing = if (compact) 0.7.sp else TextUnit.Unspecified,
                         oneLine = true,
                     )
-                    messageTime(message.createdAt)?.let { Txt(it, c.muted, if (compact) 11.sp else 13.sp, lineHeight = if (bubbles || compact) 17.sp else 21.sp) }
+                    if (message.bot) BotTag()
+                    messageTime(message.createdAt)?.let { Txt(it, c.muted, if (compact) 11.sp else 13.sp, lineHeight = if (compact) 17.sp else 21.sp) }
                 }
             }
-            val filesOnly = message.text.isEmpty() && (message.files.isNotEmpty() || message.poll != null)
-            if (bubbles && !filesOnly) {
-                val shape = RoundedCornerShape(Radius.md + 10.dp)
-                MessageText(
-                    message, 16.sp, 22.sp,
-                    Modifier.padding(start = if (right) 40.dp else 0.dp, end = if (right) 0.dp else 40.dp)
-                        .clip(shape).background(if (mine) c.accent.copy(alpha = 0.2f) else c.surfaceRaised).padding(10.dp),
-                    links = links,
-                )
-            } else if (!filesOnly) {
+            val filesOnly = message.cardOnly || message.text.isEmpty() && (message.files.isNotEmpty() || message.poll != null || message.cards.isNotEmpty())
+            if (!filesOnly) {
                 MessageText(message, if (compact) 16.5.sp else 16.sp, if (compact) 24.sp else 22.sp, align = if (right) TextAlign.End else TextAlign.Start, links = links)
             }
-            message.poll?.let { p -> PollCard(p) { onVote?.invoke(it) } }
-            if (message.files.isNotEmpty()) files?.invoke()
-            if (message.links.isNotEmpty()) cards?.invoke()
-            thread?.invoke()
-            if (pinned || message.edited) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp)
-            if (message.reactions.isNotEmpty()) reactions?.invoke()
+            message.poll?.let { p -> PollCard(p) { connection.vote(message, it) } }
+            if (message.files.isNotEmpty()) Attachments(shell, connection.opened(message.files, shell.sealedDir), reportOf(connection, message))
+            if (message.cards.isNotEmpty()) WebhookCards(shell, connection, message)
+            if (message.links.isNotEmpty()) Box(Modifier.onHold(message.id) { onHold(top) }) { LinkCards(shell, connection, message, mine) }
+            thread?.let { RepliesLine(shell, connection, it) }
+            if (pinned || message.edited) Txt(listOfNotNull("pinned".takeIf { pinned }, "edited".takeIf { message.edited }).joinToString(" · "), c.muted, 12.sp, Modifier.onPill())
+            if (message.reactions.isNotEmpty()) ReactionChips(shell, connection, message)
         }
         if (face && right) avatar()
     }
 }
 
 @Composable
-fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean, threadId: String? = null) {
+fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, beside: Boolean, threadId: String? = null, chain: ChainBox? = null) {
     val c = colors
-    val key = threadId?.let { "${channel.id}/$it" } ?: channel.id
+    val key = chain?.key ?: threadId?.let { "${channel.id}/$it" } ?: channel.id
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val draft = remember(connection, connection.me, key) {
         connection.composers.getOrPut(key) {
             ChannelDraft(connection.me?.takeIf { it.isNotBlank() }?.let {
-                DraftStore(context, connection.server, it, channel.id, threadId)
+                DraftStore(context, connection.server, it, channel.id, threadId ?: chain?.key)
             })
         }
     }
@@ -368,9 +361,9 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
         lifecycle.addObserver(away)
         onDispose { lifecycle.removeObserver(away); draft.flush(); stopTyping() }
     }
-    LaunchedEffect(connection, key, connection.returned[channel.id], text, editing, uploading, staged) {
-        if (threadId == null && editing == null && text.isEmpty() && !uploading && staged.isEmpty()) {
-            connection.returned.remove(channel.id)?.let { draft.text = it }
+    LaunchedEffect(connection, key, connection.returned[key], text, editing, uploading, staged) {
+        if (editing == null && text.isEmpty() && !uploading && staged.isEmpty()) {
+            connection.returned.remove(key)?.let { draft.text = it }
         }
     }
     val focus = remember { FocusRequester() }
@@ -385,9 +378,8 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
             staged = (staged + picked.filterNotNull()).take(MAX_ATTACHMENTS)
         }
     }
-    LaunchedEffect(connection, key, connection.shared[channel.id]) {
-        if (threadId != null) return@LaunchedEffect
-        val incoming = connection.shared.remove(channel.id) ?: return@LaunchedEffect
+    LaunchedEffect(connection, key, connection.shared[key]) {
+        val incoming = connection.shared.remove(key) ?: return@LaunchedEffect
         if (draft.text.isBlank()) incoming.text?.let { draft.text = it }
         take(incoming.files.map { it.uri }, true)
     }
@@ -408,9 +400,9 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
             SheetOption("Camera") { problem = null; allowCamera.launch(android.Manifest.permission.CAMERA) },
             SheetOption("Photos") { problem = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             SheetOption("Files") { problem = null; files.launch(arrayOf("*/*")) },
-        ) + listOfNotNull(SheetOption("Poll") { problem = null; connection.polling = true }.takeIf { threadId == null && connection.pollRoles != null && connection.may(channel.id, "send_messages") }))
+        ) + listOfNotNull(SheetOption("Poll") { problem = null; shell.whenTermsAgreed { connection.polling = true } }.takeIf { key == channel.id && connection.pollRoles != null && connection.may(channel.id, "send_messages") }))
     }
-    val label = if (editing != null) "Edit your message" else if (threadId != null) "Reply in thread" else "Message #${shortChannelName(channel.name)}"
+    val label = if (editing != null) "Edit your message" else if (key != channel.id) "Reply in thread" else "Message #${shortChannelName(channel.name.replace(Regex(":\\w+:\\s*"), ""))}"
     val send = {
         stopTyping()
         val body = text.trim()
@@ -418,10 +410,11 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
             connection.edit(channel.id, editing, body)
             stopEditing()
         } else if (!uploading) {
-            val replyTo = connection.replying[key]?.id
+            val replying = connection.replying[key]?.id
+            val replyTo = replying ?: chain?.newest
             val files = staged
             shell.whenTermsAgreed {
-                if (!draft.uploading && draft.text == text && files == draft.staged && replyTo == connection.replying[key]?.id) {
+                if (!draft.uploading && draft.text == text && files == draft.staged && replying == connection.replying[key]?.id) {
                     if (files.isEmpty()) {
                         if (connection.send(channel.id, body, replyTo = replyTo, threadId = threadId)) {
                             connection.replying.remove(key)
@@ -429,7 +422,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                             draft.flush()
                         } else problem = "Reconnect before sending."
                     } else {
-                        val id = draft.begin(replyTo)
+                        val id = draft.begin(replying)
                         if (!connection.send(channel.id, body, files.map { it.json }, replyTo, threadId, id)) draft.interrupt()
                     }
                 }
@@ -439,12 +432,12 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
     val bottom = if (beside) Bar.space() else 0.dp
     val shape = RoundedCornerShape(if (staged.isEmpty()) Radius.xl else 20.dp)
     Column(
-        Modifier.padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues())
+        Modifier.composerGround(editing != null || connection.replying[key] != null, space(2) + bottom + 26.dp).padding(WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues())
             .padding(start = space(3), end = space(3), bottom = space(2) + bottom),
         verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         if (editing != null) EditBar(editing, stopEditing)
-        else connection.replying[key]?.let { ReplyBar(it) { connection.replying.remove(key) } }
+        else connection.replying[key]?.let { ReplyBar(shell, it, it.sender == connection.me) { connection.replying.remove(key) } }
         Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)) {
             if (editing == null && staged.isNotEmpty()) {
                 StagedStrip(staged, uploading) { gone ->
@@ -454,7 +447,7 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
             }
             EditorTools(field, connection, channel.id, editing == null)
-            problem?.let { Txt(it, c.danger, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
+            problem?.let { Txt(it, c.dangerText, 12.5.sp, Modifier.padding(start = space(4), end = space(4), top = space(2))) }
             Row(
                 Modifier.fillMaxWidth().padding(space(1.5f)),
                 verticalAlignment = Alignment.Bottom,
@@ -468,8 +461,9 @@ fun Composer(shell: Shell, connection: ServerConnection, channel: Channel, besid
                 BasicTextField(
                     field.value,
                     field.change,
-                    Modifier.weight(1f).heightIn(max = 140.dp).focusRequester(focus).onFocusChanged { if (!it.isFocused) stopTyping() }.semantics { contentDescription = label },
-                    textStyle = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
+                    Modifier.weight(1f).keepsDrags().heightIn(max = 140.dp).focusRequester(focus).onFocusChanged { if (!it.isFocused) stopTyping() }.semantics { contentDescription = label },
+                    textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED),
+                    visualTransformation = rememberLook(16.sp),
                     cursorBrush = SolidColor(c.accent),
                     decorationBox = { inner ->
                         Box(Modifier.padding(horizontal = space(3), vertical = space(2))) {
@@ -496,8 +490,7 @@ fun TermsPrompt(shell: Shell) {
     val c = colors
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { keyboard?.hide() }
-    BackHandler { shell.declineTerms() }
-    val link = TextLinkStyles(SpanStyle(color = c.accent, textDecoration = TextDecoration.Underline))
+    val link = TextLinkStyles(SpanStyle(color = c.accentText, textDecoration = TextDecoration.Underline))
     val agree = buildAnnotatedString {
         append("Please agree to the ")
         withLink(LinkAnnotation.Url(TERMS_URL, link)) { append("Terms of Use") }
@@ -506,15 +499,8 @@ fun TermsPrompt(shell: Shell) {
         append(".")
     }
     val body = TextStyle(color = c.muted, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = Atkinson, lineHeightStyle = UNTRIMMED)
-    Box(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.declineTerms() }.padding(space(5)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(Radius.lg))
-                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
-            verticalArrangement = Arrangement.spacedBy(space(3)),
-        ) {
+    BottomSheet({ shell.declineTerms() }) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
             Txt("Before you post", c.text, 18.sp, weight = FontWeight.W600)
             BasicText(agree, style = body)
             Txt("Abusive content and abusive people aren’t tolerated. You can report both, and block anyone who bothers you.", c.muted, 15.sp, lineHeight = 21.sp)

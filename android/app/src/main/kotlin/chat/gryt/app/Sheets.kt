@@ -1,7 +1,14 @@
 package chat.gryt.app
 
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.core.EaseOut
 import android.content.ClipboardManager
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -21,14 +28,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,16 +71,34 @@ val Scrim = Color(0, 0, 0, 153)
 @Composable
 fun ServerSwitcher(shell: Shell) {
     val c = colors
-    val progress by animateFloatAsState(if (shell.switcherOpen) 1f else 0f, tween(250), label = "drawer")
-    if (progress == 0f) return
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = maxWidth * 0.74f
+    // Where a finger pushing it back in has it.
+    var held by remember { mutableStateOf<Float?>(null) }
+    val out = animateFloatAsState(if (shell.switcherOpen) held ?: 1f else shell.switcherPull, if (held != null || shell.switcherPull > 0f) snap() else tween(250, easing = EaseOut), label = "drawer")
+    val there by remember { derivedStateOf { out.value > 0f } }
+    if (!there) return
+    val push = Modifier.pointerInput(Unit) {
+        val speed = VelocityTracker()
+        val reach = size.width * DRAWER
+        detectHorizontalDragGestures(
+            onDragStart = { speed.resetTracking(); held = out.value },
+            onDragEnd = {
+                if (leaves((1 - (held ?: 1f)) * reach, -speed.calculateVelocity().x, reach)) shell.switcherOpen = false
+                held = null
+            },
+            onDragCancel = { held = null },
+        ) { change, dx ->
+            speed.addPointerInputChange(change)
+            held = ((held ?: 1f) + dx / reach).coerceIn(0f, 1f)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (shell.switcherOpen) push else Modifier)) {
+        val width = maxWidth * DRAWER
         Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = progress }.background(Scrim)
+            Modifier.fillMaxSize().graphicsLayer { alpha = out.value }.background(Scrim)
                 .clickable(remember { MutableInteractionSource() }, null) { shell.switcherOpen = false },
         )
         Column(
-            Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = -(1 - progress) * width.toPx() }
+            Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = -(1 - out.value) * width.toPx() }
                 .background(c.surface).drawBehind { drawLine(c.border, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) }
                 .clickable(remember { MutableInteractionSource() }, null) {}
                 .padding(WindowInsets.systemBars.asPaddingValues()),
@@ -123,7 +144,7 @@ private fun ServerRow(shell: Shell, server: JoinedServer, active: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        ServerIcon(48.dp, if (active) Modifier.border(2.dp, c.text, RoundedCornerShape(Radius.md)) else Modifier)
+        ServerIcon(shell, server, 48.dp, if (active) Modifier.border(2.dp, c.text, RoundedCornerShape(Radius.md)) else Modifier)
         Column(Modifier.weight(1f)) {
             Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700)
             Txt(server.host, c.muted, 14.sp, oneLine = true)
@@ -157,44 +178,36 @@ fun serverMenu(shell: Shell, server: JoinedServer) {
     val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
     val settings = SheetOption("Server settings") { shell.openSettings() }
         .takeIf { server.host == shell.activeHost && pagesFor(shell.connection?.rights.orEmpty()).isNotEmpty() }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, read, copy, leave))
+    val create = SheetOption("Create channel") { shell.channelEditing = ChannelEditing() }.takeIf { server.host == shell.activeHost && shell.connection?.managesChannels == true }
+    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, create, read, copy, leave))
 }
 
 @Composable
 fun ActionSheet(shell: Shell, sheet: Sheet) {
     val c = colors
-    val card = RoundedCornerShape(Radius.lg)
-    val dismiss = remember { MutableInteractionSource() }
-    Column(
-        Modifier.fillMaxSize().background(Scrim).clickable(dismiss, null) { shell.dismissSheet() }
-            .padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)),
-        verticalArrangement = Arrangement.spacedBy(space(2), Alignment.Bottom),
-    ) {
-        Column(Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card).clickable(remember { MutableInteractionSource() }, null) {}) {
-            Column(
-                Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-                    .padding(horizontal = space(4), vertical = space(3)),
-                verticalArrangement = Arrangement.spacedBy(space(1)),
+    BottomSheet({ shell.dismissSheet() }) {
+        Column(
+            Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+                .padding(horizontal = space(4), vertical = space(3)),
+            verticalArrangement = Arrangement.spacedBy(space(1)),
+        ) {
+            Txt(sheet.title, c.text, 16.sp, weight = FontWeight.W700)
+            sheet.message?.let { Txt(it, c.muted, 13.5.sp, lineHeight = 19.sp) }
+        }
+        sheet.options.forEachIndexed { i, option ->
+            Box(
+                Modifier.fillMaxWidth().drawBehind { if (i > 0) drawLine(c.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
+                    .clickable {
+                        shell.sheet = null
+                        option.run()
+                    }.padding(space(4)),
             ) {
-                Txt(sheet.title, c.text, 16.sp, weight = FontWeight.W700)
-                sheet.message?.let { Txt(it, c.muted, 13.5.sp, lineHeight = 19.sp) }
-            }
-            sheet.options.forEachIndexed { i, option ->
-                Box(
-                    Modifier.fillMaxWidth().drawBehind { if (i > 0) drawLine(c.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
-                        .clickable {
-                            shell.sheet = null
-                            option.run()
-                        }.padding(space(4)),
-                ) {
-                    Txt(option.label, if (option.destructive) c.danger else c.text, 16.sp, weight = if (option.destructive) FontWeight.W600 else FontWeight.W500)
-                }
+                Txt(option.label, if (option.destructive) c.dangerText else c.text, 16.sp, weight = if (option.destructive) FontWeight.W600 else FontWeight.W500)
             }
         }
         Box(
-            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card).clickable { shell.dismissSheet() }.padding(vertical = space(4)),
-            contentAlignment = Alignment.Center,
-        ) { Txt("Cancel", c.text, 16.sp, weight = FontWeight.W600) }
+            Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }.clickable { shell.dismissSheet() }.padding(space(4)),
+        ) { Txt("Cancel", c.muted, 16.sp, weight = FontWeight.W600) }
     }
 }
 
@@ -207,19 +220,8 @@ fun AddServerSheet(shell: Shell) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     DisposableEffect(Unit) { onDispose { shell.stopLooking() } }
-    val card = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxSize().background(Color(5, 6, 10, 158))
-            .clickable(remember { MutableInteractionSource() }, null) { shell.addServerOpen = false }
-            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues())
-            .padding(start = space(3.5f), end = space(3.5f), top = space(3), bottom = space(3.5f)),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)
-                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
-            verticalArrangement = Arrangement.spacedBy(space(3.5f)),
-        ) {
+    BottomSheet({ shell.addServerOpen = false }) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3.5f))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt("Add a server", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
                 Box(Modifier.size(34.dp).clickable { shell.addServerOpen = false }, contentAlignment = Alignment.Center) {
@@ -250,7 +252,7 @@ fun AddServerSheet(shell: Shell) {
                         .clickable {
                             val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
                             val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                            if (!text.isNullOrBlank()) input = text.trim()
+                            if (text.isNullOrBlank()) shell.show("Nothing to paste. Copy an invite link first.") else input = text.trim()
                         }.padding(horizontal = space(3)),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -302,16 +304,10 @@ fun AddServerSheet(shell: Shell) {
 @Composable
 fun Welcome(shell: Shell) {
     val c = colors
-    Box(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.completeWelcome() }.padding(space(5)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(c.surfaceRaised)
-                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
-        ) {
+    BottomSheet({ shell.completeWelcome() }) {
+        Column(Modifier.padding(SheetPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {
-                Avatar(44.dp)
+                Avatar(44.dp, picture = shell.owl("Sivert"))
                 Column {
                     Txt("Sivert", c.text, 14.sp, weight = FontWeight.W600)
                     Txt("Maintains Gryt", c.muted, 12.sp)

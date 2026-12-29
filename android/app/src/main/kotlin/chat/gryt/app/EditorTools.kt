@@ -7,12 +7,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
+import chat.gryt.core.GrytSession
 import java.util.UUID
 
 internal class Editor(val value: TextFieldValue, val change: (TextFieldValue) -> Unit)
@@ -28,47 +40,41 @@ internal fun rememberEditor(connection: ServerConnection, key: String, edit: Str
     }
 }
 
-private val inline = mapOf("Bold" to "**", "Italic" to "*", "Strike" to "~~", "Code" to "`")
-private val lines = mapOf("H1" to "# ", "H2" to "## ", "H3" to "### ", "List" to "- ", "Numbered" to "1. ", "Quote" to "> ")
+private val formats = listOf(
+    "Bold" to "bold", "Italic" to "italic", "Strike" to "strike", "Code" to "code", "Link" to "link",
+    "H1" to "h1", "H2" to "h2", "H3" to "h3", "List" to "list", "Numbered" to "olist", "Quote" to "quote",
+)
 
-internal fun formatted(value: TextFieldValue, format: String): TextFieldValue {
-    if (value.composition != null) return value
-    val text = value.text
-    val start = value.selection.min
-    val end = value.selection.max
-    val breaks = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
-    if (!breaks.isBoundary(start) || !breaks.isBoundary(end)) return value
-    val left = text.take(start)
-    val right = text.drop(end)
-    val selected = text.substring(start, end)
-    inline[format]?.let { mark ->
-        val run = minOf(left.takeLastWhile { it == '*' }.length, right.takeWhile { it == '*' }.length)
-        val remove = if (mark == "*") run % 2 == 1 else left.endsWith(mark) && right.startsWith(mark)
-        val at = if (remove) start - mark.length else start + mark.length
-        val result = if (remove) left.dropLast(mark.length) + selected + right.drop(mark.length) else left + mark + selected + mark + right
-        return TextFieldValue(result, TextRange(at, at + selected.length))
-    }
-    if (format == "Link") {
-        val close = right.indexOf(')')
-        if (left.endsWith('[') && right.startsWith("](") && close >= 2) {
-            return TextFieldValue(left.dropLast(1) + selected + right.drop(close + 1), TextRange(start - 1, end - 1))
-        }
-        return TextFieldValue("$left[$selected]()$right", TextRange(end + 3))
-    }
-    val prefix = lines[format] ?: return value
-    val from = left.lastIndexOf('\n') + 1
-    val to = text.indexOf('\n', end).takeIf { it >= 0 } ?: text.length
-    val block = text.substring(from, to).split('\n')
-    val remove = block.filter { it.isNotBlank() }.all { it.startsWith(prefix) }
-    val replacement = block.joinToString("\n") {
-        when {
-            it.isBlank() -> it
-            remove -> it.drop(prefix.length)
-            prefix.startsWith('#') -> prefix + it.replaceFirst(Regex("^#{1,3} "), "")
-            else -> prefix + it
+private fun formatted(value: TextFieldValue, format: String): TextFieldValue {
+    val made = GrytSession.ask(JSONObject(mapOf("type" to "editor_format", "text" to value.text, "start" to value.selection.min, "end" to value.selection.max, "format" to format)))
+    return if (made?.optString("type") != "editor_format") value else TextFieldValue(made.getString("text"), TextRange(made.getInt("start"), made.getInt("end")))
+}
+
+// The words as they'll look when sent, with their marks faded.
+@Composable
+internal fun rememberLook(size: TextUnit): VisualTransformation {
+    val c = colors
+    return remember(c, size) {
+        VisualTransformation { plain ->
+            val runs = GrytSession.ask(JSONObject(mapOf("type" to "editor_look", "text" to plain.text)))?.optJSONArray("runs")?.objects().orEmpty()
+            val drawn = if (runs.isEmpty()) plain else buildAnnotatedString {
+                append(plain)
+                runs.forEach { r ->
+                    val style = SpanStyle(
+                        color = if (r.getBoolean("mark")) c.text.copy(alpha = 0.4f) else if (r.getBoolean("link")) c.accentText else Color.Unspecified,
+                        // Every size given is another span to lay out, on each key.
+                        fontSize = r.getDouble("size").let { if (it == 1.0) TextUnit.Unspecified else size * it },
+                        fontWeight = if (r.getBoolean("bold")) FontWeight.W700 else null,
+                        fontStyle = if (r.getBoolean("italic")) FontStyle.Italic else null,
+                        fontFamily = if (r.getBoolean("code")) FontFamily.Monospace else null,
+                        textDecoration = if (r.getBoolean("strike")) TextDecoration.LineThrough else null,
+                    )
+                    addStyle(style, r.getInt("at"), r.getInt("at") + r.getInt("len"))
+                }
+            }
+            TransformedText(drawn, OffsetMapping.Identity)
         }
     }
-    return TextFieldValue(text.replaceRange(from, to, replacement), TextRange(from, from + replacement.length))
 }
 
 @Composable
@@ -77,8 +83,8 @@ internal fun EditorTools(field: Editor, connection: ServerConnection, channel: S
     if (value.composition != null) return
     if (!value.selection.collapsed) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for (label in inline.keys + "Link" + lines.keys) {
-                Txt(label, colors.accent, 14.sp, Modifier.clickable(role = Role.Button) { field.change(formatted(value, label)) }.padding(12.dp))
+            for ((label, format) in formats) {
+                Txt(label, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { field.change(formatted(value, format)) }.padding(12.dp))
             }
         }
         return
@@ -107,7 +113,7 @@ internal fun EditorTools(field: Editor, connection: ServerConnection, channel: S
     }
     var confirming by remember(id) { mutableStateOf<String?>(null) }
     val picks = if (sigil == ':') {
-        connection.emojiResults?.takeIf { it.first == query }?.second?.take(15)?.map { it.n to (it.e + " ") }.orEmpty()
+        connection.emojiResults?.takeIf { it.first == query }?.second?.take(15)?.map { (if (it.e.startsWith(":")) it.n else "${it.e}  ${it.n}") to (it.e + " ") }.orEmpty()
     } else {
         connection.suggestions[id]?.optJSONArray("items")?.objects()?.map {
             val label = it.getString("name")
@@ -118,7 +124,7 @@ internal fun EditorTools(field: Editor, connection: ServerConnection, channel: S
     if (picks.isEmpty()) return
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         for ((name, insert) in picks) {
-            Txt(if (confirming == insert) "Tap again to mention $name" else name, colors.accent, 14.sp, Modifier.clickable(role = Role.Button) {
+            Txt(if (confirming == insert) "Tap again to mention $name" else name, colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) {
                 if (insert in listOf("[@everyone](mention:everyone) ", "[@here](mention:here) ") && confirming != insert) {
                     confirming = insert
                 } else {

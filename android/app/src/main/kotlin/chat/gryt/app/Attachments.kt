@@ -1,20 +1,39 @@
 package chat.gryt.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,14 +46,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -45,45 +76,42 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
-fun Attachments(shell: Shell, files: List<MessageFile>) {
+fun Attachments(shell: Shell, files: List<MessageFile>, report: (() -> Unit)? = null) {
     var open by remember { mutableStateOf<Int?>(null) }
     val pictures = files.filter { it.state == "image" }
     Column(Modifier.padding(top = space(2)), verticalArrangement = Arrangement.spacedBy(space(2))) {
         for (file in files) when (file.state) {
             // Two or more pictures go in one gallery, where the first of them would be.
             "image" -> if (pictures.size < 2) Picture(shell, file) { open = 0 } else if (file == pictures[0]) Gallery(shell, pictures) { open = it }
-            "video" -> Clip(file)
+            "voice" -> file.voice?.let { VoiceNoteView(shell, file, it, Modifier.background(colors.surfaceRaised, RoundedCornerShape(Radius.full)).padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) }
+            "video" -> Clip(shell, file)
             "image_deleted", "deleted" -> DeletedFile(file)
             "checking" -> Checking(file)
             "refused" -> FileCard(file, "Couldn't be used")
             else -> FileCard(file)
         }
     }
-    open?.let { Lightbox(shell, pictures, it) { open = null } }
+    open?.let { Lightbox(shell, pictures, it, report) { open = null } }
 }
 
 // The phone app's imageBox: a 4:3 guess when the upload has no dimensions.
@@ -93,22 +121,40 @@ private fun box(file: MessageFile, available: Float = 300f): Pair<Dp, Dp> {
     return (file.width * scale).roundToInt().dp to (file.height * scale).roundToInt().dp
 }
 
-// A video plays in the row with the system's own controls, and goes full screen from there.
+// A still with a play button. A tap plays it in the row with the system's own controls, and full screen from there.
 @Composable
-private fun Clip(file: MessageFile) {
+private fun Clip(shell: Shell, file: MessageFile) {
     val (w, h) = if (file.width > 0 && file.height > 0) box(file) else 300.dp to 169.dp
+    var link by remember(file.id) { mutableStateOf<String?>(null) }
     var full by remember { mutableStateOf(false) }
-    Box(Modifier.size(w, h).background(colors.surfaceRaised)) {
-        if (file.full != null) Video(file, Modifier.fillMaxSize())
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
-                .clickable(role = Role.Button) { full = true }.semantics { contentDescription = "Full screen" },
-            contentAlignment = Alignment.Center,
-        ) { IconView(Icon.CornersOutFill, 18.dp, Color.White) }
+    var failed by remember(file.id) { mutableStateOf(false) }
+    if (failed) return FileCard(file, "This phone can’t play it")
+    Box(Modifier.size(w, h).clip(RoundedCornerShape(Radius.md)).background(Color.Black)) {
+        val playing = link
+        if (playing == null) {
+            file.url?.takeIf { it != file.full }?.let { shell.image(it, PICTURE) }?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            Box(
+                Modifier.fillMaxSize().semantics { contentDescription = "Play ${file.name}" }.clickable(role = Role.Button) {
+                    val url = file.full
+                    if (url == null) shell.show("Still getting it") else shell.freshLink(url) { link = it ?: url }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(56.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) { IconView(Icon.PlayFill, 24.dp, Color.White) }
+            }
+        } else {
+            Video(playing, file.name, Modifier.fillMaxSize()) { failed = true }
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
+                    .clickable(role = Role.Button) { full = true }.semantics { contentDescription = "Full screen" },
+                contentAlignment = Alignment.Center,
+            ) { IconView(Icon.CornersOutFill, 18.dp, Color.White) }
+        }
     }
-    if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+    val playing = link
+    if (full && playing != null) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (file.full != null) Video(file, Modifier.fillMaxSize())
+            Video(playing, file.name, Modifier.fillMaxSize()) { full = false }
             Box(
                 Modifier.align(Alignment.TopEnd).padding(space(4)).size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))
                     .clickable(role = Role.Button) { full = false }.semantics { contentDescription = "Close" },
@@ -119,28 +165,40 @@ private fun Clip(file: MessageFile) {
 }
 
 @Composable
-private fun Video(file: MessageFile, modifier: Modifier) = AndroidView(
+private fun Video(url: String, name: String, modifier: Modifier, onFail: () -> Unit) = AndroidView(
     { context ->
         VideoView(context).apply {
             setMediaController(MediaController(context).also { it.setAnchorView(this) })
-            // true stops the system's "Can't play this video" dialog; the tile stays blank, as in the TS app.
-            setOnErrorListener { _, _, _ -> true }
-            setVideoURI(Uri.parse(file.full))
-            seekTo(1)
+            setOnErrorListener { _, _, _ -> onFail(); true }
+            setVideoURI(Uri.parse(url))
+            start()
         }
     },
-    modifier.semantics { contentDescription = file.name },
+    modifier.semantics { contentDescription = name },
     onRelease = { it.stopPlayback() },
 )
+
+// The colours of a picture that's on its way, softly pulsing in its place, and the picture fading in over them, as on desktop.
+@Composable
+fun Revealing(image: ImageBitmap?, blur: String?, name: String?, modifier: Modifier) = Box(modifier) {
+    val shown by animateFloatAsState(if (image == null) 0f else 1f, tween(200))
+    if (shown < 1f) {
+        val under = remember(blur) { blur?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
+        // One that hasn't come by now isn't coming, and a pulse keeps the screen drawing.
+        val late by produceState(false) { delay(20_000); value = true }
+        val pulse = if (late) null else rememberInfiniteTransition(label = "pulse").animateFloat(1f, 0.6f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+        val fill = Modifier.matchParentSize().graphicsLayer { alpha = pulse?.value ?: 1f }
+        if (under == null) Box(fill.background(colors.surfaceRaised)) else Image(under, null, fill, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.High)
+    }
+    image?.let { Image(it, name, Modifier.matchParentSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop) }
+}
 
 @Composable
 fun Picture(shell: Shell, file: MessageFile, size: Pair<Dp, Dp> = box(file), onTap: () -> Unit) {
     val (w, h) = size
     val shape = RoundedCornerShape(Radius.md)
-    val image = shell.image(file.url)
-    val modifier = Modifier.size(w, h).clip(shape).background(colors.surfaceRaised)
-    if (image == null) Box(modifier)
-    else Image(image, file.name, modifier.clickable(role = Role.Button, onClick = onTap), contentScale = ContentScale.Crop)
+    val image = shell.movingImage(file.url, PICTURE)
+    Revealing(image, file.blur, file.name, Modifier.size(w, h).clip(shape).then(if (image == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onTap)))
 }
 
 // The desktop's shape: the first picture's, kept between 4:5 and 16:9, with the next one peeking in.
@@ -217,7 +275,7 @@ private fun DeletedFile(file: MessageFile) {
 }
 
 @Composable
-private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, onClose: () -> Unit) {
+private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, report: (() -> Unit)?, onClose: () -> Unit) {
     val context = LocalContext.current
     val pager = rememberPagerState(start) { files.size }
     var zoomed by remember(pager.currentPage, files[pager.currentPage].full) { mutableStateOf(false) }
@@ -225,9 +283,9 @@ private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, onClose
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { i ->
                 Box(Modifier.fillMaxSize()) {
-                    val image = shell.image(files[i].full)
+                    val image = shell.movingImage(files[i].full)
                     if (image == null) Box(Modifier.align(Alignment.Center)) { Spinner(Color.White) }
-                    else androidx.compose.runtime.key(files[i].full, image, pager.currentPage == i) {
+                    else androidx.compose.runtime.key(files[i].full, pager.currentPage == i) {
                         Zoomable(image, files[i].name, onClose) { zoomed = it }
                     }
                 }
@@ -237,8 +295,24 @@ private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, onClose
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (files.size > 1) Txt("${pager.currentPage + 1} of ${files.size}", Color.White.copy(alpha = 0.6f), 12.sp)
                 }
-                Chrome(Icon.ShareFill, "Share") { shell.image(files[pager.currentPage].full)?.let { context.sharePicture(it.asAndroidBitmap(), files[pager.currentPage].name) } }
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    Chrome(Icon.DotsThreeVerticalBold, "More for this picture") { more = true }
+                    if (more) Popup(Alignment.TopEnd, onDismissRequest = { more = false }, properties = PopupProperties(focusable = true)) {
+                        val file = files[pager.currentPage]
+                        val item: @Composable (String, Boolean, () -> Unit) -> Unit = { label, danger, run ->
+                            Txt(label, if (danger) colors.dangerText else colors.text, 16.sp, Modifier.fillMaxWidth().clickable(role = Role.Button) { more = false; run() }.padding(horizontal = 16.dp, vertical = 13.dp))
+                        }
+                        Column(Modifier.width(200.dp).clip(RoundedCornerShape(18.dp)).background(colors.surfaceRaised).border(1.dp, colors.border, RoundedCornerShape(18.dp))) {
+                            item("Copy image", false) { shell.copyPicture(context, file) }
+                            item("Save image", false) { shell.savePictures(context, listOf(file)) }
+                            item("Share", false) { shell.withPicture(file) { it?.let { p -> context.sharePicture(p, file.name) } } }
+                            report?.let { item("Report", true) { onClose(); it() } }
+                        }
+                    }
+                }
             }
+            ToastView(shell)
         }
     }
 }
@@ -294,9 +368,45 @@ private fun Zoomable(image: ImageBitmap, name: String, onClose: () -> Unit, onZo
 }
 
 // Drawn out as a PNG for the share sheet, since the picture only exists here as pixels.
-private fun Context.sharePicture(bitmap: Bitmap, name: String) {
+private suspend fun Context.drawnOut(bitmap: Bitmap, name: String): Uri = withContext(Dispatchers.Default) {
     val file = File(File(cacheDir, "shared").apply { mkdirs() }, name.substringBeforeLast('.') + ".png")
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, shareable(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    shareable(file)
+}
+
+// The full picture may still be on its way.
+fun Shell.withPicture(file: MessageFile, then: suspend (Bitmap?) -> Unit) {
+    scope.launch { then(withTimeoutOrNull(15_000) { snapshotFlow { wholeImage(file.full) }.filterNotNull().first() }?.asAndroidBitmap()) }
+}
+
+fun Shell.copyPicture(context: Context, file: MessageFile) = withPicture(file) { picture ->
+    if (picture == null) return@withPicture show("Couldn’t copy the image")
+    val uri = context.drawnOut(picture, file.name)
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, "Image", uri))
+    show("Image copied")
+}
+
+fun Shell.savePictures(context: Context, files: List<MessageFile>) {
+    var (left, saved) = files.size to 0
+    for (file in files) withPicture(file) { picture ->
+        if (picture != null && runCatching { context.save(picture, file.name) }.getOrDefault(false)) saved++
+        if (--left == 0) show(if (saved == 0) "Couldn’t save the image" else if (saved < files.size) "Saved $saved of ${files.size} images" else if (saved == 1) "Image saved" else "$saved images saved")
+    }
+}
+
+// Before Android 10 saving here needs a storage permission, so those hand the picture to another app instead.
+private suspend fun Context.save(picture: Bitmap, name: String): Boolean {
+    if (Build.VERSION.SDK_INT < 29) return sharePicture(picture, name).let { true }
+    val about = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name.substringBeforeLast('.') + ".png")
+        put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Gryt")
+    }
+    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about) ?: return false
+    return contentResolver.openOutputStream(uri)?.use { withContext(Dispatchers.Default) { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } } == true
+}
+
+private suspend fun Context.sharePicture(bitmap: Bitmap, name: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, drawnOut(bitmap, name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     startActivity(Intent.createChooser(send, null))
 }

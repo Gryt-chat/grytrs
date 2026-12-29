@@ -90,6 +90,11 @@ class TourScript(j: JSONObject) {
     val bye: String = j.getString("bye")
     val ownerHello: String = j.getString("owner_hello")
     val ownerBye: String = j.getString("owner_bye")
+    val ownerLater: String = j.getString("later")
+    val firstAsk: String = j.getString("first_ask")
+    val firstLater: String = j.getString("first_later")
+    val notNow: String = j.getString("not_now")
+    val show: String = j.getString("show")
     val halo = j.getDouble("halo").toFloat()
     val settle = j.getLong("settle_ms")
     val poll = j.getLong("poll_ms")
@@ -165,7 +170,8 @@ fun TourOverlay(shell: Shell, kind: TourKind) {
     val still = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(Size.Zero) }
-    var ready by remember { mutableStateOf(false) }
+    var later by remember { mutableStateOf(false) }
+    val asks = remember { shell.tourAsks }
     var index by remember { mutableIntStateOf(0) }
     var rect by remember { mutableStateOf<Rect?>(null) }
     var waving by remember { mutableStateOf(true) }
@@ -184,14 +190,7 @@ fun TourOverlay(shell: Shell, kind: TourKind) {
     }
 
     LaunchedEffect(Unit) {
-        if (kind == TourKind.First) {
-            delay(script.promptGrace)
-            while (shell.pushAsking != null || !shell.foreground) delay(300)
-        }
-        ready = true
-    }
-    LaunchedEffect(ready) {
-        if (!ready) return@LaunchedEffect
+        if (asks) return@LaunchedEffect
         delay(if (still) 0 else script.helloMs)
         waving = false
     }
@@ -233,20 +232,19 @@ fun TourOverlay(shell: Shell, kind: TourKind) {
         delay(450)
         shell.finishTour()
     }
-    BackHandler(ready) { if (bye) shell.finishTour() else bye = true }
+    BackHandler { if (bye) shell.finishTour() else bye = true }
 
     val lit = if (arrived && !bye) rect else null
-    var said = if (waving) Line("hello", if (kind == TourKind.Owner) script.ownerHello else script.hello) else null
+    var said = if (waving) Line("hello", if (kind == TourKind.Owner) script.ownerHello else if (asks) script.firstAsk else script.hello) else null
     if (lit != null) said = Line(step.id, step.title, step.body)
-    if (bye) said = Line("bye", if (kind == TourKind.Owner) script.ownerBye else script.bye)
+    if (bye) said = Line("bye", if (later) (if (kind == TourKind.Owner) script.ownerLater else script.firstLater) else if (kind == TourKind.Owner) script.ownerBye else script.bye)
     val cut = lit?.inflate(script.halo)
     val c = colors
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.positionInWindow(); box = it.size.toSize() / density }
-            .then(if (ready) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } } else Modifier),
+            .then(if (bye) Modifier else Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }),
     ) {
-        if (!ready) return@Box
         Canvas(Modifier.fillMaxSize()) {
             val corner = CornerRadius(Radius.md.toPx())
             val hole = cut?.let { Rect(it.left * density, it.top * density, it.right * density, it.bottom * density) }
@@ -256,6 +254,10 @@ fun TourOverlay(shell: Shell, kind: TourKind) {
         GuideOwl(
             script, rect, said, if (waving || bye) "happy" else step.mood, (waving || bye) && !still, step.point, focusing && !bye, gone, box, still,
         ) {
+            if (asks && waving && !bye) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GrytButton(script.notNow, Tone.Neutral, size = ButtonSize.Small) { later = true; bye = true }
+                GrytButton(script.show, size = ButtonSize.Small) { waving = false }
+            }
             if (lit != null) {
                 Row(
                     Modifier.clip(RoundedCornerShape(Radius.full)).background(c.surfaceRaised).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

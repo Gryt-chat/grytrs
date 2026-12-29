@@ -1,19 +1,10 @@
 package chat.gryt.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -63,7 +54,9 @@ fun banListOf(e: JSONObject) = BanList(
 fun moderationOptions(shell: Shell, conn: ServerConnection, member: Member): List<SheetOption> {
     val actions = conn.memberActions?.takeIf { it.id == member.id } ?: return emptyList()
     val open = { kind: ModKind -> shell.moderating = Moderating(kind, member.id, member.name) }
-    return actions.items.map { item ->
+    // A private chat isn't the server's to moderate.
+    val items = if (shell.tab == Tab.Messages && shell.openDm != null) emptyList() else actions.items
+    return items.map { item ->
         SheetOption(item.label, item.danger) {
             when (item.kind) {
                 "mute" -> conn.ask(JSONObject(mapOf("type" to "server_mute", "server_user_id" to member.id, "muted" to !item.on)))
@@ -97,16 +90,8 @@ fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
         ModKind.Report -> reason.isNotBlank() && reason.trim().length <= 1000
         else -> true
     }
-    Column(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.moderating = null }.imePadding(),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        val shape = RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(c.surface).clickable(remember { MutableInteractionSource() }, null) {}
-                .padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(5)),
-            verticalArrangement = Arrangement.spacedBy(space(3)),
-        ) {
+    BottomSheet({ shell.moderating = null }) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
             Txt(title, c.text, 19.sp, weight = FontWeight.W700)
             Txt(text, c.muted, 14.sp, lineHeight = 20.sp)
             when (target.kind) {
@@ -178,7 +163,7 @@ private fun BanRow(conn: ServerConnection, ban: Ban) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
                     Txt(who, c.text, 14.sp, weight = FontWeight.W600, oneLine = true)
-                    val tone = if (ban.expiresMs == null) c.danger else c.muted
+                    val tone = if (ban.expiresMs == null) c.dangerText else c.muted
                     Box(Modifier.clip(RoundedCornerShape(Radius.full)).border(1.dp, if (ban.expiresMs == null) c.danger else c.border, RoundedCornerShape(Radius.full)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Txt(length, tone, 11.sp, weight = FontWeight.W600)
                     }

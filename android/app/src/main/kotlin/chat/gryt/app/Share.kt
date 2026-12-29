@@ -5,31 +5,20 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
@@ -73,17 +62,8 @@ private fun nameOf(context: Context, uri: Uri): String? = try {
 fun ShareSheet(shell: Shell, share: IncomingShare) {
     val c = colors
     val card = RoundedCornerShape(26.dp)
-    BackHandler { shell.share = null }
-    Column(
-        Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null) { shell.share = null }
-            .padding(WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues()).padding(space(3.5f)),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().clip(card).background(c.surface).border(1.dp, c.border, card)
-                .clickable(remember { MutableInteractionSource() }, null) {}.padding(space(5)),
-            verticalArrangement = Arrangement.spacedBy(space(3)),
-        ) {
+    BottomSheet({ shell.share = null }, 0.6f) {
+        Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt("Share to", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
                 Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button) { shell.share = null }, contentAlignment = Alignment.Center) {
@@ -95,7 +75,7 @@ fun ShareSheet(shell: Shell, share: IncomingShare) {
                 share.files.forEach { Txt(it.name ?: "A file", c.muted, 13.sp, oneLine = true) }
             }
             val ready = shell.servers.mapNotNull { s -> shell.connections[s.host]?.let { s to it } }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 if (ready.all { (_, conn) -> conn.channels.isEmpty() }) {
                     item { Txt(if (shell.servers.isEmpty()) "Add a server first, then share again." else "Waiting for your servers to connect…", c.muted, 13.sp, Modifier.padding(vertical = space(2))) }
                 }

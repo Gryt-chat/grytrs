@@ -27,6 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -62,12 +66,26 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.Lang
+import chat.gryt.core.Language
+import chat.gryt.core.tr
 
 enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer }
 
 @Composable
 fun YouScreen(shell: Shell) {
-    when (shell.youPage) {
+    val page = shell.youPage
+    val backs = shell.tab == Tab.You && shell.bare
+    Box(Modifier.fillMaxSize()) {
+        YouHome(shell)
+        SlidePage(if (page == YouPage.ThemeEditor) YouPage.Theme else page, { it }, { shell.youPage = null }, backs) { YouPageScreen(shell, it) }
+        SlidePage(page.takeIf { it == YouPage.ThemeEditor }, { it }, { shell.youPage = YouPage.Theme }, backs) { YouPageScreen(shell, it) }
+    }
+}
+
+@Composable
+private fun YouPageScreen(shell: Shell, page: YouPage) {
+    when (page) {
         YouPage.Privacy -> PrivacyScreen(shell)
         YouPage.Identity -> IdentityScreen(shell)
         YouPage.Devices -> DevicesScreen(shell)
@@ -78,7 +96,6 @@ fun YouScreen(shell: Shell) {
         YouPage.Notifications -> NotificationsScreen(shell)
         YouPage.MicTest -> MicTestScreen(shell)
         YouPage.AuthServer -> AuthServerScreen(shell)
-        null -> YouHome(shell)
     }
 }
 
@@ -127,8 +144,18 @@ private fun YouHome(shell: Shell) {
         YouGroup("Appearance") {
             for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
         }
+        // One language and there's nothing to choose.
+        if (Lang.languages.size > 1) YouGroup(tr("Language")) {
+            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, null, shell.language == code) { shell.pickLanguage(code) }
+        }
+        if (GrytEmoji.supported) YouGroup("Emoji style") {
+            ChoiceRow("Gryt", "The same on every computer and phone.", GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }
+            ChoiceRow("System", "The ones that come with your phone.", !GrytEmoji.on, { EmojiChoicePreview(false) }) { shell.pickEmojiStyle(false) }
+            Txt(EMOJI_CREDIT, colors.muted, 12.sp, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), lineHeight = 16.sp)
+        }
         YouGroup("Theme") {
             YouRow("Theme", shell.themeName, Icon.PaletteFill) { shell.youPage = YouPage.Theme }
+            SwitchRow("Show conversation themes", "Turn it off to see every conversation in your own colours.", shell.showDmThemes) { shell.pickShowDmThemes(it) }
         }
         YouGroup("Advanced") {
             YouRow("Auth server", shell.authIssuer.ifEmpty { "Gryt" }, Icon.ShieldCheckFill) { shell.youPage = YouPage.AuthServer }
@@ -321,6 +348,7 @@ private fun PrivacyScreen(shell: Shell) {
                 }
             }
             Txt("Every server you're on gets these.", c.muted, 13.sp, Modifier.padding(horizontal = space(1)))
+            BlockedPeople(shell)
             Spacer(Modifier.height(Bar.space()))
         }
     }
@@ -340,5 +368,13 @@ fun ChoiceRow(label: String, hint: String?, chosen: Boolean, preview: (@Composab
             hint?.let { Txt(it, c.muted, 13.sp, lineHeight = 18.sp) }
         }
         Box(Modifier.size(22.dp).clip(CircleShape).border(if (chosen) 7.dp else 2.dp, if (chosen) c.accent else c.border, CircleShape))
+    }
+}
+
+@Composable
+private fun EmojiChoicePreview(gryt: Boolean) = Row(Modifier.width(62.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
+    for (emoji in listOf("😂", "🔥")) {
+        val picture = if (gryt) remember { GrytEmoji.image(emoji) } else null
+        if (picture != null) Image(picture, null, Modifier.size(28.dp)) else BasicText(emoji, style = TextStyle(fontSize = 22.sp))
     }
 }

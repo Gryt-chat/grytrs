@@ -140,7 +140,12 @@ fun openChannel(shell: Shell, connection: ServerConnection): Channel? =
 private fun ChannelPane(shell: Shell) {
     val connection = shell.connection ?: return
     val channel = openChannel(shell, connection)
-    if (channel != null) return ChannelScreen(shell, connection, channel)
+    val chain = openChain(connection, channel?.id)
+    if (channel != null) return Box {
+        ChannelScreen(shell, connection, channel)
+        chain?.let { ThreadScreen(shell, connection, channel, it, true) }
+        connection.thread?.let { ThreadScreen(shell, connection, channel, it, true) }
+    }
     if (connection.status == ConnectionStatus.Ready) {
         Box(Modifier.fillMaxSize().padding(space(8)), contentAlignment = Alignment.Center) {
             Txt("No channels to read here yet.", colors.muted, 15.sp, align = TextAlign.Center)
@@ -179,7 +184,7 @@ private fun RailServer(shell: Shell, server: JoinedServer) {
         Modifier.semantics { contentDescription = server.name.ifEmpty { server.host }; selected = current }
             .clickable(role = Role.Tab) { shell.select(server.host) },
     ) {
-        ServerIcon(RAIL_ICON, Modifier.alpha(if (current) 1f else 0.5f))
+        ServerIcon(shell, server, RAIL_ICON, Modifier.alpha(if (current) 1f else 0.5f))
         Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)) { UnreadPill(count, mentions) }
     }
 }

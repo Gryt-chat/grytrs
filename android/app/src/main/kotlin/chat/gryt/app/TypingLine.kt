@@ -42,7 +42,7 @@ fun TypingLine(label: String?) {
     if (label != null) last = label
     AnimatedVisibility(label != null, enter = expandVertically(tween(160)) + fadeIn(tween(160)), exit = shrinkVertically(tween(160)) + fadeOut(tween(160))) {
         Row(
-            Modifier.fillMaxWidth().padding(start = space(4), end = space(4), bottom = space(1)).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite; contentDescription = last },
+            Modifier.padding(start = space(4), end = space(4), bottom = space(1)).background(c.surface.copy(alpha = 0.94f), CircleShape).padding(horizontal = 10.dp, vertical = 2.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite; contentDescription = last },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {

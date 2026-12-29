@@ -1,7 +1,8 @@
 package chat.gryt.app
 
-import android.app.Activity
-import android.view.WindowManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,11 +87,6 @@ fun IdentityScreen(shell: Shell) {
             shell.stopScan()
         }
     }
-    DisposableEffect(shown) {
-        val window = (context as? Activity)?.window
-        if (shown) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
     LaunchedEffect(shell.scannedWords) {
         shell.scannedWords?.let {
             entry = it
@@ -143,7 +139,7 @@ fun IdentityScreen(shell: Shell) {
             cursorBrush = SolidColor(c.accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
         )
-        shell.restoreError?.let { Txt(it, c.danger, 14.sp) }
+        shell.restoreError?.let { Txt(it, c.dangerText, 14.sp) }
         GrytButton("Restore", Tone.Neutral, Modifier.fillMaxWidth()) { shell.restore(entry) }
     }
 }
@@ -170,7 +166,7 @@ fun DevicesScreen(shell: Shell) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(3)), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Txt(d.name ?: "Another device", c.text, 16.sp, weight = FontWeight.W500)
-                            if (d.thisDevice) Txt("This device", c.accent, 13.sp)
+                            if (d.thisDevice) Txt("This device", c.accentText, 13.sp)
                         }
                         if (!d.thisDevice) GrytButton("Remove", Tone.Ghost, size = ButtonSize.Small) {
                             shell.sheet = Sheet(
@@ -205,6 +201,13 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
         }
     }
     val state = shell.link.takeIf { shell.linkRole == role }
+    // A phone that locks itself drops the connection halfway.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val awake = shell.linking && shell.linkSteps.isNotEmpty()
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
     val device = state?.device ?: "The other device"
     Page(shell, if (role == LinkRole.NewDevice) "Link this device" else "Link a device") {
         when (role to state?.phase) {
@@ -258,24 +261,58 @@ fun LinkScreen(shell: Shell, role: LinkRole) {
                 }
             }
             LinkRole.Approver to "claiming", LinkRole.Approver to "waiting" -> Line("Waiting for the new device…")
-            LinkRole.Approver to "signing_in" -> Line("Signing in $device…")
-            LinkRole.Approver to "browser" -> {
-                Line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")
-                Line("Waiting for $device to sign in…")
-            }
-            LinkRole.Approver to "waiting_ready", LinkRole.Approver to "adding", LinkRole.Approver to "sending" -> Line("Adding $device to your conversations…")
-            LinkRole.NewDevice to "signing_in" -> Line("Your other device is signing this one in…")
-            LinkRole.NewDevice to "joining" -> Line("Joining your servers…")
-            LinkRole.NewDevice to "linked" -> Line("Linked. Bringing your messages over…")
-            role to "done" -> {
-                Line(if (role == LinkRole.Approver) "$device is linked." else "This phone is linked to ${state?.from ?: "your other device"}.")
-                GrytButton("Done", modifier = Modifier.fillMaxWidth()) { shell.youPage = null }
+            role to "signing_in", LinkRole.Approver to "browser", LinkRole.Approver to "waiting_ready", LinkRole.Approver to "adding", LinkRole.Approver to "sending",
+            LinkRole.NewDevice to "joining", LinkRole.NewDevice to "linked", role to "done" -> {
+                val done = state?.phase == "done"
+                Txt(if (role == LinkRole.Approver) (if (done) "$device is linked" else "Linking $device") else if (done) "This phone is linked" else "Linking this phone", c.text, 24.sp, weight = FontWeight.W700)
+                if (!done) LinkWarning()
+                if (state?.phase == "browser") Line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")
+                LinkSteps(shell.linkSteps)
+                if (done) GrytButton("Done", modifier = Modifier.fillMaxWidth()) { shell.youPage = null }
             }
             role to "ended" -> {
                 Line(state?.text ?: "Linking stopped before it finished.")
                 GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { if (role == LinkRole.NewDevice) shell.linkThisDevice(anyway = true) else shell.cancelPairing() }
             }
             else -> Line("Linking…")
+        }
+    }
+}
+
+@Composable
+private fun LinkWarning() {
+    val c = colors
+    Row(Modifier.fillMaxWidth().background(c.warning8.copy(alpha = 0.14f), RoundedCornerShape(Radius.lg)).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconView(Icon.WarningFill, 24.dp, c.warning8)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Txt("Don’t close Gryt", c.text, 17.sp, weight = FontWeight.W700)
+            Txt("Keep it open on both devices until every step is done.", c.text, 15.sp, lineHeight = 21.sp)
+        }
+    }
+}
+
+@Composable
+private fun LinkSteps(steps: List<LinkStep>) {
+    val c = colors
+    Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(Radius.lg)).padding(horizontal = 14.dp, vertical = 5.dp)) {
+        for (step in steps) Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(24.dp).semantics { contentDescription = when (step.state) { "done" -> "Done"; "now" -> "In progress"; else -> "Coming up" } }, contentAlignment = Alignment.Center) {
+                when (step.state) {
+                    "done" -> IconView(Icon.CheckCircleFill, 24.dp, c.success)
+                    "now" -> Spinner(c.text)
+                    else -> Box(Modifier.size(20.dp).border(2.dp, c.border, CircleShape))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(step.title, if (step.state == "next") c.muted else c.text, 16.sp, Modifier.weight(1f), weight = if (step.state == "now") FontWeight.W700 else FontWeight.W500)
+                    step.detail?.let { Txt(it, c.muted, 14.sp, oneLine = true) }
+                }
+                step.share?.let { share ->
+                    val grown by animateFloatAsState(share, label = "step")
+                    Box(Modifier.fillMaxWidth().height(6.dp).background(c.surfaceHover, CircleShape)) { Box(Modifier.fillMaxWidth(grown.coerceIn(0.02f, 1f)).height(6.dp).background(c.accent, CircleShape)) }
+                }
+            }
         }
     }
 }

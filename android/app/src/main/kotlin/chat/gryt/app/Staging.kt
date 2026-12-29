@@ -84,8 +84,15 @@ fun stage(context: Context, uri: Uri, photo: Boolean = false): StagedFile? = run
 }.getOrNull()
 
 // BitmapFactory ignores the EXIF orientation, so a phone photo would draw on its side.
-fun decodeUpright(bytes: ByteArray): Bitmap? {
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+fun decodeUpright(bytes: ByteArray, side: Int = 0): Bitmap? {
+    val how = BitmapFactory.Options()
+    if (side > 0) {
+        how.inJustDecodeBounds = true
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, how)
+        how.inJustDecodeBounds = false
+        how.inSampleSize = (minOf(how.outWidth, how.outHeight) / side).coerceAtLeast(1).takeHighestOneBit()
+    }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, how) ?: return null
     val orientation = runCatching { ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
     return upright(bitmap, orientation)
 }

@@ -231,6 +231,20 @@ JNIEXPORT jlong JNICALL Java_chat_gryt_core_GrytNative_sessionNew(JNIEnv *env, j
     return (jlong)(intptr_t)s;
 }
 
+JNIEXPORT jbyteArray JNICALL Java_chat_gryt_core_GrytNative_lang(JNIEnv *env, jobject self, jbyteArray request) {
+    char *c = nul_terminated(env, request);
+    char *answer = gryt_lang(c);
+    free(c);
+    if (answer == NULL) return NULL;
+    jbyteArray out = byte_array(env, answer, strlen(answer));
+    gryt_string_free(answer);
+    return out;
+}
+
+JNIEXPORT jint JNICALL Java_chat_gryt_core_GrytNative_langForm(JNIEnv *env, jobject self, jlong n) {
+    return (jint)gryt_lang_form((uint64_t)n);
+}
+
 JNIEXPORT jint JNICALL Java_chat_gryt_core_GrytNative_sessionSendJson(JNIEnv *env, jobject self, jlong session, jbyteArray command) {
     char *c = nul_terminated(env, command);
     int r = gryt_session_send_json((GrytSession *)(intptr_t)session, c);

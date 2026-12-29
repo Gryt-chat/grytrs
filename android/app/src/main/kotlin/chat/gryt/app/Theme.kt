@@ -1,5 +1,21 @@
 package chat.gryt.app
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.draw.drawBehind
+import kotlinx.coroutines.launch
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.SideEffect
@@ -7,6 +23,7 @@ import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -40,6 +57,11 @@ data class GrytColors(
     val barFill: Color,
     val capsule: Color,
     val avatarRing: Color,
+    val inked: Boolean = false,
+    // The accent for words: the plain one is too pale to read on a light surface.
+    val accentText: Color,
+    val dangerText: Color,
+    val onDanger: Color = hex(0x2a0c0a),
 )
 
 private fun hex(v: Long) = Color(0xFF000000 or v)
@@ -48,14 +70,14 @@ val DarkColors = GrytColors(
     bg = hex(0x111318), surface = hex(0x1a1d24), surfaceRaised = hex(0x1e2028), surfaceHover = hex(0x363c4a),
     border = hex(0x2b303d), text = hex(0xe0e0e6), muted = hex(0x888888), accent = hex(0x968ff8), onAccent = hex(0x0c0a20),
     danger = hex(0xf87171), warning8 = hex(0xfbbf24), success = hex(0x4ade80), neutralAlpha3 = Color(188, 210, 255, 26),
-    barFill = Color(0, 0, 0, 114), capsule = Color(255, 255, 255, 36), avatarRing = Color(255, 255, 255, 230),
+    barFill = Color(0, 0, 0, 114), capsule = Color(255, 255, 255, 36), avatarRing = Color(255, 255, 255, 230), accentText = hex(0xc3c1ff), dangerText = hex(0xf87171),
 )
 
 val LightColors = GrytColors(
     bg = hex(0xf1f2f7), surface = hex(0xffffff), surfaceRaised = hex(0xf7f8fb), surfaceHover = hex(0xedeff4),
     border = hex(0xdadde6), text = hex(0x1f2129), muted = hex(0x5b5d65), accent = hex(0x968ff8), onAccent = hex(0x0c0a20),
     danger = hex(0xf87171), warning8 = hex(0xfbbf24), success = hex(0x4ade80), neutralAlpha3 = Color(0, 61, 66, 4),
-    barFill = Color(255, 255, 255, 148), capsule = Color(0, 0, 0, 20), avatarRing = Color(0, 0, 0, 38),
+    barFill = Color(255, 255, 255, 148), capsule = Color(0, 0, 0, 20), avatarRing = Color(0, 0, 0, 38), accentText = hex(0x5246a7), dangerText = hex(0xb91c1c),
 )
 
 object Radius {
@@ -84,11 +106,12 @@ val LocalColors = staticCompositionLocalOf { DarkColors }
 
 class Palette(val dark: Map<String, Color>, val light: Map<String, Color>)
 
-private fun GrytColors.with(t: Map<String, Color>) = copy(
+fun GrytColors.with(t: Map<String, Color>) = copy(
     bg = t["bg"] ?: bg, surface = t["surface"] ?: surface, surfaceRaised = t["surfaceRaised"] ?: surfaceRaised,
     surfaceHover = t["surfaceHover"] ?: surfaceHover, border = t["border"] ?: border, text = t["text"] ?: text, muted = t["muted"] ?: muted,
     accent = t["accent"] ?: accent, onAccent = t["onAccent"] ?: onAccent, danger = t["danger"] ?: danger, warning8 = t["warning"] ?: warning8,
-    success = t["success"] ?: success,
+    success = t["success"] ?: success, accentText = t["accentText"] ?: accentText, dangerText = t["dangerText"] ?: dangerText, onDanger = t["onDanger"] ?: onDanger,
+    barFill = t["surface"]?.copy(alpha = 0.85f) ?: barFill,
 )
 
 @Composable
@@ -100,7 +123,29 @@ fun GrytTheme(appearance: String, palette: Palette?, content: @Composable () -> 
         WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
     val base = if (dark) DarkColors else LightColors
-    CompositionLocalProvider(LocalColors provides (palette?.let { base.with(if (dark) it.dark else it.light) } ?: base), content = content)
+    CompositionLocalProvider(LocalColors provides (palette?.let { base.with(if (dark) it.dark else it.light) } ?: base), LocalIndication provides Pressed, content = content)
+}
+
+// Compose's own is a debug grey over the whole row. This tints behind it, so the words stay as they are.
+private object Pressed : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressedNode(interactionSource)
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = 1
+}
+
+private class PressedNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    private var fingers by mutableIntStateOf(0)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect { if (it is PressInteraction.Press) fingers++ else if (it is PressInteraction.Release || it is PressInteraction.Cancel) fingers-- }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (fingers > 0) drawRect(currentValueOf(LocalColors).text.copy(alpha = 0.08f))
+        drawContent()
+    }
 }
 
 val colors: GrytColors
@@ -133,10 +178,18 @@ fun Txt(
     oneLine: Boolean = false,
     maxLines: Int = if (oneLine) 1 else Int.MAX_VALUE,
 ) {
+    val own = GrytEmoji.on
+    val server = LocalServerEmoji.current
+    val swapped = remember(text, own, server) { drawnEmoji(text, own, server) }
+    val shown = swapped?.first ?: text
+    val pilled = remember(shown) { shown.hasPills() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     BasicText(
-        text,
-        modifier,
+        shown,
+        if (pilled) modifier.drawBehind { layout?.takeIf { it.layoutInput.text == shown }?.let { pills(shown, it) } } else modifier,
         style = TextStyle(color = color, fontSize = size, fontWeight = weight, fontFamily = Atkinson, lineHeight = lineHeight, textAlign = align, letterSpacing = letterSpacing, lineHeightStyle = UNTRIMMED),
+        inlineContent = swapped?.second.orEmpty(),
+        onTextLayout = if (pilled) ({ layout = it }) else null,
         maxLines = maxLines,
         overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip,
     )

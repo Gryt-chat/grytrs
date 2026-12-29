@@ -1,9 +1,10 @@
 package chat.gryt.app
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,22 +40,14 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
     val c = colors
     val group = conversation.kind == "group"
     val editGroup = { onClose(); shell.groupSettings = DmTarget(connection.server.host, conversation.id) }
-    BackHandler(onBack = onClose)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(remember { MutableInteractionSource() }, null, onClick = onClose)) {
-        val side = (maxWidth - 32.dp - 12.dp) / 3
-        val cardWidth = maxWidth - 32.dp
-        Column(
-            Modifier.padding(top = 150.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
-                .clickable(remember { MutableInteractionSource() }, null) {},
-        ) {
-            Box(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button, onClick = onClose)
-                    .pointerInput(Unit) { detectVerticalDragGestures { _, dy -> if (dy > 20) onClose() } },
-                contentAlignment = Alignment.Center,
-            ) { Box(Modifier.size(40.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(c.border)) }
+    LaunchedEffect(conversation.id) { if (!group) connection.askDmPictures(conversation.id) }
+    BottomSheet(onClose, 0.82f) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val side = (maxWidth - 32.dp - 12.dp) / 3
+            val cardWidth = maxWidth - 32.dp
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                val member = connection.members.firstOrNull { it.id == conversation.other?.id }.takeIf { !group }
-                if (member != null) MemberCard(shell, member, connection, cardWidth)
+                val member = connection.member(conversation.other?.id).takeIf { !group }
+                if (member != null) Box(Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Actions", role = Role.Button) { shell.openMember(member, connection) }) { MemberCard(shell, member, connection, cardWidth) }
                 else Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Avatar(72.dp, picture = if (group) null else shell.picture(connection, conversation.other?.id))
                     Txt(conversation.title, c.text, 20.sp, weight = FontWeight.W700, align = TextAlign.Center)
@@ -73,7 +64,11 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                     Txt("Import from Discord", c.text, 15.sp)
                 }
                 Notifications(shell, connection.server.host, conversation.id, group)
-                val importers = connection.dms[conversation.id].orEmpty().filter { it.importedFrom != null }.map { it.sender }.toSet()
+                if (conversation.themes) DmThemeRow(conversation.theme) {
+                    onClose()
+                    shell.openDmThemes(DmTarget(connection.server.host, conversation.id), conversation.theme)
+                }
+                val importers = connection.dmImporters[conversation.id].orEmpty()
                 if (!group && connection.me !in importers && importers.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Txt("${conversation.other?.nickname ?: "They"} is bringing your Discord chat over", c.text, 15.5.sp, weight = FontWeight.W700)
@@ -85,7 +80,7 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Section("Members", "${conversation.members.size + 1} with you")
                         conversation.members.forEach { person ->
-                            val presence = connection.members.firstOrNull { it.id == person.id }?.presence
+                            val presence = connection.member(person.id)?.presence
                             Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Avatar(32.dp, picture = shell.picture(connection, person.id))
                                 Txt(person.nickname ?: "Someone", c.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600, oneLine = true)
@@ -97,7 +92,7 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             IconView(Icon.PlusBold, 16.dp, c.accent)
-                            Txt("Add someone", c.accent, 15.sp, weight = FontWeight.W600)
+                            Txt("Add someone", c.accentText, 15.sp, weight = FontWeight.W600)
                         }
                     }
                 }
@@ -111,8 +106,8 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                         }
                     }
                 }
-                val shared = (if (group) connection.messages else connection.dms)[conversation.id].orEmpty().asReversed()
-                    .flatMap { connection.opened(it.files, shell.sealedDir) }.filter { it.state == "image" }
+                val shared = (if (group) connection.messages[conversation.id].orEmpty().flatMap { it.files } else connection.dmPictures[conversation.id].orEmpty()).asReversed()
+                    .let { connection.opened(it, shell.sealedDir) }.filter { it.state == "image" }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Section("Shared files", shared.size.takeIf { it > 0 }?.toString())
                     if (shared.isEmpty()) Txt("Nothing shared yet.", c.muted, 13.sp)
@@ -131,8 +126,8 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                         }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        IconView(Icon.DoorOpenFill, 16.dp, c.danger)
-                        Txt("Leave group", c.danger, 15.sp, weight = FontWeight.W600)
+                        IconView(Icon.DoorOpenFill, 16.dp, c.dangerText)
+                        Txt("Leave group", c.dangerText, 15.sp, weight = FontWeight.W600)
                     }
                 }
             }
