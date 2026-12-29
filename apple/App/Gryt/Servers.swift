@@ -77,7 +77,10 @@ struct VoiceCall: Equatable {
     var micSpeaking = false
     var camera = false
     var front = true
+    var screen = ScreenShare.off
 }
+
+enum ScreenShare { case off, asked, live }
 
 private let unreachable = "It might be down, or this network can’t see it. Gryt keeps trying in the background."
 
@@ -184,8 +187,14 @@ final class ServerConnection {
     var editing: [String: Message] = [:]
     var shared: [String: IncomingShare] = [:]
     var voiceSeats: [String: [Seat]] = [:]
-    var call: VoiceCall? { didSet { if call?.camera != true { cameraSender?.stop(); cameraSender = nil } } }
+    var call: VoiceCall? {
+        didSet {
+            if call?.camera != true { cameraSender?.stop(); cameraSender = nil }
+            if call == nil || call?.screen == .off { screenSender?.stop(); screenSender = nil }
+        }
+    }
     private var cameraSender: CameraSender?
+    private var screenSender: ScreenSender?
     var pushToTalk = false { didSet { talking = false } }
     var talking = false { didSet { if talking != oldValue { sendMute() } } }
     var serverMuted = false
@@ -287,6 +296,27 @@ final class ServerConnection {
         let sender = CameraSender(session: session, me: me)
         cameraSender = sender
         sender.start(front: front) { [weak self] problem in self?.setCamera(on: false); failed(problem) }
+    }
+
+    // The others hear of it at the first frame: the system's sheet can still be cancelled.
+    func shareScreen(failed: @escaping (String) -> Void) {
+        guard call?.screen == .off, let session, let me else { return }
+        let sender = ScreenSender(session: session, me: me)
+        call?.screen = .asked
+        screenSender = sender
+        sender.start(live: { [weak self] in
+            guard let self, self.screenSender === sender else { return }
+            self.call?.screen = .live
+            try? session.send(.screen(on: true))
+        }, ended: { [weak self] problem in
+            if let self, self.screenSender === sender { self.stopScreen() }
+            if let problem { failed(problem) }
+        })
+    }
+
+    func stopScreen() {
+        if call?.screen == .live { try? session?.send(.screen(on: false)) }
+        call?.screen = .off
     }
 
     func open(_ channelId: String) {

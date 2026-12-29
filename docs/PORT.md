@@ -256,21 +256,11 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
-- [x] The channel column as icons (GRYT-2630), `useChannelIcons` and
-      `iconsOnly`. At 960px and under, outside mini mode, the column is 56px
-      of 40px squares with names in tooltips, which #926 had already done.
-      This row adds the two parts it didn't have. The header is Gryt's
-      icons branch: a 32px neutral `IconButton` with the initials in muted
-      text inside the surface's own 16px padding, so 66px tall rather than
-      50px. And the column glides between 200 and 56 on `SIDEBAR_SPRING`
-      while the rows switch at once, as the web's inner div does.
-      Checked with `width 961`, `width 960` (and a shot mid-glide), `width
-      521` and `width 520` on the debug socket: the trigger probe went from
-      198 by 56 to 28 by 32, centred on the column, and the menu still opens
-      from it.
-      A channel in a folder keeps its 14px indent in the icon column, the
-      way Gryt's does, so its 40px square starts 20px into the 56px column
-      and the column cuts off its last 4px. The server menu opens 8px off
+- [x] The left drawer (GRYT-3438), which replaced the icon column. When the chat would
+      get under 480px, or the list is hidden, the server rail and the channels both leave
+      the row (`side_fold.rs`). The button by the channel name or the window's left edge
+      brings them back over the chat, and picking a channel closes them.
+      The server menu opens 8px off
       the window edge, as `@gryt/ui`'s `popupCollisionPadding` has it.
       `ui::edge_padded` does that, and the account, rail and list menus use
       it too. Still on GPUI's own snap: the row and user context menus, the
@@ -1561,27 +1551,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in, and the pinned/listed/hidden split with it.
       The pinned group is a `Reorder.Group` there and `drag_list.rs` here,
       into `Pins::reorder`. `GroupFace` landed later and the rows draw it now.
-- [x] `DmSpaceSidebar`'s column, with its arithmetic in `dm_rows.rs`. 320px
-      of `--gryt-neutral-2`: the Messages header with New, the Chats and
-      Friends tabs, the search, then up to three groups — Pinned with its
-      "Drag to reorder" note, Messages, and Hidden behind a toggle carrying a
-      rule, a count and a caret. The footer says previews come from this
-      device's history.
-      `sidebar_panel`'s four states are in, and the friends tab wins over
-      all of them because it is a tab rather than a state of the list. The
-      search matches the server as well as the name, since the server is what
-      tells two rows carrying one name apart.
-      This is where `hideConversation` finally gets a caller: hiding a row
-      from the debug socket puts up the Undo toast the earlier row built and
-      moves it into the Hidden group.
-      Checked on the dev server with `fakedms`: pinning moved a row into the
-      Pinned group, hiding one moved it under the toggle and left the count
-      at 1, and searching narrowed to one row and took the Pinned group with
-      it — which falls out of the search running before the pinned split.
-      `FriendsPanel` fills the friends tab, `FilteredContacts` is the strip
-      a contact rule dropped, and New opens `NewMessageDialog`. Each has its
-      own row below. The search box is a real field, and the list filters as you
-      type. `dm find` on the debug socket types into it.
+- [x] The messages list (GRYT-3437), which replaced the web's column with the phone's: your
+      name with New message, one search that opens the search window, message requests, then
+      the chats with their last line and time. Pinned chats come first and still drag, hidden
+      ones sit behind a toggle at the end. Friends takes the list's place.
 - [x] `DmFeeds`, as `dm_feeds.rs` in gryt-session. Every server's conversations into one
       store, which turned out to be a fix rather than a component: this port
       had a directory per connection, so the Messages column showed only the
@@ -1764,42 +1737,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       other one is listed with its name, and picking them opens the DM there.
       A DM on another server, from here or from the list, switches to that
       server first and stays in Messages, as `DmSpaceSidebar` does.
-- [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`
-      with it. The middle of the messages space while nothing is open.
-      `server:clients` had never been ported, and this row needs it: the
-      member list says somebody is in voice, only that payload says which
-      channel, and the tile exists to send you there. A friend in voice with
-      no channel named falls through to Online, which is right: a tile with
-      no channel is a button that goes nowhere.
-      Ten tests. Three plurals live in two sentences: "1 of your friends is
-      online" against "2 ... are", the ", N in voice" clause only where
-      somebody is in one, and "has" against "have" on the waiting half. That
-      half names two and counts the rest, and a group reads "your group with
-      Saturday raid" so it does not sound like a person.
-      Only confirmed friends, so the book from `friendList.ts` rather than
-      what the server lists. One tile per channel rather than per person,
-      since friends in the same one are one place to go.
-      `padding: 48px 56px` and `gap-9`: the 28px heading with the summary at
-      15px under it, the two large buttons with the shortcut in a pill, then
-      In voice, Online and Offline. A mini card is 172x76 on
-      `--gryt-neutral-3` with a 44px face and the dot cut out of the card's
-      own colour; offline draws the face at 40% and leaves the dot alone.
-      A voice tile is 260px: the server mark, the channel with its speaker,
-      the server under it, Join, then a row per person at 28px with their
-      game. No speaking ring, because you cannot hear a channel you are not
-      in — `findings/messages-home.md`.
-      Checked on the dev server with `fakedms` and `friend fake`: "2 of your
-      friends are online, 1 in voice.", a Voice Chat tile with Carlo and
-      Factorio under his name, and Al reading Online on a mini card.
-      The waiting half of the summary reads each conversation's count on its
-      own server, as `countFor` does. Checked with an encrypted DM from a
-      second member: the summary read "1 of your friends is online." and
-      then their name with "has new messages.". Opening the DM cleared the
-      count it reads, but the home without that half wasn't seen, since
-      nothing on the debug socket shuts an open DM. The card opens a menu
-      with Message, Call and Open card (Open card only for a member of the
-      server you're viewing), as Gryt's does. It's the friend row menu's
-      popup, opened 8px to the card's right with their tops lined up.
+- [x] The messages page opens on the chat you had open last, or the newest one. The page of
+      friends it used to show is gone, and its voice rooms moved into Friends.
 - [x] `FriendButton`, `FriendRequestDialog` and `friendButtonSteps.ts`, as
       `friend_button.rs` in Core and in the client. GRYT-1573, on top of
       GRYT-1471.
@@ -2434,7 +2373,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       conversation list, and the info panel takes the member list's place.
       The port had drawn the list beside the chat and kept the channels, so
       a selected DM sat next to `#General`. Now the list takes the channel
-      column's slot. The middle is `MessagesHome` until a DM is picked. The
+      column's slot. The middle is the last chat you had open. The
       right is the DM's info panel, or nothing.
       With a DM picked, the middle is the conversation over MLS. A device
       with no MLS session shows Gryt's "isn't set up for end-to-end
