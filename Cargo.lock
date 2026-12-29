@@ -3197,7 +3197,7 @@ dependencies = [
  "hkdf 0.12.4",
  "hmac 0.12.1",
  "libc",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "openmls",
  "openmls_rust_crypto",
  "openmls_traits",
@@ -3311,6 +3311,9 @@ dependencies = [
 [[package]]
 name = "gryt-launcher"
 version = "0.1.0"
+dependencies = [
+ "gryt-xz",
+]
 
 [[package]]
 name = "gryt-plugin"
@@ -3472,6 +3475,10 @@ dependencies = [
  "base64 0.22.1",
  "cc",
 ]
+
+[[package]]
+name = "gryt-xz"
+version = "0.1.0"
 
 [[package]]
 name = "gtk"

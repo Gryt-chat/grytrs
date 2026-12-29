@@ -40,6 +40,8 @@ cat > "$dir/AppRun" <<'R'
 exec "$(dirname "$(readlink -f "$0")")/usr/bin/gryt-desktop" "$@"
 R
 chmod +x "$dir/AppRun"
-ARCH=$arch "$tool" --appimage-extract-and-run "$dir" "$out/$name.AppImage"
+# The runtime reads zstd and gzip, not xz. These come after the tool's own -b 128K, and mksquashfs goes by the last one.
+ARCH=$arch "$tool" --appimage-extract-and-run --comp zstd \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 --mksquashfs-opt -b --mksquashfs-opt 1M "$dir" "$out/$name.AppImage"
 rm -rf "$dir"
 echo "$out/$name.AppImage"

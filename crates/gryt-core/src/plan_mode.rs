@@ -1,5 +1,6 @@
+use crate::lang::{dates::Moment, tr};
+
 const DAY: i64 = 86_400_000;
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Dates {
@@ -15,13 +16,11 @@ fn in_days(at: i64, now: i64) -> i64 {
 }
 
 pub fn day(at: i64) -> String {
-    let (_, m, d) = crate::discord_import::ymd(at);
-    format!("{d} {}", MONTHS[m - 1])
+    Moment::utc(at).show(tr("{day} {mon}"))
 }
 
 fn day_year(at: i64) -> String {
-    let (y, m, d) = crate::discord_import::ymd(at);
-    format!("{d} {} {y}", MONTHS[m - 1])
+    Moment::utc(at).show(tr("{day} {mon} {year}"))
 }
 
 pub fn banner(mode: Option<&str>, owner: bool, d: &Dates, now: i64) -> Option<(&'static str, String)> {

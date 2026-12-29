@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::{trf, trn};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -187,33 +189,21 @@ pub fn guild_line(g: Option<&Guild>) -> String {
 }
 
 pub fn count(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    crate::lang::number(n)
 }
 
 pub fn ago(iso: Option<&str>, now_ms: i64) -> String {
-    let Some(at) = iso.and_then(crate::protocol::iso_to_ms) else { return "no messages yet".into() };
+    let Some(at) = iso.and_then(crate::protocol::iso_to_ms) else { return tr("no messages yet").into() };
     let s = ((now_ms - at) as f64 / 1000.0).round().max(0.0) as i64;
-    let (n, unit) = match s {
-        0..60 => (s, "second"),
-        60..3600 => ((s as f64 / 60.0).round() as i64, "minute"),
-        3600..86400 => ((s as f64 / 3600.0).round() as i64, "hour"),
-        _ => ((s as f64 / 86400.0).round() as i64, "day"),
-    };
-    let phrase = match (n, unit) {
-        (0, "second") => "now".to_string(),
-        (1, "day") => "yesterday".to_string(),
-        (1, u) => format!("1 {u} ago"),
-        (n, u) => format!("{n} {u}s ago"),
-    };
-    format!("last message {phrase}")
+    let whole = |unit: f64| (s as f64 / unit).round() as i64;
+    match s {
+        0 => tr("last message now").into(),
+        1..60 => trn!(s, "last message {count} second ago", "last message {count} seconds ago"),
+        60..3600 => trn!(whole(60.0), "last message {count} minute ago", "last message {count} minutes ago"),
+        3600..86400 => trn!(whole(3600.0), "last message {count} hour ago", "last message {count} hours ago"),
+        _ if whole(86400.0) == 1 => tr("last message yesterday").into(),
+        _ => trf!("last message {count} days ago", count = whole(86400.0)),
+    }
 }
 
 pub fn copying_title(guild: &str, paused: bool) -> String {

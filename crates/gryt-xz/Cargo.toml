@@ -1,0 +1,7 @@
+[package]
+name = "gryt-xz"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Unpacks our own .xz packages, in the updater and in the Windows setup. No dependencies: older Windows can't read xz itself.

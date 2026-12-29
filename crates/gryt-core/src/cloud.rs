@@ -126,12 +126,14 @@ pub fn deleted_on(status: u16, body: &[u8]) -> Option<String> {
 }
 
 pub fn day(iso: &str) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mut parts = iso.splitn(3, '-').skip(1);
-    let (Some(m), Some(d)) = (parts.next().and_then(|m| m.parse::<usize>().ok()), parts.next().and_then(|d| d.get(..2)?.parse::<u32>().ok())) else {
+    let (Some(m), Some(d)) = (parts.next().and_then(|m| m.parse::<usize>().ok()), parts.next().and_then(|d| d.get(..2)?.parse::<i64>().ok())) else {
         return iso.to_string();
     };
-    MONTHS.get(m.wrapping_sub(1)).map_or_else(|| iso.to_string(), |mon| format!("{d} {mon}"))
+    if !(1..=12).contains(&m) {
+        return iso.to_string();
+    }
+    crate::lang::dates::Moment::day(0, m, d).show(crate::lang::tr("{day} {mon}"))
 }
 
 pub async fn fetch_status(host: &str) -> Option<Status> {

@@ -48,6 +48,55 @@ pub const PORT_CHECKING: &str = "Checking\u{2026}";
 pub const PORT_DEBOUNCE_MS: u64 = 400;
 pub const LAN_CHECKBOX: &str = "Let others on my network find it";
 pub const CREATE_FAILED: &str = "Could not create the server. The startup log has the details.";
+pub const DOWNLOAD_FAILED: &str = "Couldn't download the server. Try again.";
+pub const HOST_SILENT: &str = "The server program didn't start. Try again.";
+pub const KEEPS_RUNNING: &str = "Your server keeps running when you quit Gryt. Stop it in My servers.";
+pub const NAME_FIRST: &str = "Give the server a name first.";
+pub const PORT_FIRST: &str = "Pick a free port first.";
+
+pub fn needs_room(mb: u64) -> String {
+    format!("The server needs {mb} MB of free space.")
+}
+
+pub fn downloads(mb: u64) -> String {
+    format!("Downloads {mb} MB")
+}
+
+pub fn downloading(percent: u64) -> String {
+    format!("Downloading\u{2026} {percent}%")
+}
+
+pub const PROGRAM_TITLE: &str = "Server program";
+pub const UPDATE: &str = "Update";
+pub const UPDATE_NOW: &str = "Update now";
+pub const UPDATING: &str = "Updating\u{2026}";
+pub const SIGN_IN: &str = "Start at sign-in";
+pub const REMOVE_PROGRAM: &str = "Remove server program";
+
+pub fn version_line(version: Option<&str>) -> String {
+    version.map_or_else(|| "Not on this computer".into(), |v| format!("Version {v}"))
+}
+
+pub fn update_line(version: &str) -> String {
+    format!("{version} is out.")
+}
+
+pub fn waits_line(in_calls: u64) -> String {
+    match in_calls {
+        0 => "The update finishes in a moment.".into(),
+        1 => "The update waits for the call to end. One person drops for a moment if you update now.".into(),
+        n => format!("The update waits for the call to end. {n} people drop for a moment if you update now."),
+    }
+}
+
+pub fn removed(data: &str) -> String {
+    format!("Server program removed. Your servers are still in {data}")
+}
+
+pub fn not_removed(dir: &str) -> String {
+    format!("Couldn't remove everything in {dir}")
+}
+
 pub const DISMISS: &str = "Dismiss";
 pub const CREATE: &str = "Create";
 pub const CREATING: &str = "Creating\u{2026}";

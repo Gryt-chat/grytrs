@@ -8,3 +8,6 @@ publish = false
 [[bin]]
 name = "GrytRS"
 path = "src/main.rs"
+
+[dependencies]
+gryt-xz = { path = "../gryt-xz" }

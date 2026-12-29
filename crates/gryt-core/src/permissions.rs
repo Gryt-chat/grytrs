@@ -39,6 +39,17 @@ pub struct ChannelAnswers {
 }
 
 impl ChannelAnswers {
+    // The server lets only bots post in an automated channel, and says so only once you've tried.
+    pub fn in_kind(mut self, automated: bool) -> Self {
+        if automated {
+            self.can_send = Some(false);
+            if let Some(mine) = &mut self.my_permissions {
+                mine.retain(|p| p != "send_messages");
+            }
+        }
+        self
+    }
+
     pub fn locked(&self, kind: &str) -> bool {
         kind == "voice" && self.can_join == Some(false)
     }
@@ -81,6 +92,15 @@ mod tests {
         assert!(knows(&[], "send_messages") && !knows(&[], "mention_everyone"));
         assert!(knows(&v(&["mention_everyone"]), "mention_everyone"));
         assert!(!knows(&v(&["send_messages"]), "mention_everyone"));
+    }
+
+    #[test]
+    fn nobody_here_posts_in_an_automated_channel() {
+        let owner = ChannelAnswers { my_permissions: Some(v(&["read_messages", "send_messages"])), can_send: Some(true), can_join: Some(true) };
+        assert!(can_in(Some(&owner.clone().in_kind(false)), |_| true, "send_messages"));
+        let shut = owner.in_kind(true);
+        assert!(!can_in(Some(&shut), |_| true, "send_messages") && can_in(Some(&shut), |_| true, "read_messages"));
+        assert!(!can_in(Some(&ChannelAnswers::default().in_kind(true)), |_| true, "send_messages"));
     }
 
     #[test]

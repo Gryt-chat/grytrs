@@ -1,2 +1,3 @@
 crates/gryt-bot/tests/fixtures/ts-identity.json text eol=lf
 crates/gryt-server/src/db/schema.sql text eol=lf
+crates/gryt-core/data/chat-themes/index.json* -text

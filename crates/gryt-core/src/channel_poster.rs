@@ -49,6 +49,39 @@ pub fn parse(value: Option<&Value>) -> Option<Poster> {
     Some(Poster { layout, c1: crate::card_style::hex_colour(raw.get("c1")), style, media, words, shade })
 }
 
+// The poster's fill, pattern and ink, in the CSS card_vars writes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    pub fill: String,
+    pub pattern: Option<String>,
+    pub ink: Option<String>,
+}
+
+pub fn look(p: &Poster, seed: &str, light: bool) -> Look {
+    use crate::card_vars::{card_vars, Appearance, VarsOptions};
+    let (tile, mark) = crate::card_marks::pattern_assets_with(&p.style, "", None, &|_| None);
+    let appearance = if light { Appearance::Light } else { Appearance::Dark };
+    let owl = p.c1.as_deref().unwrap_or(OWL_FALLBACK);
+    let vars = card_vars(&p.style, owl, &VarsOptions { appearance, seed: crate::card_pattern::seed_from_id(seed), tile, mark: mark.as_ref() }).vars;
+    let fill = ["--fc-bg", "--band-bg", "--base"].iter().find_map(|k| vars.get(*k)).cloned().unwrap_or_else(|| owl.to_string());
+    Look { fill, pattern: vars.get("--pat-img").cloned(), ink: vars.get("--gryt-text").cloned() }
+}
+
+// White words on a white picture need this much black behind them for 4.5:1.
+pub const PICTURE_SHADE: f64 = 0.6;
+
+// The ink for words on a fill, and how much black it needs behind it where neither ink reads on both ends of a gradient.
+pub fn words_on(fill: &crate::card_look::FillPaint, ink: &str) -> (String, f64) {
+    use crate::theme::oklch::contrast;
+    let reads = |ink: &str, a: &str, b: &str| contrast(ink, a).min(contrast(ink, b)) >= 4.5;
+    if let Some(ink) = [ink, "#ffffff", "#0c0a20"].into_iter().find(|ink| reads(ink, &fill.from, &fill.to)) {
+        return (ink.into(), 0.0);
+    }
+    let dimmed = |c: &str, by: f64| crate::card_colour::blend(c, "#000000", by);
+    let shade = (1..12).map(|i| f64::from(i) * 0.05).find(|by| reads("#ffffff", &dimmed(&fill.from, *by), &dimmed(&fill.to, *by)));
+    ("#ffffff".into(), shade.unwrap_or(PICTURE_SHADE))
+}
+
 pub fn colour(value: Option<&str>) -> Option<String> {
     crate::card_style::hex_colour(value.map(Value::from).as_ref())
 }
@@ -208,6 +241,30 @@ mod tests {
         let ids: Vec<&str> = groups.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
         assert!(ids.contains(&"contours") && ids.contains(&"dots"));
         assert!(!ids.contains(&"gradient") && !ids.contains(&"my-owl") && !ids.contains(&"none"));
+    }
+
+    #[test]
+    fn a_name_reads_on_the_posters_own_fill() {
+        use crate::card_look::{parse_gradient, rn_colour};
+        for c1 in ["#5b4fd6", "#f5e642", "#0c0a20", "#ffffff"] {
+            for light in [false, true] {
+                let p = parse(Some(&json!({ "layout": "classic", "fill": "solid", "c1": c1, "pattern": "contours" }))).unwrap();
+                let l = look(&p, "news", light);
+                let (fill, ink) = (parse_gradient(Some(&l.fill)).unwrap(), rn_colour(&l.ink.unwrap()));
+                assert!(crate::theme::oklch::contrast(&fill.from, &ink) >= 4.5, "{c1} {light}: {} on {}", ink, fill.from);
+                assert!(l.pattern.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn a_gradient_neither_ink_reads_on_is_dimmed_until_white_does() {
+        let fill = |from: &str, to: &str| crate::card_look::FillPaint { from: from.into(), to: to.into(), angle: 135.0 };
+        assert_eq!(words_on(&fill("#ffffff", "#f5e642"), "#201c05"), ("#201c05".into(), 0.0));
+        assert_eq!(words_on(&fill("#0c0a20", "#202060"), "#111111"), ("#ffffff".into(), 0.0));
+        let (ink, shade) = words_on(&fill("#5b4fd6", "#d6604f"), "#ffffff");
+        assert!(ink == "#ffffff" && shade > 0.0 && shade < 0.5, "{shade}");
+        assert_eq!(words_on(&fill("#000000", "#ffffff"), "#ffffff").1, 0.55);
     }
 
     #[test]
