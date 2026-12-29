@@ -4217,6 +4217,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .gap_1()
         // Cupertino: trailing toolbar items share one glass capsule, as in Apple's Mac toolbars.
         .when(t::cupertino(), |d| d.px_1().py(px(3.0)).rounded_full().map(crate::ui::bar_glass))
+        .children(crate::side_fold::call_controls(view, cx))
         .children(call_action(view, cx))
         .children((!view.tiny()).then(|| action(
             "search-panel",

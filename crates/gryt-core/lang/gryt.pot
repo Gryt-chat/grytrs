@@ -21,11 +21,12 @@ msgstr ""
 msgid "{day} {mon}"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/DmList.swift
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/dm_space.rs
 msgid "Friends"
 msgstr ""
 
@@ -126,6 +127,7 @@ msgstr ""
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
 #: apple/App/Gryt/EmojiPicker.swift
+#: crates/gryt-desktop/src/dm_space.rs
 #: crates/gryt-desktop/src/main.rs
 msgid "Search"
 msgstr ""
@@ -255,15 +257,17 @@ msgstr ""
 msgid "No message requests."
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/messages_home.rs
 msgid "Offline"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/messages_home.rs
 msgid "Online"
 msgstr ""
 
@@ -893,6 +897,21 @@ msgid "You can write more once {name} accepts"
 msgstr ""
 
 #. Everywhere
+#: crates/gryt-core/src/messages_home.rs
+msgid "In voice"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/messages_home.rs
+msgid "Join"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-core/src/messages_home.rs
+msgid "Voice"
+msgstr ""
+
+#. Everywhere
 #: crates/gryt-core/src/mls_notice.rs
 msgid "Not sent. That’s too long for a first message."
 msgstr ""
@@ -985,6 +1004,27 @@ msgid "You compared codes on {date}."
 msgstr ""
 
 #. Desktop
+#: crates/gryt-desktop/src/dm_list.rs
+msgid "{name}, unread"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+msgid "Friends, {count} waiting"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Messages"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+msgid "New message"
+msgstr ""
+
+#. Desktop
 #: crates/gryt-desktop/src/main.rs
 msgid "Yesterday at {time}"
 msgstr ""
@@ -1072,11 +1112,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/search_window.rs
 msgid "Direct message"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/search_window.rs
-msgid "Messages"
 msgstr ""
 
 #. Desktop

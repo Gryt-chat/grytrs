@@ -22,11 +22,12 @@ msgstr "Lukk"
 msgid "{day} {mon}"
 msgstr "{day}. {mon}"
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/DmList.swift
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/dm_space.rs
 msgid "Friends"
 msgstr "Venner"
 
@@ -127,6 +128,7 @@ msgstr "Treff på «{query}»"
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/EmojiPicker.kt
 #: apple/App/Gryt/EmojiPicker.swift
+#: crates/gryt-desktop/src/dm_space.rs
 #: crates/gryt-desktop/src/main.rs
 msgid "Search"
 msgstr "Søk"
@@ -256,15 +258,17 @@ msgstr "Ingen venner ennå. Hold på et navn i en medlemsliste for å legge til 
 msgid "No message requests."
 msgstr "Ingen meldingsforespørsler."
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/messages_home.rs
 msgid "Offline"
 msgstr "Frakoblet"
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/messages_home.rs
 msgid "Online"
 msgstr "Pålogget"
 
@@ -894,6 +898,21 @@ msgid "You can write more once {name} accepts"
 msgstr "Du kan skrive mer når {name} har godtatt"
 
 #. Everywhere
+#: crates/gryt-core/src/messages_home.rs
+msgid "In voice"
+msgstr "I samtale"
+
+#. Everywhere
+#: crates/gryt-core/src/messages_home.rs
+msgid "Join"
+msgstr "Bli med"
+
+#. Everywhere
+#: crates/gryt-core/src/messages_home.rs
+msgid "Voice"
+msgstr "Tale"
+
+#. Everywhere
 #: crates/gryt-core/src/mls_notice.rs
 msgid "Not sent. That’s too long for a first message."
 msgstr "Ikke sendt. Det er for langt for en første melding."
@@ -986,6 +1005,27 @@ msgid "You compared codes on {date}."
 msgstr "Dere sammenlignet koder {date}."
 
 #. Desktop
+#: crates/gryt-desktop/src/dm_list.rs
+msgid "{name}, unread"
+msgstr "{name}, ulest"
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+msgid "Friends, {count} waiting"
+msgstr "Venner, {count} venter"
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+#: crates/gryt-desktop/src/search_window.rs
+msgid "Messages"
+msgstr "Meldinger"
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+msgid "New message"
+msgstr "Ny melding"
+
+#. Desktop
 #: crates/gryt-desktop/src/main.rs
 msgid "Yesterday at {time}"
 msgstr "I går {time}"
@@ -1074,11 +1114,6 @@ msgstr "Samtaler"
 #: crates/gryt-desktop/src/search_window.rs
 msgid "Direct message"
 msgstr "Direktemelding"
-
-#. Desktop
-#: crates/gryt-desktop/src/search_window.rs
-msgid "Messages"
-msgstr "Meldinger"
 
 #. Desktop
 #: crates/gryt-desktop/src/search_window.rs
