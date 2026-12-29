@@ -113,6 +113,7 @@ mod rail_hover;
 mod voice_moved;
 mod view_cache;
 mod member_cache;
+mod chat_cache;
 mod sidebar_cache;
 mod ptt_modal;
 
@@ -13495,7 +13496,7 @@ impl Render for Client {
                                 this.composer.update(cx, |c, cx| c.stage(paths, cx));
                             }
                         }))
-                        .child(chat)
+                        .child(chat_cache::wrap(&view, chat.into_any_element(), cx))
                         .child(probe::probe("thread-slot"))
                         .child(
                             div()
