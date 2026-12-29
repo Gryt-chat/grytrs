@@ -55,6 +55,16 @@ pub const CRASH: Copy = Copy {
     send: "Send report",
 };
 
+pub const TRAY_RESTART: Copy = Copy {
+    title: "Did something break?",
+    description: "You restarted Gryt from the tray. If something went wrong, tell us what happened and we\u{2019}ll look into it.",
+    placeholder: "It stopped working when\u{2026}",
+    send: "Send report",
+};
+
+// What a tray restart passes to the next copy as its --crashed message.
+pub const TRAY_RESTART_NOTE: &str = "Restarted from the tray.";
+
 pub const SENDING: &str = "Sending\u{2026}";
 pub const SUMMARY_ATTACHED: &str = "What gets sent with this";
 pub const SUMMARY_JSON: &str = "Read the exact data";
