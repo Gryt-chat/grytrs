@@ -11743,8 +11743,12 @@ fn members_pane_or_panel(
         _ => width("right-fold", SIDEBAR_WIDTH),
     };
     let to = width("right-panel", 380.0);
+    // The members fade out under the panel as it opens and back in as it folds away, so neither pops at the end.
+    let (under, drawer) = members_or_info(view, scroll, window_zoom, cx);
+    let under = div().absolute().top_0().left_0().h_full().flex().opacity(1.0 - open).child(under);
     let inner = div().relative().flex().flex_none().h_full().opacity(open).child(panel).child(probe::probe("right-panel"));
     let slot = div()
+        .relative()
         .flex()
         .flex_none()
         .h_full()
@@ -11755,8 +11759,9 @@ fn members_pane_or_panel(
         .w(px(from + (to - from) * open))
         // A shut DM info gives back the row's gap, so the panel takes it from there.
         .when(from <= 0.0, |d| d.ml(px(-16.0 * (1.0 - open))))
+        .child(under)
         .child(inner);
-    (slot.into_any_element(), None)
+    (slot.into_any_element(), drawer)
 }
 
 fn members_or_info(view: &Shared, scroll: &gpui::ScrollHandle, window_zoom: f32, cx: &mut Context<Client>) -> (gpui::AnyElement, Option<gpui::AnyElement>) {
