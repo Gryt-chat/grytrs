@@ -112,7 +112,7 @@ mod tests {
     fn values() -> Map<String, Value> {
         let pin = |key: &str, first: i64, last: i64| json!({ "keyId": key, "jwk": { "kty": "EC" }, "firstSeenAt": first, "lastSeenAt": last, "lastHost": "a.example", "originKeyId": key });
         let kept = [
-            ("servers", json!([{ "host": "a.example", "name": "Kari's", "scheme": "https" }, { "host": "10.0.0.2:5000", "name": "", "scheme": "http" }, { "host": "b.example", "name": "B" }, { "name": "no host" }])),
+            ("servers", json!([{ "host": "a.example", "name": "Kari's", "scheme": "https" }, { "host": "c.example:5000", "name": "", "scheme": "http" }, { "host": "b.example", "name": "B" }, { "name": "no host" }])),
             ("serverPins", json!({ "a.example": pin("k1", 5, 9), "alias.example": pin("k1", 2, 7), "b.example": pin("k2", 1, 1), "bad": { "keyId": 4 } })),
             ("peerDmKeyPins", json!({ "srv:k1 u1": { "thumbprint": "t", "dmPublicKey": "p", "firstSeenAt": 1, "lastSeenAt": 2 }, "broken": 1 })),
             ("profile", json!({ "nickname": "Kari", "avatarUri": "file:///a.jpg" })),
@@ -127,7 +127,7 @@ mod tests {
     }
 
     fn old_key(seed: u8) -> (Value, String) {
-        let identity = gryt_core::seed::local_identity(&std::array::from_fn(|i| seed + i as u8), "srv:k1").unwrap();
+        let identity = gryt_core::seed::local_identity(&std::array::from_fn::<u8, SEED_BYTES, _>(|i| seed + i as u8), "srv:k1").unwrap();
         let backup = identity_backup::export(None, &[Key { scope: "srv:k1".into(), host: None, identity }], 0);
         let jwk = serde_json::from_str::<Value>(&backup).unwrap()["identities"][0]["privateJwk"].clone();
         (json!({ "d": jwk["d"], "x": jwk["x"], "y": jwk["y"] }), backup)
@@ -140,7 +140,7 @@ mod tests {
         let out = carry_over(&store, &SEED, &OldApp { values: &values, imported_keys: None }).unwrap();
         assert_eq!(out["servers"], json!([
             { "host": "a.example", "name": "Kari's", "secure": true },
-            { "host": "10.0.0.2:5000", "name": "10.0.0.2:5000", "secure": false },
+            { "host": "c.example:5000", "name": "c.example:5000", "secure": false },
             { "host": "b.example", "name": "B", "secure": null },
         ]));
         assert_eq!((&out["active"], &out["welcome"], &out["last_channels"]["a.example"]), (&json!("b.example"), &json!(true), &json!("c1")));
