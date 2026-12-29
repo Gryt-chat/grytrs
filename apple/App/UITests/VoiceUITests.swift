@@ -27,6 +27,28 @@ final class VoiceUITests: GrytUITestCase {
     }
 }
 
+final class VolumeUITests: GrytUITestCase {
+    func testHoldingSomebodySetsHowLoudTheyAre() throws {
+        guard let peer = env["GRYT_TEST_VOLUME_PEER"] else { throw XCTSkip("GRYT_TEST_VOLUME_PEER names a member in the voice channel") }
+        if app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        app.buttons[env["GRYT_TEST_VOICE_CHANNEL"] ?? "Lounge"].tap()
+        XCTAssert(app.buttons["Leave"].waitForExistence(timeout: 10), "the call never opened")
+        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", peer)).firstMatch
+        XCTAssert(tile.waitForExistence(timeout: 10))
+        sleep(2)
+        tile.press(forDuration: 0.8)
+        let slider = app.sliders["Volume"]
+        XCTAssert(slider.waitForExistence(timeout: 5), "holding their tile opened nothing")
+        XCTAssertEqual(slider.value as? String, "100%")
+        slider.adjust(toNormalizedSliderPosition: 0.9)
+        let louder = NSPredicate(format: "value != '100%'")
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: louder, evaluatedWith: slider)], timeout: 5), .completed)
+        shot("volume")
+        app.buttons["Reset volume"].tap()
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "value == '100%'"), evaluatedWith: slider)], timeout: 5), .completed)
+    }
+}
+
 // The simulator sends a drawn picture: only a phone can broadcast its screen.
 final class ScreenUITests: GrytUITestCase {
     func testSharingTheScreenAndStopping() throws {

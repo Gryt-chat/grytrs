@@ -299,6 +299,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var refusals by mutableStateOf(0)
     var bans by mutableStateOf<BanList?>(null)
     var memberActions by mutableStateOf<MemberActions?>(null)
+    var volumes by mutableStateOf(mapOf<String, Int>())
     var onMemberActions: (String) -> Unit = {}
     private var session: GrytSession? = null
     var joined: String? = null
@@ -694,6 +695,9 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
         cameraSender = CameraSender(context, session, me).also { it.start(front) { problem -> setCamera(context, false); failed(problem) } }
     }
 
+    // How loud somebody is for you, 0 to 200. Nobody given only reads them back, and no percent sets them back to 100.
+    fun askVolumes(user: String? = null, percent: Int? = null) = ask(JSONObject().put("type", "user_volumes").put("server_user_id", user).put("percent", percent))
+
     fun setVoice(muted: Boolean, deafened: Boolean) {
         call = call?.copy(muted = muted, deafened = deafened) ?: return
         sendMute(muted, deafened)
@@ -1070,6 +1074,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 call = call?.let { it.copy(phase = CallPhase.Connected, since = it.since ?: System.currentTimeMillis()) }
                 onConnected?.let { onConnected = null; it() }
             } else callFailed("The voice engine didn’t start.")
+            "user_volumes" -> volumes = event.getJSONObject("volumes").let { v -> v.keys().asSequence().associateWith(v::getInt) }
             "voice_report" -> call?.let { c ->
                 val speaking = event.getJSONArray("speaking").let { a -> (0 until a.length()).map(a::getString).toSet() }
                 val mic = event.optBoolean("mic_speaking")
