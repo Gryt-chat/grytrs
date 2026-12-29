@@ -25,7 +25,6 @@ pub fn unread(host: &str, id: &str) -> usize {
 pub fn list(
     view: &Shared,
     entries: &[Entry],
-    hidden: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let clashes = gryt_core::dm_rows::clashes(entries);
@@ -35,7 +34,7 @@ pub fn list(
         .children(
             entries
                 .iter()
-                .map(|e| row(view, e, hidden, clashes.contains(&conversation_title(&e.conversation)), cx))
+                .map(|e| row(view, e, clashes.contains(&conversation_title(&e.conversation)), cx))
                 .collect::<Vec<_>>(),
         )
         .into_any_element()
@@ -48,7 +47,7 @@ pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> Any
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            let face = row(view, e, false, clashes.contains(&conversation_title(&e.conversation)), cx);
+            let face = row(view, e, clashes.contains(&conversation_title(&e.conversation)), cx);
             let key = format!("{}/{}", e.host, e.conversation.conversation_id);
             crate::drag_list::row("dm-pins", crate::drag_list::Axis::Y, i, n, &key, true, face, |d| d, cx)
         })
@@ -68,7 +67,6 @@ pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> Any
 fn row(
     view: &Shared,
     entry: &Entry,
-    hidden: bool,
     clash: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
@@ -92,7 +90,6 @@ fn row(
     let open_id = id.clone();
     let menu = crate::dm_menu::Open { at: Default::default(), host: entry.host.clone(), conversation_id: id.clone(), title: title.clone(), pin };
     line(format!("dm-{}-{id}", entry.host), selected, unread, &title, server, face(view, entry, FACE, rest), last, when)
-        .when(hidden && !selected, |d| d.opacity(0.55))
         .children(quiet.then(|| icons::icon(icons::BELL_SLASH_FILL, 16.0, t::MUTED)))
         .children(pinned.then(|| icons::icon(icons::PUSH_PIN_FILL, 16.0, t::MUTED)))
         .children(unread.then(|| div().flex_none().size(px(9.0)).rounded_full().bg(rgb(t::ACCENT_9))))

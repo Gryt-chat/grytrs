@@ -72,10 +72,11 @@ fn chat_list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let (mut shown, hidden) = chats(view);
     let person = |e: &Entry| e.conversation.other.as_ref().filter(|_| !e.conversation.is_group()).map(|o| (e.host.clone(), o.server_user_id.clone()));
     let is_friend = |p: &(String, String)| crate::friends::with(|all| all.iter().any(|f| f.host == p.0 && f.id == p.1));
-    // Nothing written yet, so a friend stays among the friends while their chat is open.
-    let open = shown.iter().find(|e| e.conversation.last_message_at.is_none()).and_then(person).filter(is_friend);
+    // Nothing written yet or hidden, so a friend stays among the friends while their chat is open.
+    let on_screen = |e: &&Entry| view.dm_open.as_ref() == Some(&e.conversation.conversation_id);
+    let open = shown.iter().filter(|e| e.conversation.last_message_at.is_none()).chain(&hidden).find(on_screen).and_then(person).filter(is_friend);
     shown.retain(|e| open.is_none() || person(e) != open);
-    let written: Vec<_> = shown.iter().chain(&hidden).filter_map(person).collect();
+    let written: Vec<_> = shown.iter().filter_map(person).collect();
     let names: Vec<String> = shown.iter().map(|e| gryt_core::dm::conversation_title(&e.conversation)).collect();
     let friends: Vec<AnyElement> = crate::friends::with(|all| {
         let clash = |f: &crate::friends::Friend| names.contains(&f.name) || all.iter().filter(|o| o.name == f.name).count() > 1;
@@ -84,13 +85,12 @@ fn chat_list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     });
     let (pinned, unpinned) = dm_rows::split_pinned(&shown, &crate::dm_menu::pins(), &view.me);
     let asks: Vec<AnyElement> = crate::message_requests::entry(cx).into_iter().chain(crate::message_requests::friends_entry(cx)).collect();
-    let none = shown.is_empty() && hidden.is_empty();
+    let none = shown.is_empty();
     let rows = scroller("dm-groups")
         .when(!none || !asks.is_empty() || friends.is_empty(), |d| d.child(heading(tr("Messages"))))
         .children(asks)
         .when(!pinned.is_empty(), |d| d.child(crate::dm_list::pinned(view, &pinned, cx)))
-        .child(crate::dm_list::list(view, &unpinned, false, cx))
-        .children((!hidden.is_empty()).then(|| hidden_chats(view, &hidden, cx)))
+        .child(crate::dm_list::list(view, &unpinned, cx))
         .when(none && friends.is_empty(), |d| d.child(div().px_2().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(dm_rows::EMPTY_NOTE)))
         .when(!friends.is_empty(), |d| d.child(heading(tr("Friends"))).children(friends));
     sheet(view).child(header(view, cx)).child(search(cx)).child(rows).into_any_element()
@@ -178,50 +178,3 @@ pub fn no_chats(cx: &mut Context<Client>) -> AnyElement {
     .into_any_element()
 }
 
-fn hidden_chats(view: &Shared, hidden: &[Entry], cx: &mut Context<Client>) -> AnyElement {
-    let expanded = view.dm_hidden_expanded;
-    let n = hidden.len();
-    div()
-        .flex()
-        .flex_col()
-            .child(
-                div()
-                    .id("dm-hidden-toggle")
-                    .mt_2()
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .gap_2()
-                    .rounded(px(t::radius_md()))
-                    .px_2()
-                    .py_1()
-                    .cursor_pointer()
-                    .text_size(px(t::TEXT_XS))
-                    .font_family(t::font_body_semibold())
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(t::MUTED))
-                    .hover(|d| d.text_color(rgb(t::TEXT)))
-                    .child(div().flex_none().child("Hidden"))
-                    .child(
-                        div()
-                            .h(px(1.0))
-                            .min_w(px(8.0))
-                            .flex_1()
-                            .bg(rgb(t::BORDER)),
-                    )
-                    .child(div().flex_none().child(n.to_string()))
-                    .child(icons::icon(
-                        if expanded { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL },
-                        10.0,
-                        t::MUTED,
-                    ))
-                    .on_release(
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_dm_hidden();
-                            cx.notify();
-                        }),
-                    ),
-            )
-            .children(expanded.then(|| crate::dm_list::list(view, hidden, true, cx)))
-        .into_any_element()
-}

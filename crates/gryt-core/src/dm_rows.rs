@@ -184,10 +184,6 @@ pub fn split_pinned(
     (pinned.into_iter().map(|(_, e)| e).collect(), unpinned)
 }
 
-pub fn hidden_label(n: usize) -> String {
-    format!("Hidden, {n} {}", if n == 1 { "conversation" } else { "conversations" })
-}
-
 pub const PREVIEW_NOTE: &str = "Previews come from this device\u{2019}s history";
 pub const EMPTY_NOTE: &str = "No conversations yet.";
 
@@ -264,12 +260,6 @@ mod tests {
         let (pinned, unpinned) = split_pinned(&[a], &pins, "me");
         assert!(pinned.is_empty());
         assert_eq!(unpinned.len(), 1);
-    }
-
-    #[test]
-    fn the_hidden_group_counts_in_words() {
-        assert_eq!(hidden_label(1), "Hidden, 1 conversation");
-        assert_eq!(hidden_label(3), "Hidden, 3 conversations");
     }
 
     #[test]

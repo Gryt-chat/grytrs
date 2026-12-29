@@ -771,7 +771,6 @@ pub struct Shared {
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
     pub friend_requests_open: bool,
-    pub dm_hidden_expanded: bool,
     pub dm_open: Option<String>,
     // Mini mode's list was opened over this conversation; picking any conversation clears it.
     pub tiny_list_over: Option<String>,
@@ -3134,12 +3133,9 @@ impl Client {
                             target_server_user_id: who.trim().to_string(),
                         });
                     }
-                    _ => match rest.trim() {
-                        "hidden" => self.toggle_dm_hidden(),
-                        _ => {
-                            let _ = self.commands.send(Command::ListDirectMessages);
-                        }
-                    },
+                    _ => {
+                        let _ = self.commands.send(Command::ListDirectMessages);
+                    }
                 },
                 R::VoiceState(which) => {
                     use gryt_core::voice_lifecycle::Connection;
@@ -5672,11 +5668,6 @@ impl Client {
 
     pub fn show_friend_requests(&self, open: bool) {
         self.shared.lock().expect("ui state").friend_requests_open = open;
-    }
-
-    pub fn toggle_dm_hidden(&self) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.dm_hidden_expanded = !st.dm_hidden_expanded;
     }
 
     pub fn toast_bad(&self, key: &'static str, text: &str) {
