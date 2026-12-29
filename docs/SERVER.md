@@ -62,6 +62,22 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
   it brings tower and a lot more with it. A parser of our own that faces the
   internet was the riskier choice.
 
+## Message requests
+
+`message_requests.rs`. Somebody who takes messages from friends only still gets one from a stranger, as a request.
+The server can't read a DM, so it goes by what it sees: who sends, how many, how big and whether files come along.
+
+- One message of at most 1,000 characters (8 kB sealed), no files. Then nothing more until it's accepted, and
+  accepting lets that person write and call. Ten new people a day. A request waits 30 days, answered or not, before
+  the same person may send another.
+- `message_requests` holds one row per direction: `pending`, `deleted`, `accepted`, or `closed` when a friendship or
+  a block ended it. `sent_at` stays through all of them, so nothing resets the limits. Writing to somebody accepts them.
+- An app says it knows requests by asking for `dm:requests`, which it does when `server:info` has `messageRequests`.
+  Any other app is refused as before (`contact_refused`) and hears nothing about a request made to its account.
+- A stranger's claim only gets the reusable KeyPackage, and the group may hold 256 kB until it's accepted.
+- `request` on a conversation is `first` or `waiting` for the one who asks. The sender is never told it was deleted.
+- The apps don't take the server's word for who was accepted, see MOBILE.md.
+
 ## Slices
 
 1. The crate, the binary, config, `GET /health` and `/info`, and the
@@ -232,7 +248,11 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    parser held to a corpus, the MakerWorld resolver, the cache that charges the
    outbound limit only when it fetches, and the picture and icon served from
    here behind signed links. Pages in charsets other than UTF-8 and
-   Windows-1252 read as UTF-8 for now. `GET /api/oembed` is in (`oembed.rs`): the known
+   Windows-1252 read as UTF-8 for now. `GET /api/theme-art/<sha256>` is Rust only
+   (`theme_art.rs`): a chat theme's picture from the signed index in `gryt_core::packs`,
+   fetched once from Gryt's themes repository, kept in `DATA_DIR/theme-art` up to 64 MB,
+   and handed to members with a signed link. `DISABLE_THEME_ART=true` turns it off, and
+   apps then ask GitHub. `GET /api/oembed` is in (`oembed.rs`): the known
    endpoints, discovery from the page's head, and both endpoints checked. Link
    history for a device being linked is in (`link_history.rs`), with
    body-parser's raw reader beside the JSON one. Custom emoji can be listed, read,

@@ -1,0 +1,155 @@
+name: Noise program
+
+# The library behind noise suppression, which the app downloads next to the model. Built from the voice repo at release.yml's VOICE_REF.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, one that isn't out yet"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noise-program
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      matrix:
+        include:
+          - platform: mac-arm64
+            runner: macos-latest
+          - platform: win-x64
+            runner: windows-2022
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: voice
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(sed -n 's/^  VOICE_REF: //p' .github/workflows/release.yml)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no VOICE_REF in release.yml"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: Gryt-chat/voice
+          ref: ${{ steps.voice.outputs.ref }}
+          path: voice-src
+      - name: Build the library
+        shell: bash
+        env:
+          GRYT_VOICE_ARCH: arm64
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in macOS) name=libgryt_denoise.dylib ;; Windows) name=gryt_denoise.dll ;; *) name=libgryt_denoise.so ;; esac
+          (cd voice-src && node native/tools/build-denoise.mts "../library/$name")
+
+      - name: Prepare the signing keychain
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ -n "$CERT" && -n "$CERT_PASSWORD" ]] || { echo "::error::MACOS_CERT_P12_BASE64 and MACOS_CERT_PASSWORD must be set"; exit 1; }
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          printf '%s' "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security default-keychain -s "$keychain"
+
+      - name: Bundle, sign and notarize for macOS
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ inputs.version }}
+          APPLE_KEY: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$APPLE_KEY" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER" ]] || { echo "::error::the APPLE_API_* secrets must be set"; exit 1; }
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          export NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8"
+          key="$RUNNER_TEMP/update.key"
+          trap 'rm -f "$NOTARY_KEY" "$key"' EXIT
+          printf '%s' "$APPLE_KEY" | base64 --decode > "$NOTARY_KEY"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          scripts/bundle-noise.sh library/* "${{ matrix.platform }}" "$key" dist "Developer ID Application"
+
+      - name: Bundle
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          UPDATE_KEY: ${{ secrets.GRYTRS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$UPDATE_KEY" ]] || { echo "::error::GRYTRS_UPDATE_KEY is not set"; exit 1; }
+          key="$RUNNER_TEMP/update.key"
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key"
+          trap 'rm -f "$key"' EXIT
+          scripts/bundle-noise.sh library/* "${{ matrix.platform }}" "$key" dist
+
+      - if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-noise-${{ matrix.platform }}-${{ inputs.version }}
+          path: dist/symbols
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noise-${{ matrix.platform }}
+          path: |
+            dist/*.z
+            dist/*.json
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: noise-*
+          path: files
+          merge-multiple: true
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(sed -n 's/^pub const TAG: &str = "\(.*\)";/\1/p' crates/gryt-core/src/noise_program.rs)
+          [[ "$tag" == noise-program-* ]] || { echo "::error::no tag in noise_program.rs"; exit 1; }
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Noise suppression" \
+              --notes "What Gryt downloads when you install noise suppression. There's nothing to install from here."
+          fi
+          # Not replaced: a version that's out already stops here.
+          gh release upload "$tag" files/*.z
+          # Last, since a list is what makes the app look for its file.
+          gh release upload "$tag" --clobber files/*.json
