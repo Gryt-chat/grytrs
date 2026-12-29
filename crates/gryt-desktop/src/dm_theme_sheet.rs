@@ -186,28 +186,6 @@ pub fn row(conversation: &Conversation, cx: &mut Context<Client>) -> AnyElement 
         .into_any_element()
 }
 
-pub fn header(title: &'static str, back: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .px(px(6.0))
-        .pt(px(6.0))
-        .pb(px(2.0))
-        .child(
-            crate::ui::icon_button("dm-theme-back", crate::ui::Tone::Neutral, crate::ui::Size::Small)
-                .bg(rgb(t::SURFACE_RAISED))
-                .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::TEXT))
-                .on_release(cx.listener(move |this, _, _, cx| {
-                    back(this);
-                    cx.notify();
-                })),
-        )
-        .child(div().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title))
-        .into_any_element()
-}
-
 struct Tile {
     key: String,
     name: String,
@@ -405,9 +383,11 @@ fn section(kicker: Option<&str>, title: Option<&str>, note: Option<&str>, tiles:
         .into_any_element()
 }
 
-pub fn sheet(title: String, cx: &mut Context<Client>) -> AnyElement {
+pub fn sheet(conversation: &Conversation, cx: &mut Context<Client>) -> AnyElement {
+    let title = gryt_core::dm::conversation_title(conversation);
     crate::theme_art::look_for_new();
-    let current = draft();
+    // Sliding away, it still marks what was picked.
+    let current = if is_open(&conversation.conversation_id) { draft() } else { stored(conversation) };
     let current_key = current.as_ref().map_or("default".to_string(), |d| if dt::preset(&d.id).is_some() { d.id.clone() } else if d.image.is_some() { "picture".into() } else { "custom".into() });
     let dark = crate::appearance::is_dark();
     let base = crate::appearance::vars(!dark);

@@ -32,38 +32,33 @@ fn waiting() -> Vec<Waiting> {
     store.requests().into_iter().filter_map(row).collect()
 }
 
-pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let waiting = waiting();
-    if waiting.is_empty() {
+pub fn entry(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let count = waiting().len();
+    if count == 0 {
         return None;
     }
-    let expanded = view.requests_expanded;
+    let row = crate::fade::fill(div().id("dm-requests").role(gpui::Role::Button), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_4))
+        .flex()
+        .flex_none()
+        .w_full()
+        .items_center()
+        .gap_3()
+        .p_2()
+        .rounded(px(t::radius_md()))
+        .cursor_pointer()
+        .child(div().flex().flex_none().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgb(t::NEUTRAL_5)).child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)))
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::TEXT)).child(tr(mr::TITLE)))
+        .child(ui::badge(count, false))
+        .on_release(cx.listener(|this, _, _, cx| {
+            this.toggle_requests();
+            cx.notify();
+        }));
+    Some(row.into_any_element())
+}
 
-    let mut body = div().flex().flex_col().flex_none().child(
-        crate::fade::fill(div().id("dm-requests").role(gpui::Role::Button).aria_expanded(expanded), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_4))
-            .flex()
-            .w_full()
-            .items_center()
-            .gap_3()
-            .p_2()
-            .rounded(px(t::radius_md()))
-            .cursor_pointer()
-            .child(div().flex().flex_none().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgb(t::NEUTRAL_5)).child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)))
-            .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::TEXT)).child(tr(mr::TITLE)))
-            .child(ui::badge(waiting.len(), false))
-            .on_release(cx.listener(|this, _, _, cx| {
-                this.toggle_requests();
-                cx.notify();
-            })),
-    );
-
-    // AnimatePresence's 0.15s opacity, on Motion's easeInOut since the transition only sets a duration.
-    let shown = crate::call_motion::fade("dm-requests", expanded, 150.0, crate::now_ms(), |p| t::cubic_bezier(0.42, 0.0, 0.58, 1.0, p));
-    if shown > 0.0 {
-        let rows: Vec<_> = waiting.iter().map(|w| row(view, w, cx)).collect();
-        body = body.child(div().id("dm-request-rows").opacity(shown).flex().flex_col().max_h(px(360.0)).overflow_y_scroll().children(rows));
-    }
-    Some(body.into_any_element())
+pub fn rows(view: &Shared, list: gpui::Stateful<gpui::Div>, cx: &mut Context<Client>) -> AnyElement {
+    let waiting = waiting();
+    list.when(waiting.is_empty(), |d| d.child(div().p_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(tr(mr::EMPTY)))).children(waiting.iter().map(|w| row(view, w, cx)).collect::<Vec<_>>()).into_any_element()
 }
 
 fn row(view: &Shared, w: &Waiting, cx: &mut Context<Client>) -> AnyElement {

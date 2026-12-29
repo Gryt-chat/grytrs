@@ -1094,6 +1094,11 @@ msgstr "Den lastes ned for seg. Samtaler fungerer uten."
 msgid "Try again"
 msgstr "Prøv igjen"
 
+#. Desktop
+#: crates/gryt-desktop/src/pages.rs
+msgid "Back"
+msgstr "Tilbake"
+
 #. Desktop, Phones
 #: crates/gryt-desktop/src/pairing.rs
 #: crates/gryt-ffi/src/forum.rs
