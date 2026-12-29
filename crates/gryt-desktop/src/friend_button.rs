@@ -7,7 +7,7 @@ use gryt_core::friend_list::State;
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
-fn glyph(icon: Icon) -> &'static str {
+pub fn glyph(icon: Icon) -> &'static str {
     match icon {
         Icon::Add | Icon::Confirm => icons::USER_PLUS_FILL,
         Icon::Clock => icons::CLOCK_FILL,

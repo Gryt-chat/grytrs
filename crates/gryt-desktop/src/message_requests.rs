@@ -33,11 +33,18 @@ fn waiting() -> Vec<Waiting> {
 }
 
 pub fn entry(cx: &mut Context<Client>) -> Option<AnyElement> {
-    let count = waiting().len();
+    ask_row("dm-requests", icons::CHATS_TEARDROP_FILL, tr(mr::TITLE), waiting().len(), |c| c.toggle_requests(), cx)
+}
+
+pub fn friends_entry(cx: &mut Context<Client>) -> Option<AnyElement> {
+    ask_row("dm-friend-requests", icons::USER_PLUS_FILL, tr(gryt_core::friend_list::REQUESTS), crate::friends::requests(), |c| c.show_friend_requests(true), cx)
+}
+
+fn ask_row(id: &'static str, icon: &'static str, title: &'static str, count: usize, open: fn(&Client), cx: &mut Context<Client>) -> Option<AnyElement> {
     if count == 0 {
         return None;
     }
-    let row = crate::fade::fill(div().id("dm-requests").role(gpui::Role::Button), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_4))
+    let row = crate::fade::fill(div().id(id).role(gpui::Role::Button), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_4))
         .flex()
         .flex_none()
         .w_full()
@@ -46,11 +53,11 @@ pub fn entry(cx: &mut Context<Client>) -> Option<AnyElement> {
         .p_2()
         .rounded(px(t::radius_md()))
         .cursor_pointer()
-        .child(div().flex().flex_none().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgb(t::NEUTRAL_5)).child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)))
-        .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::TEXT)).child(tr(mr::TITLE)))
+        .child(div().flex().flex_none().items_center().justify_center().size(px(48.0)).rounded_full().bg(rgb(t::NEUTRAL_5)).child(icons::icon(icon, 20.0, t::MUTED)))
+        .child(div().flex_1().min_w(px(0.0)).text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::TEXT)).child(title))
         .child(ui::badge(count, false))
-        .on_release(cx.listener(|this, _, _, cx| {
-            this.toggle_requests();
+        .on_release(cx.listener(move |this, _, _, cx| {
+            open(this);
             cx.notify();
         }));
     Some(row.into_any_element())

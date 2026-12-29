@@ -188,7 +188,7 @@ impl Client {
         self.back_to_tiny_list();
         {
             let mut st = self.shared.lock().expect("ui state");
-            st.dm_friends_tab = asks["kind"] == "friend";
+            st.friend_requests_open = asks["kind"] == "friend";
             st.requests_expanded = asks["kind"] == "request";
         }
         if asks["unread"] == true {

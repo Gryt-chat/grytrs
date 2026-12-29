@@ -205,6 +205,7 @@ msgstr "Slett"
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/friend_list.rs
 #: crates/gryt-session/src/inbox.rs
 msgid "Friend requests"
 msgstr "Venneforespørsler"
@@ -239,9 +240,10 @@ msgstr "Send melding til {name}"
 msgid "More"
 msgstr "Mer"
 
-#. Android, iPhone
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-core/src/friend_list.rs
 msgid "No friend requests."
 msgstr "Ingen venneforespørsler."
 
@@ -258,17 +260,15 @@ msgstr "Ingen venner ennå. Hold på et navn i en medlemsliste for å legge til 
 msgid "No message requests."
 msgstr "Ingen meldingsforespørsler."
 
-#. Android, iPhone, Everywhere
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
-#: crates/gryt-core/src/messages_home.rs
 msgid "Offline"
 msgstr "Frakoblet"
 
-#. Android, iPhone, Everywhere
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
-#: crates/gryt-core/src/messages_home.rs
 msgid "Online"
 msgstr "Pålogget"
 
@@ -932,21 +932,6 @@ msgid "You can write more once {name} accepts"
 msgstr "Du kan skrive mer når {name} har godtatt"
 
 #. Everywhere
-#: crates/gryt-core/src/messages_home.rs
-msgid "In voice"
-msgstr "I samtale"
-
-#. Everywhere
-#: crates/gryt-core/src/messages_home.rs
-msgid "Join"
-msgstr "Bli med"
-
-#. Everywhere
-#: crates/gryt-core/src/messages_home.rs
-msgid "Voice"
-msgstr "Tale"
-
-#. Everywhere
 #: crates/gryt-core/src/mls_notice.rs
 msgid "Not sent. That’s too long for a first message."
 msgstr "Ikke sendt. Det er for langt for en første melding."
@@ -1085,11 +1070,6 @@ msgstr "Merk som ulest"
 
 #. Desktop
 #: crates/gryt-desktop/src/dm_space.rs
-msgid "Friends, {count} waiting"
-msgstr "Venner, {count} venter"
-
-#. Desktop
-#: crates/gryt-desktop/src/dm_space.rs
 #: crates/gryt-desktop/src/phone_size.rs
 #: crates/gryt-desktop/src/search_window.rs
 msgid "Messages"
@@ -1099,6 +1079,11 @@ msgstr "Meldinger"
 #: crates/gryt-desktop/src/dm_space.rs
 msgid "New message"
 msgstr "Ny melding"
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_space.rs
+msgid "Pick somebody to write to"
+msgstr "Velg noen å skrive til"
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
