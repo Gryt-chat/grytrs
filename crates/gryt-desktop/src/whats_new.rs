@@ -468,7 +468,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 cx.notify();
             }),
         ));
-    let popup = crate::ui::sheet(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
+    let popup = crate::ui::sheet_dialog(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
         // The greeting stays put above the notes; a hairline shows once they scroll under it.
         .children(top.map(|h| {

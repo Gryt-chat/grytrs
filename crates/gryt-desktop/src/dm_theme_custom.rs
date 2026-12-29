@@ -625,7 +625,7 @@ pub fn dialog(window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .h(px(736.0_f32.min(window_h - 32.0)))
                     .overflow_hidden()
                     .rounded(px(t::radius_surface()))
-                    .map(ui::sheet)
+                    .map(ui::sheet_dialog)
                     .text_color(rgb(t::TEXT))
                     .child(header)
                     .child(div().flex().flex_1().min_h(px(0.0)).child(editor).child(figure)),

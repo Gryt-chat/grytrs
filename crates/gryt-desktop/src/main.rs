@@ -12,6 +12,7 @@ mod dms_later;
 mod lazy;
 mod reduced_motion;
 mod pages;
+mod phone_sheet;
 mod phone_size;
 mod panel_motion;
 mod reveal;
@@ -11195,16 +11196,21 @@ fn pop(
         if fresh && ui::scrims_drawn() > below {
             ui::dialog_opened();
         }
-        return Some(ui::over_nested(id, below, None, ui::appear(id, open)));
+        let sheet = phone_sheet::on() && ui::scrims_drawn() > below;
+        return Some(ui::over_nested(id, below, None, if sheet { open } else { ui::appear(id, open) }));
     }
     let (last, shut) = overlays.get_mut(id)?;
     let last = last.clone();
-    if shut.get_or_insert_with(std::time::Instant::now).elapsed() >= ui::DISAPPEAR {
+    if shut.get_or_insert_with(std::time::Instant::now).elapsed() >= phone_sheet::disappears_in() {
         overlays.remove(id);
         return None;
     }
     let gone = shut.map(|s| s.elapsed());
-    let drawn = draw(&last).map(|o| ui::over_nested(id, below, gone, ui::disappear(id, o)));
+    phone_sheet::closing(gone.filter(|_| phone_sheet::on()));
+    let last = draw(&last);
+    phone_sheet::closing(None);
+    let sheet = phone_sheet::on() && ui::scrims_drawn() > below;
+    let drawn = last.map(|o| ui::over_nested(id, below, gone, if sheet { o } else { ui::disappear(id, o) }));
     if drawn.is_none() {
         overlays.remove(id);
     }
@@ -12751,7 +12757,7 @@ impl Render for Client {
         });
         self.page_files(window, cx);
         self.sync_draft(window, cx);
-        ui::scrims_begin();
+        ui::scrims_begin(self.shared.lock().expect("ui state").tiny());
         call_motion::next_frame();
         let _timed = frame_timing::Timed::start();
         frame_timing::display(window.refresh_interval(cx));

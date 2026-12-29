@@ -688,7 +688,7 @@ pub fn dialog(
         .max_h(px(820.0))
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(header)
         .when(!view.import_local, |d| d.child(link))

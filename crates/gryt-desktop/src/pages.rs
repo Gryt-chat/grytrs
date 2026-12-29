@@ -11,19 +11,43 @@ const EDGE: f32 = 24.0;
 // Less than this is a click on what's under the edge, such as the back button.
 const SLOP: f32 = 4.0;
 
-struct Drag {
-    name: &'static str,
+// How far something held has been dragged one way, and how fast.
+pub struct Held {
     from: f32,
-    width: f32,
-    x: f32,
+    pub by: f32,
     at: i64,
     speed: f32,
+}
+
+impl Held {
+    pub fn at(from: f32) -> Held {
+        Held { from, by: 0.0, at: crate::now_ms(), speed: 0.0 }
+    }
+
+    pub fn to(&mut self, place: f32) {
+        let (by, now) = ((place - self.from).max(0.0), crate::now_ms());
+        if now > self.at {
+            self.speed = (by - self.by) * 1000.0 / (now - self.at) as f32;
+        }
+        (self.by, self.at) = (by, now);
+    }
+
+    // Held still before it was let go, it goes nowhere.
+    pub fn thrown(&self) -> f32 {
+        if crate::now_ms() - self.at < 100 { self.speed } else { 0.0 }
+    }
+}
+
+struct Drag {
+    name: &'static str,
+    width: f32,
+    held: Held,
 }
 
 impl Drag {
     // Never quite out: a page that isn't drawn can't hear the mouse let go.
     fn shown(&self) -> f32 {
-        1.0 - (self.x / self.width).clamp(0.0, 0.999)
+        1.0 - (self.held.by / self.width).clamp(0.0, 0.999)
     }
 }
 
@@ -74,7 +98,7 @@ pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client, &
         move |_, (page, edge), window, _| {
             window.on_mouse_event(move |e: &gpui::MouseDownEvent, phase, window, _| {
                 if phase == gpui::DispatchPhase::Capture && e.button == gpui::MouseButton::Left && edge.is_hovered(window) {
-                    DRAG.set(Some(Drag { name, from: f32::from(e.position.x), width: f32::from(page.size.width).max(1.0), x: 0.0, at: crate::now_ms(), speed: 0.0 }));
+                    DRAG.set(Some(Drag { name, width: f32::from(page.size.width).max(1.0), held: Held::at(f32::from(e.position.x)) }));
                 }
             });
             window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, window, cx| {
@@ -85,12 +109,8 @@ pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client, &
                 let held = phase == gpui::DispatchPhase::Capture
                     && DRAG.with_borrow_mut(|d| {
                         let Some(d) = d.as_mut().filter(|d| d.name == name) else { return false };
-                        let (x, now) = ((f32::from(e.position.x) - d.from).max(0.0), crate::now_ms());
-                        if now > d.at {
-                            d.speed = (x - d.x) * 1000.0 / (now - d.at) as f32;
-                        }
-                        (d.x, d.at) = (x, now);
-                        d.x > SLOP
+                        d.held.to(f32::from(e.position.x));
+                        d.held.by > SLOP
                     });
                 if held {
                     cx.stop_propagation();
@@ -102,10 +122,8 @@ pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client, &
                     return;
                 }
                 let Some(d) = DRAG.with_borrow_mut(|d| d.take_if(|d| d.name == name)) else { return };
-                let now = crate::now_ms();
-                let speed = if now - d.at < 100 { d.speed } else { 0.0 };
-                crate::call_motion::set_fade(&format!("page-{name}"), d.shown(), now);
-                if d.x > SLOP && leaves(d.x, speed, d.width) {
+                crate::call_motion::set_fade(&format!("page-{name}"), d.shown(), crate::now_ms());
+                if d.held.by > SLOP && leaves(d.held.by, d.held.thrown(), d.width) {
                     let back = back.clone();
                     let _ = client.update(cx, |c, cx| {
                         back(c, window, cx);
