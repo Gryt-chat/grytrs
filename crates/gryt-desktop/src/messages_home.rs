@@ -102,10 +102,14 @@ pub fn pane(view: &Shared, unread_in: &dyn Fn(&str, &str) -> usize, cx: &mut Con
                 .gap_2()
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .text_size(px(28.0))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::TEXT))
+                        .children(crate::side_fold::opener(view, cx))
                         .child(home::TITLE),
                 )
                 .child(
