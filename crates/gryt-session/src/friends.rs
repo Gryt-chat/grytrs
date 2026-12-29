@@ -111,6 +111,11 @@ impl Books {
         (incoming, unconfirmed, friends)
     }
 
+    pub fn asked(&self, host: &str) -> Vec<Entry> {
+        let lists = self.lists.lock().expect("friend lists");
+        lists.get(host).into_iter().flat_map(|l| &l.outgoing).map(|p| Entry { host: host.into(), person: p.clone() }).collect()
+    }
+
     pub fn person(&self, host: &str, server_user_id: &str) -> Option<fl::Person> {
         self.lists
             .lock()

@@ -1827,7 +1827,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case groupPlaintext(conversationId: String, id: String, blocked: [Blocked])
     case reachable([String])
     case mlsReady(deviceId: String?)
-    case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person])
+    case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person], outgoing: [Person])
     case blocks([Person])
     case messageRequests([MessageRequest])
     case sidebar([SidebarRow])
@@ -1910,7 +1910,7 @@ public enum Event: Decodable, Sendable, Equatable {
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
-        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
+        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine, requestId
@@ -2030,7 +2030,8 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .friends(
                 confirmed: try c.decode([Person].self, forKey: .confirmed),
                 unconfirmed: try c.decode([Person].self, forKey: .unconfirmed),
-                incoming: try c.decode([Person].self, forKey: .incoming)
+                incoming: try c.decode([Person].self, forKey: .incoming),
+                outgoing: try c.decode([Person].self, forKey: .outgoing)
             )
         case "reachable": self = .reachable(try c.decodeIfPresent([String].self, forKey: .ids) ?? [])
         case "sidebar":
