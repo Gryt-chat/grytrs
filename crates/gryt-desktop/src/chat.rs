@@ -4138,6 +4138,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .min_w(px(0.0))
         .items_center()
         .gap_2()
+        .children(crate::side_fold::opener(view, cx))
         .children(tiny_dm.then(|| {
             div()
                 .id("tiny-back")
