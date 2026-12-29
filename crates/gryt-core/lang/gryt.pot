@@ -954,7 +954,17 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
+msgid "Conversation info"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
 msgid "No emoji found"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/chat.rs
+msgid "Not encrypted"
 msgstr ""
 
 #. Desktop

@@ -13006,7 +13006,7 @@ impl Render for Client {
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
-        side_fold::set_call(rail_call.then_some((rail_live, rail_muted, rail_deafened)));
+        side_fold::set_call(rail_call.then_some((rail_muted, rail_deafened)));
         let rail_key = rail_cache::key(&rail_cache::Inputs {
             items: &items,
             active: if dms_open { usize::MAX } else { self.active },

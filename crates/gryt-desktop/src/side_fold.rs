@@ -354,24 +354,25 @@ fn me(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
 thread_local! {
     static WAITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static CALL: std::cell::Cell<Option<(bool, bool, bool)>> = const { std::cell::Cell::new(None) };
+    static CALL: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
 }
 
 pub fn set_waiting(on: bool) {
     WAITING.set(on);
 }
 
-pub fn set_call(call: Option<(bool, bool, bool)>) {
+pub fn set_call(call: Option<(bool, bool)>) {
     CALL.set(call);
 }
 
 // A call that isn't on screen keeps its buttons in the header while the rail that holds them is folded away.
 pub fn call_controls(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let (live, muted, deafened) = CALL.get().filter(|_| !view.tiny() && !view.left_fold.inline())?;
+    let (muted, deafened) = CALL.get().filter(|_| !view.tiny() && !view.left_fold.inline())?;
     let mut buttons = crate::voice_rail_controls(true, muted, deafened, (true, true), cx);
     let leave = buttons.pop();
     buttons.truncate(2);
-    Some(crate::call_capsule::capsule_row(live, buttons.into_iter().chain(leave).collect()))
+    let line = div().flex_none().w(px(1.0)).h(px(18.0)).mx_1().bg(rgb(t::NEUTRAL_6));
+    Some(div().flex().flex_none().items_center().gap_1().children(buttons).children(leave).child(line).into_any_element())
 }
 
 // Beside a page's name while the servers and channels are folded away.
