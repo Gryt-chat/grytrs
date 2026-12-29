@@ -251,21 +251,6 @@ pub(crate) fn new_id() -> String {
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
-fn mark_compared(pins: &mut gryt_core::peer_pins::Pins, scope: &str, peer: &str, decision: Option<&gryt_core::peer_pins::Decision>, shown: (&str, &str), now: i64) -> (bool, bool) {
-    use gryt_core::peer_pins::{self as pp, Decision};
-    if decision.and_then(crate::compare_codes::shown_key).is_none_or(|(t, d)| (t.as_str(), d.as_str()) != shown) {
-        return (false, false);
-    }
-    let changed = if let Some(Decision::Changed { verified, .. }) = decision {
-        pp::pin_peer_key(pins, scope, peer, verified, now);
-        true
-    } else {
-        false
-    };
-    let marked = pp::get(pins, scope, peer).cloned().is_some_and(|pin| pp::mark_compared(pins, scope, peer, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), now));
-    (changed, marked)
-}
-
 struct Store {
     archive: Archive,
     held: Vec<(String, Content, i64)>,
@@ -1229,7 +1214,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let Some(p) = &people else { continue };
                     let decision = key_states.get(&peer).map(|k| k.decision.clone());
                     let mut pins = PEER_PINS.lock().expect("peer pins");
-                    let (changed, marked) = mark_compared(&mut pins, &p.scope, &peer, decision.as_ref(), (&thumbprint, &dm_public_key), now_ms());
+                    let (changed, marked) = gryt_core::peer_pins::codes_match(&mut pins, &p.scope, &peer, decision.as_ref(), (&thumbprint, &dm_public_key), now_ms());
                     key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &members, Some(&p.me), now_ms());
                     save_pins(&pins);
                     drop(pins);
@@ -1238,11 +1223,8 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     let mut st = shared.lock().expect("ui state");
                     st.key_states = key_states.clone();
-                    let (text, tone) = match (changed, marked) {
-                        (true, _) => (format!("Trusted {name}\u{2019}s new key"), crate::toasts::Tone::Good),
-                        (false, true) => ("Codes compared".to_string(), crate::toasts::Tone::Good),
-                        (false, false) => ("Their key changed while you were checking. Compare the new code.".to_string(), crate::toasts::Tone::Bad),
-                    };
+                    let text = gryt_core::peer_pins::codes_match_text(&name, (changed, marked));
+                    let tone = if changed || marked { crate::toasts::Tone::Good } else { crate::toasts::Tone::Bad };
                     crate::toasts::push(&mut st, crate::toasts::line("compare", text, tone, crate::now_ms()));
                     match (changed, st.compare.as_mut()) {
                         (true, Some(c)) => c.offer = true,
@@ -1370,22 +1352,6 @@ mod tests {
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4, "no temp file is left behind");
     }
-
-    #[test]
-    fn they_match_pins_only_the_key_that_was_shown() {
-        use gryt_core::peer_pins::{self as pp, Decision};
-        let v = |k: u8| gryt_core::dm_binding::Verified { dm_public_key: [k; 32], identity_thumbprint: format!("t{k}"), scope: "s".into(), signed_at: 0.0, proven: false, prev: None };
-        let mut pins = pp::Pins::new();
-        let pin = pp::pin_peer_key(&mut pins, "s", "u2", &v(1), 1);
-        let old = crate::compare_codes::shown_key(&Decision::Known { verified: v(1), pin: pin.clone() }).unwrap();
-        let now = Decision::Changed { verified: v(2), pin, changed_identity: true, changed_key: true };
-        assert_eq!(super::mark_compared(&mut pins, "s", "u2", Some(&now), (&old.0, &old.1), 2), (false, false));
-        assert_eq!(pp::get(&pins, "s", "u2").map(|p| (p.thumbprint.as_str(), p.compared_at)), Some(("t1", None)));
-        let new = crate::compare_codes::shown_key(&now).unwrap();
-        assert_eq!(super::mark_compared(&mut pins, "s", "u2", Some(&now), (&new.0, &new.1), 3), (true, true));
-        assert_eq!(pp::get(&pins, "s", "u2").map(|p| (p.thumbprint.as_str(), p.compared_at)), Some(("t2", Some(3))));
-    }
-
 
     #[test]
     fn a_restore_clears_every_removed_marker_and_nothing_else() {

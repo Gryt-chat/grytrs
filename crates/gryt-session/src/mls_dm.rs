@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
 use gryt_core::history_chunks::Record;
+use gryt_core::peer_pins::{codes_match, codes_match_text, Decision, Pins};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, GroupPosition, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::pairing_history::{self, Noted};
 use gryt_core::push_client::{self, Registration, Relay};
@@ -48,6 +49,8 @@ pub enum Input {
     Diagnose { conversation_id: String },
     RequestAdd { conversation_id: String },
     AskCopy { conversation_id: String, name: String },
+    Codes { peer: String },
+    CodesMatch { peer: String, name: String, code: String },
     SignDmPreview { key: [u8; 32] },
     GroupPositions { done: tokio::sync::oneshot::Sender<Vec<GroupPosition>> },
     HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<Record>> },
@@ -102,7 +105,16 @@ pub enum DmEvent {
     // Whether the server refused this device for the account's device limit, on each start.
     DeviceLimit(bool),
     Told(String),
+    Keys(BTreeMap<String, member_keys::MemberKeyState>),
+    Codes { peer: String, code: Option<String>, compared_at: Option<i64>, note: Option<String> },
     Error(String),
+}
+
+impl DmEvent {
+    fn codes(peer: String, code: Option<(String, Option<i64>)>, note: Option<String>) -> DmEvent {
+        let (code, compared_at) = code.map_or((None, None), |(code, at)| (Some(code), at));
+        DmEvent::Codes { peer, code, compared_at, note }
+    }
 }
 
 enum Inbound {
@@ -148,6 +160,8 @@ struct Running {
     pushed: std::collections::HashSet<(String, u64)>,
     host: String,
     key_states: BTreeMap<String, member_keys::MemberKeyState>,
+    listed: Vec<gryt_core::protocol::Member>,
+    own_key: (String, String),
     plaintext_ok: HashSet<String>,
     noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
 }
@@ -215,6 +229,35 @@ pub fn finish_reset(store: &dyn Storage) {
 }
 
 impl Running {
+    fn judge_keys<T>(&mut self, store: &dyn Storage, change: impl FnOnce(&mut Pins) -> T) -> Result<T, String> {
+        let p = &self.people;
+        let mut pins = p.pins.lock().unwrap();
+        let before = pins.clone();
+        let mut next = before.clone();
+        let done = change(&mut next);
+        let states = member_keys::evaluate(&mut next, &p.scope, None, None, &self.listed, Some(&p.me), now_ms());
+        if next != before {
+            *pins = save_peer_pin_changes(store, &before, &next)?;
+        }
+        drop(pins);
+        crate::let_in::store().set_keys(&self.host, &states);
+        self.key_states = states;
+        Ok(done)
+    }
+
+    fn code_with(&self, peer: &str) -> Option<(String, Option<i64>)> {
+        gryt_core::comparison_code::code_with((&self.own_key.0, &self.own_key.1), &self.key_states.get(peer)?.decision)
+    }
+
+    fn codes_match(&mut self, store: &dyn Storage, peer: &str, name: &str, code: &str) -> Result<(bool, String), String> {
+        let decision = self.key_states.get(peer).map(|k| k.decision.clone());
+        let shown = decision.as_ref().filter(|_| self.code_with(peer).is_some_and(|(now, _)| now == code)).and_then(Decision::shown_key).unwrap_or_default();
+        let scope = self.people.scope.clone();
+        let done = self.judge_keys(store, |pins| codes_match(pins, &scope, peer, decision.as_ref(), (&shown.0, &shown.1), now_ms()))?;
+        self.driver.retry_unattributed();
+        Ok((done.0 || done.1, codes_match_text(name, done)))
+    }
+
     fn note(&self, conversation_id: &str, id: &str, seq: u64, epoch: i64) {
         let Some((host, to)) = &self.noting else { return };
         let Some(m) = self.archive.messages(conversation_id).iter().find(|m| m.message_id == id) else { return };
@@ -399,6 +442,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     if requests != crate::dm_feeds::store().requests().len() {
                         out(DmEvent::Requested);
                     }
+                    out(DmEvent::Keys(r.key_states.clone()));
                     if listed {
                         r.flush(&*store, &seed, &device_name, &mut out).await;
                     }
@@ -560,6 +604,19 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     };
                     out(DmEvent::Told(text));
                 }
+                Some(Input::Codes { peer }) => {
+                    let code = running.as_ref().and_then(|r| r.code_with(&peer));
+                    out(DmEvent::codes(peer, code, None));
+                }
+                Some(Input::CodesMatch { peer, name, code }) => if let Some(r) = running.as_mut() {
+                    let note = match r.codes_match(&*store, &peer, &name, &code) {
+                        Ok((true, text)) => { out(DmEvent::Told(text)); None }
+                        Ok((false, text)) | Err(text) => Some(text),
+                    };
+                    out(DmEvent::Keys(r.key_states.clone()));
+                    let code = r.code_with(&peer);
+                    out(DmEvent::codes(peer, code, note));
+                },
                 Some(Input::SignDmPreview { key }) => {
                     let signed = running.as_ref().filter(|r| r.started).map(|r| {
                         let (device_id, sign_key) = (r.driver.device_id().to_string(), r.driver.sign_key());
@@ -685,6 +742,7 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
         Err(_) => (Archive::default(), true),
     };
     let identity = crate::storage::identity_for(&**store, seed, scope)?;
+    let own_key = (identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (other_identity, publish_refused) = match member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me) {
@@ -724,22 +782,15 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
     let p = &r.people;
     match e {
         Event::Members(list) => {
-            let mut pins = p.pins.lock().unwrap();
-            let before = pins.clone();
-            let mut next = before.clone();
-            let states = member_keys::evaluate(&mut next, &p.scope, None, None, &list, Some(&p.me), now_ms());
-            if next != before {
-                *pins = save_peer_pin_changes(store, &before, &next)?;
-            }
-            crate::let_in::store().set_keys(&r.host, &states);
-            r.key_states = states;
+            r.listed = list;
+            r.judge_keys(store, |_| ())?;
         }
         Event::DirectMessages { conversations, .. } => {
             for c in conversations {

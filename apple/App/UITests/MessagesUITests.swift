@@ -22,6 +22,27 @@ final class MessagesUITests: GrytUITestCase {
         XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", peer)).firstMatch.waitForExistence(timeout: 3), "the conversation isn't listed")
         shot("messages")
     }
+
+    func testCompareCodes() throws {
+        guard let who = env["GRYT_TEST_DM_TO"] else { throw XCTSkip("GRYT_TEST_DM_TO names a member to message") }
+        if app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        app.buttons["Messages"].tap()
+        app.buttons["New message"].tap()
+        XCTAssert(app.textFields["To"].waitForExistence(timeout: 10))
+        app.textFields["To"].tap()
+        app.textFields["To"].typeText(who)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", who)).firstMatch.tap()
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "\(who), Lights")).firstMatch.tap()
+        XCTAssert(app.buttons["Compare codes"].waitForExistence(timeout: 5))
+        app.buttons["Compare codes"].tap()
+        XCTAssert(app.buttons["They match"].waitForExistence(timeout: 5), "no code came")
+        app.buttons["Not the same"].tap()
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Don’t trust this key'")).firstMatch.waitForExistence(timeout: 5))
+        shot("compare-codes")
+        app.buttons["They match"].tap()
+        XCTAssert(app.buttons["Compare codes, Compared"].waitForExistence(timeout: 5), "the match wasn't kept")
+        shot("codes-compared")
+    }
 }
 
 final class FriendsUITests: GrytUITestCase {
