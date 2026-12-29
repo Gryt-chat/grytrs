@@ -956,6 +956,7 @@ msgstr "Legg til reaksjon"
 
 #. Desktop
 #: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-desktop/src/dm_info.rs
 msgid "Conversation info"
 msgstr "Om samtalen"
 

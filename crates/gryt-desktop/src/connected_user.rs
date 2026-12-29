@@ -87,12 +87,11 @@ pub fn tint(channel: &str, in_call: bool) -> f32 {
     crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
 }
 
-fn edge(drawer: bool) -> gpui::Div {
-    div().absolute().inset_0().rounded(px(if drawer { t::radius_md() } else { 20.0 }))
+fn edge() -> gpui::Div {
+    div().absolute().inset_0().rounded(px(20.0))
 }
 
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
-    let drawer = view.drawer_rows();
     let here = with_leavers(channel, &seats(&view.roster, channel));
     let shown = tint(channel, view.in_voice.as_deref() == Some(channel));
     if here.is_empty() && shown <= 0.0 {
@@ -110,11 +109,11 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge(drawer).border_1().border_color(rgba(t::ACCENT_A3))))
-        .when(shown > 0.0, |d| d.child(edge(drawer).bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
+        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge().border_1().border_color(rgba(t::ACCENT_A3))))
+        .when(shown > 0.0, |d| d.child(edge().bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
         .child(row)
         // The edge goes over the row, or the row's pill softens it at the top corners.
-        .when(shown > 0.0, |d| d.child(edge(drawer).border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
+        .when(shown > 0.0, |d| d.child(edge().border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
         .child(div().flex().flex_col().w_full().children(people))
         .into_any_element()
 }

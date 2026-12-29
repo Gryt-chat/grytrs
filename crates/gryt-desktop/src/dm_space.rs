@@ -178,7 +178,7 @@ fn tab(cx: &mut Context<Client>) -> AnyElement {
 }
 
 // The page beside the list when there's no chat to open yet.
-pub fn no_chats(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn no_chats(cx: &mut Context<Client>) -> AnyElement {
     div()
         .relative()
         .flex()
@@ -189,7 +189,6 @@ pub fn no_chats(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .justify_center()
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_2))
-        .children(crate::side_fold::opener(view, cx).map(|b| div().absolute().top_4().left_4().child(b)))
         .child(ui::button("home-new", ui::Tone::Primary, ui::Size::Large).flex_none().child(ui::lift(tr("New message"))).on_release(cx.listener(|this, _, window, cx| {
             this.open_new_message(window, cx);
             cx.notify();
