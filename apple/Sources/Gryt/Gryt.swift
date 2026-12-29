@@ -78,6 +78,7 @@ public enum Command: Encodable, Sendable {
     case voiceMute(muted: Bool, deafened: Bool)
     case videoWatch(user: String, track: Int, on: Bool)
     case camera(on: Bool)
+    case screen(on: Bool)
     case callRing(conversationId: String)
     case callDecline(conversationId: String)
     case callCancel(conversationId: String)
@@ -501,6 +502,9 @@ public enum Command: Encodable, Sendable {
             try c.encode(on, forKey: .on)
         case let .camera(on):
             try c.encode("camera", forKey: .type)
+            try c.encode(on, forKey: .on)
+        case let .screen(on):
+            try c.encode("screen", forKey: .type)
             try c.encode(on, forKey: .on)
         case let .callRing(conversationId):
             try c.encode("call_ring", forKey: .type)
