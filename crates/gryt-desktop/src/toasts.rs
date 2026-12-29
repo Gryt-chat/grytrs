@@ -188,7 +188,9 @@ pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if cards.is_empty() {
         return None;
     }
-    Some(div().absolute().right(px(GUTTER)).bottom(px(GUTTER)).w(px(MAX_W)).h(px(0.0)).children(cards).into_any_element())
+    // Clear of the tab bar and the message box.
+    let floor = if view.tiny() { crate::phone_size::TAB_SPACE - 8.0 } else { GUTTER };
+    Some(div().absolute().right(px(GUTTER)).bottom(px(floor)).w(px(MAX_W)).h(px(0.0)).children(cards).into_any_element())
 }
 
 fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {

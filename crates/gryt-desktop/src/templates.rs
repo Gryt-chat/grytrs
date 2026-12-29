@@ -31,6 +31,8 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
                         .gap_1()
                         .child(
                             div()

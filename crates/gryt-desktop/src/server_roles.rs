@@ -184,6 +184,8 @@ fn row(
             div()
                 .flex()
                 .flex_col()
+                .min_w(px(0.0))
+                .max_w_full()
                 .gap_1()
                 .child(
                     div()

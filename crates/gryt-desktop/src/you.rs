@@ -22,7 +22,7 @@ pub fn show(open: bool) {
 }
 
 // Goes somewhere, so it has the arrow.
-fn row(id: String, icon: &'static str, label: &'static str, press: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> Fade {
+pub fn row(id: String, icon: &'static str, label: &'static str, press: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> Fade {
     crate::phone_size::row(id, icon, label, press, cx).child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED))
 }
 
@@ -60,7 +60,7 @@ fn card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn group(title: Option<&'static str>, rows: AnyElement) -> AnyElement {
+pub fn group(title: Option<&'static str>, rows: AnyElement) -> AnyElement {
     let title = title.map(|s| div().px_1().text_size(px(13.0)).line_height(px(18.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(s.to_uppercase()));
     div().flex().flex_none().flex_col().gap_2().children(title).child(rows).into_any_element()
 }

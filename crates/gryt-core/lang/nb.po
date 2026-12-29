@@ -1116,6 +1116,11 @@ msgid "{weekday}, {month} {day}, {year} at {hour}:{minute}:{second} {ampm}"
 msgstr "{weekday} {day}. {month} {year}, {hour}:{minute}:{second} {ampm}"
 
 #. Desktop
+#: crates/gryt-desktop/src/mobile_sheet.rs
+msgid "Open the chat"
+msgstr "Åpne chatten"
+
+#. Desktop
 #: crates/gryt-desktop/src/noise_model.rs
 msgid "Couldn't download it. Check your connection and try again."
 msgstr "Nedlastingen mislyktes. Sjekk nettforbindelsen og prøv igjen."
