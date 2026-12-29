@@ -14,7 +14,7 @@ use gryt_core::transport::Push;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage};
+use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage, BACKUP_UNREACHABLE};
 
 // Which part of a history somebody wants: the newest, from a message they have, further back, or far enough to hold one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -186,7 +186,11 @@ fn tag(seed: &[u8; SEED_BYTES]) -> String {
 }
 
 pub fn change_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], scopes: &[String]) -> Result<(), String> {
-    if store.seed()?.as_ref() == Some(seed) {
+    let kept = match store.seed() {
+        Err(e) if e == BACKUP_UNREACHABLE => None,
+        read => read?,
+    };
+    if kept.as_ref() == Some(seed) {
         store.put_seed(seed)?;
         for scope in scopes {
             let _ = store.delete(&key(scope, "removed"));

@@ -6,6 +6,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -125,22 +129,56 @@ fun IdentityScreen(shell: Shell) {
         }
         if (shell.scanning == "words") ScanBox(shell, "Point the camera at the code in Settings on a device that has your key.")
         else GrytButton("Scan a code instead", Tone.Neutral, Modifier.fillMaxWidth()) { shell.startScan("words") }
-        val field = RoundedCornerShape(Radius.md)
-        BasicTextField(
-            entry,
-            {
-                entry = it
-                shell.restoreError = null
-            },
-            Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(field).background(c.surface)
-                .border(1.dp, if (shell.restoreError == null) c.border else c.danger, field)
-                .semantics { contentDescription = "Your twenty-four words" }.padding(space(3)),
-            textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Atkinson),
-            cursorBrush = SolidColor(c.accent),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-        )
-        shell.restoreError?.let { Txt(it, c.dangerText, 14.sp) }
+        WordsEntry(shell, entry) { entry = it }
         GrytButton("Restore", Tone.Neutral, Modifier.fillMaxWidth()) { shell.restore(entry) }
+    }
+}
+
+@Composable
+private fun WordsEntry(shell: Shell, entry: String, onChange: (String) -> Unit) {
+    val c = colors
+    val field = RoundedCornerShape(Radius.md)
+    BasicTextField(
+        entry,
+        {
+            onChange(it)
+            shell.restoreError = null
+        },
+        Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(field).background(c.surface)
+            .border(1.dp, if (shell.restoreError == null) c.border else c.danger, field)
+            .semantics { contentDescription = "Your twenty-four words" }.padding(space(3)),
+        textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Atkinson),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+    )
+    shell.restoreError?.let { Txt(it, c.dangerText, 14.sp) }
+}
+
+@Composable
+fun BackupUnreachable(shell: Shell) {
+    val c = colors
+    var restoring by remember { mutableStateOf(false) }
+    var entry by remember { mutableStateOf("") }
+    Box(Modifier.fillMaxSize().background(c.bg).clickable(remember { MutableInteractionSource() }, null) {}.systemBarsPadding().imePadding().padding(space(5)), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space(4))) {
+            Txt(if (restoring) "Restore with 24 words" else "We couldn’t reach your backup", c.text, 22.sp, weight = FontWeight.W700)
+            if (restoring) {
+                WordsEntry(shell, entry) { entry = it }
+                GrytButton("Restore", modifier = Modifier.fillMaxWidth()) { shell.restore(entry) }
+                GrytButton("Back", Tone.Ghost, Modifier.fillMaxWidth()) { restoring = false; shell.restoreError = null }
+            } else {
+                shell.restoreError?.let { Txt(it, c.dangerText, 14.sp) }
+                GrytButton("Try again", modifier = Modifier.fillMaxWidth()) { shell.retryBackup() }
+                GrytButton("Restore with 24 words", Tone.Neutral, Modifier.fillMaxWidth()) { restoring = true; shell.restoreError = null }
+                GrytButton("Start as someone new", Tone.Ghost, Modifier.fillMaxWidth()) {
+                    shell.sheet = Sheet(
+                        "Start as someone new?",
+                        "Your servers and DMs will see a new person. You can only get back to who you were with your 24 words or your backup.",
+                        listOf(SheetOption("Start as someone new", destructive = true) { shell.startNew() }),
+                    )
+                }
+            }
+        }
     }
 }
 

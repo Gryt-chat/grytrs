@@ -222,6 +222,7 @@ final class ServerConnection {
     var bans: (loaded: Bool, bans: [Ban])?
     var memberActions: (id: String, items: [MemberAction], report: Bool)?
     var onReady: () -> Void = {}
+    var onBackupUnreachable: () -> Void = {}
     private var session: GrytSession?
     private var listener: Task<Void, Never>?
 
@@ -967,6 +968,7 @@ final class ServerConnection {
         case let .pictureSaved(error):
             pictureSaving = false
             if let error { onChatError(error) }
+        case .backupUnreachable: onBackupUnreachable()
         case let .error(message):
             status = .error(code: nil, message: message)
         default:
@@ -1146,6 +1148,8 @@ final class Shell {
     private var revealing = false
     var restoreError: String?
     var restores = 0
+    var backupUnreachable = false
+    private var startingNew = false
     var scanning: String?
     var scanHint: String?
     var cameraBlocked = false
@@ -1302,12 +1306,15 @@ final class Shell {
             words = list.split(separator: " ").map(String.init)
         case let .seedRestored(ok, message):
             restoreError = ok ? nil : message
+            if ok { backupUnreachable = false }
             connections.values.forEach { $0.reconnect() }
-            if ok {
+            if ok, !startingNew {
                 tourSeen = true
                 restores += 1
                 show("Restored", "Gryt is joining your servers with it now.")
             }
+            startingNew = false
+        case .backupUnreachable: backupUnreachable = true
         case let .scanned(want, ok, text):
             guard let pending = scanPending, want == scanning else { return }
             scanPending = nil
@@ -1364,6 +1371,19 @@ final class Shell {
             connections.values.forEach { $0.reconnect() }
             show("Gryt couldn’t restore from those words.")
         }
+    }
+
+    func retryBackup() {
+        (backupUnreachable, restoreError) = (false, nil)
+        // Asks for the key again, also with no server to join.
+        askInbox()
+        connections.values.forEach { $0.reconnect() }
+    }
+
+    func startNew() {
+        startingNew = true
+        connections.values.forEach { $0.stop() }
+        try? you?.send(.seedNew(hosts: servers.map(\.host)))
     }
 
     func startScan(_ want: String) {
@@ -1795,6 +1815,7 @@ final class Shell {
             show(notice.channel.map { "\(server.name) · #\($0)" } ?? server.name, notice.sender.isEmpty ? notice.text : "\(notice.sender): \(notice.text)")
         }
         connection.onInbox = { [weak self] in self?.gotInbox($0) }
+        connection.onBackupUnreachable = { [weak self] in self?.backupUnreachable = true }
         connection.onReady = { [weak self] in
             guard let self else { return }
             connection.setBackground(background)

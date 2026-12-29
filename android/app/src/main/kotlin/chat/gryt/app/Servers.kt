@@ -268,6 +268,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     var ownDevicesError by mutableStateOf<String?>(null)
     var onMlsReady: () -> Unit = {}
     var onReady: () -> Unit = {}
+    var onBackupUnreachable: () -> Unit = {}
     var onChannels: () -> Unit = {}
     var onNotice: (JSONObject) -> Unit = {}
     var onInbox: (Inbox) -> Unit = {}
@@ -949,6 +950,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 if (event.optBoolean("voice") && asking) callFailed(event.optString("message")) else onToast(event.optString("message"))
             } else status = ConnectionStatus.Error(event.optString("error").ifEmpty { "refused" }, event.optString("message"))
             "identity_refused" -> status = ConnectionStatus.Error("identity_tier_refused", event.optString("message"))
+            "backup_unreachable" -> onBackupUnreachable()
             "error" -> status = ConnectionStatus.Error(null, event.optString("message"))
             "dms" -> {
                 conversations = event.getJSONArray("conversations").objects().map(::conversation)
@@ -1668,6 +1670,9 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var restoreError by mutableStateOf<String?>(null)
     var restores by mutableStateOf(0)
         private set
+    var backupUnreachable by mutableStateOf(false)
+        private set
+    private var startingNew = false
     var scanning by mutableStateOf<String?>(null)
         private set
     var scanHint by mutableStateOf<String?>(null)
@@ -1760,13 +1765,16 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             "seed_restored" -> {
                 val ok = e.optBoolean("ok")
                 restoreError = if (ok) null else e.text("message")
+                if (ok) backupUnreachable = false
                 connections.values.forEach { it.reconnect() }
-                if (ok) {
+                if (ok && !startingNew) {
                     skipTour()
                     restores++
                     show("Restored", "Gryt is joining your servers with it now.")
                 }
+                startingNew = false
             }
+            "backup_unreachable" -> backupUnreachable = true
             "scanned" -> {
                 val pending = scanPending ?: return
                 val want = e.optString("want")
@@ -1904,6 +1912,20 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         if (inCall != null) return show("Leave the call first", "Restoring reconnects to every server.")
         connections.values.forEach { it.stop() }
         you.send(JSONObject(mapOf("type" to "seed_restore", "words" to entry, "hosts" to JSONArray(servers.map { it.host }))))
+    }
+
+    fun retryBackup() {
+        backupUnreachable = false
+        restoreError = null
+        // Asks for the key again, also with no server to join.
+        askInbox()
+        connections.values.forEach { it.reconnect() }
+    }
+
+    fun startNew() {
+        startingNew = true
+        connections.values.forEach { it.stop() }
+        you.send(JSONObject(mapOf("type" to "seed_new", "hosts" to JSONArray(servers.map { it.host }))))
     }
 
     private val relay get() = dev.relay ?: "https://id.gryt.chat"
@@ -2419,6 +2441,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
             }
         }
         connection.onInbox = ::gotInbox
+        connection.onBackupUnreachable = { backupUnreachable = true }
         connection.onReady = {
             connection.setBackground(!foreground)
             pushReady(connection)

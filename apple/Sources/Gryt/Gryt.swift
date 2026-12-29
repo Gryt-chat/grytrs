@@ -107,6 +107,7 @@ public enum Command: Encodable, Sendable {
     case qr(text: String, px: Int)
     case seedWords
     case seedRestore(words: String, hosts: [String])
+    case seedNew(hosts: [String])
     case dmDevices
     case dmDeviceRemove(deviceId: String)
     case dmAsk(conversationId: String, action: String, peer: String)
@@ -607,6 +608,9 @@ public enum Command: Encodable, Sendable {
         case let .seedRestore(words, hosts):
             try c.encode("seed_restore", forKey: .type)
             try c.encode(words, forKey: .words)
+            try c.encode(hosts, forKey: .hosts)
+        case let .seedNew(hosts):
+            try c.encode("seed_new", forKey: .type)
             try c.encode(hosts, forKey: .hosts)
         case .dmDevices:
             try c.encode("dm_devices", forKey: .type)
@@ -1844,6 +1848,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case dmArt(key: String, width: Int, height: Int, png: Data?, path: String?)
     case seedWords(String)
     case seedRestored(ok: Bool, message: String?)
+    case backupUnreachable
     case scanned(want: String, ok: Bool, text: String?)
     case dmDevices([OwnDevice]?, message: String?)
     case dmDeviceRemoved(deviceId: String, message: String?)
@@ -2101,6 +2106,7 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "seed_words": self = .seedWords(try c.decode(String.self, forKey: .words))
         case "scanned": self = .scanned(want: try c.decode(String.self, forKey: .want), ok: try c.decode(Bool.self, forKey: .ok), text: try c.decodeIfPresent(String.self, forKey: .text))
+        case "backup_unreachable": self = .backupUnreachable
         case "seed_restored": self = .seedRestored(ok: try c.decode(Bool.self, forKey: .ok), message: try c.decodeIfPresent(String.self, forKey: .message))
         case "dm_devices": self = .dmDevices(try c.decodeIfPresent([OwnDevice].self, forKey: .devices), message: try c.decodeIfPresent(String.self, forKey: .message))
         case "dm_device_removed": self = .dmDeviceRemoved(deviceId: try c.decode(String.self, forKey: .deviceId), message: try c.decodeIfPresent(String.self, forKey: .message))

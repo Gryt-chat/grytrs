@@ -13,7 +13,7 @@ use gryt_core::session::{Command, Event, Session, State};
 use gryt_session::connection::{self, Attempt, Dropped};
 use gryt_session::{dm_feeds, friends, let_in};
 use gryt_session::state::ServerState;
-use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage};
+use gryt_session::storage::{imported_keys, try_load_pins, nickname, save_pin_changes, seed_or_create, set_nickname, Storage, BACKUP_UNREACHABLE};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio::sync::Notify;
@@ -119,7 +119,9 @@ struct Callbacks {
 // SAFETY: the header asks for callbacks any thread may call; the Mutex keeps them to one at a time.
 unsafe impl Send for Callbacks {}
 
-struct HostStorage(Mutex<Option<Callbacks>>);
+struct HostStorage(Mutex<Option<Callbacks>>, Events);
+
+const SEED_UNREACHABLE: c_int = 1;
 
 impl HostStorage {
     fn with<T>(&self, call: impl FnOnce(&Callbacks) -> Result<T, String>) -> Result<T, String> {
@@ -164,11 +166,14 @@ impl Storage for HostStorage {
         self.with(|c| done("delete", (c.delete)(c.ctx, c_key(key)?.as_ptr())))
     }
     fn seed(&self) -> Result<Option<[u8; SEED_BYTES]>, String> {
-        self.with(|c| {
-            let mut out = GrytValue(None);
-            done("unlock your identity", (c.get_seed)(c.ctx, &mut out))?;
-            out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
-        })
+        let mut out = GrytValue(None);
+        let status = self.with(|c| Ok((c.get_seed)(c.ctx, &mut out)))?;
+        if status == SEED_UNREACHABLE {
+            push(&self.1, json!({ "type": "backup_unreachable" }));
+            return Err(BACKUP_UNREACHABLE.into());
+        }
+        done("unlock your identity", status)?;
+        out.0.map(|b| b.try_into().map_err(|_| "the saved identity isn't 32 bytes".to_string())).transpose()
     }
     fn put_seed(&self, seed: &[u8; SEED_BYTES]) -> Result<(), String> {
         self.with(|c| done("save your identity", (c.put_seed)(c.ctx, seed.as_ptr(), seed.len())))
@@ -442,10 +447,11 @@ impl GrytSession {
             }),
             (Some("qr"), _) => Some(art::qr(&command)),
             (Some("scan"), _) => Some(scan::judge(&command)),
-            (Some("seed_words" | "seed_restore"), _) => Some(match self.storage.as_deref() {
+            (Some("seed_words" | "seed_restore" | "seed_new"), _) => Some(match self.storage.as_deref() {
                 None => json!({ "type": "error", "message": "that needs a session with storage" }),
-                Some(_) if command["type"] == "seed_restore" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": "Disconnect before restoring an identity." }),
+                Some(_) if command["type"] != "seed_words" && link.is_some() => json!({ "type": "seed_restored", "ok": false, "message": "Disconnect before restoring an identity." }),
                 Some(store) if command["type"] == "seed_words" => identity::words(store),
+                Some(store) if command["type"] == "seed_new" => identity::start_new(store, &command),
                 Some(store) => identity::restore(store, &command),
             }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
@@ -1478,16 +1484,17 @@ fn parse(s: *const c_char) -> Option<Value> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn gryt_session_new(config_json: *const c_char, storage: *const GrytStorage) -> *mut GrytSession {
+    let events = Events::default();
     // SAFETY: NULL, or a GrytStorage the caller owns for the length of this call.
     let storage = match unsafe { storage.as_ref() }.copied() {
         None => None,
         Some(GrytStorage { ctx, get: Some(get), put: Some(put), delete_key: Some(delete), get_seed: Some(get_seed), put_seed: Some(put_seed) }) => {
-            Some(Arc::new(HostStorage(Mutex::new(Some(Callbacks { ctx, get, put, delete, get_seed, put_seed })))))
+            Some(Arc::new(HostStorage(Mutex::new(Some(Callbacks { ctx, get, put, delete, get_seed, put_seed })), events.clone())))
         }
         Some(_) => return std::ptr::null_mut(),
     };
     match parse(config_json) {
-        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events: Events::default(), link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default() })),
+        Some(Value::Object(_)) => Box::into_raw(Box::new(GrytSession { events, link: Mutex::default(), storage, scan: Mutex::default(), pairing: Mutex::default(), mic_test: Mutex::default(), video: video::Video::default() })),
         _ => std::ptr::null_mut(),
     }
 }
@@ -1767,6 +1774,23 @@ mod tests {
         let mut missing = storage;
         missing.put_seed = None;
         assert!(gryt_session_new(c"{}".as_ptr(), &missing).is_null());
+        gryt_session_free(s);
+    }
+
+    extern "C" fn unreachable_seed(_: *mut c_void, _: *mut GrytValue) -> c_int {
+        SEED_UNREACHABLE
+    }
+    extern "C" fn no_new_seed(_: *mut c_void, _: *const u8, _: usize) -> c_int {
+        panic!("a new seed over a backup that couldn't be read")
+    }
+
+    #[test]
+    fn a_connect_with_an_unreachable_backup_says_so_and_makes_no_seed() {
+        let storage = GrytStorage { ctx: std::ptr::null_mut(), get: Some(nothing), put: Some(put), delete_key: Some(delete), get_seed: Some(unreachable_seed), put_seed: Some(no_new_seed) };
+        let s = gryt_session_new(c"{}".as_ptr(), &storage);
+        assert_eq!(gryt_session_send_json(s, c"{\"type\":\"connect\",\"host\":\"127.0.0.1:1\"}".as_ptr()), 0);
+        assert_eq!(poll(s), Some(json!({ "type": "backup_unreachable" })));
+        assert_eq!(poll(s).unwrap()["message"], BACKUP_UNREACHABLE);
         gryt_session_free(s);
     }
 

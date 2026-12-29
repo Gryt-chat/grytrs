@@ -99,6 +99,8 @@ struct ShellView: View {
             }
         }
         .overlay { if let kind = shell.touring { TourOverlay(kind: kind).id(kind) } }
+        .overlay { if shell.backupUnreachable { BackupUnreachable().transition(.opacity) } }
+        .animation(.easeOut(duration: 0.2), value: shell.backupUnreachable)
         .background { NoticesWindow(shell: shell) }
         .background { ShellSheets() }
         .animation(.easeOut(duration: 0.25), value: shell.newMessageOpen)
