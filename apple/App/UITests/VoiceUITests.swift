@@ -27,6 +27,25 @@ final class VoiceUITests: GrytUITestCase {
     }
 }
 
+// The simulator sends a drawn picture: only a phone can broadcast its screen.
+final class ScreenUITests: GrytUITestCase {
+    func testSharingTheScreenAndStopping() throws {
+        guard env["GRYT_TEST_SCREEN"] != nil else { throw XCTSkip("set GRYT_TEST_SCREEN with an SFU that carries video") }
+        if app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        app.buttons[env["GRYT_TEST_VOICE_CHANNEL"] ?? "Lounge"].tap()
+        let share = app.buttons["Share your screen"]
+        XCTAssert(share.waitForExistence(timeout: 15))
+        share.tap()
+        let stop = app.buttons["Stop sharing your screen"]
+        XCTAssert(stop.waitForExistence(timeout: 5))
+        sleep(UInt32(env["GRYT_TEST_SCREEN"]!) ?? 3)
+        shot("screen-share")
+        stop.tap()
+        XCTAssert(share.waitForExistence(timeout: 5))
+        app.buttons["Leave"].tap()
+    }
+}
+
 final class VoiceSwitchUITests: GrytUITestCase {
     func testMovingToAnotherChannelKeepsTheCallAndTheMute() throws {
         guard let other = env["GRYT_TEST_OTHER_VOICE_CHANNEL"] else { throw XCTSkip("GRYT_TEST_OTHER_VOICE_CHANNEL names a second voice channel") }
