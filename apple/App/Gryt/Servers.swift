@@ -181,6 +181,7 @@ final class ServerConnection {
     var unconfirmed: [Person] = []
     var incoming: [Person] = []
     var outgoing: [Person] = []
+    var hideMuted = false
     var messageRequests: [MessageRequest] = []
     var held: HeldSend?
     var privateDrafts: [String: String] = [:]
@@ -920,8 +921,8 @@ final class ServerConnection {
             reachable = Set(ids)
         case let .identityRefused(_, message):
             status = .refused(message)
-        case let .sidebar(rows):
-            sidebar = rows
+        case let .sidebar(rows, hiding):
+            (sidebar, hideMuted) = (rows, hiding)
             voiceSeats = Dictionary(rows.compactMap(\.channel).map { ($0.id, $0.voice) }) { a, _ in a }
         case let .channelPoster(poster): posters[poster.channelId] = poster
         case .voiceGranted:

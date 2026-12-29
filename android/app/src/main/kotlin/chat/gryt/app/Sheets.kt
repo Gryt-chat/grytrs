@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
 
 val Scrim = Color(0, 0, 0, 153)
 
@@ -180,9 +181,10 @@ fun serverMenu(shell: Shell, server: JoinedServer) {
     val settings = SheetOption("Server settings") { shell.openSettings() }.takeIf { pages.isNotEmpty() }
     val open = shell.connections[server.host]?.overview?.takeIf { it.join == "open" }
     val invite = if (AdminPage.Invites in pages) SheetOption("Invite people") { shell.openSettings(AdminPage.Invites) } else open?.let { SheetOption("Copy invite link") { shell.copyInvite(it.link) } }
+    val hide = shell.connections[server.host]?.let { k -> SheetOption(if (k.hideMuted) "Show muted channels" else "Hide muted channels") { k.ask(JSONObject(mapOf("type" to "hide_muted", "on" to !k.hideMuted))) } }
     val notify = SheetOption("Notifications") { pickServerLevel(shell, server) }
     val create = SheetOption("Create channel") { shell.channelEditing = ChannelEditing() }.takeIf { server.host == shell.activeHost && shell.connection?.managesChannels == true }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, invite, copy, notify, read, create, settings, leave))
+    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, invite, copy, notify, hide, read, create, settings, leave))
 }
 
 @Composable

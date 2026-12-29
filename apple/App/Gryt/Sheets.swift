@@ -160,6 +160,9 @@ struct ServerActions: View {
                 }
             }
         }
+        if menu, let c {
+            Toggle("Hide muted channels", isOn: Binding { c.hideMuted } set: { c.ask(.hideMuted($0)) })
+        }
         if let c, c.unread.waiting > 0 { Button("Mark as read") { c.markRead() } }
         if here, c?.managesChannels == true { Button("Create channel") { shell.channelEditing = ChannelEditing() } }
         if !pages.isEmpty { Button("Server settings") { shell.openSettings() } }
