@@ -238,3 +238,26 @@ pub async fn unregister(state: &mut PushState, relay_url: &str, host: &str, acce
     forget_capability(state, relay_url, host).await?;
     Some(json!({ "accessToken": access_token, "installId": install_id }))
 }
+
+#[tokio::test]
+async fn leaving_forgets_every_server_the_relay_answered_about() {
+    use std::io::{Read, Write};
+    let mut state = PushState { caps: [("one".to_string(), "c1".to_string()), ("two".to_string(), "c2".to_string())].into(), ..Default::default() };
+    leave(&mut state, "http://127.0.0.1:1").await;
+    assert_eq!(state.caps.len(), 2, "with no answer they stay, for the next try");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let relay = format!("http://{}", listener.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        [(); 2].map(|()| {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap();
+            stream.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        })
+    });
+    leave(&mut state, &relay).await;
+    assert!(state.caps.is_empty());
+    let [one, two] = served.join().unwrap();
+    assert!(one.starts_with("DELETE /v1/push") && one.contains("c1") && two.contains("c2"), "{one}{two}");
+}
