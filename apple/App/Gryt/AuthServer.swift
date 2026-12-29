@@ -58,7 +58,7 @@ struct AuthServerScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { (issuer, identity) = (shell.authIssuer, shell.authIdentity) }
         .onChange(of: focus) { old, _ in if old != nil { commit() } }
-        .confirmationDialog("Change the auth server?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible, presenting: pending) { next in
+        .alert("Change the auth server?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { next in
             Button("Change and sign out", role: .destructive) { save(next[0], next[1]) }
             Button("Cancel", role: .cancel) { (issuer, identity) = (shell.authIssuer, shell.authIdentity) }
         } message: { _ in

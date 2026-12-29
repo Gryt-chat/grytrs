@@ -9,13 +9,13 @@ struct PollCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(poll.question).font(Theme.font(16, 700)).foregroundStyle(Theme.text)
+            EmojiText(poll.question, size: 16).font(Theme.font(16, 700)).foregroundStyle(Theme.text)
             if let hint = poll.hint { Text(hint).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.top, -6) }
             ForEach(Array(poll.options.enumerated()), id: \.offset) { i, o in
                 VStack(alignment: .leading, spacing: 4) {
                     option(o)
                         .onTapGesture { if poll.vote { vote(o.choices) } }
-                        .onLongPressGesture { if o.voters != nil { shown = shown == i ? nil : i } }
+                        .holds(enabled: o.voters != nil) { shown = shown == i ? nil : i }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(o.label)
                         .accessibilityAddTraits(poll.vote ? (o.picked ? [.isButton, .isSelected] : .isButton) : [])
@@ -25,7 +25,7 @@ struct PollCard: View {
             HStack(spacing: 0) {
                 Text(poll.footer + (poll.takeBack ? " · " : "")).font(Theme.font(13)).foregroundStyle(Theme.muted)
                 if poll.takeBack {
-                    Button { vote([]) } label: { Text("Take back vote").font(Theme.font(13)).foregroundStyle(Theme.accent) }.buttonStyle(.plain)
+                    Button { vote([]) } label: { Text("Take back vote").font(Theme.font(13)).foregroundStyle(Theme.accentText) }.buttonStyle(.plain)
                 }
             }
             if let roles = poll.roles { Text(roles).font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.top, -6) }
@@ -44,7 +44,7 @@ struct PollCard: View {
             } else {
                 RoundedRectangle(cornerRadius: poll.multi ? 5 : 9).strokeBorder(Theme.muted, lineWidth: 2).frame(width: 18, height: 18)
             }
-            Text(o.text).font(Theme.font(15, o.winner ? 700 : 400)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+            EmojiText(o.text, size: 15).font(Theme.font(15, o.winner ? 700 : 400)).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
             if poll.results {
                 Text("\(o.pct)%").font(Theme.font(15, 700)).foregroundStyle(Theme.text)
                 Text(o.votes).font(Theme.font(13)).foregroundStyle(Theme.muted).frame(width: 56, alignment: .trailing)

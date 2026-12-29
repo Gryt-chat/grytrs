@@ -7,6 +7,7 @@ private let levelLabel = ["all": "Everything", "mentions": "Only mentions", "non
 // Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
 struct DmInfoSheet: View {
     @Environment(Shell.self) private var shell
+    @Environment(\.colorScheme) private var scheme
     let server: JoinedServer
     let connection: ServerConnection
     let conversation: Conversation
@@ -15,46 +16,27 @@ struct DmInfoSheet: View {
     @State private var leaving = false
     @State private var choosing = false
     @State private var importing = false
+    @State private var person: Member?
 
     private var group: Bool { conversation.kind == "group" }
 
     var body: some View {
-        let insets = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets ?? .zero
-        ZStack(alignment: .bottom) {
-            if open {
-                Theme.scrim.padding(.bottom, -insets.bottom).ignoresSafeArea().onTapGesture { open = false }.transition(.opacity).accessibilityLabel("Close")
-                VStack(spacing: 0) {
-                    Capsule().fill(Theme.border).frame(width: 40, height: 5).padding(.vertical, 10)
-                        .frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { open = false }
-                        .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) { content }
-                            .padding(.horizontal, 16).padding(.bottom, 40)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(alignment: .top) {
-                    UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Theme.surface).padding(.bottom, -insets.bottom)
-                }
-                .padding(.top, max(0, 150 - insets.top))
-                .transition(.move(edge: .bottom))
-                .gesture(DragGesture().onEnded { if $0.translation.height > 40 { open = false } })
-            }
+        Color.clear.allowsHitTesting(false)
+            .sheet(isPresented: $open) { sheet }
+            .background { Color.clear.sheet(isPresented: $importing, onDismiss: { connection.discordStop() }) {
+                DiscordImportSheet(connection: connection, conversationId: conversation.id, peerName: conversation.other?.nickname ?? conversation.title, open: $importing)
+            } }
+    }
+
+    private var sheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) { content }
+                .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 40)
         }
-        .animation(.easeOut(duration: 0.26), value: open)
-        .sheet(isPresented: $importing, onDismiss: { connection.discordStop() }) {
-            DiscordImportSheet(connection: connection, conversationId: conversation.id, peerName: conversation.other?.nickname ?? conversation.title, open: $importing)
-        }
-        .confirmationDialog("Notifications", isPresented: $choosing, titleVisibility: .visible) {
-            let level = shell.notify?.level(server.host, conversation.id) ?? "all"
-            ForEach(group ? ["all", "mentions", "none"] : ["all", "none"], id: \.self) { value in
-                Button(value == level ? "\(choice(value)) ✓" : choice(value)) {
-                    shell.setNotify(.notifyConversation(host: server.host, id: conversation.id, level: value == "all" ? nil : value))
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Leave \(conversation.title)?", isPresented: $leaving, titleVisibility: .visible) {
+        .sheetLook([.fraction(0.82), .large])
+        .task { if !group { connection.ask(.dmPictures(conversationId: conversation.id)) } }
+        .modifier(MemberMenu(held: $person, on: connection))
+        .alert("Leave \(conversation.title)?", isPresented: $leaving) {
             Button("Leave group", role: .destructive) {
                 connection.leaveGroup(conversation.id)
                 open = false
@@ -67,11 +49,12 @@ struct DmInfoSheet: View {
     @ViewBuilder private var content: some View {
         let other = conversation.other
         if !group, let member = connection.members.first(where: { $0.id == other?.id }) {
-            MemberCard(member: member, connection: connection, width: UIScreen.main.bounds.width - 32)
+            MemberCard(member: member, connection: connection, width: UIScreen.main.bounds.width - 32, buttons: [("More", { person = member })])
+                .contentShape(Rectangle()).onTapGesture { person = member }
         } else {
             VStack(spacing: 8) {
                 Avatar(size: 72, picture: group ? nil : connection.picture(of: other?.id))
-                Text(conversation.title).font(Theme.font(20, 700)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+                EmojiText(conversation.title, size: 20).font(Theme.font(20, 700)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
                 if group {
                     Text("Anybody here can rename it or add people.").font(Theme.font(13)).foregroundStyle(Theme.muted)
                     GrytButton(title: "Edit group", tone: .neutral, size: .small) { editGroup() }
@@ -104,6 +87,32 @@ struct DmInfoSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Notifications, \(levelLabel[level] ?? "Everything")")
+        .confirmationDialog("Notifications", isPresented: $choosing, titleVisibility: .visible) {
+            ForEach(group ? ["all", "mentions", "none"] : ["all", "none"], id: \.self) { value in
+                Button(value == level ? "\(choice(value)) ✓" : choice(value)) {
+                    shell.setNotify(.notifyConversation(host: server.host, id: conversation.id, level: value == "all" ? nil : value))
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+
+        if conversation.themes {
+            Button {
+                open = false
+                shell.openDmThemes(DmTarget(host: server.host, id: conversation.id), conversation.theme)
+            } label: {
+                HStack(spacing: 10) {
+                    IconView(.paletteFill, size: 18, color: Theme.muted)
+                    Text("Theme").font(Theme.font(15)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 0)
+                    DmThemeSwatch(look: conversation.theme?.look(scheme))
+                    Text(conversation.theme?.name ?? "Default").font(Theme.font(14)).foregroundStyle(Theme.muted)
+                }
+                .padding(.vertical, 8).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Theme, \(conversation.theme?.name ?? "Default")")
+        }
 
         if let by = askedBy {
             VStack(alignment: .leading, spacing: 8) {
@@ -132,8 +141,8 @@ struct DmInfoSheet: View {
                 }
                 Button(action: editGroup) {
                     HStack(spacing: 8) {
-                        IconView(.plusBold, size: 16, color: Theme.accent)
-                        Text("Add someone").font(Theme.font(15, 600)).foregroundStyle(Theme.accent)
+                        IconView(.plusBold, size: 16, color: Theme.accentText)
+                        Text("Add someone").font(Theme.font(15, 600)).foregroundStyle(Theme.accentText)
                     }
                     .padding(.vertical, 6)
                 }
@@ -149,7 +158,7 @@ struct DmInfoSheet: View {
                         open = false
                         pick(m.messageId)
                     } label: {
-                        Text(verbatim: m.text.isEmpty ? (m.sealed != nil ? "Encrypted message" : m.files?.isEmpty == false ? "Attachment" : "") : m.text)
+                        EmojiText(m.text.isEmpty ? (m.sealed != nil ? "Encrypted message" : m.files?.isEmpty == false ? "Attachment" : "") : m.text, size: 14)
                             .font(Theme.font(14)).foregroundStyle(Theme.text).lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
@@ -185,12 +194,12 @@ struct DmInfoSheet: View {
     }
 
     private var shared: [MessageFile] {
-        let list = (group ? connection.messages : connection.dms)[conversation.id] ?? []
-        return list.reversed().flatMap { connection.opened($0.files) ?? [] }.filter { $0.state == "image" }
+        let files = group ? (connection.messages[conversation.id] ?? []).flatMap { $0.files ?? [] } : connection.dmPictures[conversation.id] ?? []
+        return (connection.opened(files) ?? []).reversed().filter { $0.state == "image" }
     }
 
     private var askedBy: String? {
-        let by = Set((connection.dms[conversation.id] ?? []).filter { $0.importedFrom != nil }.compactMap(\.senderId))
+        let by = connection.dmImporters[conversation.id] ?? []
         guard let me = connection.me, !group, !by.contains(me), by.contains(where: { $0 != me }) else { return nil }
         return conversation.other?.nickname ?? "They"
     }

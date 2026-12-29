@@ -1,4 +1,5 @@
 import CoreText
+import Gryt
 import SwiftUI
 import UIKit
 
@@ -8,8 +9,14 @@ final class Palette {
     var dark: [String: UIColor] = [:]
     var light: [String: UIColor] = [:]
 
-    func apply(dark: [String: String], light: [String: String]) {
+    // The open DM's colours, laid over the app's theme while it's open.
+    var worn: DmTheme?
+    // What the app's own theme puts behind every chat without a theme of its own.
+    var chat: DmTheme?
+
+    func apply(dark: [String: String], light: [String: String], chat: DmTheme?) {
         (self.dark, self.light) = (dark.compactMapValues(UIColor.init(hex:)), light.compactMapValues(UIColor.init(hex:)))
+        self.chat = chat
     }
 }
 
@@ -23,8 +30,12 @@ enum Theme {
     static var text: Color { token("text", 0xe0e0e6, 0x1f2129) }
     static var muted: Color { token("muted", 0x888888, 0x5b5d65) }
     static var accent: Color { token("accent", 0x968ff8) }
+    // The accent for words: the plain one is too pale to read on a light surface.
+    static var accentText: Color { token("accentText", 0xc3c1ff, 0x5246a7) }
     static var onAccent: Color { token("onAccent", 0x0c0a20) }
     static var danger: Color { token("danger", 0xf87171) }
+    // Red for words: the plain one is too pale to read on a light surface.
+    static var dangerText: Color { token("dangerText", 0xf87171, 0xb91c1c) }
     static var onDanger: Color { token("onDanger", 0x2a0c0a) }
     static var warning: Color { token("warning", 0xfbbf24) }
     static var success: Color { token("success", 0x4ade80) }
@@ -57,12 +68,22 @@ enum Theme {
         }
     }
 
-    private static func token(_ key: String, _ dark: UInt32, _ light: UInt32? = nil) -> Color {
-        let p = Palette.shared
-        return dynamic(p.dark[key] ?? ui(dark), p.light[key] ?? ui(light ?? dark))
+    // The app's own colours, for showing what a chat looks like without its theme.
+    static func unworn(_ color: () -> Color) -> Color {
+        plain = true
+        defer { plain = false }
+        return color()
     }
 
-    nonisolated private static func dynamic(_ dark: UIColor, _ light: UIColor) -> Color {
+    private static var plain = false
+
+    private static func token(_ key: String, _ dark: UInt32, _ light: UInt32? = nil) -> Color {
+        let p = Palette.shared
+        let over = { (l: DmLook?) in plain ? nil : l?.tokens[key].flatMap(UIColor.init(hex:)) }
+        return dynamic(over(p.worn?.dark) ?? p.dark[key] ?? ui(dark), over(p.worn?.light) ?? p.light[key] ?? ui(light ?? dark))
+    }
+
+    nonisolated static func dynamic(_ dark: UIColor, _ light: UIColor) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .light ? light : dark })
     }
 

@@ -14,6 +14,7 @@ class GrytUITestCase: XCTestCase {
         app.launchEnvironment["GRYT_DEV_MIC"] = env["GRYT_TEST_MIC"]
         app.launchEnvironment["GRYT_DEV_SILENT"] = "1"
         app.launchEnvironment["GRYT_DEV_RELAY"] = env["GRYT_TEST_RELAY"]
+        app.launchArguments = ["-gryt.terms", #"{version="2026-09-03";}"#]
         app.launch()
         if app.buttons["Get started"].waitForExistence(timeout: 3) { app.buttons["Get started"].tap() }
         if app.buttons["Add a server"].waitForExistence(timeout: 3), !app.buttons["general"].exists {

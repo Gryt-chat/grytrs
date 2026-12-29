@@ -9,31 +9,20 @@ enum MessageTimes {
     private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let whole = Date.ISO8601FormatStyle()
 
-    static func date(_ iso: String?) -> Date {
-        iso.flatMap { (try? fractional.parse($0)) ?? (try? whole.parse($0)) } ?? .now
-    }
+    static func parse(_ iso: String) -> Date? { (try? fractional.parse(iso)) ?? (try? whole.parse(iso)) }
+
+    static func date(_ iso: String?) -> Date { iso.flatMap(parse) ?? .now }
 
     static func time(_ date: Date) -> String {
-        date.formatted(.dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits))
+        date.formatted(.dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits).locale(Lang.locale))
     }
 
     static func dayLabel(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return "Yesterday" }
-        if now.timeIntervalSince(date) < 7 * 86_400 { return date.formatted(.dateTime.weekday(.wide)) }
+        if calendar.isDate(date, inSameDayAs: now) { return tr("Today") }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("Yesterday") }
+        if now.timeIntervalSince(date) < 7 * 86_400 { return date.formatted(.dateTime.weekday(.wide).locale(Lang.locale)) }
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return sameYear ? date.formatted(.dateTime.day().month(.wide)) : date.formatted(.dateTime.day().month(.wide).year())
-    }
-
-    // A header shows on a change of sender, a gap over the window, or a new day.
-    static func rows(_ list: [Message], now: Date = .now) -> [(day: String?, header: Bool)] {
-        let dates = list.map { date($0.createdAt) }
-        return list.indices.map { i in
-            guard i > 0 else { return (dayLabel(dates[i], now: now), true) }
-            let newDay = !Calendar.current.isDate(dates[i - 1], inSameDayAs: dates[i])
-            let header = newDay || list[i - 1].senderId != list[i].senderId || dates[i].timeIntervalSince(dates[i - 1]) > groupWindow
-            return (newDay ? dayLabel(dates[i], now: now) : nil, header)
-        }
+        return sameYear ? date.formatted(.dateTime.day().month(.wide).locale(Lang.locale)) : date.formatted(.dateTime.day().month(.wide).year().locale(Lang.locale))
     }
 }
 
@@ -44,7 +33,7 @@ struct DayDivider: View {
     var body: some View {
         HStack(spacing: 12) {
             Rectangle().fill(Theme.border).frame(height: 1)
-            Text(label).font(Theme.font(12, 600)).foregroundStyle(Theme.muted).fixedSize()
+            Text(label).font(Theme.font(12, 600)).foregroundStyle(Theme.muted).fixedSize().onPill()
             if discord {
                 Text("Discord").font(Theme.font(11, 700)).foregroundStyle(Theme.muted).fixedSize()
                     .padding(.horizontal, 6).overlay(Capsule().strokeBorder(Theme.border))

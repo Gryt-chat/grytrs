@@ -35,10 +35,10 @@ struct ServerIcon: View {
         AsyncImage(url: URL(string: "\(server.secure == false ? "http" : "https")://\(server.host)/icon")) { image in
             image.resizable().scaledToFill()
         } placeholder: {
-            Theme.surfaceHover
+            Theme.surfaceHover.overlay { IconView(.planetFill, size: size / 2, color: Theme.muted) }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMd))
+        .clipShape(RoundedRectangle(cornerRadius: min(Theme.radiusMd, size * 0.3)))
         .accessibilityLabel(server.name)
     }
 }
@@ -76,7 +76,7 @@ private struct ServerHeader: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .simultaneousGesture(LongPressGesture().onEnded { _ in shell.menuFor = server })
+            .holds { shell.menuFor = server }
             .accessibilityLabel("\(server.name). Switch server, or hold for more")
             .tourTarget("server-switcher")
 
@@ -199,9 +199,104 @@ private struct Unreachable: View {
     }
 }
 
+// The list the way it's cut up on screen: runs of channels in one card, with folders, lines and gaps between them.
+struct ListBlock: Identifiable {
+    let row: SidebarRow
+    var channels: [Channel] = []
+    var id: String { row.id }
+}
+
+extension ServerConnection {
+    func blocks(closed: [String]) -> [ListBlock] {
+        let byId = Dictionary(channels.map { ($0.id, $0) }) { a, _ in a }
+        let rows = sidebar.isEmpty ? channels.map { SidebarRow(id: $0.id, channelId: $0.id) } : sidebar
+        var out: [ListBlock] = []
+        for row in rows {
+            if row.depth > 0, let parent = row.parent, closed.contains(parent) { continue }
+            guard row.kind == "channel" else { out.append(ListBlock(row: row)); continue }
+            guard let channel = row.channel.flatMap({ byId[$0.id] }) else { continue }
+            if let last = out.last, last.row.kind == "channel", last.row.depth == row.depth { out[out.count - 1].channels.append(channel) } else { out.append(ListBlock(row: row, channels: [channel])) }
+        }
+        return out
+    }
+
+    func waiting(_ id: String) -> (unread: Int, mentions: Int) {
+        ((unread.unread[id] ?? 0) + (unread.threadUnread[id] ?? 0), unread.mentions[id] ?? 0)
+    }
+}
+
+private struct FolderRow: View {
+    @Environment(Shell.self) private var shell
+    let row: SidebarRow
+    let connection: ServerConnection
+    let closed: Bool
+
+    var body: some View {
+        let inside = connection.sidebar.filter { $0.parent == row.id }.compactMap { $0.channel?.id }
+        let waiting = inside.map(connection.waiting)
+        let (unread, mentions) = (waiting.reduce(0) { $0 + $1.unread }, waiting.reduce(0) { $0 + $1.mentions })
+        Button {
+            let host = connection.server.host
+            shell.closedFolders[host] = closed ? shell.closedFolders[host]?.filter { $0 != row.id } : (shell.closedFolders[host] ?? []) + [row.id]
+        } label: {
+            HStack(spacing: 8) {
+                EmojiText(row.label?.isEmpty == false ? row.label! : "Folder", size: 13).font(Theme.font(13, 600)).lineLimit(1)
+                    .foregroundStyle(closed && unread + mentions > 0 ? Theme.text : Theme.muted)
+                Rectangle().fill(Theme.border).frame(height: 1).frame(minWidth: 8)
+                if closed {
+                    if !inside.isEmpty { Text("\(inside.count)").font(Theme.font(13)).foregroundStyle(Theme.muted) }
+                    UnreadPill(count: unread, mentions: mentions)
+                }
+                IconView(closed ? .caretRightFill : .caretDownFill, size: 11, color: Theme.muted)
+            }
+            .padding(.horizontal, 6).frame(minHeight: 34).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if unread + mentions > 0 { Button("Mark as read") { inside.forEach { connection.markRead($0) } } }
+            if connection.managesChannels { Button("Create channel in this folder") { shell.channelEditing = ChannelEditing(folder: row.id) } }
+        }
+        .accessibilityLabel("\(row.label ?? "Folder"), folder").accessibilityValue(closed ? "Closed" : "Open")
+    }
+}
+
 private struct ChannelList: View {
     @Environment(Shell.self) private var shell
     let connection: ServerConnection
+    @State private var deleting: Channel?
+
+    private var closed: [String] { shell.closedFolders[connection.server.host] ?? [] }
+
+    @ViewBuilder private func block(_ block: ListBlock) -> some View {
+        switch block.row.kind {
+        case "folder": FolderRow(row: block.row, connection: connection, closed: closed.contains(block.row.id))
+        case "spacer": Color.clear.frame(height: max(0, min(block.row.spacerHeight ?? 16, 500)))
+        case "separator":
+            HStack(spacing: 12) {
+                Rectangle().fill(Theme.border).frame(height: 1)
+                if let label = block.row.label, !label.isEmpty {
+                    EmojiText(label, size: 13).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1).layoutPriority(1)
+                    Rectangle().fill(Theme.border).frame(height: 1)
+                }
+            }
+            .padding(.vertical, 6)
+        default: card(block.channels).padding(.leading, block.row.depth > 0 ? 14 : 0)
+        }
+    }
+
+    private func card(_ channels: [Channel]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
+                let seats = connection.voiceSeats[channel.id] ?? []
+                let waiting = connection.waiting(channel.id)
+                ChannelRow(channel: channel, last: index == channels.count - 1 && seats.isEmpty, live: connection.call?.channelId == channel.id, unread: waiting.unread, mentions: waiting.mentions) { deleting = channel }
+                if !seats.isEmpty { VoiceSeats(seats: seats) { connection.picture(of: $0) }.overlay(alignment: .bottom) { if index < channels.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) } } }
+            }
+        }
+        .background(Theme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+    }
 
     var body: some View {
         if connection.channels.isEmpty {
@@ -210,17 +305,7 @@ private struct ChannelList: View {
                 .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(connection.channels.enumerated()), id: \.element.id) { index, channel in
-                        let seats = connection.voiceSeats[channel.id] ?? []
-                        ChannelRow(channel: channel, last: index == connection.channels.count - 1 && seats.isEmpty, live: connection.call?.channelId == channel.id,
-                                   unread: (connection.unread.unread[channel.id] ?? 0) + (connection.unread.threadUnread[channel.id] ?? 0), mentions: connection.unread.mentions[channel.id] ?? 0)
-                        if !seats.isEmpty { VoiceSeats(seats: seats) { connection.picture(of: $0) }.overlay(alignment: .bottom) { if index < connection.channels.count - 1 { Rectangle().fill(Theme.border).frame(height: 1) } } }
-                    }
-                }
-                .background(Theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
+                VStack(spacing: 10) { ForEach(connection.blocks(closed: closed)) { block($0) } }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
                 .padding(.bottom, 8 + TabBar.space)
@@ -232,6 +317,7 @@ private struct ChannelList: View {
                 }
             }
             .modifier(NotifyMenuDialog(connection: connection, fromChannel: false))
+            .modifier(DeleteChannel(connection: connection, channel: $deleting))
             .fullScreenCover(isPresented: Binding(get: { connection.scopeChannel != nil }, set: { if !$0 { connection.scopeChannel = nil } })) {
                 if let channel = connection.scopeChannel { ChannelPermissions(connection: connection, channel: channel) }
             }
@@ -246,6 +332,7 @@ private struct ChannelRow: View {
     var live = false
     var unread = 0
     var mentions = 0
+    let delete: () -> Void
 
     var body: some View {
         let loud = unread + mentions > 0
@@ -253,12 +340,13 @@ private struct ChannelRow: View {
             if voice { shell.joinVoice(channel) } else { shell.open(channel) }
         } label: {
             HStack(spacing: 12) {
-                IconView(voice ? .speakerHighFill : channel.forum == true ? .chatsTeardropFill : .hashBold, size: 17, color: live ? Theme.success : loud ? Theme.text : Theme.muted)
+                ChannelGlyph(channel: channel, color: live ? Theme.success : loud ? Theme.text : Theme.muted, lock: true)
                     .frame(width: 34, height: 34)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 11))
                 HStack(spacing: 8) {
-                    Text(channel.name).font(Theme.font(16, loud || live ? 700 : 500)).foregroundStyle(Theme.text).lineLimit(1)
+                    EmojiText(channel.name, size: 16).font(Theme.font(16, loud || live ? 700 : 500)).foregroundStyle(Theme.text).lineLimit(1)
                     Spacer(minLength: 0)
+                    ChannelBadges(badges: channel.badges ?? [])
                     UnreadPill(count: unread, mentions: mentions)
                 }
                 .padding(.trailing, 14)
@@ -266,17 +354,23 @@ private struct ChannelRow: View {
                 .overlay(alignment: .bottom) { if !last { Rectangle().fill(Theme.border).frame(height: 1) } }
             }
             .padding(.leading, 14)
+            .opacity(channel.locked == true ? 0.55 : 1)
             .contentShape(Rectangle())
         }
+        .background(Theme.surface)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
         .buttonStyle(RowPress())
         .contextMenu {
             if loud {
                 Button("Mark as read") { shell.connection?.markRead(channel.id) }
             }
-            if shell.connection?.may(channel.id, "manage_channels") == true {
-                Button("Channel permissions") { shell.connection?.openScope(channel) }
-            }
+            if live, channel.textInVoice == true, let connection = shell.connection { Button("Open the chat") { shell.openVoiceChat(connection, channel) } }
             Button("Notifications") { shell.connection?.ask(.notifyMenu(conversationId: channel.id)) }
+            if shell.connection?.managesChannels == true {
+                Button("Edit channel") { shell.channelEditing = ChannelEditing(channel: channel) }
+                Button("Channel permissions") { shell.connection?.openScope(channel) }
+                Button("Delete channel", role: .destructive, action: delete)
+            }
         }
         .accessibilityLabel(channel.name)
     }

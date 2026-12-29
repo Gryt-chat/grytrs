@@ -13,7 +13,10 @@ struct ChannelSheet: View {
     var body: some View {
         let about = channel.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "#\(channel.name)").font(Theme.font(20, 700)).foregroundStyle(Theme.text)
+            HStack(spacing: 8) {
+                ChannelGlyph(channel: channel, size: 20)
+                EmojiText(channel.name, size: 20).font(Theme.font(20, 700)).foregroundStyle(Theme.text)
+            }
             if !about.isEmpty { Text(verbatim: about).font(Theme.font(14.5)).lineSpacing(6.5).foregroundStyle(Theme.muted) }
             VStack(spacing: 0) {
                 row(.pushPin, "Pinned messages", first: true, pins)
@@ -24,12 +27,10 @@ struct ChannelSheet: View {
             .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16).padding(.top, 16)
+        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface.ignoresSafeArea())
-        .presentationDetents([.height(about.isEmpty ? 310 : 360)])
+        .sheetLook()
     }
 
     // Closed first: what each row opens is a sheet of its own, and iOS shows one at a time.
@@ -66,8 +67,7 @@ struct ChannelSearch: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button { dismiss() } label: {
-                    IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40)
-                        .background(Theme.surfaceRaised, in: Circle()).overlay(Circle().strokeBorder(Theme.border))
+                    IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale()).accessibilityLabel("Back")
                 TextField("", text: $query, prompt: Text("Search #\(channel.name)").foregroundStyle(Theme.muted))
@@ -112,7 +112,7 @@ struct ChannelSearch: View {
 
     private func hitRow(_ hit: SearchHit) -> some View {
         let name = connection.members.first { $0.id == hit.senderId }?.name ?? hit.name ?? "Someone"
-        let when = ISO8601DateFormatter.lenient(hit.createdAt)?.formatted(.dateTime.day().month(.abbreviated).hour().minute()) ?? ""
+        let when = MessageTimes.parse(hit.createdAt)?.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Lang.locale)) ?? ""
         return Button { dismiss(); pick(hit.messageId) } label: {
             HStack(alignment: .top, spacing: 12) {
                 Avatar(size: 36, picture: connection.picture(of: hit.senderId))
@@ -134,8 +134,8 @@ struct ChannelSearch: View {
     }
 
     // The server marks a hit with \u{2} before it and \u{3} after.
-    private func snippet(_ text: String) -> Text {
-        guard !text.isEmpty else { return Text("Attachment") }
+    private func snippet(_ text: String) -> some View {
+        guard !text.isEmpty else { return EmojiText("Attachment", size: 15) }
         var out = AttributedString()
         var hit = false
         var run = ""
@@ -159,7 +159,7 @@ struct ChannelSearch: View {
             }
         }
         flush()
-        return Text(out)
+        return EmojiText(out, size: 15)
     }
 }
 

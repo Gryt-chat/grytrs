@@ -42,7 +42,7 @@ struct ThemeEditorScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { shell.openThemeEditor(appearance) }
         .sheet(item: $field) { row in
-            ColourSheet(row: row, appearance: appearance).presentationDetents([.medium])
+            ColourSheet(row: row, appearance: appearance)
         }
     }
 }
@@ -99,7 +99,7 @@ private struct ColourSheet: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(10)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
                     .accessibilityLabel("Hex value")
                     .onChange(of: text) {
@@ -110,8 +110,8 @@ private struct ColourSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(20)
-        .background(Theme.bg.ignoresSafeArea())
+        .padding(20).padding(.top, 8)
+        .sheetLook([.medium])
         .onAppear {
             hsv = HSV(hex: row.value ?? "") ?? hsv
             text = hsv.hex

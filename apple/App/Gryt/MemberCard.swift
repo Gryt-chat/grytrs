@@ -79,7 +79,7 @@ struct MemberCard: View {
             ZStack(alignment: .bottomLeading) {
                 if let image = png(art?.bannerPng) { Image(uiImage: image).resizable() } else if art == nil { color(look?.banner.from) ?? Theme.surfaceRaised }
                 if let banner {
-                    AsyncImage(url: banner) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
+                    ServerImage(url: banner, moves: true) { $0.resizable().scaledToFill() } waiting: { _ in Color.clear }
                         .frame(width: width, height: bannerHeight).clipped()
                 }
                 if let video {
@@ -95,7 +95,7 @@ struct MemberCard: View {
                         .frame(height: 112).frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 HStack(alignment: .bottom, spacing: 12) {
-                    Avatar(size: 54, picture: (art?.picture ?? member.picture).flatMap(URL.init(string:)))
+                    Avatar(size: 54, picture: (art?.picture ?? member.picture).flatMap(URL.init(string:)), moves: true)
                         .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
                         .padding(3)
                         .background(ring, in: Circle())
@@ -227,7 +227,7 @@ private struct GameBand: View {
 }
 
 // A video banner, muted and looping over the still, as desktop's is.
-private struct BannerVideo: UIViewRepresentable {
+struct BannerVideo: UIViewRepresentable {
     let url: URL
 
     final class PlayerView: UIView {
@@ -257,28 +257,20 @@ private struct BannerVideo: UIViewRepresentable {
 struct CardOpen {
     let host: String
     let member: Member
-    var more: (() -> Void)?
 }
 
-// A member's card over whatever opened it; a tap outside closes it.
+// A member's card, and what you can do with them under More.
 struct MemberCardSheet: View {
     @Environment(Shell.self) private var shell
     let open: CardOpen
     let connection: ServerConnection
+    @State private var held: Member?
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { shell.card = nil }
-                    .accessibilityLabel("Close the card").accessibilityAddTraits(.isButton)
-                ScrollView {
-                    MemberCard(member: live, connection: connection, width: min(geo.size.width - 32, 380), buttons: buttons)
-                        .frame(maxWidth: .infinity, minHeight: geo.size.height - 96)
-                        .padding(.vertical, 48)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-            }
-        }
+        MemberCard(member: live, connection: connection, width: min(UIScreen.main.bounds.width - 32, 380), buttons: buttons)
+            .padding(.top, 20).padding(.bottom, 16)
+            .sheetLook()
+            .modifier(MemberMenu(held: $held, on: connection))
     }
 
     private var live: Member { connection.members.first { $0.id == open.member.id } ?? open.member }
@@ -286,13 +278,11 @@ struct MemberCardSheet: View {
     private var buttons: [(label: String, action: () -> Void)] {
         guard open.member.id != connection.me else { return [] }
         let withThem = shell.openDm.flatMap { t in connection.conversations.first { $0.id == t.id && $0.kind != "group" } }?.other?.id == open.member.id
-        if withThem { return open.more.map { more in [("More", { shell.card = nil; more() })] } ?? [] }
-        var out: [(label: String, action: () -> Void)] = [("Message", {
+        let more = ("More", { held = live })
+        return withThem ? [more] : [("Message", {
             shell.card = nil
             shell.membersOpen = false
             connection.startDm(with: open.member.id)
-        })]
-        if let more = open.more { out.append(("More", { shell.card = nil; more() })) }
-        return out
+        }), more]
     }
 }
