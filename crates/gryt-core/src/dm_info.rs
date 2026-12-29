@@ -42,6 +42,8 @@ pub fn encrypting_detail(done: usize, total: usize) -> String {
 }
 
 pub const SEARCH_LABEL: &str = "Search in this chat";
+pub const CODES_LABEL: &str = "Compare codes";
+pub const CODES_COMPARED: &str = "Compared";
 pub const IMPORT_LABEL: &str = "Import from Discord";
 pub const ENCRYPTING_LABEL: &str = "Encrypting older messages";
 pub const HIDE_LABEL: &str = "Hide conversation";

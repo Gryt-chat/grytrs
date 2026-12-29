@@ -676,7 +676,9 @@ emulator when it's given one of each.
   `gryt-session` keeps the seed, the server pins and the MLS state there. `tests/abi.c` runs the join on a store in C
   memory, checks the pin was saved and joins again with it, and checks a connect without a secret
   makes the seed once. Swift's `DeviceStorage` keeps the values as files under Application Support and the seed in
-  the Keychain (this device only, after first unlock).
+  the Keychain twice: a device-only copy it reads first, and one that iCloud Keychain carries to a new or restored
+  iPhone (`chat.gryt.identity`/`seed` as hex, the item the React Native app uses). An unreadable copy is an error, never
+  a new seed. iCloud backup gets the server pins and settings. DM state, the sign-in and the push ids stay on the phone.
 
 ## Questions for Sivert
 
