@@ -56,11 +56,16 @@ fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
 }
 
 fn rich(parts: &di::Rich) -> gpui::StyledText {
+    rich_and(parts, "")
+}
+
+// The bold parts bold, and something quieter after them.
+pub fn rich_and<S: AsRef<str>>(parts: &[(S, bool)], quiet: &str) -> gpui::StyledText {
     let mut s = String::new();
     let mut bold = Vec::new();
     for (piece, is_bold) in parts {
         let start = s.len();
-        s.push_str(piece);
+        s.push_str(piece.as_ref());
         if *is_bold {
             bold.push((start..s.len(), t::font_body_bold().into()));
         }
@@ -70,7 +75,9 @@ fn rich(parts: &di::Rich) -> gpui::StyledText {
         .map(|(r, _)| {
             (r.clone(), gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })
         })
+        .chain((!quiet.is_empty()).then(|| (s.len()..s.len() + quiet.len(), gpui::HighlightStyle { color: Some(rgb(t::MUTED).into()), ..Default::default() })))
         .collect::<Vec<_>>();
+    s.push_str(quiet);
     gpui::StyledText::new(s).with_highlights(weights).with_font_family_overrides(bold)
 }
 
