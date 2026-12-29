@@ -85,7 +85,11 @@ impl Fold {
         if self.room == room {
             return false;
         }
-        self.retarget(now, |s| s.room = room);
+        // The pointer rested on it in the row, which doesn't make it a drawer over the chat.
+        if !room {
+            (self.open_at, self.close_at) = (None, None);
+        }
+        self.retarget(now, |s| (s.room, s.hover) = (room, s.hover && room));
         true
     }
 
@@ -390,6 +394,15 @@ mod tests {
         f.touch_edge(2000);
         f.tick(2150);
         assert!(f.open(), "even right after hiding it");
+    }
+
+    #[test]
+    fn a_list_pointed_at_when_it_loses_room_doesnt_stay_as_a_drawer() {
+        let mut f = Fold::default();
+        f.enter(0);
+        f.set_room(false, 100);
+        assert!(!f.open());
+        assert_eq!((f.amount(5_000).0, f.drawer(5_000)), (0.0, 0.0));
     }
 
     #[test]

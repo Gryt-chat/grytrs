@@ -13352,7 +13352,7 @@ impl Render for Client {
         let lights = if titlebar::flush() && cfg!(target_os = "macos") { 24.0 * (1.0 - row_share) } else { 0.0 };
         let bannered = theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some();
         let top = if bannered { service_banner::HEIGHT } else { titlebar::inset() + lights };
-        let drawer_cover = view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view));
+        let drawer_cover = if view.tiny() { 0.0 } else { view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view)) };
         let app = div()
             .key_context("Gryt")
             .track_focus(&text_select::focus_handle(cx))
