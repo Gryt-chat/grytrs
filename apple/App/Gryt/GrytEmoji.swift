@@ -5,7 +5,7 @@ import SwiftUI
 final class GrytEmoji {
     static let shared = GrytEmoji()
     static let credit = "Emoji from Microsoft Fluent Emoji (MIT). Flags from Twemoji, © Twitter, Inc and other contributors, CC-BY 4.0."
-    var on = UserDefaults.standard.string(forKey: "gryt.emojiStyle") != "system" { didSet { UserDefaults.standard.set(on ? "gryt" : "system", forKey: "gryt.emojiStyle") } }
+    var on = UserDefaults.account.string(forKey: "gryt.emojiStyle") != "system" { didSet { UserDefaults.account.set(on ? "gryt" : "system", forKey: "gryt.emojiStyle") } }
     @ObservationIgnored private let pack = EmojiPack(Bundle.main.url(forResource: "fluent-color", withExtension: "pack"))
     @ObservationIgnored private let drawn = NSCache<NSString, CGImage>()
 
