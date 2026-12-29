@@ -4121,36 +4121,22 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .unwrap_or_else(|| "Pick a channel".to_string())
     });
     let description = channel.map(|c| c.description.clone()).unwrap_or_default();
+    // At a phone's width a channel's header is the phone's too: the server's picture, the name and what it's for.
+    let parts = match channel.filter(|_| view.tiny()) {
+        Some(_) => {
+            let about = div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(12.5)).line_height(px(16.0)).text_color(rgb(t::NEUTRAL_11)).child(crate::emoji::shortcodes(description.trim()).into_owned());
+            Some((crate::phone_size::channel_face(view), if description.trim().is_empty() { div().into_any_element() } else { about.into_any_element() }))
+        }
+        None => dm_parts,
+    };
     let lead = div()
         .flex()
         .min_w(px(0.0))
         .items_center()
         .gap_2()
         .children(crate::side_fold::opener(view, cx))
-        .children(tiny_dm.then(|| {
-            div()
-                .id("tiny-back")
-                .role(gpui::Role::Button)
-                .aria_label("Back to messages")
-                .tooltip(crate::ui::tip("Back to messages"))
-                .flex()
-                .flex_none()
-                .size(px(40.0))
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(rgb(t::BORDER))
-                .bg(rgb(t::SURFACE_RAISED))
-                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-                .cursor_pointer()
-                .child(icons::icon(icons::CARET_LEFT_BOLD, 20.0, t::TEXT))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.back_to_tiny_list();
-                    cx.notify();
-                }))
-        }))
-        .children(dm_parts.is_none().then(|| {
+        .children(crate::phone_size::back(view, cx))
+        .children(parts.is_none().then(|| {
             div()
                 .flex_none()
                 .text_size(px(16.0))
@@ -4161,7 +4147,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     None => icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 18.0, t::NEUTRAL_11),
                 })
         }))
-        .child(match dm_parts {
+        .child(match parts {
             Some((face, subtitle)) => div()
                 .id("dm-info-toggle")
                 .role(gpui::Role::Button)
@@ -4187,7 +4173,10 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.0))
-                                .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).line_height(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(title.clone()))
+                                .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).line_height(px(22.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(match channel {
+                                    Some(c) => channel_name(&c.name, &view.http_base(), true),
+                                    None => title.clone().into_any_element(),
+                                }))
                                 .when(!view.tiny(), |d| d.child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::NEUTRAL_11))),
                         )
                         .child(subtitle),
@@ -4212,7 +4201,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 })
                 .into_any_element(),
         })
-        .children(crate::create_channel::beside_the_name(&description));
+        .children((!view.tiny()).then(|| crate::create_channel::beside_the_name(&description)).flatten());
     let buttons = div()
         .flex()
         .flex_none()
