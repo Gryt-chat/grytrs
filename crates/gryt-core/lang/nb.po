@@ -1087,6 +1087,14 @@ msgstr "Velg noen å skrive til"
 
 #. Desktop
 #: crates/gryt-desktop/src/main.rs
+#: crates/gryt-desktop/src/pages.rs
+#: crates/gryt-desktop/src/phone_size.rs
+#: crates/gryt-desktop/src/search_panel.rs
+msgid "Back"
+msgstr "Tilbake"
+
+#. Desktop
+#: crates/gryt-desktop/src/main.rs
 msgid "Yesterday at {time}"
 msgstr "I går {time}"
 
@@ -1159,13 +1167,6 @@ msgstr "Den lastes ned for seg. Samtaler fungerer uten."
 msgid "Try again"
 msgstr "Prøv igjen"
 
-#. Desktop
-#: crates/gryt-desktop/src/pages.rs
-#: crates/gryt-desktop/src/phone_size.rs
-#: crates/gryt-desktop/src/search_panel.rs
-msgid "Back"
-msgstr "Tilbake"
-
 #. Desktop, Phones
 #: crates/gryt-desktop/src/pairing.rs
 #: crates/gryt-ffi/src/forum.rs
@@ -1179,18 +1180,8 @@ msgstr "Legg til en server"
 
 #. Desktop
 #: crates/gryt-desktop/src/phone_size.rs
-msgid "Can’t reach it"
-msgstr "Får ikke kontakt"
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
 msgid "Channels"
 msgstr "Kanaler"
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "Connecting…"
-msgstr "Kobler til …"
 
 #. Desktop
 #: crates/gryt-desktop/src/phone_size.rs
@@ -1226,11 +1217,6 @@ msgstr "Serverne dine"
 #: crates/gryt-desktop/src/phone_size.rs
 msgid "{count} online"
 msgstr "{count} pålogget"
-
-#. Desktop
-#: crates/gryt-desktop/src/phone_size.rs
-msgid "{name}. Switch server, or right-click for more"
-msgstr "{name}. Bytt server, eller høyreklikk for flere valg"
 
 #. Desktop
 #: crates/gryt-desktop/src/search_panel.rs

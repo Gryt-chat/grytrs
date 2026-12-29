@@ -284,8 +284,12 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
         acts,
     };
     let client = cx.entity().downgrade();
-    let height = preview_size(lib::PREVIEW_WIDTH as f32).height + px(20.0);
+    let height = preview_size(preview_width()).height + px(20.0);
     crate::lazy::lazy_row(height, move |_, _| draw_row(r, client)).into_any_element()
+}
+
+fn preview_width() -> f32 {
+    if crate::phone_size::on() { 112.0 } else { lib::PREVIEW_WIDTH as f32 }
 }
 
 fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
@@ -339,7 +343,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                 .gap_3()
                 .cursor_pointer()
                 .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child({
-                    let width = lib::PREVIEW_WIDTH as f32;
+                    let width = preview_width();
                     crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width, true))
                 }))
                 .child(
@@ -349,10 +353,10 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.clone()))
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note))
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_ellipsis().line_clamp(2).child(note))
                         .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).child(s))),
                 )
-                .child(radius_glyph(radius))
+                .children((!crate::phone_size::on()).then(|| radius_glyph(radius)))
                 .children(active.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))
                 .on_release(move |_, _, cx| {
                     use_theme(if pick == "preset:gryt" { None } else { Some(&pick) });

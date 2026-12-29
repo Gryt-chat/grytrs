@@ -705,7 +705,7 @@ fn grid_tile(
     let menu_message = message.to_string();
     let ready = !file.processing;
     if let Some(url) = url.as_deref().filter(|u| ready && more == 0 && images::cache().gave_up(u)) {
-        return failed_picture(("tile", (ix * 16 + a) as u64), url, (SQUARE, SQUARE), menu_message, menu_file, cx);
+        return failed_picture(("tile", (ix * 16 + a) as u64), url, (square(), square()), menu_message, menu_file, cx);
     }
     div()
         .id(("tile", (ix * 16 + a) as u64))
@@ -714,7 +714,7 @@ fn grid_tile(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(SQUARE))
+        .size(px(square()))
         .overflow_hidden()
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
@@ -842,8 +842,21 @@ pub fn large(view: &Shared) -> bool {
     view.window_width() >= 1500
 }
 
+// A card's width, or what's left beside the faces in a chat too narrow for it.
+pub(crate) fn room(wide: f32) -> f32 {
+    column().map_or(wide, |b| wide.min((f32::from(b.size.width) - 112.0).max(160.0)))
+}
+
+fn column() -> Option<gpui::Bounds<gpui::Pixels>> {
+    crate::probe::bounds(if crate::text_select::current_panel() == crate::text_select::Panel::Thread { "thread-slot" } else { MESSAGES_PROBE })
+}
+
 fn image_cap(view: &Shared) -> f32 {
-    if large(view) { 620.0 } else { 480.0 }
+    room(if large(view) { 620.0 } else { 480.0 })
+}
+
+fn square() -> f32 {
+    ((room(2.0 * SQUARE + GRID_GAP) - GRID_GAP) / 2.0).floor()
 }
 
 fn single_image(
@@ -859,7 +872,7 @@ fn single_image(
     let url = view.file_url(&file.file_id, false);
     let picture = url.as_deref().filter(|_| !file.processing).and_then(|url| images::cache().get(url));
     let Some(image) = picture else {
-        let (w, h) = size.unwrap_or((320.0, 240.0));
+        let (w, h) = size.unwrap_or_else(|| (room(320.0), room(320.0) * 0.75));
         if let Some(url) = url.as_deref().filter(|u| !file.processing && images::cache().gave_up(u)) {
             return failed_picture(("single-failed", ix as u64), url, (w.max(120.0), h.max(96.0)), message.to_string(), file.file_id.clone(), cx);
         }
@@ -954,12 +967,14 @@ pub(crate) fn attachment_elements(
         _ => {
             let shown = pictures.len().min(SHOWN);
             let hidden = pictures.len() - shown;
+            // As wide as the squares in a line, so they end where the message does.
+            let across = (room(f32::MAX) / (square() + GRID_GAP)).floor().max(2.0) * (square() + GRID_GAP) - GRID_GAP;
             out.push(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(GRID_GAP))
-                    .max_w(px(shown as f32 * SQUARE + (shown as f32 - 1.0) * GRID_GAP))
+                    .max_w(px(shown as f32 * (square() + GRID_GAP) - GRID_GAP).min(px(across)))
                     .children(pictures.iter().take(shown).enumerate().map(|(a, f)| {
                         let more = if a + 1 == shown { hidden } else { 0 };
                         grid_tile(ix, a, f, more, &gallery, message, view, cx)
@@ -994,7 +1009,7 @@ fn deleted(f: &gryt_core::protocol::Attachment) -> AnyElement {
             .flex_col()
             .justify_center()
             .gap(px(6.0))
-            .size(px(SQUARE))
+            .size(px(square()))
             .child(icons::icon(icons::IMAGE_FILL, 20.0, t::NEUTRAL_9))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Image deleted"))
             .into_any_element();
@@ -3304,9 +3319,14 @@ pub(super) enum BarAt {
 fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> AnyElement {
     let shown = bar_shown(id, held);
     let id = row_key(id);
-    let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
-    let bar = width(format!("msg-bar:{id}")).unwrap_or(330.0);
-    let from_left = matches!(at, BarAt::Left) && width(format!("msg-box:{id}")).is_none_or(|w| w < bar);
+    let bar = crate::probe::bounds(&format!("msg-bar:{id}")).map_or(330.0, |b| f32::from(b.size.width));
+    let over = crate::probe::bounds(&format!("msg-box:{id}"));
+    let from_left = matches!(at, BarAt::Left) && over.is_none_or(|b| f32::from(b.size.width) < bar);
+    // In a narrow chat it's moved back in from the edge it would run past.
+    let past = over.zip(column()).map_or(0.0, |(b, c)| {
+        let past = if from_left { f32::from(b.left() - c.right()) + bar } else { f32::from(c.left() - b.right()) + bar };
+        (past + 8.0).max(0.0)
+    });
     let bar_id = id.clone();
     div()
         .id(("msg-bar", ix))
@@ -3315,8 +3335,8 @@ fn hover_bar(ix: usize, id: &str, held: bool, toolbar: gpui::Div, at: BarAt) -> 
         .absolute()
         .map(|d| match at {
             BarAt::Over => d.top(px(-22.0 - 4.0 * shown)).right(px(12.0)),
-            _ if from_left => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).left_0(),
-            _ => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).right_0(),
+            _ if from_left => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).left(px(-past)),
+            _ => d.bottom(gpui::relative(1.0)).pb(px(4.0 * shown)).right(px(-past)),
         })
         .opacity(shown.clamp(0.0, 1.0))
         .when(shown <= 0.0, |d| d.invisible())
@@ -3708,6 +3728,7 @@ fn row_inner(
         .children(thread_button(&m, view, cx))
         // Last, so it paints over link cards and banners in the body.
         .child(hover_bar(ix, &probe_id, held, toolbar, if wide { BarAt::Over } else { BarAt::Right }));
+    let hover_id = row_key(&probe_id);
     let content = div()
         .flex()
         .flex_col()
@@ -3722,6 +3743,8 @@ fn row_inner(
                 .when(align_right, |d| d.items_end())
                 .max_w_full()
                 .when(wide, |d| d.w_full())
+                .id(("msg-hover", ix))
+                .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
                 .child(crate::fade::over(inner, rgb(t::NEUTRAL_4), None).lit(crate::chat_motion::on_bar(&row_key(&probe_id)))),
         );
 
@@ -3797,12 +3820,10 @@ fn row_inner(
     let hovered = div().flex().flex_col().w_full().children(reply).children(cozy_row).children(compact_row).children(mini_row);
 
     let menu_for = m.message_id.clone();
-    let hover_id = row_key(&m.message_id);
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
         .group(group)
-        .on_hover(move |on: &bool, _, _| crate::chat_motion::set_hovered(&hover_id, 1, *on))
         .relative()
         .child(crate::probe::probe(format!("msg-row:{probe_id}")))
         .flex()

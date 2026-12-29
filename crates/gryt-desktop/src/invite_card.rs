@@ -132,11 +132,12 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
     let key = format!("{ix}:{n}:{url}");
     let copied = COPIED.lock().expect("copied").as_ref().is_some_and(|(k, at)| *k == key && crate::now_ms() - at < COPIED_MS);
     let nth = (ix * 8 + n) as u64;
+    let narrow = crate::chat::room(WIDTH) < 320.0;
     let copy_button = {
         let url = url.to_string();
         ui::button(("invite-copy", nth), ui::Tone::Neutral, ui::Size::Medium)
             .gap_2()
-            .when(mine && !member, |d| d.flex_1())
+            .when(narrow || mine && !member, |d| d.flex_1())
             .child(icons::icon(icons::COPY_FILL, 16.0, t::TEXT))
             .child(ui::lift(if copied { "Copied" } else { "Copy link" }))
             .on_release(cx.listener(move |_, _, _, cx| copy(key.clone(), url.clone(), cx)))
@@ -201,7 +202,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
                 .children(gone.map(|g| crate::pairing::alert(crate::pairing::Severity::Error, id::gone_text(g))))
                 .children(c.description.map(|d| div().text_size(px(t::TEXT_SM)).child(d)))
                 .when(!facts.is_empty(), |d| d.child(div().flex().flex_wrap().gap_x_4().gap_y_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).children(facts)))
-                .when(gone.is_none(), |d| d.child(div().mt_1().flex().gap_2().children(main_button).child(copy_button))),
+                .when(gone.is_none(), |d| d.child(div().mt_1().flex().when(narrow, |d| d.flex_wrap()).gap_2().children(main_button).child(copy_button))),
         )
         .into_any_element()
 }
