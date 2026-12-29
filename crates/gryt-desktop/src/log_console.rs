@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context};
+use gpui::{div, prelude::*, px, size, AnyElement, ClipboardItem, Context, Entity};
 use crate::ui::Release;
 
 use crate::theme::rgb;
@@ -24,7 +24,28 @@ pub fn toggle(cx: &mut Context<Client>) {
     }
 }
 
-pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
+pub const PLACEHOLDER: &str = "Type a command, like mobile or desktop";
+
+// The launch size, and a phone's, which gives the phone layout.
+const DESKTOP: (f32, f32) = (1600.0, 900.0);
+const MOBILE: (f32, f32) = (gryt_core::narrow_layout::PHONE_WIDTH as f32, 812.0);
+
+pub fn run(line: &str, window: &mut gpui::Window) {
+    let to = |(w, h): (f32, f32), window: &mut gpui::Window| window.resize(size(px(w), px(h)));
+    let line = line.trim();
+    if !line.is_empty() {
+        eprintln!("console  > {line}");
+    }
+    match line {
+        "" => {}
+        "mobile" => to(MOBILE, window),
+        "desktop" => to(DESKTOP, window),
+        "help" => eprintln!("console  commands: mobile, desktop, help"),
+        other => eprintln!("console  unknown command: {other}. Try help."),
+    }
+}
+
+pub fn panel(field: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !OPEN.load(Ordering::Relaxed) {
         return None;
     }
@@ -70,6 +91,7 @@ pub fn panel(cx: &mut Context<Client>) -> Option<AnyElement> {
             .border_color(rgb(t::BORDER))
             .child(header)
             .child(body)
+            .child(div().flex_none().px_3().py_2().border_t_1().border_color(rgb(t::BORDER)).child(field.clone()))
             .into_any_element(),
     )
 }

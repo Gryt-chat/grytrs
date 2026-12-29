@@ -2,10 +2,14 @@ use gpui::{div, prelude::*, px, AnyElement, Context};
 
 use gryt_core::spring::{self, Spring};
 
+use crate::theme::rgb;
 use crate::{theme as t, Client, Shared};
 
 pub const HOVER_PX: f32 = 8.0;
 const CLOSE_DELAY_MS: i64 = 1000;
+const RAIL_PAD: f32 = 8.0;
+const RAIL_GAP: f32 = 16.0;
+pub const DRAWER_LIST_WIDTH: f32 = crate::SIDEBAR_WIDTH;
 pub const LEFT_KEY: &str = "pinChannelsSidebar";
 pub const RIGHT_KEY: &str = "pinMembersSidebar";
 
@@ -16,6 +20,8 @@ pub struct Fold {
     room: bool,
     hover: bool,
     held: bool,
+    // Losing room or its pin shrinks the list in the row; only a hovered one closes as a drawer.
+    shrinking: bool,
     close_at: Option<i64>,
     spring: Spring,
     at: i64,
@@ -23,7 +29,7 @@ pub struct Fold {
 
 impl Default for Fold {
     fn default() -> Self {
-        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
+        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, shrinking: false, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
     }
 }
 
@@ -42,8 +48,12 @@ impl Fold {
         self.room && self.pinned
     }
 
+    fn in_row(&self) -> bool {
+        self.inline() || self.shrinking
+    }
+
     pub fn drawer(&self, now: i64) -> f32 {
-        if self.inline() { 0.0 } else { self.amount(now).0 }
+        if self.in_row() { 0.0 } else { self.amount(now).0 }
     }
 
     pub fn set_room(&mut self, room: bool, now: i64) -> bool {
@@ -61,7 +71,9 @@ impl Fold {
 
     fn retarget(&mut self, now: i64, change: impl FnOnce(&mut Self)) {
         self.step(now);
+        let was_inline = self.inline();
         change(self);
+        self.shrinking = if self.inline() || self.hover { false } else { self.shrinking || was_inline };
         self.spring.set_target(if self.open() { 1.0 } else { 0.0 });
     }
 
@@ -143,9 +155,23 @@ fn hovered(side: Side, cx: &mut Context<Client>) -> impl Fn(&bool, &mut gpui::Wi
 
 // The list in the row when it fits, or as a drawer to paint over the chat; the drawer goes after the row.
 pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
+    wrap_with(side, fold, width, width, list, None, now, cx)
+}
+
+// A rail given here opens with the drawer, in the same spot it had in the row.
+pub fn wrap_left(fold: &Fold, width: f32, drawer_width: f32, list: AnyElement, rail: Option<AnyElement>, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
+    wrap_with(Side::Left, fold, width, drawer_width, list, rail, now, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wrap_with(side: Side, fold: &Fold, width: f32, drawer_width: f32, list: AnyElement, rail: Option<AnyElement>, now: i64, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
     let (amount, _) = fold.amount(now);
-    let open = if fold.inline() { amount } else { 0.0 };
-    let (list, drawer) = if fold.inline() { (Some(list), None) } else { (None, drawer(side, amount, width, list, cx)) };
+    let open = if fold.in_row() { amount } else { 0.0 };
+    let (list, drawer) = match (fold.in_row(), rail) {
+        (true, _) => (Some(list), None),
+        (false, Some(rail)) => (None, rail_drawer(amount, drawer_width, list, rail, cx)),
+        (false, None) => (None, drawer(side, amount, drawer_width, list, cx)),
+    };
     let clip = div()
         .flex()
         .h_full()
@@ -187,7 +213,38 @@ fn drawer(side: Side, amount: f32, width: f32, list: AnyElement, cx: &mut Contex
 }
 
 pub fn drawer_box(height: gpui::Pixels, width: f32, amount: f32, panel: AnyElement) -> gpui::Div {
-    div().h(height).w(px(width)).flex().opacity(amount).occlude().rounded(px(t::radius_lg())).shadow_lg().child(panel)
+    div().h(height).w(px(width)).flex().opacity(amount).occlude().rounded(px(t::radius_lg())).shadow_lg().bg(rgb(t::NEUTRAL_3)).child(panel)
+}
+
+pub fn rail_slot(rail: AnyElement) -> AnyElement {
+    div().relative().flex().flex_none().h_full().child(crate::probe::probe("rail-slot")).child(rail).into_any_element()
+}
+
+pub fn rail_gap() -> AnyElement {
+    let w = crate::probe::bounds("rail-slot").map_or(40.0, |b| f32::from(b.size.width));
+    div().relative().flex_none().h_full().w(px(w)).child(crate::probe::probe("rail-slot")).into_any_element()
+}
+
+// The rail stays put at full strength while the background and the list fade and slide in around it.
+fn rail_drawer(amount: f32, width: f32, list: AnyElement, rail: AnyElement, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let slot = crate::probe::bounds("rail-slot")?;
+    let rail_w = f32::from(slot.size.width);
+    let slide = 16.0 * (1.0 - amount);
+    let bg = div().absolute().inset_0().rounded(px(t::radius_lg())).shadow_lg().bg(rgb(t::NEUTRAL_3)).opacity(amount);
+    let body = div().flex().flex_none().h_full().w(px(width)).ml(px(RAIL_GAP - slide)).opacity(amount).child(list);
+    let panel = div()
+        .id(probe_key(Side::Left))
+        .relative()
+        .flex()
+        .h(slot.size.height)
+        .w(px(RAIL_PAD + rail_w + RAIL_GAP + width + RAIL_PAD))
+        .px(px(RAIL_PAD))
+        .occlude()
+        .on_hover(hovered(Side::Left, cx))
+        .child(bg)
+        .child(div().flex().flex_none().h_full().w(px(rail_w)).child(rail))
+        .child(body);
+    Some(gpui::anchored().position(gpui::point(slot.left() - px(RAIL_PAD), slot.top())).child(panel).into_any_element())
 }
 
 #[cfg(test)]
@@ -222,6 +279,16 @@ mod tests {
         assert!(f.open() && !f.inline());
         f.set_room(true, 30);
         assert!(f.inline());
+    }
+
+    #[test]
+    fn losing_room_shrinks_the_list_in_the_row() {
+        let mut f = Fold::default();
+        f.set_room(false, 0);
+        assert!(f.amount(10).0 > 0.0);
+        assert_eq!(f.drawer(10), 0.0);
+        f.enter(20);
+        assert!(f.drawer(30) > 0.0, "hovered, it opens as a drawer");
     }
 }
 

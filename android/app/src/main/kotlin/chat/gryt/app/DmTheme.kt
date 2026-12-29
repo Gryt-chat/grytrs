@@ -166,19 +166,27 @@ fun Modifier.onPill(always: Boolean = true): Modifier {
 }
 
 // Fills w by h from the top and crops what sticks out evenly.
-fun DrawScope.cover(image: ImageBitmap, w: Int, h: Int, alpha: Float = 1f) {
+fun DrawScope.cover(image: ImageBitmap, w: Int, h: Int, alpha: Float = 1f, top: Int = 0) {
     val s = max(w.toFloat() / image.width, h.toFloat() / image.height)
     val (sw, sh) = (w / s).roundToInt().coerceIn(1, image.width) to (h / s).roundToInt().coerceIn(1, image.height)
-    drawImage(image, IntOffset((image.width - sw) / 2, (image.height - sh) / 2), IntSize(sw, sh), IntOffset.Zero, IntSize(w, h), alpha)
+    drawImage(image, IntOffset((image.width - sw) / 2, (image.height - sh) / 2), IntSize(sw, sh), IntOffset(0, top), IntSize(w, h), alpha)
 }
+
+private fun melt(color: Color, from: Float, to: Float) =
+    Brush.verticalGradient(listOf(0f, 0.1f, 0.35f, 0.7f, 1f).map { color.copy(alpha = it) }.let { if (from < to) it else it.asReversed() }, minOf(from, to), maxOf(from, to))
 
 // The chat with its theme behind it, drawn at the window's size from the top so the keyboard coming up doesn't move it.
 @Composable
 fun DmBackdrop(shell: Shell, modifier: Modifier, content: @Composable () -> Unit) {
+    val c = colors
     val look = LocalDmLook.current
     val chat = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val window = LocalWindowInfo.current.containerSize
     val image = if (look == null) null else look.picture?.let(shell::image) ?: look.backdrop?.let { shell.dmArt(it, window.width, window.height) }
+    // What the header and the lower half of the message box cover, so a painted theme fits between them.
+    val density = LocalDensity.current
+    val (top, bottom) = if (look?.art == true) with(density) { WindowInsets.statusBars.getTop(this) + 52.dp.roundToPx() to WindowInsets.navigationBars.getBottom(this) + 29.5.dp.roundToPx() } else 0 to 0
+    val fit = window.height - top - bottom
     // The preview stays under the picture while that fades in.
     val preview = look?.tile?.takeIf { it != look.backdrop }?.let { shell.dmArt(it, 300, 300) }
     val shown by key(look?.backdrop) { animateFloatAsState(if (image == null) 0f else 1f, tween(200)) }
@@ -188,8 +196,14 @@ fun DmBackdrop(shell: Shell, modifier: Modifier, content: @Composable () -> Unit
         modifier.onGloballyPositioned { chat.value = it }.clipToBounds().drawBehind {
             if (look == null) return@drawBehind
             if (look.background.isNotEmpty()) drawRect(Brush.linearGradient(look.background))
-            preview?.let { cover(it, size.width.roundToInt(), window.height) }
-            image?.let { cover(it, size.width.roundToInt(), window.height, if (preview == null) 1f else shown) }
+            preview?.let { cover(it, size.width.roundToInt(), fit, top = top) }
+            image?.let { cover(it, size.width.roundToInt(), fit, if (preview == null) 1f else shown, top) }
+            // Melts into the header above and the solid strip under the message box.
+            if (look.art) {
+                val (up, down) = 56.dp.toPx() to 96.dp.toPx()
+                drawRect(melt(c.bg, top + up, top.toFloat()), Offset(0f, top.toFloat()), Size(size.width, up))
+                drawRect(melt(c.surface, top + fit - down, (top + fit).toFloat()), Offset(0f, top + fit - down), Size(size.width, down))
+            }
             if (wash > 0f) drawRect(look.surface.copy(alpha = wash))
         },
     ) { CompositionLocalProvider(LocalChat provides chat, content = content) }
