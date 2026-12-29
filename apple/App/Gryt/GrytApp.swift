@@ -11,7 +11,11 @@ struct GrytApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ShellView().id(delegate.shell.language).environment(delegate.shell)
+            if let shell = delegate.accounts.shell {
+                ShellView().id([shell.language, delegate.accounts.list?.active]).environment(shell).environment(delegate.accounts)
+            } else {
+                Switching(name: delegate.accounts.switching ?? "")
+            }
         }
     }
 }
