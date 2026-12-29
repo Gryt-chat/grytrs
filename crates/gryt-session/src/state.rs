@@ -74,6 +74,7 @@ pub struct ServerState {
     pub avatar_max_bytes: Option<f64>,
     pub upload_max_bytes: Option<f64>,
     pub takes_video: bool,
+    pub video_max: Option<gryt_core::stream_quality::VideoMax>,
     pub polls: bool,
     pub external_emojis: bool,
     pub keep_emojis: bool,
@@ -407,6 +408,7 @@ impl ServerState {
         self.avatar_max_bytes = info.avatar_max_bytes;
         self.upload_max_bytes = info.upload_max_bytes;
         self.takes_video = info.video_profiles;
+        self.video_max = info.video_max;
         self.discord_bridge = info.discord_bridge;
         (self.discord_offer, self.discord_live) = (info.discord_offer, info.discord_live);
         self.plan_mode = info.plan_mode.clone();

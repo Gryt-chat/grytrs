@@ -61,7 +61,7 @@ final class JoinTests: XCTestCase {
         }
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let service = "chat.gryt.test.\(UUID().uuidString)"
-        let seedItem = [kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary
+        let seedItem = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrSynchronizable: kSecAttrSynchronizableAny] as CFDictionary
         defer {
             try? FileManager.default.removeItem(at: directory)
             SecItemDelete(seedItem)

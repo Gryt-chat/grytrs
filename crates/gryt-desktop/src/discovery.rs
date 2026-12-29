@@ -113,14 +113,15 @@ pub fn new_count(hosts: &[String]) -> usize {
     scan.servers().iter().filter(|s| !scan.is_seen(&ld::key(s)) && !hosts.contains(&gryt_core::invites::normalize_host(&ld::addr(s)))).count()
 }
 
-pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> AnyElement {
+pub fn rail_button(open: bool, hosts: &[String], look: crate::RailLook, cx: &mut Context<Client>) -> AnyElement {
     let count = if open { 0 } else { new_count(hosts) };
     div()
         .relative()
         .child(
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
+                .map(|b| look.button(b))
                 .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { "Servers on your network".into() })
-                .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
+                .child(icons::icon(icons::BROADCAST_FILL, look.glyph, t::MUTED))
                 .on_hover(|over, _, _| crate::rail_hover::point(crate::rail_hover::Target::Tip("Servers on your network"), *over))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.toggle_discovery();
@@ -142,7 +143,7 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
                 .rounded(px(8.0))
                 .bg(rgb(t::ACCENT_9))
                 .border_2()
-                .border_color(rgb(t::NEUTRAL_1))
+                .border_color(rgb(look.under))
                 .text_color(rgb(t::ON_ACCENT))
                 .text_size(px(10.0))
                 .font_family(t::font_body_bold())

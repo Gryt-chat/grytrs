@@ -279,6 +279,21 @@ private struct CameraButton: View {
     }
 }
 
+private struct ScreenButton: View {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let call: VoiceCall
+
+    var body: some View {
+        if call.screen != .off {
+            ControlButton(icon: .monitorArrowUpFill, label: "Stop sharing your screen", state: .live) { connection.stopScreen() }
+                .opacity(call.screen == .asked ? 0.6 : 1)
+        } else if call.phase == .connected, call.conversation || connection.may(call.channelId, "share_screen") {
+            ControlButton(icon: .monitorArrowUpFill, label: "Share your screen") { connection.shareScreen { shell.show($0) } }
+        }
+    }
+}
+
 private struct TalkButton: View {
     let connection: ServerConnection
 
@@ -301,7 +316,8 @@ private struct CallControls: View {
     let onLeave: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Six buttons at 12 apart don't fit an iPhone 375 points wide.
+        HStack(spacing: 8) {
             let (lockedMic, lockedEar) = (connection.serverMuted, connection.serverDeafened)
             if connection.pushToTalk, !call.muted, !lockedMic {
                 TalkButton(connection: connection)
@@ -314,6 +330,7 @@ private struct CallControls: View {
                 if lockedEar { shell.show("You are server deafened by an admin.") } else { onDeafen() }
             }
             CameraButton(connection: connection, call: call)
+            ScreenButton(connection: connection, call: call)
             RouteButton()
             Button(action: onLeave) {
                 IconView(call.conversation ? .phoneDisconnectFill : .signOutFill, size: 22, color: Theme.onDanger).frame(width: 52, height: 52).background(Theme.danger, in: Circle())
