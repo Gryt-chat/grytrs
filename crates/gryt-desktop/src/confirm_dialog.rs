@@ -80,7 +80,7 @@ pub(crate) fn backdrop(id: &'static str, popup: gpui::Div) -> AnyElement {
 }
 
 pub(crate) fn popup(width: f32, title: SharedString) -> gpui::Div {
-    crate::ui::glass(div().flex().flex_col().gap_4().w(px(width)).max_w_full().p(px(20.0)).rounded(px(t::radius_surface())))
+    crate::ui::dialog(div().flex().flex_col().gap_4().w(px(width)).max_w_full().p(px(20.0)).rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
         .child(
             div()
