@@ -700,7 +700,7 @@ pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
-    pub dm_info_drawer: bool,
+    pub dm_info_drawer: side_fold::Fold,
     pub dm_full_card: bool,
     pub info_before_call: Option<bool>,
     pub hidden_for_chat: bool,
@@ -1061,15 +1061,6 @@ impl Shared {
     // Mini mode in the direct messages space: the list and a conversation take turns filling the window.
     pub fn tiny_list(&self) -> bool {
         self.tiny() && self.panel == Panel::Messages && (self.dm_open.is_none() || self.tiny_list_over == self.dm_open)
-    }
-
-    pub fn list_width(&self) -> f32 {
-        if self.left_fold.in_row() { SIDEBAR_WIDTH } else { side_fold::DRAWER_LIST_WIDTH }
-    }
-
-    // The drawer's own row shape; Cupertino keeps the one it has.
-    pub fn drawer_rows(&self) -> bool {
-        !self.left_fold.in_row() && !t::cupertino()
     }
 
     pub fn middle_left(&self) -> f32 {
@@ -10608,7 +10599,6 @@ fn sidebar_row(
     in_voice: &Option<String>,
     collapsed: &[String],
     rollup: &[(String, gryt_core::sidebar::Rollup)],
-    drawer: bool,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
@@ -10751,7 +10741,6 @@ fn sidebar_row(
             })
             .w_full()
             .justify_start()
-            .when(drawer, |d| d.min_h(px(40.0)).rounded(px(t::radius_md())))
             .when(locked, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
@@ -10760,7 +10749,7 @@ fn sidebar_row(
                 let text = rgb(t::mix(t::ACCENT_11, t::TEXT, tint));
                 d.fills(gpui::transparent_black(), gpui::transparent_black()).text(text, text)
             })
-            .when(tint > 0.0 && !selected, |d| d.rounded(px(if drawer { t::radius_md() } else { 20.0 })).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
+            .when(tint > 0.0 && !selected, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
             .child(
                 div().flex().flex_none().items_center().child({
                     let size = if apple { 18.0 } else { 16.0 };
@@ -10883,9 +10872,8 @@ fn sidebar(
         .collect();
 
     let base = view.http_base();
-    let drawer = view.drawer_rows();
-    let side = if drawer { side_fold::EDGE } else { 6.0 };
-    let corner = if t::cupertino() { 10.0 } else if drawer { t::radius_md() } else { t::radius_lg() };
+    let side = 6.0;
+    let corner = if t::cupertino() { 10.0 } else { t::radius_lg() };
     crate::call_motion::step_scroll("channels", &scroll);
     let waiting_above = waiting(&scroll, &drawn, true);
     let waiting_below = waiting(&scroll, &drawn, false);
@@ -10942,7 +10930,7 @@ fn sidebar(
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, drawer, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, cx);
         let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
         // A server emoji in the name plays while the channel is open or pointed at, so that row is drawn every frame.
         let plays = channels.iter().any(|c| c.id == row_id && c.name.matches(':').count() > 1)
@@ -10963,8 +10951,7 @@ fn sidebar(
                 tint: connected_user::tint(&row_id, in_voice.as_deref() == Some(row_id.as_str())),
                 collapsed: collapsed.iter().any(|c| *c == row.item.id),
                 rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
-                drawer,
-                width: view.list_width(),
+                width: SIDEBAR_WIDTH,
             }),
             plays,
             cx,
@@ -11037,7 +11024,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, drawer, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, cx))
                 .into_any_element()
         })
         .collect();
@@ -11046,7 +11033,7 @@ fn sidebar(
         .flex()
         .flex_col()
         .w_full()
-        .when(!t::cupertino(), |d| if drawer { d.gap(px(2.0)) } else { d.gap_3() })
+        .when(!t::cupertino(), |d| d.gap_3())
         .items_center()
         .children(drawn_rows)
         .children(ghosts)
@@ -11065,14 +11052,14 @@ fn sidebar(
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(view.list_width()))
+        .w(px(SIDEBAR_WIDTH))
         .h_full()
         .items_center()
-        .map(|d| if drawer { d.pt(px(side)).gap(px(6.0)) } else { d.gap_4() })
+        .gap_4()
         .child(
-            (if t::cupertino() || drawer { div() } else { ui::surface(false) })
+            (if t::cupertino() { div() } else { ui::surface(false) })
                 .p_0()
-                .w(px(view.list_width() - 2.0 * side))
+                .w(px(SIDEBAR_WIDTH - 2.0 * side))
                 .flex_none()
                 .flex()
                 .flex_col()
@@ -11083,7 +11070,6 @@ fn sidebar(
                         .w_full()
                         .p_4()
                         .when(t::cupertino(), |d| d.px_2().py_2())
-                        .when(drawer, |d| d.px_3().py(px(8.0)).min_h(px(44.0)))
                         .items_center()
                         .gap_2()
                         .rounded(px(corner))
@@ -11095,7 +11081,7 @@ fn sidebar(
                             d.h(px(96.0))
                                 .items_end()
                                 .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
-                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (view.list_width() - 2.0 * side) / 96.0, "none", move |i| i.rounded(r)))))
+                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (SIDEBAR_WIDTH - 2.0 * side) / 96.0, "none", move |i| i.rounded(r)))))
                                 .child(div().absolute().inset_0().rounded(r).bg(shade))
                         })
                         .child(probe::probe(server_menu::TRIGGER))
@@ -11110,8 +11096,7 @@ fn sidebar(
                                 .child(
                                     div()
                                         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(px(if t::cupertino() { 15.0 } else if drawer { t::TEXT_LG } else { t::TEXT_BASE }))
-                                        .when(drawer, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD))
+                                        .text_size(px(if t::cupertino() { 15.0 } else { t::TEXT_BASE }))
                                         .line_height(px(if t::cupertino() { 20.0 } else { 24.0 }))
                                         .text_color(rgb(name_colour))
                                         .overflow_hidden()
@@ -12313,17 +12298,16 @@ fn server_ring(ring: gryt_core::server_ring::Ring, icon: f32) -> Option<gpui::An
     )
 }
 
-fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usize, discovery_button: gpui::AnyElement, look: RailLook, cx: &mut Context<Client>) -> gpui::AnyElement {
+fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usize, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
                 .flex()
                 .flex_col()
-                .gap(px(look.gap))
-                .pt(px(look.top))
+                .gap(px(16.0))
+                .pt(px(8.0))
                 .items_center()
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
-                        .map(|b| look.button(b))
                         .aria_label(if dms_waiting > 0 { format!("Direct messages, {dms_waiting} waiting") } else { "Direct messages".into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
@@ -12340,7 +12324,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 ))
                 .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
                 .child(
-                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap(px(look.gap)), |this: &mut Client, from, to, cx| {
+                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap(px(16.0)), |this: &mut Client, from, to, cx| {
                         let host = |i: usize| this.servers.get(i).map(|s| s.host.clone());
                         if let (Some(moved), Some(target)) = (host(from), host(to)) {
                             this.reorder_servers(&moved, &target);
@@ -12362,7 +12346,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                 0.5
                             };
                             let grey = !item.starting && (item.failed || reconnecting || item.awaiting);
-                            let corner = if t::cupertino() { t::AVATAR_SM * 0.225 } else { look.corner };
+                            let corner = if t::cupertino() { t::AVATAR_SM * 0.225 } else { t::radius_md() };
                             let face = div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
@@ -12371,14 +12355,14 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                 .relative()
                                 .child(
                                     div()
-                                        .size(px(look.icon))
+                                        .size(px(t::AVATAR_SM))
                                         .rounded(px(corner))
                                         .overflow_hidden()
                                         .bg(rgb(t::SURFACE_RAISED))
                                         .when(selected && gryt_core::server_ring::ring(item.link, item.starting) == gryt_core::server_ring::Ring::None, |d| d.shadow(vec![
                                             // GPUI paints shadows in order, so the ring goes first and the gap over it, unlike CSS.
                                             gpui::BoxShadow { color: rgb(t::ACCENT_9).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false },
-                                            gpui::BoxShadow { color: rgb(look.under).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
+                                            gpui::BoxShadow { color: rgb(t::NEUTRAL_1).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
                                         ]))
                                         .cursor_pointer()
                                         .opacity(opacity)
@@ -12386,7 +12370,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                             i.rounded(px(corner)).grayscale(grey)
                                         })),
                                 )
-                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting), look.icon))
+                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting), t::AVATAR_SM))
                                 .child(rail_hover::anchor(&rail_hover::Target::Card(item.host.clone())))
                                 .on_hover({
                                     let host = item.host.clone();
@@ -12406,7 +12390,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                         .justify_center()
                                         .rounded_full()
                                         .border_2()
-                                        .border_color(rgb(look.under))
+                                        .border_color(rgb(t::NEUTRAL_1))
                                         .bg(rgb(fill))
                                         .child(icons::icon(icon, side, ink))
                                 }))
@@ -12438,7 +12422,6 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 )
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
-                        .map(|b| look.button(b))
                         .aria_label("Add new server")
                         .relative()
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Add new server"), *over))
@@ -12447,7 +12430,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                             add_server::open(this, window, cx);
                             cx.notify();
                         }))
-                        .child(icons::icon(icons::PLUS_REGULAR, look.glyph, t::MUTED))
+                        .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED))
                         .child(tour::anchor("add-server")),
                 )
                 .child(discovery_button)
@@ -12456,34 +12439,8 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
         .into_any_element()
 }
 
-// How the rail draws its buttons: slim beside the list, or roomier in the drawer.
-#[derive(Clone, Copy)]
-pub struct RailLook {
-    drawer: bool,
-    icon: f32,
-    corner: f32,
-    gap: f32,
-    top: f32,
-    glyph: f32,
-    // Room each side of the scrolling server list for selection pills and badges, which sit past the column.
-    bleed: f32,
-    foot: f32,
-    under: u32,
-}
-
-impl RailLook {
-    fn of(drawer: bool) -> Self {
-        if drawer {
-            Self { drawer, icon: 44.0, corner: t::radius_md() * 7.0 / 6.0, gap: 8.0, top: 14.0, glyph: 20.0, bleed: 10.0, foot: 26.0, under: side_fold::well() }
-        } else {
-            Self { drawer, icon: t::AVATAR_SM, corner: t::radius_md(), gap: 16.0, top: 8.0, glyph: 16.0, bleed: 16.0, foot: 12.0, under: t::NEUTRAL_1 }
-        }
-    }
-
-    fn button(self, b: fade::Fade) -> fade::Fade {
-        b.when(self.drawer, |b| b.size(px(self.icon)).rounded(px(self.corner)))
-    }
-}
+// Room each side of the scrolling server list for selection pills and badges, which sit past the column.
+const RAIL_BLEED: f32 = 16.0;
 
 fn server_rail(
     items: &[RailItem],
@@ -12500,7 +12457,6 @@ fn server_rail(
     discovery_button: gpui::AnyElement,
     rail_key: u64,
     top_live: bool,
-    look: RailLook,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     let capsule_left = call_motion::fade("mini-capsule", in_call, 200.0, now_ms(), |p| crate::theme::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
@@ -12519,12 +12475,12 @@ fn server_rail(
                 div()
                     .id("server-rail-scroll")
                     .size_full()
-                    .px(px(look.bleed))
+                    .px(px(RAIL_BLEED))
                     .overflow_y_scroll()
-                    .child(rail_cache::wrap(rail_top(items, active, dms_open, dms_waiting, discovery_button, look, cx), rail_key, top_live, cx)),
+                    .child(rail_cache::wrap(rail_top(items, active, dms_open, dms_waiting, discovery_button, cx), rail_key, top_live, cx)),
             )
             .flex_1()
-            .mx(px(-look.bleed)),
+            .mx(px(-RAIL_BLEED)),
         )
         .children(items.is_empty().then(|| dms_later::popover(cx)).flatten())
         .child(
@@ -12533,7 +12489,8 @@ fn server_rail(
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .pb(px(look.foot))
+                .pt(px(12.0))
+                .pb(px(12.0))
                 .gap(px(5.0))
                 .children((in_call || capsule_left > 0.0).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
@@ -12568,7 +12525,7 @@ fn server_rail(
                             member_card::row_hovered(account_menu::TRIGGER, *on);
                             window.refresh();
                         })
-                        .children(whats_new::unread().then(|| whats_new::unread_dot().size(px(14.0)).border_2().border_color(rgb(look.under)).absolute().top(px(-1.0)).right(px(-1.0))))
+                        .children(whats_new::unread().then(|| whats_new::unread_dot().size(px(14.0)).border_2().border_color(rgb(t::NEUTRAL_1)).absolute().top(px(-1.0)).right(px(-1.0))))
                         .child(tour::anchor("profile"))
                         .child(probe::probe(account_menu::TRIGGER))
                         .on_mouse_down(
@@ -12761,9 +12718,11 @@ impl Client {
             st.left_fold.tick(now);
         }
         st.right_fold.tick(now);
+        st.dm_info_drawer.tick(now);
         ringing
             || st.left_fold.amount(now).1
             || st.right_fold.amount(now).1
+            || st.dm_info_drawer.amount(now).1
             || now < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
             || !st.toasts.is_empty()
             || st.new_message_deadline.is_some()
@@ -13067,9 +13026,8 @@ impl Render for Client {
             }
         });
         let folds = special.is_none() && !view.tiny();
-        let rail_look = RailLook::of(folds && !view.left_fold.in_row() && !t::cupertino());
         side_fold::set_waiting(dms_waiting > 0 || items.iter().any(|i| i.unread > 0 || i.mentions > 0));
-        let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, rail_look, cx);
+        let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
         let dm_call_open = view.panel == Panel::Messages && view.dm_open == view.in_voice && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
         let call_on_screen = view.in_voice.is_some() && (dm_call_open || view.server_call() == view.in_voice.as_deref());
         let call = self.call_server().0;
@@ -13081,7 +13039,6 @@ impl Render for Client {
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
-        side_fold::set_call(rail_call.then_some((rail_muted, rail_deafened)));
         let rail_key = rail_cache::key(&rail_cache::Inputs {
             items: &items,
             active: if dms_open { usize::MAX } else { self.active },
@@ -13089,7 +13046,6 @@ impl Render for Client {
             dms_waiting,
             discovery: (view.discovery_opened.is_some(), discovery::new_count(&hosts)),
             zoom: window.zoom(),
-            drawer: rail_look.drawer,
             dragging: cx.has_active_drag(),
         });
         let top_live = view.tour.is_some() || drag_list::busy(rail_order::LIST) || items.iter().any(|i| i.video.is_some() || i.moving || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
@@ -13117,7 +13073,6 @@ impl Render for Client {
             discovery_button,
             rail_key,
             top_live,
-            rail_look,
             cx,
         );
 
@@ -13290,7 +13245,12 @@ impl Render for Client {
                 st.left_fold.show(now_ms());
             }
             if dm_info::fits(&st) {
-                st.dm_info_drawer = false;
+                st.dm_info_drawer.shut(now_ms());
+            }
+            // The sheet is the phone-sized window's call; a wider one has its own place for it.
+            if st.voice_sheet && !st.tiny() {
+                st.voice_sheet = false;
+                window.request_animation_frame();
             }
         }
         // The grip is deferred, so it would paint over any open menu or dialog.
@@ -13308,7 +13268,7 @@ impl Render for Client {
         let chat = if view.tiny() && (nothing_open || page <= 0.0) {
             list(cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
-            dm_space::no_chats(&view, cx)
+            dm_space::no_chats(cx)
         } else if view.panel == Panel::Messages && view.mls.is_none() {
             div()
                 .flex()
@@ -13457,7 +13417,7 @@ impl Render for Client {
                         let (list, width) = if view.panel == Panel::Messages {
                             (dm_space::column(&view, cx), dm_space::WIDTH)
                         } else {
-                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), SIDEBAR_WIDTH)
                         };
                         if row_share <= 0.0 {
                             drawers.push(side_fold::left_drawer(&view, top, width, drawer_rail.take(), list, cx));
@@ -15368,6 +15328,7 @@ fn main() {
             status: "starting".into(),
             left_fold: side_fold::Fold::load(side_fold::LEFT_KEY),
             right_fold: side_fold::Fold::load(side_fold::RIGHT_KEY),
+            dm_info_drawer: side_fold::Fold::away(),
             ..Default::default()
         };
         shared.state.hidden = true;

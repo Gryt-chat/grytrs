@@ -4134,7 +4134,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .min_w(px(0.0))
         .items_center()
         .gap_2()
-        .children(crate::side_fold::opener(view, cx))
         .children(crate::phone_size::back(view, cx))
         .children(parts.is_none().then(|| {
             div()
@@ -4210,7 +4209,6 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         // Cupertino: trailing toolbar items share one glass capsule, as in Apple's Mac toolbars.
         .when(t::cupertino(), |d| d.px_1().py(px(3.0)).rounded_full().map(crate::ui::bar_glass))
         .when(dm_open, |d| d.gap_2())
-        .children(crate::side_fold::call_controls(view, cx).map(|c| if dm_open { round_face(div()).h(px(40.0)).px(px(6.0)).bg(rgb(t::NEUTRAL_4)).child(c).into_any_element() } else { c }))
         .children(call_action(view, cx))
         .children((!view.tiny()).then(|| {
             let colour = if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else if dm_open { t::TEXT } else { t::NEUTRAL_11 };
