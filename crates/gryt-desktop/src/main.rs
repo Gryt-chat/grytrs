@@ -1416,6 +1416,7 @@ struct Client {
     folder_name: gpui::Entity<composer::Composer>,
     group_name_field: gpui::Entity<composer::Composer>,
     console_field: gpui::Entity<composer::Composer>,
+    focus_before_console: Option<gpui::FocusHandle>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
@@ -3159,7 +3160,7 @@ impl Client {
                     });
                 }
                 R::Console(line) => {
-                    log_console::run(&line, window);
+                    log_console::run(&line, window, cx);
                     self.console_field.update(cx, |f, cx| f.clear(window, cx));
                 }
                 R::Width(what) => {
@@ -13432,7 +13433,7 @@ impl Render for Client {
                 this.open_search_window(window, cx);
                 cx.notify();
             }))
-            .on_action(cx.listener(|_, _: &ToggleLogs, _, cx| log_console::toggle(cx)))
+            .on_action(cx.listener(|this, _: &ToggleLogs, window, cx| log_console::toggle(this, window, cx)))
             .relative()
             .flex()
             .flex_1()
@@ -13796,7 +13797,7 @@ impl Render for Client {
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
-            .children(log_console::panel(&self.console_field, cx))
+            .children(log_console::panel(&self.console_field, window, cx))
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
@@ -16119,6 +16120,7 @@ fn main() {
                     folder_name,
                     group_name_field,
                     console_field,
+                    focus_before_console: None,
                     edit_name,
                     edit_desc,
                     edit_label,
