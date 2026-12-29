@@ -54,14 +54,15 @@ pub fn drawer_amount(view: &Shared) -> f32 {
 }
 
 pub fn slot(view: &Shared, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
-    if !fits(view) {
-        let placeholder = div().flex_none().h_full().ml(px(-16.0)).child(crate::probe::probe("dm-info-drawer")).into_any_element();
-        return (placeholder, drawer(view, cx));
-    }
-    let open = !view.dm_info_shut;
+    // Losing room shrinks the panel out of the row rather than dropping it, and getting room back grows it in.
+    let open = fits(view) && !view.dm_info_shut;
     let a = crate::chat_motion::follow("dm-info", open, gryt_core::spring::PANEL);
-    // A zero-width clip still lets the card's edge pixel through, so a shut panel draws nothing.
     if !open && a <= 0.0 {
+        if !fits(view) {
+            let placeholder = div().flex_none().h_full().ml(px(-16.0)).child(crate::probe::probe("dm-info-drawer")).into_any_element();
+            return (placeholder, drawer(view, cx));
+        }
+        // A zero-width clip still lets the card's edge pixel through, so a shut panel draws nothing.
         return (div().flex_none().ml(px(-16.0)).into_any_element(), None);
     }
     let slot = match panel(view, cx) {

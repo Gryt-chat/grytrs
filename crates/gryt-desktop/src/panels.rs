@@ -449,6 +449,24 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
         .into_any_element()
 }
 
+thread_local! {
+    static SHOWN: crate::chat_motion::Ghost<(Panel, bool)> = const { crate::chat_motion::Ghost::new() };
+}
+
+// How far the right column's panel is open; a closing one keeps drawing what it showed until it's folded away.
+pub fn held(this: &Client, view: &Shared, cx: &mut Context<Client>) -> (Option<AnyElement>, f32) {
+    let panel = pane(this, view, cx);
+    let a = crate::chat_motion::follow("right-panel", panel.is_some(), gryt_core::spring::PANEL);
+    let kept = SHOWN.with(|g| g.hold(panel.is_some().then_some((view.panel, view.dm_search)), a));
+    if panel.is_some() || a <= 0.0 {
+        return (panel, a);
+    }
+    let Some((shut, search)) = kept else { return (None, 0.0) };
+    let mut gone = view.clone();
+    (gone.panel, gone.dm_search) = (shut, search);
+    (pane(this, &gone, cx), a)
+}
+
 pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     match view.panel {
         Panel::None => None,

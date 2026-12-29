@@ -352,6 +352,10 @@ fn note(text: &str) -> AnyElement {
 
 const INSET: f32 = 8.0;
 
+thread_local! {
+    static SHOWN: crate::chat_motion::Ghost<(Open, bool)> = const { crate::chat_motion::Ghost::new() };
+}
+
 pub fn panel(
     view: &Shared,
     beside: bool,
@@ -360,8 +364,9 @@ pub fn panel(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
-    let open = view.thread.clone()?;
-    let chain = view.chain.is_some();
+    // A closing panel keeps drawing its thread while it fades and slides away.
+    let shown = crate::chat_motion::amount("thread-panel", view.thread.is_some(), gryt_core::spring::PANEL);
+    let (open, chain) = SHOWN.with(|g| g.hold(view.thread.clone().map(|o| (o, view.chain.is_some())), shown))?;
     let palette = view
         .channels
         .iter()
@@ -516,7 +521,8 @@ pub fn panel(
         .bg(rgb(t::NEUTRAL_1));
     let k = crate::panel_motion::expand(open.expanded).min(1.0);
     let room = crate::probe::bounds("thread-slot").map_or(WIDTH, |b| f32::from(b.size.width)).max(WIDTH);
-    aside = if k >= 1.0 { aside.left(px(INSET)) } else { aside.w(px(WIDTH - INSET + (room - WIDTH - INSET) * k)) };
+    aside = if k >= 1.0 { aside.left(px(INSET)) } else { aside.w(px(WIDTH - INSET + (room - WIDTH - INSET) * k)).right(px(INSET - 16.0 * (1.0 - shown))) };
+    aside = aside.opacity(shown.clamp(0.0, 1.0));
 
     Some(
         aside
