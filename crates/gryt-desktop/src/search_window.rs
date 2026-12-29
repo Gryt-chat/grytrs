@@ -412,16 +412,10 @@ pub fn dialog(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<
         .child(field)
         .child(div().relative().flex().flex_col().min_h_0().child(list.track_scroll(&scroll)).children(ui::scrollbar("search-window-bar", &scroll)));
     Some(
-        ui::backdrop("search-window-backdrop")
-            .flex()
-            .flex_col()
-            .items_center()
+        ui::scrim("search-window-backdrop")
+            .items_start()
             .when(!tiny, |d| d.px_4().pt(px(TOP)).pb(px(48.0)))
-            .child(ui::backdrop_fill(0x06070ab8).into_any_element())
-            .child(div().id("search-window").min_h_0().max_w_full().flex().flex_col().when(tiny, |d| d.size_full()).occlude().on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.close_search_window();
-                cx.notify();
-            })).child(card))
+            .child(div().id("search-window").min_h_0().max_w_full().max_h_full().flex().flex_col().when(tiny, |d| d.size_full()).child(card))
             .into_any_element(),
     )
 }
