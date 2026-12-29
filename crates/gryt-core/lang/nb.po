@@ -1279,6 +1279,11 @@ msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Systeminnstilling
 
 #. Desktop
 #: crates/gryt-desktop/src/voice_recorder.rs
+msgid "Gryt can’t use your microphone. Allow it in Settings, under Privacy & security > Microphone."
+msgstr "Gryt har ikke tilgang til mikrofonen din. Gi tilgang i Innstillinger, under Personvern og sikkerhet > Mikrofon."
+
+#. Desktop
+#: crates/gryt-desktop/src/voice_recorder.rs
 msgid "Recorded, {time}"
 msgstr "Spilt inn, {time}"
 

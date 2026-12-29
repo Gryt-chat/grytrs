@@ -129,7 +129,12 @@ impl Client {
                     Permission::Waiting => cx.background_executor().timer(TICK).await,
                     Permission::Denied => {
                         let _ = this.update(cx, |c, cx| {
-                            c.toast_bad("voice-note", tr("Gryt can\u{2019}t use your microphone. Allow it in System Settings, under Privacy & Security."));
+                            let why = if cfg!(windows) {
+                                tr("Gryt can\u{2019}t use your microphone. Allow it in Settings, under Privacy & security > Microphone.")
+                            } else {
+                                tr("Gryt can\u{2019}t use your microphone. Allow it in System Settings, under Privacy & Security.")
+                            };
+                            c.toast_bad("voice-note", why);
                             cx.notify();
                         });
                         return;
