@@ -682,10 +682,6 @@ pub fn edge_padded(at: gpui::Point<gpui::Pixels>, anchor: gpui::Anchor, popup: i
     gpui::anchored().position(at + gpui::point(x, y)).anchor(anchor).snap_to_window().child(div().p(pad).child(popup))
 }
 
-pub fn backdrop_fill(fill: u32) -> Unsettle {
-    Unsettle(div().absolute().inset_0().bg(rgba(fill)).into_any_element())
-}
-
 pub struct Settle {
     v: f32,
     inner: Div,
