@@ -261,7 +261,7 @@ here, ahead of everything else, against the TSX.
       and chats as pages over the list. Notifications, info and threads aren't pages yet.
 - [x] The left drawer (GRYT-3438), which replaced the icon column. When the chat would
       get under 480px, or the list is hidden, the server rail and the channels both leave
-      the row (`side_fold.rs`). The button by the channel name or the window's left edge
+      the row (`side_fold.rs`). Pointing at the handle on the window's left edge
       brings them back over the chat, and picking a channel closes them.
       The server menu opens 8px off
       the window edge, as `@gryt/ui`'s `popupCollisionPadding` has it.

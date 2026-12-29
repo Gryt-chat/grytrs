@@ -5,6 +5,9 @@ use crate::theme::{rgb};
 use gryt_core::dm::{conversation_title, Conversation, Participant};
 use gryt_core::dm_info as info;
 
+use gryt_core::lang::tr;
+
+use crate::side_fold::{edge, hovered, Side};
 use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
 
 pub const PANEL_WIDTH: f32 = 336.0;
@@ -34,7 +37,8 @@ pub fn toggle(st: &mut Shared) {
     if !fits(st) {
         // The press that reached this button already shut the drawer as a press outside it.
         if crate::now_ms() - DRAWER_CLOSED.load(std::sync::atomic::Ordering::Relaxed) >= 100 {
-            st.dm_info_drawer = !st.dm_info_drawer || st.dm_search;
+            let now = crate::now_ms();
+            if st.dm_info_drawer.open() && !st.dm_search { st.dm_info_drawer.shut(now) } else { st.dm_info_drawer.show(now) }
         }
     } else {
         st.dm_info_shut = !st.dm_info_shut && !st.dm_search;
@@ -49,8 +53,8 @@ pub fn fits(view: &Shared) -> bool {
 }
 
 pub fn drawer_amount(view: &Shared) -> f32 {
-    let open = view.panel == crate::Panel::Messages && view.dm_info_drawer && !view.tiny() && !fits(view);
-    crate::chat_motion::amount("dm-info-drawer", open, gryt_core::spring::PANEL)
+    let shown = view.panel == crate::Panel::Messages && !view.tiny() && !fits(view);
+    if shown { view.dm_info_drawer.drawer(crate::now_ms()) } else { 0.0 }
 }
 
 pub fn slot(view: &Shared, cx: &mut Context<Client>) -> (AnyElement, Option<AnyElement>) {
@@ -59,7 +63,15 @@ pub fn slot(view: &Shared, cx: &mut Context<Client>) -> (AnyElement, Option<AnyE
     let a = crate::chat_motion::follow("dm-info", open, gryt_core::spring::PANEL);
     if !open && a <= 0.0 {
         if !fits(view) {
-            let placeholder = div().flex_none().h_full().ml(px(-16.0)).child(crate::probe::probe("dm-info-drawer")).into_any_element();
+            let placeholder = div()
+                .id("dm-info-edge")
+                .relative()
+                .flex_none()
+                .h_full()
+                .ml(px(-16.0))
+                .child(crate::probe::probe("dm-info-drawer"))
+                .when(!view.tiny(), |d| d.child(edge(Side::Info, tr("Conversation info"), false, cx).absolute().top_0().left_0().on_hover(hovered(Side::Info, cx))))
+                .into_any_element();
             return (placeholder, drawer(view, cx));
         }
         // A zero-width clip still lets the card's edge pixel through, so a shut panel draws nothing.
@@ -90,10 +102,10 @@ fn drawer(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let x = at.right() - px(PANEL_WIDTH - 16.0 * (1.0 - a));
     let shut = cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
         DRAWER_CLOSED.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
-        this.shared.lock().expect("ui state").dm_info_drawer = false;
+        this.shared.lock().expect("ui state").dm_info_drawer.shut(crate::now_ms());
         cx.notify();
     });
-    let drawer = crate::side_fold::drawer_box(at.size.height, PANEL_WIDTH, a, panel).id("dm-info-drawer-box").on_mouse_down_out(shut);
+    let drawer = crate::side_fold::drawer_box(at.size.height, PANEL_WIDTH, a, panel).id("dm-info-drawer-box").on_hover(hovered(Side::Info, cx)).on_mouse_down_out(shut);
     Some(gpui::anchored().position(gpui::point(x, at.top())).child(drawer).into_any_element())
 }
 
