@@ -8,6 +8,8 @@ use crate::{theme as t, Client, Shared};
 
 pub const HOVER_PX: f32 = 8.0;
 const CLOSE_DELAY_MS: i64 = 1000;
+// Long enough that a pointer crossing the edge to another screen doesn't open it.
+const EDGE_DELAY_MS: i64 = 150;
 const EDGE_HOVER_PX: f32 = 10.0;
 const RAIL_WIDTH: f32 = 64.0;
 // The gap at every step in: the drawer from the window, the card from the drawer, the rows from the card.
@@ -25,6 +27,7 @@ pub struct Fold {
     held: bool,
     // Losing room or its pin shrinks the list in the row; only a hovered one closes as a drawer.
     shrinking: bool,
+    open_at: Option<i64>,
     close_at: Option<i64>,
     spring: Spring,
     at: i64,
@@ -32,7 +35,7 @@ pub struct Fold {
 
 impl Default for Fold {
     fn default() -> Self {
-        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, shrinking: false, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
+        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, shrinking: false, open_at: None, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
     }
 }
 
@@ -108,19 +111,31 @@ impl Fold {
         }
     }
 
+    // The pointer rests on the window's edge, or comes back onto the open drawer.
+    pub fn touch_edge(&mut self, now: i64) {
+        if self.hover {
+            self.close_at = None;
+        } else {
+            self.open_at = Some(now + EDGE_DELAY_MS);
+            wake_after(EDGE_DELAY_MS);
+        }
+    }
+
     pub fn leave(&mut self, now: i64) {
         self.held = false;
+        self.open_at = None;
         if self.hover {
             self.close_at = Some(now + CLOSE_DELAY_MS);
-            std::thread::spawn(|| {
-                std::thread::sleep(std::time::Duration::from_millis(CLOSE_DELAY_MS as u64 + 10));
-                crate::wake();
-            });
+            wake_after(CLOSE_DELAY_MS);
         }
     }
 
     pub fn tick(&mut self, now: i64) {
         self.step(now);
+        if self.open_at.is_some_and(|at| now >= at) {
+            self.open_at = None;
+            self.show(now);
+        }
         if self.close_at.is_some_and(|at| now >= at) {
             self.close_at = None;
             self.retarget(now, |s| s.hover = false);
@@ -140,6 +155,13 @@ impl Fold {
     pub fn save(&self) {
         crate::user_store_file::set(self.key, serde_json::json!(self.pinned));
     }
+}
+
+fn wake_after(ms: i64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64 + 10));
+        crate::wake();
+    });
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -164,7 +186,7 @@ fn hovered(side: Side, cx: &mut Context<Client>) -> impl Fn(&bool, &mut gpui::Wi
         let now = crate::now_ms();
         let mut st = this.shared.lock().expect("ui state");
         if *hovered && side == Side::Left {
-            st.left_fold.show(now);
+            st.left_fold.touch_edge(now);
         } else if *hovered {
             of(&mut st, side).enter(now);
         } else {
@@ -364,7 +386,7 @@ pub fn opener(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .relative()
             .ml(px(-6.0))
             .child(crate::icons::icon(crate::icons::SIDEBAR_SIMPLE_FILL, 18.0, t::NEUTRAL_11))
-            .children(waiting.then(|| div().absolute().top(px(0.0)).right(px(0.0)).size(px(12.0)).rounded_full().border_2().border_color(rgb(t::BG)).bg(rgb(t::UNREAD))))
+            .children(waiting.then(|| div().absolute().top(px(0.0)).right(px(0.0)).size(px(8.0)).rounded_full().bg(rgb(t::UNREAD))))
             .on_release(cx.listener(|this, _, _, cx| {
                 this.shared.lock().expect("ui state").left_fold.show(crate::now_ms());
                 cx.notify();
@@ -416,6 +438,19 @@ mod tests {
         f.shut(20);
         assert!(!f.open());
         assert_eq!(f.row_share(5000), 0.0);
+    }
+
+    #[test]
+    fn crossing_the_edge_leaves_it_shut_and_resting_there_opens_it() {
+        let mut f = Fold::default();
+        f.toggle_pin(0);
+        f.touch_edge(1000);
+        f.leave(1100);
+        f.tick(1200);
+        assert!(!f.open());
+        f.touch_edge(2000);
+        f.tick(2150);
+        assert!(f.open(), "even right after hiding it");
     }
 
     #[test]
