@@ -142,7 +142,7 @@ fn ground() -> u32 {
 pub fn dock_ground(flush: bool, tall: bool) -> AnyElement {
     let radius = px(if flush { 0.0 } else { t::radius_lg() });
     let ground = div().absolute().left(px(-12.0)).right(px(-12.0)).bottom(px(-12.0)).rounded_b(radius).bg(t::rgb(ground()));
-    if tall { ground.top_0().border_t_1().border_color(t::rgb(t::BORDER)) } else { ground.h(px(DOCK_GROUND)) }.into_any_element()
+    if tall { ground.top_0() } else { ground.h(px(DOCK_GROUND)) }.into_any_element()
 }
 
 // It fits between the header and the middle of the message box, and melts into both.
@@ -179,7 +179,9 @@ pub fn header_bar(flush: bool) -> AnyElement {
     // Glass rounds all four corners alike, so the lower two are drawn below the clip.
     let radius = if flush { 0.0 } else { t::radius_lg() };
     let bar = div().absolute().top_0().left_0().right_0().bottom(px(-radius)).rounded(px(radius));
-    div().absolute().inset_0().overflow_hidden().child(crate::ui::frosted(bar, t::BG, 0.95)).into_any_element()
+    // The glass's own tint also lightens what's behind it, and then the header isn't the colour the picture melts into.
+    let tint = div().absolute().inset_0().rounded_t(px(radius)).bg(gpui::Hsla::from(t::rgb(t::BG)).opacity(0.95));
+    div().absolute().inset_0().overflow_hidden().child(crate::ui::frosted(bar, t::BG, 0.0)).child(tint).into_any_element()
 }
 
 // The open DM's picture or pattern behind its messages, if it has one.
