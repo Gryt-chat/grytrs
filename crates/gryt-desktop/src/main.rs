@@ -216,6 +216,7 @@ mod invites;
 mod incoming_call;
 mod ui;
 mod voice_grip;
+mod voice_recorder;
 mod voice_view;
 mod webhooks;
 mod user_replace;
@@ -3803,6 +3804,7 @@ impl Client {
                         });
                     }
                 }
+                R::VoiceNote(what) => self.voice_note(what.trim(), window, cx),
                 R::Older => self.load_older(),
                 R::Newer => self.load_newer(),
                 R::Present => self.jump_to_present(),
@@ -15489,7 +15491,9 @@ fn main() {
                         match name {
                             "emoji" => drop(post.send(debug::Request::Picker(chat::COMPOSER_EMOJI.into()))),
                             "plus" => drop(post.send(debug::Request::PlusMenu("toggle".into()))),
-                            _ => {}
+                            _ => if let Some(what) = name.strip_prefix("voice:") {
+                                drop(post.send(debug::Request::VoiceNote(what.into())));
+                            }
                         }
                     }));
                     c
@@ -16346,7 +16350,7 @@ mod send_queue_tests {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         drop(rx);
-        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain", kept: None, url: None };
+        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain", kept: None, url: None, voice: None };
         super::send_with_files(&shared, &tx, Command::Send {
             conversation_id: "c".into(), thread_id: Some("t".into()), text: String::new(),
             reply_to: Some("parent".into()), attachments: vec![],

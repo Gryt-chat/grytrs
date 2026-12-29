@@ -715,9 +715,13 @@ fn thumb_fraction(name: &str, x: gpui::Pixels) -> Option<f64> {
     (w > 0.0).then(|| f64::from((f32::from(x) - f32::from(b.origin.x) - THUMB / 2.0) / w).clamp(0.0, 1.0))
 }
 
+const WAVE_BARS: usize = 32;
+
 // A voice message's sound wave, filled as far as it has played. A press goes there.
 fn wave(id: &str, bars: &[f64], done: f32, on: impl Fn(&str, gpui::Pixels) + 'static, cx: &mut Context<Client>) -> AnyElement {
     let name = format!("audio-wave:{id}");
+    // The loudest of each share: all of a long wave's bars don't fit side by side.
+    let bars: Vec<f64> = bars.chunks(bars.len().div_ceil(WAVE_BARS).max(1)).map(|share| share.iter().copied().fold(0.0, f64::max)).collect();
     let count = bars.len().max(1) as f32;
     let press = name.clone();
     div()
