@@ -307,6 +307,7 @@ impl Store {
             }
         }
         self.archive = Archive::default();
+        crate::inbox::forget(&self.shared.lock().expect("ui state").host.clone());
         let ids: Vec<String> = self.shared.lock().expect("ui state").dm_messages.keys().cloned().collect();
         for id in ids {
             self.show(&id);
@@ -458,6 +459,7 @@ impl MlsEvents for Events {
             let mut st = s.shared.lock().expect("ui state");
             let open = st.dm_open.as_deref() == Some(m.conversation_id.as_str()) && st.panel == crate::Panel::Messages;
             st.apply_dm_arrival(&m.conversation_id, &m.sender_server_user_id, &content, open);
+            crate::inbox::direct(&st, &m.conversation_id, &m.sender_server_user_id, at, &content);
         }
         s.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
         note_archived(&s, &m.conversation_id, &id, m.seq, m.epoch as i64);

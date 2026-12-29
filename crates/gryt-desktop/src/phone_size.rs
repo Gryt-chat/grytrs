@@ -11,6 +11,7 @@ use crate::{icons, pages, ui, ChannelRow, Client, Panel, RailItem, Shared};
 const BAR_HEIGHT: f32 = 60.0;
 const BAR_INSET: f32 = 21.0;
 const DRAWER: f32 = 0.74;
+pub const TAB_SPACE: f32 = BAR_HEIGHT + BAR_INSET + 20.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Drawer {
@@ -90,8 +91,15 @@ pub fn with_tabs(view: &Shared, dms_waiting: usize, page: AnyElement, cx: &mut C
     div().relative().flex().flex_1().min_w(px(0.0)).h_full().bg(rgb(t::BG)).child(page).child(tab_bar(view, dms_waiting, cx)).into_any_element()
 }
 
+fn count(icon: impl IntoElement, waiting: usize) -> gpui::Div {
+    div().relative().child(icon).children((waiting > 0).then(|| div().absolute().top(px(-7.0)).left(px(12.0)).child(ui::badge(waiting, false))))
+}
+
 fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyElement {
-    let messages = view.panel == Panel::Messages;
+    let notices = crate::inbox::is_open();
+    let messages = view.panel == Panel::Messages && !notices;
+    let server = !messages && !notices;
+    let unseen = crate::inbox::unseen();
     let slot = |id: &'static str, label: String, on: bool| {
         div().id(id).role(gpui::Role::Tab).aria_label(label).aria_selected(on).relative().flex().flex_1().h_full().items_center().justify_center().cursor_pointer().when(on, |d| d.child(div().absolute().top(px(6.0)).bottom(px(6.0)).left(px(6.0)).right(px(6.0)).rounded_full().bg(t::rgba(t::NEUTRAL_A4))))
     };
@@ -105,23 +113,34 @@ fn tab_bar(view: &Shared, dms_waiting: usize, cx: &mut Context<Client>) -> AnyEl
         .border_1()
         .border_color(rgb(t::BORDER))
         .shadow_lg()
-        .child(slot("tab-server", tr("Server").into(), !messages).child(icon(!messages, icons::HOUSE_LINE, icons::HOUSE_LINE_FILL)).on_release(cx.listener(move |this, _, _, cx| {
-            if messages {
+        .child(slot("tab-server", tr("Server").into(), server).child(icon(server, icons::HOUSE_LINE, icons::HOUSE_LINE_FILL)).on_release(cx.listener(move |this, _, _, cx| {
+            if server {
+                this.phone_drawer(Some(Drawer::Servers));
+            } else {
+                crate::inbox::show(false, &[]);
                 this.leave_dms();
                 this.shared.lock().expect("ui state").tiny_home = true;
-            } else {
-                this.phone_drawer(Some(Drawer::Servers));
             }
             cx.notify();
         })))
         .child(
             slot("tab-messages", waiting, messages)
-                .child(div().relative().child(icon(messages, icons::CHAT_TEARDROP_TEXT, icons::CHAT_TEARDROP_TEXT_FILL)).children((dms_waiting > 0).then(|| div().absolute().top(px(-7.0)).left(px(12.0)).child(ui::badge(dms_waiting, false)))))
+                .child(count(icon(messages, icons::CHAT_TEARDROP_TEXT, icons::CHAT_TEARDROP_TEXT_FILL), dms_waiting))
                 .on_release(cx.listener(move |this, _, _, cx| {
                     if !messages {
-                        this.open_panel(Panel::Messages);
+                        crate::inbox::show(false, &[]);
+                        this.shared.lock().expect("ui state").panel = Panel::Messages;
                         this.back_to_tiny_list();
                     }
+                    cx.notify();
+                })),
+        )
+        .child(
+            slot("tab-notices", if unseen > 0 { trf!("Notifications, {count} new", count = unseen) } else { tr("Notifications").into() }, notices)
+                .child(count(icon(notices, icons::BELL, icons::BELL_FILL), unseen))
+                .on_release(cx.listener(|this, _, _, cx| {
+                    let servers = this.shared.lock().expect("ui state").rail_servers.clone();
+                    crate::inbox::show(true, &servers);
                     cx.notify();
                 })),
         )
@@ -193,7 +212,7 @@ pub fn server_with(view: &Shared, body: AnyElement, cx: &mut Context<Client>) ->
 
 pub fn server_page(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let rows = crate::list_rows(view);
-    let mut list = div().id("phone-channels").role(gpui::Role::Navigation).aria_label(tr("Channels")).size_full().flex().flex_col().gap(px(10.0)).px_4().pt_4().pb(px(BAR_HEIGHT + BAR_INSET + 20.0)).overflow_y_scroll();
+    let mut list = div().id("phone-channels").role(gpui::Role::Navigation).aria_label(tr("Channels")).size_full().flex().flex_col().gap(px(10.0)).px_4().pt_4().pb(px(TAB_SPACE)).overflow_y_scroll();
     let mut run: Vec<(&Row, &ChannelRow)> = Vec::new();
     let mut blocks: Vec<AnyElement> = Vec::new();
     for row in &rows {
@@ -289,7 +308,7 @@ fn card(view: &Shared, channels: Vec<(&Row, &ChannelRow)>, cx: &mut Context<Clie
             let seats: Vec<AnyElement> = crate::connected_user::seats(&view.roster, &c.id).iter().map(|s| crate::connected_user::row(view, s, &c.id, false, 0.0, cx)).collect();
             let line = i < last && seats.is_empty();
             let under = (i < last && !seats.is_empty()).then(|| div().h(px(1.0)).bg(rgb(t::BORDER)));
-            div().flex().flex_col().child(channel_row(view, row, c, line, cx)).when(!seats.is_empty(), |d| d.child(div().pl(px(34.0)).pb_2().children(seats))).children(under).into_any_element()
+            div().flex().flex_col().child(channel_row(view, row, c, line, (i == 0, i == last && seats.is_empty()), cx)).when(!seats.is_empty(), |d| d.child(div().pl(px(34.0)).pb_2().children(seats))).children(under).into_any_element()
         })
         .collect();
     div()
@@ -306,7 +325,7 @@ fn card(view: &Shared, channels: Vec<(&Row, &ChannelRow)>, cx: &mut Context<Clie
         .into_any_element()
 }
 
-fn channel_row(view: &Shared, row: &Row, c: &ChannelRow, line: bool, cx: &mut Context<Client>) -> AnyElement {
+fn channel_row(view: &Shared, row: &Row, c: &ChannelRow, line: bool, (first, last): (bool, bool), cx: &mut Context<Client>) -> AnyElement {
     let (unread, mentions) = waiting(view, &c.id);
     let live = view.in_voice.as_deref() == Some(c.id.as_str());
     let locked = c.answers.locked(&c.kind);
@@ -314,7 +333,10 @@ fn channel_row(view: &Shared, row: &Row, c: &ChannelRow, line: bool, cx: &mut Co
     let colour = if live { t::SUCCESS_11 } else if loud { t::TEXT } else { crate::poster::tint(c).unwrap_or(t::MUTED) };
     let open = c.clone();
     let menu = crate::sidebar_menu::Open { at: Default::default(), item_id: row.item.id.clone(), channel_id: Some(c.id.clone()), folder: false, name: c.name.clone() };
-    crate::fade::fill(div().id(gpui::SharedString::from(format!("phone-channel-{}", c.id))).role(gpui::Role::Button).aria_label(c.name.clone()), rgb(t::NEUTRAL_2), rgb(t::NEUTRAL_4))
+    crate::fade::fill(div().id(gpui::SharedString::from(format!("phone-channel-{}", c.id))).role(gpui::Role::Button).aria_label(c.name.clone()), gpui::transparent_black(), rgb(t::NEUTRAL_4))
+        // Clipping doesn't follow the card's corners, so the rows at its ends have them too.
+        .when(first, |d| d.rounded_t(px(t::radius_lg() - 1.0)))
+        .when(last, |d| d.rounded_b(px(t::radius_lg() - 1.0)))
         .flex()
         .items_center()
         .gap_3()

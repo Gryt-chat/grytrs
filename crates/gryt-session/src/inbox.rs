@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use gryt_core::dm_archive::{self, Content};
 use gryt_core::lang::{dates::Moment, msg, tr, Msg};
 use gryt_core::mls_store::{open_as, seal_as};
 use gryt_core::protocol::Attachment;
@@ -308,6 +309,40 @@ pub fn from_message(host: &str, st: &ServerState, m: &gryt_core::protocol::Messa
     }
 }
 
+pub fn dm_keys(attachments: Option<&serde_json::Map<String, Value>>) -> Vec<(String, SealedAttachmentKey)> {
+    attachments.into_iter().flatten().filter_map(|(id, k)| Some((id.clone(), serde_json::from_value(k.clone()).ok()?))).collect()
+}
+
+pub fn dm_file(id: &str, k: &SealedAttachmentKey) -> Attachment {
+    Attachment { file_id: id.into(), mime: k.mime.clone(), size: k.size, original_name: k.name.clone(), width: k.width, height: k.height, voice: k.voice.clone(), open_sealed: true, ..Default::default() }
+}
+
+// One that came while the app was closed counts too. The banner is only for live ones.
+pub fn from_direct(host: &str, st: &ServerState, conversation_id: &str, sender: &str, at: i64, content: &Content, picture: impl FnOnce(&Attachment) -> Value) -> Option<Notice> {
+    let Content::Message { id, text: written, attachments, .. } = content else { return None };
+    if *sender == st.me {
+        return None;
+    }
+    let text = gryt_core::mentions::plain_text(&dm_archive::notification_line(content)?, &|_, _| None);
+    let (rows, keys): (Vec<_>, Vec<_>) = dm_keys(attachments.as_ref()).into_iter().map(|(id, key)| (dm_file(&id, &key), key)).unzip();
+    let (picture, key) = rows.iter().zip(keys).find(|(row, _)| row.is_image()).map(|(row, key)| (picture(row), key)).unzip();
+    Some(Notice {
+        id: id.clone(),
+        kind: "dm".into(),
+        host: host.into(),
+        conversation_id: Some(conversation_id.into()),
+        sender_id: Some(sender.into()),
+        sender: st.members.iter().find(|m| m.id == sender).map(|m| m.name.clone()).unwrap_or_default(),
+        text,
+        sent: sent(written.trim().is_empty(), &rows).into(),
+        count: rows.len(),
+        picture,
+        key,
+        at,
+        ..Default::default()
+    })
+}
+
 pub fn friend_requests(store: Option<&dyn Storage>, host: &str) -> Option<Value> {
     let (incoming, ..) = crate::friends::store().groups();
     let asks = incoming.into_iter().filter(|e| e.host == host).map(|e| Notice {
@@ -360,7 +395,7 @@ pub fn handle(store: Option<&dyn Storage>, command: &Value) -> Option<Value> {
         }),
         Some("notices_seen") => change(store, |list| list.iter_mut().filter(|n| !n.seen).map(|n| n.seen = true).count() > 0),
         Some("notices_clear") => change(store, |list| {
-            list.clear();
+            list.retain(|n| text("host").is_some_and(|h| h != n.host));
             true
         }),
         _ => {
@@ -537,6 +572,7 @@ mod tests {
         assert!(handle(Some(&store), &json!({ "type": "notices_seen" })).is_none());
         assert!(handle(Some(&store), &json!({ "type": "notices_read", "kind": "friend" })).is_none());
         assert_eq!(first(&handle(Some(&store), &json!({ "type": "notices_read" })).unwrap())["read"], true);
+        assert_ne!(handle(Some(&store), &json!({ "type": "notices_clear", "host": "another" })).unwrap()["groups"], json!([]));
         assert_eq!(handle(Some(&store), &json!({ "type": "notices_clear" })).unwrap()["groups"], json!([]));
     }
 }

@@ -308,27 +308,32 @@ msgstr ""
 msgid "Wants to be friends"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
+#: crates/gryt-desktop/src/inbox.rs
 msgid "Clear"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
+#: crates/gryt-desktop/src/inbox.rs
 msgid "Nothing yet"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
+#: crates/gryt-desktop/src/inbox.rs
+#: crates/gryt-desktop/src/phone_size.rs
 msgid "Notifications"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
+#: crates/gryt-desktop/src/inbox.rs
 msgid "Show more"
 msgstr ""
 
@@ -338,9 +343,10 @@ msgstr ""
 msgid "Unread"
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Inbox.kt
 #: apple/App/Gryt/Inbox.swift
+#: crates/gryt-desktop/src/inbox.rs
 msgid "You’ve left that server"
 msgstr ""
 
@@ -1017,6 +1023,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/dm_list.rs
+#: crates/gryt-desktop/src/inbox.rs
 msgid "{name}, unread"
 msgstr ""
 
@@ -1146,6 +1153,11 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/phone_size.rs
 msgid "Messages, {count} unread"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Notifications, {count} new"
 msgstr ""
 
 #. Desktop
