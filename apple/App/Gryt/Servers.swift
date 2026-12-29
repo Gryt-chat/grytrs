@@ -179,6 +179,7 @@ final class ServerConnection {
     func unblocked(_ list: [Message]) -> [Message] { blocked.isEmpty ? list : list.filter { m in !blocked.contains { $0.id == m.senderId } } }
     var unconfirmed: [Person] = []
     var incoming: [Person] = []
+    var outgoing: [Person] = []
     var messageRequests: [MessageRequest] = []
     var held: HeldSend?
     var privateDrafts: [String: String] = [:]
@@ -892,8 +893,8 @@ final class ServerConnection {
             held = HeldSend(conversationId: conversationId, id: id, text: text, blocked: blocked)
         case let .dmMode(conversationId, mode, reason):
             dmModes[conversationId] = DmMode(mode: mode, reason: reason)
-        case let .friends(confirmed, unconfirmed, incoming):
-            (friends, self.unconfirmed, self.incoming) = (confirmed, unconfirmed, incoming)
+        case let .friends(confirmed, unconfirmed, incoming, outgoing):
+            (friends, self.unconfirmed, self.incoming, self.outgoing) = (confirmed, unconfirmed, incoming, outgoing)
         case let .messageRequests(list): messageRequests = list
         case let .blocks(list): blocked = list
         case let .mlsReady(deviceId):
@@ -1145,7 +1146,6 @@ final class Shell {
     var jumpTo: Spot?
     var requestsOpen = false
     var messageRequestsOpen = false
-    var friendsOpen = false
     var heldDm: HeldRow?
     var inbox = Inbox() { didSet { unreadInbox = Set(unreadItems.compactMap { i in i.conversationId.map { DmTarget(host: i.host, id: $0) } }) } }
     private(set) var unreadInbox: Set<DmTarget> = []

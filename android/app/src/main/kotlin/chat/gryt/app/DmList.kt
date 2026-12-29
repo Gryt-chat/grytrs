@@ -117,7 +117,7 @@ fun MessagesScreen(shell: Shell) {
                 Modifier.align(Alignment.CenterEnd).size(42.dp).clip(CircleShape).background(c.text.copy(alpha = 0.07f)).semantics { contentDescription = "New message" }
                     .clickable(role = Role.Button) { if (shell.server == null) shell.show("Join a server first", "People you can write to are on your servers.") else shell.newMessageOpen = true },
                 contentAlignment = Alignment.Center,
-            ) { IconView(Icon.PencilSimpleFill, 20.dp, c.text) }
+            ) { IconView(Icon.PlusBold, 20.dp, c.text) }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = space(4)).padding(top = if (searching) space(2) else 0.dp, bottom = space(1.5f)),
@@ -133,24 +133,46 @@ fun MessagesScreen(shell: Shell) {
 @Composable
 private fun ChatList(shell: Shell) {
     val c = colors
-    val all = dmEntries(shell)
+    val all = dmEntries(shell).filter { it.conversation.kind == "group" || it.conversation.lastMessageAt != null }
     val rows = dmRows(all, shell.pinnedDms, shell.hiddenDms, { it.key }, { it.conversation.lastMessageAt })
     val clashes = all.filter { it.conversation.kind != "group" }.groupBy { it.conversation.title }.filterValues { it.size > 1 }.keys
+    val friends = shell.friendsWithout(rows)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Bar.space() + space(6))) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = space(4)).padding(top = space(1.5f)), verticalAlignment = Alignment.CenterVertically) {
-                Txt("Messages", c.text, 17.sp, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.W700)
-                Box(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { shell.friendsOpen = true }.padding(vertical = space(2))) {
-                    Txt(tr("Friends"), c.muted, 15.sp, weight = FontWeight.W600)
-                }
-            }
-        }
-        if (rows.isEmpty()) item { Txt("No conversations yet.", c.muted, 14.sp, Modifier.padding(space(4))) }
+        if (rows.isNotEmpty() || friends.isEmpty() || shell.messagesAsked + shell.friendsAsked > 0) item { ListTitle("Messages") }
+        item { AskEntries(shell) }
+        if (rows.isEmpty() && friends.isEmpty()) item { Txt("No conversations yet.", c.muted, 14.sp, Modifier.padding(space(4))) }
         items(rows, key = { it.key }) { e ->
             WithServerEmoji(shell, e.connection) {
                 ChatRow(shell, e, e.conversation.title in clashes, e.key in shell.pinnedDms, Modifier.animateItem(), hold = { shell.heldDm = HeldRow(e, it) }) { shell.openDm = DmTarget(e.host, e.conversation.id) }
             }
         }
+        if (friends.isNotEmpty()) item { ListTitle(tr("Friends")) }
+        items(friends, key = { "friend/${it.host}/${it.person.id}" }) { f ->
+            FriendRow(shell, f, f.name in clashes || friends.count { it.name == f.name } > 1, Modifier.animateItem())
+        }
+    }
+}
+
+// One row of the list: a face, a name with a line under it, and what's marked at the end.
+@Composable
+fun ListLine(modifier: Modifier, title: String, server: String? = null, line: String = "", ago: String = "", unread: Boolean = false, tail: @Composable () -> Unit = {}, face: @Composable () -> Unit) {
+    val c = colors
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = space(4), vertical = space(2)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
+    ) {
+        face()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Txt(title, c.text, 16.sp, Modifier.weight(1f, fill = false), weight = if (unread) FontWeight.W700 else FontWeight.W500, oneLine = true)
+                server?.let { Txt("· $it", c.muted, 14.sp, oneLine = true) }
+            }
+            if (line.isNotEmpty() || ago.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (line.isNotEmpty()) Txt(line, if (unread) c.text else c.muted, 14.5.sp, Modifier.weight(1f, fill = false), weight = if (unread) FontWeight.W600 else FontWeight.W400, oneLine = true)
+                if (ago.isNotEmpty()) Txt(if (line.isEmpty()) ago else "· $ago", c.muted, 14.5.sp, oneLine = true)
+            }
+        }
+        tail()
     }
 }
 
@@ -203,29 +225,19 @@ fun ChatRow(shell: Shell, entry: DmEntry, server: Boolean, pinned: Boolean, modi
     val line = conversation.preview?.replace(MENTION, "$1") ?: if (conversation.kind == "group") "${conversation.members.size + 1} people" else ""
     val ago = shortAgo(conversation.lastMessageAt)
     val bounds = remember { arrayOf(Rect.Zero) }
-    val said = listOfNotNull(conversation.title, if (unread) "unread" else null, line, ago).filter { it.isNotEmpty() }.joinToString(", ")
-    Row(
+    val presence = if (conversation.kind == "group") null else entry.connection.member(conversation.other?.id)?.presence
+    val said = listOfNotNull(conversation.title, if (unread) "unread" else null, presence?.let { STATUS_LABEL[it] }?.let(::tr), line, ago).filter { it.isNotEmpty() }.joinToString(", ")
+    ListLine(
         modifier.fillMaxWidth().onGloballyPositioned { bounds[0] = it.boundsInRoot() }
             .then(if (hold != null) Modifier.onHold(entry.key) { hold(bounds[0]) } else Modifier)
-            .clickable(role = Role.Button, onClick = open).semantics(mergeDescendants = true) { contentDescription = said }
-            .padding(horizontal = space(4), vertical = space(2)),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
-    ) {
-        DmFace(shell, entry.connection, conversation)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Txt(conversation.title, c.text, 16.sp, Modifier.weight(1f, fill = false), weight = if (unread) FontWeight.W700 else FontWeight.W500, oneLine = true)
-                if (server) Txt("· ${shell.serverName(entry.host)}", c.muted, 14.sp, oneLine = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (line.isNotEmpty()) Txt(line, if (unread) c.text else c.muted, 14.5.sp, Modifier.weight(1f, fill = false), weight = if (unread) FontWeight.W600 else FontWeight.W400, oneLine = true)
-                if (ago.isNotEmpty()) Txt(if (line.isEmpty()) ago else "· $ago", c.muted, 14.5.sp, oneLine = true)
-            }
-        }
-        if (muted) IconView(Icon.BellSlashFill, 16.dp, c.muted)
-        if (pinned) IconView(Icon.PushPinFill, 16.dp, c.muted)
-        if (unread) Box(Modifier.size(9.dp).background(c.accent, CircleShape))
-    }
+            .clickable(role = Role.Button, onClick = open).semantics(mergeDescendants = true) { contentDescription = said },
+        conversation.title, if (server) shell.serverName(entry.host) else null, line, ago, unread,
+        tail = {
+            if (muted) IconView(Icon.BellSlashFill, 16.dp, c.muted)
+            if (pinned) IconView(Icon.PushPinFill, 16.dp, c.muted)
+            if (unread) Box(Modifier.size(9.dp).background(c.accent, CircleShape))
+        },
+    ) { WithPresence(presence) { DmFace(shell, entry.connection, conversation) } }
 }
 
 // The held chat lifts off the list, with what you can do under it.

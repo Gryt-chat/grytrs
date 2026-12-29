@@ -24,9 +24,7 @@ msgstr "{day}. {mon}"
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/DmList.swift
-#: apple/App/Gryt/Friends.swift
 #: crates/gryt-desktop/src/dm_space.rs
 msgid "Friends"
 msgstr "Venner"
@@ -168,6 +166,12 @@ msgstr "Godta"
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+msgid "Accept friend request"
+msgstr "Godta venneforespørselen"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
 msgid "Add"
 msgstr "Legg til"
 
@@ -192,8 +196,20 @@ msgstr "Blokkert"
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+msgid "Cancel friend request"
+msgstr "Trekk tilbake venneforespørselen"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
 msgid "Decline"
 msgstr "Avslå"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Decline friend request"
+msgstr "Avslå venneforespørselen"
 
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
@@ -229,12 +245,6 @@ msgstr "Send melding"
 msgid "Message requests"
 msgstr "Meldingsforespørsler"
 
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
-#: apple/App/Gryt/Friends.swift
-msgid "Message {name}"
-msgstr "Send melding til {name}"
-
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 msgid "More"
@@ -246,12 +256,6 @@ msgstr "Mer"
 #: crates/gryt-core/src/friend_list.rs
 msgid "No friend requests."
 msgstr "Ingen venneforespørsler."
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
-#: apple/App/Gryt/Friends.swift
-msgid "No friends yet. Hold somebody’s name in a member list to add them."
-msgstr "Ingen venner ennå. Hold på et navn i en medlemsliste for å legge til noen."
 
 #. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt

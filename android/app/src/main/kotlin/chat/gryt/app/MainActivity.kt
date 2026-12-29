@@ -268,7 +268,6 @@ private fun Screens(shell: Shell) {
         if (shell.importingTheme) ThemeImportSheet(shell)
         shell.editingColour?.let { ColourSheet(shell, it) }
         shell.heldDm?.let { ChatRowMenu(shell, it) }
-        SlidePage(Unit.takeIf { shell.friendsOpen }, { it }, { shell.friendsOpen = false }, shell.bare) { FriendsScreen(shell) }
         SlidePage(Unit.takeIf { shell.requestsOpen }, { it }, { shell.requestsOpen = false }, shell.bare) { RequestsScreen(shell) }
         SlidePage(Unit.takeIf { shell.messageRequestsOpen }, { it }, { shell.messageRequestsOpen = false }, shell.bare) { MessageRequestsScreen(shell) }
         SlidePage(Unit.takeIf { shell.newMessageOpen }, { it }, { shell.newMessageOpen = false }, shell.bare) { NewMessageScreen(shell) }

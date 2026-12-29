@@ -1,7 +1,6 @@
 import Gryt
 import SwiftUI
 
-private let statusLabel = ["in_voice": "In Voice", "online": "Online", "afk": "AFK", "offline": "Offline"]
 private let levelLabel = ["all": "Everything", "mentions": "Only mentions", "none": "Muted"]
 
 // Tapping a conversation's header: who it's with, what's pinned and the pictures shared in it.
@@ -46,6 +45,18 @@ struct DmInfoSheet: View {
         }
     }
 
+    private func option(_ icon: Icon, _ label: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 10) {
+                IconView(icon, size: 18, color: Theme.muted)
+                Text(label).font(Theme.font(15)).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder private var content: some View {
         let other = conversation.other
         if !group, let member = connection.members.first(where: { $0.id == other?.id }) {
@@ -64,15 +75,10 @@ struct DmInfoSheet: View {
         }
 
         if !group {
-            Button(action: startImport) {
-                HStack(spacing: 10) {
-                    IconView(.archiveFill, size: 18, color: Theme.muted)
-                    Text("Import from Discord").font(Theme.font(15)).foregroundStyle(Theme.text)
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 8).contentShape(Rectangle())
+            if let other, connection.members.contains(where: { $0.id == other.id }) {
+                ForEach(connection.friendSteps(other.id)) { option($0.icon, $0.label, $0.run) }
             }
-            .buttonStyle(.plain)
+            option(.archiveFill, "Import from Discord", startImport)
         }
 
         let level = shell.notify?.level(server.host, conversation.id) ?? "all"
@@ -134,7 +140,7 @@ struct DmInfoSheet: View {
                         Avatar(size: 32, picture: connection.picture(of: person.id))
                         Text(person.nickname ?? "Someone").font(Theme.font(15, 600)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 0)
-                        if let label = status.flatMap({ statusLabel[$0] }) { Text(label).font(Theme.font(13)).foregroundStyle(statusColor(status)) }
+                        if let label = status.flatMap({ presenceLabel[$0] }) { Text(label).font(Theme.font(13)).foregroundStyle(presenceColor(status)) }
                     }
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .combine)
@@ -225,12 +231,4 @@ struct DmInfoSheet: View {
         .padding(.horizontal, 2)
     }
 
-    private func statusColor(_ presence: String?) -> Color {
-        switch presence {
-        case "in_voice": Theme.accent
-        case "afk": Theme.warning
-        case "offline": Theme.muted
-        default: Theme.success
-        }
-    }
 }
