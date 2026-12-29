@@ -1203,6 +1203,19 @@ pub fn pane<E: gpui::Styled>(e: E, fill: u32) -> E {
     e.backdrop_glass(g)
 }
 
+// A pane's glass over anything that scrolls behind it; where nothing can blur, it's nearly solid.
+pub fn frosted<E: gpui::Styled>(e: E, fill: u32, strength: f32) -> E {
+    if !cfg!(any(windows, target_os = "macos")) {
+        return e.bg(gpui::Hsla::from(rgb(fill)).opacity(0.94));
+    }
+    let mut g = gpui::BackdropGlass { blur: 48.0, ..t::dialog_glass() }.tinted(rgb(fill).into(), strength);
+    g.thickness = 0.0;
+    g.bezel_width = 0.0;
+    g.specular_opacity = 0.0;
+    g.shadow_opacity = 0.0;
+    e.backdrop_glass(g)
+}
+
 pub fn bubble_glass(fill: gpui::Rgba, strength: f32) -> gpui::BackdropGlass {
     let mut g = t::dialog_glass().tinted(fill.into(), strength);
     // No rim: the tail is painted beside the bubble, and a rim would draw a line where they meet.

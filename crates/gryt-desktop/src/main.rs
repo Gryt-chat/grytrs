@@ -7,9 +7,11 @@ mod picture_worker;
 mod media_worker;
 mod call_motion;
 mod fade;
+mod mini_motion;
 mod dms_later;
 mod lazy;
 mod reduced_motion;
+mod pages;
 mod panel_motion;
 mod reveal;
 #[allow(dead_code)]
@@ -68,6 +70,7 @@ mod capture_sources;
 mod share_ui;
 mod banner;
 mod search_panel;
+mod search_window;
 mod connected_user;
 mod side_fold;
 mod sounds;
@@ -331,7 +334,6 @@ mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
 mod markdown;
-mod messages_home;
 mod moderation;
 mod mobile_sheet;
 mod new_message;
@@ -419,6 +421,7 @@ gpui::actions!(
         ToggleDeafen,
         Disconnect,
         FocusSearch,
+        SearchEverything,
         GripWider,
         GripNarrower,
         ToggleLogs,
@@ -436,6 +439,7 @@ pub fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-right", GripWider, None),
         gpui::KeyBinding::new("alt-left", GripNarrower, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
+        gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" }, SearchEverything, None),
         gpui::KeyBinding::new("f2", ToggleLogs, None),
     ]);
 }
@@ -727,6 +731,7 @@ pub struct Shared {
     pub pending_jump: Option<String>,
     pub panel: Panel,
     pub search: search_panel::State,
+    pub search_window: Option<search_window::State>,
     pub picking_for: Option<String>,
     pub picking_from: Option<String>,
     pub hovering: Option<String>,
@@ -755,7 +760,6 @@ pub struct Shared {
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
-    pub dm_query: String,
     pub dm_friends_tab: bool,
     pub dm_hidden_expanded: bool,
     pub dm_open: Option<String>,
@@ -1051,16 +1055,23 @@ impl Shared {
         self.tiny() && self.panel == Panel::Messages && (self.dm_open.is_none() || self.tiny_list_over == self.dm_open)
     }
 
-    pub fn channel_icons(&self) -> bool {
-        gryt_core::narrow_layout::channel_icons(self.window_width(), true)
+    pub fn list_width(&self) -> f32 {
+        if self.left_fold.in_row() { SIDEBAR_WIDTH } else { side_fold::DRAWER_LIST_WIDTH }
     }
 
-    pub fn list_width(&self) -> f32 {
-        if self.channel_icons() { gryt_core::narrow_layout::CHANNEL_ICON_LIST_WIDTH as f32 } else { SIDEBAR_WIDTH }
+    // The drawer's own row shape; Cupertino keeps the one it has.
+    pub fn drawer_rows(&self) -> bool {
+        !self.left_fold.in_row() && !t::cupertino()
     }
 
     pub fn middle_left(&self) -> f32 {
-        voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + if self.left_fold.inline() { self.list_width() } else { side_fold::HOVER_PX }
+        let list = if self.panel == Panel::Messages { dm_space::WIDTH } else { SIDEBAR_WIDTH };
+        if self.left_fold.inline() { voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list } else { voice_view::GUTTER }
+    }
+
+    // A menu or the tour hangs off something in the drawer, so it stays open under it.
+    pub fn holds_drawer(&self) -> bool {
+        self.tour.is_some() || ui::stack_open()
     }
 
     fn beside_chat(&self) -> bool {
@@ -1376,8 +1387,8 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
-    dm_find: gpui::Entity<composer::Composer>,
     nm_find: gpui::Entity<composer::Composer>,
+    search_window_field: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
@@ -1398,6 +1409,7 @@ struct Client {
     edit_icon_search: gpui::Entity<composer::Composer>,
     folder_name: gpui::Entity<composer::Composer>,
     group_name_field: gpui::Entity<composer::Composer>,
+    console_field: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
@@ -1541,6 +1553,13 @@ impl Client {
                 R::Delete(id) => self.delete(&id),
                 R::Pin { message_id, on } => self.pin(&message_id, on),
                 R::Reply(id) => self.reply_to(&id, window, cx),
+                R::Search(rest) if rest.starts_with("window") => {
+                    if self.shared.lock().expect("ui state").search_window.is_none() {
+                        self.open_search_window(window, cx);
+                    }
+                    let query = rest[6..].trim().to_string();
+                    self.search_window_field.update(cx, |b, cx| b.set_text_quietly(query, cx));
+                }
                 R::Search(query) => {
                     let (panel, in_dm) = { let st = self.shared.lock().expect("ui state"); (st.panel, st.dm_search) };
                     if panel == Panel::Messages {
@@ -3089,7 +3108,6 @@ impl Client {
                     }
                     Some(("wear", _)) => theme_pictures::wear(self, cx),
                     Some(("make", to)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures, to == "server"),
-                    Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
                     Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
                     Some(("pin", id)) => {
@@ -3133,6 +3151,10 @@ impl Client {
                     } else {
                         why
                     });
+                }
+                R::Console(line) => {
+                    log_console::run(&line, window);
+                    self.console_field.update(cx, |f, cx| f.clear(window, cx));
                 }
                 R::Width(what) => {
                     let mut st = self.shared.lock().expect("ui state");
@@ -4148,6 +4170,35 @@ impl Client {
         self.open_channel(channel);
     }
 
+    pub fn press_account(&self, at: gpui::Point<gpui::Pixels>) {
+        let open = !self.shared.lock().expect("ui state").account_menu;
+        if open {
+            ui::menu_pressed(at);
+        }
+        self.close_row_menu();
+        self.close_server_menu();
+        self.shared.lock().expect("ui state").account_menu = open;
+    }
+
+    // The messages page goes back to the chat you had open last, whichever server it's on.
+    fn toggle_messages(&mut self) {
+        self.open_panel(Panel::Messages);
+        let view = self.shared.lock().expect("ui state").clone();
+        if let Some(id) = dm_space::first(&view).filter(|_| view.panel == Panel::Messages && !view.tiny()) {
+            self.open_dm(&id);
+        }
+    }
+
+    // It never sits empty beside a list of chats. In a phone-sized window the list comes first.
+    fn open_a_chat(&mut self, view: &Shared) {
+        if view.panel != Panel::Messages || view.dm_open.is_some() || view.tiny() {
+            return;
+        }
+        if let Some(id) = dm_space::first(view) {
+            self.open_dm(&id);
+        }
+    }
+
     fn leave_dms(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.panel == Panel::Messages {
@@ -4160,7 +4211,15 @@ impl Client {
             return;
         };
         self.active = ix;
+        let folds = {
+            let st = self.shared.lock().expect("ui state");
+            (st.left_fold.clone(), st.right_fold.clone())
+        };
         self.shared = server.shared.clone();
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            (st.left_fold, st.right_fold) = folds;
+        }
         self.commands = server.commands.clone();
         for (i, s) in self.servers.iter().enumerate() {
             if i != ix {
@@ -4742,7 +4801,11 @@ impl Client {
                 }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
-                gryt_core::tray::Command::Quit if linking::holds_quit() => {}
+                gryt_core::tray::Command::Quit | gryt_core::tray::Command::Restart if linking::holds_quit() => {}
+                gryt_core::tray::Command::Restart => {
+                    tray::stop();
+                    crash::restart_from_tray();
+                }
                 gryt_core::tray::Command::Quit => {
                     tray::stop();
                     cx.quit();
@@ -5281,6 +5344,7 @@ impl Client {
         let (now, muted) = {
             let call = self.call_server().0;
             let st = call.lock().expect("ui state");
+            screen_share_settings::set_video_max(st.video_max);
             (call_permissions::May::now(&st), st.muted)
         };
         let before = std::mem::replace(&mut *LAST.lock().unwrap(), now.clone());
@@ -5548,21 +5612,6 @@ impl Client {
         self.shared.lock().expect("ui state").dm_friends_tab = friends;
     }
 
-    pub fn set_dm_query(&mut self, query: &str, cx: &mut Context<Self>) {
-        let query = query.to_string();
-        self.dm_find.update(cx, |f, cx| f.set_text_quietly(query, cx));
-    }
-
-    fn dm_find_typed(&mut self, cx: &mut Context<Self>) {
-        let text = self.dm_find.read(cx).text().to_string();
-        let mut st = self.shared.lock().expect("ui state");
-        if st.dm_query != text {
-            st.dm_query = text;
-            drop(st);
-            cx.notify();
-        }
-    }
-
     pub fn toggle_dm_hidden(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.dm_hidden_expanded = !st.dm_hidden_expanded;
@@ -5676,25 +5725,24 @@ impl Client {
         });
     }
 
-    pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.nm_find.read(cx).focus_handle.clone();
-        window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
-            let mut other = server.shared.lock().expect("ui state");
-            other.new_message_open = true;
-            other.reachable = None;
-            let ids: Vec<String> = other.members.iter().map(|m| m.id.clone()).take(500).collect();
+    // Every server says who you can write to there, while something that lists them is open.
+    pub fn ask_reachable(&self, open: impl Fn(&mut Shared)) {
+        for server in &self.servers {
+            let mut st = server.shared.lock().expect("ui state");
+            open(&mut st);
+            st.reachable = None;
+            let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
             if !ids.is_empty() {
                 let _ = server.commands.send(Command::ContactReachable(ids));
             }
         }
+    }
+
+    pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.nm_find.read(cx).focus_handle.clone();
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        self.ask_reachable(|st| st.new_message_open = true);
         let mut st = self.shared.lock().expect("ui state");
-        st.new_message_open = true;
-        st.reachable = None;
-        let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
-        if !ids.is_empty() {
-            let _ = self.commands.send(Command::ContactReachable(ids));
-        }
         st.new_message_mode = gryt_core::new_message::Mode::Message;
         st.new_message_query.clear();
         st.new_message_picked.clear();
@@ -7775,8 +7823,10 @@ impl Client {
         }
         {
             let mut st = self.shared.lock().expect("ui state");
+            st.left_fold.shut(now_ms());
             st.leave_expanded(conversation_id);
             st.dm_open = Some(conversation_id.to_string());
+            dm_space::note_open(conversation_id);
             st.tiny_list_over = None;
             st.dm_message_pins.clear();
             st.unread.remove(conversation_id);
@@ -10395,7 +10445,7 @@ fn list_edge_fade(above: bool) -> gpui::AnyElement {
     fade.into_any_element()
 }
 
-fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
+fn unread_pill(above: bool, (mentions, target): (usize, usize), scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
     } else {
@@ -10408,16 +10458,12 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         12.0,
         t::NEUTRAL_12,
     );
-    let body = if icons {
-        div().size(px(8.0)).rounded_full().bg(rgb(colour)).group_hover(group, move |d| d.bg(rgb(brighter(colour))))
-    } else {
-        div()
-            .font_family(t::font_body_semibold())
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(rgb(colour))
-            .group_hover(group, move |d| d.text_color(rgb(brighter(colour))))
-            .child(label)
-    };
+    let body = div()
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(colour))
+        .group_hover(group, move |d| d.text_color(rgb(brighter(colour))))
+        .child(label);
     let pill = div()
         .id(group)
         .group(group)
@@ -10425,8 +10471,9 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .when(icons, |d| d.size(px(32.0)).rounded_full())
-        .when(!icons, |d| d.px(px(14.0)).py(px(6.0)).rounded_full())
+        .px(px(14.0))
+        .py(px(6.0))
+        .rounded_full()
         .map(|d| crate::ui::bar_glass_or(d, t::NEUTRAL_3, t::NEUTRAL_6))
         .when(!crate::ui::glassy(), |d| d.hover(|d| d.bg(rgb(brighter(t::NEUTRAL_3))).border_color(rgb(brighter(t::NEUTRAL_6)))))
         .text_size(px(t::TEXT_XS))
@@ -10507,7 +10554,7 @@ fn sidebar_row(
     in_voice: &Option<String>,
     collapsed: &[String],
     rollup: &[(String, gryt_core::sidebar::Rollup)],
-    icons: bool,
+    drawer: bool,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
@@ -10567,15 +10614,15 @@ fn sidebar_row(
                 .line_height(px(16.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .children((!icons).then(|| {
+                .child(
                     div()
                         .min_w(px(0.0))
                         .flex_shrink(1.0)
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .child(ui::lift(emoji::shortcodes(&label).into_owned()))
-                }))
+                        .child(ui::lift(emoji::shortcodes(&label).into_owned())),
+                )
                 .child(
                     div()
                         .h(px(1.0))
@@ -10645,15 +10692,15 @@ fn sidebar_row(
                 if selected && !apple { ui::Tone::Primary } else { ui::Tone::Ghost },
                 ui::Size::Small,
             )
-            .when(selected && apple && icons, |d| d.bg(ui::system_fill(true)))
-            .when(apple && !icons, |d| {
+            .when(apple, |d| {
                 let fill = match (selected, t::is_light()) { (false, _) => gpui::transparent_black(), (true, true) => gpui::black().opacity(t::size("selectionLight", 0.1)), (true, false) => gpui::white().opacity(t::size("selection", 0.14)) };
                 d.still(fill, rgb(if connected && !selected { t::ACCENT_11 } else { t::TEXT })).rounded(px(t::size("rowRadius", 8.0))).min_h(px(t::size("row", 32.0)))
                     .when(selected, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
             })
-            .when(!icons, |d| d.w_full().justify_start())
-            .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
-            .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
+            .w_full()
+            .justify_start()
+            .when(drawer, |d| d.min_h(px(40.0)).rounded(px(t::radius_md())))
+            .when(locked, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
             // The voice card behind the row carries the in-call fill; a fill here too would stack with it.
@@ -10661,15 +10708,15 @@ fn sidebar_row(
                 let text = rgb(t::mix(t::ACCENT_11, t::TEXT, tint));
                 d.fills(gpui::transparent_black(), gpui::transparent_black()).text(text, text)
             })
-            .when(tint > 0.0 && !selected && !icons, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
+            .when(tint > 0.0 && !selected, |d| d.rounded(px(if drawer { t::radius_md() } else { 20.0 })).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
             .child(
                 div().flex().flex_none().items_center().child({
-                    let size = if apple && !icons { 18.0 } else { 16.0 };
+                    let size = if apple { 18.0 } else { 16.0 };
                     let colour = if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) };
                     if locked { icons::icon(icons::LOCK_SIMPLE_FILL, size, colour) } else { channel_look::glyph(&c, size, colour) }
                 }),
             )
-            .children((!icons).then(|| {
+            .child(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
@@ -10677,12 +10724,13 @@ fn sidebar_row(
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
-                    .child(ui::lift(chat::channel_name(&c.name, base, selected || connected || emoji_motion::pointed(&c.id))))
-            }))
-            .children(channel_badges(&c).filter(|_| !icons))
-            .child(div().flex_none().when(icons, |d| d.absolute().top(px(2.0)).right(px(2.0))).children(indicator.map(|(count, named)| ui::badge(count, named))))
+                    .child(ui::lift(chat::channel_name(&c.name, base, selected || connected || emoji_motion::pointed(&c.id)))),
+            )
+            .children(channel_badges(&c))
+            .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
             .on_release(
                 cx.listener(move |this, _, _, cx| {
+                    this.shared.lock().expect("ui state").left_fold.shut(now_ms());
                     if voice {
                         if text_in_voice && !selected {
                             this.open_channel(&id);
@@ -10724,7 +10772,7 @@ fn sidebar_row(
             )
             .into_any_element();
             let pointed = c.id.clone();
-            let own = !icons && c.name.matches(':').count() > 1;
+            let own = c.name.matches(':').count() > 1;
             if inset <= 0.0 && !own { return drawn }
             div()
                 .id(gpui::SharedString::from(format!("channel-point-{}", c.id)))
@@ -10792,14 +10840,16 @@ fn sidebar(
         .collect();
 
     let base = view.http_base();
-    let icons = view.channel_icons();
+    let drawer = view.drawer_rows();
+    let side = if drawer { side_fold::EDGE } else { 6.0 };
+    let corner = if t::cupertino() { 10.0 } else if drawer { t::radius_md() } else { t::radius_lg() };
     crate::call_motion::step_scroll("channels", &scroll);
     let waiting_above = waiting(&scroll, &drawn, true);
     let waiting_below = waiting(&scroll, &drawn, false);
     let fade_above = waiting_above.map(|_| list_edge_fade(true));
     let fade_below = waiting_below.map(|_| list_edge_fade(false));
-    let pill_above = waiting_above.map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
-    let pill_below = waiting_below.map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
+    let pill_above = waiting_above.map(|n| unread_pill(true, n, scroll.clone(), cx));
+    let pill_below = waiting_below.map(|n| unread_pill(false, n, scroll.clone(), cx));
     let unread = view.unread.clone();
     let mentions = view.mentions.clone();
     let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();
@@ -10812,7 +10862,6 @@ fn sidebar(
     } else {
         view.server.clone()
     };
-    let initials = t::initials(&name);
     let banner = view.overview.banner.clone().flatten().filter(|_| !view.host.is_empty()).and_then(|v| {
         crate::images::cache().get(&format!("{}://{}/banner?v={v}", if view.secure { "https" } else { "http" }, view.host))
     });
@@ -10858,7 +10907,7 @@ fn sidebar(
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, drawer, cx);
         let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
         // A server emoji in the name plays while the channel is open or pointed at, so that row is drawn every frame.
         let plays = channels.iter().any(|c| c.id == row_id && c.name.matches(':').count() > 1)
@@ -10879,7 +10928,7 @@ fn sidebar(
                 tint: connected_user::tint(&row_id, in_voice.as_deref() == Some(row_id.as_str())),
                 collapsed: collapsed.iter().any(|c| *c == row.item.id),
                 rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
-                icons,
+                drawer,
                 width: view.list_width(),
             }),
             plays,
@@ -10891,12 +10940,12 @@ fn sidebar(
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
             None => drawn,
         };
-        let drawn = match row.item.channel_id.as_deref().filter(|_| !icons).and_then(|id| channels.iter().find(|c| c.id == id)).and_then(|c| readme::rows(view, c, cx)) {
+        let drawn = match row.item.channel_id.as_deref().and_then(|id| channels.iter().find(|c| c.id == id)).and_then(|c| readme::rows(view, c, cx)) {
             Some(pages) => div().flex().flex_col().w_full().child(drawn).child(pages).into_any_element(),
             None => drawn,
         };
         let drawn = match &thread_here {
-            Some((conversation, title, expanded)) if !icons && row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
+            Some((conversation, title, expanded)) if row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
                 .flex()
                 .flex_col()
                 .w_full()
@@ -10953,7 +11002,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, drawer, cx))
                 .into_any_element()
         })
         .collect();
@@ -10962,7 +11011,7 @@ fn sidebar(
         .flex()
         .flex_col()
         .w_full()
-        .when(!t::cupertino() || icons, |d| d.gap_3())
+        .when(!t::cupertino(), |d| if drawer { d.gap(px(2.0)) } else { d.gap_3() })
         .items_center()
         .children(drawn_rows)
         .children(ghosts)
@@ -10984,29 +11033,11 @@ fn sidebar(
         .w(px(view.list_width()))
         .h_full()
         .items_center()
-        .gap_4()
-        .child(if icons {
-            ui::surface(false)
-                .w_full()
-                .flex_none()
-                .flex()
-                .justify_center()
-                .items_center()
-                .child(
-                    ui::icon_button(server_menu::TRIGGER, ui::Tone::Neutral, ui::Size::XSmall)
-                        .relative()
-                        .w_auto()
-                        .px_1()
-                        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_size(px(t::TEXT_BASE))
-                        .child(probe::probe(server_menu::TRIGGER))
-                        .child(initials)
-                        .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu)),
-                )
-        } else {
-            (if t::cupertino() { div() } else { ui::surface(false) })
+        .map(|d| if drawer { d.pt(px(side)).gap(px(6.0)) } else { d.gap_4() })
+        .child(
+            (if t::cupertino() || drawer { div() } else { ui::surface(false) })
                 .p_0()
-                .w(px(view.list_width() - 12.0))
+                .w(px(view.list_width() - 2.0 * side))
                 .flex_none()
                 .flex()
                 .flex_col()
@@ -11017,18 +11048,19 @@ fn sidebar(
                         .w_full()
                         .p_4()
                         .when(t::cupertino(), |d| d.px_2().py_2())
+                        .when(drawer, |d| d.px_3().py(px(8.0)).min_h(px(44.0)))
                         .items_center()
                         .gap_2()
-                        .rounded(px(if t::cupertino() { 10.0 } else { t::radius_lg() }))
+                        .rounded(px(corner))
                         .cursor_pointer()
                         .when_some(colour, |d, c| d.fills(rgb(c), rgb(t::mix(0xffffff, c, 0.12))))
                         .when_some(banner, |d, art| {
-                            let r = px(if t::cupertino() { 10.0 } else { t::radius_lg() });
+                            let r = px(corner);
                             let shade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::rgba(0x0000_0010), 0.3), gpui::linear_color_stop(gpui::rgba(0x0000_00b8), 1.0));
                             d.h(px(96.0))
                                 .items_end()
                                 .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
-                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (view.list_width() - 12.0) / 96.0, "none", move |i| i.rounded(r)))))
+                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (view.list_width() - 2.0 * side) / 96.0, "none", move |i| i.rounded(r)))))
                                 .child(div().absolute().inset_0().rounded(r).bg(shade))
                         })
                         .child(probe::probe(server_menu::TRIGGER))
@@ -11043,7 +11075,8 @@ fn sidebar(
                                 .child(
                                     div()
                                         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(px(if t::cupertino() { 15.0 } else { t::TEXT_BASE }))
+                                        .text_size(px(if t::cupertino() { 15.0 } else if drawer { t::TEXT_LG } else { t::TEXT_BASE }))
+                                        .when(drawer, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD))
                                         .line_height(px(if t::cupertino() { 20.0 } else { 24.0 }))
                                         .text_color(rgb(name_colour))
                                         .overflow_hidden()
@@ -11068,8 +11101,8 @@ fn sidebar(
                                 .text_color(rgb(muted_colour))
                                 .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, muted_colour)),
                         ),
-                )
-        })
+                ),
+        )
         .child(
             div()
                 .relative()
@@ -11098,8 +11131,8 @@ fn sidebar(
                 .gap_3()
                 .items_center()
                 .py(px(2.0))
-                .pl(px(6.0))
-                .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
+                .pl(px(side))
+                .pr(px(if ui::overflows(&scroll) { side + ui::SCROLLBAR } else { side }))
                 .overflow_y_scroll()
                 .child(listed)
                 .children(hidden_line),
@@ -11632,7 +11665,11 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
             st.new_message_waiting = None;
             st.new_message_before = None;
             st.new_message_deadline = None;
-            st.new_message_problem = Some(gryt_core::new_message::no_answer(&name));
+            let problem = gryt_core::new_message::no_answer(&name);
+            if !st.new_message_open {
+                toasts::push(st, toasts::line("new-message", problem.clone(), toasts::Tone::Bad, now_ms()));
+            }
+            st.new_message_problem = Some(problem);
         }
         return None;
     };
@@ -11652,9 +11689,11 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
 }
 
 // Cupertino: the server rail and the channel list share one floating sidebar, never two slabs.
-fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui::AnyElement {
+fn apple_sidebar(rail: gpui::AnyElement, list: Option<(gpui::AnyElement, f32)>, share: f32) -> gpui::AnyElement {
+    let rail = side_fold::shrink(voice_view::RAIL, share, 8.0, rail);
+    let list = list.map(|(list, width)| side_fold::shrink(width, share, 8.0, list));
     if !titlebar::flush() {
-        return crate::ui::glass(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element();
+        return crate::ui::glass(div().flex().flex_none().gap_2().p(px(8.0)).mr(px(-24.0 * (1.0 - share))).opacity(share).rounded(px(18.0))).child(rail).children(list).into_any_element();
     }
     // The negative margins take back the window's padding so the sidebar meets three edges.
     div()
@@ -11662,6 +11701,8 @@ fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui
         .flex_col()
         .flex_none()
         .ml(px(-16.0))
+        .mr(px(-8.0 * (1.0 - share)))
+        .opacity(share)
         .mt(px(-16.0 - titlebar::inset()))
         .mb(px(-16.0))
         .map(|d| crate::ui::pane(d, t::SURFACE_RAISED))
@@ -12173,7 +12214,7 @@ pub struct RailItem {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
+fn server_ring(ring: gryt_core::server_ring::Ring, icon: f32) -> Option<gpui::AnyElement> {
     use gryt_core::server_ring as sr;
     let colour = match ring {
         sr::Ring::None => return None,
@@ -12181,7 +12222,7 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
         sr::Ring::Connecting => t::NEUTRAL_10,
         sr::Ring::Reconnecting => t::WARNING_9,
     };
-    let side = t::AVATAR_SM + 6.0;
+    let side = icon + 6.0;
     Some(
         gpui::canvas(
             |_, _, _| {},
@@ -12205,16 +12246,17 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     )
 }
 
-fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usize, discovery_button: gpui::AnyElement, cx: &mut Context<Client>) -> gpui::AnyElement {
+fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usize, discovery_button: gpui::AnyElement, look: RailLook, cx: &mut Context<Client>) -> gpui::AnyElement {
     div()
                 .flex()
                 .flex_col()
-                .gap_4()
-                .pt_2()
+                .gap(px(look.gap))
+                .pt(px(look.top))
                 .items_center()
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
+                        .map(|b| look.button(b))
                         .aria_label(if dms_waiting > 0 { format!("Direct messages, {dms_waiting} waiting") } else { "Direct messages".into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
@@ -12224,14 +12266,14 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                         .children((dms_waiting > 0).then(|| div().absolute().top(px(-4.0)).right(px(-4.0)).child(ui::badge(dms_waiting, false))))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
-                                this.open_panel(Panel::Messages);
+                                this.toggle_messages();
                                 cx.notify();
                             }),
                         ),
                 ))
                 .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
                 .child(
-                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap_4(), |this: &mut Client, from, to, cx| {
+                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap(px(look.gap)), |this: &mut Client, from, to, cx| {
                         let host = |i: usize| this.servers.get(i).map(|s| s.host.clone());
                         if let (Some(moved), Some(target)) = (host(from), host(to)) {
                             this.reorder_servers(&moved, &target);
@@ -12253,7 +12295,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                 0.5
                             };
                             let grey = !item.starting && (item.failed || reconnecting || item.awaiting);
-                            let corner = if t::cupertino() { t::AVATAR_SM * 0.225 } else { t::radius_md() };
+                            let corner = if t::cupertino() { t::AVATAR_SM * 0.225 } else { look.corner };
                             let face = div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
@@ -12262,14 +12304,14 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                 .relative()
                                 .child(
                                     div()
-                                        .size(px(t::AVATAR_SM))
+                                        .size(px(look.icon))
                                         .rounded(px(corner))
                                         .overflow_hidden()
                                         .bg(rgb(t::SURFACE_RAISED))
                                         .when(selected && gryt_core::server_ring::ring(item.link, item.starting) == gryt_core::server_ring::Ring::None, |d| d.shadow(vec![
                                             // GPUI paints shadows in order, so the ring goes first and the gap over it, unlike CSS.
                                             gpui::BoxShadow { color: rgb(t::ACCENT_9).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(4.0), inset: false },
-                                            gpui::BoxShadow { color: rgb(t::NEUTRAL_1).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
+                                            gpui::BoxShadow { color: rgb(look.under).into(), offset: gpui::point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(2.0), inset: false },
                                         ]))
                                         .cursor_pointer()
                                         .opacity(opacity)
@@ -12277,7 +12319,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                             i.rounded(px(corner)).grayscale(grey)
                                         })),
                                 )
-                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
+                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting), look.icon))
                                 .child(rail_hover::anchor(&rail_hover::Target::Card(item.host.clone())))
                                 .on_hover({
                                     let host = item.host.clone();
@@ -12297,7 +12339,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                         .justify_center()
                                         .rounded_full()
                                         .border_2()
-                                        .border_color(rgb(t::NEUTRAL_1))
+                                        .border_color(rgb(look.under))
                                         .bg(rgb(fill))
                                         .child(icons::icon(icon, side, ink))
                                 }))
@@ -12329,6 +12371,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 )
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
+                        .map(|b| look.button(b))
                         .aria_label("Add new server")
                         .relative()
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Add new server"), *over))
@@ -12337,7 +12380,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                             add_server::open(this, window, cx);
                             cx.notify();
                         }))
-                        .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED))
+                        .child(icons::icon(icons::PLUS_REGULAR, look.glyph, t::MUTED))
                         .child(tour::anchor("add-server")),
                 )
                 .child(discovery_button)
@@ -12346,8 +12389,34 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
         .into_any_element()
 }
 
-// Room each side of the scrolling server list for selection pills and badges, which sit past the 40 px column.
-const RAIL_BLEED: f32 = 16.0;
+// How the rail draws its buttons: slim beside the list, or roomier in the drawer.
+#[derive(Clone, Copy)]
+pub struct RailLook {
+    drawer: bool,
+    icon: f32,
+    corner: f32,
+    gap: f32,
+    top: f32,
+    glyph: f32,
+    // Room each side of the scrolling server list for selection pills and badges, which sit past the column.
+    bleed: f32,
+    foot: f32,
+    under: u32,
+}
+
+impl RailLook {
+    fn of(drawer: bool) -> Self {
+        if drawer {
+            Self { drawer, icon: 44.0, corner: t::radius_md() * 7.0 / 6.0, gap: 8.0, top: 14.0, glyph: 20.0, bleed: 10.0, foot: 26.0, under: side_fold::well() }
+        } else {
+            Self { drawer, icon: t::AVATAR_SM, corner: t::radius_md(), gap: 16.0, top: 8.0, glyph: 16.0, bleed: 16.0, foot: 12.0, under: t::NEUTRAL_1 }
+        }
+    }
+
+    fn button(self, b: fade::Fade) -> fade::Fade {
+        b.when(self.drawer, |b| b.size(px(self.icon)).rounded(px(self.corner)))
+    }
+}
 
 fn server_rail(
     items: &[RailItem],
@@ -12364,6 +12433,7 @@ fn server_rail(
     discovery_button: gpui::AnyElement,
     rail_key: u64,
     top_live: bool,
+    look: RailLook,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     let capsule_left = call_motion::fade("mini-capsule", in_call, 200.0, now_ms(), |p| crate::theme::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
@@ -12382,12 +12452,12 @@ fn server_rail(
                 div()
                     .id("server-rail-scroll")
                     .size_full()
-                    .px(px(RAIL_BLEED))
+                    .px(px(look.bleed))
                     .overflow_y_scroll()
-                    .child(rail_cache::wrap(rail_top(items, active, dms_open, dms_waiting, discovery_button, cx), rail_key, top_live, cx)),
+                    .child(rail_cache::wrap(rail_top(items, active, dms_open, dms_waiting, discovery_button, look, cx), rail_key, top_live, cx)),
             )
             .flex_1()
-            .mx(px(-RAIL_BLEED)),
+            .mx(px(-look.bleed)),
         )
         .children(items.is_empty().then(|| dms_later::popover(cx)).flatten())
         .child(
@@ -12396,7 +12466,7 @@ fn server_rail(
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .pb_3()
+                .pb(px(look.foot))
                 .gap(px(5.0))
                 .children((in_call || capsule_left > 0.0).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
@@ -12431,19 +12501,13 @@ fn server_rail(
                             member_card::row_hovered(account_menu::TRIGGER, *on);
                             window.refresh();
                         })
-                        .children(whats_new::unread().then(|| whats_new::unread_dot().size(px(14.0)).border_2().border_color(rgb(t::NEUTRAL_1)).absolute().top(px(-1.0)).right(px(-1.0))))
+                        .children(whats_new::unread().then(|| whats_new::unread_dot().size(px(14.0)).border_2().border_color(rgb(look.under)).absolute().top(px(-1.0)).right(px(-1.0))))
                         .child(tour::anchor("profile"))
                         .child(probe::probe(account_menu::TRIGGER))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-                                let open = !this.shared.lock().expect("ui state").account_menu;
-                                if open {
-                                    ui::menu_pressed(e.position);
-                                }
-                                this.close_row_menu();
-                                this.close_server_menu();
-                                this.shared.lock().expect("ui state").account_menu = open;
+                                this.press_account(e.position);
                                 cx.notify();
                             }),
                         ),
@@ -12626,7 +12690,9 @@ impl Client {
         });
         let mut st = self.shared.lock().expect("ui state");
         let now = now_ms();
-        st.left_fold.tick(now);
+        if !st.holds_drawer() {
+            st.left_fold.tick(now);
+        }
         st.right_fold.tick(now);
         ringing
             || st.left_fold.amount(now).1
@@ -12861,6 +12927,9 @@ impl Render for Client {
             self.messages.scroll_to_end();
         }
         self.settle_jump(&view);
+        self.open_a_chat(&view);
+        search_window::ask(self, cx);
+        search_window::ask_servers(self);
         let dms_open = view.panel == Panel::Messages;
         let items: Vec<RailItem> = self
             .servers
@@ -12921,8 +12990,13 @@ impl Render for Client {
                 st.emoji_servers = others;
             }
         }
-        let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
-        let call_on_screen = view.in_voice.is_some() && view.server_call() == view.in_voice.as_deref();
+        let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
+        let folds = special.is_none() && !view.tiny();
+        let rail_look = RailLook::of(folds && !view.left_fold.in_row() && !t::cupertino());
+        side_fold::set_waiting(dms_waiting > 0 || items.iter().any(|i| i.unread > 0 || i.mentions > 0));
+        let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, rail_look, cx);
+        let dm_call_open = view.panel == Panel::Messages && view.dm_open == view.in_voice && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
+        let call_on_screen = view.in_voice.is_some() && (dm_call_open || view.server_call() == view.in_voice.as_deref());
         let call = self.call_server().0;
         let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
             let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
@@ -12932,6 +13006,7 @@ impl Render for Client {
             let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted || st.server_muted, st.deafened || st.server_deafened, media)
         };
+        side_fold::set_call(rail_call.then_some((rail_muted, rail_deafened)));
         let rail_key = rail_cache::key(&rail_cache::Inputs {
             items: &items,
             active: if dms_open { usize::MAX } else { self.active },
@@ -12939,6 +13014,7 @@ impl Render for Client {
             dms_waiting,
             discovery: (view.discovery_opened.is_some(), discovery::new_count(&hosts)),
             zoom: window.zoom(),
+            drawer: rail_look.drawer,
             dragging: cx.has_active_drag(),
         });
         let top_live = view.tour.is_some() || drag_list::busy(rail_order::LIST) || items.iter().any(|i| i.video.is_some() || i.moving || gryt_core::server_ring::ring(i.link, i.starting) != gryt_core::server_ring::Ring::None);
@@ -12966,6 +13042,7 @@ impl Render for Client {
             discovery_button,
             rail_key,
             top_live,
+            rail_look,
             cx,
         );
 
@@ -13129,10 +13206,13 @@ impl Render for Client {
             if st.right_fold.set_room(room, now_ms()) || changed {
                 window.request_animation_frame();
             }
-            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { view.list_width() };
+            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { SIDEBAR_WIDTH };
             let chat_with_list = view.window_width() as f32 - (voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list_w) - 16.0;
             if st.left_fold.set_room(gryt_core::narrow_layout::side_panel_fits(chat_with_list), now_ms()) {
                 window.request_animation_frame();
+            }
+            if st.tour.is_some() && !st.left_fold.open() {
+                st.left_fold.show(now_ms());
             }
             if dm_info::fits(&st) {
                 st.dm_info_drawer = false;
@@ -13141,15 +13221,13 @@ impl Render for Client {
         // The grip is deferred, so it would paint over any open menu or dialog.
         let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
-        let chat = if view.tiny_list() {
-            dm_space::column(&view, &self.dm_find, cx)
+        // In a phone-sized window the chat is a page over the list.
+        let paged = view.tiny() && view.panel == Panel::Messages;
+        let page = if paged { pages::slide("tiny-chat", !view.tiny_list()) } else { 1.0 };
+        let chat = if paged && (view.dm_open.is_none() || page <= 0.0) {
+            dm_space::column(&view, cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(messages_home::pane(&view, &|host, id| self.servers.iter().find(|s| s.host == host).map_or(0, |s| s.shared.lock().expect("ui state").unread.get(id).copied().unwrap_or(0)), cx))
-                .into_any_element()
+            dm_space::no_chats(&view, cx)
         } else if view.panel == Panel::Messages && view.mls.is_none() {
             div()
                 .flex()
@@ -13177,12 +13255,21 @@ impl Render for Client {
                 cx,
             )
         };
+        let chat = if page > 0.0 && page < 1.0 && view.dm_open.is_some() { pages::over(page, |cx| dm_space::column(&view, cx), |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);
         #[cfg(not(target_os = "linux"))]
         let keyring_banner: Option<gpui::AnyElement> = None;
         let no_servers = self.servers.is_empty();
         let mut drawers: Vec<gpui::AnyElement> = Vec::new();
+        // Folded, the rail leaves the row with the list and comes back in the drawer.
+        let row_share = if folds { view.left_fold.row_share(now_ms()) } else { 1.0 };
+        let (rail, side_rail, mut drawer_rail) = if row_share > 0.0 { (rail, side_rail, None) } else { (None, None, rail.or(side_rail)) };
+        let rail = rail.map(|r| side_fold::shrink(voice_view::RAIL, row_share, 16.0, r));
+        // The Mac's window buttons sit on the Cupertino sidebar, so without it the content starts below them.
+        let lights = if titlebar::flush() && cfg!(target_os = "macos") { 24.0 * (1.0 - row_share) } else { 0.0 };
+        let bannered = theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some();
+        let top = if bannered { service_banner::HEIGHT } else { titlebar::inset() + lights };
         let drawer_cover = view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view));
         let app = div()
             .key_context("Gryt")
@@ -13251,8 +13338,16 @@ impl Render for Client {
                 this.press_headset();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &FocusSearch, _, cx| {
-                this.open_panel(Panel::Search);
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                if this.shared.lock().expect("ui state").panel == Panel::Messages {
+                    this.open_search_window(window, cx);
+                } else {
+                    this.open_panel(Panel::Search);
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SearchEverything, window, cx| {
+                this.open_search_window(window, cx);
                 cx.notify();
             }))
             .on_action(cx.listener(|_, _: &ToggleLogs, _, cx| log_console::toggle(cx)))
@@ -13263,7 +13358,8 @@ impl Render for Client {
             .w_full()
             .when(!view.tiny(), |d| d.gap_4().p_4())
             .when(titlebar::inset() > 0.0, |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + titlebar::inset())))
-            .when(theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
+            .when(lights > 0.0, |d| d.pt(px(16.0 + lights)))
+            .when(bannered, |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .children(ui::picture_layer())
@@ -13273,21 +13369,24 @@ impl Render for Client {
             .children(theme_card::bar(cx).or_else(|| service_banner::strip(&view, cx)).or(keyring_banner))
             .when(!view.tiny(), |d| d.children(rail))
             .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
-            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([d]).collect() } else if self.servers.is_empty() { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([welcome::page(&view, self, cx)]).collect() } else { match states::pane(&view, cx) {
-                Some(state) => side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([state]).collect(),
+            .children(match special {
+                Some(pane) => side_rail.map(|r| apple_sidebar(r, None, 1.0)).into_iter().chain([pane]).collect(),
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
                         let (list, width) = if view.panel == Panel::Messages {
-                            (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
+                            (dm_space::column(&view, cx), dm_space::WIDTH)
                         } else {
-                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.list_width()))
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), view.list_width())
                         };
-                        let (list, drawer) = side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx);
-                        drawers.extend(drawer);
-                        match side_rail {
-                            Some(r) => apple_sidebar(r, Some(list)),
-                            None => list,
+                        if row_share <= 0.0 {
+                            drawers.push(side_fold::left_drawer(&view, top, width, drawer_rail.take(), list, cx));
+                            return None;
                         }
+                        Some(match side_rail {
+                            Some(r) => apple_sidebar(r, Some((list, width)), row_share),
+                            None => side_fold::shrink(width, row_share, 16.0, list),
+                        })
                     })
+                .flatten()
                 .into_iter()
                 .chain([{
                     let voice_panel = voice_panel.filter(|_| !view.tiny());
@@ -13366,7 +13465,7 @@ impl Render for Client {
                         .left(px(chat_left))
                         .flex()
                         .opacity((1.0 - covered) * (1.0 - 0.5 * drawer_cover))
-                        .child(ui::scaled(1.0 - 0.06 * covered, chat_slot))
+                        .child(ui::scaled(1.0 - 0.06 * covered, mini_motion::wrap(view.tiny(), chat_slot, window)))
                     .into_any_element();
                     let behind = voice_panel.is_some() && voice_drawn < voice_min;
                     let hidden = if behind { ((voice_min - voice_drawn) / voice_min.max(1.0)).clamp(0.0, 1.0) } else { 0.0 };
@@ -13398,7 +13497,7 @@ impl Render for Client {
                 }))
                 .collect();
                 with_banners(&view, row, cx) }
-            }})
+            })
             .children(drawers)
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
@@ -13496,6 +13595,7 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             )),
+                "search_window" => pop("search_window", &view, |view| search_window::dialog(self, view, cx)),
                 "new_message_dialog" => pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)),
                 "server_settings_dialog" => pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)),
                 "emote_import_dialog" => pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)),
@@ -13603,7 +13703,7 @@ impl Render for Client {
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
-            .children(log_console::panel(cx))
+            .children(log_console::panel(&self.console_field, cx))
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
@@ -13641,6 +13741,13 @@ impl Render for Client {
                     let mut st = this.shared.lock().expect("ui state");
                     tour::escape(&mut st);
                     if st.picking_for.take().is_some() || (!st.card_menu && st.card.take().is_some()) {
+                        drop(st);
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if st.left_fold.open() && !st.left_fold.in_row() && !st.holds_drawer() {
+                        st.left_fold.shut(now_ms());
                         drop(st);
                         cx.stop_propagation();
                         cx.notify();
@@ -14777,7 +14884,7 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line(&id, gryt_core::plan_mode::refusal_text(mode), toasts::Tone::Plain, now_ms()));
                         }
                         Event::Reachable(ids) => {
-                            let asking = st.new_message_open;
+                            let asking = st.new_message_open || st.search_window.is_some();
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
@@ -15389,10 +15496,11 @@ fn main() {
                     f.height = Some(20.0);
                     f
                 });
-                let dm_find = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), dm_space::FIND_PERSON);
+                let search_window_field = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::lang::tr("Search"));
                     f.roomy = true;
-                    f.height = Some(34.0);
+                    f.keys_pass = true;
+                    f.height = Some(26.0);
                     f
                 });
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
@@ -15512,6 +15620,15 @@ fn main() {
                     let post = debug_tx.clone();
                     f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
                         let _ = post.send(debug::Request::Group(format!("commit {text}")));
+                    }));
+                    f
+                });
+                let console_field = cx.new(|cx| {
+                    let mut f = composer::Composer::small_field(cx, target.clone(), log_console::PLACEHOLDER);
+                    f.keys_pass = true;
+                    let post = debug_tx.clone();
+                    f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
+                        let _ = post.send(debug::Request::Console(text.into()));
                     }));
                     f
                 });
@@ -15777,10 +15894,10 @@ fn main() {
                 for which in 0..2u8 {
                     _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
                 }
-                _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 for field in &import_names {
                     _overview_blur.push(cx.observe(field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
                 }
+                _overview_blur.push(cx.observe(&search_window_field, |_: &mut Client, _, cx| cx.notify()));
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
@@ -15867,8 +15984,8 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
-                    dm_find,
                     nm_find,
+                    search_window_field,
                     search_box,
                     invite_note,
                     add_address,
@@ -15895,6 +16012,7 @@ fn main() {
                     edit_icon_search,
                     folder_name,
                     group_name_field,
+                    console_field,
                     edit_name,
                     edit_desc,
                     edit_label,

@@ -119,6 +119,16 @@ struct DmBackdrop: View {
     @Environment(\.dmLook) private var look
     let bubbles: Bool
 
+    // What the header and the lower half of the message box cover, so a painted theme fits between them.
+    private static var bars: (CGFloat, CGFloat) {
+        let safe = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+        return (safe.top + 53, safe.bottom + 29.5)
+    }
+
+    private func melt(_ color: Color, from: UnitPoint, to: UnitPoint) -> some View {
+        LinearGradient(colors: [0, 0.1, 0.35, 0.7, 1].map { color.opacity($0) }, startPoint: from, endPoint: to)
+    }
+
     var body: some View {
         if let look {
             let screen = UIScreen.main.bounds.size
@@ -131,9 +141,19 @@ struct DmBackdrop: View {
                     paint(look.surface).opacity(look.art && !bubbles ? 0.85 : look.wash)
                 } else if let key = look.backdrop {
                     let image = shell.dmArt(key, screen)
+                    let (top, bottom) = look.art ? DmBackdrop.bars : (0, 0)
                     // The preview stays under the picture while that fades in.
                     ForEach([look.tile == key ? nil : look.tile.flatMap { shell.dmArt($0, CGSize(width: 100, height: 100)) }, image].compactMap(\.self), id: \.self) {
-                        Image(uiImage: $0).resizable().scaledToFill().frame(width: screen.width, height: screen.height).clipped().transition(.opacity)
+                        Image(uiImage: $0).resizable().scaledToFill().frame(width: screen.width, height: screen.height - top - bottom).clipped().padding(.top, top).transition(.opacity)
+                    }
+                    // Melts into the header above and the solid strip under the message box.
+                    if look.art {
+                        VStack(spacing: 0) {
+                            melt(Theme.bg, from: .bottom, to: .top).frame(height: 56)
+                            Spacer(minLength: 0)
+                            melt(Theme.surface, from: .top, to: .bottom).frame(height: 96)
+                        }
+                        .frame(width: screen.width, height: screen.height - top - bottom).padding(.top, top)
                     }
                     // Cozy and Compact write straight on the picture, so there it stays faint.
                     if look.art, !bubbles { paint(look.surface).opacity(0.85) }

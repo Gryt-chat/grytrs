@@ -25,6 +25,7 @@ pub enum Command {
     ToggleWindow,
     ToggleMute,
     ToggleDeafen,
+    Restart,
     Quit,
 }
 
@@ -52,6 +53,7 @@ pub fn menu(v: &VoiceState, window_visible: bool) -> Vec<Item> {
     } else {
         items.push(Item::Separator);
     }
+    items.push(action("Restart Gryt", Command::Restart));
     items.push(action("Quit", Command::Quit));
     items
 }
@@ -79,7 +81,7 @@ mod tests {
 
     #[test]
     fn the_menu_has_voice_only_in_a_call() {
-        assert_eq!(menu(&VoiceState::default(), true), vec![action("Hide Gryt", Command::ToggleWindow), Item::Separator, action("Quit", Command::Quit)]);
+        assert_eq!(menu(&VoiceState::default(), true), vec![action("Hide Gryt", Command::ToggleWindow), Item::Separator, action("Restart Gryt", Command::Restart), action("Quit", Command::Quit)]);
         let deaf = menu(&voice(true, true), false);
         assert_eq!(deaf[0], action("Show Gryt", Command::ToggleWindow));
         assert_eq!(deaf[2], Item::Label("Voice \u{2014} Bokhylla".into()));
