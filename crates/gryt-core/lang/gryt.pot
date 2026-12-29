@@ -296,9 +296,10 @@ msgstr ""
 msgid "The server says you’re friends. Until you add them here, they can’t call you on this phone."
 msgstr ""
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/user_settings.rs
 msgid "Unblock"
 msgstr ""
 
@@ -436,8 +437,9 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#. iPhone
+#. iPhone, Desktop
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/user_settings.rs
 msgid "Unblock {name}"
 msgstr ""
 
@@ -957,6 +959,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/channel_sheet.rs
+#: crates/gryt-desktop/src/dm_menu.rs
 msgid "Mark as read"
 msgstr ""
 
@@ -1005,6 +1008,7 @@ msgstr ""
 #. Desktop, Phones
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/search_window.rs
+#: crates/gryt-desktop/src/user_settings.rs
 #: crates/gryt-ffi/src/reactions.rs
 msgid "Someone"
 msgstr ""
@@ -1042,6 +1046,11 @@ msgstr ""
 #: crates/gryt-desktop/src/dm_list.rs
 #: crates/gryt-desktop/src/inbox.rs
 msgid "{name}, unread"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_menu.rs
+msgid "Mark as unread"
 msgstr ""
 
 #. Desktop

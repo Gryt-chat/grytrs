@@ -101,7 +101,12 @@ pub fn dm_unread(st: &Shared) -> Vec<(String, usize)> {
         .for_host(&st.host)
         .into_iter()
         .filter(|c| prefs.conversation_setting(&st.host, &c.conversation_id, None) != Level::None)
-        .filter_map(|c| st.unread.get(&c.conversation_id).copied().filter(|n| *n > 0).map(|n| (c.conversation_id, n)))
+        .map(|c| {
+            let marked = usize::from(crate::dm_menu::marked_unread(&st.host, &c.conversation_id));
+            (st.unread.get(&c.conversation_id).copied().unwrap_or(0).max(marked), c.conversation_id)
+        })
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, id)| (id, n))
         .collect()
 }
 

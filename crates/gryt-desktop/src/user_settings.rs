@@ -418,7 +418,7 @@ fn chat(_view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn privacy(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::contact_prefs::Rule;
     let global = view.contact_prefs.global;
     let row = |kind: &'static str, choices: [(&'static str, &'static str); 3], current: Rule, locked: bool, cx: &mut Context<Client>| {
@@ -443,7 +443,39 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .child(group(us::WHO_MESSAGES, us::WHO_MESSAGES_TEXT).child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx)))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(group(us::WHO_CALLS, us::WHO_CALLS_TEXT).child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx)))
+        .children(blocked_people(view, c, cx))
         .into_any_element()
+}
+
+// Who you've blocked, on every server you're on.
+fn blocked_people(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let mut rows = Vec::new();
+    for s in &c.servers {
+        let (server, blocked, faces) = {
+            let st = s.shared.lock().expect("ui state");
+            let faces: Vec<_> = st.blocked.iter().map(|b| st.members.iter().find(|m| Some(&m.id) == b.server_user_id.as_ref()).map(|m| (m.name.clone(), m.worn.clone(), m.avatar.clone())).unwrap_or_default()).collect();
+            (if st.server.is_empty() { s.host.clone() } else { st.server.clone() }, st.blocked.clone(), faces)
+        };
+        for (b, (known, worn, avatar)) in blocked.into_iter().zip(faces) {
+            let Some(id) = b.server_user_id else { continue };
+            let name = Some(known).filter(|n| !n.is_empty()).or(b.nickname).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Someone").into());
+            let host = s.host.clone();
+            let line = || div().truncate().line_height(px(20.0));
+            rows.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(crate::dm_list::disc(view, &host, &name, worn.as_deref(), avatar.as_deref(), &id, 36.0))
+                    .child(div().flex_1().min_w_0().child(line().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(name.clone())).child(line().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(server.clone())))
+                    .child(ui::button(gpui::SharedString::from(format!("unblock-{host}-{id}")), ui::Tone::Neutral, ui::Size::Small).flex_none().aria_label(gryt_core::trf!("Unblock {name}", name = name)).child(ui::lift(tr("Unblock"))).on_release(cx.listener(move |this, _, _, cx| {
+                        this.unblock_on(&host, &id);
+                        cx.notify();
+                    }))),
+            );
+        }
+    }
+    (!rows.is_empty()).then(|| div().flex().flex_col().gap_8().child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER))).child(group("Blocked", "").children(rows)).into_any_element())
 }
 
 fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> crate::fade::Fade {
@@ -1500,7 +1532,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         ("sound-video", Some("camera")) => return crate::camera_settings::page(cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
-        ("account", Some("privacy")) => return privacy(view, cx),
+        ("account", Some("privacy")) => return privacy(view, c, cx),
         ("account", Some("security")) => return security(view, c, cx),
         ("account", Some("account")) => return account(c, cx),
         ("extensions", _) => return crate::addons_page::page(cx),

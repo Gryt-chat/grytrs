@@ -18,6 +18,10 @@ pub fn set_unread(counts: std::collections::HashMap<(String, String), usize>) {
     UNREAD.with(|u| *u.borrow_mut() = counts);
 }
 
+pub fn unread(host: &str, id: &str) -> usize {
+    UNREAD.with(|u| u.borrow().get(&(host.to_string(), id.to_string())).copied().unwrap_or(0))
+}
+
 pub fn list(
     view: &Shared,
     entries: &[Entry],
@@ -72,7 +76,7 @@ fn row(
     let title = conversation_title(c);
     let id = c.conversation_id.clone();
     let selected = view.dm_open.as_deref() == Some(id.as_str());
-    let unread = UNREAD.with(|u| u.borrow().get(&(entry.host.clone(), id.clone())).copied().unwrap_or(0));
+    let unread = unread(&entry.host, &id);
     let pin = dm_rows::pin_for(entry, &view.me);
     let pinned = crate::dm_menu::pins().is_pinned(&pin);
 

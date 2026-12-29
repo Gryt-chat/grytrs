@@ -297,9 +297,10 @@ msgstr "Noen"
 msgid "The server says you’re friends. Until you add them here, they can’t call you on this phone."
 msgstr "Serveren sier at dere er venner. Legg til personen her for å kunne få anrop på denne telefonen."
 
-#. Android, iPhone
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/user_settings.rs
 msgid "Unblock"
 msgstr "Fjern blokkering"
 
@@ -437,8 +438,9 @@ msgstr "System"
 msgid "Cancel"
 msgstr "Avbryt"
 
-#. iPhone
+#. iPhone, Desktop
 #: apple/App/Gryt/Friends.swift
+#: crates/gryt-desktop/src/user_settings.rs
 msgid "Unblock {name}"
 msgstr "Fjern blokkeringen av {name}"
 
@@ -958,6 +960,7 @@ msgstr "Best kvalitet"
 
 #. Desktop
 #: crates/gryt-desktop/src/channel_sheet.rs
+#: crates/gryt-desktop/src/dm_menu.rs
 msgid "Mark as read"
 msgstr "Merk som lest"
 
@@ -1006,6 +1009,7 @@ msgstr "Søketreff"
 #. Desktop, Phones
 #: crates/gryt-desktop/src/chat.rs
 #: crates/gryt-desktop/src/search_window.rs
+#: crates/gryt-desktop/src/user_settings.rs
 #: crates/gryt-ffi/src/reactions.rs
 msgid "Someone"
 msgstr "Noen"
@@ -1044,6 +1048,11 @@ msgstr "Dere sammenlignet koder {date}."
 #: crates/gryt-desktop/src/inbox.rs
 msgid "{name}, unread"
 msgstr "{name}, ulest"
+
+#. Desktop
+#: crates/gryt-desktop/src/dm_menu.rs
+msgid "Mark as unread"
+msgstr "Merk som ulest"
 
 #. Desktop
 #: crates/gryt-desktop/src/dm_space.rs
