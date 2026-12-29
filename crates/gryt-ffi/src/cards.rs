@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use gryt_core::invite_dialog::{self as id, Lookup, Sent};
 use gryt_core::links::Preview;
@@ -9,6 +9,7 @@ use gryt_core::theme::document::GrytTheme;
 use gryt_core::theme::library as lib;
 use gryt_core::{add_server, embeds};
 use gryt_session::storage::Storage;
+use gryt_session::turn::{self, PerAccount};
 use serde_json::{json, Value};
 
 use crate::sealed::{self, Files};
@@ -17,7 +18,7 @@ use crate::{push, Events, HostStorage};
 const FRESH_MS: i64 = 5 * 60_000;
 
 type Invites = HashMap<(String, String), (Lookup, Sent, i64)>;
-static INVITES: LazyLock<Mutex<Invites>> = LazyLock::new(Default::default);
+static INVITES: PerAccount<Mutex<Invites>> = PerAccount::new();
 
 fn wrap(kind: &str, key: &str, body: Value) -> Value {
     json!({ "kind": kind, "site": "", "ratio": 1.0, "thumbnail": false, "host": "", key: body })
@@ -92,7 +93,8 @@ fn invite(url: &str, storage: Option<Arc<HostStorage>>, events: &Events, command
     let add_server::ServerInput { host, code } = add_server::posted_invite(url)?;
     let member = command["hosts"].as_array().into_iter().flatten().any(|h| h.as_str() == Some(host.as_str()));
     let open = command["open"].as_bool() == Some(true);
-    let mut held = INVITES.lock().expect("invites");
+    let invites = INVITES.get();
+    let mut held = invites.lock().expect("invites");
     let key = (host.clone(), code.clone());
     let had = held.get(&key).cloned();
     // Asking shows whoever runs that address this phone's IP, so a stranger's server waits for a tap.
@@ -108,10 +110,10 @@ fn invite(url: &str, storage: Option<Arc<HostStorage>>, events: &Events, command
     held.insert(key.clone(), (l, s, now));
     drop(held);
     let (events, url) = (events.clone(), url.to_string());
-    std::thread::spawn(move || {
+    turn::spawn(move || {
         let (lookup, sent) = look_up(&host, &code, storage.as_deref().map(|s| s as &dyn Storage));
         let card = invite_json(&host, &code, Some((&lookup, &sent)), member);
-        INVITES.lock().expect("invites").insert(key, (lookup, sent, crate::now_ms()));
+        INVITES.get().lock().expect("invites").insert(key, (lookup, sent, crate::now_ms()));
         push(&events, json!({ "type": "link_preview", "url": url, "card": card }));
     });
     Some(shown)
@@ -230,7 +232,7 @@ mod tests {
         let card = own("https://gryt.chat/invite?host=finches.example&code=abc", None, &Events::default(), &json!({ "hosts": ["other.example"] })).unwrap();
         assert_eq!((card["kind"].as_str(), card["invite"]["theirs"]["line"].as_str(), card["invite"]["theirs"]["open"].as_bool()), (Some("invite"), Some(id::NEVER_SEEN), Some(true)));
         assert!(card["invite"]["icon"].is_null());
-        assert!(INVITES.lock().unwrap().is_empty());
+        assert!(INVITES.get().lock().unwrap().is_empty());
         assert!(own("https://example.com/x", None, &Events::default(), &json!({})).is_none());
     }
 

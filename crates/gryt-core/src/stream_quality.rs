@@ -226,6 +226,26 @@ pub struct ShareChoice {
     pub fps: u32,
 }
 
+// A server's video limit, from server_info.video_max. The SFU stops a track for 30 s when it runs well past max_kbps.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoMax {
+    pub max_height: u32,
+    pub max_fps: u32,
+    pub max_kbps: u32,
+}
+
+impl VideoMax {
+    // max_kbps carries 1.25 of headroom, and @gryt/voice aims below it too.
+    pub fn kbps(&self) -> u32 {
+        self.max_kbps * 4 / 5
+    }
+}
+
+pub fn send_kbps(kbps: u32, (width, height): (u32, u32), fps: u32, max: Option<VideoMax>) -> u32 {
+    kbps.max(share_kbps_floor(width, height, fps)).min(max.map_or(u32::MAX, |m| m.kbps()))
+}
+
 pub const SHARE_MIN_HEIGHT: u32 = 144;
 const SHARE_HEIGHTS: [u32; 6] = [360, 480, 720, 1080, 1440, 2160];
 const SHARE_RATES: [u32; 7] = [15, 30, 60, 120, 144, 165, 240];
@@ -340,6 +360,17 @@ pub fn best_mode(modes: &[(u32, u32, f64)], fit: Option<(u32, u32)>, fps: u32) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plan_limit_holds_what_a_share_sends() {
+        let info: crate::protocol::ServerInfo = serde_json::from_str(r#"{"video_max":{"maxHeight":1080,"maxFps":60,"maxKbps":12184}}"#).unwrap();
+        let max = info.video_max;
+        assert_eq!(send_kbps(50_000, (2560, 1440), 240, max), 9747);
+        assert_eq!(send_kbps(0, (1920, 1080), 60, max), 7464, "the floor for a small share stays");
+        assert_eq!(send_kbps(50_000, (2560, 1440), 240, None), 53084);
+        let none: crate::protocol::ServerInfo = serde_json::from_str(r#"{"video_max":null}"#).unwrap();
+        assert_eq!(none.video_max, None);
+    }
 
     #[test]
     fn chromes_fitness_distance_picks_the_mode() {

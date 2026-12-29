@@ -487,7 +487,7 @@ fn work(generation: u64, newest: &(Mutex<(Option<Nv12>, bool)>, std::sync::Condv
         }
         let size = (frame.width, frame.height);
         if encoder.as_ref().is_none_or(|(_, s)| *s != size) {
-            let bitrate = kbps.max(sq::share_kbps_floor(size.0, size.1, fps)).saturating_mul(1000);
+            let bitrate = crate::screen_share_settings::send_kbps(kbps, size.0, size.1, fps).saturating_mul(1000);
             match Encoder::new(size.0, size.1, fps, bitrate) {
                 Ok(e) => {
                     encoder = Some((e, size));

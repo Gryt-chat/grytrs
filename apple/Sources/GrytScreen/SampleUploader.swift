@@ -17,7 +17,12 @@ public final class SampleUploader: @unchecked Sendable {
     }
 
     @discardableResult
-    public func send(sample: CMSampleBuffer) -> Bool {
+    public func send(sample: CMSampleBuffer) -> Bool { send { Self.frame(sample) } }
+
+    @discardableResult
+    public func send(picture: CIImage, orientation: UInt32) -> Bool { send { Self.frame(picture, orientation) } }
+
+    private func send(_ make: () -> Data?) -> Bool {
         lock.lock()
         if sending {
             lock.unlock()
@@ -25,7 +30,7 @@ public final class SampleUploader: @unchecked Sendable {
         }
         sending = true
         lock.unlock()
-        guard let message = Self.frame(sample) else {
+        guard let message = make() else {
             done()
             return false
         }
@@ -64,7 +69,10 @@ public final class SampleUploader: @unchecked Sendable {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return nil }
         let orientation = (CMGetAttachment(sample, key: RPVideoSampleOrientationKey as CFString, attachmentModeOut: nil) as? NSNumber)?.uint32Value
             ?? CGImagePropertyOrientation.up.rawValue
-        let image = CIImage(cvPixelBuffer: pixels)
+        return frame(CIImage(cvPixelBuffer: pixels), orientation)
+    }
+
+    private static func frame(_ image: CIImage, _ orientation: UInt32) -> Data? {
         let scale = min(1, 960 / max(image.extent.width, image.extent.height))
         let scaled = scale < 1 ? image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : image
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
