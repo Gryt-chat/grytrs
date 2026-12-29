@@ -75,11 +75,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let yes = (host.clone(), server_user_id.clone(), step.clone());
 
     Some(
-        crate::ui::backdrop("friend-confirm-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("friend-confirm-backdrop")
             .child(
                 div()
                     .flex()
@@ -217,11 +213,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
     };
 
     Some(
-        crate::ui::backdrop("friend-request-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("friend-request-backdrop")
             .child(card)
             .into_any_element(),
     )

@@ -181,13 +181,13 @@ pub fn set_nickname(store: &dyn Storage, nickname: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct Memory {
+    pub struct Memory {
         fail_reads: std::sync::atomic::AtomicBool,
         values: Mutex<HashMap<String, Vec<u8>>>,
         seed: Mutex<Option<[u8; SEED_BYTES]>>,

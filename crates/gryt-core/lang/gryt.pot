@@ -11,13 +11,13 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#. Android, Everywhere, Phones
+#. Android, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/ChannelSearch.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Messages.kt
 #: crates/gryt-core/src/cloud.rs
 #: crates/gryt-core/src/embeds.rs
 #: crates/gryt-core/src/plan_mode.rs
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "{day} {mon}"
 msgstr ""
 
@@ -30,11 +30,11 @@ msgstr ""
 msgid "Friends"
 msgstr ""
 
-#. Android, iPhone, Everywhere, Phones
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
 #: apple/App/Gryt/DmList.swift
 #: crates/gryt-core/src/dm_rows.rs
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "now"
 msgstr ""
 
@@ -201,10 +201,10 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
-#. Android, iPhone, Phones
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "Friend requests"
 msgstr ""
 
@@ -283,10 +283,10 @@ msgstr ""
 msgid "Remove friend"
 msgstr ""
 
-#. Android, iPhone, Phones
+#. Android, iPhone, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "Somebody"
 msgstr ""
 
@@ -344,19 +344,19 @@ msgstr ""
 msgid "You’ve left that server"
 msgstr ""
 
-#. Android, iPhone, Desktop, Phones
+#. Android, iPhone, Desktop, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/MessageTimes.kt
 #: apple/App/Gryt/MessageTimes.swift
 #: crates/gryt-desktop/src/main.rs
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "Today"
 msgstr ""
 
-#. Android, iPhone, Desktop, Phones
+#. Android, iPhone, Desktop, Everywhere
 #: android/app/src/main/kotlin/chat/gryt/app/MessageTimes.kt
 #: apple/App/Gryt/MessageTimes.swift
 #: crates/gryt-desktop/src/main.rs
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "Yesterday"
 msgstr ""
 
@@ -540,11 +540,11 @@ msgstr ""
 msgid "{wday}, {mon} {day}, {hh}:{minute} {ampm}"
 msgstr ""
 
-#. Everywhere, Desktop, Phones
+#. Everywhere, Desktop
 #: crates/gryt-core/src/embeds.rs
 #: crates/gryt-core/src/plan_mode.rs
 #: crates/gryt-desktop/src/user_replace.rs
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-session/src/inbox.rs
 msgid "{day} {mon} {year}"
 msgstr ""
 
@@ -1219,153 +1219,153 @@ msgid "You: "
 msgstr ""
 
 #. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#: crates/gryt-ffi/src/reactions.rs
+msgid "{emoji}, {count}, including you"
+msgstr ""
+
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "#{channel} on {server}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "Last 30 days"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "Last 7 days"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "Older"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{a}, {b} and {others}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{count} d"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{count} h"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{count} min"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{count} other"
 msgid_plural "{count} others"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} + {count} other"
 msgid_plural "{who} + {count} others"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} called you"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} invited you to {server}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} mentioned you in {place}: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} mentioned you: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} reacted to: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} replied to you in {place}: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} replied to you: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent a file"
 msgid_plural "{who} sent {count} files"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent a file in {place}"
 msgid_plural "{who} sent {count} files in {place}"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent a picture"
 msgid_plural "{who} sent {count} pictures"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent a picture in {place}"
 msgid_plural "{who} sent {count} pictures in {place}"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent a voice message"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent a voice message in {place}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent you {count} messages: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} sent {count} messages in {place}: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} wrote in {place}: {text}"
 msgstr ""
 
-#. Phones
-#: crates/gryt-ffi/src/inbox.rs
+#. Everywhere
+#: crates/gryt-session/src/inbox.rs
 msgid "{who} wrote to you: {text}"
-msgstr ""
-
-#. Phones
-#: crates/gryt-ffi/src/reactions.rs
-msgid "{emoji}, {count}, including you"
 msgstr ""

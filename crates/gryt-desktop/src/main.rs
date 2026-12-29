@@ -13258,7 +13258,8 @@ impl Render for Client {
         let (panel, panel_open) = panels::held(self, &view, cx);
         // In a phone-sized window the chat is a page over the list.
         let in_messages = view.panel == Panel::Messages;
-        let page = if view.tiny() { pages::slide(if in_messages { "tiny-chat" } else { "tiny-channel" }, !view.phone_list()) } else { 1.0 };
+        let page_name = if in_messages { "tiny-chat" } else { "tiny-channel" };
+        let page = if view.tiny() { pages::slide(page_name, !view.phone_list()) } else { 1.0 };
         let list = |cx: &mut Context<Client>| {
             let list = if in_messages { dm_space::column(&view, cx) } else { phone_size::server_page(&view, cx) };
             phone_size::with_tabs(&view, dms_waiting, list, cx)
@@ -13295,6 +13296,7 @@ impl Render for Client {
                 cx,
             )
         };
+        let chat = if view.tiny() && page > 0.0 && !nothing_open { pages::pulled(page_name, chat, |c| c.phone_back(), cx) } else { chat };
         let chat = if page > 0.0 && page < 1.0 && !nothing_open { pages::over(page, list, |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);

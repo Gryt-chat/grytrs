@@ -148,11 +148,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
     );
 
     Some(
-        crate::ui::backdrop("group-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("group-backdrop")
             .child(card)
             .into_any_element(),
     )

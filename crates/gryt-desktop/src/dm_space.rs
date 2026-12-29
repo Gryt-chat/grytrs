@@ -47,9 +47,15 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let friends = pages::slide("dm-friends", view.dm_friends_tab);
     let list = |cx: &mut Context<Client>| {
         let header = |cx: &mut Context<Client>| pages::header("dm-requests-back", gryt_core::message_requests::TITLE, |c| c.toggle_requests(), cx);
-        pages::over(requests, |cx| chat_list(view, cx), |cx| sheet(view).child(header(cx)).child(crate::message_requests::rows(view, scroller("dm-request-rows"), cx)).into_any_element(), cx)
+        pages::over(requests, |cx| chat_list(view, cx), |cx| {
+            let page = sheet(view).child(header(cx)).child(crate::message_requests::rows(view, scroller("dm-request-rows"), cx)).into_any_element();
+            if view.tiny() { pages::pulled("dm-requests", page, |c| c.toggle_requests(), cx) } else { page }
+        }, cx)
     };
-    let friends_page = |cx: &mut Context<Client>| sheet(view).child(pages::header("dm-friends-back", gryt_core::lang::msg("Friends"), |c| c.set_dm_tab(false), cx)).child(crate::friends::sections(view, scroller("dm-friends"), cx)).into_any_element();
+    let friends_page = |cx: &mut Context<Client>| {
+        let page = sheet(view).child(pages::header("dm-friends-back", gryt_core::lang::msg("Friends"), |c| c.set_dm_tab(false), cx)).child(crate::friends::sections(view, scroller("dm-friends"), cx)).into_any_element();
+        if view.tiny() { pages::pulled("dm-friends", page, |c| c.set_dm_tab(false), cx) } else { page }
+    };
     let column = pages::over(friends, list, friends_page, cx);
     div().flex().flex_none().h_full().overflow_hidden().when(view.tiny(), |d| d.flex_1()).when(!view.tiny(), |d| d.w(px(WIDTH)).rounded(px(t::radius_lg()))).child(column).into_any_element()
 }
