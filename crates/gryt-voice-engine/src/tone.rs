@@ -187,3 +187,12 @@ pub extern "C" fn gv_device_stop(d: *mut Device) {
 pub extern "C" fn gv_device_mic_channels(_d: *const Device) -> c_int {
     1
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn gv_device_delay_ms(_d: *const Device, capture: *mut f32, playback: *mut f32) {
+    // SAFETY: voice.c passes pointers to two floats it owns.
+    unsafe {
+        *capture = 0.0;
+        *playback = 0.0;
+    }
+}
