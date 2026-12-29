@@ -505,7 +505,10 @@ emulator when it's given one of each.
   `./gradlew :core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.grytHost=10.0.2.2:<port>`
   runs the same join as `abi.c` on the emulator, against a gryt-server started with
   `GRYT_IDENTITY_TIERS=local`. `DeviceStorage` keeps the values as files in the app's files folder and the seed in
-  `no_backup`, sealed with an AES-GCM key from the Android Keystore.
+  `no_backup`, sealed with an AES-GCM key from the Android Keystore. Block Store holds a second copy, the one the React
+  Native app keeps (`chat.gryt.identity.seed` as hex), for a new or restored phone; without Play Services there's no
+  copy. An unreadable copy is an error, never a new seed. DM state, the sign-in and the push ids are in `no_backup`
+  too. The rest is backed up only when Google's backup is end-to-end encrypted, or straight to another phone.
 - `apple/App` is the iOS app (step 12): a SwiftUI target over the Swift package with the four tabs, the server
   switcher and first run. After `apple/build-xcframework.sh`, `xcodebuild -project apple/App/Gryt.xcodeproj -scheme GrytApp
   -destination 'platform=iOS Simulator,id=<udid>' build`. The first connect makes the seed and keeps it in the Keychain;
