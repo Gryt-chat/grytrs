@@ -25,6 +25,21 @@ pub fn stamp_kind(last_message_at: Option<&str>, now_ms: i64) -> Stamp {
     }
 }
 
+pub fn short_ago(iso: Option<&str>, now_ms: i64) -> String {
+    iso.and_then(crate::protocol::iso_to_ms).map_or_else(String::new, |at| ago_since(at, now_ms))
+}
+
+pub fn ago_since(at: i64, now_ms: i64) -> String {
+    let minutes = (now_ms - at).max(0) / 60_000;
+    match minutes {
+        0 => crate::lang::tr("now").into(),
+        1..60 => crate::trf!("{count}m", count = minutes),
+        60..1440 => crate::trf!("{count}h", count = minutes / 60),
+        1440..10080 => crate::trf!("{count}d", count = minutes / 1440),
+        _ => crate::trf!("{count}w", count = minutes / 10080),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pin {

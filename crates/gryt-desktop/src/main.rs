@@ -69,6 +69,7 @@ mod capture_sources;
 mod share_ui;
 mod banner;
 mod search_panel;
+mod search_window;
 mod connected_user;
 mod side_fold;
 mod sounds;
@@ -420,6 +421,7 @@ gpui::actions!(
         ToggleDeafen,
         Disconnect,
         FocusSearch,
+        SearchEverything,
         GripWider,
         GripNarrower,
         ToggleLogs,
@@ -437,6 +439,7 @@ pub fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-right", GripWider, None),
         gpui::KeyBinding::new("alt-left", GripNarrower, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
+        gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" }, SearchEverything, None),
         gpui::KeyBinding::new("f2", ToggleLogs, None),
     ]);
 }
@@ -728,6 +731,7 @@ pub struct Shared {
     pub pending_jump: Option<String>,
     pub panel: Panel,
     pub search: search_panel::State,
+    pub search_window: Option<search_window::State>,
     pub picking_for: Option<String>,
     pub picking_from: Option<String>,
     pub hovering: Option<String>,
@@ -1385,6 +1389,7 @@ struct Client {
     settings_search: gpui::Entity<composer::Composer>,
     dm_find: gpui::Entity<composer::Composer>,
     nm_find: gpui::Entity<composer::Composer>,
+    search_window_field: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
@@ -1549,6 +1554,13 @@ impl Client {
                 R::Delete(id) => self.delete(&id),
                 R::Pin { message_id, on } => self.pin(&message_id, on),
                 R::Reply(id) => self.reply_to(&id, window, cx),
+                R::Search(rest) if rest.starts_with("window") => {
+                    if self.shared.lock().expect("ui state").search_window.is_none() {
+                        self.open_search_window(window, cx);
+                    }
+                    let query = rest[6..].trim().to_string();
+                    self.search_window_field.update(cx, |b, cx| b.set_text_quietly(query, cx));
+                }
                 R::Search(query) => {
                     let (panel, in_dm) = { let st = self.shared.lock().expect("ui state"); (st.panel, st.dm_search) };
                     if panel == Panel::Messages {
@@ -5711,25 +5723,24 @@ impl Client {
         });
     }
 
-    pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let focus = self.nm_find.read(cx).focus_handle.clone();
-        window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
-            let mut other = server.shared.lock().expect("ui state");
-            other.new_message_open = true;
-            other.reachable = None;
-            let ids: Vec<String> = other.members.iter().map(|m| m.id.clone()).take(500).collect();
+    // Every server says who you can write to there, while something that lists them is open.
+    pub fn ask_reachable(&self, open: impl Fn(&mut Shared)) {
+        for server in &self.servers {
+            let mut st = server.shared.lock().expect("ui state");
+            open(&mut st);
+            st.reachable = None;
+            let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
             if !ids.is_empty() {
                 let _ = server.commands.send(Command::ContactReachable(ids));
             }
         }
+    }
+
+    pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.nm_find.read(cx).focus_handle.clone();
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        self.ask_reachable(|st| st.new_message_open = true);
         let mut st = self.shared.lock().expect("ui state");
-        st.new_message_open = true;
-        st.reachable = None;
-        let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
-        if !ids.is_empty() {
-            let _ = self.commands.send(Command::ContactReachable(ids));
-        }
         st.new_message_mode = gryt_core::new_message::Mode::Message;
         st.new_message_query.clear();
         st.new_message_picked.clear();
@@ -11651,7 +11662,11 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
             st.new_message_waiting = None;
             st.new_message_before = None;
             st.new_message_deadline = None;
-            st.new_message_problem = Some(gryt_core::new_message::no_answer(&name));
+            let problem = gryt_core::new_message::no_answer(&name);
+            if !st.new_message_open {
+                toasts::push(st, toasts::line("new-message", problem.clone(), toasts::Tone::Bad, now_ms()));
+            }
+            st.new_message_problem = Some(problem);
         }
         return None;
     };
@@ -12909,6 +12924,8 @@ impl Render for Client {
             self.messages.scroll_to_end();
         }
         self.settle_jump(&view);
+        search_window::ask(self, cx);
+        search_window::ask_servers(self);
         let dms_open = view.panel == Panel::Messages;
         let items: Vec<RailItem> = self
             .servers
@@ -13316,8 +13333,16 @@ impl Render for Client {
                 this.press_headset();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &FocusSearch, _, cx| {
-                this.open_panel(Panel::Search);
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                if this.shared.lock().expect("ui state").panel == Panel::Messages {
+                    this.open_search_window(window, cx);
+                } else {
+                    this.open_panel(Panel::Search);
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &SearchEverything, window, cx| {
+                this.open_search_window(window, cx);
                 cx.notify();
             }))
             .on_action(cx.listener(|_, _: &ToggleLogs, _, cx| log_console::toggle(cx)))
@@ -13565,6 +13590,7 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             )),
+                "search_window" => pop("search_window", &view, |view| search_window::dialog(self, view, cx)),
                 "new_message_dialog" => pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)),
                 "server_settings_dialog" => pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)),
                 "emote_import_dialog" => pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)),
@@ -14846,7 +14872,7 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line(&id, gryt_core::plan_mode::refusal_text(mode), toasts::Tone::Plain, now_ms()));
                         }
                         Event::Reachable(ids) => {
-                            let asking = st.new_message_open;
+                            let asking = st.new_message_open || st.search_window.is_some();
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
@@ -15458,6 +15484,13 @@ fn main() {
                     f.height = Some(20.0);
                     f
                 });
+                let search_window_field = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::lang::tr("Search"));
+                    f.roomy = true;
+                    f.keys_pass = true;
+                    f.height = Some(26.0);
+                    f
+                });
                 let dm_find = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), dm_space::FIND_PERSON);
                     f.roomy = true;
@@ -15859,6 +15892,7 @@ fn main() {
                 for field in &import_names {
                     _overview_blur.push(cx.observe(field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
                 }
+                _overview_blur.push(cx.observe(&search_window_field, |_: &mut Client, _, cx| cx.notify()));
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
@@ -15947,6 +15981,7 @@ fn main() {
                     settings_search,
                     dm_find,
                     nm_find,
+                    search_window_field,
                     search_box,
                     invite_note,
                     add_address,

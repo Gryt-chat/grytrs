@@ -194,8 +194,8 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                         .child(home::search_shortcut(cfg!(target_os = "macos"))),
                 )
                 .on_release(
-                    cx.listener(|this, _, _, cx| {
-                        this.open_panel(crate::Panel::Search);
+                    cx.listener(|this, _, window, cx| {
+                        this.open_search_window(window, cx);
                         cx.notify();
                     }),
                 ),
