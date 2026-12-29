@@ -4958,7 +4958,8 @@ fn typing_row(view: &Shared, key: &'static str, now: Option<Typers>, ghost: &'st
         .pb(px(4.0))
         .child(crate::probe::probe(key))
         .children(first)
-        .child(crate::dm_pattern::pill_on(div()).text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
+        // Messages pass behind it, so without a theme's pill it has one of the chat's own colour.
+        .child(match crate::dm_pattern::pill() { Some(_) => crate::dm_pattern::pill_on(div()), None => div().px(px(10.0)).py(px(2.0)).rounded_full().bg(gpui::Hsla::from(rgb(t::NEUTRAL_3)).opacity(0.94)) }.text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label));
     Some(div().flex_none().overflow_hidden().h(px(full * v.clamp(0.0, 1.0))).opacity(v.clamp(0.0, 1.0)).child(line).into_any_element())
 }
 
@@ -5241,23 +5242,22 @@ pub fn pane(
     }
     set_placeholder(view, channel, composer, cx);
     crate::poster::track(view, Some(&list), empty);
-    let floating = (t::cupertino() || crate::dm_pattern::over_art()) && !hidden && !empty;
+    let floating = !hidden && !empty;
     // Over a picture the messages pass behind the header too. A poster fills the header itself, so it keeps its own row.
     let under_header = crate::dm_pattern::over_art() && !hidden && !t::cupertino() && !channel.is_some_and(crate::poster::has_strip);
     let mut jump = jump_to_present(new_below, view.present.is_some() || far, cx);
+    let lines: Vec<AnyElement> = [composing_banner(view, false, cx), mute_line(view), local_history_line(view, cx), mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed), crate::storage_full::banner(view, cx)].into_iter().flatten().collect();
+    let lock = crate::readme::lock(view, cx);
+    let tall = !lines.is_empty() || lock.is_some();
     let mut dock = Some(
         div()
             .flex()
             .flex_col()
             .gap_1()
             .pt_3()
-            .children(composing_banner(view, false, cx))
-            .children(mute_line(view))
-            .children(local_history_line(view, cx))
-            .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
-            .children(crate::storage_full::banner(view, cx))
+            .children(lines)
             .children(typing_line(view))
-            .map(|d| match crate::readme::lock(view, cx) {
+            .map(|d| match lock {
                 Some(lock) => d.child(lock),
                 None => d.child(
                 div()
@@ -5276,7 +5276,7 @@ pub fn pane(
     let header = div().flex_none().relative().child(header(view, cx)).children(crate::server_notice::panel(view, cx)).children(one_way.then(|| div().px_1().child(crate::dm_privacy::notice(view))));
     let (above, over) = if under_header { (None, Some(header)) } else { (Some(header), None) };
     card(view.tiny())
-        .children(crate::dm_pattern::behind_card(view.tiny()))
+        .children(crate::dm_pattern::behind_card(view.tiny(), HEADER_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))
         .children(above)
         .child(if hidden {
             div()
@@ -5358,7 +5358,7 @@ pub fn pane(
                     .when(under_header, |l| l.pt(px(4.0 + HEADER_HEIGHT.load(std::sync::atomic::Ordering::Relaxed) as f32))),
                 )
                 .children(bar)
-                .children(floating.then(|| floating_dock(jump.take(), dock.take())).flatten())
+                .children(floating.then(|| floating_dock(jump.take(), dock.take(), view.tiny(), tall)).flatten())
                 .into_any_element()
         })
         .children(jump)
@@ -5415,8 +5415,8 @@ fn measured(into: &'static std::sync::atomic::AtomicU32) -> impl IntoElement {
     .inset_0()
 }
 
-// Cupertino: the composer floats on glass over the transcript, like Music's player bar.
-fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<AnyElement> {
+// The messages pass behind the message box, down to its middle. Cupertino's floats on glass, like Music's player bar.
+fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>, flush: bool, tall: bool) -> Option<AnyElement> {
     let dock = dock?;
     let measure = measured(&DOCK_HEIGHT);
     Some(
@@ -5428,7 +5428,7 @@ fn floating_dock(jump: Option<AnyElement>, dock: Option<gpui::Div>) -> Option<An
             .flex()
             .flex_col()
             .children(jump)
-            .child(if t::cupertino() { crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure) } else { dock.relative().child(measure) })
+            .child(if t::cupertino() { crate::ui::bar_glass(dock.relative().p(px(6.0)).rounded(px(22.0))).child(measure) } else { div().relative().child(crate::dm_pattern::dock_ground(flush, tall)).child(dock.relative().child(measure)) })
             .into_any_element(),
     )
 }
