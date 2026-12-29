@@ -11,6 +11,7 @@ mod mini_motion;
 mod dms_later;
 mod lazy;
 mod reduced_motion;
+mod pages;
 mod panel_motion;
 mod reveal;
 #[allow(dead_code)]
@@ -13220,7 +13221,10 @@ impl Render for Client {
         // The grip is deferred, so it would paint over any open menu or dialog.
         let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
-        let chat = if view.tiny_list() {
+        // In a phone-sized window the chat is a page over the list.
+        let paged = view.tiny() && view.panel == Panel::Messages;
+        let page = if paged { pages::slide("tiny-chat", !view.tiny_list()) } else { 1.0 };
+        let chat = if paged && (view.dm_open.is_none() || page <= 0.0) {
             dm_space::column(&view, cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
             dm_space::no_chats(&view, cx)
@@ -13251,6 +13255,7 @@ impl Render for Client {
                 cx,
             )
         };
+        let chat = if page > 0.0 && page < 1.0 && view.dm_open.is_some() { pages::over(page, |cx| dm_space::column(&view, cx), |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);
         #[cfg(not(target_os = "linux"))]
