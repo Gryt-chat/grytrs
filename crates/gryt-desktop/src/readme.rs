@@ -269,6 +269,7 @@ fn header(view: &Shared, channel: &crate::ChannelRow, book: &Book, page: Option<
         .items_center()
         .gap_2()
         .children(crate::side_fold::opener(view, cx))
+        .children(crate::phone_size::back(view, cx))
         .child(crate::channel_look::glyph(channel, 18.0, crate::poster::tint(channel).unwrap_or(t::NEUTRAL_11)))
         .map(|d| match crumb {
             Some(at) => d

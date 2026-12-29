@@ -460,6 +460,7 @@ msgstr "{seconds} sek"
 #. Everywhere, Desktop, Phones
 #: crates/gryt-core/src/chat_view.rs
 #: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-desktop/src/phone_size.rs
 #: crates/gryt-ffi/src/reactions.rs
 msgid "You"
 msgstr "Du"
@@ -1026,6 +1027,7 @@ msgstr "Venner, {count} venter"
 
 #. Desktop
 #: crates/gryt-desktop/src/dm_space.rs
+#: crates/gryt-desktop/src/phone_size.rs
 #: crates/gryt-desktop/src/search_window.rs
 msgid "Messages"
 msgstr "Meldinger"
@@ -1106,6 +1108,7 @@ msgstr "Prøv igjen"
 
 #. Desktop
 #: crates/gryt-desktop/src/pages.rs
+#: crates/gryt-desktop/src/phone_size.rs
 msgid "Back"
 msgstr "Tilbake"
 
@@ -1114,6 +1117,61 @@ msgstr "Tilbake"
 #: crates/gryt-ffi/src/forum.rs
 msgid "{mon} {day}"
 msgstr "{day}. {mon}"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Add a server"
+msgstr "Legg til en server"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Can’t reach it"
+msgstr "Får ikke kontakt"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Channels"
+msgstr "Kanaler"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Connecting…"
+msgstr "Kobler til …"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Folder"
+msgstr "Mappe"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Messages, {count} unread"
+msgstr "Meldinger, {count} uleste"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Server"
+msgstr "Server"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Who’s about"
+msgstr "Hvem som er her"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Your servers"
+msgstr "Serverne dine"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "{count} online"
+msgstr "{count} pålogget"
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "{name}. Switch server, or right-click for more"
+msgstr "{name}. Bytt server, eller høyreklikk for flere valg"
 
 #. Desktop
 #: crates/gryt-desktop/src/search_panel.rs

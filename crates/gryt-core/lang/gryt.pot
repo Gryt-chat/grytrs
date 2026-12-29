@@ -459,6 +459,7 @@ msgstr ""
 #. Everywhere, Desktop, Phones
 #: crates/gryt-core/src/chat_view.rs
 #: crates/gryt-desktop/src/chat.rs
+#: crates/gryt-desktop/src/phone_size.rs
 #: crates/gryt-ffi/src/reactions.rs
 msgid "You"
 msgstr ""
@@ -1025,6 +1026,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/dm_space.rs
+#: crates/gryt-desktop/src/phone_size.rs
 #: crates/gryt-desktop/src/search_window.rs
 msgid "Messages"
 msgstr ""
@@ -1105,6 +1107,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/pages.rs
+#: crates/gryt-desktop/src/phone_size.rs
 msgid "Back"
 msgstr ""
 
@@ -1112,6 +1115,61 @@ msgstr ""
 #: crates/gryt-desktop/src/pairing.rs
 #: crates/gryt-ffi/src/forum.rs
 msgid "{mon} {day}"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Add a server"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Can’t reach it"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Channels"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Connecting…"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Folder"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Messages, {count} unread"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Server"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Who’s about"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "Your servers"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "{count} online"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/phone_size.rs
+msgid "{name}. Switch server, or right-click for more"
 msgstr ""
 
 #. Desktop

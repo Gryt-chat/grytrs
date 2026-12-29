@@ -256,6 +256,9 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
+- [x] The phone's layout in a window 520 px wide or less (GRYT-3416, `phone_size.rs`): a tab bar,
+      the server page with its channels in cards, drawers for servers and members, and channels
+      and chats as pages over the list. Notifications, info and threads aren't pages yet.
 - [x] The left drawer (GRYT-3438), which replaced the icon column. When the chat would
       get under 480px, or the list is hidden, the server rail and the channels both leave
       the row (`side_fold.rs`). The button by the channel name or the window's left edge
