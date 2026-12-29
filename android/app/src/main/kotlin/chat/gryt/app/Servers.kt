@@ -14,6 +14,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PersistableBundle
 import android.util.Base64
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.Lang
+import chat.gryt.core.OldApp
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1177,6 +1179,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private val prefs = context.getSharedPreferences("gryt", Context.MODE_PRIVATE)
     init { GrytEmoji.load(context, prefs.getString("gryt.emojiStyle", null)) }
     private val storage = DeviceStorage(context)
+    init { takeOldApp() }
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     init { speak(prefs.getString("gryt.language", null) ?: "system") }
@@ -1566,6 +1569,24 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     fun openVoiceChat(connection: ServerConnection, channel: Channel) {
         callOpen = false
         goToChannel(connection.server.host, channel.id)
+    }
+
+    // Before anything connects or asks for a name, which would make new ones.
+    private fun takeOldApp() {
+        if (prefs.getBoolean("gryt.oldAppTaken", false)) return
+        runCatching { OldApp.carryOver(context, storage) }.onSuccess { old ->
+            prefs.edit().apply {
+                if (old != null && !prefs.contains("gryt.servers")) {
+                    putString("gryt.servers", old.getJSONArray("servers").toString())
+                    putString("gryt.activeServer", old.text("active"))
+                    putString("gryt.lastChannels", old.getJSONObject("last_channels").toString())
+                    putBoolean("gryt.welcome", old.getBoolean("welcome"))
+                    putBoolean("gryt.onboardingTour", old.getBoolean("tour"))
+                    putBoolean("gryt.pushToTalk", old.getBoolean("push_to_talk"))
+                }
+                putBoolean("gryt.oldAppTaken", true)
+            }.apply()
+        }.onFailure { Log.w("gryt", "the old app's data couldn't be read", it) }
     }
 
     fun lastChannel(): String? = activeHost?.let { lastChannels.optString(it).ifEmpty { null } }
