@@ -448,6 +448,10 @@ impl GrytSession {
                 Some(store) if command["type"] == "seed_words" => identity::words(store),
                 Some(store) => identity::restore(store, &command),
             }),
+            (Some("old_app"), _) => Some(match self.storage.as_deref() {
+                Some(store) => identity::old_app(store, &command),
+                None => json!({ "type": "error", "message": "that needs a session with storage" }),
+            }),
             (Some("lan_scan"), _) => lan::handle(&self.scan, &self.events, &command),
             (Some("link_start" | "link_ready" | "link_joined" | "link_committed" | "link_history_kept" | "link_match" | "link_stop" | "approve_start" | "approve" | "approve_stop"), _) => pairing::handle(&self.pairing, &self.events, self.storage.clone().map(|s| s as Arc<dyn Storage>), &command),
             (Some("lookup"), _) => lookup::spawn(&command, self.storage.clone(), self.events.clone()),
