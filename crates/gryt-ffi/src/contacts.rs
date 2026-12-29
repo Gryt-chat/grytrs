@@ -52,6 +52,7 @@ pub fn friends_json(host: &str) -> Value {
         "confirmed": people(confirmed),
         "unconfirmed": people(unconfirmed),
         "incoming": people(incoming),
+        "outgoing": people(friends::store().asked(host)),
     })
 }
 

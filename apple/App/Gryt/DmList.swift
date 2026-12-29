@@ -21,7 +21,7 @@ struct DmRows {
 extension Shell {
     // Pins in the order they were made, and hidden ones left out until somebody writes.
     static func rows(_ all: [DmEntry], pins: [String], hidden: [String: String]) -> DmRows {
-        let shown = all.filter { hidden[$0.id] == nil || hidden[$0.id]! < ($0.conversation.lastMessageAt ?? "") }
+        let shown = all.filter { ($0.conversation.kind == "group" || $0.conversation.lastMessageAt != nil) && (hidden[$0.id] == nil || hidden[$0.id]! < ($0.conversation.lastMessageAt ?? "")) }
         return DmRows(pinned: pins.compactMap { id in shown.first { $0.id == id } }, rest: shown.filter { !pins.contains($0.id) })
     }
 
@@ -56,7 +56,7 @@ struct MessagesScreen: View {
                     HStack {
                         Spacer()
                         Button { shell.server == nil ? shell.show("Join a server first", "People you can write to are on your servers.") : (shell.newMessageOpen = true) } label: {
-                            IconView(.pencilSimpleFill, size: 20).frame(width: 44, height: 44).glass(in: Circle())
+                            IconView(.plusBold, size: 20).frame(width: 44, height: 44).glass(in: Circle())
                         }
                         .buttonStyle(PressScale()).accessibilityLabel("New message")
                     }
@@ -80,28 +80,31 @@ struct MessagesScreen: View {
     private var list: some View {
         let all = shell.dmEntries
         let rows = Shell.rows(all, pins: shell.pinnedDms, hidden: shell.hiddenDms)
+        let friends = shell.friends(without: rows.pinned + rows.rest)
         let names = Dictionary(grouping: all.filter { $0.conversation.kind != "group" }, by: \.conversation.title).filter { $0.value.count > 1 }.keys
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Messages").font(Theme.font(17, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { shell.friendsOpen = true } label: {
-                        Text(tr("Friends"))
-                            .font(Theme.font(15, 600)).foregroundStyle(Theme.muted).padding(.vertical, 8).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16).padding(.top, 6)
-                if rows.pinned.isEmpty && rows.rest.isEmpty {
+                let empty = rows.pinned.isEmpty && rows.rest.isEmpty
+                if !empty || friends.isEmpty || shell.asked { heading("Messages") }
+                AskEntries()
+                if empty && friends.isEmpty {
                     Text("No conversations yet.").font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
                 }
                 ForEach(rows.pinned + rows.rest) { entry in
                     ChatRow(entry: entry, server: names.contains(entry.conversation.title), pinned: shell.pinnedDms.contains(entry.id)) { shell.heldDm = HeldRow(entry: entry, frame: $0) }
                 }
+                if !friends.isEmpty {
+                    heading(tr("Friends"))
+                    ForEach(friends) { f in FriendRow(entry: f, server: names.contains(f.name) || friends.contains { $0.name == f.name && $0.id != f.id }) }
+                }
             }
             .padding(.bottom, TabBar.space + 24)
         }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(Theme.font(17, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
     }
 }
 
@@ -199,6 +202,40 @@ struct Faces: View {
     }
 }
 
+// One row of the list: a face, a name with a line under it, and what's marked at the end.
+struct ListLine<Face: View, Tail: View>: View {
+    let title: String
+    var server: String?
+    var line = ""
+    var when = ""
+    var unread = false
+    @ViewBuilder let face: Face
+    @ViewBuilder let tail: Tail
+
+    var body: some View {
+        HStack(spacing: 12) {
+            face
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    EmojiText(title, size: 16).font(Theme.font(16, unread ? 700 : 500)).foregroundStyle(Theme.text).lineLimit(1)
+                    if let server { Text("· \(server)").font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1) }
+                }
+                if !line.isEmpty || !when.isEmpty {
+                    HStack(spacing: 4) {
+                        if !line.isEmpty { EmojiText(line, size: 14.5).lineLimit(1) }
+                        if !when.isEmpty { Text(verbatim: line.isEmpty ? when : "· \(when)").monospacedDigit().foregroundStyle(Theme.muted).fixedSize() }
+                    }
+                    .font(Theme.font(14.5, unread ? 600 : 400)).foregroundStyle(unread ? Theme.text : Theme.muted)
+                }
+            }
+            Spacer(minLength: 0)
+            tail
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .contentShape(Rectangle())
+    }
+}
+
 struct ChatRow: View {
     @Environment(Shell.self) private var shell
     let entry: DmEntry
@@ -212,33 +249,21 @@ struct ChatRow: View {
         let muted = shell.muted(entry), unread = !muted && shell.unread(entry)
         let line = c.preview.flatMap { $0.isEmpty ? nil : $0.withoutMentionMarkup } ?? (c.kind == "group" ? "\(c.members.count + 1) people" : "")
         let when = shortAgo(c.lastMessageAt)
-        Button { if !shell.newMessageOpen, !shell.friendsOpen { shell.openDm = DmTarget(host: entry.host, id: c.id) } } label: {
-            HStack(spacing: 12) {
-                DmFace(connection: entry.connection, conversation: c)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        EmojiText(c.title, size: 16).font(Theme.font(16, unread ? 700 : 500)).foregroundStyle(Theme.text).lineLimit(1)
-                        if server { Text("· \(shell.serverName(entry.host))").font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1) }
-                    }
-                    HStack(spacing: 4) {
-                        if !line.isEmpty { EmojiText(line, size: 14.5).lineLimit(1) }
-                        if !when.isEmpty { Text(verbatim: line.isEmpty ? when : "· \(when)").monospacedDigit().foregroundStyle(Theme.muted).fixedSize() }
-                    }
-                    .font(Theme.font(14.5, unread ? 600 : 400)).foregroundStyle(unread ? Theme.text : Theme.muted)
-                }
-                Spacer(minLength: 0)
+        let presence = c.kind == "group" ? nil : entry.connection.members.first { $0.id == c.other?.id }?.presence
+        Button { if !shell.newMessageOpen { shell.openDm = DmTarget(host: entry.host, id: c.id) } } label: {
+            ListLine(title: c.title, server: server ? shell.serverName(entry.host) : nil, line: line, when: when, unread: unread) {
+                DmFace(connection: entry.connection, conversation: c).presenceDot(presence)
+            } tail: {
                 if muted { IconView(.bellSlashFill, size: 16, color: Theme.muted) }
                 if pinned { IconView(.pushPinFill, size: 16, color: Theme.muted) }
                 if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .contentShape(Rectangle())
         }
         .buttonStyle(TapOnly())
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .holds(enabled: hold != nil) { hold?(frame) }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel([c.title, unread ? "unread" : nil, line, when].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([c.title, unread ? "unread" : nil, presence.flatMap { presenceLabel[$0].map(tr) }, line, when].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAction { shell.openDm = DmTarget(host: entry.host, id: c.id) }
         .accessibilityAction(named: "More") { hold?(frame) }
         .environment(\.emojiServer, entry.connection)

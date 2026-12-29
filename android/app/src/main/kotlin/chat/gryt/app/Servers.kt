@@ -223,6 +223,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     // What a blocked person writes in a shared chat stays out of sight, as on desktop.
     fun unblocked(list: List<ChatMessage>) = if (blocked.isEmpty()) list else list.filter { m -> blocked.none { it.id == m.sender } }
     var unconfirmed by mutableStateOf(emptyList<Person>())
+    var outgoing by mutableStateOf(emptyList<Person>())
     var incoming by mutableStateOf(emptyList<Person>())
     var messageRequests by mutableStateOf(emptyList<MessageRequest>())
     var held by mutableStateOf<HeldSend?>(null)
@@ -1061,6 +1062,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
                 friends = people("confirmed")
                 unconfirmed = people("unconfirmed")
                 incoming = people("incoming")
+                outgoing = people("outgoing")
             }
             "sidebar" -> {
                 folderRows = event.getJSONArray("rows").objects()
@@ -1596,7 +1598,6 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         }
     var requestsOpen by mutableStateOf(false)
     var messageRequestsOpen by mutableStateOf(false)
-    var friendsOpen by mutableStateOf(false)
     var heldDm by mutableStateOf<HeldRow?>(null)
     var inbox by mutableStateOf(Inbox())
     var pinnedDms by mutableStateOf(prefs.getString("gryt.pinnedDms", null)?.split("\n").orEmpty().filter { it.isNotEmpty() })

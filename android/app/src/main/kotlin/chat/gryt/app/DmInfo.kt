@@ -56,13 +56,8 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                         GrytButton("Edit group", Tone.Neutral, size = ButtonSize.Small, onClick = editGroup)
                     }
                 }
-                if (!group) Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); shell.discordOpen = true }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    IconView(Icon.ArchiveFill, 18.dp, c.muted)
-                    Txt("Import from Discord", c.text, 15.sp)
-                }
+                member?.let { connection.friendSteps(it.id) }?.forEach { step -> Option(step.icon, step.label, step.run) }
+                if (!group) Option(Icon.ArchiveFill, "Import from Discord") { onClose(); shell.discordOpen = true }
                 Notifications(shell, connection.server.host, conversation.id, group)
                 if (conversation.themes) DmThemeRow(conversation.theme) {
                     onClose()
@@ -133,6 +128,15 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
             }
         }
     }
+}
+
+@Composable
+private fun Option(icon: Icon, label: String, run: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = run).padding(vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    IconView(icon, 18.dp, colors.muted)
+    Txt(label, colors.text, 15.sp)
 }
 
 @Composable

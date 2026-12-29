@@ -23,9 +23,7 @@ msgstr ""
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/DmList.swift
-#: apple/App/Gryt/Friends.swift
 #: crates/gryt-desktop/src/dm_space.rs
 msgid "Friends"
 msgstr ""
@@ -167,6 +165,12 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+msgid "Accept friend request"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
 msgid "Add"
 msgstr ""
 
@@ -191,7 +195,19 @@ msgstr ""
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: apple/App/Gryt/Friends.swift
+msgid "Cancel friend request"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
 msgid "Decline"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
+#: apple/App/Gryt/Friends.swift
+msgid "Decline friend request"
 msgstr ""
 
 #. Android, iPhone, Everywhere
@@ -228,12 +244,6 @@ msgstr ""
 msgid "Message requests"
 msgstr ""
 
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
-#: apple/App/Gryt/Friends.swift
-msgid "Message {name}"
-msgstr ""
-
 #. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 msgid "More"
@@ -244,12 +254,6 @@ msgstr ""
 #: apple/App/Gryt/Friends.swift
 #: crates/gryt-core/src/friend_list.rs
 msgid "No friend requests."
-msgstr ""
-
-#. Android, iPhone
-#: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
-#: apple/App/Gryt/Friends.swift
-msgid "No friends yet. Hold somebody’s name in a member list to add them."
 msgstr ""
 
 #. Android, iPhone, Everywhere
