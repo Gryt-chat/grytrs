@@ -1051,12 +1051,22 @@ impl Shared {
         self.tiny() && self.panel == Panel::Messages && (self.dm_open.is_none() || self.tiny_list_over == self.dm_open)
     }
 
+    // Folded into a drawer, the list has room for names.
     pub fn channel_icons(&self) -> bool {
+        self.inline_icons() && self.left_fold.inline()
+    }
+
+    fn inline_icons(&self) -> bool {
         gryt_core::narrow_layout::channel_icons(self.window_width(), true)
     }
 
     pub fn list_width(&self) -> f32 {
-        if self.channel_icons() { gryt_core::narrow_layout::CHANNEL_ICON_LIST_WIDTH as f32 } else { SIDEBAR_WIDTH }
+        if self.left_fold.inline() { self.inline_list_width() } else { side_fold::DRAWER_LIST_WIDTH }
+    }
+
+    // What the list takes in the row, which decides whether it fits there.
+    pub fn inline_list_width(&self) -> f32 {
+        if self.inline_icons() { gryt_core::narrow_layout::CHANNEL_ICON_LIST_WIDTH as f32 } else { SIDEBAR_WIDTH }
     }
 
     pub fn middle_left(&self) -> f32 {
@@ -1398,6 +1408,7 @@ struct Client {
     edit_icon_search: gpui::Entity<composer::Composer>,
     folder_name: gpui::Entity<composer::Composer>,
     group_name_field: gpui::Entity<composer::Composer>,
+    console_field: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
@@ -3134,6 +3145,10 @@ impl Client {
                         why
                     });
                 }
+                R::Console(line) => {
+                    log_console::run(&line, window);
+                    self.console_field.update(cx, |f, cx| f.clear(window, cx));
+                }
                 R::Width(what) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.pretend_width = what.trim().parse().ok();
@@ -4742,7 +4757,11 @@ impl Client {
                 }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
-                gryt_core::tray::Command::Quit if linking::holds_quit() => {}
+                gryt_core::tray::Command::Quit | gryt_core::tray::Command::Restart if linking::holds_quit() => {}
+                gryt_core::tray::Command::Restart => {
+                    tray::stop();
+                    crash::restart_from_tray();
+                }
                 gryt_core::tray::Command::Quit => {
                     tray::stop();
                     cx.quit();
@@ -13129,7 +13148,7 @@ impl Render for Client {
             if st.right_fold.set_room(room, now_ms()) || changed {
                 window.request_animation_frame();
             }
-            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { view.list_width() };
+            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { view.inline_list_width() };
             let chat_with_list = view.window_width() as f32 - (voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list_w) - 16.0;
             if st.left_fold.set_room(gryt_core::narrow_layout::side_panel_fits(chat_with_list), now_ms()) {
                 window.request_animation_frame();
@@ -13183,6 +13202,13 @@ impl Render for Client {
         let keyring_banner: Option<gpui::AnyElement> = None;
         let no_servers = self.servers.is_empty();
         let mut drawers: Vec<gpui::AnyElement> = Vec::new();
+        let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
+        let fold_now = now_ms();
+        // The open drawer carries the rail; the row keeps an empty slot so nothing moves.
+        let (rail, mut drawer_rail) = match rail {
+            Some(r) if special.is_none() && !view.tiny() && view.left_fold.drawer(fold_now) > 0.0 => (Some(side_fold::rail_gap()), Some(r)),
+            r => (r.map(side_fold::rail_slot), None),
+        };
         let drawer_cover = view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view));
         let app = div()
             .key_context("Gryt")
@@ -13273,15 +13299,15 @@ impl Render for Client {
             .children(theme_card::bar(cx).or_else(|| service_banner::strip(&view, cx)).or(keyring_banner))
             .when(!view.tiny(), |d| d.children(rail))
             .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
-            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([d]).collect() } else if self.servers.is_empty() { side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([welcome::page(&view, self, cx)]).collect() } else { match states::pane(&view, cx) {
-                Some(state) => side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([state]).collect(),
+            .children(match special {
+                Some(pane) => side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([pane]).collect(),
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
-                        let (list, width) = if view.panel == Panel::Messages {
-                            (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH)
+                        let (list, width, drawer_w) = if view.panel == Panel::Messages {
+                            (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH, dm_space::WIDTH)
                         } else {
-                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.list_width()))
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.inline_list_width()), side_fold::DRAWER_LIST_WIDTH)
                         };
-                        let (list, drawer) = side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx);
+                        let (list, drawer) = side_fold::wrap_left(&view.left_fold, width, drawer_w, list, drawer_rail.take(), fold_now, cx);
                         drawers.extend(drawer);
                         match side_rail {
                             Some(r) => apple_sidebar(r, Some(list)),
@@ -13398,7 +13424,7 @@ impl Render for Client {
                 }))
                 .collect();
                 with_banners(&view, row, cx) }
-            }})
+            })
             .children(drawers)
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
@@ -13603,7 +13629,7 @@ impl Render for Client {
             .children(debug_overlay::mic(&view, self, window))
             .children(debug_overlay::video(&view, window))
             .children(toasts::stack(&view, cx))
-            .children(log_console::panel(cx))
+            .children(log_console::panel(&self.console_field, cx))
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
@@ -15515,6 +15541,15 @@ fn main() {
                     }));
                     f
                 });
+                let console_field = cx.new(|cx| {
+                    let mut f = composer::Composer::small_field(cx, target.clone(), log_console::PLACEHOLDER);
+                    f.keys_pass = true;
+                    let post = debug_tx.clone();
+                    f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
+                        let _ = post.send(debug::Request::Console(text.into()));
+                    }));
+                    f
+                });
                 let edit_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Channel name"));
                 let edit_desc = cx.new(|cx| {
@@ -15895,6 +15930,7 @@ fn main() {
                     edit_icon_search,
                     folder_name,
                     group_name_field,
+                    console_field,
                     edit_name,
                     edit_desc,
                     edit_label,

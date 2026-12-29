@@ -611,6 +611,7 @@ pub fn verb(word: &str) {
         "toggle" => run(Some(Command::ToggleWindow)),
         "mute" => run(Some(Command::ToggleMute)),
         "deafen" => run(Some(Command::ToggleDeafen)),
+        "restart" => run(Some(Command::Restart)),
         "quit" => run(Some(Command::Quit)),
         _ => {}
     }
@@ -731,7 +732,7 @@ mod mac {
 
     use super::{rules, Command, Item, Ordering, VoiceState};
 
-    const COMMANDS: [Command; 4] = [Command::ToggleWindow, Command::ToggleMute, Command::ToggleDeafen, Command::Quit];
+    const COMMANDS: [Command; 5] = [Command::ToggleWindow, Command::ToggleMute, Command::ToggleDeafen, Command::Restart, Command::Quit];
 
     define_class!(
         #[unsafe(super(NSObject))]

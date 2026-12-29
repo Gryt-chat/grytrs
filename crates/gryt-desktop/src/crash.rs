@@ -96,6 +96,23 @@ pub fn hand_focus_on() {
     let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX) };
 }
 
+// The next copy opens the crash form with this run's log, in case something broke.
+pub fn restart_from_tray() {
+    if let Some(path) = log_path() {
+        let mut lines = vec![format!("{} GrytRS {} restarted from the tray", gryt_core::js::iso_string(crate::now_ms()), env!("CARGO_PKG_VERSION"))];
+        lines.extend(crate::log_capture::try_recent());
+        let _ = std::fs::write(path, lines.join("\n"));
+    }
+    hand_focus_on();
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut args = launch_args();
+    args.push("--crashed".into());
+    args.push(gryt_core::bug_report::TRAY_RESTART_NOTE.into());
+    if std::process::Command::new(exe).args(args).env(RESTARTED, "1").spawn().is_ok() {
+        leave(0);
+    }
+}
+
 pub fn relaunch() {
     hand_focus_on();
     if let Ok(exe) = std::env::current_exe() {
@@ -122,15 +139,18 @@ pub fn leave(code: i32) -> ! {
 pub fn ask(c: &crate::Client, window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
     let Some(message) = MESSAGE.lock().expect("crash").take() else { return };
     eprintln!("crash    reopened after: {message}");
+    let restarted = message == gryt_core::bug_report::TRAY_RESTART_NOTE;
     let died_with = DIED_WITH.lock().expect("crash").take();
     let logs = died_with.unwrap_or_else(|| log_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .map(|text| text.lines().map(str::to_string).collect())
         .unwrap_or_else(|| vec![message]));
+    let copy = if restarted { gryt_core::bug_report::TRAY_RESTART } else { gryt_core::bug_report::CRASH };
     c.open_bug_report(gryt_core::bug_report::Kind::Bug, "", window, cx);
-    c.bug_message.update(cx, |f, _| f.set_placeholder(gryt_core::bug_report::CRASH.placeholder));
+    c.bug_message.update(cx, |f, _| f.set_placeholder(copy.placeholder));
     if let Some(form) = c.shared.lock().expect("ui state").bug_report.as_mut() {
         form.crashed = true;
+        form.restarted = restarted;
         form.logs = Some(logs);
     }
 }

@@ -7,6 +7,7 @@ pub mod friends;
 pub mod lan_scan;
 pub mod let_in;
 pub mod mls_dm;
+pub mod old_app;
 pub mod state;
 pub mod storage;
 pub mod voice;
