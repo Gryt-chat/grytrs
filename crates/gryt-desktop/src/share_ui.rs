@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, Context, MouseButton, RenderImage, div, img, prelude::*, px};
 use crate::ui::Release;
@@ -115,39 +116,64 @@ pub fn open_picker(adding: bool) {
     std::thread::Builder::new()
         .name("share-sources".into())
         .spawn(move || {
-            let thumbs = capture_sources::Thumbnailer::new();
-            loop {
+            while still_open(opened) {
                 let sources = capture_sources::list();
                 match PICKER.lock().unwrap().as_mut() {
-                    Some(p) if OPENED.load(std::sync::atomic::Ordering::Relaxed) == opened => refresh(p, &sources),
+                    Some(p) if OPENED.load(std::sync::atomic::Ordering::Relaxed) == opened => {
+                        // An empty answer is a failed read; taking it would drop what's picked.
+                        if !sources.is_empty() {
+                            refresh(p, &sources);
+                        }
+                    }
                     _ => return,
                 }
                 crate::wake();
-                for source in sources.iter().filter(|_| thumbs.is_some()) {
-                    if !still_open(opened) {
-                        return;
-                    }
-                    let picture = thumbs.as_ref().and_then(|t| t.of(source, 320)).and_then(|(w, h, bgra)| {
-                        let frame = image::RgbaImage::from_raw(w, h, bgra)?;
-                        Some(Arc::new(RenderImage::new(vec![image::Frame::new(frame)])))
-                    });
-                    if let Some(slot) = PICKER.lock().unwrap().as_mut().and_then(|p| p.sources.iter_mut().find(|(s, _)| s == source)) {
-                        slot.1 = picture.or(slot.1.take());
-                    }
-                    crate::wake();
+                std::thread::sleep(RELIST);
+            }
+        })
+        .ok();
+    std::thread::Builder::new()
+        .name("share-pictures".into())
+        .spawn(move || {
+            let Some(thumbs) = capture_sources::Thumbnailer::new() else { return };
+            let mut taken: Vec<(Source, Instant)> = Vec::new();
+            while still_open(opened) {
+                let sources: Vec<Source> = PICKER.lock().unwrap().iter().flat_map(|p| p.sources.iter().map(|(s, _)| s.clone())).collect();
+                taken.retain(|(t, _)| sources.iter().any(|s| s.same(t)));
+                let Some(source) = next_picture(&sources, &taken, Instant::now()) else {
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                let picture = thumbs.of(&source, 320).and_then(|(w, h, bgra)| {
+                    let frame = image::RgbaImage::from_raw(w, h, bgra)?;
+                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(frame)])))
+                });
+                if let Some(slot) = PICKER.lock().unwrap().as_mut().and_then(|p| p.sources.iter_mut().find(|(s, _)| s.same(&source))) {
+                    slot.1 = picture.or(slot.1.take());
                 }
-                std::thread::sleep(std::time::Duration::from_secs(3));
-                if !still_open(opened) {
-                    return;
-                }
+                taken.retain(|(t, _)| !t.same(&source));
+                taken.push((source, Instant::now()));
+                crate::wake();
             }
         })
         .ok();
 }
 
+const RELIST: Duration = Duration::from_millis(500);
+const NEW_PICTURE_AFTER: Duration = Duration::from_secs(3);
+
+// A window that has no picture yet goes first, then the one whose picture is oldest.
+fn next_picture(sources: &[Source], taken: &[(Source, Instant)], now: Instant) -> Option<Source> {
+    let at = |s: &Source| taken.iter().find(|(t, _)| t.same(s)).map(|(_, at)| *at);
+    let next = sources.iter().min_by_key(|s| at(s))?;
+    at(next).is_none_or(|t| now.duration_since(t) >= NEW_PICTURE_AFTER).then(|| next.clone())
+}
+
 fn refresh(p: &mut Picker, sources: &[Source]) {
     let old = std::mem::take(&mut p.sources);
     p.sources = sources.iter().map(|s| (s.clone(), old.iter().find(|(o, _)| o.same(s)).and_then(|(_, i)| i.clone()))).collect();
+    // New ones go last, so nothing moves under the pointer.
+    p.sources.sort_by_key(|(s, _)| old.iter().position(|(o, _)| o.same(s)).unwrap_or(usize::MAX));
     let now = &p.sources;
     p.picks.retain_mut(|pick| match now.iter().find(|(s, _)| s.same(&pick.source)) {
         Some((s, _)) => {
@@ -1256,12 +1282,22 @@ mod tests {
             access: true,
             adding: false,
         };
-        refresh(&mut p, &[window(1, "New title"), window(3, "New")]);
+        refresh(&mut p, &[window(3, "New"), window(1, "New title")]);
         assert_eq!(p.sources.len(), 2);
         assert!(p.sources[0].1.as_ref().is_some_and(|i| Arc::ptr_eq(i, &picture)));
         assert!(p.sources[1].1.is_none());
         assert_eq!(p.picks.len(), 1);
         assert_eq!(p.picks[0].source, window(1, "New title"));
+    }
+
+    #[test]
+    fn a_new_window_gets_its_picture_before_an_old_one_is_redone() {
+        let now = Instant::now();
+        let (a, b, new) = (window(1, "A"), window(2, "B"), window(3, "New"));
+        let taken = [(a.clone(), now - Duration::from_secs(4)), (b.clone(), now - Duration::from_secs(1))];
+        assert_eq!(next_picture(&[a.clone(), b.clone(), new.clone()], &taken, now), Some(new));
+        assert_eq!(next_picture(&[a.clone(), b.clone()], &taken, now), Some(a));
+        assert_eq!(next_picture(&[b], &taken, now), None);
     }
 
     #[test]
