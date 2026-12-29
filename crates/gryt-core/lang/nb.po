@@ -420,6 +420,18 @@ msgid "{emoji}, {count}"
 msgstr "{emoji}, {count}"
 
 #. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/ServerScreen.swift
+msgid "Move down"
+msgstr "Flytt ned"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/ServerScreen.kt
+#: apple/App/Gryt/ServerScreen.swift
+msgid "Move up"
+msgstr "Flytt opp"
+
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
 #: apple/App/Gryt/Voice.swift
 msgid "Reset volume"
