@@ -310,7 +310,6 @@ fn snapshot(st: &Shared) -> Value {
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
         "friendRequestsOpen": st.friend_requests_open,
-        "dmHiddenExpanded": st.dm_hidden_expanded,
         "dmOpen": st.dm_open,
         "dmMessages": st.dm_open.as_ref().and_then(|id| st.dm_messages.get(id).or_else(|| st.state.cache.get(id))).map(|l| l.iter().map(|m| json!({ "from": m.sender_id, "text": m.text, "sealed": m.sealed_state.map(|s| format!("{s:?}")) })).collect::<Vec<_>>()),
         "mls": st.mls.is_some(),
