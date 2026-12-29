@@ -92,15 +92,15 @@ fn bold(d: gpui::Div) -> gpui::Div {
     d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
 }
 
-// Under the channel in the list, one row a page.
+// Under the channel in the list while it's open, one row a page.
 pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>) -> Option<AnyElement> {
     let book = channel.readme.as_ref()?;
     let here = view.open.as_deref() == Some(channel.id.as_str()) && view.panel != crate::Panel::Messages;
     let edit = may_edit(view);
     let must = view.agree_first.as_ref().map(|g| g.page_id.as_str());
-    // A lone rules page still gets its row, or the badge asking to agree has nowhere to show.
+    // The rules page gets its row even alone or from elsewhere, or the badge asking to agree has nowhere to show.
     let gated = must.is_some_and(|m| book.pages.iter().any(|p| p.id == m));
-    if (book.pages.len() < 2 && !edit && !gated) || (book.pages.len() > 12 && !here && !gated) {
+    if !gated && (!here || (book.pages.len() < 2 && !edit)) {
         return None;
     }
     let picked = view.readme.picked.get(&channel.id).and_then(|p| p.as_deref());
@@ -145,7 +145,7 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
             .pr(px(16.0))
             .border_l_2()
             .border_color(rgb(t::BORDER))
-            .children(book.pages.iter().enumerate().map(|(ix, p)| {
+            .children(book.pages.iter().enumerate().filter(|(_, p)| here || must == Some(p.id.as_str())).map(|(ix, p)| {
                 let on = shown.as_deref() == Some(p.id.as_str());
                 let (channel_id, id) = (channel.id.clone(), p.id.clone());
                 let nested = match &held {
@@ -168,7 +168,7 @@ pub fn rows(view: &Shared, channel: &crate::ChannelRow, cx: &mut Context<Client>
                 let keys: Vec<String> = order[ix..ix + span].iter().map(|(id, _)| id.clone()).collect();
                 crate::drag_list::row_with(list, crate::drag_list::Axis::Y, ix, n, keys, edit, drawn, crate::sidebar_drag::lift, cx)
             }))
-            .children(edit.then(|| {
+            .children((edit && here).then(|| {
                 let channel_id = channel.id.clone();
                 row(format!("readme-new-{}", channel.id).into(), here && writing_new).child(icons::icon(icons::PLUS_BOLD, 14.0, t::MUTED)).child(ui::lift("New page")).on_release(cx.listener(move |this, _, window, cx| {
                     this.edit_page(&channel_id, None, window, cx);
