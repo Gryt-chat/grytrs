@@ -12,6 +12,7 @@ mod dms_later;
 mod lazy;
 mod reduced_motion;
 mod pages;
+mod phone_size;
 mod panel_motion;
 mod reveal;
 #[allow(dead_code)]
@@ -765,6 +766,8 @@ pub struct Shared {
     pub dm_open: Option<String>,
     // Mini mode's list was opened over this conversation; picking any conversation clears it.
     pub tiny_list_over: Option<String>,
+    pub tiny_home: bool,
+    pub tiny_drawer: Option<phone_size::Drawer>,
     pub dm_menu: Option<dm_menu::Open>,
     pub dm_message_pins: Vec<Message>,
     pub dm_reencrypt: Option<(usize, usize)>,
@@ -4170,6 +4173,48 @@ impl Client {
         self.open_channel(channel);
     }
 
+    pub fn press_server_menu(&self, at: gpui::Point<gpui::Pixels>) {
+        let open = !self.shared.lock().expect("ui state").server_menu;
+        self.close_row_menu();
+        if open {
+            ui::menu_pressed(at);
+            self.shared.lock().expect("ui state").server_menu = true;
+            self.ask_menu_chips();
+        } else {
+            self.close_server_menu();
+        }
+    }
+
+    // What a click on a channel in the list does: joins a voice channel, opens a page or a chat.
+    fn pick_channel(&mut self, c: &ChannelRow) {
+        let (selected, home) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.open.as_deref() == Some(c.id.as_str()), st.tiny_home)
+        };
+        if c.kind == "voice" {
+            if c.text_in_voice && !selected {
+                self.open_channel(&c.id);
+            }
+            let here = {
+                let st = self.shared.lock().expect("ui state");
+                st.in_voice.as_deref() == Some(c.id.as_str()) && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected || gryt_core::voice_lifecycle::opening(st.voice_state))
+            };
+            if here {
+                self.toggle_call();
+            } else {
+                self.show_call();
+                self.join_voice(&c.id);
+                self.set_muted(false);
+            }
+        } else if self.shared.lock().expect("ui state").book(&c.id).is_some() {
+            self.open_page(&c.id, None);
+        } else {
+            self.open_channel(&c.id);
+        }
+        // On the phone a voice channel opens its call, not its chat.
+        self.shared.lock().expect("ui state").tiny_home = home && c.kind == "voice";
+    }
+
     pub fn press_account(&self, at: gpui::Point<gpui::Pixels>) {
         let open = !self.shared.lock().expect("ui state").account_menu;
         if open {
@@ -4213,12 +4258,12 @@ impl Client {
         self.active = ix;
         let folds = {
             let st = self.shared.lock().expect("ui state");
-            (st.left_fold.clone(), st.right_fold.clone())
+            (st.left_fold.clone(), st.right_fold.clone(), st.tiny_home)
         };
         self.shared = server.shared.clone();
         {
             let mut st = self.shared.lock().expect("ui state");
-            (st.left_fold, st.right_fold) = folds;
+            (st.left_fold, st.right_fold, st.tiny_home) = folds;
         }
         self.commands = server.commands.clone();
         for (i, s) in self.servers.iter().enumerate() {
@@ -10092,7 +10137,11 @@ impl Client {
     }
 
     fn open_channel(&self, id: &str) {
-        self.shared.lock().expect("ui state").leave_expanded(id);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.leave_expanded(id);
+            st.tiny_home = false;
+        }
         let forum = {
             let st = self.shared.lock().expect("ui state");
             st.channels
@@ -10673,9 +10722,7 @@ fn sidebar_row(
                 return div().into_any_element();
             };
             let selected = open.as_deref() == Some(c.id.as_str());
-            let id = c.id.clone();
-            let voice = c.kind == "voice";
-            let text_in_voice = c.text_in_voice;
+            let picked = c.clone();
             let silent = muted.contains(&c.id);
             let waiting = gryt_core::unread::row_waiting(selected, silent, unread.get(&c.id).copied().unwrap_or(0), thread_unread.get(&c.id).copied().unwrap_or(0));
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
@@ -10731,28 +10778,7 @@ fn sidebar_row(
             .on_release(
                 cx.listener(move |this, _, _, cx| {
                     this.shared.lock().expect("ui state").left_fold.shut(now_ms());
-                    if voice {
-                        if text_in_voice && !selected {
-                            this.open_channel(&id);
-                        }
-                        let here = {
-                            let st = this.shared.lock().expect("ui state");
-                            st.in_voice.as_deref() == Some(id.as_str())
-                                && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected
-                                    || gryt_core::voice_lifecycle::opening(st.voice_state))
-                        };
-                        if here {
-                            this.toggle_call();
-                        } else {
-                            this.show_call();
-                            this.join_voice(&id);
-                            this.set_muted(false);
-                        }
-                    } else if this.shared.lock().expect("ui state").book(&id).is_some() {
-                        this.open_page(&id, None);
-                    } else {
-                        this.open_channel(&id);
-                    }
+                    this.pick_channel(&picked);
                     cx.notify();
                 }),
             )
@@ -10783,6 +10809,18 @@ fn sidebar_row(
                 .into_any_element()
         }
     }
+}
+
+// The rows of the channel list as they're drawn: hidden ones gone, folders folded.
+fn list_rows(view: &Shared) -> Vec<gryt_core::sidebar::Row> {
+    let plain = |id: &str| gryt_core::sidebar::Item { id: id.into(), kind: gryt_core::sidebar::Kind::Channel, position: None, channel_id: Some(id.into()), spacer_height: None, label: None, parent_item_id: None };
+    let items: Vec<gryt_core::sidebar::Item> = if view.sidebar.is_empty() { view.channels.iter().map(|c| plain(&c.id)).collect() } else { view.sidebar.clone() };
+    let gone = notify_prefs::hidden_rows(view, &items).map(|(gone, _)| gone);
+    let items: Vec<gryt_core::sidebar::Item> = items.into_iter().filter(|i| !gone.as_ref().is_some_and(|g| g.contains(&i.id))).collect();
+    if view.sidebar.is_empty() {
+        return items.into_iter().map(|item| gryt_core::sidebar::Row { item, depth: 0 }).collect();
+    }
+    gryt_core::sidebar::flatten(&items, &view.collapsed, !view.permissions.iter().any(|p| p == "manage_channels"))
 }
 
 fn sidebar(
@@ -10877,15 +10915,7 @@ fn sidebar(
         None => (t::TEXT, t::MUTED),
     };
     let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
-        let open = !this.shared.lock().expect("ui state").server_menu;
-        this.close_row_menu();
-        if open {
-            ui::menu_pressed(e.position);
-            this.shared.lock().expect("ui state").server_menu = true;
-            this.ask_menu_chips();
-        } else {
-            this.close_server_menu();
-        }
+        this.press_server_menu(e.position);
         cx.notify();
     };
     let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
@@ -11889,7 +11919,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(SIDEBAR_WIDTH))
+        .map(|d| if view.tiny() { d.w_full() } else { d.w(px(SIDEBAR_WIDTH)) })
         .h_full()
         .overflow_hidden()
         .p_3()
@@ -12991,6 +13021,14 @@ impl Render for Client {
             }
         }
         let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
+        let special = special.map(|pane| {
+            if view.tiny() && view.discovery_opened.is_none() && !self.servers.is_empty() {
+                let page = phone_size::server_with(&view, pane, cx);
+                phone_size::with_tabs(&view, dms_waiting, page, cx)
+            } else {
+                pane
+            }
+        });
         let folds = special.is_none() && !view.tiny();
         let rail_look = RailLook::of(folds && !view.left_fold.in_row() && !t::cupertino());
         side_fold::set_waiting(dms_waiting > 0 || items.iter().any(|i| i.unread > 0 || i.mentions > 0));
@@ -13222,10 +13260,15 @@ impl Render for Client {
         let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
         // In a phone-sized window the chat is a page over the list.
-        let paged = view.tiny() && view.panel == Panel::Messages;
-        let page = if paged { pages::slide("tiny-chat", !view.tiny_list()) } else { 1.0 };
-        let chat = if paged && (view.dm_open.is_none() || page <= 0.0) {
-            dm_space::column(&view, cx)
+        let in_messages = view.panel == Panel::Messages;
+        let page = if view.tiny() { pages::slide(if in_messages { "tiny-chat" } else { "tiny-channel" }, !view.phone_list()) } else { 1.0 };
+        let list = |cx: &mut Context<Client>| {
+            let list = if in_messages { dm_space::column(&view, cx) } else { phone_size::server_page(&view, cx) };
+            phone_size::with_tabs(&view, dms_waiting, list, cx)
+        };
+        let nothing_open = if in_messages { view.dm_open.is_none() } else { view.open.is_none() };
+        let chat = if view.tiny() && (nothing_open || page <= 0.0) {
+            list(cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
             dm_space::no_chats(&view, cx)
         } else if view.panel == Panel::Messages && view.mls.is_none() {
@@ -13255,7 +13298,7 @@ impl Render for Client {
                 cx,
             )
         };
-        let chat = if page > 0.0 && page < 1.0 && view.dm_open.is_some() { pages::over(page, |cx| dm_space::column(&view, cx), |_| chat, cx) } else { chat };
+        let chat = if page > 0.0 && page < 1.0 && !nothing_open { pages::over(page, list, |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);
         #[cfg(not(target_os = "linux"))]
@@ -13538,8 +13581,9 @@ impl Render for Client {
                     None => div().absolute().top(px(72.0)).right(px(SIDEBAR_WIDTH + 24.0)).child(card).into_any_element(),
                 }
             }))
+            .children(phone_size::drawer(&view, &items, if dms_open { usize::MAX } else { self.active }, |cx| members_pane(&view, &self.members_scroll, cx).into_any_element(), cx))
             .children(mobile_sheet::button(&view, cx))
-            .children(mobile_sheet::voice_sheet(&view, cx))
+            .children(mobile_sheet::voice_sheet(&view, f32::from(window.viewport_size().height), cx))
             .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
             .children(stack! {
