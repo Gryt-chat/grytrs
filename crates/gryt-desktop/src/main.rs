@@ -13746,6 +13746,13 @@ impl Render for Client {
                         cx.notify();
                         return;
                     }
+                    if st.left_fold.open() && !st.left_fold.in_row() && !st.holds_drawer() {
+                        st.left_fold.shut(now_ms());
+                        drop(st);
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                 }
                 if display::zoom_key(e) {
                     cx.stop_propagation();
