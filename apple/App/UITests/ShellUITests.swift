@@ -48,7 +48,7 @@ final class ShellUITests: GrytUITestCase {
 
     func testRail() throws {
         guard wide else { throw XCTSkip("the rail is a wide-screen column") }
-        XCTAssert(app.buttons["Harbour"].exists || app.buttons["Harbour. Switch server, or hold for more"].exists)
+        XCTAssert(app.buttons["Harbour"].exists || app.buttons["Harbour. Server menu"].exists)
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         XCTAssert(app.staticTexts["Members"].waitForExistence(timeout: 3), "the members column is missing")
@@ -57,5 +57,27 @@ final class ShellUITests: GrytUITestCase {
         app.buttons["Add a server"].firstMatch.tap()
         XCTAssert(app.textFields["Invite link or server address"].waitForExistence(timeout: 3))
         shot("rail-add")
+    }
+}
+
+final class ServerHeaderUITests: GrytUITestCase {
+    func testBannerAndMenu() throws {
+        guard let server = env["GRYT_TEST_BANNER"] else { throw XCTSkip("GRYT_TEST_BANNER names a server with a banner") }
+        for _ in 1...2 where app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        let name = app.buttons["\(server). Server menu"]
+        XCTAssert(name.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 3)
+        shot("server-banner")
+        name.tap()
+        XCTAssert(app.buttons["Copy address"].waitForExistence(timeout: 3), "the name doesn't open the menu")
+        shot("server-menu")
+        app.buttons["Notifications"].firstMatch.tap()
+        app.buttons["Only mentions"].tap()
+        name.tap()
+        app.buttons["Notifications"].firstMatch.tap()
+        XCTAssert(app.buttons["Only mentions"].isSelected, "the level wasn't kept")
+        app.buttons["Default"].tap()
+        app.buttons["Switch server"].tap()
+        XCTAssert(app.buttons["Options for \(server)"].waitForExistence(timeout: 3), "the icon doesn't open the server list")
     }
 }

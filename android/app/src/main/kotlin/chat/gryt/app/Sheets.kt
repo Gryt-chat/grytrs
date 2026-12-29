@@ -176,10 +176,13 @@ fun serverMenu(shell: Shell, server: JoinedServer) {
     }
     val read = shell.connections[server.host]?.takeIf { it.waiting > 0 }?.let { k -> SheetOption("Mark as read") { k.markRead() } }
     val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
-    val settings = SheetOption("Server settings") { shell.openSettings() }
-        .takeIf { server.host == shell.activeHost && pagesFor(shell.connection?.rights.orEmpty()).isNotEmpty() }
+    val pages = if (server.host == shell.activeHost) pagesFor(shell.connection?.rights.orEmpty()).map { it.second } else emptyList()
+    val settings = SheetOption("Server settings") { shell.openSettings() }.takeIf { pages.isNotEmpty() }
+    val open = shell.connections[server.host]?.overview?.takeIf { it.join == "open" }
+    val invite = if (AdminPage.Invites in pages) SheetOption("Invite people") { shell.openSettings(AdminPage.Invites) } else open?.let { SheetOption("Copy invite link") { shell.copyInvite(it.link) } }
+    val notify = SheetOption("Notifications") { pickServerLevel(shell, server) }
     val create = SheetOption("Create channel") { shell.channelEditing = ChannelEditing() }.takeIf { server.host == shell.activeHost && shell.connection?.managesChannels == true }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, create, read, copy, leave))
+    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, invite, copy, notify, read, create, settings, leave))
 }
 
 @Composable

@@ -16,8 +16,8 @@ enum AdminPage: Hashable {
 }
 
 extension Shell {
-    func openSettings() {
-        settingsPath = []
+    func openSettings(at page: AdminPage? = nil) {
+        settingsPath = page.map { [$0] } ?? []
         settingsOpen = true
         menuFor = nil
     }

@@ -37,6 +37,12 @@ import androidx.compose.ui.unit.sp
 private val LEVELS = listOf("all" to "Everything", "mentions" to "Only mentions", "none" to "Nothing")
 private val LOUDNESS = mapOf("none" to 0, "mentions" to 1, "all" to 2)
 
+fun pickServerLevel(shell: Shell, server: JoinedServer) {
+    val now = shell.notify?.servers?.get(server.host)
+    val option = { level: String?, label: String -> SheetOption(if (level == now) "$label ✓" else label) { shell.setNotify(mapOf("host" to server.host) + (level?.let { mapOf("level" to it) } ?: emptyMap())) } }
+    shell.sheet = Sheet(server.name, "Notifications", listOf(option(null, "Default")) + LEVELS.map { (value, label) -> option(value, label) })
+}
+
 private fun serverLine(global: String, own: String?): String = when {
     (LOUDNESS[global] ?: 2) < (LOUDNESS[own ?: "all"] ?: 2) ->
         if (global == "none") "Muted by your notification level" else "Limited to mentions by your notification level"
@@ -66,8 +72,7 @@ fun NotificationsScreen(shell: Shell) {
                 if (shell.servers.isEmpty()) Empty("No servers yet. Join one and it will show up here.")
                 for (server in shell.servers) {
                     YouRow(server.name, serverLine(global, prefs?.servers?.get(server.host))) {
-                        val pick = { level: String? -> shell.setNotify(mapOf("host" to server.host) + (level?.let { mapOf("level" to it) } ?: emptyMap())) }
-                        shell.sheet = Sheet(server.name, "Notifications", listOf(SheetOption("Default") { pick(null) }) + LEVELS.map { (value, label) -> SheetOption(label) { pick(value) } })
+                        pickServerLevel(shell, server)
                     }
                 }
             }
