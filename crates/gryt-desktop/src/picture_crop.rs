@@ -368,7 +368,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .w(px(if side.is_some() { 672.0 } else { ALONE.0 as f32 + 32.0 }))
         .max_w_full()
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().text_size(px(t::TEXT_LG)).child(shape.title))

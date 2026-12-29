@@ -85,7 +85,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_3()
                     .p(px(20.0))
                     .rounded(px(t::radius_popup()))
-                    .map(crate::ui::glass)
+                    .map(crate::ui::dialog)
                     .text_color(rgb(t::TEXT))
                     .child(
                         div()
@@ -152,7 +152,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         .gap_3()
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -169,7 +169,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         );
 
     if let Some(m) = member {
-        card = card.children(crate::member_card::draw_inline(view, m, cx));
+        card = card.child(div().flex().justify_center().children(crate::member_card::draw_inline(view, m, cx)));
     }
 
     card = if answerable {

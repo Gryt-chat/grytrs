@@ -214,7 +214,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .overflow_y_scroll()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(

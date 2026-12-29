@@ -139,7 +139,7 @@ fn popup(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .overflow_y_scroll()
         .p(px(20.0))
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
 }
 

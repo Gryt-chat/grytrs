@@ -67,7 +67,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
         .gap(px(14.0))
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
