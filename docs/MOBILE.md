@@ -409,7 +409,8 @@ emulator when it's given one of each.
   voice engine linked into the library (`gryt-voice-engine`, built from `GRYT_VOICE_SRC`; without it `voice_join` answers
   with an error). `voice_started`, `voice_failed`, `voice_dropped` and `voice_left` say where the call is, and
   `voice_report` comes 20 times a second with the mic's level and each person's level, buffer, round trip and concealed frames by user id.
-  `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `voice_gains` a volume per user id, and
+  `voice_mute` takes `muted`, `deafened` and `talking` (push to talk), `user_volumes` keeps how loud one
+  person is for you (`server_user_id`, `percent` from 0 to 200, null for 100) and answers with everybody's, and
   `voice_leave` hangs up. A call the server didn't end or refuse comes back on its own, as `@gryt/voice` does. When the
   connection to the server is up again, a live SFU link is only announced again (`voice_resumed`); otherwise the seat is asked
   for again. When the SFU drops it, up to five tries 1.5 s doubling to 10 s apart, none while the server is unreachable,

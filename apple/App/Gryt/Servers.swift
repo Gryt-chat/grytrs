@@ -229,6 +229,7 @@ final class ServerConnection {
     var inviteList: InviteList?
     var refusals = 0
     var bans: (loaded: Bool, bans: [Ban])?
+    var volumes: [String: Int] = [:]
     var memberActions: (id: String, items: [MemberAction], report: Bool)?
     var onReady: () -> Void = {}
     private var session: GrytSession?
@@ -925,6 +926,7 @@ final class ServerConnection {
         case let .voiceStarted(ok):
             if ok { connected() } else { callFailed("The voice engine didn’t start.") }
             if ok, call?.since == nil { call?.since = .now }
+        case let .userVolumes(all): volumes = all
         case let .voiceReport(speaking, micSpeaking):
             guard call != nil else { break }
             if call?.speaking != Set(speaking) { call?.speaking = Set(speaking) }

@@ -418,6 +418,18 @@ msgstr[1] ""
 msgid "{emoji}, {count}"
 msgstr ""
 
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
+#: apple/App/Gryt/Voice.swift
+msgid "Reset volume"
+msgstr ""
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/Voice.kt
+#: apple/App/Gryt/Voice.swift
+msgid "Volume"
+msgstr ""
+
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
 #: apple/App/Gryt/You.swift

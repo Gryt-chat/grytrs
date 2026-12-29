@@ -194,11 +194,43 @@ private struct FullscreenShare: View {
     }
 }
 
-private struct CallTile: View {
+// How loud one person is for you, held out of their tile.
+private struct VolumeSheet: View {
     let connection: ServerConnection
     let person: CallPerson
 
+    private var percent: Int { connection.volumes[person.id] ?? 100 }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(person.name).font(Theme.font(20, 700)).foregroundStyle(Theme.text).lineLimit(1).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(tr("Volume")).foregroundStyle(Theme.muted)
+                Spacer()
+                Text(verbatim: "\(percent)%").foregroundStyle(Theme.text).monospacedDigit()
+            }
+            .font(Theme.font(15, 600)).accessibilityHidden(true)
+            Slider(value: Binding { Double(percent) } set: { set(Int($0)) }, in: 0 ... 200, step: 5)
+                .tint(Theme.accent).accessibilityLabel(tr("Volume")).accessibilityValue("\(percent)%")
+            GrytButton(title: tr("Reset volume"), tone: .neutral, wide: true) { set(nil) }
+        }
+        .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 16)
+        .sheetLook()
+    }
+
+    private func set(_ percent: Int?) {
+        guard percent != connection.volumes[person.id] else { return }
+        connection.ask(.userVolumes(serverUserId: person.id, percent: percent))
+    }
+}
+
+private struct CallTile: View {
+    let connection: ServerConnection
+    let person: CallPerson
+    @State private var louder = false
+
+    var body: some View {
+        let mine = person.id == connection.me
         GeometryReader { geo in
             let avatar = min(geo.size.width, geo.size.height) * 0.38
             ZStack {
@@ -221,8 +253,17 @@ private struct CallTile: View {
                 }
             }
         }
+        .contentShape(Rectangle())
+        .holds(enabled: !mine, open)
+        .sheet(isPresented: $louder) { VolumeSheet(connection: connection, person: person) }
         .accessibilityElement(children: .ignore)
+        .accessibilityActions { if !mine { Button(tr("Volume"), action: open) } }
         .accessibilityLabel([person.name, person.speaking ? "speaking" : nil, person.deafened ? "deafened" : person.muted ? "muted" : nil].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private func open() {
+        connection.ask(.userVolumes(serverUserId: nil, percent: nil))
+        louder = true
     }
 }
 
