@@ -6,8 +6,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/BottomSheet.kt
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
 #: crates/gryt-desktop/src/search_window.rs
 msgid "Close"
 msgstr "Lukk"
@@ -21,6 +23,67 @@ msgstr "Lukk"
 #: crates/gryt-session/src/inbox.rs
 msgid "{day} {mon}"
 msgstr "{day}. {mon}"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Call {name}"
+msgstr "Ring {name}"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Compare codes"
+msgstr "Sammenlign koder"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Compare codes with {name}"
+msgstr "Sammenlign koder med {name}"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Compared"
+msgstr "Sammenlignet"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Don’t trust this key. Somebody may be between you and {name}. Check again on another app or in person."
+msgstr "Ikke stol på denne nøkkelen. Noen kan ha lagt seg mellom deg og {name}. Sjekk på nytt i en annen app eller når dere møtes."
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Not the same"
+msgstr "Ikke like"
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "Read these numbers to each other on a call, show them with a screen share, or compare in person. If {name} sees the same ones, nobody is in between."
+msgstr "Les tallene høyt for hverandre i en samtale, vis dem med skjermdeling, eller sammenlign når dere møtes. Ser {name} de samme tallene, er det ingen mellom dere."
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "There’s no key from {name} on this device yet, so there’s nothing to compare."
+msgstr "Det finnes ingen nøkkel fra {name} på denne enheten ennå, så det er ingenting å sammenligne."
+
+#. Android, iPhone
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+msgid "They match"
+msgstr "De er like"
+
+#. Android, iPhone, Desktop
+#: android/app/src/main/kotlin/chat/gryt/app/DmInfo.kt
+#: apple/App/Gryt/DmInfo.swift
+#: crates/gryt-desktop/src/compare_codes.rs
+msgid "You compared codes on {date}."
+msgstr "Dere sammenlignet koder {date}."
 
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/DmList.kt
@@ -1049,11 +1112,6 @@ msgstr[1] "{count} treff"
 #: crates/gryt-desktop/src/chat.rs
 msgid "{emoji}, {count} by {names}"
 msgstr "{emoji}, {count} fra {names}"
-
-#. Desktop
-#: crates/gryt-desktop/src/compare_codes.rs
-msgid "You compared codes on {date}."
-msgstr "Dere sammenlignet koder {date}."
 
 #. Desktop
 #: crates/gryt-desktop/src/composer.rs

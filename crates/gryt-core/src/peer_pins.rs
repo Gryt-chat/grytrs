@@ -38,6 +38,38 @@ pub enum Decision {
     Changed { verified: Verified, pin: PeerPin, changed_identity: bool, changed_key: bool },
 }
 
+impl Decision {
+    pub fn shown_key(&self) -> Option<(String, String)> {
+        match self {
+            Decision::Known { pin, .. } => Some((pin.thumbprint.clone(), pin.dm_public_key.clone())),
+            Decision::Changed { verified, .. } => Some((verified.identity_thumbprint.clone(), b64url(&verified.dm_public_key))),
+            _ => None,
+        }
+    }
+}
+
+pub fn codes_match(pins: &mut Pins, scope: &str, peer: &str, decision: Option<&Decision>, shown: (&str, &str), now: i64) -> (bool, bool) {
+    if decision.and_then(Decision::shown_key).is_none_or(|(t, d)| (t.as_str(), d.as_str()) != shown) {
+        return (false, false);
+    }
+    let changed = if let Some(Decision::Changed { verified, .. }) = decision {
+        pin_peer_key(pins, scope, peer, verified, now);
+        true
+    } else {
+        false
+    };
+    let marked = get(pins, scope, peer).cloned().is_some_and(|pin| mark_compared(pins, scope, peer, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), now));
+    (changed, marked)
+}
+
+pub fn codes_match_text(name: &str, done: (bool, bool)) -> String {
+    match done {
+        (true, _) => format!("Trusted {name}\u{2019}s new key"),
+        (false, true) => "Codes compared".into(),
+        (false, false) => "Their key changed while you were checking. Compare the new code.".into(),
+    }
+}
+
 fn key(scope: &str, member: &str) -> String {
     format!("{scope} {member}")
 }
@@ -260,4 +292,23 @@ pub fn trusts_person_key(pins: &Pins, scope: &str, members: &[String], own: &[u8
         .filter(|m| holds_person_key(get(pins, scope, m), &presented, require_proof) && proven_for_another(pins, scope, m, Field::Person, &presented).is_none())
         .count();
     holders + usize::from(certificate.person_public_key == *own) == 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn they_match_pins_only_the_key_that_was_shown() {
+        let v = |k: u8| Verified { dm_public_key: [k; 32], identity_thumbprint: format!("t{k}"), scope: "s".into(), signed_at: 0.0, proven: false, prev: None };
+        let mut pins = Pins::new();
+        let pin = pin_peer_key(&mut pins, "s", "u2", &v(1), 1);
+        let old = Decision::Known { verified: v(1), pin: pin.clone() }.shown_key().unwrap();
+        let now = Decision::Changed { verified: v(2), pin, changed_identity: true, changed_key: true };
+        assert_eq!(codes_match(&mut pins, "s", "u2", Some(&now), (&old.0, &old.1), 2), (false, false));
+        assert_eq!(get(&pins, "s", "u2").map(|p| (p.thumbprint.as_str(), p.compared_at)), Some(("t1", None)));
+        let new = now.shown_key().unwrap();
+        assert_eq!(codes_match(&mut pins, "s", "u2", Some(&now), (&new.0, &new.1), 3), (true, true));
+        assert_eq!(get(&pins, "s", "u2").map(|p| (p.thumbprint.as_str(), p.compared_at)), Some(("t2", Some(3))));
+    }
 }
