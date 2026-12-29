@@ -803,7 +803,7 @@ fn not_ready() -> (String, String) {
     ("not_ready".into(), "Encrypted messages aren't set up on this server yet.".into())
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 

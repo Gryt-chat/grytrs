@@ -3444,6 +3444,7 @@ dependencies = [
  "gryt-sfu",
  "gryt-voice-engine",
  "rand_core 0.6.4",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
