@@ -19,10 +19,23 @@ public final class DeviceStorage: @unchecked Sendable {
     private let directory: URL
     private let service: String
     private let lock = NSLock()
+    private var synced = false
 
     public init(directory: URL, keychainService: String) {
         self.directory = directory
         service = keychainService
+        let written = FileManager.default.subpaths(atPath: directory.path(percentEncoded: false)) ?? []
+        for key in written where !DeviceStorage.backedUp.contains(key) { try? DeviceStorage.excludeFromBackup(file(key)) }
+    }
+
+    // The rest belongs to this phone: a copy of the DM state, the sign-in or the push id on a second phone breaks both.
+    private static let backedUp: Set = ["server-pins", "peer-pins", "profile", "notificationPrefs", "imported-identities", "gryt_friends"]
+
+    private static func excludeFromBackup(_ url: URL) throws {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = url
+        try url.setResourceValues(values)
     }
 
     private func file(_ key: String) -> URL {
@@ -45,6 +58,7 @@ public final class DeviceStorage: @unchecked Sendable {
         let url = file(key)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try value.write(to: url, options: .atomic)
+        if !DeviceStorage.backedUp.contains(key) { try DeviceStorage.excludeFromBackup(url) }
     }
 
     func delete(_ key: String) throws {
@@ -55,31 +69,85 @@ public final class DeviceStorage: @unchecked Sendable {
         } catch CocoaError.fileNoSuchFile {}
     }
 
-    private var seedItem: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "seed", kSecAttrSynchronizable: false]
+    // Synced is iCloud Keychain, the item the React Native app shares.
+    private func seedItem(synced: Bool) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "seed", kSecAttrSynchronizable: synced]
+    }
+
+    private func read(synced: Bool) -> (OSStatus, Data?) {
+        var query = seedItem(synced: synced)
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        guard status == errSecSuccess else { return (status, nil) }
+        return (found as? Data).map { (status, $0) } ?? (errSecDecode, nil)
+    }
+
+    private func add(_ seed: Data, synced: Bool) -> OSStatus {
+        var item = seedItem(synced: synced)
+        item[kSecValueData] = synced ? DeviceStorage.hex(seed) : seed
+        item[kSecAttrAccessible] = synced ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil)
+    }
+
+    private func replace(_ seed: Data, synced: Bool) -> OSStatus {
+        let added = add(seed, synced: synced)
+        guard added == errSecDuplicateItem else { return added }
+        let value = synced ? DeviceStorage.hex(seed) : seed
+        return SecItemUpdate(seedItem(synced: synced) as CFDictionary, [kSecValueData: value] as CFDictionary)
     }
 
     func seed() -> (OSStatus, Data?) {
         lock.lock()
         defer { lock.unlock() }
-        var query = seedItem
-        query[kSecReturnData] = true
-        query[kSecMatchLimit] = kSecMatchLimitOne
-        var found: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &found)
-        if status == errSecItemNotFound { return (errSecSuccess, nil) }
-        return (status, found as? Data)
+        var result = readSeed()
+        for attempt in 1 ..< 3 where result.0 != errSecSuccess && result.0 != errSecDecode {
+            Thread.sleep(forTimeInterval: Double(attempt))
+            result = readSeed()
+        }
+        return result
     }
 
+    // Only "not found" in both places reads as no seed: anything else would make a new one over the backup.
+    private func readSeed() -> (OSStatus, Data?) {
+        let (status, local) = read(synced: false)
+        if let local {
+            if !synced { synced = [errSecSuccess, errSecDuplicateItem].contains(add(local, synced: true)) }
+            return (status, local)
+        }
+        guard status == errSecItemNotFound else { return (status, nil) }
+        let (backup, hex) = read(synced: true)
+        if backup == errSecItemNotFound { return (errSecSuccess, nil) }
+        guard let hex else { return (backup, nil) }
+        guard let seed = DeviceStorage.bytes(hex) else { return (errSecDecode, nil) }
+        let added = add(seed, synced: false)
+        return added == errSecSuccess ? (added, seed) : (added, nil)
+    }
+
+    // With a seed already here this is a restore from words, the one time the backup is overwritten.
     func putSeed(_ seed: Data) -> OSStatus {
         lock.lock()
         defer { lock.unlock() }
-        var item = seedItem
-        item[kSecValueData] = seed
-        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let added = SecItemAdd(item as CFDictionary, nil)
-        guard added == errSecDuplicateItem else { return added }
-        return SecItemUpdate(seedItem as CFDictionary, [kSecValueData: seed] as CFDictionary)
+        let (status, local) = read(synced: false)
+        if local != nil {
+            let backup = replace(seed, synced: true)
+            return backup == errSecSuccess ? replace(seed, synced: false) : backup
+        }
+        guard status == errSecItemNotFound else { return status }
+        let added = add(seed, synced: false)
+        if added == errSecSuccess { _ = add(seed, synced: true) }
+        return added
+    }
+
+    private static func hex(_ seed: Data) -> Data {
+        Data(seed.map { String(format: "%02x", $0) }.joined().utf8)
+    }
+
+    private static func bytes(_ hex: Data) -> Data? {
+        let digits = hex.compactMap { Character(UnicodeScalar($0)).hexDigitValue }
+        guard hex.count == 64, digits.count == 64 else { return nil }
+        return Data(stride(from: 0, to: 64, by: 2).map { UInt8(digits[$0] * 16 + digits[$0 + 1]) })
     }
 
     static func callbacks(_ storage: DeviceStorage) -> GrytFFI.GrytStorage {
