@@ -1231,6 +1231,46 @@ msgstr "Søker …"
 msgid "You: "
 msgstr "Du: "
 
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Give feedback"
+msgstr "Gi tilbakemelding"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Profile"
+msgstr "Profil"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Report a bug"
+msgstr "Meld fra om en feil"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Sign in"
+msgstr "Logg inn"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Sign out"
+msgstr "Logg ut"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Switch account"
+msgstr "Bytt konto"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "What’s new"
+msgstr "Nyheter"
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "on {name}"
+msgstr "på {name}"
+
 #. Phones
 #: crates/gryt-ffi/src/reactions.rs
 msgid "{emoji}, {count}, including you"

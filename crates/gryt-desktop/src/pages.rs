@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, relative, AnyElement, Context};
+use gpui::{div, prelude::*, px, relative, AnyElement, Context, Window};
 use gryt_core::lang::{tr, Msg};
 
 use crate::theme::{self as t, rgb};
@@ -66,7 +66,7 @@ pub fn over(p: f32, under: impl FnOnce(&mut Context<Client>) -> AnyElement, page
 }
 
 // In a phone-sized window a page is dragged off from its left edge, with the one it came from behind it.
-pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
     let client = cx.entity().downgrade();
     let back = std::rc::Rc::new(back);
     let hold = gpui::canvas(
@@ -108,7 +108,7 @@ pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client) +
                 if d.x > SLOP && leaves(d.x, speed, d.width) {
                     let back = back.clone();
                     let _ = client.update(cx, |c, cx| {
-                        back(c);
+                        back(c, window, cx);
                         cx.notify();
                     });
                 }
@@ -119,7 +119,7 @@ pub fn pulled(name: &'static str, page: AnyElement, back: impl Fn(&mut Client) +
     div().relative().flex().flex_1().min_w(px(0.0)).h_full().child(page).child(hold.absolute().inset_0()).into_any_element()
 }
 
-pub fn header(id: &'static str, title: impl Into<Msg>, back: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+pub fn header(id: &'static str, title: impl Into<Msg>, back: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -128,8 +128,8 @@ pub fn header(id: &'static str, title: impl Into<Msg>, back: impl Fn(&mut Client
         .px(px(6.0))
         .pt(px(6.0))
         .pb(px(2.0))
-        .child(ui::icon_button(id, ui::Tone::Neutral, ui::Size::Small).aria_label(tr("Back")).bg(rgb(t::SURFACE_RAISED)).child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::TEXT)).on_release(cx.listener(move |this, _, _, cx| {
-            back(this);
+        .child(ui::icon_button(id, ui::Tone::Neutral, ui::Size::Small).aria_label(tr("Back")).bg(rgb(t::SURFACE_RAISED)).child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::TEXT)).on_release(cx.listener(move |this, _, window, cx| {
+            back(this, window, cx);
             cx.notify();
         })))
         .child(div().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(tr(title)))

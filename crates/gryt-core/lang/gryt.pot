@@ -1230,6 +1230,46 @@ msgstr ""
 msgid "You: "
 msgstr ""
 
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Give feedback"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Profile"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Report a bug"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Sign in"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Sign out"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "Switch account"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "What’s new"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/you.rs
+msgid "on {name}"
+msgstr ""
+
 #. Phones
 #: crates/gryt-ffi/src/reactions.rs
 msgid "{emoji}, {count}, including you"
