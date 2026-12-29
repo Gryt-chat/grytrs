@@ -82,8 +82,9 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
             if let (Some(issuer), Some(service)) = (text("issuer"), text("identity_service")) {
                 (at.issuer, at.identity_service) = (issuer.into(), service.into());
             }
-            let (url, pkce) = account::sign_in_url(&at, command["register"] == true);
-            *PENDING.get().lock().expect("pending sign-in") = Some((pkce, at, text("accounts").map(PathBuf::from)));
+            let (register, adding) = (command["register"] == true, text("accounts").map(PathBuf::from));
+            let (url, pkce) = account::sign_in_url(&at, register, adding.is_some() && !register);
+            *PENDING.get().lock().expect("pending sign-in") = Some((pkce, at, adding));
             Some(json!({ "type": "account_sign_in", "url": url }))
         }
         Some("account_callback") => {
