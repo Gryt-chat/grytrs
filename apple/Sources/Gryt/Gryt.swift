@@ -839,6 +839,14 @@ public struct ServerOverview: Decodable, Sendable, Equatable {
     public let messageCount: Int?
     public let join: String
     public let link: String
+    public let look: ServerLook
+}
+
+public struct ServerLook: Codable, Sendable, Equatable {
+    public let banner: String?
+    public let video: String?
+    public let colour: String?
+    public let ink: String?
 }
 
 public struct Invite: Decodable, Sendable, Equatable, Identifiable {

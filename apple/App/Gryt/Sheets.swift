@@ -114,29 +114,15 @@ struct ServerSwitcher: View {
 
 struct ServerMenu: ViewModifier {
     @Environment(Shell.self) private var shell
-    @State private var leaving: JoinedServer?
 
     func body(content: Content) -> some View {
         @Bindable var shell = shell
         content
             .confirmationDialog(shell.menuFor?.name ?? "", isPresented: present($shell.menuFor), titleVisibility: .visible, presenting: shell.menuFor) { server in
-                if server.host != shell.activeHost {
-                    Button("Switch to this server") { shell.pick(server) }
-                }
-                if server.host == shell.activeHost, shell.connection?.rights?.tabs.contains(where: { AdminPage.entry($0) != nil }) == true {
-                    Button("Server settings") { shell.openSettings() }
-                }
-                if server.host == shell.activeHost, shell.connection?.managesChannels == true {
-                    Button("Create channel") { shell.channelEditing = ChannelEditing() }
-                }
-                if let c = shell.connections[server.host], c.unread.waiting > 0 {
-                    Button("Mark as read") { c.markRead() }
-                }
-                Button("Copy address") { shell.copyAddress(server.host) }
-                Button("Leave \(server.name)", role: .destructive) { leaving = server }
+                ServerActions(server: server)
                 Button("Cancel", role: .cancel) {}
             } message: { Text($0.host) }
-            .alert("Leave \(leaving?.name ?? "")?", isPresented: present($leaving), presenting: leaving) { server in
+            .alert("Leave \(shell.leaving?.name ?? "")?", isPresented: present($shell.leaving), presenting: shell.leaving) { server in
                 Button("Leave", role: .destructive) {
                     shell.leave(server.host)
                     shell.switcherOpen = false
@@ -147,6 +133,37 @@ struct ServerMenu: ViewModifier {
 
     private func present(_ item: Binding<JoinedServer?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
+}
+
+// What you can do with a server: under its name, and behind the dots in the list.
+struct ServerActions: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+    var menu = false
+
+    var body: some View {
+        let here = server.host == shell.activeHost, c = shell.connections[server.host]
+        let pages = here ? (c?.rights?.tabs ?? []).compactMap { AdminPage.entry($0)?.page } : []
+        if !here { Button("Switch to this server") { shell.pick(server) } }
+        if pages.contains(.invites) {
+            Button("Invite people") { shell.openSettings(at: .invites) }
+        } else if let o = c?.overview, o.join == "open" {
+            Button("Copy invite link") { shell.copyInvite(o.link) }
+        }
+        Button("Copy address") { shell.copyAddress(server.host) }
+        if menu {
+            Menu("Notifications") {
+                Picker("Notifications", selection: Binding { shell.notify?.servers[server.host] } set: { shell.setNotify(.notifySet(host: server.host, level: $0)) }) {
+                    Text("Default").tag(String?.none)
+                    ForEach(notifyLevels, id: \.0) { Text($1).tag(String?.some($0)) }
+                }
+            }
+        }
+        if let c, c.unread.waiting > 0 { Button("Mark as read") { c.markRead() } }
+        if here, c?.managesChannels == true { Button("Create channel") { shell.channelEditing = ChannelEditing() } }
+        if !pages.isEmpty { Button("Server settings") { shell.openSettings() } }
+        Button("Leave \(server.name)", role: .destructive) { shell.leaving = server }
     }
 }
 

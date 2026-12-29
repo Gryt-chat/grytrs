@@ -10,6 +10,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,12 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,7 +68,17 @@ fun ServerScreen(shell: Shell) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ServerBanner(shell: Shell, look: ServerLook?, modifier: Modifier) {
+    cardColor(look?.colour)?.let { Box(modifier.background(it)) }
+    val art = look?.banner ?: return
+    Box(modifier.background(colors.surfaceRaised)) {
+        shell.image(art)?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+        look.video?.let { key(it) { BannerVideo(it, Modifier.matchParentSize()) } }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.3f to Color.Black.copy(alpha = 0.06f), 1f to Color.Black.copy(alpha = 0.72f))))
+    }
+}
+
 @Composable
 private fun ServerHeader(shell: Shell, connection: ServerConnection) {
     val c = colors
@@ -78,44 +92,51 @@ private fun ServerHeader(shell: Shell, connection: ServerConnection) {
         else -> null
     }
     val here = connection.members.count { it.presence.isNotEmpty() && it.presence != "offline" }
-    Row(
+    val look = server.look
+    val ink = if (look?.banner != null) Color.White else cardColor(look?.ink)
+    Box(
         Modifier.padding(WindowInsets.statusBars.asPaddingValues())
-            .padding(top = space(1.5f), bottom = space(2), start = space(3), end = space(3)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space(2)),
+            .padding(top = space(1.5f), bottom = space(2), start = space(3), end = space(3))
+            .clip(RoundedCornerShape(Radius.lg)).animateContentSize(),
     ) {
+        ServerBanner(shell, look, Modifier.matchParentSize())
         Row(
-            Modifier.weight(1f).heightIn(min = 44.dp).tourTarget("server-switcher").clip(RoundedCornerShape(Radius.md))
-                .combinedClickable(onLongClick = { serverMenu(shell, server) }) { shell.switcherOpen = true }
-                .padding(space(1)),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.then(if (look?.banner != null) Modifier.height(128.dp) else Modifier)
+                .padding(if (ink == null) PaddingValues(start = space(1)) else PaddingValues(space(2))),
+            verticalAlignment = if (look?.banner != null) Alignment.Bottom else Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(space(2)),
         ) {
-            ServerIcon(shell, server, 44.dp, Modifier.alpha(if (status is ConnectionStatus.Error) 0.6f else 1f))
-            Column(Modifier.weight(1f)) {
+            Box(Modifier.tourTarget("server-switcher").semantics { contentDescription = "Switch server" }.clickable(role = Role.Button) { shell.switcherOpen = true }) {
+                ServerIcon(shell, server, 44.dp, Modifier.alpha(if (status is ConnectionStatus.Error) 0.6f else 1f))
+            }
+            Column(
+                Modifier.weight(1f).heightIn(min = 44.dp).tourTarget("server-menu").clip(RoundedCornerShape(Radius.md))
+                    .clickable(onClickLabel = "Server menu", role = Role.Button) { serverMenu(shell, server) },
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Txt(title, c.text, 24.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, letterSpacing = (-0.4).sp, oneLine = true)
-                    IconView(Icon.CaretDownBold, 18.dp, c.muted)
+                    Txt(title, ink ?: c.text, 24.sp, Modifier.weight(1f, fill = false), weight = FontWeight.W700, letterSpacing = (-0.4).sp, oneLine = true)
+                    IconView(Icon.CaretDownBold, 18.dp, ink ?: c.muted)
                 }
                 if (line != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(line.second))
-                        Txt(line.first, line.second, 13.sp, weight = FontWeight.W500, oneLine = true)
+                        Txt(line.first, ink ?: line.second, 13.sp, weight = FontWeight.W500, oneLine = true)
                     }
                 } else if (here > 0) {
-                    Txt("$here online", c.muted, 13.sp, oneLine = true)
+                    Txt("$here online", ink ?: c.muted, 13.sp, oneLine = true)
                 }
             }
-        }
-        if (!membersColumn(shell)) {
-            Box(
-                Modifier.alpha(if (status == ConnectionStatus.Ready) 1f else 0.35f).size(42.dp).clip(CircleShape).background(c.surface)
-                    .border(1.dp, c.border, CircleShape).semantics { contentDescription = "Who’s about" }
-                    .clickable(role = Role.Button) {
-                        if (status == ConnectionStatus.Ready) shell.membersOpen = true else shell.show("Not in yet", "The member list shows up once you’ve joined.")
-                    },
-                contentAlignment = Alignment.Center,
-            ) { IconView(Icon.UsersThreeBold, 20.dp, c.text) }
+            if (!membersColumn(shell)) {
+                Box(
+                    Modifier.alpha(if (status == ConnectionStatus.Ready) 1f else 0.35f).size(42.dp).clip(CircleShape).background(c.surface)
+                        .border(1.dp, c.border, CircleShape).semantics { contentDescription = "Who’s about" }
+                        .clickable(role = Role.Button) {
+                            if (status == ConnectionStatus.Ready) shell.membersOpen = true else shell.show("Not in yet", "The member list shows up once you’ve joined.")
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { IconView(Icon.UsersThreeBold, 20.dp, c.text) }
+            }
         }
     }
 }

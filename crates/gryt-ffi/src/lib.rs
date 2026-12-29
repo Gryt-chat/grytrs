@@ -1022,6 +1022,7 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
             st.me = s.server_user_id().unwrap_or_default();
             let info = s.info()?;
             st.apply_info(info);
+            send(Some(Command::GetServerSettings));
             Some(json!({ "type": "ready", "server": info.name, "me": s.server_user_id(), "secure": secure }))
         }
         Event::Channels(cs) => {
@@ -1234,10 +1235,11 @@ fn apply(st: &mut ServerState, host: &str, secure: bool, s: &Session, event: Eve
         }
         Event::ServerSettings(settings) => {
             let saved = st.apply_server_settings(&settings);
-            Some(admin::settings(st, host, saved))
+            Some(admin::settings(st, host, secure, saved))
         }
         Event::InfoUpdated => {
             st.apply_info(s.info()?);
+            send(Some(Command::GetServerSettings));
             None
         }
         Event::Clients(clients) => {

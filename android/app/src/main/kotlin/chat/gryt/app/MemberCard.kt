@@ -144,7 +144,7 @@ fun memberCardArt(e: JSONObject): MemberCardArt {
 }
 
 // #rrggbb or #rrggbbaa, as core writes them; Android's parser reads the alpha first.
-private fun cardColor(hex: String?): Color? {
+fun cardColor(hex: String?): Color? {
     val h = hex?.removePrefix("#") ?: return null
     val v = h.toLongOrNull(16)?.takeIf { h.length == 6 || h.length == 8 } ?: return null
     return if (h.length == 6) Color(0xFF000000 or v) else Color(((v and 0xff) shl 24) or (v shr 8))

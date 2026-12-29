@@ -43,7 +43,13 @@ import java.lang.ref.WeakReference
 
 data class GrytAccount(val email: String?)
 
-data class JoinedServer(val host: String, val name: String, val secure: Boolean?)
+data class JoinedServer(val host: String, val name: String, val secure: Boolean?, val look: ServerLook? = null)
+
+data class ServerLook(val banner: String?, val video: String?, val colour: String?, val ink: String?) {
+    constructor(e: JSONObject) : this(e.text("banner"), e.text("video"), e.text("colour"), e.text("ink"))
+
+    fun json() = JSONObject(mapOf("banner" to banner, "video" to video, "colour" to colour, "ink" to ink))
+}
 
 data class NotifyPrefs(
     val global: String, val servers: Map<String, String>, val dmText: Boolean,
@@ -259,6 +265,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     private val echoes = mutableSetOf<String>()
     private var dmWanted: String? = null
     var onName: (String) -> Unit = {}
+    var onLook: (ServerLook) -> Unit = {}
     var onToast: (String) -> Unit = {}
     var onThemeWorn: (String?) -> Unit = {}
     var onOpenDm: (String) -> Unit = {}
@@ -913,7 +920,10 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "definition_error" -> onToast(event.optString("message"))
             "cloud_usage" -> if (owner && server.host == event.optString("host")) cloudUsage = event
             "storage_overview", "storage_error" -> if (canViewStorage) storageSummary = event
-            "server_settings" -> overview = serverOverview(event)
+            "server_settings" -> {
+                overview = serverOverview(event)
+                event.optJSONObject("look")?.let { onLook(ServerLook(it)) }
+            }
             "invites" -> inviteList = inviteListOf(event)
             "bans" -> bans = banListOf(event)
             "member_actions" -> memberActionsOf(event).let {
@@ -1702,7 +1712,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     init {
         JSONArray(prefs.getString("gryt.servers", "[]")).objects().forEach {
-            servers.add(JoinedServer(it.getString("host"), it.getString("name"), it.opt("secure") as? Boolean))
+            servers.add(JoinedServer(it.getString("host"), it.getString("name"), it.opt("secure") as? Boolean, it.optJSONObject("look")?.let(::ServerLook)))
         }
         activeHost = prefs.getString("gryt.activeServer", null)?.takeIf { h -> servers.any { it.host == h } } ?: servers.firstOrNull()?.host
         when (dev.open) {
@@ -2370,8 +2380,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         on?.ask(JSONObject(mapOf("type" to "member_actions", "server_user_id" to member.id)))
     }
 
-    fun openSettings() {
-        settingsPage = null
+    fun openSettings(page: AdminPage? = null) {
+        settingsPage = page
         settingsOpen = true
         switcherOpen = false
     }
@@ -2446,6 +2456,13 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         connection.onOpenDm = { id ->
             openDm = DmTarget(server.host, id)
             tab = Tab.Messages
+        }
+        connection.onLook = { look ->
+            val i = servers.indexOfFirst { it.host == server.host }
+            if (i >= 0 && servers[i].look != look) {
+                servers[i] = servers[i].copy(look = look)
+                save()
+            }
         }
         connection.onName = { name ->
             val i = servers.indexOfFirst { it.host == server.host }
@@ -2532,7 +2549,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     }
 
     private fun save() {
-        val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure)) })
+        val list = JSONArray(servers.map { JSONObject(mapOf("host" to it.host, "name" to it.name, "secure" to it.secure, "look" to it.look?.json())) })
         prefs.edit().putString("gryt.servers", list.toString()).putString("gryt.activeServer", activeHost).apply()
     }
 
