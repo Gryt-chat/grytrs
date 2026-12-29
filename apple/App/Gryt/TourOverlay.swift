@@ -6,12 +6,14 @@ enum TourKind { case first, owner }
 
 extension Shell {
     func showTour() {
-        tourSeen = false
-        touring = .first
+        (tourAsks, touring) = (false, .first)
     }
 
     func finishTour() {
-        if touring == .owner { ownerTourSeen = true } else { tourSeen = true }
+        if touring == .owner {
+            connection?.ownerTourSeen = true
+            connection?.ask(.ownerTourSeen)
+        } else { tourSeen = true }
         touring = nil
     }
 
@@ -62,7 +64,7 @@ struct TourOverlay: View {
     @Environment(Shell.self) private var shell
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var frame = CGRect.zero
-    @State private var ready = false
+    @State private var later = false
     @State private var index = 0
     @State private var rect: CGRect?
     @State private var waving = true
@@ -82,15 +84,16 @@ struct TourOverlay: View {
     private func content(_ script: TourScript, _ steps: [TourStep]) -> some View {
         let step = steps[index]
         let lit = arrived && !bye ? rect : nil
-        let hello = Line(id: "hello", title: kind == .owner ? script.ownerHello : script.hello)
-        let byeLine = Line(id: "bye", title: kind == .owner ? script.ownerBye : script.bye)
+        let asking = shell.tourAsks && waving && !bye
+        let hello = Line(id: "hello", title: kind == .owner ? script.ownerHello : shell.tourAsks ? script.firstAsk : script.hello)
+        let byeLine = Line(id: "bye", title: later ? (kind == .owner ? script.ownerLater : script.firstLater) : kind == .owner ? script.ownerBye : script.bye)
         var said: Line? = waving ? hello : nil
         if lit != nil { said = Line(id: step.id, title: step.title, body: step.body) }
         if bye { said = byeLine }
         let cut = lit?.insetBy(dx: -script.halo, dy: -script.halo)
         return ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
-            if ready {
+            Group {
                 Path { p in
                     p.addRect(CGRect(origin: .zero, size: frame.size))
                     if let cut { p.addRoundedRect(in: cut, cornerSize: CGSize(width: Theme.radiusMd, height: Theme.radiusMd)) }
@@ -104,21 +107,16 @@ struct TourOverlay: View {
                 GuideOwl(
                     target: rect, line: said, mood: waving || bye ? "happy" : step.mood, waving: (waving || bye) && !still,
                     point: step.point, focusing: focusing && !bye, gone: gone, size: frame.size,
-                    controls: lit == nil ? nil : AnyView(controls(steps.count, last: index == steps.count - 1, title: step.title))
+                    controls: asking ? AnyView(answers(script)) : lit == nil ? nil : AnyView(controls(steps.count, last: index == steps.count - 1, title: step.title))
                 )
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .ignoresSafeArea()
-        .task {
-            guard kind == .first else { ready = true; return }
-            guard await pause(script.promptGraceMs) else { return }
-            while shell.pushAsking != nil || !shell.foreground { guard await pause(300) else { return } }
-            ready = true
-        }
-        .task(id: ready) { if ready, await pause(still ? 0 : script.helloMs) { waving = false } }
+        .allowsHitTesting(!bye)
+        .task { if !shell.tourAsks, await pause(still ? 0 : script.helloMs) { waving = false } }
         .task(id: waving ? -1 : index) {
-            guard ready, !waving else { return }
+            guard !waving else { return }
             rect = nil
             arrived = false
             let force = step.enter != nil && !still
@@ -145,6 +143,14 @@ struct TourOverlay: View {
             gone = true
             if await pause(450) { shell.finishTour() }
         }
+    }
+
+    private func answers(_ script: TourScript) -> some View {
+        HStack(spacing: 8) {
+            GrytButton(title: script.notNow, tone: .neutral, size: .small) { (later, bye) = (true, true) }
+            GrytButton(title: script.show, size: .small) { waving = false }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func controls(_ count: Int, last: Bool, title: String) -> some View {

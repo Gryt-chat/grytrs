@@ -44,7 +44,8 @@ struct CallSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            CallHeader(server: shell.servers.first { $0.host == connection.server.host } ?? connection.server, call: call) { shell.callOpen = false }
+            let room = connection.channels.first { $0.id == call.channelId && $0.textInVoice == true }
+            CallHeader(server: shell.servers.first { $0.host == connection.server.host } ?? connection.server, call: call, shrink: { shell.callOpen = false }, chat: room.map { room in { shell.openVoiceChat(connection, room) } })
             if let line {
                 Text(line.text).font(Theme.font(14, 600)).foregroundStyle(line.problem ? Theme.danger : Theme.muted)
                     .multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 8)
@@ -54,8 +55,8 @@ struct CallSheet: View {
                          onDeafen: { connection.setVoice(muted: call.muted, deafened: !call.deafened) },
                          onLeave: shell.leaveCall)
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .gesture(DragGesture().onEnded { if $0.translation.height > 80 { shell.callOpen = false } })
+        .padding(.top, 20)
+        .sheetLook([.large])
     }
 
     private var line: (text: String, problem: Bool)? {
@@ -72,6 +73,7 @@ private struct CallHeader: View {
     let server: JoinedServer
     let call: VoiceCall
     let shrink: () -> Void
+    var chat: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -94,6 +96,10 @@ private struct CallHeader: View {
                 }
             }
             Spacer(minLength: 0)
+            if let chat {
+                Button(action: chat) { IconView(.chatTeardropTextFill, size: 20).frame(width: 40, height: 40).glass(in: Circle()) }
+                    .buttonStyle(PressScale()).accessibilityLabel("Open the chat")
+            }
         }
         .padding(.leading, 8).padding(.trailing, 12).padding(.bottom, 12)
     }

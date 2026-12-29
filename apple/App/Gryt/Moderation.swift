@@ -1,7 +1,7 @@
 import Gryt
 import SwiftUI
 
-struct Moderating: Equatable {
+struct Moderating: Identifiable {
     enum Kind { case disconnect, kick, ban, report }
     let kind: Kind
     let id: String
@@ -12,14 +12,16 @@ struct MemberModeration: View {
     @Environment(Shell.self) private var shell
     let connection: ServerConnection
     let member: Member
+    @Binding var moderating: Moderating?
 
     var body: some View {
         if let actions = connection.memberActions, actions.id == member.id {
-            ForEach(actions.items, id: \.kind) { item in
+            // A private chat isn't the server's to moderate.
+            ForEach(shell.inDm ? [] : actions.items, id: \.kind) { item in
                 Button(item.label, role: item.danger ? .destructive : nil) { run(item) }
             }
             if actions.report {
-                Button("Report") { shell.moderating = Moderating(kind: .report, id: member.id, name: member.name) }
+                Button("Report") { moderating = Moderating(kind: .report, id: member.id, name: member.name) }
             }
         }
     }
@@ -29,15 +31,15 @@ struct MemberModeration: View {
         switch item.kind {
         case "mute": connection.ask(.serverMute(serverUserId: member.id, muted: !on))
         case "deafen": connection.ask(.serverDeafen(serverUserId: member.id, deafened: !on))
-        case "disconnect": shell.moderating = Moderating(kind: .disconnect, id: member.id, name: member.name)
-        case "kick": shell.moderating = Moderating(kind: .kick, id: member.id, name: member.name)
-        default: shell.moderating = Moderating(kind: .ban, id: member.id, name: member.name)
+        case "disconnect": moderating = Moderating(kind: .disconnect, id: member.id, name: member.name)
+        case "kick": moderating = Moderating(kind: .kick, id: member.id, name: member.name)
+        default: moderating = Moderating(kind: .ban, id: member.id, name: member.name)
         }
     }
 }
 
 struct ModerationSheet: View {
-    @Environment(Shell.self) private var shell
+    @Environment(\.dismiss) private var dismiss
     let connection: ServerConnection
     let target: Moderating
     @State private var reason = ""
@@ -48,21 +50,18 @@ struct ModerationSheet: View {
     private static let durations = [("1h", "1 hour"), ("1d", "1 day"), ("7d", "7 days"), ("30d", "30 days"), ("permanent", "Permanent")]
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Theme.scrim.ignoresSafeArea().onTapGesture { shell.moderating = nil }.accessibilityLabel("Close")
-            VStack(alignment: .leading, spacing: 14) {
-                Text(title).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
-                Text(text).font(Theme.font(14)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                fields
-                HStack(spacing: 8) {
-                    GrytButton(title: "Cancel", tone: .neutral, wide: true) { shell.moderating = nil }
-                    GrytButton(title: confirm, wide: true) { send() }
-                        .opacity(ready ? 1 : 0.5)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(Theme.font(19, 700)).foregroundStyle(Theme.text)
+            Text(text).font(Theme.font(14)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            fields
+            HStack(spacing: 8) {
+                GrytButton(title: "Cancel", tone: .neutral, wide: true) { dismiss() }
+                GrytButton(title: confirm, wide: true) { send() }
+                    .opacity(ready ? 1 : 0.5)
             }
-            .padding(20)
-            .background(Theme.surface, in: UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
         }
+        .padding(20)
+        .sheetLook()
     }
 
     private var title: String {
@@ -135,7 +134,7 @@ struct ModerationSheet: View {
         case .ban: connection.ask(.ban(serverUserId: target.id, name: target.name, phrase: phrase, duration: duration, reason: reason, deleteContent: deleteContent))
         case .report: connection.ask(.reportUser(serverUserId: target.id, reason: reason))
         }
-        shell.moderating = nil
+        dismiss()
     }
 }
 
@@ -166,8 +165,8 @@ struct BansScreen: View {
 
     private func row(_ ban: Ban) -> some View {
         let who = ban.nickname.flatMap { $0.isEmpty ? nil : $0 } ?? ban.id
-        let when = ban.createdMs.map { Date(timeIntervalSince1970: $0 / 1000).formatted(date: .abbreviated, time: .shortened) } ?? ""
-        let length = ban.expiresMs.map { "until " + Date(timeIntervalSince1970: $0 / 1000).formatted(date: .abbreviated, time: .shortened) } ?? "permanent"
+        let when = ban.createdMs.map { Date(timeIntervalSince1970: $0 / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Lang.locale)) } ?? ""
+        let length = ban.expiresMs.map { "until " + Date(timeIntervalSince1970: $0 / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Lang.locale)) } ?? "permanent"
         return AdminCard {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {

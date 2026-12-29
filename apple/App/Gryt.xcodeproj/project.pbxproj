@@ -13,6 +13,7 @@
 		A10000000000000000000039 /* GrytShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* GrytShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A10000000000000000000059 /* GrytBroadcast.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* GrytBroadcast.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A1000000000000000000005C /* GrytScreen in Frameworks */ = {isa = PBXBuildFile; productRef = A1000000000000000000005D /* GrytScreen */; };
+		A10000000000000000000061 /* thumbs in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060 /* thumbs */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +23,7 @@
 		A10000000000000000000040 /* GrytNotify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GrytNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000030 /* GrytShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GrytShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000050 /* GrytBroadcast.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GrytBroadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000060 /* thumbs */ = {isa = PBXFileReference; lastKnownFileType = folder; name = thumbs; path = "../../crates/gryt-core/data/chat-themes/thumbs"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -172,6 +174,7 @@
 				A10000000000000000000041 /* Notify */,
 				A10000000000000000000031 /* Share */,
 				A10000000000000000000051 /* Broadcast */,
+				A10000000000000000000060 /* thumbs */,
 				A10000000000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -364,6 +367,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000061 /* thumbs in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -514,6 +518,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Gryt uses the camera for video in calls, and to scan a link code or your recovery code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Gryt checks it's you before it sends your identity to a new device.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Gryt looks for servers on your Wi-Fi when you ask it to.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Gryt saves the pictures you choose to your photos.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Gryt uses the microphone so you can talk in voice channels.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -539,6 +544,7 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Gryt uses the camera for video in calls, and to scan a link code or your recovery code.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Gryt checks it's you before it sends your identity to a new device.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Gryt looks for servers on your Wi-Fi when you ask it to.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Gryt saves the pictures you choose to your photos.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Gryt uses the microphone so you can talk in voice channels.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

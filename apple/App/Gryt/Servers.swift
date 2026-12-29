@@ -2,6 +2,7 @@ import AuthenticationServices
 import AVFAudio
 import Foundation
 import Gryt
+import Network
 import Observation
 import UIKit
 
@@ -22,6 +23,11 @@ struct JoinedServer: Codable, Equatable, Identifiable {
     var name: String
     var secure: Bool?
     var id: String { host }
+}
+
+struct DmFiles: Equatable {
+    let id: String
+    let paths: [String]
 }
 
 enum ConnectionStatus: Equatable {
@@ -81,7 +87,11 @@ final class ServerConnection {
     var status = ConnectionStatus.connecting
     var online = false
     var channels: [Channel] = []
-    var members: [Member] = []
+    var kinds: [ChannelKind] = []
+    var sidebar: [SidebarRow] = []
+    var posters: [String: ChannelPoster] = [:]
+    var members: [Member] = [] { didSet { people = Dictionary(members.map { ($0.id, $0) }) { a, _ in a } } }
+    private(set) var people: [String: Member] = [:]
     var messages: [String: [Message]] = [:]
     var loaded: Set<String> = []
     var pins: [String: [Message]] = [:]
@@ -90,23 +100,41 @@ final class ServerConnection {
     var pendingDrafts: [String: String] = [:]
     var filesSent: [String: FilesSent] = [:]
     var linkCards: [String: LinkCard?] = [:]
+    @ObservationIgnored var invite: String?
     var cards: [String: MemberCardArt] = [:]
-    var mine: Member? { members.first { $0.id == me } }
+    var mine: Member? { me.flatMap { people[$0] } }
     func emojiPicture(_ src: String) -> URL? {
         src.count > 2 && src.hasPrefix(":") && src.hasSuffix(":") ? customEmojis[String(src.dropFirst().dropLast())] : nil
     }
 
-    func picture(of id: String?) -> URL? { members.first { $0.id == id }?.picture.flatMap(URL.init(string:)) }
-    var conversations: [Conversation] = []
+    // Somebody who left the server is still in their conversations.
+    func picture(of id: String?) -> URL? {
+        guard let id else { return nil }
+        return (people[id]?.picture ?? met[id]).flatMap(URL.init(string:))
+    }
+    var conversations: [Conversation] = [] {
+        didSet { met = Dictionary(conversations.flatMap { c in ([c.other].compactMap { $0 } + c.members).compactMap { p in p.picture.map { (p.id, $0) } } }) { a, _ in a } }
+    }
+    private var met: [String: String] = [:]
+    // Nil until the server says, and a server too old to remember never does.
+    var ownerTourSeen: Bool?
+    var dmHits: (query: String, hits: [DmHit]) = ("", [])
+    @ObservationIgnored var onInbox: (Inbox) -> Void = { _ in }
     var dms: [String: [Message]] = [:]
     private var opened: [String: String] = [:]
     @ObservationIgnored private var opening: Set<String> = []
     var dmLoaded: Set<String> = []
+    var dmOlder: Set<String> = []
+    var dmParents: [String: [Message]] = [:]
+    var dmImporters: [String: Set<String>] = [:]
+    var dmPictures: [String: [MessageFile]] = [:]
+    @ObservationIgnored private var dmAsking: Set<String> = []
     var discord = DiscordImport()
     var threads: [String: ThreadSummary] = [:]
     var thread: OpenThread? {
         didSet { if thread == nil, oldValue != nil { ask(.threadClose) } }
     }
+    var chain: ReplyChain?
     var threadUnread: [String: Int] = [:]
     var unread = Unread()
     var notifyMenu: NotifyMenu?
@@ -114,6 +142,9 @@ final class ServerConnection {
     var scopeChannel: Channel?
     @ObservationIgnored var pendingRoot: String?
     var forum: ForumView?
+    var readme: ReadmeView?
+    var readmeEdit: ReadmeEdit?
+    var readmePage: String?
     var composingTopic = false
     var dmStates: [String: DmState] = [:]
     var mlsReports = false
@@ -134,12 +165,18 @@ final class ServerConnection {
     var openedAt: OpenAt?
     var notifyFromChannel = false
     var dmModes: [String: DmMode] = [:]
+    var dmFiles: [String: DmFiles] = [:]
+    var cameraWanted = false
     var dmNotices: [String: DmNotice] = [:]
     var reachable: Set<String>?
     var mlsReady = false
     var friends: [Person] = []
+    var blocked: [Person] = []
+    // What a blocked person writes in a shared chat stays out of sight, as on desktop.
+    func unblocked(_ list: [Message]) -> [Message] { blocked.isEmpty ? list : list.filter { m in !blocked.contains { $0.id == m.senderId } } }
     var unconfirmed: [Person] = []
     var incoming: [Person] = []
+    var messageRequests: [MessageRequest] = []
     var held: HeldSend?
     var privateDrafts: [String: String] = [:]
     var returned: [String: String] = [:]
@@ -162,6 +199,7 @@ final class ServerConnection {
     private(set) var openChannel: String?
     var onName: (String) -> Void = { _ in }
     var onChatError: (String) -> Void = { _ in }
+    var onThemeWorn: (String?) -> Void = { _ in }
     var onApproveAsk: (ApproveAsk) -> Void = { _ in }
     var onOpenDm: (String) -> Void = { _ in }
     var onCallEnded: (String, String?) -> Void = { _, _ in }
@@ -200,7 +238,7 @@ final class ServerConnection {
         dmNotices = [:]
         session.onVideo { VideoFeed.shared.frame(user: $0, track: $1, codec: $2, data: $3) }
         let env = ProcessInfo.processInfo.environment
-        try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"]))
+        try? session.send(.connect(host: server.host, secure: server.secure, nickname: env["GRYT_DEV_NICKNAME"], secret: env["GRYT_DEV_SEED"], invite: invite))
         setContactPrefs(contact)
         listener = Task { [weak self] in
             for await event in session.events {
@@ -231,6 +269,14 @@ final class ServerConnection {
         try? session?.send(.videoWatch(user: user, track: track, on: on))
     }
 
+    private func connected() {
+        call?.phase = .connected
+        if cameraWanted {
+            cameraWanted = false
+            setCamera(on: true) { [weak self] in self?.onChatError($0) }
+        }
+    }
+
     func setCamera(on: Bool, front: Bool = true, failed: @escaping (String) -> Void = { _ in }) {
         guard call != nil, let session, let me else { return }
         call?.front = front
@@ -244,7 +290,7 @@ final class ServerConnection {
     }
 
     func open(_ channelId: String) {
-        if openChannel != channelId { thread = nil }
+        if openChannel != channelId { (thread, chain) = (nil, nil) }
         openChannel = channelId
         try? session?.send(.join(conversationId: channelId))
         fetchPins(channelId)
@@ -256,17 +302,19 @@ final class ServerConnection {
 
     func close(_ channelId: String) {
         if openChannel == channelId { openChannel = nil }
+        if chain?.conversationId == channelId { chain = nil }
         try? session?.send(.channelClose(conversationId: channelId))
     }
 
-    func preview(_ url: String, in conversationId: String) {
-        try? session?.send(.linkPreview(url: url, conversationId: conversationId))
+    @ObservationIgnored var cardsAsked: Set<String> = []
+    func preview(_ url: String, in conversationId: String, hosts: [String], theme: String?, open: Bool = false) {
+        try? session?.send(.linkPreview(url: url, conversationId: conversationId, hosts: hosts, theme: theme, open: open))
     }
 
     // A sealed picture or video opens into the cache the first time it's drawn, and draws from there.
     func opened(_ files: [MessageFile]?) -> [MessageFile]? {
         files?.map { f in
-            guard f.sealed == true, f.state == "image" || f.state == "video" else { return f }
+            guard f.sealed == true, ["image", "video", "voice"].contains(f.state) else { return f }
             guard let url = opened[f.id] else {
                 if opening.insert(f.id).inserted {
                     try? session?.send(.openFile(id: f.id, dir: FileManager.default.temporaryDirectory.appendingPathComponent("sealed").path))
@@ -367,6 +415,7 @@ final class ServerConnection {
     }
 
     func send(_ text: String, to channelId: String, files: [OutgoingFile] = [], replyTo: String? = nil, threadId: String? = nil) {
+        if threadId == nil { toPresent(channelId) }
         try? session?.send(.send(conversationId: channelId, text: text, files: files, replyTo: replyTo, threadId: threadId))
     }
 
@@ -394,8 +443,18 @@ final class ServerConnection {
     }
 
     func openDm(_ conversation: Conversation) {
-        try? session?.send(.dmHistory(conversationId: conversation.id))
+        refreshDm(conversation.id)
         if let peer = conversation.other?.id { try? session?.send(.dmMode(conversationId: conversation.id, peer: peer)) }
+    }
+
+    // What's shown already stays, and anything newer comes with it.
+    func refreshDm(_ id: String, through: String? = nil) {
+        try? session?.send(.dmHistory(conversationId: id, from: dms[id]?.first?.messageId, through: through))
+    }
+
+    func olderDm(_ id: String) {
+        guard dmOlder.contains(id), dmAsking.insert(id).inserted else { return }
+        try? session?.send(.dmHistory(conversationId: id, from: dms[id]?.first?.messageId, older: true))
     }
 
     func startDm(with serverUserId: String) {
@@ -409,6 +468,21 @@ final class ServerConnection {
         dms[conversationId, default: []].append(echo(id, conversationId, text, replyTo))
         dmStates[id] = .sending
         try? session?.send(.dmSend(conversationId: conversationId, id: id, text: text, replyTo: replyTo))
+    }
+
+    func sendDm(_ text: String, files: [OutgoingFile], to conversationId: String, replyTo: String?) {
+        let id = UUID().uuidString.lowercased()
+        dmFiles[conversationId] = DmFiles(id: id, paths: files.map(\.path))
+        ask(.dmSend(conversationId: conversationId, id: id, text: text, replyTo: replyTo, files: files))
+    }
+
+    // The composer keeps the files until the message is out, so a failure can be tried again.
+    private func dmFilesDone(_ conversationId: String, id: String? = nil, error: String?) -> Bool {
+        guard let sent = dmFiles[conversationId], id == nil || sent.id == id else { return false }
+        dmFiles[conversationId] = nil
+        if error == nil { sent.paths.forEach { try? FileManager.default.removeItem(atPath: $0) } }
+        filesSent[conversationId] = FilesSent(error: error)
+        return true
     }
 
     func sendGroup(_ text: String, to conversationId: String, replyTo: String? = nil) {
@@ -425,9 +499,15 @@ final class ServerConnection {
         messages[conversationId]?.removeAll { $0.messageId == id }
     }
 
-    func retrySend(_ m: Message, group: Bool) {
+    // Deleted, so no message box can edit or answer it.
+    private func forget(_ id: String) {
+        editing = editing.filter { $0.value.messageId != id }
+        replying = replying.filter { $0.value.messageId != id }
+    }
+
+    func retrySend(_ m: Message) {
         discardSend(m.messageId, in: m.conversationId)
-        if group { sendGroup(m.text, to: m.conversationId, replyTo: m.replyTo) } else { sendDm(m.text, to: m.conversationId, replyTo: m.replyTo) }
+        if dms[m.conversationId] == nil { sendGroup(m.text, to: m.conversationId, replyTo: m.replyTo) } else { sendDm(m.text, to: m.conversationId, replyTo: m.replyTo) }
     }
 
     private func echo(_ id: String, _ conversationId: String, _ text: String, _ replyTo: String?) -> Message {
@@ -444,7 +524,7 @@ final class ServerConnection {
             try? session?.send(.groupSend(conversationId: h.conversationId, id: h.id, text: h.text, plaintextOk: true, replyTo: replyTo))
         } else {
             messages[h.conversationId]?.removeAll { $0.messageId == h.id }
-            (dmStates[h.id], returned[h.conversationId]) = (nil, h.text)
+            (dmStates[h.id], returned[chain?.key ?? h.conversationId]) = (nil, h.text)
             echoes.remove(h.id)
         }
     }
@@ -455,6 +535,12 @@ final class ServerConnection {
 
     func confirmFriend(_ serverUserId: String) {
         try? session?.send(.friendConfirm(serverUserId: serverUserId))
+    }
+
+    // Accepting opens the chat once the server hands it over.
+    func answer(_ request: MessageRequest, accept: Bool) {
+        if accept { dmWanted = request.id }
+        try? session?.send(.messageRequest(conversationId: request.id, accept: accept))
     }
 
     func createGroup(_ memberIds: [String]) {
@@ -551,6 +637,10 @@ final class ServerConnection {
         conversations.first { $0.id == conversationId }?.title ?? fallback
     }
 
+    func findDms(_ query: String) {
+        if query.isEmpty { dmHits = ("", []) } else { try? session?.send(.dmFind(query: query)) }
+    }
+
     func askReachable() {
         try? session?.send(.reachable(ids: members.map(\.id)))
     }
@@ -583,6 +673,7 @@ final class ServerConnection {
         case let .memberCard(art): cards[art.memberId] = art
         case let .fileOpened(id, path):
             if let path { opened[id] = URL(fileURLWithPath: path).absoluteString } else { opening.remove(id) }
+        case let .fileLink(url, fresh): ServerFiles.shared.answer(url, fresh.flatMap(URL.init(string:)))
         case let .sound(name): onSound(name)
         case let .ready(name, me):
             status = .ready
@@ -605,7 +696,8 @@ final class ServerConnection {
         case let .customEmojis(list): customEmojis = Dictionary(list.compactMap { e in URL(string: e.url).map { (e.name, $0) } }) { a, _ in a }
         case let .emojiResults(query, items): emojiResults = (query, items)
         case let .mentionCandidates(requestId, items): mentionCandidates = (requestId, items)
-        case let .channels(list, may, roles):
+        case let .channels(list, may, roles, kinds):
+            self.kinds = kinds
             serverMay = may
             pollRoles = roles
             let changed = list.map(\.id) != channels.map(\.id)
@@ -657,8 +749,7 @@ final class ServerConnection {
             if thread?.root?.messageId == id { thread?.root = nil }
             messages[conversationId]?.removeAll { $0.messageId == id }
             pins[conversationId]?.removeAll { $0.messageId == id }
-            if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
-            if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
+            forget(id)
         case let .threads(kind, list): threadsChanged(kind, list)
         case let .notifyMenu(menu): notifyMenu = menu
         case let .scope(view): scope = view
@@ -668,6 +759,8 @@ final class ServerConnection {
         case let .forum(view):
             if view.created == true { composingTopic = false }
             forum = view
+        case let .readme(view): readme = view
+        case let .readmeNews(news): readmeNews(news)
         case let .threadHistory(t, root, list, hasMore, older):
             guard var open = thread, open.summary.threadId == t.threadId else { break }
             if older { open.replies.insert(contentsOf: list, at: 0) } else { (open.root, open.replies) = (root, list) }
@@ -689,6 +782,7 @@ final class ServerConnection {
             mlsReports = taken
         case let .chatError(message?):
             onChatError(message)
+        case let .themeWorn(error): onThemeWorn(error)
         case let .dropped(_, _, gaveUp):
             lost(gaveUp: gaveUp)
         case .crashed:
@@ -701,13 +795,23 @@ final class ServerConnection {
             status = .error(code: code ?? "refused", message: message)
         case let .dms(list):
             conversations = list
-            if let wanted = dmWanted, let match = list.first(where: { $0.kind != "group" && $0.other?.id == wanted }) {
+            if let wanted = dmWanted, let match = list.first(where: { $0.id == wanted || $0.kind != "group" && $0.other?.id == wanted }) {
                 dmWanted = nil
                 onOpenDm(match.id)
             }
-        case let .dmHistory(conversationId, list, pending):
+        case let .dmFound(query, hits): dmHits = (query, hits)
+        case let .notices(inbox): onInbox(inbox)
+        case let .ownerTour(seen): ownerTourSeen = seen
+        case let .dmPictures(conversationId, files): dmPictures[conversationId] = files
+        case let .dmHistory(conversationId, page):
+            let (list, pending) = (page.messages, page.pending)
+            let row = { (m: DirectMessage) in Message(conversationId: conversationId, messageId: m.id, senderId: m.senderId, nickname: nil, text: m.text, links: m.links, createdAt: m.createdAt, blocks: m.blocks, files: m.files, reactions: m.reactions).replying(m.replyTo, m.quote).marked(edited: m.edited, draft: m.draft, imported: m.importedFrom) }
+            dmAsking.remove(conversationId)
+            if page.hasOlder { dmOlder.insert(conversationId) } else { dmOlder.remove(conversationId) }
+            dmParents[conversationId] = page.parents.map(row)
+            dmImporters[conversationId] = Set(page.importers)
             let failed = (dms[conversationId] ?? []).filter { if case .failed = dmStates[$0.messageId] { true } else { false } }
-            dms[conversationId] = list.map { Message(conversationId: conversationId, messageId: $0.id, senderId: $0.senderId, nickname: nil, text: $0.text, links: $0.links, createdAt: $0.createdAt, blocks: $0.blocks, files: $0.files, reactions: $0.reactions).replying($0.replyTo, $0.quote).marked(edited: $0.edited, draft: $0.draft, imported: $0.importedFrom) }
+            dms[conversationId] = list.map(row)
                 + pending.map { Message(conversationId: conversationId, messageId: $0.id, senderId: me, nickname: nil, text: $0.text, links: $0.links, createdAt: $0.createdAt, blocks: $0.blocks).replying($0.replyTo, $0.quote) }
             for waiting in pending { dmStates[waiting.id] = .waiting }
             dms[conversationId, default: []] += failed.filter { f in !list.contains { $0.id == f.messageId } }
@@ -717,10 +821,11 @@ final class ServerConnection {
                 dms[conversationId, default: []].append(Message(conversationId: conversationId, messageId: message.id, senderId: message.senderId, nickname: nil, text: message.text, links: message.links, createdAt: message.createdAt, blocks: message.blocks, files: message.files).replying(message.replyTo, message.quote).marked(edited: nil, draft: message.draft, imported: message.importedFrom))
             }
             if let notice = message.notice, message.senderId != me {
-                onNotice(Notice(channel: nil, sender: members.first { $0.id == message.senderId }?.name ?? "", text: notice.text, sound: notice.sound))
+                onNotice(Notice(channel: nil, sender: people[message.senderId]?.name ?? "", text: notice.text, sound: notice.sound))
             }
         case let .dmSent(conversationId, id, text, createdAt, blocks, replyTo, quote, draft, links):
             dmStates[id] = nil
+            if dmFilesDone(conversationId, id: id, error: nil) { refreshDm(conversationId) }
             if let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id }) {
                 dms[conversationId]?[i].draft = draft
                 dms[conversationId]?[i].links = links
@@ -738,15 +843,15 @@ final class ServerConnection {
             guard let i = dms[conversationId]?.firstIndex(where: { $0.messageId == id && $0.senderId == (senderId ?? me) }) else { break }
             if kind == "delete" {
                 dms[conversationId]?.remove(at: i)
-                if editing[conversationId]?.messageId == id { editing[conversationId] = nil }
-                if replying[conversationId]?.messageId == id { replying[conversationId] = nil }
+                forget(id)
             } else if kind == "edit", let text, let old = dms[conversationId]?[i] {
                 dms[conversationId]?[i] = Message(conversationId: conversationId, messageId: id, senderId: old.senderId, nickname: nil, text: text, links: links, createdAt: old.createdAt, blocks: blocks, files: old.files, reactions: old.reactions)
                     .replying(old.replyTo, quote).marked(edited: true, draft: draft)
             }
         case let .dmWaiting(_, id):
             dmStates[id] = .waiting
-        case let .dmFailed(_, id, error):
+        case let .dmFailed(conversationId, id, error):
+            if dmFilesDone(conversationId, id: id, error: sendFailure(error)) { break }
             dmStates[id] = .failed(error)
             echoes.remove(id)
         case let .groupSent(_, id):
@@ -758,6 +863,8 @@ final class ServerConnection {
             dmModes[conversationId] = DmMode(mode: mode, reason: reason)
         case let .friends(confirmed, unconfirmed, incoming):
             (friends, self.unconfirmed, self.incoming) = (confirmed, unconfirmed, incoming)
+        case let .messageRequests(list): messageRequests = list
+        case let .blocks(list): blocked = list
         case let .mlsReady(deviceId):
             mlsReady = true
             mlsDevice = deviceId
@@ -779,12 +886,14 @@ final class ServerConnection {
             reachable = Set(ids)
         case let .identityRefused(_, message):
             status = .refused(message)
-        case let .sidebar(voice):
-            voiceSeats = voice
+        case let .sidebar(rows):
+            sidebar = rows
+            voiceSeats = Dictionary(rows.compactMap(\.channel).map { ($0.id, $0.voice) }) { a, _ in a }
+        case let .channelPoster(poster): posters[poster.channelId] = poster
         case .voiceGranted:
             if call?.phase == .asking { call?.phase = .connecting }
         case let .voiceStarted(ok):
-            if ok { call?.phase = .connected } else { callFailed("The voice engine didn’t start.") }
+            if ok { connected() } else { callFailed("The voice engine didn’t start.") }
             if ok, call?.since == nil { call?.since = .now }
         case let .voiceReport(speaking, micSpeaking):
             guard call != nil else { break }
@@ -793,7 +902,7 @@ final class ServerConnection {
         case .voiceReconnecting:
             if call != nil { call?.phase = .connecting }
         case .voiceResumed:
-            if call?.phase == .connecting { call?.phase = .connected }
+            if call?.phase == .connecting { connected() }
         case let .voiceFailed(message):
             callFailed(message)
         case let .voiceDropped(message):
@@ -830,6 +939,7 @@ final class ServerConnection {
         case let .moderationDone(message), let .reportUser(_, message):
             onChatError(message)
         case let .filesSent(conversationId, error):
+            if dmFilesDone(conversationId, error: error) { break }
             if let key = pendingDrafts.removeValue(forKey: conversationId), error == nil {
                 UserDefaults.standard.removeObject(forKey: key)
             }
@@ -853,7 +963,7 @@ final class ServerConnection {
                 discord.done = done
             }
         case let .dmImported(conversationId):
-            try? session?.send(.dmHistory(conversationId: conversationId))
+            refreshDm(conversationId)
         case let .pictureSaved(error):
             pictureSaving = false
             if let error { onChatError(error) }
@@ -866,10 +976,10 @@ final class ServerConnection {
 }
 
 enum Tab: String, CaseIterable {
-    case server, messages, search, you
+    case server, messages, notices, you
 }
 
-struct DmTarget: Equatable {
+struct DmTarget: Hashable {
     var host: String
     var id: String
 }
@@ -894,9 +1004,24 @@ final class Shell {
     var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
     var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
     var tourSeen: Bool { didSet { UserDefaults.standard.set(tourSeen, forKey: "gryt.onboardingTour") } }
-    var ownerTourSeen: Bool { didSet { UserDefaults.standard.set(ownerTourSeen, forKey: "gryt.ownerTour") } }
+    var termsWaiting: (() -> Void)?
+    var playingLink: UUID?
+    var loadedLinks: Set<String> = []
+    // The link whose Load was just tapped. A post, or one with no picture to show first, opens at once.
+    var openedLink: String?
     var touring: TourKind?
+    var tourAsks = false
+
+    var linking: Bool { linkRole != nil && !["done", "ended"].contains(link?.phase ?? "") }
+
+    // A tour takes the whole screen, so it waits for the server's own page with nothing else going on.
+    var tourDue: TourKind? {
+        guard welcomeSeen, foreground, tab == .server, touring == nil, !linking, pushAsking == nil, openChannel == nil, !settingsOpen, let connection, connection.status == .ready else { return nil }
+        if !tourSeen { return .first }
+        return connection.rights?.owner == true && connection.ownerTourSeen == false ? .owner : nil
+    }
     var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
+    var language: String { didSet { UserDefaults.standard.set(language, forKey: "gryt.language"); speak() } }
     let micCheck = MicCheck()
     var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
     var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
@@ -916,16 +1041,28 @@ final class Shell {
             try? you?.send(.theme(id: themeId))
         }
     }
+    var showDmThemes: Bool { didSet { UserDefaults.standard.set(showDmThemes, forKey: "gryt.dmThemes") } }
+    var dmDraft: DmDraft? { didSet { if dmDraft == nil { making = nil } } }
+    var making: ThemeMaking?
+    var themePrompt = ""
+    var recordings: [String: VoiceRecorder] = [:]
+    let voicePlayer = VoicePlayer()
+    var dmThemes: [DmThemeSection] = []
+    var dmPictures: [DmArtId: UIImage] = [:]
+    @ObservationIgnored var dmAsked: Set<DmArtId> = []
+    @ObservationIgnored var dmLarge: [DmArtId] = []
+    @ObservationIgnored let network = NWPathMonitor()
     var themePresets: [ThemeCollection] = []
     var yourThemes: [ThemeCollection.Entry] = []
     var themeReading: ThemeReading?
     var importingTheme = false
     var themeEditor: ThemeEditor?
     var notify: NotifyPrefs?
-    var themeName: String { (themePresets.flatMap(\.themes) + yourThemes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
+    var themeName: String { Palette.shared.chat?.name ?? (themePresets.flatMap(\.themes) + yourThemes).first { $0.id == (themeId ?? "preset:gryt") }?.name ?? "Gryt" }
 
     func loadThemePresets() {
         if themePresets.isEmpty { try? you?.send(.themePresets) }
+        if dmThemes.isEmpty { try? you?.send(.dmThemes) }
     }
 
     func readTheme(_ input: String) { try? you?.send(.themeRead(input: input)) }
@@ -960,21 +1097,40 @@ final class Shell {
     var membersOpen = false
     var settingsOpen = false
     var settingsPath: [AdminPage] = []
-    var moderating: Moderating?
     var menuFor: JoinedServer?
+    var channelEditing: ChannelEditing?
     var toast: Toast?
     var approveAsks: [(host: String, ask: ApproveAsk)] = []
-    var openChannels: [String: String] = [:] { didSet { lastChannels.merge(openChannels) { $1 } } }
+    var openChannels: [String: String] = [:] {
+        didSet {
+            lastChannels.merge(openChannels) { $1 }
+            for (host, id) in openChannels where oldValue[host] != id { readInbox(host, id) }
+        }
+    }
     var lastChannels: [String: String] { didSet { UserDefaults.standard.set(lastChannels, forKey: "gryt.lastChannels") } }
-    var openDm: DmTarget?
+    var closedFolders: [String: [String]] { didSet { UserDefaults.standard.set(closedFolders, forKey: "gryt.closedFolders") } }
+    var openDm: DmTarget? { didSet { if let openDm { readDm(openDm) } } }
+    var jumpTo: Spot?
+    var requestsOpen = false
+    var messageRequestsOpen = false
+    var friendsOpen = false
+    var heldDm: HeldRow?
+    var inbox = Inbox() { didSet { unreadInbox = Set(unreadItems.compactMap { i in i.conversationId.map { DmTarget(host: i.host, id: $0) } }) } }
+    private(set) var unreadInbox: Set<DmTarget> = []
+    var pinnedDms: [String] { didSet { UserDefaults.standard.set(pinnedDms, forKey: "gryt.pinnedDms") } }
+    var unreadDms: [String] { didSet { UserDefaults.standard.set(unreadDms, forKey: "gryt.unreadDms") } }
+    // Hidden until somebody writes: the key, and when the last message was.
+    var hiddenDms: [String: String] { didSet { UserDefaults.standard.set(hiddenDms, forKey: "gryt.hiddenDms") } }
     var newMessageOpen = false
     var share: IncomingShare?
     var pushToken: String? { didSet { if let pushToken { registerPush(pushToken) } } }
     var pushAsks: [String] = []
     var background = false { didSet { connections.values.forEach { $0.setBackground(background) } } }
-    var friendsTab = false
     var groupSettings: DmTarget?
     var card: CardOpen?
+    func openCard(_ id: String?, _ connection: ServerConnection) {
+        if let member = connection.members.first(where: { $0.id == id }) { card = CardOpen(host: connection.server.host, member: member) }
+    }
     var callOpen = false
     var foreground = true
     var nickname: String?
@@ -1001,6 +1157,7 @@ final class Shell {
     private var approving = false
     var link: Pairing?
     var linkMatched = false
+    var linkSteps: [LinkStep] = []
     var linkRole: LinkRole?
     var linkQr: UIImage?
     private var linkHosts: [String] = []
@@ -1008,6 +1165,22 @@ final class Shell {
     private var pairingListener: Task<Void, Never>?
     let systemCalls = SystemCalls()
     private(set) var connections: [String: ServerConnection] = [:]
+    static let termsVersion = "2026-09-03"
+
+    // Runs now if this phone has agreed to the current terms, else after Agree.
+    func whenTermsAgreed(_ then: @escaping () -> Void) {
+        let held = UserDefaults.standard.dictionary(forKey: "gryt.terms")?["version"] as? String
+        if let held, held >= Self.termsVersion { return then() }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        termsWaiting = then
+    }
+
+    func agreeToTerms() {
+        UserDefaults.standard.set(["version": Self.termsVersion, "agreedAt": Date.now.ISO8601Format()], forKey: "gryt.terms")
+        let then = termsWaiting
+        termsWaiting = nil
+        then?()
+    }
 
     init() {
         let defaults = UserDefaults.standard
@@ -1015,39 +1188,66 @@ final class Shell {
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
         tourSeen = defaults.bool(forKey: "gryt.onboardingTour")
-        ownerTourSeen = defaults.bool(forKey: "gryt.ownerTour")
         appearance = defaults.string(forKey: "gryt.appearance") ?? "system"
+        language = defaults.string(forKey: "gryt.language") ?? "system"
+        pinnedDms = defaults.stringArray(forKey: "gryt.pinnedDms") ?? []
+        unreadDms = defaults.stringArray(forKey: "gryt.unreadDms") ?? []
+        hiddenDms = defaults.dictionary(forKey: "gryt.hiddenDms") as? [String: String] ?? [:]
+        closedFolders = defaults.dictionary(forKey: "gryt.closedFolders") as? [String: [String]] ?? [:]
         lastChannels = defaults.dictionary(forKey: "gryt.lastChannels") as? [String: String] ?? [:]
         pushToTalk = defaults.bool(forKey: "gryt.pushToTalk")
         playSounds = defaults.object(forKey: "gryt.sounds") as? Bool ?? true
         messageLayout = defaults.string(forKey: "gryt.messageLayout") ?? "bubbles"
         ownSide = defaults.string(forKey: "gryt.ownSide") ?? "right"
-        trustedPictureHosts = defaults.stringArray(forKey: "gryt.trustedPictureHosts") ?? []
+        trustedPictureHosts = defaults.stringArray(forKey: "gryt.trustedPictureHosts") ?? ["youtube-nocookie.com", "twitch.tv"]
         authIssuer = defaults.string(forKey: "gryt.authIssuer") ?? ""
         authIdentity = defaults.string(forKey: "gryt.authIdentity") ?? ""
         themeId = defaults.string(forKey: "gryt.theme")
+        showDmThemes = defaults.object(forKey: "gryt.dmThemes") as? Bool ?? true
         contact = (defaults.data(forKey: "gryt.contactPrefs")).flatMap { try? JSONDecoder().decode(ContactPrefs.self, from: $0) } ?? ContactPrefs()
         switch defaults.string(forKey: "devOpen") {
         case "switcher": switcherOpen = true
         case "add": addServerOpen = true
+        case "requests": (tab, messageRequestsOpen) = (.notices, true)
+        case "channel": openChannels = lastChannels
         case let open?: tab = Tab(rawValue: open) ?? .server
         case nil: break
         }
+        speak()
+        NotificationCenter.default.addObserver(forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.speak() } }
         if activeHost == nil || !servers.contains(where: { $0.host == activeHost }) { activeHost = servers.first?.host }
-        servers.forEach(connect)
+        servers.forEach { connect($0) }
         systemCalls.shell = self
+        ServerFiles.shared.ask = { [weak self] url in
+            let host = [url.host(), url.port.map(String.init)].compactMap { $0 }.joined(separator: ":")
+            guard let there = self?.connections[host], there.status == .ready else { return false }
+            there.ask(.fileLink(url: url.absoluteString))
+            return true
+        }
+        voicePlayer.quiet = { [weak self] in self?.inCall != nil }
         startYou()
+    }
+
+    private func speak() {
+        #if DEBUG
+        Lang.set(language, unfinished: true)
+        #else
+        Lang.set(language)
+        #endif
     }
 
     private func startYou() {
         guard let session = try? GrytSession(storage: .app) else { return }
         you = session
+        if network.queue == nil { network.start(queue: .global()) }
         youListener = Task { [weak self] in
             for await event in session.events { self?.applyYou(event) }
         }
         if let dev = ProcessInfo.processInfo.environment["GRYT_DEV_NICKNAME"] { named(dev) } else { try? session.send(.profile) }
         try? session.send(.account)
         try? session.send(.notifyPrefs)
+        askInbox()
+        try? session.send(.themeStore(dir: URL.cachesDirectory.appending(path: "themes").path, previews: Bundle.main.path(forResource: "thumbs", ofType: nil)))
         try? session.send(.theme(id: themeId))
         try? session.send(.themePresets)
     }
@@ -1062,15 +1262,28 @@ final class Shell {
             if let error { show(error) }
             if changed { connections.values.forEach { $0.reconnect() } }
         case let .accountSignIn(url): openSignIn(url)
-        case let .theme(id, _, _, error?) where id == themeId:
+        case let .theme(id, _, _, _, error?) where id == themeId:
             show(error)
             themeId = nil
-        case let .theme(id, dark, light, nil) where id == themeId: Palette.shared.apply(dark: dark, light: light)
+        case let .theme(id, dark, light, chat, nil) where id == themeId: Palette.shared.apply(dark: dark, light: light, chat: chat)
+        case let .dmThemes(sections, prompt): (dmThemes, themePrompt) = (sections, prompt)
+        case let .themeMade(theme, leads, error): themeMade(theme, leads, error)
+        case let .themeTurned(path, ok): themeTurned(path, ok)
+        case let .dmArt(key, width, height, png, path):
+            let id = DmArtId(key: key, width: width, height: height)
+            Task {
+                let image = await Task.detached { () -> UIImage? in
+                    let image = png.flatMap { UIImage(data: $0) } ?? path.flatMap(UIImage.init(contentsOfFile:))
+                    return id.fills ? image?.preparingForDisplay() : image
+                }.value
+                if let image { gotDmArt(id, image) } else { dmAsked.remove(id) }
+            }
         case let .themePresets(list, yours):
             themePresets = list
             yourThemes = yours
         case let .themeRead(name, swatches, error): themeReading = ThemeReading(name: name, swatches: swatches, error: error)
         case let .notifyPrefs(prefs): notify = prefs
+        case let .notices(inbox): gotInbox(inbox)
         case let .micLevel(db, _): micCheck.push(db)
         case let .themeEditor(editor, edited):
             themeEditor = editor
@@ -1091,6 +1304,7 @@ final class Shell {
             restoreError = ok ? nil : message
             connections.values.forEach { $0.reconnect() }
             if ok {
+                tourSeen = true
                 restores += 1
                 show("Restored", "Gryt is joining your servers with it now.")
             }
@@ -1255,7 +1469,7 @@ final class Shell {
         }
         pairingListener?.cancel()
         pairing?.stop()
-        (pairing, linkRole, link, linkQr, linkHosts) = (nil, nil, nil, nil, [])
+        (pairing, linkRole, link, linkQr, linkHosts, linkSteps) = (nil, nil, nil, nil, [], [])
     }
 
     private func applyPairing(_ event: Event) {
@@ -1273,8 +1487,11 @@ final class Shell {
                 }
             }
         case let .art("qr", _, png?): linkQr = UIImage(data: png)
+        case let .linkSteps(steps): linkSteps = steps
         case .linkCommitting: linkCommitted = true
         case let .linkCommit(linked):
+            // Somebody with another device has been shown around already.
+            tourSeen = true
             linkCommitted = true
             linkHosts = linked.map(\.host)
             try? you?.send(.account)
@@ -1296,6 +1513,7 @@ final class Shell {
     private func sendReady(force: Bool) {
         guard link?.phase == "joining", !linkHosts.isEmpty else { return }
         let devices = linkHosts.compactMap { host in connections[host]?.mlsDevice.map { LinkedDevice(host: host, deviceId: $0) } }
+        try? pairing?.send(.linkJoined(count: devices.count))
         guard force || devices.count == linkHosts.count else { return }
         linkHosts = []
         try? pairing?.send(.linkReady(devices: devices))
@@ -1397,22 +1615,22 @@ final class Shell {
     }
 
     func add(_ input: String) {
-        var host = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        var secure: Bool?
-        for (scheme, isSecure) in [("https://", true), ("http://", false), ("wss://", true), ("ws://", false)] where host.lowercased().hasPrefix(scheme) {
-            host = String(host.dropFirst(scheme.count))
-            secure = isSecure
-        }
-        while host.hasSuffix("/") { host.removeLast() }
-        guard !host.isEmpty else { return show("Type an address first") }
-        if !servers.contains(where: { $0.host == host }) {
-            let server = JoinedServer(host: host, name: host, secure: secure)
-            servers.append(server)
-            connect(server)
-        }
-        activeHost = host
+        guard let typed = Tour.server(input), !typed.host.isEmpty else { return show("Type an address first") }
+        join(typed.host, code: typed.code, secure: typed.secure)
+        activeHost = typed.host
         addServerOpen = false
         tab = .server
+    }
+
+    private func join(_ host: String, name: String? = nil, code: String, secure: Bool?) {
+        if !servers.contains(where: { $0.host == host }) {
+            let server = JoinedServer(host: host, name: name ?? host, secure: secure)
+            servers.append(server)
+            connect(server, invite: code.isEmpty ? nil : code)
+        } else if !code.isEmpty, let c = connections[host], c.status != .ready {
+            c.invite = code
+            c.reconnect()
+        }
     }
 
     var openChannel: String? { activeHost.flatMap { openChannels[$0] } }
@@ -1420,13 +1638,14 @@ final class Shell {
 
     var inCall: ServerConnection? { connections.values.first { $0.call != nil } }
 
-    func startCall(_ connection: ServerConnection, _ conversation: Conversation) {
+    func startCall(_ connection: ServerConnection, _ conversation: Conversation, video: Bool = false) {
         if connection.calling?.conversationId == conversation.id { return leaveCall() }
         callOpen = true
         guard connection.call?.channelId != conversation.id else { return }
         withMic { [self] in
             let was = inCall?.call
             inCall?.leaveVoice()
+            connection.cameraWanted = video
             connection.ring(conversation.id)
             connection.joinVoice(conversation.id, name: conversation.title, conversation: true, muted: was?.muted ?? false, deafened: was?.deafened ?? false, waitForAudio: true)
             systemCalls.startOutgoing(host: connection.server.host, conversationId: conversation.id, title: conversation.title) { connection.startAudio(system: false) }
@@ -1469,6 +1688,7 @@ final class Shell {
 
     func joinVoice(_ channel: Channel) {
         guard let connection else { return }
+        guard channel.locked != true else { return show("You can’t join this voice channel.") }
         callOpen = true
         guard connection.call?.channelId != channel.id else { return }
         withMic { [self] in
@@ -1512,6 +1732,11 @@ final class Shell {
         openChannels[activeHost] = channel.id
     }
 
+    func openVoiceChat(_ connection: ServerConnection, _ channel: Channel) {
+        callOpen = false
+        goToChannel(host: connection.server.host, id: channel.id)
+    }
+
     func closeChannel() {
         if let activeHost { openChannels[activeHost] = nil }
     }
@@ -1523,7 +1748,7 @@ final class Shell {
     }
 
     func pick(_ server: JoinedServer) {
-        if server.host != activeHost { openChannels[server.host] = lastChannels[server.host] }
+        openChannels[server.host] = nil
         activeHost = server.host
         tab = .server
         switcherOpen = false
@@ -1539,14 +1764,21 @@ final class Shell {
         UIPasteboard.general.string = host
     }
 
-    private func connect(_ server: JoinedServer) {
+    func accept(_ invite: InviteLink) {
+        join(invite.host, name: invite.name, code: invite.code, secure: invite.secure)
+        if let server = servers.first(where: { $0.host == invite.host }) { pick(server) }
+    }
+
+    private func connect(_ server: JoinedServer, invite: String? = nil) {
         let connection = ServerConnection(server: server)
+        connection.invite = invite
         connection.pushToTalk = pushToTalk
         connection.onName = { [weak self] name in
             guard let self, let i = servers.firstIndex(where: { $0.host == server.host }), servers[i].name != name else { return }
             servers[i].name = name
         }
         connection.onChatError = { [weak self] in self?.show($0) }
+        connection.onThemeWorn = { [weak self] in self?.themeWorn($0) }
         connection.onApproveAsk = { [weak self] in self?.approveAsks.append((server.host, $0)) }
         connection.onMlsReady = { [weak self] in
             self?.sendReady(force: false)
@@ -1562,6 +1794,7 @@ final class Shell {
             if playSounds { Sounds.play("message-\(notice.sound)") }
             show(notice.channel.map { "\(server.name) · #\($0)" } ?? server.name, notice.sender.isEmpty ? notice.text : "\(notice.sender): \(notice.text)")
         }
+        connection.onInbox = { [weak self] in self?.gotInbox($0) }
         connection.onReady = { [weak self] in
             guard let self else { return }
             connection.setBackground(background)

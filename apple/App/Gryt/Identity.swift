@@ -148,7 +148,7 @@ private struct ServerDevices: View {
             }
         }
         .task(id: connection.mlsReady) { if connection.mlsReady { connection.listDevices() } }
-        .confirmationDialog("Remove this device?", isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { device in
+        .alert("Remove this device?", isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { device in
             Button("Remove", role: .destructive) { connection.removeDevice(device.deviceId) }
         } message: { device in
             Text("\(device.name.map { "“\($0)”" } ?? "That device") won't get new encrypted DMs on \(server.name) anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, approve it like a new device.")
@@ -192,7 +192,10 @@ struct LinkScreen: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { if role == .newDevice, shell.linkRole != .newDevice { shell.linkThisDevice() } }
+        // A phone that locks itself drops the connection halfway.
+        .onChange(of: shell.linking && !shell.linkSteps.isEmpty, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             shell.stopScan()
             shell.leaveLink()
         }
@@ -248,22 +251,14 @@ struct LinkScreen: View {
             }
         case (.approver, "claiming"), (.approver, "waiting"):
             line("Waiting for the new device…")
-        case (.approver, "signing_in"):
-            line("Signing in \(device)…")
-        case (.approver, "browser"):
-            line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.")
-            line("Waiting for \(device) to sign in…")
-        case (.approver, "waiting_ready"), (.approver, "adding"), (.approver, "sending"):
-            line("Adding \(device) to your conversations…")
-        case (.newDevice, "signing_in"):
-            line("Your other device is signing this one in…")
-        case (.newDevice, "joining"):
-            line("Joining your servers…")
-        case (.newDevice, "linked"):
-            line("Linked. Bringing your messages over…")
-        case (_, "done"):
-            line(role == .approver ? "\(device) is linked." : "This phone is linked to \(state?.from ?? "your other device").")
-            GrytButton(title: "Done", wide: true) { shell.youPath.removeLast() }
+        case (_, "signing_in"), (.approver, "browser"), (.approver, "waiting_ready"), (.approver, "adding"), (.approver, "sending"), (.newDevice, "joining"), (.newDevice, "linked"), (_, "done"):
+            let done = state?.phase == "done"
+            Text(role == .approver ? (done ? "\(device) is linked" : "Linking \(device)") : done ? "This phone is linked" : "Linking this phone")
+                .font(Theme.font(24, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+            if !done { LinkWarning() }
+            if state?.phase == "browser" { line("Your sign-in server can’t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.") }
+            LinkSteps(steps: shell.linkSteps)
+            if done { GrytButton(title: "Done", wide: true) { shell.youPath.removeLast() } }
         case (_, "ended"):
             line(state?.text ?? "Linking stopped before it finished.")
             GrytButton(title: "Try again", wide: true) { role == .newDevice ? shell.linkThisDevice(anyway: true) : shell.cancelPairing() }
@@ -289,5 +284,63 @@ struct LinkScreen: View {
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("link-emoji")
+    }
+}
+
+private struct LinkWarning: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            IconView(.warningFill, size: 24, color: Theme.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Don’t close Gryt").font(Theme.font(17, 700)).foregroundStyle(Theme.text)
+                Text("Keep it open on both devices until every step is done.").font(Theme.font(15)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(Theme.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct LinkSteps: View {
+    let steps: [LinkStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(steps, id: \.title) { step in
+                HStack(alignment: .top, spacing: 12) {
+                    Group {
+                        switch step.state {
+                        case .done: IconView(.checkCircleFill, size: 24, color: Theme.success)
+                        case .now: ProgressView().tint(Theme.text)
+                        case .next: Circle().strokeBorder(Theme.border, lineWidth: 2).frame(width: 20, height: 20)
+                        }
+                    }
+                    .frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(step.title).font(Theme.font(16, step.state == .now ? 700 : 500)).foregroundStyle(step.state == .next ? Theme.muted : Theme.text)
+                            Spacer(minLength: 8)
+                            if let detail = step.detail { Text(detail).font(Theme.font(14)).monospacedDigit().foregroundStyle(Theme.muted).lineLimit(1) }
+                        }
+                        .frame(minHeight: 24)
+                        if let share = step.share {
+                            GeometryReader { geo in
+                                Capsule().fill(Theme.surfaceHover)
+                                Capsule().fill(Theme.accent).frame(width: max(6, geo.size.width * share))
+                            }
+                            .frame(height: 6)
+                        }
+                    }
+                }
+                .padding(.vertical, 11)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(step.title). \(["done": "Done", "now": "In progress", "next": "Coming up"][step.state.rawValue] ?? ""). \(step.detail ?? "")")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 5)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .animation(.easeOut(duration: 0.25), value: steps)
     }
 }

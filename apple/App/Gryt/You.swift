@@ -1,3 +1,4 @@
+import Gryt
 import PhotosUI
 import SwiftUI
 
@@ -13,7 +14,7 @@ struct YouScreen: View {
         @Bindable var shell = shell
         NavigationStack(path: $shell.youPath) {
             ScrollView { ScrollViewReader { reader in
-                VStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     CardHeader().tourTarget("profile-card").id("top")
                     YouGroup("Account & security") {
                         YouRow(.userCircleFill, "Gryt account", detail: shell.account.map { $0.email ?? "Signed in" } ?? "Not signed in") {
@@ -53,8 +54,16 @@ struct YouScreen: View {
                             ChoiceRow(label: option.label, hint: option.hint, chosen: shell.appearance == option.value) { shell.appearance = option.value }
                         }
                     }
+                    LanguageChoice()
+                    YouGroup("Emoji style") {
+                        ForEach(EmojiChoice.all, id: \.on) { option in
+                            ChoiceRow(label: option.label, hint: option.hint, chosen: GrytEmoji.shared.on == option.on, preview: AnyView(EmojiChoicePreview(gryt: option.on))) { GrytEmoji.shared.on = option.on }
+                        }
+                        Text(GrytEmoji.credit).font(Theme.font(12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+                    }
                     YouGroup("Theme") {
                         YouRow(.paletteFill, "Theme", detail: shell.themeName) { shell.youPath.append(.theme) }
+                        SwitchRow(label: "Show conversation themes", detail: "Turn it off to see every conversation in your own colours.", on: shell.showDmThemes) { shell.showDmThemes = $0 }
                     }
                     YouGroup("Advanced") {
                         YouRow(.shieldCheckFill, "Auth server", detail: shell.authIssuer.isEmpty ? "Gryt" : shell.authIssuer) { shell.youPath.append(.authServer) }
@@ -76,7 +85,7 @@ struct YouScreen: View {
             } }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .confirmationDialog("Sign out of your Gryt account?", isPresented: $signingOut, titleVisibility: .visible) {
+            .alert("Sign out of your Gryt account?", isPresented: $signingOut) {
                 Button("Sign out", role: .destructive) { shell.signOut() }
             } message: {
                 Text("Servers that need an account will stop letting you in on this phone.")
@@ -217,6 +226,21 @@ private struct LinkRow: View {
     }
 }
 
+// One language and there's nothing to choose.
+private struct LanguageChoice: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        if Lang.languages.count > 1 {
+            YouGroup(tr("Language")) {
+                ForEach([Language(code: "system", name: tr("System"))] + Lang.languages, id: \.code) { option in
+                    ChoiceRow(label: option.name, hint: nil, chosen: shell.language == option.code) { shell.language = option.code }
+                }
+            }
+        }
+    }
+}
+
 enum Appearance {
     static let options = [
         (value: "system", label: "System", hint: "Follows the phone, and changes with it."),
@@ -265,9 +289,7 @@ struct YouHeader: View {
         HStack(spacing: 8) {
             Button { if let back { back() } else { dismiss() } } label: {
                 IconView(.caretLeftBold, size: 20)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.surfaceRaised, in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.border))
+                    .frame(width: 40, height: 40).glass(in: Circle())
             }
             .buttonStyle(PressScale())
             .accessibilityLabel("Back")
@@ -313,6 +335,7 @@ private struct PrivacyScreen: View {
                         }
                     }
                     Text("Every server you're on gets these.").font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, 4)
+                    BlockedPeople()
                 }
                 .padding(16)
                 .padding(.bottom, TabBar.space + 40)
@@ -360,5 +383,25 @@ struct ChoiceRow: View {
         .accessibilityLabel(label)
         .accessibilityHint(hint ?? "")
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private enum EmojiChoice {
+    static let all = [
+        (on: true, label: "Gryt", hint: "The same on every computer and phone."),
+        (on: false, label: "System", hint: "The ones that come with your phone."),
+    ]
+}
+
+private struct EmojiChoicePreview: View {
+    let gryt: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(["😂", "🔥"], id: \.self) { emoji in
+                if gryt, let one = emoji.first { GrytEmojiView(emoji: one, side: 28) } else { Text(verbatim: emoji).font(.system(size: 24)) }
+            }
+        }
+        .frame(width: 62).accessibilityHidden(true)
     }
 }

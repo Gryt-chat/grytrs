@@ -41,10 +41,9 @@ struct DiscordImportSheet: View {
                     get(busy: d.busy, error: d.error)
                 }
             }
-            .padding(20)
+            .padding(20).padding(.top, 8)
         }
-        .background(Theme.surface.ignoresSafeArea())
-        .presentationDetents([.large])
+        .sheetLook([.large])
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip]) { result in
             if case let .success(url) = result { read(url) }
         }

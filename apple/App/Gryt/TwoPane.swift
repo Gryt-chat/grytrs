@@ -46,16 +46,26 @@ struct ServerTab: View {
             }
             .background(Theme.bg.ignoresSafeArea())
         } else {
-            ZStack {
-                ServerScreen()
-                if let server = shell.server, let connection = shell.connection,
-                   let channel = connection.channels.first(where: { $0.id == shell.openChannel }) {
-                    ChannelScreen(server: server, connection: connection, channel: channel)
-                        .transition(.move(edge: .trailing))
-                }
-            }
-            .animation(.easeOut(duration: 0.25), value: shell.openChannel)
+            ServerScreen()
         }
+    }
+}
+
+// Over the tabs like DmLayer, so the server's page and the tab bar are behind a channel that slides away.
+struct ChannelLayer: View {
+    @Environment(Shell.self) private var shell
+
+    var body: some View {
+        ZStack {
+            if shell.tab == .server, let server = shell.server, let connection = shell.connection,
+               let channel = connection.channels.first(where: { $0.id == shell.openChannel }) {
+                ChannelScreen(server: server, connection: connection, channel: channel).environment(\.emojiServer, connection)
+                    .background(Theme.bg.ignoresSafeArea())
+                    .swipeBack(enabled: connection.thread == nil, anywhere: true) { shell.closeChannel() }
+                    .transition(.page)
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: shell.openChannel)
     }
 }
 
@@ -66,9 +76,9 @@ private struct ChannelPane: View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             if let server = shell.server, let connection = shell.connection {
-                let text = connection.channels.filter { $0.kind == "text" }
+                let text = connection.channels.filter { $0.kind == "text" || $0.textInVoice == true && $0.id == shell.openChannel }
                 if let channel = text.first(where: { $0.id == (shell.openChannel ?? shell.lastChannel) }) ?? text.first {
-                    ChannelScreen(server: server, connection: connection, channel: channel).id("\(server.host) \(channel.id)")
+                    ChannelScreen(server: server, connection: connection, channel: channel).environment(\.emojiServer, connection).id("\(server.host) \(channel.id)")
                 } else if connection.status == .ready {
                     Text("No channels to read here yet.").font(Theme.font(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 }

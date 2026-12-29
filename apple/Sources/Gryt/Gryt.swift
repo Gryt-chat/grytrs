@@ -3,12 +3,15 @@ import GrytFFI
 
 public enum Command: Encodable, Sendable {
     case ping(id: Int)
-    case connect(host: String, secure: Bool? = nil, nickname: String? = nil, secret: String? = nil)
+    case connect(host: String, secure: Bool? = nil, nickname: String? = nil, secret: String? = nil, invite: String? = nil)
     case join(conversationId: String)
     case channelClose(conversationId: String)
     case markRead(conversationId: String?)
     case notifyMenu(conversationId: String)
     case scopeOpen(channelId: String)
+    case channelPoster(channelId: String, server: String, width: Double, height: Double, scale: Double, light: Bool)
+    case channelSave(channelId: String?, name: String, kind: String, description: String, folder: String? = nil)
+    case channelDelete(channelId: String)
     case scopeChoose(value: String)
     case scopeRole(roleId: String)
     case scopeCell(roleId: String, permission: String)
@@ -22,6 +25,11 @@ public enum Command: Encodable, Sendable {
     case threadTags(conversationId: String, threadId: String, tagIds: [String])
     case forumFilter(filter: String? = nil, tags: [String]? = nil)
     case forumCreate(title: String, text: String, tagIds: [String])
+    case readmeEdit(pageId: String?)
+    case readmeSave(title: String, text: String)
+    case readmeCancel
+    case readmeAgree(pageId: String)
+    case readmeBanner(pageId: String?, file: OutgoingFile?)
     case pin(conversationId: String, messageId: String, pinned: Bool)
     case pollVote(conversationId: String, messageId: String, choices: [Int])
     case react(conversationId: String, messageId: String, src: String, record: Bool)
@@ -40,15 +48,26 @@ public enum Command: Encodable, Sendable {
     case reportMlsMessage(conversationId: String, messageId: String, senderId: String, text: String)
     case lanScan(start: Bool)
     case dmOpen(serverUserId: String)
-    case dmHistory(conversationId: String)
+    // The newest messages, or from the oldest one shown, further back than it, or far enough to hold one.
+    case dmHistory(conversationId: String, from: String? = nil, older: Bool = false, through: String? = nil)
+    case dmPictures(conversationId: String)
+    case dmFind(query: String)
+    case notices(utcOffset: Int, servers: [String: String])
+    case noticesSeen
+    case noticesRead(host: String? = nil, conversationId: String? = nil, kind: String? = nil)
+    case noticesClear
+    case ownerTourSeen
     case dmMode(conversationId: String, peer: String)
-    case dmSend(conversationId: String, id: String, text: String, replyTo: String? = nil)
+    case dmSend(conversationId: String, id: String, text: String, replyTo: String? = nil, files: [OutgoingFile] = [])
     case dmChange(conversationId: String, kind: String, id: String, text: String? = nil, original: String? = nil)
     case reachable(ids: [String])
     case friends
     case unread
     case friend(action: String, serverUserId: String)
     case friendConfirm(serverUserId: String)
+    case messageRequest(conversationId: String, accept: Bool)
+    case block(serverUserId: String)
+    case unblock(serverUserId: String)
     case groupCreate(memberIds: [String])
     case groupRename(conversationId: String, name: String?)
     case groupAdd(conversationId: String, serverUserId: String)
@@ -71,6 +90,13 @@ public enum Command: Encodable, Sendable {
     case setPicture(path: String, mime: String)
     case theme(id: String?)
     case themePresets
+    case dmThemes
+    case dmArt(key: String, width: Int, height: Int, host: String? = nil, saving: Bool = false)
+    case themeStore(dir: String, previews: String?)
+    case dmThemeSet(conversationId: String, id: String?)
+    case themeMake(ThemePair, pick: Int)
+    case themeTurn(path: String, dark: Bool)
+    case themeWear(conversationId: String, ThemePair, pick: Int)
     case themeRead(input: String)
     case themeSave(input: String, name: String)
     case themeDelete(id: String)
@@ -88,6 +114,7 @@ public enum Command: Encodable, Sendable {
     case linkStart(relay: String, name: String, app: String, platform: String, hosts: [String] = [], anyway: Bool = false)
     case linkCommitted(ok: Bool)
     case linkReady(devices: [LinkedDevice])
+    case linkJoined(count: Int)
     case linkHistoryKept(ok: Bool)
     case linkStop(reason: String)
     case linkMatch
@@ -120,8 +147,9 @@ public enum Command: Encodable, Sendable {
     case notifyDmText(Bool)
     case notifySound(ringtone: Bool, id: String?)
     case micTest(Bool, mic: String? = nil)
-    case linkPreview(url: String, conversationId: String)
+    case linkPreview(url: String, conversationId: String, hosts: [String], theme: String?, open: Bool)
     case openFile(id: String, dir: String)
+    case fileLink(url: String)
     case discordOpen(path: String)
     case discordPlan(channelId: String)
     case discordStart(conversationId: String, everything: Bool, dir: String)
@@ -129,25 +157,27 @@ public enum Command: Encodable, Sendable {
     case memberCard(memberId: String, width: Double, cardHeight: Double?, scale: Double, light: Bool, surface: String)
 
     private enum Key: String, CodingKey {
-        case dir
+        case dir, saving, previews, from, older, through, pictures, accept
         case replyTo = "reply_to"
         case threadId = "thread_id"
         case rootMessageId = "root_message_id"
         case answerMessageId = "answer_message_id"
         case before, status, filter, tags, title, query, typing
         case tagIds = "tag_ids"
-        case type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content, original
+        case count, type, id, host, secure, nickname, secret, text, pinned, action, peer, ids, files, content, original
         case conversationId = "conversation_id"
+        case utcOffset = "utc_offset"
         case requestId = "request_id"
         case sigil
         case senderId = "sender_id"
         case messageId = "message_id"
+        case pageId = "page_id"
         case serverUserId = "server_user_id"
         case memberIds = "member_ids"
         case plaintextOk = "plaintext_ok"
         case channelId = "channel_id"
         case name, mic, muted, deafened, session, px, messages, calls
-        case words, hosts, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
+        case words, hosts, theme, open, invite, relay, app, platform, ok, devices, reason, code, servers, qr, want, anyway
         case token, sandbox, background, tag, blob, device, register, url, path, mime, input
         case appearance, kind, key, value, choices, question, options, multi, anonymous
         case endsInSeconds = "ends_in_seconds"
@@ -165,11 +195,12 @@ public enum Command: Encodable, Sendable {
         case messageSound = "message_sound"
         case ringtone
         case memberId = "member_id"
-        case width, scale, light, surface
+        case width, height, scale, light, surface
         case cardHeight = "card_height"
         case roleId = "role_id"
-        case permission
+        case permission, pick, to
         case askId = "ask_id"
+        case server, description, folder
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -178,8 +209,9 @@ public enum Command: Encodable, Sendable {
         case let .ping(id):
             try c.encode("ping", forKey: .type)
             try c.encode(id, forKey: .id)
-        case let .connect(host, secure, nickname, secret):
+        case let .connect(host, secure, nickname, secret, invite):
             try c.encode("connect", forKey: .type)
+            try c.encodeIfPresent(invite, forKey: .invite)
             try c.encode(host, forKey: .host)
             try c.encodeIfPresent(secure, forKey: .secure)
             try c.encodeIfPresent(nickname, forKey: .nickname)
@@ -196,6 +228,24 @@ public enum Command: Encodable, Sendable {
         case let .notifyMenu(conversationId):
             try c.encode("notify_menu", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+        case let .channelPoster(channelId, server, width, height, scale, light):
+            try c.encode("channel_poster", forKey: .type)
+            try c.encode(channelId, forKey: .channelId)
+            try c.encode(server, forKey: .server)
+            try c.encode(width, forKey: .width)
+            try c.encode(height, forKey: .height)
+            try c.encode(scale, forKey: .scale)
+            try c.encode(light, forKey: .light)
+        case let .channelSave(channelId, name, kind, description, folder):
+            try c.encode("channel_save", forKey: .type)
+            try c.encodeIfPresent(channelId, forKey: .channelId)
+            try c.encode(name, forKey: .name)
+            try c.encode(kind, forKey: .kind)
+            try c.encode(description, forKey: .description)
+            try c.encodeIfPresent(folder, forKey: .folder)
+        case let .channelDelete(channelId):
+            try c.encode("channel_delete", forKey: .type)
+            try c.encode(channelId, forKey: .channelId)
         case let .scopeOpen(channelId):
             try c.encode("scope_open", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
@@ -251,6 +301,22 @@ public enum Command: Encodable, Sendable {
             try c.encode(title, forKey: .title)
             try c.encode(text, forKey: .text)
             try c.encode(tagIds, forKey: .tagIds)
+        case let .readmeEdit(pageId):
+            try c.encode("readme_edit", forKey: .type)
+            try c.encodeIfPresent(pageId, forKey: .pageId)
+        case let .readmeSave(title, text):
+            try c.encode("readme_save", forKey: .type)
+            try c.encode(title, forKey: .title)
+            try c.encode(text, forKey: .text)
+        case .readmeCancel:
+            try c.encode("readme_cancel", forKey: .type)
+        case let .readmeAgree(pageId):
+            try c.encode("readme_agree", forKey: .type)
+            try c.encode(pageId, forKey: .pageId)
+        case let .readmeBanner(pageId, file):
+            try file?.encode(to: encoder)
+            try c.encode("readme_banner", forKey: .type)
+            try c.encodeIfPresent(pageId, forKey: .pageId)
         case let .pollVote(conversationId, messageId, choices):
             try c.encode("poll_vote", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
@@ -331,6 +397,9 @@ public enum Command: Encodable, Sendable {
             try c.encode("open_file", forKey: .type)
             try c.encode(id, forKey: .id)
             try c.encode(dir, forKey: .dir)
+        case let .fileLink(url):
+            try c.encode("file_link", forKey: .type)
+            try c.encode(url, forKey: .url)
         case let .discordOpen(path):
             try c.encode("discord_open", forKey: .type)
             try c.encode(path, forKey: .path)
@@ -344,14 +413,22 @@ public enum Command: Encodable, Sendable {
             try c.encode(dir, forKey: .dir)
         case .discordStop:
             try c.encode("discord_stop", forKey: .type)
-        case let .dmHistory(conversationId):
+        case let .dmHistory(conversationId, from, older, through):
             try c.encode("dm_history", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
+            try c.encodeIfPresent(from, forKey: .from)
+            try c.encode(older, forKey: .older)
+            try c.encodeIfPresent(through, forKey: .through)
+        case let .dmPictures(conversationId):
+            try c.encode("dm_history", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(true, forKey: .pictures)
         case let .dmMode(conversationId, peer):
             try c.encode("dm_mode", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(peer, forKey: .peer)
-        case let .dmSend(conversationId, id, text, replyTo):
+        case let .dmSend(conversationId, id, text, replyTo, files):
+            if !files.isEmpty { try c.encode(files, forKey: .files) }
             try c.encode("dm_send", forKey: .type)
             try c.encode(conversationId, forKey: .conversationId)
             try c.encode(id, forKey: .id)
@@ -374,6 +451,16 @@ public enum Command: Encodable, Sendable {
             try c.encode(serverUserId, forKey: .serverUserId)
         case let .friendConfirm(serverUserId):
             try c.encode("friend_confirm", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .messageRequest(conversationId, accept):
+            try c.encode("message_request", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(accept, forKey: .accept)
+        case let .unblock(serverUserId):
+            try c.encode("unblock", forKey: .type)
+            try c.encode(serverUserId, forKey: .serverUserId)
+        case let .block(serverUserId):
+            try c.encode("block", forKey: .type)
             try c.encode(serverUserId, forKey: .serverUserId)
         case let .groupCreate(memberIds):
             try c.encode("group_create", forKey: .type)
@@ -448,6 +535,36 @@ public enum Command: Encodable, Sendable {
             try c.encodeIfPresent(id, forKey: .id)
         case .themePresets:
             try c.encode("theme_presets", forKey: .type)
+        case .dmThemes:
+            try c.encode("dm_themes", forKey: .type)
+        case let .dmArt(key, width, height, host, saving):
+            try c.encode("dm_art", forKey: .type)
+            try c.encode(key, forKey: .key)
+            try c.encode(width, forKey: .width)
+            try c.encode(height, forKey: .height)
+            try c.encodeIfPresent(host, forKey: .host)
+            try c.encode(saving, forKey: .saving)
+        case let .themeStore(dir, previews):
+            try c.encode("theme_store", forKey: .type)
+            try c.encodeIfPresent(previews, forKey: .previews)
+            try c.encode(dir, forKey: .dir)
+        case let .dmThemeSet(conversationId, id):
+            try c.encode("dm_theme_set", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encodeIfPresent(id, forKey: .id)
+        case let .themeMake(pair, pick):
+            try c.encode("theme_make", forKey: .type)
+            try c.encode(pick, forKey: .pick)
+            try pair.encode(to: encoder)
+        case let .themeTurn(path, dark):
+            try c.encode("theme_turn", forKey: .type)
+            try c.encode(path, forKey: .path)
+            try c.encode(dark ? "dark" : "light", forKey: .to)
+        case let .themeWear(conversationId, pair, pick):
+            try c.encode("theme_wear", forKey: .type)
+            try c.encode(conversationId, forKey: .conversationId)
+            try c.encode(pick, forKey: .pick)
+            try pair.encode(to: encoder)
         case let .themeRead(input):
             try c.encode("theme_read", forKey: .type)
             try c.encode(input, forKey: .input)
@@ -518,6 +635,9 @@ public enum Command: Encodable, Sendable {
         case let .linkReady(devices):
             try c.encode("link_ready", forKey: .type)
             try c.encode(devices, forKey: .devices)
+        case let .linkJoined(count):
+            try c.encode("link_joined", forKey: .type)
+            try c.encode(count, forKey: .count)
         case let .linkHistoryKept(ok):
             try c.encode("link_history_kept", forKey: .type)
             try c.encode(ok, forKey: .ok)
@@ -610,6 +730,21 @@ public enum Command: Encodable, Sendable {
             try c.encode("push_unregister", forKey: .type)
             try c.encodeIfPresent(relay, forKey: .relay)
         case .notifyPrefs: try c.encode("notify_prefs", forKey: .type)
+        case let .dmFind(query):
+            try c.encode("dm_find", forKey: .type)
+            try c.encode(query, forKey: .query)
+        case let .notices(utcOffset, servers):
+            try c.encode("notices", forKey: .type)
+            try c.encode(utcOffset, forKey: .utcOffset)
+            try c.encode(servers, forKey: .servers)
+        case .noticesSeen: try c.encode("notices_seen", forKey: .type)
+        case .ownerTourSeen: try c.encode("owner_tour_seen", forKey: .type)
+        case .noticesClear: try c.encode("notices_clear", forKey: .type)
+        case let .noticesRead(host, conversationId, kind):
+            try c.encode("notices_read", forKey: .type)
+            try c.encodeIfPresent(kind, forKey: .kind)
+            try c.encodeIfPresent(host, forKey: .host)
+            try c.encodeIfPresent(conversationId, forKey: .conversationId)
         case let .notifySet(host, level):
             try c.encode("notify_set", forKey: .type)
             try c.encodeIfPresent(host, forKey: .host)
@@ -629,8 +764,11 @@ public enum Command: Encodable, Sendable {
             try c.encode("mic_test", forKey: .type)
             try c.encode(on, forKey: .on)
             try c.encodeIfPresent(mic, forKey: .mic)
-        case let .linkPreview(url, conversationId):
+        case let .linkPreview(url, conversationId, hosts, theme, open):
             try c.encode("link_preview", forKey: .type)
+            try c.encode(hosts, forKey: .hosts)
+            try c.encodeIfPresent(theme, forKey: .theme)
+            try c.encode(open, forKey: .open)
             try c.encode(url, forKey: .url)
             try c.encode(conversationId, forKey: .conversationId)
         case let .memberCard(memberId, width, cardHeight, scale, light, surface):
@@ -761,6 +899,15 @@ public struct PairingEmoji: Decodable, Sendable, Equatable {
     public let name: String
 }
 
+// One line of the list both devices show while they link.
+public struct LinkStep: Decodable, Sendable, Equatable {
+    public enum State: String, Decodable, Sendable { case done, now, next }
+    public let title: String
+    public let detail: String?
+    public let state: State
+    public let share: Double?
+}
+
 public struct PairingDevice: Decodable, Sendable, Equatable {
     public let name: String
     public let app: String
@@ -819,8 +966,43 @@ public struct Channel: Decodable, Sendable, Equatable {
     public let kind: String
     public let may: [String]?
     public var forum: Bool? = nil
+    public var readme: Bool? = nil
     public var tags: [ForumTag]? = nil
     public var description: String? = nil
+    // chat, voice, forum, automated or readme. `kind` is only text or voice.
+    public var type: String? = nil
+    // SVG path data in a 256 box: the channel's own icon, or its kind's.
+    public var glyph: String? = nil
+    public var tint: String? = nil
+    public var tintLight: String? = nil
+    public var locked: Bool? = nil
+    public var textInVoice: Bool? = nil
+    public var badges: [ChannelBadge]? = nil
+    public var poster: String? = nil
+}
+
+public struct ChannelBadge: Decodable, Sendable, Equatable {
+    public let label: String
+    public var glyph: String? = nil
+}
+
+public struct ChannelKind: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let label: String
+    public let hint: String
+    public let glyph: String
+}
+
+public struct ChannelPoster: Decodable, Sendable, Equatable {
+    public let channelId: String
+    public let layout: String
+    public let label: String
+    public let words: Bool
+    public let ink: String
+    public let shade: Double
+    public let png: String?
+    public let picture: String?
+    public let mark: String?
 }
 
 public struct SearchHit: Decodable, Sendable, Equatable, Identifiable {
@@ -861,6 +1043,8 @@ public struct EmojiItem: Decodable, Sendable, Equatable {
     public let e: String
     public let n: String
     public let u: String?
+
+    public init(e: String, n: String, u: String?) { (self.e, self.n, self.u) = (e, n, u) }
 }
 
 public struct MentionCandidate: Decodable, Sendable, Equatable {
@@ -933,6 +1117,57 @@ public struct ForumView: Decodable, Sendable, Equatable {
     public let creating: Bool
     public var error: String? = nil
     public var created: Bool? = nil
+}
+
+public struct ReadmeView: Decodable, Sendable, Equatable {
+    public struct Banner: Decodable, Sendable, Equatable {
+        public let url: String
+        public let video: Bool
+    }
+    public struct Turn: Decodable, Sendable, Equatable {
+        public var id: String? = nil
+        public let title: String
+    }
+    public struct Rule: Decodable, Sendable, Equatable {
+        public let title: Message
+        public var about: Message? = nil
+    }
+    public struct Part: Decodable, Sendable, Equatable {
+        public let kind: String
+        public var message: Message? = nil
+        public var rules: [Rule]? = nil
+    }
+    public struct Page: Decodable, Sendable, Equatable, Identifiable {
+        public let id: String
+        public let title: String
+        public let rules: Bool
+        public let loading: Bool
+        public let unpublished: Bool
+        public var about: String? = nil
+        public let must: Bool
+        public var banner: Banner? = nil
+        public var by: String? = nil
+        public let parts: [Part]
+        public var before: Turn? = nil
+        public var after: Turn? = nil
+        public let last: Bool
+    }
+    public let conversationId: String
+    public let front: Bool
+    public let mayEdit: Bool
+    public var banner: Banner? = nil
+    public let pages: [Page]
+}
+
+// What happened to the page being edited. Which fields come depends on the kind.
+public struct ReadmeNews: Decodable, Sendable, Equatable {
+    public let type: String
+    public var pageId: String? = nil
+    public var title: String? = nil
+    public var text: String? = nil
+    public var others: [String]? = nil
+    public var names: [String]? = nil
+    public var message: String? = nil
 }
 
 extension ForumView.Topic {
@@ -1043,10 +1278,32 @@ public struct Message: Decodable, Sendable, Equatable {
     public var poll: PollView? = nil
     public var reactions: [ReactionView]? = nil
     public var below: Bool? = nil
+    public var placeholder: Bool? = nil
+    public var bot: Bool? = nil
+    public var senderPicture: String? = nil
+    public var cards: [WebhookCard]? = nil
 
     public init(conversationId: String, messageId: String, senderId: String?, nickname: String?, text: String, sealedNote: String? = nil, links: [String]? = nil, createdAt: String? = nil, blocks: [MdBlock]? = nil, files: [MessageFile]? = nil, reactions: [ReactionView]? = nil) {
         (self.conversationId, self.messageId, self.senderId, self.nickname, self.text, self.sealedNote, self.links, self.createdAt, self.blocks, self.files, self.reactions) = (conversationId, messageId, senderId, nickname, text, sealedNote, links, createdAt, blocks, files, reactions)
     }
+}
+
+public struct WebhookCard: Decodable, Sendable, Equatable {
+    public struct Field: Decodable, Sendable, Equatable {
+        public let name: String
+        public let value: String
+    }
+    public let title: String?
+    public let url: String?
+    public let color: String?
+    public let author: String?
+    public let authorUrl: String?
+    public let blocks: [MdBlock]?
+    public let fields: [Field]
+    public let thumbnail: String?
+    public let image: String?
+    public let footer: String?
+    public let timestamp: String?
 }
 
 public struct ThreadSummary: Decodable, Sendable, Equatable, Identifiable {
@@ -1065,14 +1322,21 @@ public struct ThreadSummary: Decodable, Sendable, Equatable, Identifiable {
     public var id: String { threadId }
 }
 
+extension ThreadSummary {
+    public init(root: String) { self.init(threadId: root, rootMessageId: root) }
+}
+
 public struct OutgoingFile: Encodable, Sendable, Equatable {
     public let path: String
     public let name: String
     public let mime: String
     public var width: Int? = nil
     public var height: Int? = nil
-    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil) {
-        (self.path, self.name, self.mime, self.width, self.height) = (path, name, mime, width, height)
+    // A voice message's length and its sound levels, 0 to 1.
+    public var seconds: Double? = nil
+    public var levels: [Double]? = nil
+    public init(path: String, name: String, mime: String, width: Int? = nil, height: Int? = nil, seconds: Double? = nil, levels: [Double]? = nil) {
+        (self.path, self.name, self.mime, self.width, self.height, self.seconds, self.levels) = (path, name, mime, width, height, seconds, levels)
     }
 }
 
@@ -1099,6 +1363,11 @@ public struct PollOptionView: Decodable, Sendable, Equatable {
     public let label: String
 }
 
+public struct VoiceNote: Decodable, Sendable, Equatable {
+    public let seconds: Int
+    public let wave: [Double]
+}
+
 public struct MessageFile: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -1106,14 +1375,17 @@ public struct MessageFile: Decodable, Sendable, Equatable, Identifiable {
     public let size: String
     public var width: Int? = nil
     public var height: Int? = nil
+    public var blur: String? = nil
     public var url: String? = nil
     public var full: String? = nil
     public var sealed: Bool? = nil
+    public var voice: VoiceNote? = nil
 }
 
 public struct MdBlock: Decodable, Sendable, Equatable {
     public let kind: String
     public let runs: [Span]
+    public var rows: [[[Span]]]? = nil
     public var top: Double? = nil
 }
 
@@ -1124,6 +1396,7 @@ public struct Span: Decodable, Sendable, Equatable {
     public var channel: String? = nil
     public var host: String? = nil
     public var color: String? = nil
+    public var colorLight: String? = nil
     public var bold: Bool? = nil
     public var italic: Bool? = nil
     public var strike: Bool? = nil
@@ -1150,12 +1423,63 @@ public struct LinkCard: Decodable, Sendable, Equatable {
     public let image: String?
     public let imageAlt: String?
     public let ratio: Double
+    public var blur: String? = nil
     public let thumbnail: Bool
     public let favicon: String?
     public let logo: [[OwlNumber]]?
     public let accent: String?
     public let accentLight: String?
     public let host: String
+    public var ownImage: Bool? = nil
+    public var player: LinkPlayerPlace? = nil
+    public var kind: String? = nil
+    public var ask: LinkAsk? = nil
+    public var twitch: TwitchChannel? = nil
+    public var invite: InviteLink? = nil
+    public var theme: ThemeLink? = nil
+}
+
+public struct LinkAsk: Decodable, Sendable, Equatable {
+    public let name, host, line, load, always: String
+}
+
+public struct TwitchChannel: Decodable, Sendable, Equatable {
+    public let state, name: String
+    public let tag, title, text, meta, metaPlaying, watching, avatar, banner, thumb, colour: String?
+}
+
+public struct InviteLink: Decodable, Sendable, Equatable {
+    public struct View: Decodable, Sendable, Equatable {
+        public let line: String
+        public let main: String?
+        public let go, open: Bool
+    }
+
+    public let host, code, name: String
+    public let secure: Bool?
+    public let loading: Bool
+    public let gone, description, members, expires, icon, banner, colour: String?
+    public let mine, theirs: View
+}
+
+public struct ThemeLink: Decodable, Sendable, Equatable {
+    public struct Drawing: Decodable, Sendable, Equatable {
+        public let bg: String
+        public let shapes: [[OwlNumber]]
+    }
+
+    public let name, mine, theirs, anyone: String
+    public let main, saved: String?
+    public let using: Bool?
+    public let dark, light: Drawing?
+}
+
+public struct LinkPlayerPlace: Decodable, Sendable, Equatable {
+    public let src: String
+    public var srcLight: String? = nil
+    public var pageWidth: Int? = nil
+    public let width: Int
+    public let height: Int
 }
 
 public struct Blocked: Decodable, Sendable, Equatable {
@@ -1166,6 +1490,7 @@ public struct Blocked: Decodable, Sendable, Equatable {
 public struct Person: Decodable, Sendable, Equatable {
     public let id: String
     public let nickname: String?
+    public var picture: String? = nil
 
     public init(id: String, nickname: String?) {
         (self.id, self.nickname) = (id, nickname)
@@ -1178,8 +1503,76 @@ public struct Conversation: Decodable, Sendable, Equatable {
     public let title: String
     public let name: String?
     public let lastMessageAt: String?
+    // The last line this phone holds, "You: " first when it was yours.
+    public var preview: String? = nil
     public let other: Person?
     public let members: [Person]
+    // False on a server without conversation themes.
+    public let themes: Bool
+    public let theme: DmTheme?
+    // Set while the other side hasn't let you write freely.
+    public var request: Limits? = nil
+
+    public struct Limits: Decodable, Sendable, Equatable {
+        // Nil before the first message, which has to be text and no longer than max.
+        public let hint: String?
+        public let files: String
+        public let max: Int
+        public let tooLong: String
+    }
+}
+
+public struct MessageRequest: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    // For a group, somebody in it under the group's name.
+    public let person: Person
+    public let group: Bool
+    public let text: String?
+}
+
+// A conversation's look with every colour worked out by the core; tile and backdrop are keys for dmArt.
+public struct DmLook: Decodable, Sendable, Equatable {
+    public struct Pill: Decodable, Sendable, Equatable {
+        public let color: String
+        public let alpha: Double
+    }
+    public let sent: [String]
+    public let screen: Bool
+    public let sentInk: String
+    public let received: String
+    public let receivedInk: String
+    public let background: [String]
+    public let tile: String?
+    public let backdrop: String?
+    public let art: Bool
+    public let picture: URL?
+    public let wash: Double
+    public let pill: Pill?
+    public let surface: String
+    public let tokens: [String: String]
+}
+
+public struct DmTheme: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let light: DmLook
+    public let dark: DmLook
+}
+
+// Two pictures as files on this device, each with a 64 by 64 copy of its RGBA for the core to look at.
+public struct ThemePair: Encodable, Sendable, Equatable {
+    public let light, dark: Data
+    public let lightPath, darkPath: String
+    public init(light: Data, dark: Data, lightPath: String, darkPath: String) { (self.light, self.dark, self.lightPath, self.darkPath) = (light, dark, lightPath, darkPath) }
+    private enum CodingKeys: String, CodingKey { case light, dark, lightPath = "light_path", darkPath = "dark_path" }
+}
+
+public struct DmThemeSection: Decodable, Sendable, Equatable, Identifiable {
+    public let note: String?
+    public let over: String?
+    public let title: String
+    public let themes: [DmTheme]
+    public var id: String { "\(themes.first?.id ?? "")/\(title)" }
 }
 
 public struct ThemeCollection: Decodable, Sendable, Equatable {
@@ -1249,12 +1642,23 @@ public struct Seat: Decodable, Sendable, Equatable {
     public let shares: Int
 }
 
-private struct SidebarRow: Decodable {
-    struct Room: Decodable {
-        let id: String
-        let voice: [Seat]
+public struct SidebarRow: Decodable, Sendable, Equatable, Identifiable {
+    public struct Room: Decodable, Sendable, Equatable {
+        public let id: String
+        public let voice: [Seat]
     }
-    let channel: Room?
+    public let id: String
+    // channel, folder, separator or spacer.
+    public let kind: String
+    public let depth: Int
+    public let parent: String?
+    public let label: String?
+    public let spacerHeight: Double?
+    public let channel: Room?
+
+    public init(id: String, channelId: String) {
+        (self.id, kind, depth, parent, label, spacerHeight, channel) = (id, "channel", 0, nil, nil, nil, Room(id: channelId, voice: []))
+    }
 }
 
 public struct CallSeat: Decodable, Sendable, Equatable {
@@ -1288,6 +1692,15 @@ public struct DirectMessage: Decodable, Sendable, Equatable {
     public var importedFrom: String? = nil
     public var reactions: [ReactionView]? = nil
     public var links: [String]? = nil
+}
+
+public struct DmPage: Decodable, Sendable, Equatable {
+    public let messages: [DirectMessage]
+    // The ones answered in here that are further back.
+    public let parents: [DirectMessage]
+    public let pending: [WaitingMessage]
+    public let hasOlder: Bool
+    public let importers: [String]
 }
 
 public struct DiscordDm: Decodable, Sendable, Equatable, Identifiable {
@@ -1353,7 +1766,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case dropped(error: String, misses: Int, gaveUp: Bool)
     case crashed(error: String)
     case ready(server: String, me: String?)
-    case channels([Channel], may: [String], pollRoles: [PollRole]?)
+    case channels([Channel], may: [String], pollRoles: [PollRole]?, kinds: [ChannelKind])
+    case channelPoster(ChannelPoster)
     case quickReactions([String])
     case emojiPicker(custom: [EmojiItem], recent: [EmojiItem], groups: [EmojiGroup])
     case customEmojis([CustomEmoji])
@@ -1377,7 +1791,11 @@ public enum Event: Decodable, Sendable, Equatable {
     case refused(message: String, error: String?, fatal: Bool, voice: Bool)
     case identityRefused(reason: String, message: String)
     case dms([Conversation])
-    case dmHistory(conversationId: String, messages: [DirectMessage], pending: [WaitingMessage])
+    case dmFound(query: String, hits: [DmHit])
+    case notices(Inbox)
+    case ownerTour(seen: Bool)
+    case dmHistory(conversationId: String, page: DmPage)
+    case dmPictures(conversationId: String, files: [MessageFile])
     case dmMessage(conversationId: String, message: DirectMessage)
     case dmSent(conversationId: String, id: String, text: String?, createdAt: String?, blocks: [MdBlock]?, replyTo: String? = nil, quote: String? = nil, draft: String? = nil, links: [String]? = nil)
     case dmChange(conversationId: String, senderId: String?, kind: String, id: String, text: String?, blocks: [MdBlock]?, quote: String?, draft: String?, links: [String]? = nil)
@@ -1392,7 +1810,9 @@ public enum Event: Decodable, Sendable, Equatable {
     case reachable([String])
     case mlsReady(deviceId: String?)
     case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person])
-    case sidebar(voice: [String: [Seat]])
+    case blocks([Person])
+    case messageRequests([MessageRequest])
+    case sidebar([SidebarRow])
     case voiceGranted
     case voiceStarted(ok: Bool)
     case voiceReport(speaking: [String], micSpeaking: Bool)
@@ -1409,7 +1829,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case profile(nickname: String)
     case pictureSaved(error: String?)
     case filesSent(conversationId: String, error: String?)
-    case theme(id: String?, dark: [String: String], light: [String: String], error: String?)
+    case theme(id: String?, dark: [String: String], light: [String: String], chat: DmTheme?, error: String?)
     case themePresets([ThemeCollection], yours: [ThemeCollection.Entry])
     case themeRead(name: String?, swatches: [String?], error: String?)
     case themeSaved(id: String?, error: String?)
@@ -1417,6 +1837,11 @@ public enum Event: Decodable, Sendable, Equatable {
     case account(signedIn: Bool, email: String?, error: String?)
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
+    case dmThemes([DmThemeSection], prompt: String)
+    case themeMade(DmTheme?, leads: [[String]], error: String?)
+    case themeTurned(path: String, ok: Bool)
+    case themeWorn(error: String?)
+    case dmArt(key: String, width: Int, height: Int, png: Data?, path: String?)
     case seedWords(String)
     case seedRestored(ok: Bool, message: String?)
     case scanned(want: String, ok: Bool, text: String?)
@@ -1430,6 +1855,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case linkCommitting
     case linkCommit(servers: [PairedServer])
     case linkHistory
+    case linkSteps([LinkStep])
     case approve(Pairing)
     case rights(Rights)
     case serverSettings(ServerOverview)
@@ -1445,6 +1871,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case linkPreview(url: String, card: LinkCard?)
     case memberCard(MemberCardArt)
     case fileOpened(id: String, path: String?)
+    case fileLink(url: String, fresh: String?)
     case discordDms([DiscordDm], error: String?)
     case discordPlan(messages: Int, withFiles: Int, error: String?)
     case discordProgress(conversationId: String, DiscordProgress)
@@ -1458,18 +1885,21 @@ public enum Event: Decodable, Sendable, Equatable {
     case threadHistory(thread: ThreadSummary, root: Message?, messages: [Message], hasMore: Bool, older: Bool)
     case threadError(String)
     case forum(ForumView)
+    case readme(ReadmeView)
+    case readmeNews(ReadmeNews)
     case unknown(String)
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
-        case rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
+        case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine, requestId
         case signedIn, email, url, path
-        case dark, light, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
-        case dms, withFiles, links, peer, actions
-        case hasOlder, detached, openAt
+        case dark, light, chat, collections, yours, swatches, name, editor, card, createdAt, sound, blocks, quote, senderId
+        case dms, withFiles, links, peer, actions, fresh, requests
+        case hasOlder, detached, openAt, hits, seen
+        case sections, width, height, prompt, theme, leads
         case threads, thread, root, hasMore, older, poll, polls, pollRoles, list, custom, recent, groups, query, reactions, label, threadId, threadLabel
     }
 
@@ -1495,7 +1925,8 @@ public enum Event: Decodable, Sendable, Equatable {
         case "mention_candidates": self = .mentionCandidates(requestId: try c.decodeIfPresent(String.self, forKey: .requestId) ?? "", items: try c.decode([MentionCandidate].self, forKey: .items))
         case "channels":
             let polls = try c.decodeIfPresent(Bool.self, forKey: .polls) ?? false
-            self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [], pollRoles: polls ? try c.decodeIfPresent([PollRole].self, forKey: .pollRoles) ?? [] : nil)
+            self = .channels(try c.decode([Channel].self, forKey: .channels), may: try c.decodeIfPresent([String].self, forKey: .may) ?? [], pollRoles: polls ? try c.decodeIfPresent([PollRole].self, forKey: .pollRoles) ?? [] : nil, kinds: try c.decodeIfPresent([ChannelKind].self, forKey: .kinds) ?? [])
+        case "channel_poster": self = .channelPoster(try ChannelPoster(from: decoder))
         case "members": self = .members(try c.decode([Member].self, forKey: .members))
         case "message": self = .message(try Message(from: decoder))
         case "history": self = .history(conversationId: try c.decode(String.self, forKey: .conversationId), messages: try c.decode([Message].self, forKey: .messages), hasOlder: try c.decode(Bool.self, forKey: .hasOlder), detached: try c.decode(Bool.self, forKey: .detached), openAt: try c.decodeIfPresent(OpenAt.self, forKey: .openAt))
@@ -1526,12 +1957,14 @@ public enum Event: Decodable, Sendable, Equatable {
         case "identity_refused":
             self = .identityRefused(reason: try c.decode(String.self, forKey: .reason), message: try c.decode(String.self, forKey: .message))
         case "dms": self = .dms(try c.decode([Conversation].self, forKey: .conversations))
+        case "dm_found": self = .dmFound(query: try c.decode(String.self, forKey: .query), hits: try c.decode([DmHit].self, forKey: .hits))
+        case "owner_tour": self = .ownerTour(seen: try c.decode(Bool.self, forKey: .seen))
+        case "notices": self = .notices(try Inbox(from: decoder))
         case "dm_history":
-            self = .dmHistory(
-                conversationId: try c.decode(String.self, forKey: .conversationId),
-                messages: try c.decode([DirectMessage].self, forKey: .messages),
-                pending: try c.decode([WaitingMessage].self, forKey: .pending)
-            )
+            self = .dmHistory(conversationId: try c.decode(String.self, forKey: .conversationId), page: try DmPage(from: decoder))
+        case "dm_pictures":
+            struct Row: Decodable { let files: [MessageFile] }
+            self = .dmPictures(conversationId: try c.decode(String.self, forKey: .conversationId), files: try c.decode([Row].self, forKey: .messages).flatMap(\.files))
         case "search": self = .search(try c.decode(SearchTab.self, forKey: .messages))
         case "typing": self = .typing(conversationId: try c.decodeIfPresent(String.self, forKey: .conversationId), label: try c.decodeIfPresent(String.self, forKey: .label),
                                       threadId: try c.decodeIfPresent(String.self, forKey: .threadId), threadLabel: try c.decodeIfPresent(String.self, forKey: .threadLabel))
@@ -1572,6 +2005,8 @@ public enum Event: Decodable, Sendable, Equatable {
         case "group_plaintext":
             self = .groupPlaintext(conversationId: try c.decode(String.self, forKey: .conversationId), id: try c.decode(String.self, forKey: .id), blocked: try c.decode([Blocked].self, forKey: .blocked))
         case "mls_ready": self = .mlsReady(deviceId: try c.decodeIfPresent(String.self, forKey: .deviceId))
+        case "message_requests": self = .messageRequests(try c.decode([MessageRequest].self, forKey: .requests))
+        case "blocks": self = .blocks(try c.decode([Person].self, forKey: .blocked))
         case "friends":
             self = .friends(
                 confirmed: try c.decode([Person].self, forKey: .confirmed),
@@ -1580,8 +2015,7 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "reachable": self = .reachable(try c.decodeIfPresent([String].self, forKey: .ids) ?? [])
         case "sidebar":
-            let rooms = try c.decode([SidebarRow].self, forKey: .rows).compactMap(\.channel)
-            self = .sidebar(voice: Dictionary(rooms.map { ($0.id, $0.voice) }, uniquingKeysWith: { a, _ in a }))
+            self = .sidebar(try c.decode([SidebarRow].self, forKey: .rows))
         case "voice_granted": self = .voiceGranted
         case "voice_started": self = .voiceStarted(ok: try c.decode(Bool.self, forKey: .ok))
         case "voice_report": self = .voiceReport(speaking: try c.decode([String].self, forKey: .speaking), micSpeaking: try c.decode(Bool.self, forKey: .micSpeaking))
@@ -1608,6 +2042,7 @@ public enum Event: Decodable, Sendable, Equatable {
                 id: try c.decodeIfPresent(String.self, forKey: .id),
                 dark: try c.decodeIfPresent([String: String].self, forKey: .dark) ?? [:],
                 light: try c.decodeIfPresent([String: String].self, forKey: .light) ?? [:],
+                chat: try c.decodeIfPresent(DmTheme.self, forKey: .chat),
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
         case "theme_presets": self = .themePresets(try c.decode([ThemeCollection].self, forKey: .collections), yours: try c.decodeIfPresent([ThemeCollection.Entry].self, forKey: .yours) ?? [])
@@ -1628,6 +2063,8 @@ public enum Event: Decodable, Sendable, Equatable {
         case "scope": self = .scope(try ScopeView(from: decoder))
         case "thread_error": self = .threadError(try c.decode(String.self, forKey: .message))
         case "forum": self = .forum(try ForumView(from: decoder))
+        case "readme": self = .readme(try ReadmeView(from: decoder))
+        case "readme_editor", "readme_others", "readme_refused", "readme_saved", "readme_closed", "readme_note": self = .readmeNews(try ReadmeNews(from: decoder))
         case "discord_dms": self = .discordDms(try c.decodeIfPresent([DiscordDm].self, forKey: .dms) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
         case "discord_plan":
             self = .discordPlan(messages: try c.decodeIfPresent(Int.self, forKey: .messages) ?? 0, withFiles: try c.decodeIfPresent(Int.self, forKey: .withFiles) ?? 0, error: try c.decodeIfPresent(String.self, forKey: .error))
@@ -1635,6 +2072,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "discord_done": self = .discordDone(conversationId: try c.decodeIfPresent(String.self, forKey: .conversationId), try DiscordDone(from: decoder))
         case "dm_imported": self = .dmImported(conversationId: try c.decode(String.self, forKey: .conversationId))
         case "file_opened": self = .fileOpened(id: try c.decode(String.self, forKey: .id), path: try c.decodeIfPresent(String.self, forKey: .path))
+        case "file_link": self = .fileLink(url: try c.decode(String.self, forKey: .url), fresh: try c.decodeIfPresent(String.self, forKey: .fresh))
         case "member_card": self = .memberCard(try MemberCardArt(from: decoder))
         case "link_preview": self = .linkPreview(url: try c.decode(String.self, forKey: .url), card: try c.decodeIfPresent(LinkCard.self, forKey: .card))
         case "mic_level": self = .micLevel(db: try c.decode(Double.self, forKey: .db), speaking: try c.decode(Bool.self, forKey: .speaking))
@@ -1648,6 +2086,13 @@ public enum Event: Decodable, Sendable, Equatable {
                 error: try c.decodeIfPresent(String.self, forKey: .error)
             )
         case "account_sign_in": self = .accountSignIn(url: try c.decode(URL.self, forKey: .url))
+        case "dm_themes": self = .dmThemes(try c.decode([DmThemeSection].self, forKey: .sections), prompt: try c.decode(String.self, forKey: .prompt))
+        case "theme_made": self = .themeMade(try c.decodeIfPresent(DmTheme.self, forKey: .theme), leads: try c.decodeIfPresent([[String]].self, forKey: .leads) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "theme_turned": self = .themeTurned(path: try c.decode(String.self, forKey: .path), ok: try c.decode(Bool.self, forKey: .ok))
+        case "theme_worn": self = .themeWorn(error: try c.decodeIfPresent(String.self, forKey: .error))
+        case "dm_art":
+            self = .dmArt(key: try c.decode(String.self, forKey: .key), width: try c.decode(Int.self, forKey: .width), height: try c.decode(Int.self, forKey: .height),
+                          png: try c.decodeIfPresent(Data.self, forKey: .png), path: try c.decodeIfPresent(String.self, forKey: .path))
         case "art":
             self = .art(
                 kind: try c.decode(String.self, forKey: .kind),
@@ -1666,6 +2111,7 @@ public enum Event: Decodable, Sendable, Equatable {
         case "approve_ask": self = .approveAsk(try ApproveAsk(from: decoder))
         case "link": self = .link(try Pairing(from: decoder))
         case "link_committing": self = .linkCommitting
+        case "link_steps": self = .linkSteps(try c.decode([LinkStep].self, forKey: .rows))
         case "link_commit": self = .linkCommit(servers: try c.decode([PairedServer].self, forKey: .servers))
         case "link_history": self = .linkHistory
         case "approve": self = .approve(try Pairing(from: decoder))
@@ -1695,6 +2141,7 @@ public struct PushOpened: Decodable, Sendable, Equatable {
     public struct Open: Decodable, Sendable, Equatable {
         public let to: String
         public let id: String?
+        public let at: String?
     }
 
     public let host: String?
@@ -1705,12 +2152,13 @@ public struct PushOpened: Decodable, Sendable, Equatable {
 public enum GrytError: Error {
     case badConfig
     case stopped
-    case refused
 }
 
 public final class GrytSession: @unchecked Sendable {
     public let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
+    // One line for every session, so what one is told comes before what the next is, and none of it holds up a frame.
+    private static let line = DispatchQueue(label: "chat.gryt.commands", qos: .userInitiated)
     private let lock = NSLock()
     private var handle: OpaquePointer?
     private let sink: Unmanaged<EventSink>
@@ -1736,8 +2184,8 @@ public final class GrytSession: @unchecked Sendable {
 
     deinit {
         stop()
-        sink.release()
-        video?.release()
+        nonisolated(unsafe) let (sink, video) = (sink, video)
+        Self.line.async { sink.release(); video?.release() }
     }
 
     public typealias VideoHandler = @Sendable (_ user: String, _ track: UInt8, _ codec: UInt8, _ data: UnsafeBufferPointer<UInt8>) -> Void
@@ -1769,7 +2217,8 @@ public final class GrytSession: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard let handle else { throw GrytError.stopped }
-        guard gryt_session_send_json(handle, json) == 0 else { throw GrytError.refused }
+        nonisolated(unsafe) let to = handle
+        Self.line.async { gryt_session_send_json(to, json) }
     }
 
     public static func openPush(tag: String, blob: String, storage: DeviceStorage = .app) -> PushOpened? {
@@ -1784,10 +2233,10 @@ public final class GrytSession: @unchecked Sendable {
 
     public func stop() {
         lock.lock()
-        let handle = self.handle
+        nonisolated(unsafe) let handle = self.handle
         self.handle = nil
+        if let handle { Self.line.async { gryt_session_free(handle) } }
         lock.unlock()
-        if let handle { gryt_session_free(handle) }
         continuation.finish()
     }
 }
@@ -1835,6 +2284,67 @@ public struct ScopeView: Decodable, Equatable, Sendable {
     public let custom: Bool
     public let roles: [Role]
     public let rows: [Row]
+}
+
+// The notification centre as it's drawn: grouped, worded and dated. Kept on this phone.
+public struct Inbox: Decodable, Equatable, Sendable {
+    public struct Requests: Decodable, Equatable, Sendable {
+        public struct Person: Decodable, Equatable, Sendable {
+            public let host: String
+            public let id: String
+        }
+        public let kind: String
+        public let title: String
+        public let line: String
+        public let people: [Person]
+        public let unread: Bool
+    }
+
+    public struct Group: Decodable, Equatable, Sendable, Identifiable {
+        public let title: String
+        public let rows: [InboxItem]
+        // How many to show before asking.
+        public let short: Int?
+        public var id: String { title }
+    }
+
+    public let unseen: Int
+    public let requests: Requests?
+    public var messageRequests: Requests? = nil
+    public let groups: [Group]
+
+    public init() { (unseen, requests, groups) = (0, nil, []) }
+}
+
+public struct InboxItem: Decodable, Equatable, Sendable, Identifiable {
+    public struct Part: Decodable, Equatable, Sendable {
+        public let text: String
+        public let bold: Bool
+    }
+
+    public let id: String
+    public let kind: String
+    public let badge: String
+    public let emoji: String?
+    public let host: String
+    public let conversationId: String?
+    public let messageId: String
+    public let threadId: String?
+    public let people: [String]
+    public let parts: [Part]
+    public let age: String
+    public let picture: MessageFile?
+    public let read: Bool
+}
+
+// The match sits between U+0002 and U+0003.
+public struct DmHit: Decodable, Equatable, Sendable, Identifiable {
+    public let conversationId: String
+    public let messageId: String
+    public let senderId: String
+    public let text: String
+    public let createdAt: String
+    public var id: String { "\(conversationId)/\(messageId)" }
 }
 
 public struct Unread: Decodable, Equatable, Sendable {

@@ -22,7 +22,10 @@ nonisolated final class CameraSender: NSObject, AVCaptureVideoDataOutputSampleBu
         queue.async { self.drawTestPicture() }
         #else
         AVCaptureDevice.requestAccess(for: .video) { granted in
-            guard granted else { return Task { @MainActor in failed("Gryt can't use the camera. Allow it in Settings.") } }
+            guard granted else {
+                Task { @MainActor in failed("Gryt can't use the camera. Allow it in Settings.") }
+                return
+            }
             self.queue.async {
                 guard !self.stopped else { return }
                 if !self.open(front: front) { Task { @MainActor in failed("The camera didn't start.") } }

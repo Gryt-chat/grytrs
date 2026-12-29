@@ -5,7 +5,7 @@ final class CallUITests: GrytUITestCase {
         guard let peer = env["GRYT_TEST_CALL_PEER"] else { throw XCTSkip("GRYT_TEST_CALL_PEER names a member who answers a call with a tone") }
         app.buttons["Messages"].tap()
         app.buttons["New message"].tap()
-        let person = app.buttons["Message \(peer) on Harbour"]
+        let person = app.buttons["\(peer) on Harbour"]
         XCTAssert(person.waitForExistence(timeout: 10), "\(peer) isn't offered")
         person.tap()
         app.buttons["Start a call"].tap()
