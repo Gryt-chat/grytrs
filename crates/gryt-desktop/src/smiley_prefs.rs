@@ -34,6 +34,17 @@ fn save(off: &[String]) {
     crate::user_store_file::set("disabledSmileys", serde_json::json!(off));
 }
 
+// The emoji pack, like the picker: a Segoe UI Emoji glyph takes Direct2D about 2 ms to draw the first time.
+fn face(glyph: &'static str, cx: &mut Context<Client>) -> AnyElement {
+    crate::emoji_pack::picture(glyph, 16.0 * 1.25, cx).unwrap_or_else(|| {
+        if crate::emoji_pack::in_pack(glyph) {
+            crate::chat::loading_emoji(16.0 * 1.25)
+        } else {
+            div().text_size(px(16.0)).line_height(gpui::relative(1.4)).child(glyph).into_any_element()
+        }
+    })
+}
+
 fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     let glyph = crate::emoji::by_name(code)?;
     Some(
@@ -52,7 +63,7 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
             .cursor_pointer()
             .text_size(px(13.0))
             .line_height(px(13.0 * 1.4))
-            .child(div().text_size(px(16.0)).line_height(gpui::relative(1.4)).child(glyph))
+            .child(div().flex_none().flex().items_center().h(px(16.0 * 1.4)).child(face(glyph, cx)))
             .child(div().font_family(t::font_mono()).text_color(rgb(t::NEUTRAL_11)).child(sm::primary(code)))
             .on_release(
                 cx.listener(move |_, _, _, cx| {
