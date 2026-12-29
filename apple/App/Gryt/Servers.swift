@@ -1304,7 +1304,7 @@ final class Shell {
     private func applyYou(_ event: Event) {
         switch event {
         case let .profile(name): named(name)
-        case let .account(signedIn, email, error):
+        case let .account(signedIn, email, error, _):
             let changed = accountKnown && signedIn != (account != nil)
             account = signedIn ? GrytAccount(email: email) : nil
             accountKnown = true

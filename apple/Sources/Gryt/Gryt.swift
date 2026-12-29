@@ -84,7 +84,7 @@ public enum Command: Encodable, Sendable {
     case callCancel(conversationId: String)
     case profile
     case account
-    case accountSignIn(device: String, platform: String, register: Bool, issuer: String? = nil, identityService: String? = nil)
+    case accountSignIn(device: String, platform: String, register: Bool, issuer: String? = nil, identityService: String? = nil, accounts: String? = nil)
     case accountCallback(url: String)
     case accountSignOut
     case setNickname(String)
@@ -142,6 +142,7 @@ public enum Command: Encodable, Sendable {
     case pushPresence(background: Bool)
     case pushOpen(tag: String, blob: String)
     case pushUnregister(relay: String?)
+    case pushLeave(relay: String?)
     case notifyPrefs
     case notifySet(host: String?, level: String?)
     case notifyConversation(host: String, id: String, level: String?)
@@ -189,6 +190,7 @@ public enum Command: Encodable, Sendable {
         case grytUserId = "gryt_user_id"
         case issuer
         case identityService = "identity_service"
+        case accounts
         case deleteContent = "delete_content"
         case level
         case user, track
@@ -519,13 +521,14 @@ public enum Command: Encodable, Sendable {
             try c.encode("profile", forKey: .type)
         case .account:
             try c.encode("account", forKey: .type)
-        case let .accountSignIn(device, platform, register, issuer, identityService):
+        case let .accountSignIn(device, platform, register, issuer, identityService, accounts):
             try c.encode("account_sign_in", forKey: .type)
             try c.encode(device, forKey: .device)
             try c.encode(platform, forKey: .platform)
             try c.encode(register, forKey: .register)
             try c.encodeIfPresent(issuer, forKey: .issuer)
             try c.encodeIfPresent(identityService, forKey: .identityService)
+            try c.encodeIfPresent(accounts, forKey: .accounts)
         case let .accountCallback(url):
             try c.encode("account_callback", forKey: .type)
             try c.encode(url, forKey: .url)
@@ -732,6 +735,9 @@ public enum Command: Encodable, Sendable {
             try c.encode(blob, forKey: .blob)
         case let .pushUnregister(relay):
             try c.encode("push_unregister", forKey: .type)
+            try c.encodeIfPresent(relay, forKey: .relay)
+        case let .pushLeave(relay):
+            try c.encode("push_leave", forKey: .type)
             try c.encodeIfPresent(relay, forKey: .relay)
         case .notifyPrefs: try c.encode("notify_prefs", forKey: .type)
         case let .dmFind(query):
@@ -1838,7 +1844,8 @@ public enum Event: Decodable, Sendable, Equatable {
     case themeRead(name: String?, swatches: [String?], error: String?)
     case themeSaved(id: String?, error: String?)
     case themeEditor(ThemeEditor, edited: Bool)
-    case account(signedIn: Bool, email: String?, error: String?)
+    case account(signedIn: Bool, email: String?, error: String?, needsApproval: Bool)
+    case pushLeft
     case accountSignIn(url: URL)
     case art(kind: String, key: String, png: Data?)
     case dmThemes([DmThemeSection], prompt: String)
@@ -1894,6 +1901,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case unknown(String)
 
     private enum Key: String, CodingKey {
+        case needsApproval
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
         case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, blocked
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
@@ -2087,8 +2095,10 @@ public enum Event: Decodable, Sendable, Equatable {
             self = .account(
                 signedIn: try c.decode(Bool.self, forKey: .signedIn),
                 email: try c.decodeIfPresent(String.self, forKey: .email),
-                error: try c.decodeIfPresent(String.self, forKey: .error)
+                error: try c.decodeIfPresent(String.self, forKey: .error),
+                needsApproval: try c.decodeIfPresent(Bool.self, forKey: .needsApproval) ?? false
             )
+        case "push_left": self = .pushLeft
         case "account_sign_in": self = .accountSignIn(url: try c.decode(URL.self, forKey: .url))
         case "dm_themes": self = .dmThemes(try c.decode([DmThemeSection].self, forKey: .sections), prompt: try c.decode(String.self, forKey: .prompt))
         case "theme_made": self = .themeMade(try c.decodeIfPresent(DmTheme.self, forKey: .theme), leads: try c.decodeIfPresent([[String]].self, forKey: .leads) ?? [], error: try c.decodeIfPresent(String.self, forKey: .error))
@@ -2233,6 +2243,11 @@ public final class GrytSession: @unchecked Sendable {
         defer { gryt_string_free(json) }
         guard case let .pushPreview(opened) = try? JSONDecoder().decode(Event.self, from: Data(String(cString: json).utf8)) else { return nil }
         return opened
+    }
+
+    // Resumes once every session stopped before this is really gone.
+    public static func settled() async {
+        await withCheckedContinuation { then in line.async { then.resume() } }
     }
 
     public func stop() {
