@@ -35,6 +35,7 @@ class DeviceStorage(
     private val deviceOnly: File = directory,
     private val blockstore: BlockstoreClient? = null,
     private val blockstoreKey: String = BLOCKSTORE_KEY,
+    private val oldApp: OldSecureStore? = null,
 ) {
     constructor(context: Context) : this(
         File(context.filesDir, "gryt"),
@@ -42,6 +43,7 @@ class DeviceStorage(
         "chat.gryt.seed",
         deviceOnly = File(context.noBackupFilesDir, "gryt"),
         blockstore = if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) in NO_PLAY_SERVICES) null else Blockstore.getClient(context),
+        oldApp = OldSecureStore(context),
     )
 
     init {
@@ -90,9 +92,17 @@ class DeviceStorage(
             copyUpOnce(here)
             return@synchronized here
         }
+        // The old app's own copy comes before the backup: where the two differ, it used its own.
+        if (sealed == null) oldApp?.read(OLD_SEED)?.let { old ->
+            val seed = checkNotNull(fromHex(old)) { "the old app's seed is damaged" }
+            seal(seed)
+            opened = seed.copyOf()
+            copyUpOnce(seed)
+            return@synchronized seed
+        }
         val hex = readSynced()
         if (hex == null) {
-            check(sealed == null) { "the saved seed can't be opened and Block Store has none" }
+            check(sealed == null && oldApp?.holds(OLD_SEED) != true) { "the saved seed can't be opened and Block Store has none" }
             return@synchronized null
         }
         val seed = checkNotNull(fromHex(hex)) { "the seed in Block Store is damaged" }
@@ -199,6 +209,7 @@ class DeviceStorage(
         const val KEYSTORE = "AndroidKeyStore"
         const val AES_GCM = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
+        const val OLD_SEED = "gryt.identity.seed"
         const val BLOCKSTORE_KEY = "chat.gryt.identity.seed"
         val NO_PLAY_SERVICES = setOf(ConnectionResult.SERVICE_MISSING, ConnectionResult.SERVICE_INVALID, ConnectionResult.SERVICE_DISABLED)
         val LOCK = Any()
