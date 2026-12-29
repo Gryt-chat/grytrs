@@ -294,6 +294,7 @@ mod discovery;
 mod user_settings;
 mod hotkeys;
 mod images;
+mod inbox;
 mod picture_copy;
 mod notices;
 mod states;
@@ -13010,6 +13011,7 @@ impl Render for Client {
                 .collect();
             let mut st = self.shared.lock().expect("ui state");
             if st.rail_servers != rail {
+                inbox::servers_changed(&rail);
                 st.rail_servers = rail;
             }
             if st.emoji_servers != others {
@@ -13019,7 +13021,7 @@ impl Render for Client {
         let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
         let special = special.map(|pane| {
             if view.tiny() && view.discovery_opened.is_none() && !self.servers.is_empty() {
-                let page = phone_size::server_with(&view, pane, cx);
+                let page = if inbox::is_open() { inbox::page(&view, &self.servers, phone_size::TAB_SPACE, cx) } else { phone_size::server_with(&view, pane, cx) };
                 phone_size::with_tabs(&view, dms_waiting, page, cx)
             } else {
                 pane
@@ -13261,10 +13263,13 @@ impl Render for Client {
         let page_name = if in_messages { "tiny-chat" } else { "tiny-channel" };
         let page = if view.tiny() { pages::slide(page_name, !view.phone_list()) } else { 1.0 };
         let list = |cx: &mut Context<Client>| {
-            let list = if in_messages { dm_space::column(&view, cx) } else { phone_size::server_page(&view, cx) };
+            let list = if inbox::is_open() { inbox::page(&view, &self.servers, phone_size::TAB_SPACE, cx) } else if in_messages { dm_space::column(&view, cx) } else { phone_size::server_page(&view, cx) };
             phone_size::with_tabs(&view, dms_waiting, list, cx)
         };
         let nothing_open = if in_messages { view.dm_open.is_none() } else { view.open.is_none() };
+        if let Some(id) = if in_messages { &view.dm_open } else { &view.open } && special.is_none() && !(view.tiny() && view.phone_list()) && away::focused() {
+            inbox::reading(&view.host, id);
+        }
         let chat = if view.tiny() && (nothing_open || page <= 0.0) {
             list(cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
@@ -14338,6 +14343,7 @@ fn spawn_session(
             let mls = seed.filter(|_| !pins_broken).map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
             if let Some((jobs, _)) = &mls {
                 shared.lock().expect("ui state").mls = Some(jobs.clone());
+                inbox::keep_keys(&host, shared.clone());
                 reencrypt_run::watch(shared.clone(), auto_tx.clone());
             }
             let jobs = mls.as_ref().map(|(jobs, _)| jobs.clone());
@@ -14354,6 +14360,8 @@ fn spawn_session(
                     if let Some(jobs) = &jobs {
                         mls_desktop::observe(jobs, s, &event);
                     }
+                    let new_friends = matches!(event, Event::Friends(_));
+                    let new_requests = matches!(event, Event::Ready | Event::Friends(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) | Event::DirectLeft(_) | Event::MessageRequests(_));
                     let mut st = shared.lock().expect("ui state");
                     wake();
                     if matches!(&event, Event::Ready | Event::InfoUpdated | Event::ServerSettings(_)) {
@@ -14584,6 +14592,7 @@ fn spawn_session(
                             let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
                             let suppress = crate::notify_prefs::suppress_everyone(&st.host);
                             let viewing = shown_host() == st.host;
+                            inbox::message(&st, &m, level, suppress);
                             if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()).filter(|_| sounds::first_arrival(&st.host, &m.message_id)) {
                                 sounds::message_arrived();
                                 os_notify::arrived(os_notify::Note {
@@ -15105,6 +15114,12 @@ fn spawn_session(
                             toasts::push(&mut st, toast);
                             return false;
                         }
+                    }
+                    if new_friends {
+                        inbox::friends(&host);
+                    }
+                    if new_requests {
+                        inbox::requests(&host);
                     }
                     true
                 })

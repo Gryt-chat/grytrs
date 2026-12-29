@@ -64,6 +64,23 @@ impl Client {
         self.ask_reachable(|st| st.search_window = Some(State::default()));
     }
 
+    pub fn open_message(&mut self, host: &str, conversation: &str, message: Option<&str>, channel: bool) {
+        if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
+            self.leave_dms();
+            self.switch_to(ix);
+        }
+        if channel {
+            self.leave_dms();
+            self.open_channel(conversation);
+        } else {
+            self.shared.lock().expect("ui state").panel = Panel::Messages;
+            self.open_dm(conversation);
+        }
+        if let Some(id) = message {
+            self.jump_to_message(id);
+        }
+    }
+
     pub fn close_search_window(&self) {
         for server in &self.servers {
             let mut st = server.shared.lock().expect("ui state");
@@ -213,20 +230,7 @@ fn go(this: &mut Client, hit: Hit) {
             return this.start_direct_message(&c.host, &c.server_user_id);
         }
     };
-    if let Some(ix) = this.servers.iter().position(|s| s.host == host) {
-        this.leave_dms();
-        this.switch_to(ix);
-    }
-    if channel {
-        this.leave_dms();
-        this.open_channel(&conversation);
-    } else {
-        this.shared.lock().expect("ui state").panel = Panel::Messages;
-        this.open_dm(&conversation);
-    }
-    if let Some(id) = message {
-        this.jump_to_message(&id);
-    }
+    this.open_message(&host, &conversation, message.as_deref(), channel);
 }
 
 fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>) -> bool {

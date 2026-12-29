@@ -26,6 +26,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrows-left-right-fill.svg", include_bytes!("../assets/icons/arrows-left-right-fill.svg")),
     ("icons/arrows-out-simple-bold.svg", include_bytes!("../assets/icons/arrows-out-simple-bold.svg")),
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
+    ("icons/bell.svg", include_bytes!("../assets/icons/bell.svg")),
     ("icons/bell-fill.svg", include_bytes!("../assets/icons/bell-fill.svg")),
     ("icons/bell-simple-fill.svg", include_bytes!("../assets/icons/bell-simple-fill.svg")),
     ("icons/bell-slash-fill.svg", include_bytes!("../assets/icons/bell-slash-fill.svg")),
@@ -226,6 +227,7 @@ pub const ARROWS_IN_SIMPLE_BOLD: &str = "icons/arrows-in-simple-bold.svg";
 pub const ARROWS_LEFT_RIGHT_FILL: &str = "icons/arrows-left-right-fill.svg";
 pub const ARROWS_OUT_SIMPLE_BOLD: &str = "icons/arrows-out-simple-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
+pub const BELL: &str = "icons/bell.svg";
 pub const BELL_FILL: &str = "icons/bell-fill.svg";
 pub const BELL_SIMPLE_FILL: &str = "icons/bell-simple-fill.svg";
 pub const BELL_SLASH_FILL: &str = "icons/bell-slash-fill.svg";

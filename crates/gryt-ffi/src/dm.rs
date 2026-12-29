@@ -91,31 +91,12 @@ fn last_line(m: &dm_archive::Archived, me: &str) -> String {
     gryt_core::dm_rows::one_to_one_preview(&m.sender_id, if voice { gryt_core::voice_note::LINE } else { &m.text }, files, Some(me))
 }
 
-// One that came while the app was closed counts too. The banner is only for live ones.
 fn notice_for(store: &dyn Storage, st: &ServerState, host: &str, e: &DmEvent) -> Option<crate::inbox::Notice> {
-    let DmEvent::Message { conversation_id, sender, at, content: content @ Content::Message { id, text: written, attachments, .. }, .. } = e else { return None };
-    if *sender == st.me || crate::notify::silent(store, host, conversation_id) {
+    let DmEvent::Message { conversation_id, sender, at, content, .. } = e else { return None };
+    if crate::notify::silent(store, host, conversation_id) {
         return None;
     }
-    let text = gryt_core::mentions::plain_text(&dm_archive::notification_line(content)?, &|_, _| None);
-    let sender_name = st.members.iter().find(|m| m.id == *sender).map(|m| m.name.clone()).unwrap_or_default();
-    let (rows, keys): (Vec<_>, Vec<_>) = crate::sealed::dm_keys(attachments.as_ref()).into_iter().map(|(id, key)| (crate::sealed::row(&id, &key), key)).unzip();
-    let picture = rows.iter().zip(keys).find(|(row, _)| row.is_image());
-    Some(crate::inbox::Notice {
-        id: id.clone(),
-        kind: "dm".into(),
-        host: host.into(),
-        conversation_id: Some(conversation_id.clone()),
-        sender_id: Some(sender.clone()),
-        sender: sender_name,
-        text,
-        sent: crate::inbox::sent(written.trim().is_empty(), &rows).into(),
-        count: rows.len(),
-        picture: picture.as_ref().map(|(row, _)| crate::file_json(row, &|_, _| String::new())),
-        key: picture.map(|(_, key)| key),
-        at: *at,
-        ..Default::default()
-    })
+    crate::inbox::from_direct(host, st, conversation_id, sender, *at, content, |row| crate::file_json(row, &|_, _| String::new()))
 }
 
 pub fn find(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
