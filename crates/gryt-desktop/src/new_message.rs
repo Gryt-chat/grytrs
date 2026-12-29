@@ -117,11 +117,7 @@ pub fn dialog(
     }
 
     Some(
-        crate::ui::backdrop("new-message-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("new-message-backdrop")
             .child(card)
             .into_any_element(),
     )

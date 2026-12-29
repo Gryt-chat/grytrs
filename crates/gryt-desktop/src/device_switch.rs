@@ -111,11 +111,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         );
 
     Some(
-        crate::ui::backdrop("device-switch-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("device-switch-backdrop")
             .child(card)
             .into_any_element(),
     )

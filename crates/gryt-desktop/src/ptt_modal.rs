@@ -104,11 +104,8 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(confirm_button),
         );
     Some(
-        crate::ui::backdrop("ptt-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim_layer("ptt-backdrop")
+            .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 cancel(this);
                 cx.notify();
