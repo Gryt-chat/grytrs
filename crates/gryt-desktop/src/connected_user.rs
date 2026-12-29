@@ -87,11 +87,12 @@ pub fn tint(channel: &str, in_call: bool) -> f32 {
     crate::call_motion::fade(&format!("voice-card-{channel}"), in_call, ENTER_MS as f32, crate::now_ms(), t::motion_ease_in_out)
 }
 
-fn edge(d: gpui::Div) -> gpui::Div {
-    d.absolute().inset_0().rounded(px(20.0))
+fn edge(drawer: bool) -> gpui::Div {
+    div().absolute().inset_0().rounded(px(if drawer { t::radius_md() } else { 20.0 }))
 }
 
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+    let drawer = view.drawer_rows();
     let here = with_leavers(channel, &seats(&view.roster, channel));
     let shown = tint(channel, view.in_voice.as_deref() == Some(channel));
     if here.is_empty() && shown <= 0.0 {
@@ -109,11 +110,11 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .flex_col()
         .items_start()
         .w_full()
-        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge(div()).border_1().border_color(rgba(t::ACCENT_A3))))
-        .when(shown > 0.0, |d| d.child(edge(div()).bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
+        .when(shown < 1.0 && !here.is_empty(), |d| d.child(edge(drawer).border_1().border_color(rgba(t::ACCENT_A3))))
+        .when(shown > 0.0, |d| d.child(edge(drawer).bg(gpui::Rgba { a: shown, ..rgb(t::ACCENT_3) })))
         .child(row)
         // The edge goes over the row, or the row's pill softens it at the top corners.
-        .when(shown > 0.0, |d| d.child(edge(div()).border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
+        .when(shown > 0.0, |d| d.child(edge(drawer).border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
         .child(div().flex().flex_col().w_full().children(people))
         .into_any_element()
 }
@@ -187,7 +188,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
         });
     let motion = gpui::Animation::new(t::once(std::time::Duration::from_millis(ENTER_MS))).with_easing(t::motion_ease_in_out);
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
-    let icons = view.channel_icons();
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
     let seat_row = div()
         .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
@@ -209,14 +209,13 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
                 .flex()
                 .gap_2()
                 .items_center()
-                .when(icons, |d| d.justify_center().px_0())
-                .when(!icons, |d| d.px_3())
+                .px_3()
                 .py_2()
                 .w_full()
                 .child(
                     div()
                         .flex()
-                        .when(!icons, |d| d.flex_1())
+                        .flex_1()
                         .min_w(px(0.0))
                         .gap_2()
                         .items_center()
@@ -234,17 +233,17 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, leaving: bool, gap: f32, c
                                     None => div().relative().size(px(AVATAR)).child(face).child(ring).into_any_element(),
                                 }),
                         )
-                        .children((!icons).then(|| {
+                        .child(
                             div()
                                 .min_w(px(0.0))
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
                                 .text_size(px(t::TEXT_SM))
-                                .child(crate::ui::lift(seat.name.clone()))
-                        })),
+                                .child(crate::ui::lift(seat.name.clone())),
+                        ),
                 )
-                .children((!icons).then_some(status)),
+                .child(status),
         )
         .child(crate::probe::probe(format!("seat-row:{}", seat.client)))
         .children(peek.zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(text, at)| {

@@ -143,6 +143,7 @@ static jbyteArray byte_array(JNIEnv *env, const void *bytes, size_t len) {
 static int failed(JNIEnv *env) {
     if (!(*env)->ExceptionCheck(env)) return 0;
     (*env)->ExceptionDescribe(env);
+    (*env)->ExceptionClear(env);
     return 1;
 }
 

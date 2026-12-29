@@ -1,13 +1,13 @@
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
-use crate::theme::{rgb, rgba};
+use crate::theme::rgb;
 
 use gryt_core::dm::{conversation_title, Entry};
-use gryt_core::dm_rows;
+use gryt_core::{dm_rows, trf};
 
-use crate::{emoji, icons, images, theme as t, ui, Client, Shared};
+use crate::{emoji, icons, images, theme as t, Client, Shared};
 
-const FACE: f32 = 40.0;
+const FACE: f32 = 48.0;
 
 thread_local! {
     static UNREAD: std::cell::RefCell<std::collections::HashMap<(String, String), usize>> = Default::default();
@@ -28,7 +28,6 @@ pub fn list(
     div()
         .flex()
         .flex_col()
-        .gap(px(2.0))
         .children(
             entries
                 .iter()
@@ -51,7 +50,7 @@ pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> Any
         })
         .collect();
     let order: Vec<dm_rows::Pin> = entries.iter().map(|e| dm_rows::pin_for(e, &view.me)).collect();
-    crate::drag_list::list("dm-pins", div().flex().flex_col().gap(px(2.0)), move |_: &mut Client, from, to, cx| {
+    crate::drag_list::list("dm-pins", div().flex().flex_col(), move |_: &mut Client, from, to, cx| {
         let mut order = order.clone();
         let moved = order.remove(from);
         order.insert(to, moved);
@@ -78,90 +77,68 @@ fn row(
     let pinned = crate::dm_menu::pins().is_pinned(&pin);
 
     let quiet = crate::notify_prefs::prefs().conversation_setting(&entry.host, &id, None) == gryt_core::notification_prefs::Level::None;
-    let unread = if quiet { 0 } else { unread };
-    let muted = if selected {
-        rgba((t::ON_ACCENT << 8) | 0xff)
-    } else if unread > 0 {
-        rgba((t::NEUTRAL_11 << 8) | 0xff)
-    } else {
-        rgba((t::NEUTRAL_10 << 8) | 0xff)
-    };
-    let ink = if selected { t::ON_ACCENT } else { t::TEXT };
+    let unread = !quiet && unread > 0;
+    let last = crate::dm_feeds::store().preview(&dm_rows::preview_key(&entry.host, &id)).filter(|l| !l.is_empty()).unwrap_or_else(|| dm_rows::no_preview_line(entry));
+    let when = dm_rows::short_ago(c.last_message_at.as_deref(), crate::now_ms());
+    let when = if last.is_empty() || when.is_empty() { when } else { format!("\u{b7} {when}") };
+    let clipped = || div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap();
+    let rest = if selected { t::ACCENT_3 } else { t::NEUTRAL_2 };
 
     let open_id = id.clone();
     let menu = crate::dm_menu::Open { at: Default::default(), host: entry.host.clone(), conversation_id: id.clone(), title: title.clone(), pin };
-    ui::button(
-        gpui::SharedString::from(format!("dm-{}-{id}", entry.host)),
-        if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
-        ui::Size::Small,
+    crate::fade::fill(
+        div().id(gpui::SharedString::from(format!("dm-{}-{id}", entry.host))).role(gpui::Role::Button).aria_selected(selected).aria_label(if unread { trf!("{name}, unread", name = title) } else { title.clone() }),
+        rgb(rest),
+        rgb(if selected { t::ACCENT_3 } else { t::NEUTRAL_4 }),
     )
+    .flex()
+    .flex_none()
     .w_full()
-    .h_auto()
     .items_center()
-    .justify_start()
     .gap_3()
-    .px_3()
-    .py(px(10.0))
-    .rounded(px(t::radius_lg()))
+    .p_2()
+    .rounded(px(t::radius_md()))
+    .cursor_pointer()
     .when(hidden && !selected, |d| d.opacity(0.55))
-    .child(face(view, entry, selected, cx))
+    .child(face(view, entry, FACE, rest))
     .child(
         div()
             .flex()
+            .flex_col()
             .flex_1()
             .min_w(px(0.0))
             .child(
                 div()
                     .flex()
-                    .flex_1()
-                    .min_w(px(0.0))
                     .items_center()
                     .gap(px(6.0))
                     .child(
-                        div()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(px(15.0))
-                            .font_family(if unread > 0 {
-                                t::font_body_semibold()
-                            } else {
-                                t::font_body_medium()
-                            })
-                            .font_weight(if unread > 0 {
-                                gpui::FontWeight::BOLD
-                            } else {
-                                gpui::FontWeight::MEDIUM
-                            })
-                            .text_color(rgb(ink))
+                        clipped()
+                            .text_size(px(16.0))
+                            .font_family(if unread { t::font_body_bold() } else { t::font_body_medium() })
+                            .font_weight(if unread { gpui::FontWeight::BOLD } else { gpui::FontWeight::MEDIUM })
+                            .text_color(rgb(t::TEXT))
                             .child(emoji::shortcodes(&title).into_owned()),
                     )
-                    .children(clash.then(|| {
-                        div()
-                            .flex_none()
-                            .whitespace_nowrap()
-                            .text_size(px(12.0))
-                            .text_color(muted)
-                            .child(format!("\u{b7} {}", crate::dm_feeds::store().name(&entry.host)))
+                    .children(clash.then(|| div().flex_none().whitespace_nowrap().text_size(px(14.0)).text_color(rgb(t::MUTED)).child(format!("\u{b7} {}", crate::dm_feeds::store().name(&entry.host))))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .text_size(px(14.5))
+                    .text_color(rgb(t::MUTED))
+                    .children((!last.is_empty()).then(|| {
+                        clipped()
+                            .when(unread, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::TEXT)))
+                            .child(if entry.host == view.host { crate::chat::channel_name(&last, &view.http_base(), false) } else { emoji::shortcodes(&last).into_owned().into_any_element() })
                     }))
-                    .child(
-                        div()
-                            .ml_auto()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap_1()
-                            .text_size(px(12.0))
-                            .text_color(muted)
-                            .children(pinned.then(|| {
-                                icons::icon(icons::PUSH_PIN_FILL, 12.0, t::MUTED)
-                            }))
-                            .children(quiet.then(|| icons::icon(icons::BELL_SLASH_FILL, 12.0, t::MUTED)))
-                            .children((unread > 0).then(|| ui::badge(unread, false))),
-                    ),
+                    .children((!when.is_empty()).then(|| div().flex_none().child(when))),
             ),
     )
+    .children(quiet.then(|| icons::icon(icons::BELL_SLASH_FILL, 16.0, t::MUTED)))
+    .children(pinned.then(|| icons::icon(icons::PUSH_PIN_FILL, 16.0, t::MUTED)))
+    .children(unread.then(|| div().flex_none().size(px(9.0)).rounded_full().bg(rgb(t::ACCENT_9))))
     .on_release(
         cx.listener(move |this, _, _, cx| {
             this.open_dm(&open_id);
@@ -178,14 +155,30 @@ fn row(
     .into_any_element()
 }
 
-fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) -> AnyElement {
-    let _ = cx;
+// Somebody's picture, or their owl when this app hasn't got one.
+pub fn disc(view: &Shared, host: &str, name: &str, worn: Option<&str>, file: Option<&str>, seed: &str, size: f32) -> AnyElement {
+    match crate::owls::designed_for(name, worn).or_else(|| file.and_then(|f| crate::file_url_on(view, host, f, true)).and_then(|url| images::cache().get(&url))) {
+        Some(image) => img(image).flex_none().size(px(size)).rounded(px(size / 2.0)).into_any_element(),
+        None => div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .size(px(size))
+            .rounded(px(size / 2.0))
+            .bg(rgb(t::tile_colour(seed)))
+            .text_size(px(size * 0.4))
+            .text_color(rgb(t::ON_ACCENT))
+            .child(crate::ui::owl_fill(name))
+            .into_any_element(),
+    }
+}
+
+pub fn face(view: &Shared, entry: &Entry, size: f32, rim: u32) -> AnyElement {
     let c = &entry.conversation;
     let who = c.other.clone().unwrap_or_default();
-    let seed = &who.server_user_id;
-
     if c.is_group() {
-        return crate::group_face::face_on(view, &entry.host, c, FACE);
+        return crate::group_face::face_on(view, &entry.host, c, size);
     }
 
     // The conversation keeps the picture they had when it was listed. The member list follows a change.
@@ -193,27 +186,7 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
         Some(m) => (m.worn.as_deref(), m.avatar.as_deref()),
         None => (who.avatar_worn.as_deref(), who.avatar_file_id.as_deref()),
     };
-    let disc = match crate::owls::designed_for(&who.nickname, worn)
-        .or_else(|| file.and_then(|f| crate::file_url_on(view, &entry.host, f, true)).and_then(|url| images::cache().get(&url)))
-    {
-        Some(image) => img(image)
-            .flex_none()
-            .size(px(FACE))
-            .rounded(px(FACE / 2.0))
-            .into_any_element(),
-        None => div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_none()
-            .size(px(FACE))
-            .rounded(px(FACE / 2.0))
-            .bg(rgb(t::tile_colour(seed)))
-            .text_size(px(FACE * 0.4))
-            .text_color(rgb(t::ON_ACCENT))
-            .child(crate::ui::owl_fill(&who.nickname))
-            .into_any_element(),
-    };
+    let disc = disc(view, &entry.host, &who.nickname, worn, file, &who.server_user_id, size);
 
     let presence = (!c.is_group())
         .then(|| {
@@ -236,7 +209,7 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
                 .bottom(px(-1.0))
                 .p(px(3.0))
                 .rounded_full()
-                .bg(rgb(if selected { t::ACCENT_9 } else { t::NEUTRAL_2 }))
+                .bg(rgb(rim))
                 .child(
                     div()
                         .size(px(10.0))
