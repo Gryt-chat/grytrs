@@ -6644,7 +6644,7 @@ impl Client {
         let take = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let guest = take(&["read_messages", "add_reactions", "join_voice", "view_members"]);
         let mut member = guest.clone();
-        member.extend(take(&["send_messages", "attach_files", "speak", "share_video", "share_screen", "change_nickname", "change_avatar", "create_invite", "send_direct_messages"]));
+        member.extend(take(&["send_messages", "attach_files", "speak", "share_video", "share_screen", "join_browser", "change_nickname", "change_avatar", "create_invite", "send_direct_messages"]));
         let mut trusted = member.clone();
         trusted.extend(take(&["mention_everyone", "upload_avatar_image"]));
         let mut moderator = trusted.clone();
@@ -13519,7 +13519,7 @@ impl Render for Client {
             .children(call_capsule::card(&view, cx))
             .children(stack! {
                 "device_switch_dialog" => pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)),
-                "browser_dialog" => pop("browser_dialog", &view, |_| shared_browser::dialog(cx)),
+                "browser_dialog" => pop("browser_dialog", &view, |v| shared_browser::dialog(v, cx)),
                 "sidebar_menu_menu" => pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)),
                 "server_menu_menu" => pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)),
                 "plus_menu" => pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)),
