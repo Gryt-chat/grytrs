@@ -13,7 +13,6 @@ const COMMON: &[&str] = &[
     "--noerrdialogs",
     "--disable-session-crashed-bubble",
     "--password-store=basic",
-    "--disable-extensions",
     "--disable-sync",
     "--disk-cache-size=67108864",
     "--disable-breakpad",

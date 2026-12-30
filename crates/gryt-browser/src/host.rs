@@ -175,10 +175,9 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
             *VAULT.lock().unwrap() = Some(v);
         }
     }
-    let title = sound::new_title();
     let mut extra = launch::through(start_gate(s.allowed.clone())?);
-    extra.push(sound::pick_tab(&title));
-    let opening = Opening { exe: s.exe.clone(), profile: profile.clone(), url: sound::start_page(&title), size: s.size, fps: s.fps, gpu: s.gpu.clone(), mute: false, extra, capped: true };
+    extra.extend(sound::install(&profile.join("tmp").join("sound"))?);
+    let opening = Opening { exe: s.exe.clone(), profile: profile.clone(), url: "about:blank".into(), size: s.size, fps: s.fps, gpu: s.gpu.clone(), mute: false, extra, capped: true };
     let screen = crate::open(&opening)?;
     let (socket, size) = (screen.browser_socket().to_string(), screen.size());
     println!("browser  {}x{} at {} fps, {}", size.0, size.1, screen.fps(), screen.gpu().map_or("no GPU".into(), |g| g.display().to_string()));
@@ -192,7 +191,7 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     let sound = sound.inspect_err(|e| eprintln!("browser  no sound: {e}")).ok();
     let visited = std::fs::read_to_string(profile.join(VISITED)).unwrap_or_default().lines().map(String::from).collect();
     let (first, front) = page::saved_tabs(&std::fs::read_to_string(profile.join(TABS)).unwrap_or_default(), "about:blank");
-    let mut run = Run { hub, out, title, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, recorded: HashSet::new(), visited };
+    let mut run = Run { hub, out, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, recorded: HashSet::new(), visited };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {
