@@ -15,7 +15,7 @@ const LEFT_OVER: Msg = msg("An older copy of your keys is still in a file on thi
 const UNREADABLE: Msg = msg("Couldn't open the system keyring, so your identity can't be read.");
 
 static KEYRING: Mutex<Option<Result<Arc<oo7::Keyring>, String>>> = Mutex::new(None);
-static TROUBLE: Mutex<Vec<(String, PathBuf, &'static str)>> = Mutex::new(Vec::new());
+static TROUBLE: Mutex<Vec<(String, PathBuf, Msg)>> = Mutex::new(Vec::new());
 
 enum Fail {
     NoKeyring(String),
