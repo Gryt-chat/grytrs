@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       packages: ${{ steps.affected.outputs.packages }}
+      mac: ${{ steps.mac.outputs.needed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +32,16 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: echo "packages=$(scripts/ci-affected.sh "$BASE")" >> "$GITHUB_OUTPUT"
+      # The macOS runners take long to get, and a release builds there anyway.
+      - id: mac
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --name-only "$BASE...HEAD" | grep -qE '_mac|macos|/mac/|\.mm?$|(^|/)(Cargo\.(toml|lock)|build\.rs)$|^\.github/workflows/ci\.yml$' ||
+            git diff -U0 "$BASE...HEAD" -- '*.rs' | grep -qE '^[+-].*(macos|objc|cocoa|core_(foundation|graphics))'; then
+            echo needed=true >> "$GITHUB_OUTPUT"
+          fi
 
   verify:
     needs: changes
@@ -65,8 +76,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS already ran on the PR, and the macOS runners are the ones a release waits for.
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-2022","ubuntu-24.04"]' || '["windows-2022","macos-latest","ubuntu-24.04"]') }}
+        # macOS only runs on PRs that touch Mac code, since a release waits for the same runners.
+        os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["windows-2022","macos-latest","ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
