@@ -1,0 +1,189 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use gryt_core::channel_browser::TRACK;
+use gryt_core::shared_input::{self as si, Action, Blob, Head, Inbox, Outbox};
+
+const FORGET_STAMP: Duration = Duration::from_secs(5);
+
+#[derive(Debug, PartialEq)]
+pub enum HostEvent {
+    Move { who: u32, at: (u16, u16) },
+    Act { who: u32, at: (u16, u16), action: Action },
+    Left(u32),
+}
+
+// Who may use the page. A public browser has no owner.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rights {
+    pub owner: Option<String>,
+    pub everyone: bool,
+}
+
+#[derive(Default)]
+struct Inner {
+    rights: Rights,
+    people: HashMap<u32, String>,
+    out: HashMap<u32, Outbox>,
+    inbox: HashMap<u32, Inbox>,
+    owed: HashSet<u32>,
+    me: Option<u32>,
+    moved: HashMap<u32, (u32, Instant)>,
+    events: VecDeque<HostEvent>,
+}
+
+impl Inner {
+    fn owns(&self, who: u32) -> bool {
+        self.rights.owner.is_some() && self.people.get(&who) == self.rights.owner.as_ref()
+    }
+
+    fn may(&self, who: u32) -> bool {
+        self.rights.everyone || self.owns(who)
+    }
+}
+
+#[derive(Default)]
+pub struct Hub(Mutex<Inner>);
+
+impl Hub {
+    pub fn set_rights(&self, rights: Rights) {
+        let mut h = self.0.lock().unwrap();
+        let known: HashSet<u32> = h.people.keys().chain(h.inbox.keys()).copied().collect();
+        let could: Vec<u32> = known.into_iter().filter(|w| h.may(*w)).collect();
+        h.rights = rights;
+        for who in could {
+            if !h.may(who) {
+                h.events.push_back(HostEvent::Left(who));
+            }
+        }
+    }
+
+    pub fn set_people(&self, people: &HashMap<u64, String>) {
+        let mut h = self.0.lock().unwrap();
+        let now: HashMap<u32, String> = people.iter().filter_map(|(id, user)| Some((u32::try_from(*id).ok()?, user.clone()))).collect();
+        let gone: Vec<u32> = h.people.keys().filter(|id| !now.contains_key(id)).copied().collect();
+        for who in gone {
+            h.out.remove(&who);
+            h.inbox.remove(&who);
+            h.moved.remove(&who);
+            h.events.push_back(HostEvent::Left(who));
+        }
+        h.people = now;
+    }
+
+    pub fn incoming(&self, sender: u32, bytes: &[u8], now: Instant) {
+        let Some((head, body)) = si::parse(bytes) else { return };
+        let mut h = self.0.lock().unwrap();
+        match head.kind {
+            si::MOVE => {
+                let old = h.moved.get(&sender).is_some_and(|(stamp, at)| head.seq.wrapping_sub(*stamp) as i32 <= 0 && now.duration_since(*at) < FORGET_STAMP);
+                if old || !h.may(sender) || h.me.is_some_and(|me| me != head.to) {
+                    return;
+                }
+                h.moved.insert(sender, (head.seq, now));
+                h.events.push_back(HostEvent::Move { who: sender, at: (head.x, head.y) });
+            }
+            // What someone without the right sends is answered all the same, or it would be sent again for ever.
+            si::EVENT => {
+                let took = h.inbox.entry(sender).or_default().take(&head, body);
+                (h.me, _) = (Some(head.to), h.owed.insert(sender));
+                let (may, owns) = (h.may(sender), h.rights.owner.is_none() || h.owns(sender));
+                h.events.extend(took.into_iter().filter(|(_, a)| may && (owns || *a != Action::ClearData)).map(|(at, action)| HostEvent::Act { who: sender, at, action }));
+            }
+            si::ACK => {
+                if let Some(o) = h.out.get_mut(&sender) {
+                    o.acked(head.seq);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn events(&self) -> Vec<HostEvent> {
+        self.0.lock().unwrap().events.drain(..).collect()
+    }
+
+    pub fn poll(&self, now: Instant) -> Vec<Vec<u8>> {
+        let mut h = self.0.lock().unwrap();
+        let owed = std::mem::take(&mut h.owed);
+        let mut out: Vec<Vec<u8>> = h.out.values_mut().flat_map(|o| o.due(now)).collect();
+        out.extend(owed.into_iter().filter_map(|to| Some(si::write(Head { kind: si::ACK, track: TRACK, to, seq: h.inbox.get(&to)?.done(), x: 0, y: 0 }, &[]))));
+        out
+    }
+
+    pub fn act(&self, to: u32, action: &Action) {
+        let overdue = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
+        self.0.lock().unwrap().out.entry(to).or_default().push(to, TRACK, (0, 0), action, overdue);
+    }
+
+    pub fn give(&self, to: u32, what: Blob, bytes: &[u8]) -> bool {
+        self.0.lock().unwrap().out.entry(to).or_default().push_blob(to, TRACK, what, bytes, Instant::now())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gryt_core::shared_input::Button;
+
+    const HOST: u32 = 9;
+    const DOWN: Action = Action::Down { button: Button::Left, clicks: 1, mods: 0 };
+
+    fn people(all: &[(u64, &str)]) -> HashMap<u64, String> {
+        all.iter().map(|(id, u)| (*id, u.to_string())).collect()
+    }
+
+    fn hub(owner: Option<&str>, everyone: bool) -> Hub {
+        let h = Hub::default();
+        h.set_people(&people(&[(1, "mia"), (2, "leo")]));
+        h.set_rights(Rights { owner: owner.map(String::from), everyone });
+        h
+    }
+
+    fn event(seq: u32, a: &Action) -> Vec<u8> {
+        si::write(Head { kind: si::EVENT, track: TRACK, to: HOST, seq, x: 5, y: 6 }, &a.encode())
+    }
+
+    fn moving(seq: u32) -> Vec<u8> {
+        si::write(Head { kind: si::MOVE, track: TRACK, to: HOST, seq, x: 5, y: 6 }, &[])
+    }
+
+    #[test]
+    fn a_private_browser_only_obeys_its_owner() {
+        let (h, t) = (hub(Some("mia"), false), Instant::now());
+        for from in [2, 3] {
+            h.incoming(from, &event(1, &DOWN), t);
+            h.incoming(from, &event(2, &Action::Goto("https://a.example".into())), t);
+            h.incoming(from, &event(3, &Action::Copy { cut: false }), t);
+            h.incoming(from, &moving(1), t);
+        }
+        assert_eq!(h.events(), []);
+        assert_eq!(h.poll(t).len(), 2, "both are still answered");
+        h.incoming(1, &event(1, &DOWN), t);
+        assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: DOWN }]);
+    }
+
+    #[test]
+    fn letting_others_in_and_out_again() {
+        let (h, t) = (hub(Some("mia"), true), Instant::now());
+        h.incoming(2, &event(1, &DOWN), t);
+        h.incoming(2, &event(2, &Action::ClearData), t);
+        assert_eq!(h.events(), [HostEvent::Act { who: 2, at: (5, 6), action: DOWN }], "only the owner clears their own data");
+        h.set_rights(Rights { owner: Some("mia".into()), everyone: false });
+        assert_eq!(h.events(), [HostEvent::Left(2)], "a held button is let go");
+        h.incoming(2, &event(3, &DOWN), t);
+        assert_eq!(h.events(), []);
+    }
+
+    #[test]
+    fn a_public_browser_is_for_everyone() {
+        let (h, t) = (hub(None, true), Instant::now());
+        h.incoming(2, &moving(7), t);
+        h.incoming(2, &moving(6), t);
+        h.incoming(1, &event(1, &Action::ClearData), t);
+        assert_eq!(h.events(), [HostEvent::Move { who: 2, at: (5, 6) }, HostEvent::Act { who: 1, at: (5, 6), action: Action::ClearData }]);
+        h.set_people(&people(&[(1, "mia")]));
+        assert_eq!(h.events(), [HostEvent::Left(2)]);
+    }
+}
