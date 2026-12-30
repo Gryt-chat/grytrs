@@ -9,6 +9,7 @@ use crate::socket::Conn;
 const MAX_BAN_MINUTES: f64 = 525_600.0;
 const MAX_MUTE_MINUTES: f64 = 1440.0;
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

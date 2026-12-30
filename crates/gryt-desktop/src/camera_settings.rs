@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,17 +18,17 @@ pub fn showing() -> bool {
 }
 
 fn quality_label(q: &str) -> String {
-    if q == "native" { "Native (camera default)".into() } else { sq::quality_label(q) }
+    if q == "native" { tr("Native (camera default)").into() } else { sq::quality_label(q) }
 }
 
 // Gryt's settings preview words its errors apart from the call's (cameraSettings.tsx).
 fn page_error(e: &'static str) -> &'static str {
     if e.starts_with("Camera access was denied") {
-        "Camera access was denied. Check your browser or system permissions."
+        tr("Camera access was denied. Check your browser or system permissions.")
     } else if e.starts_with("No camera detected") {
         e
     } else {
-        "Failed to start camera preview. Please try again."
+        tr("Failed to start camera preview. Please try again.")
     }
 }
 
@@ -86,8 +87,8 @@ fn tuning(cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(tune(format!("Strength: {:.0}%", now.strength * 100.0), slider("face-strength", now.strength * 100.0, 0, 100, 5, "faceStrength", false, cx)))
             .child(tune(format!("Deadzone: {:.1}% of the frame", now.deadzone * 100.0), slider("face-deadzone", now.deadzone * 1000.0, 0, 100, 5, "faceDeadzone", false, cx)))
             .child(tune(format!("Speed: {:.0}", now.speed), slider("face-glide-speed", now.speed, 20, 400, 10, "faceGlideSpeed", true, cx)))
-            .child(tune(format!("Damping: {:.0}%{}", now.damping * 100.0, if now.damping < 1.0 { ", overshoots a little" } else { "" }), slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Strength is how far toward your face the crop moves. Deadzone is how far you can move before it follows. Speed and damping set how crops glide on your screen, for everyone's camera."))
+            .child(tune(format!("Damping: {:.0}%{}", now.damping * 100.0, if now.damping < 1.0 { tr(", overshoots a little") } else { "" }), slider("face-glide-damping", now.damping * 100.0, 30, 200, 5, "faceGlideDamping", true, cx)))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Strength is how far toward your face the crop moves. Deadzone is how far you can move before it follows. Speed and damping set how crops glide on your screen, for everyone's camera.")))
             .into_any_element(),
     )
 }
@@ -102,8 +103,8 @@ fn detection(has_picture: bool, cx: &mut Context<Client>) -> Option<AnyElement> 
     let shown = crate::face_debug::shown();
     let toggle = crate::user_settings::toggle(
         "camera-face-debug",
-        "Show detection",
-        "Shows the frame face detection looks at, each face it finds and where it aims the crop. It runs while this is open even when centering is off.",
+        tr("Show detection"),
+        tr("Shows the frame face detection looks at, each face it finds and where it aims the crop. It runs while this is open even when centering is off."),
         shown,
         |_, on| crate::user_store_file::set("faceDebugShown", json!(on)),
         cx,
@@ -160,10 +161,10 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .gap_2()
                 .p_4()
                 .text_color(rgb(if error.is_some() { t::DANGER_11 } else { t::MUTED }))
-                .child(error.unwrap_or("No camera detected"))
+                .child(error.unwrap_or(tr("No camera detected")))
                 .children(error.map(|_| {
                     ui::button("camera-settings-retry", ui::Tone::Neutral, ui::Size::XSmall)
-                        .child(div().flex().items_center().gap_1().child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 14.0, t::TEXT)).child("Retry"))
+                        .child(div().flex().items_center().gap_1().child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 14.0, t::TEXT)).child(tr("Retry")))
                         .on_release(cx.listener(|_, _, _, cx| {
                             crate::camera_ui::start_page_preview();
                             cx.notify();
@@ -172,7 +173,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         }));
 
     let devices = crate::camera::devices();
-    let device_label = devices.iter().find(|(d, _)| *d == device).map_or("Select a camera".to_string(), |(_, n)| n.clone());
+    let device_label = devices.iter().find(|(d, _)| *d == device).map_or(tr("Select a camera").to_string(), |(_, n)| n.clone());
     let device_options = devices.into_iter().map(|(d, n)| (n, d == device, store("cameraID", json!(d)))).collect();
     let max_height = crate::camera::capabilities(&device).ceiling.map(|m| m.height);
     if let (Some(mh), Some((_, h))) = (max_height, sq::quality_box(&quality)) {
@@ -192,16 +193,16 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading("Camera"))
-        .child(block("Preview", preview.into_any_element()))
+        .child(crate::user_settings::plain_heading(tr("Camera")))
+        .child(block(tr("Preview"), preview.into_any_element()))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-        .child(block("Camera Device", crate::select::select("camera-device", device_label, device_options, cx)))
-        .child(block("Video Quality", crate::select::select("camera-quality-setting", quality_label(&quality), quality_options, cx)))
-        .child(block("Frame Rate", crate::select::select("camera-fps-setting", format!("{fps} FPS"), rate_options, cx)))
+        .child(block(tr("Camera Device"), crate::select::select("camera-device", device_label, device_options, cx)))
+        .child(block(tr("Video Quality"), crate::select::select("camera-quality-setting", quality_label(&quality), quality_options, cx)))
+        .child(block(tr("Frame Rate"), crate::select::select("camera-fps-setting", format!("{fps} FPS"), rate_options, cx)))
         .child(crate::user_settings::toggle(
             "camera-flip",
-            "Flip camera",
-            "Flips the video everyone else sees. This changes the stream itself, not just your preview.",
+            tr("Flip camera"),
+            tr("Flips the video everyone else sees. This changes the stream itself, not just your preview."),
             crate::user_store_file::read().get("cameraFlipped", json!(false)).as_bool().unwrap_or(false),
             |_, on| {
                 crate::user_store_file::set("cameraFlipped", json!(on));
@@ -211,8 +212,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         ))
         .children(cfg!(any(target_os = "macos", windows, target_os = "linux")).then(|| crate::user_settings::toggle(
             "camera-face",
-            "Keep my face centered",
-            "Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video.",
+            tr("Keep my face centered"),
+            tr("Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video."),
             crate::face::enabled(),
             |_, on| crate::user_store_file::set("faceFramingEnabled", json!(on)),
             cx,
@@ -221,8 +222,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .children(detection(has_picture, cx))
         .child(crate::user_settings::toggle(
             "camera-mirror-preview",
-            "Mirror preview",
-            "Mirrors your own preview. Nobody else sees any difference.",
+            tr("Mirror preview"),
+            tr("Mirrors your own preview. Nobody else sees any difference."),
             crate::user_store_file::read().get("cameraMirrored", json!(true)).as_bool().unwrap_or(true),
             |_, on| crate::user_store_file::set("cameraMirrored", json!(on)),
             cx,

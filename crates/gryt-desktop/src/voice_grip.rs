@@ -64,7 +64,8 @@ pub fn handle(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
 pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let _ = cx;
-    let shown = crate::call_motion::fade("grip-marks", view.grip_from.is_some(), 150.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
+    let now = crate::now_ms();
+    let shown = crate::call_motion::fade("grip-marks", view.grip_from.is_some(), 150.0, now, |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     if shown <= 0.0 {
         return None;
     }
@@ -73,18 +74,47 @@ pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         Stop::At(px) => grip::dragged_stop(px, room),
         other => other,
     });
+    let ease = |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p);
+    let to = match target {
+        Stop::Hidden => 0.0,
+        Stop::Full => room as f32,
+        stop => grip::stop_width(stop, room).unwrap_or(0) as f32,
+    };
+    let slot_w = crate::call_motion::glide("grip-slot", to, 180.0, now, ease);
+    let (left, height) = (view.middle_left(), crate::voice_view::panel_height());
+    // Where the panel lands on release: its own shape, outlined.
+    let slot = (slot_w > 1.0).then(|| {
+        div()
+            .absolute()
+            .left(px(left))
+            .bottom(px(crate::voice_view::GUTTER))
+            .w(px(slot_w))
+            .h(px(height))
+            .rounded(px(t::radius_lg()))
+            .border_2()
+            .border_color(t::rgba((t::ACCENT_9 << 8) | 0xcc))
+            .bg(t::rgba((t::ACCENT_9 << 8) | 0x14))
+    });
+    let mid = crate::voice_view::GUTTER + height / 2.0 + 120.0;
     Some(
         div()
             .absolute()
             .inset_0()
             .opacity(shown)
+            .children(slot)
             .children(grip::stop_marks(room).into_iter().map(|m| {
                 let on = m.stop == target;
-                let left = view.middle_left()
-                    + (m.x + 8).clamp(2, room + 8) as f32;
+                let x = left + (m.x + 8).clamp(4, room + 4) as f32;
+                let dot = div()
+                    .absolute()
+                    .top(px(-4.0))
+                    .left(px(-4.0))
+                    .size(px(8.0))
+                    .rounded_full()
+                    .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_8 }));
                 let pill = div()
                     .absolute()
-                    .top(px(crate::voice_view::panel_height() / 2.0 - 120.0))
+                    .top(px(-10.0))
                     .whitespace_nowrap()
                     .rounded_full()
                     .px_2()
@@ -97,17 +127,10 @@ pub fn marks(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(m.label);
                 div()
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(left))
-                    .w(px(2.0))
-                    .rounded(px(1.0))
-                    .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_7 }))
-                    .child(if m.stop == Stop::Full {
-                        pill.right(px(8.0))
-                    } else {
-                        pill.left(px(8.0))
-                    })
+                    .bottom(px(mid))
+                    .left(px(x))
+                    .child(dot)
+                    .child(if m.stop == Stop::Full { pill.right(px(10.0)) } else { pill.left(px(10.0)) })
             }))
             .into_any_element(),
     )

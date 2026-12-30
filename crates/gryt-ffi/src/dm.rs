@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::contact_prefs::{Prefs, Rule};
 use gryt_core::dm_archive::{self, Content, Read};
 use gryt_core::mls_driver::Wire;
@@ -88,34 +89,15 @@ pub fn spawn(rt: &tokio::runtime::Runtime, seed: [u8; 32], nickname: String, sto
 fn last_line(m: &dm_archive::Archived, me: &str) -> String {
     let files = m.attachments.as_ref().is_some_and(|a| !a.is_empty());
     let voice = m.text.trim().is_empty() && m.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
-    gryt_core::dm_rows::one_to_one_preview(&m.sender_id, if voice { gryt_core::voice_note::LINE } else { &m.text }, files, Some(me))
+    gryt_core::dm_rows::one_to_one_preview(&m.sender_id, if voice { tr(gryt_core::voice_note::LINE) } else { &m.text }, files, Some(me))
 }
 
-// One that came while the app was closed counts too. The banner is only for live ones.
 fn notice_for(store: &dyn Storage, st: &ServerState, host: &str, e: &DmEvent) -> Option<crate::inbox::Notice> {
-    let DmEvent::Message { conversation_id, sender, at, content: content @ Content::Message { id, text: written, attachments, .. }, .. } = e else { return None };
-    if *sender == st.me || crate::notify::silent(store, host, conversation_id) {
+    let DmEvent::Message { conversation_id, sender, at, content, .. } = e else { return None };
+    if crate::notify::silent(store, host, conversation_id) {
         return None;
     }
-    let text = gryt_core::mentions::plain_text(&dm_archive::notification_line(content)?, &|_, _| None);
-    let sender_name = st.members.iter().find(|m| m.id == *sender).map(|m| m.name.clone()).unwrap_or_default();
-    let (rows, keys): (Vec<_>, Vec<_>) = crate::sealed::dm_keys(attachments.as_ref()).into_iter().map(|(id, key)| (crate::sealed::row(&id, &key), key)).unzip();
-    let picture = rows.iter().zip(keys).find(|(row, _)| row.is_image());
-    Some(crate::inbox::Notice {
-        id: id.clone(),
-        kind: "dm".into(),
-        host: host.into(),
-        conversation_id: Some(conversation_id.clone()),
-        sender_id: Some(sender.clone()),
-        sender: sender_name,
-        text,
-        sent: crate::inbox::sent(written.trim().is_empty(), &rows).into(),
-        count: rows.len(),
-        picture: picture.as_ref().map(|(row, _)| crate::file_json(row, &|_, _| String::new())),
-        key: picture.map(|(_, key)| key),
-        at: *at,
-        ..Default::default()
-    })
+    crate::inbox::from_direct(host, st, conversation_id, sender, *at, content, |row| crate::file_json(row, &|_, _| String::new()))
 }
 
 pub fn find(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Value> {
@@ -289,7 +271,7 @@ pub fn group_send(inputs: &UnboundedSender<Input>, command: &Value) -> Option<Va
     let random: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 of 32");
     let id = text("id").unwrap_or_else(|| gryt_core::bug_report::uuid_v4(random));
     let plaintext_ok = command.get("plaintext_ok").and_then(Value::as_bool).unwrap_or(false);
-    let _ = inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to: text("reply_to"), plaintext_ok });
+    let _ = inputs.send(Input::GroupSend { conversation_id, id, text: body, reply_to: text("reply_to"), plaintext_ok, files: None });
     None
 }
 

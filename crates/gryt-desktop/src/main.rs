@@ -10,7 +10,12 @@ mod fade;
 mod mini_motion;
 mod dms_later;
 mod lazy;
+mod tab_motion;
 mod reduced_motion;
+mod pages;
+mod phone_pages;
+mod phone_sheet;
+mod phone_size;
 mod panel_motion;
 mod reveal;
 #[allow(dead_code)]
@@ -67,8 +72,12 @@ mod screen_capture;
 mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
+mod browser_page_menu;
+mod shared_browser;
+mod browser_tile;
 mod banner;
 mod search_panel;
+mod search_window;
 mod connected_user;
 mod side_fold;
 mod sounds;
@@ -78,6 +87,7 @@ mod app_menu;
 mod press_scale;
 mod os_notify;
 mod channel_look;
+mod channel_sheet;
 mod colour_picker;
 mod channel_motion;
 #[cfg(target_os = "macos")]
@@ -107,6 +117,7 @@ mod rail_hover;
 mod voice_moved;
 mod view_cache;
 mod member_cache;
+mod chat_cache;
 mod sidebar_cache;
 mod ptt_modal;
 
@@ -123,6 +134,7 @@ mod addons_page;
 mod call_devices;
 mod card_page;
 mod tile_picker;
+mod server_card;
 mod server_menu;
 mod plus_menu;
 mod attach_upload;
@@ -210,6 +222,7 @@ mod invites;
 mod incoming_call;
 mod ui;
 mod voice_grip;
+mod voice_recorder;
 mod voice_view;
 mod webhooks;
 mod user_replace;
@@ -252,6 +265,7 @@ mod contact_store;
 mod message_requests;
 mod device_switch;
 mod doctor;
+use gryt_core::lang::Msg;
 use gryt_core::emoji;
 mod forum;
 mod readme;
@@ -289,8 +303,10 @@ mod invite_card;
 mod theme_card;
 mod discovery;
 mod user_settings;
+mod you;
 mod hotkeys;
 mod images;
+mod inbox;
 mod picture_copy;
 mod notices;
 mod states;
@@ -332,7 +348,6 @@ mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
 mod markdown;
-mod messages_home;
 mod moderation;
 mod mobile_sheet;
 mod new_message;
@@ -400,7 +415,7 @@ const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
 const JUMP_OPEN_TIMEOUT_MS: i64 = 8_000;
-const JUMP_NOT_FOUND: &str = "Couldn\u{2019}t find that message in this conversation\u{2019}s history.";
+const JUMP_NOT_FOUND: Msg = msg("Couldn\u{2019}t find that message in this conversation\u{2019}s history.");
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -420,6 +435,7 @@ gpui::actions!(
         ToggleDeafen,
         Disconnect,
         FocusSearch,
+        SearchEverything,
         GripWider,
         GripNarrower,
         ToggleLogs,
@@ -437,6 +453,7 @@ pub fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-right", GripWider, None),
         gpui::KeyBinding::new("alt-left", GripNarrower, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
+        gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-k" }, SearchEverything, None),
         gpui::KeyBinding::new("f2", ToggleLogs, None),
     ]);
 }
@@ -613,7 +630,7 @@ fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
 
 fn jump_gone(st: &mut Shared) {
     st.pending_jump = None;
-    toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
+    toasts::push(st, toasts::line(JUMP_TOAST, tr("That message isn\u{2019}t there any more."), toasts::Tone::Bad, now_ms()));
 }
 
 // Toasts and the "said no" dialog are app-wide in Gryt, whichever server relayed them.
@@ -661,16 +678,16 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
         }
         (Hook::Listed, None) => {
             st.webhooks_loading = false;
-            failed(st, wh::LOAD_FAILED);
+            failed(st, tr(wh::LOAD_FAILED));
         }
         (Hook::Created, Some(body)) => match serde_json::from_value::<wh::Webhook>(body) {
             Ok(created) => {
                 st.webhooks.insert(0, created);
-                toasts::push(st, toasts::line("webhooks", wh::CREATED, toasts::Tone::Good, now_ms()));
+                toasts::push(st, toasts::line("webhooks", tr(wh::CREATED), toasts::Tone::Good, now_ms()));
             }
-            Err(_) => failed(st, wh::CREATE_FAILED),
+            Err(_) => failed(st, tr(wh::CREATE_FAILED)),
         },
-        (Hook::Created, None) => failed(st, wh::CREATE_FAILED),
+        (Hook::Created, None) => failed(st, tr(wh::CREATE_FAILED)),
         (Hook::Saved(id), Some(body)) => {
             if let Some(slot) = st.webhooks.iter_mut().find(|w| w.webhook_id == id) {
                 let old = serde_json::to_value(&*slot).unwrap_or_default();
@@ -679,13 +696,13 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
                 }
             }
         }
-        (Hook::Saved(_), None) => failed(st, wh::SAVE_FAILED),
+        (Hook::Saved(_), None) => failed(st, tr(wh::SAVE_FAILED)),
         (Hook::Deleted(id), Some(_)) => {
             st.webhooks.retain(|w| w.webhook_id != id);
             st.webhook_names.remove(&id);
-            toasts::push(st, toasts::line("webhooks", wh::DELETED, toasts::Tone::Good, now_ms()));
+            toasts::push(st, toasts::line("webhooks", tr(wh::DELETED), toasts::Tone::Good, now_ms()));
         }
-        (Hook::Deleted(_), None) => failed(st, wh::DELETE_FAILED),
+        (Hook::Deleted(_), None) => failed(st, tr(wh::DELETE_FAILED)),
     }
 }
 
@@ -696,7 +713,7 @@ pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     pub dm_search: bool,
     pub dm_info_shut: bool,
-    pub dm_info_drawer: bool,
+    pub dm_info_drawer: side_fold::Fold,
     pub dm_full_card: bool,
     pub info_before_call: Option<bool>,
     pub hidden_for_chat: bool,
@@ -713,6 +730,7 @@ pub struct Shared {
     pub right_fold: side_fold::Fold,
     pub member_faces: bool,
     pub more_menu: bool,
+    pub channel_sheet: Option<channel_sheet::Page>,
     pub link: gryt_core::server_ring::Link,
     pub grace: gryt_core::reconnect_grace::ReconnectWatch,
     pub status: String,
@@ -728,6 +746,7 @@ pub struct Shared {
     pub pending_jump: Option<String>,
     pub panel: Panel,
     pub search: search_panel::State,
+    pub search_window: Option<search_window::State>,
     pub picking_for: Option<String>,
     pub picking_from: Option<String>,
     pub hovering: Option<String>,
@@ -756,12 +775,12 @@ pub struct Shared {
     pub ringing: Option<incoming_call::Ringing>,
     pub outgoing_call: Option<gryt_core::dm_call::Ring>,
     pub call_since: Option<i64>,
-    pub dm_query: String,
-    pub dm_friends_tab: bool,
-    pub dm_hidden_expanded: bool,
+    pub friend_requests_open: bool,
     pub dm_open: Option<String>,
     // Mini mode's list was opened over this conversation; picking any conversation clears it.
     pub tiny_list_over: Option<String>,
+    pub tiny_home: bool,
+    pub tiny_drawer: Option<phone_size::Drawer>,
     pub dm_menu: Option<dm_menu::Open>,
     pub dm_message_pins: Vec<Message>,
     pub dm_reencrypt: Option<(usize, usize)>,
@@ -881,6 +900,7 @@ pub struct Shared {
     pub grip_shown: Option<f32>,
     pub grip_from: Option<f32>,
     pub voice_stop: gryt_core::voice_grip::Stop,
+    pub voice_shown: Option<gryt_core::voice_grip::Stop>,
     pub alone_since: Option<i64>,
     pub voice_retries: u32,
     pub voice_retry_at: Option<i64>,
@@ -1038,6 +1058,11 @@ impl Shared {
 }
 
 impl Shared {
+    // `status` is a line for the log that voice writes over, so it can't answer this.
+    pub fn connected(&self) -> bool {
+        self.link == gryt_core::server_ring::Link::Up && !self.failed
+    }
+
     pub fn window_width(&self) -> i64 {
         self.pretend_width.or(self.real_width).unwrap_or(1600)
     }
@@ -1052,26 +1077,14 @@ impl Shared {
         self.tiny() && self.panel == Panel::Messages && (self.dm_open.is_none() || self.tiny_list_over == self.dm_open)
     }
 
-    // Folded into a drawer, the list has room for names.
-    pub fn channel_icons(&self) -> bool {
-        self.inline_icons() && self.left_fold.inline()
-    }
-
-    fn inline_icons(&self) -> bool {
-        gryt_core::narrow_layout::channel_icons(self.window_width(), true)
-    }
-
-    pub fn list_width(&self) -> f32 {
-        if self.left_fold.inline() { self.inline_list_width() } else { side_fold::DRAWER_LIST_WIDTH }
-    }
-
-    // What the list takes in the row, which decides whether it fits there.
-    pub fn inline_list_width(&self) -> f32 {
-        if self.inline_icons() { gryt_core::narrow_layout::CHANNEL_ICON_LIST_WIDTH as f32 } else { SIDEBAR_WIDTH }
-    }
-
     pub fn middle_left(&self) -> f32 {
-        voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + if self.left_fold.inline() { self.list_width() } else { side_fold::HOVER_PX }
+        let list = if self.panel == Panel::Messages { dm_space::WIDTH } else { SIDEBAR_WIDTH };
+        if self.left_fold.inline() { voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list } else { voice_view::GUTTER }
+    }
+
+    // A menu or the tour hangs off something in the drawer, so it stays open under it.
+    pub fn holds_drawer(&self) -> bool {
+        self.tour.is_some() || ui::stack_open()
     }
 
     fn beside_chat(&self) -> bool {
@@ -1170,9 +1183,26 @@ impl Shared {
         open.or(call).filter(|_| self.voice_stop != gryt_core::voice_grip::Stop::Hidden)
     }
 
+    // Hides the call and keeps how wide it was, so showing it again puts it back there.
+    pub fn hide_call(&mut self) {
+        self.keep_call_width();
+        self.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+    }
+
+    pub fn keep_call_width(&mut self) {
+        use gryt_core::voice_grip::Stop;
+        if !matches!(self.voice_stop, Stop::Hidden | Stop::At(0)) {
+            self.voice_shown = Some(self.voice_stop);
+        }
+    }
+
+    pub fn reopen_call(&mut self) {
+        self.voice_stop = self.voice_shown.unwrap_or(gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1));
+    }
+
     // Hidden for its chat because the window was too narrow, the call comes back when it widens.
     pub fn restore_hidden_for_chat(&mut self) -> bool {
-        use gryt_core::voice_grip::{forced_full, Stop, PRESET_1};
+        use gryt_core::voice_grip::{forced_full, Stop};
         if self.voice_stop != Stop::Hidden || self.in_voice.is_none() {
             self.hidden_for_chat = false;
         }
@@ -1180,19 +1210,25 @@ impl Shared {
             return false;
         }
         self.hidden_for_chat = false;
-        self.voice_stop = Stop::At(PRESET_1);
+        self.reopen_call();
         true
     }
 
     pub fn voice_full(&self) -> bool {
         use gryt_core::voice_grip::{forced_full, Stop};
-        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()))
+        self.voice_stop != Stop::Hidden && (self.voice_stop == Stop::Full || forced_full(self.voice_room()) || self.call_without_chat())
+    }
+
+    // Beside a voice channel whose text chat is off there is nothing to read, so the call takes the room.
+    fn call_without_chat(&self) -> bool {
+        let open = self.open.as_deref().filter(|id| self.in_voice.as_deref() == Some(*id));
+        open.is_some_and(|id| self.channels.iter().any(|c| c.id == id && c.kind == "voice" && !c.text_in_voice))
     }
 
     // Mid-drag past the chat's floor: the chat steps aside and the members fold as at Full, while the panel follows the mouse.
     pub fn dragged_past_chat(&self) -> bool {
-        use gryt_core::voice_grip::{Stop, MIN_CHAT_WIDTH};
-        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - MIN_CHAT_WIDTH)
+        use gryt_core::voice_grip::{Stop, CHAT_FADES_UNDER};
+        self.grip_target.is_some() && matches!(self.voice_stop, Stop::At(px) if px + 16 > self.grip_room() - CHAT_FADES_UNDER)
     }
 
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
@@ -1261,7 +1297,7 @@ impl Shared {
             0 => None,
             1 => Some(format!("{} is typing...", name(&typing[0]))),
             2 => Some(format!("{} and {} are typing...", name(&typing[0]), name(&typing[1]))),
-            _ => Some("Several people are typing...".to_string()),
+            _ => Some(tr("Several people are typing...").to_string()),
         }
     }
 }
@@ -1387,8 +1423,8 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
-    dm_find: gpui::Entity<composer::Composer>,
     nm_find: gpui::Entity<composer::Composer>,
+    search_window_field: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
@@ -1410,6 +1446,7 @@ struct Client {
     folder_name: gpui::Entity<composer::Composer>,
     group_name_field: gpui::Entity<composer::Composer>,
     console_field: gpui::Entity<composer::Composer>,
+    focus_before_console: Option<gpui::FocusHandle>,
     edit_name: gpui::Entity<composer::Composer>,
     edit_desc: gpui::Entity<composer::Composer>,
     edit_label: gpui::Entity<composer::Composer>,
@@ -1445,6 +1482,7 @@ struct Client {
     truly_away: gryt_core::truly_away::TrulyAway,
     deafened_away: Option<Arc<Mutex<Shared>>>,
     pub(crate) afk_minutes: u32,
+    pub(crate) away_deafen: bool,
     silence: Option<gryt_core::mic_silence::SilenceWatch>,
     warned_silent: bool,
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -1553,6 +1591,13 @@ impl Client {
                 R::Delete(id) => self.delete(&id),
                 R::Pin { message_id, on } => self.pin(&message_id, on),
                 R::Reply(id) => self.reply_to(&id, window, cx),
+                R::Search(rest) if rest.starts_with("window") => {
+                    if self.shared.lock().expect("ui state").search_window.is_none() {
+                        self.open_search_window(window, cx);
+                    }
+                    let query = rest[6..].trim().to_string();
+                    self.search_window_field.update(cx, |b, cx| b.set_text_quietly(query, cx));
+                }
                 R::Search(query) => {
                     let (panel, in_dm) = { let st = self.shared.lock().expect("ui state"); (st.panel, st.dm_search) };
                     if panel == Panel::Messages {
@@ -1992,7 +2037,7 @@ impl Client {
                         create_server::press_create(self, cx);
                     } else if rest.trim() == "fail" {
                         if let Some(s) = self.shared.lock().expect("ui state").add_server.as_mut() {
-                            s.draft.error = gryt_core::hosted_servers::CREATE_FAILED.into();
+                            s.draft.error = tr(gryt_core::hosted_servers::CREATE_FAILED).into();
                         }
                     } else if let Some(path) = rest.trim().strip_prefix("picture ") {
                         picture_crop::open(self, std::path::Path::new(path));
@@ -2086,6 +2131,12 @@ impl Client {
                     };
                     match words.as_slice() {
                         ["listen", a] => hotkeys::listen(index(a)),
+                        [how @ ("down" | "up" | "tap"), a] => {
+                            if let Some(i) = index(a) {
+                                let events: Vec<(usize, bool)> = match *how { "down" => vec![(i, true)], "up" => vec![(i, false)], _ => vec![(i, true), (i, false)] };
+                                global_hotkeys::inject(&events);
+                            }
+                        }
                         ["set", a, combo] => {
                             if let Some(i) = index(a) {
                                 hotkeys::set(i, combo.to_string(), cx);
@@ -3101,9 +3152,8 @@ impl Client {
                     }
                     Some(("wear", _)) => theme_pictures::wear(self, cx),
                     Some(("make", to)) => dm_theme_custom::open(dm_theme_sheet::draft().as_ref(), "Otter".into(), dm_theme_custom::Pane::Pictures, to == "server"),
-                    Some(("find", q)) => self.set_dm_query(q.trim(), cx),
                     Some(("hide", id)) => self.hide_dm(id.trim()),
-                    Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
+                    Some(("asks", on)) => self.show_friend_requests(on.trim() == "on"),
                     Some(("pin", id)) => {
                         let st = self.shared.lock().expect("ui state");
                         let pin = gryt_core::dm_rows::Pin {
@@ -3119,12 +3169,9 @@ impl Client {
                             target_server_user_id: who.trim().to_string(),
                         });
                     }
-                    _ => match rest.trim() {
-                        "hidden" => self.toggle_dm_hidden(),
-                        _ => {
-                            let _ = self.commands.send(Command::ListDirectMessages);
-                        }
-                    },
+                    _ => {
+                        let _ = self.commands.send(Command::ListDirectMessages);
+                    }
                 },
                 R::VoiceState(which) => {
                     use gryt_core::voice_lifecycle::Connection;
@@ -3147,7 +3194,7 @@ impl Client {
                     });
                 }
                 R::Console(line) => {
-                    log_console::run(&line, window);
+                    log_console::run(&line, window, cx);
                     self.console_field.update(cx, |f, cx| f.clear(window, cx));
                 }
                 R::Width(what) => {
@@ -3688,7 +3735,7 @@ impl Client {
                 R::Type(text) => {
                     let (picking, settings, words) = {
                         let st = self.shared.lock().expect("ui state");
-                        (st.picking_for.is_some(), st.user_settings.is_some(), st.pairing.words)
+                        (st.picking_for.is_some(), st.user_settings.is_some() || you::is_open(), st.pairing.words)
                     };
                     let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
@@ -3792,6 +3839,7 @@ impl Client {
                         });
                     }
                 }
+                R::VoiceNote(what) => self.voice_note(what.trim(), window, cx),
                 R::Older => self.load_older(),
                 R::Newer => self.load_newer(),
                 R::Present => self.jump_to_present(),
@@ -3860,7 +3908,7 @@ impl Client {
                 for _ in st.report_waiting.expired(now_ms()) {
                     let line = toasts::line(
                         "report-user",
-                        gryt_core::report_user::TOO_OLD,
+                        tr(gryt_core::report_user::TOO_OLD),
                         toasts::Tone::Bad,
                         now_ms(),
                     );
@@ -3973,6 +4021,8 @@ impl Client {
             let (mic, speaker) = user_store_file::devices();
             if mic.is_empty() || speaker.is_empty() {
                 self.restart_engine();
+            } else {
+                self.engine.send(&format!("mic {mic}"));
             }
         }
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
@@ -4051,18 +4101,19 @@ impl Client {
                     Some(true) if !self.warned_silent && !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed) => {
                         self.warned_silent = true;
                         let mut st = self.shared.lock().expect("ui state");
-                        let mut toast = toasts::line(ms::TOAST_ID, ms::TOAST_TEXT, toasts::Tone::Plain, now_ms());
+                        let mut toast = toasts::line(ms::TOAST_ID, tr(ms::TOAST_TEXT), toasts::Tone::Plain, now_ms());
                         toast.until = now_ms() + ms::TOAST_MS;
                         toast.stacked = true;
                         toast.icon = Some(icons::MICROPHONE_SLASH_FILL);
-                        toast.action = Some((ms::OPEN_SETTINGS.into(), toasts::Action::SoundSettings));
-                        toast.second = Some((ms::DONT_SHOW_AGAIN.into(), toasts::Action::SilenceMicWarning));
+                        toast.action = Some((tr(ms::OPEN_SETTINGS).into(), toasts::Action::SoundSettings));
+                        toast.second = Some((tr(ms::DONT_SHOW_AGAIN).into(), toasts::Action::SilenceMicWarning));
                         toasts::push(&mut st, toast);
                     }
                     Some(false) => toasts::dismiss(&mut self.shared.lock().expect("ui state"), ms::TOAST_ID),
                     _ => {}
                 }
             }
+            log_console::voices_on(r.route);
             if r.route >= 0 && self.real_voice && !self.routed {
                 self.routed = true;
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
@@ -4164,6 +4215,77 @@ impl Client {
         self.open_channel(channel);
     }
 
+    pub fn press_server_menu(&self, at: gpui::Point<gpui::Pixels>) {
+        let open = !self.shared.lock().expect("ui state").server_menu;
+        self.close_row_menu();
+        if open {
+            ui::menu_pressed(at);
+            self.shared.lock().expect("ui state").server_menu = true;
+            self.ask_menu_chips();
+        } else {
+            self.close_server_menu();
+        }
+    }
+
+    // What a click on a channel in the list does: joins a voice channel, opens a page or a chat.
+    fn pick_channel(&mut self, c: &ChannelRow) {
+        let (selected, home) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.open.as_deref() == Some(c.id.as_str()), st.tiny_home)
+        };
+        if c.kind == "voice" {
+            if c.text_in_voice && !selected {
+                self.open_channel(&c.id);
+            }
+            let here = {
+                let st = self.shared.lock().expect("ui state");
+                st.in_voice.as_deref() == Some(c.id.as_str()) && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected || gryt_core::voice_lifecycle::opening(st.voice_state))
+            };
+            if here {
+                self.toggle_call();
+            } else {
+                self.show_call();
+                self.join_voice(&c.id);
+                self.set_muted(false);
+            }
+        } else if self.shared.lock().expect("ui state").book(&c.id).is_some() {
+            self.open_page(&c.id, None);
+        } else {
+            self.open_channel(&c.id);
+        }
+        // On the phone a voice channel opens its call, not its chat.
+        self.shared.lock().expect("ui state").tiny_home = home && c.kind == "voice";
+    }
+
+    pub fn press_account(&self, at: gpui::Point<gpui::Pixels>) {
+        let open = !self.shared.lock().expect("ui state").account_menu;
+        if open {
+            ui::menu_pressed(at);
+        }
+        self.close_row_menu();
+        self.close_server_menu();
+        self.shared.lock().expect("ui state").account_menu = open;
+    }
+
+    // The messages page goes back to the chat you had open last, whichever server it's on.
+    fn toggle_messages(&mut self) {
+        self.open_panel(Panel::Messages);
+        let view = self.shared.lock().expect("ui state").clone();
+        if let Some(id) = dm_space::first(&view).filter(|_| view.panel == Panel::Messages && !view.tiny()) {
+            self.open_dm(&id);
+        }
+    }
+
+    // It never sits empty beside a list of chats. In a phone-sized window the list comes first.
+    fn open_a_chat(&mut self, view: &Shared) {
+        if view.panel != Panel::Messages || view.dm_open.is_some() || view.tiny() {
+            return;
+        }
+        if let Some(id) = dm_space::first(view) {
+            self.open_dm(&id);
+        }
+    }
+
     fn leave_dms(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.panel == Panel::Messages {
@@ -4176,7 +4298,15 @@ impl Client {
             return;
         };
         self.active = ix;
+        let folds = {
+            let st = self.shared.lock().expect("ui state");
+            (st.left_fold.clone(), st.right_fold.clone(), st.tiny_home)
+        };
         self.shared = server.shared.clone();
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            (st.left_fold, st.right_fold, st.tiny_home) = folds;
+        }
         self.commands = server.commands.clone();
         for (i, s) in self.servers.iter().enumerate() {
             if i != ix {
@@ -4209,7 +4339,7 @@ impl Client {
             if in_dm || (st.exhausted && st.present.is_none()) {
                 st.pending_jump = None;
                 self.jump_search = None;
-                toasts::push(&mut st, toasts::line(JUMP_TOAST, JUMP_NOT_FOUND, toasts::Tone::Bad, now_ms()));
+                toasts::push(&mut st, toasts::line(JUMP_TOAST, tr(JUMP_NOT_FOUND), toasts::Tone::Bad, now_ms()));
                 return;
             }
             st.pending_jump = Some(message_id.to_string());
@@ -4343,7 +4473,7 @@ impl Client {
             return;
         }
         if view.exhausted || pages >= JUMP_MAX_PAGES {
-            return give_up(self, Some(JUMP_NOT_FOUND));
+            return give_up(self, Some(tr(JUMP_NOT_FOUND)));
         }
         ANIMATE_UNTIL.fetch_max(now_ms() + JUMP_PAGE_GAP_MS + 50, std::sync::atomic::Ordering::Relaxed);
         if now_ms() < last_at + JUMP_PAGE_GAP_MS {
@@ -4754,7 +4884,7 @@ impl Client {
             match command {
                 gryt_core::tray::Command::ToggleMute if self.call_server().0.lock().expect("ui state").deafened => {
                     let mut st = self.shared.lock().expect("ui state");
-                    toasts::push(&mut st, toasts::line("tray-deafened", gryt_core::tray::DEAFENED_MUTE, toasts::Tone::Plain, now_ms()));
+                    toasts::push(&mut st, toasts::line("tray-deafened", tr(gryt_core::tray::DEAFENED_MUTE), toasts::Tone::Plain, now_ms()));
                 }
                 gryt_core::tray::Command::ToggleMute => self.press_mic(),
                 gryt_core::tray::Command::ToggleDeafen => self.press_headset(),
@@ -4789,19 +4919,20 @@ impl Client {
             (Some(combo), None) if ptt_modal::open() => ptt_modal::capture(combo),
             _ => {}
         }
-        for action in global_hotkeys::take_released() {
-            if action == hotkeys::PTT && self.ptt_held {
-                self.ptt_held = false;
-                self.apply_sending();
-                cx.notify();
+        for (action, down) in global_hotkeys::take() {
+            if !down {
+                if action == hotkeys::PTT && self.ptt_held {
+                    self.ptt_held = false;
+                    self.apply_sending();
+                    cx.notify();
+                }
+                if action == hotkeys::PTM && self.ptm_muted {
+                    self.ptm_muted = false;
+                    self.set_muted(false);
+                    cx.notify();
+                }
+                continue;
             }
-            if action == hotkeys::PTM && self.ptm_muted {
-                self.ptm_muted = false;
-                self.set_muted(false);
-                cx.notify();
-            }
-        }
-        for action in global_hotkeys::take() {
             if action == hotkeys::PTT {
                 if !self.ptt_held {
                     self.ptt_held = true;
@@ -4895,6 +5026,16 @@ impl Client {
         st.card_from = None;
     }
 
+    fn any_card(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        self.foreign_card(view, scale, cx).or_else(|| member_card::card(view, scale, &self.card_menu_focus, cx)).or_else(|| discord_members::card(view))
+    }
+
+    fn card_sheet(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let card = self.any_card(view, scale, cx).filter(|_| view.tiny())?;
+        confirm_dialog::escape_closes(cx, |c, _, _| c.shared.lock().expect("ui state").card = None);
+        Some(ui::scrim("member-card").child(ui::dialog(div().flex().justify_center()).pt_6().pb_4().child(card)).into_any_element())
+    }
+
     fn foreign_card(&self, view: &Shared, scale: f32, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let id = view.card.clone()?;
         let host = view.card_host.clone()?;
@@ -4922,6 +5063,11 @@ impl Client {
 
     fn gains_line(&self) -> String {
         self.gains.iter().map(|(id, g)| (*id, *g)).chain(voice_view::share_gains()).map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ")
+    }
+
+    pub fn turn_share(&mut self, audio: u32, percent: u32) {
+        voice_view::keep_share_volume(audio, percent);
+        self.set_share_volume(audio, percent);
     }
 
     pub fn set_share_volume(&mut self, audio: u32, percent: u32) {
@@ -5067,7 +5213,7 @@ impl Client {
             _ => {
                 let mut st = self.shared.lock().expect("ui state");
                 st.hidden_for_chat = st.voice_stop != gryt_core::voice_grip::Stop::Hidden && gryt_core::voice_grip::forced_full(st.voice_room());
-                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+                st.hide_call();
             }
         }
     }
@@ -5110,7 +5256,9 @@ impl Client {
         }
         let channel = {
             let mut st = self.shared.lock().expect("ui state");
-            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
+            if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
+                st.reopen_call();
+            }
             st.in_voice.clone()
         };
         match channel {
@@ -5162,16 +5310,17 @@ impl Client {
     pub fn show_call(&self) {
         let mut st = self.shared.lock().expect("ui state");
         if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
-            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
+            st.reopen_call();
         }
     }
 
     pub fn toggle_call(&self) {
         let mut st = self.shared.lock().expect("ui state");
-        st.voice_stop = match st.voice_stop {
-            gryt_core::voice_grip::Stop::Hidden => gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1),
-            _ => gryt_core::voice_grip::Stop::Hidden,
-        };
+        if st.voice_stop == gryt_core::voice_grip::Stop::Hidden {
+            st.reopen_call();
+        } else {
+            st.hide_call();
+        }
     }
 
     pub fn decline_call(&self) {
@@ -5209,7 +5358,9 @@ impl Client {
     }
 
     pub fn grip_held(&self, x: f32) {
-        self.shared.lock().expect("ui state").grip_from = Some(x);
+        let mut st = self.shared.lock().expect("ui state");
+        st.keep_call_width();
+        st.grip_from = Some(x);
     }
 
     pub fn grip_step(&self, by: i64) {
@@ -5218,6 +5369,7 @@ impl Client {
         let room = st.grip_room();
         let marks = grip::stop_marks(room);
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
+            st.keep_call_width();
             st.voice_stop = next;
         }
     }
@@ -5232,7 +5384,7 @@ impl Client {
         if no_udp && st.in_voice.is_some() {
             st.voice_deadline = None;
             st.voice_retry_at = None;
-            st.voice_error = Some(gryt_core::voice_lifecycle::NO_UDP.into());
+            st.voice_error = Some(tr(gryt_core::voice_lifecycle::NO_UDP).into());
             drop(st);
             self.leave_voice();
             return;
@@ -5565,30 +5717,11 @@ impl Client {
         self.set_deafened(!deafened);
     }
 
-    pub fn set_dm_tab(&self, friends: bool) {
-        self.shared.lock().expect("ui state").dm_friends_tab = friends;
+    pub fn show_friend_requests(&self, open: bool) {
+        self.shared.lock().expect("ui state").friend_requests_open = open;
     }
 
-    pub fn set_dm_query(&mut self, query: &str, cx: &mut Context<Self>) {
-        let query = query.to_string();
-        self.dm_find.update(cx, |f, cx| f.set_text_quietly(query, cx));
-    }
-
-    fn dm_find_typed(&mut self, cx: &mut Context<Self>) {
-        let text = self.dm_find.read(cx).text().to_string();
-        let mut st = self.shared.lock().expect("ui state");
-        if st.dm_query != text {
-            st.dm_query = text;
-            drop(st);
-            cx.notify();
-        }
-    }
-
-    pub fn toggle_dm_hidden(&self) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.dm_hidden_expanded = !st.dm_hidden_expanded;
-    }
-
+    #[track_caller]
     pub fn toast_bad(&self, key: &'static str, text: &str) {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(&mut st, toasts::line(key, text.to_string(), toasts::Tone::Bad, now_ms()));
@@ -5689,33 +5822,24 @@ impl Client {
         contact_store::save_friends(host);
     }
 
-    pub fn message_person(&self, host: &str, server_user_id: &str) {
-        let Some(server) = self.servers.iter().find(|s| s.host == host) else { return };
-        let_in::store().expect_open(host, server_user_id);
-        let _ = server.commands.send(Command::OpenDirectMessage {
-            target_server_user_id: server_user_id.to_string(),
-        });
+    // Every server says who you can write to there, while something that lists them is open.
+    pub fn ask_reachable(&self, open: impl Fn(&mut Shared)) {
+        for server in &self.servers {
+            let mut st = server.shared.lock().expect("ui state");
+            open(&mut st);
+            st.reachable = None;
+            let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
+            if !ids.is_empty() {
+                let _ = server.commands.send(Command::ContactReachable(ids));
+            }
+        }
     }
 
     pub fn open_new_message(&self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self.nm_find.read(cx).focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
-            let mut other = server.shared.lock().expect("ui state");
-            other.new_message_open = true;
-            other.reachable = None;
-            let ids: Vec<String> = other.members.iter().map(|m| m.id.clone()).take(500).collect();
-            if !ids.is_empty() {
-                let _ = server.commands.send(Command::ContactReachable(ids));
-            }
-        }
+        self.ask_reachable(|st| st.new_message_open = true);
         let mut st = self.shared.lock().expect("ui state");
-        st.new_message_open = true;
-        st.reachable = None;
-        let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
-        if !ids.is_empty() {
-            let _ = self.commands.send(Command::ContactReachable(ids));
-        }
         st.new_message_mode = gryt_core::new_message::Mode::Message;
         st.new_message_query.clear();
         st.new_message_picked.clear();
@@ -5790,6 +5914,7 @@ impl Client {
         )
         .map(|c| c.conversation_id.clone());
         if let Some(id) = existing {
+            self.shared.lock().expect("ui state").panel = Panel::Messages;
             self.open_dm(&id);
             self.close_new_message();
             return;
@@ -6002,8 +6127,9 @@ impl Client {
     pub fn open_server_settings(&mut self, tab: &str, cx: &mut Context<Self>) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
+        let listed = tab.is_empty() && st.tiny();
         let (tab, page) = gryt_core::server_settings::moved(tab);
-        (st.server_settings_tab, st.server_settings_page) = (tab.into(), page.into());
+        (st.server_settings_tab, st.server_settings_page) = (if listed { "" } else { tab }.into(), page.into());
         if matches!(tab, "overview" | "settings") {
             let _ = self.commands.send(Command::GetServerSettings);
         }
@@ -6192,7 +6318,7 @@ impl Client {
                     &mut st,
                     toasts::line(
                         "moderation-refused",
-                        gryt_core::moderation::NOT_CONNECTED,
+                        tr(gryt_core::moderation::NOT_CONNECTED),
                         toasts::Tone::Bad,
                         now_ms(),
                     ),
@@ -6243,38 +6369,11 @@ impl Client {
     }
 
     pub fn toggle_bot_permission(&self, registration_id: &str, permission: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        let held = st.bot_ticked.entry(registration_id.to_string()).or_default();
-        if !held.remove(permission) {
-            held.insert(permission.to_string());
-        }
+        self.shared.lock().expect("ui state").tick_bot(registration_id, permission);
     }
 
     pub fn decide_bot(&self, registration_id: &str, approved: bool) {
-        let command = {
-            let st = self.shared.lock().expect("ui state");
-            let Some(bot) = st
-                .bots
-                .as_ref()
-                .and_then(|list| list.iter().find(|b| b.registration_id == registration_id))
-            else {
-                return;
-            };
-            let empty = std::collections::BTreeSet::new();
-            let chosen = st.bot_ticked.get(registration_id).unwrap_or(&empty);
-            let status = gryt_core::bots::Status::parse(&bot.status);
-            let wants_more = status == gryt_core::bots::Status::Approved && !bot.more.is_empty();
-            Command::DecideBot {
-                bot_id: bot.bot_id.clone(),
-                approved,
-                permissions: if wants_more {
-                    gryt_core::bots::approve_more(&bot.granted, &bot.more, chosen)
-                } else {
-                    gryt_core::bots::approve_pending(chosen)
-                },
-                rank: wants_more.then_some(bot.rank),
-            }
-        };
+        let Some(command) = self.shared.lock().expect("ui state").answer_bot(registration_id, approved) else { return };
         self.bot_emit(command);
     }
 
@@ -6491,7 +6590,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(
             &mut st,
-            toasts::line("webhook-copied", gryt_core::webhooks::COPIED, toasts::Tone::Good, now_ms()),
+            toasts::line("webhook-copied", tr(gryt_core::webhooks::COPIED), toasts::Tone::Good, now_ms()),
         );
     }
 
@@ -6504,7 +6603,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(
             &mut st,
-            toasts::line("bot-copied", gryt_core::bots::COPIED, toasts::Tone::Good, now_ms()),
+            toasts::line("bot-copied", tr(gryt_core::bots::COPIED), toasts::Tone::Good, now_ms()),
         );
     }
 
@@ -6595,7 +6694,7 @@ impl Client {
         let take = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let guest = take(&["read_messages", "add_reactions", "join_voice", "view_members"]);
         let mut member = guest.clone();
-        member.extend(take(&["send_messages", "attach_files", "speak", "share_video", "share_screen", "change_nickname", "change_avatar", "create_invite", "send_direct_messages"]));
+        member.extend(take(&["send_messages", "attach_files", "speak", "share_video", "share_screen", "join_browser", "change_nickname", "change_avatar", "create_invite", "send_direct_messages"]));
         let mut trusted = member.clone();
         trusted.extend(take(&["mention_everyone", "upload_avatar_image"]));
         let mut moderator = trusted.clone();
@@ -6755,7 +6854,7 @@ impl Client {
         let focus = match pending {
             server_confirm::Pending::Kick { .. } => Some(self.kick_reason.read(cx).focus_handle.clone()),
             server_confirm::Pending::Ban { .. } => Some(self.ban_reason.read(cx).focus_handle.clone()),
-            server_confirm::Pending::Disconnect { .. } | server_confirm::Pending::DeleteItem { .. } => None,
+            server_confirm::Pending::Disconnect { .. } | server_confirm::Pending::MakeOwner { .. } | server_confirm::Pending::DeleteItem { .. } => None,
         };
         self.shared.lock().expect("ui state").server_confirm = Some(pending);
         if let Some(handle) = focus {
@@ -6849,6 +6948,7 @@ impl Client {
                 Command::ChannelDelete { channel_id }
             }
             Pending::Disconnect { id, .. } => Command::DisconnectFromVoice { target_server_user_id: id },
+            Pending::MakeOwner { id, .. } => Command::MemberRole { add: true, server_user_id: id, role: gryt_core::server_roles::OWNER_ROLE.into() },
             Pending::Kick { id, .. } => Command::Kick { target_server_user_id: id, reason: gryt_core::server_confirm::reason(&self.kick_reason.read(cx).text()) },
             Pending::Ban { id, name, duration, delete_content, .. } => {
                 if !gryt_core::confirm_phrase::phrase_matches(&self.ban_phrase.read(cx).text(), Some(&name)) {
@@ -7073,9 +7173,9 @@ impl Client {
                 Ok(Ok(r)) => br::explain(r.status, r.retry_after.as_deref(), now_ms()),
                 Ok(Err(e)) => {
                     eprintln!("reports  POST {url}: {e}");
-                    Some(br::NETWORK_FAILED.to_string())
+                    Some(tr(br::NETWORK_FAILED).to_string())
                 }
-                Err(_) => Some(br::NETWORK_FAILED.to_string()),
+                Err(_) => Some(tr(br::NETWORK_FAILED).to_string()),
             };
             let mut st = shared.lock().expect("ui state");
             if let Some(form) = st.bug_report.as_mut() {
@@ -7101,11 +7201,11 @@ impl Client {
             st.reports_error = None;
             if st.failed {
                 st.reports_loading = false;
-                st.reports_error = Some(rp::NOT_CONNECTED.to_string());
+                st.reports_error = Some(tr(rp::NOT_CONNECTED).to_string());
                 false
             } else if st.token.is_empty() {
                 st.reports_loading = false;
-                st.reports_error = Some(rp::JOIN_AGAIN.to_string());
+                st.reports_error = Some(tr(rp::JOIN_AGAIN).to_string());
                 false
             } else {
                 st.reports_loading = true;
@@ -7456,9 +7556,9 @@ impl Client {
             inv::Copy::Refused => {
                 let now = now_ms();
                 let mut st = self.shared.lock().expect("ui state");
-                let mut wrong = toasts::line("invite-unreachable", inv::UNREACHABLE, toasts::Tone::Bad, now);
+                let mut wrong = toasts::line("invite-unreachable", tr(inv::UNREACHABLE), toasts::Tone::Bad, now);
                 wrong.until = now + inv::UNREACHABLE_MS;
-                let mut fix = toasts::line("invite-unreachable-fix", inv::UNREACHABLE_FIX, toasts::Tone::Plain, now);
+                let mut fix = toasts::line("invite-unreachable-fix", tr(inv::UNREACHABLE_FIX), toasts::Tone::Plain, now);
                 fix.until = now + inv::UNREACHABLE_FIX_MS;
                 fix.stacked = true;
                 toasts::push(&mut st, wrong);
@@ -7478,14 +7578,14 @@ impl Client {
         match inv::open_server_link(host, invites::hosted(host).as_ref()) {
             inv::OpenLink::Ok(url) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+                toasts::push(&mut st, toasts::line("invite-copy", tr(inv::COPIED), toasts::Tone::Good, now_ms()));
             }
             inv::OpenLink::NoPublicAddress { hosted } => {
-                let mut no = toasts::line("invite-no-address", inv::NO_PUBLIC_ADDRESS, toasts::Tone::Bad, now_ms());
+                let mut no = toasts::line("invite-no-address", tr(inv::NO_PUBLIC_ADDRESS), toasts::Tone::Bad, now_ms());
                 no.until = now_ms() + 7_000;
                 toasts::push(&mut st, no);
                 if hosted {
-                    let text = format!("{}, then copy the link again.", inv::ADD_PUBLIC_ADDRESS.trim_end_matches('.'));
+                    let text = format!("{}, then copy the link again.", tr(inv::ADD_PUBLIC_ADDRESS).trim_end_matches('.'));
                     let mut add = toasts::line("invite-add-address", text, toasts::Tone::Plain, now_ms());
                     (add.until, add.icon) = (now_ms() + 10_000, Some(icons::INFO_FILL));
                     toasts::push(&mut st, add);
@@ -7643,7 +7743,7 @@ impl Client {
                     Ban {
                         gryt_user_id: "u-shout".into(),
                         banned_by_server_user_id: "plugin:automod".into(),
-                        reason: Some("Flood: 40 messages in 12 seconds.".into()),
+                        reason: Some(tr("Flood: 40 messages in 12 seconds.").into()),
                         created_at: Some(json!("2026-11-08T21:40:00Z")),
                         expires_at: Some(json!("2026-11-15T21:40:00Z")),
                         nickname: Some("allcaps".into()),
@@ -7677,7 +7777,7 @@ impl Client {
                         actor_server_user_id: Some("plugin:automod".into()),
                         action: "member.ban".into(),
                         target: Some("allcaps".into()),
-                        meta: Some(json!("Flood: 40 messages in 12 seconds.")),
+                        meta: Some(json!(tr("Flood: 40 messages in 12 seconds."))),
                     },
                     AuditEntry {
                         created_at: Some(json!("2026-11-09T06:00:00Z")),
@@ -7694,7 +7794,7 @@ impl Client {
                     JoinRequest {
                         gryt_user_id: "u-ask1".into(),
                         nickname: "Kari".into(),
-                        note: Some("Henrik sent me, we play on Thursdays.".into()),
+                        note: Some(tr("Henrik sent me, we play on Thursdays.").into()),
                         created_at: Some(json!("2026-11-09T07:12:00Z")),
                     },
                     JoinRequest {
@@ -7796,11 +7896,14 @@ impl Client {
         }
         {
             let mut st = self.shared.lock().expect("ui state");
+            st.left_fold.shut(now_ms());
             st.leave_expanded(conversation_id);
             st.dm_open = Some(conversation_id.to_string());
+            dm_space::note_open(conversation_id);
             st.tiny_list_over = None;
             st.dm_message_pins.clear();
             st.unread.remove(conversation_id);
+            dm_menu::set_unread(&st.host, conversation_id, false);
             if let Some(mls) = st.mls.clone() {
                 let _ = mls.send(mls_desktop::Job::Opened { conversation_id: conversation_id.to_string() });
             }
@@ -7867,7 +7970,9 @@ impl Client {
     }
 
     pub fn set_voice_stop(&self, stop: gryt_core::voice_grip::Stop) {
-        self.shared.lock().expect("ui state").voice_stop = stop;
+        let mut st = self.shared.lock().expect("ui state");
+        st.keep_call_width();
+        st.voice_stop = stop;
     }
 
     pub fn cycle_voice_stop(&self) {
@@ -8065,7 +8170,7 @@ impl Client {
     pub fn copy_server_address(&self, host: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(host.to_string()));
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(&mut st, toasts::line("server-address", "Server address copied", toasts::Tone::Good, now_ms()));
+        toasts::push(&mut st, toasts::line("server-address", tr("Server address copied"), toasts::Tone::Good, now_ms()));
     }
 
     pub fn close_row_menu(&self) {
@@ -8078,7 +8183,7 @@ impl Client {
     pub fn copy_user_id(&self, server_user_id: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(server_user_id.to_string()));
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(&mut st, toasts::line("copy-id", gryt_core::user_menu::COPIED, toasts::Tone::Good, now_ms()));
+        toasts::push(&mut st, toasts::line("copy-id", tr(gryt_core::user_menu::COPIED), toasts::Tone::Good, now_ms()));
     }
 
     pub fn block(&self, server_user_id: &str, on: bool) {
@@ -8094,8 +8199,18 @@ impl Client {
     }
 
     pub fn mark_host_read(&self, host: &str) {
+        self.mark_read_on(host, &gryt_core::mark_read::Scope::Server);
+    }
+
+    pub fn mark_read_on(&self, host: &str, scope: &gryt_core::mark_read::Scope) {
         if let Some(s) = self.servers.iter().find(|s| s.host == host) {
-            mark_read_in(&s.shared, &s.commands, &gryt_core::mark_read::Scope::Server);
+            mark_read_in(&s.shared, &s.commands, scope);
+        }
+    }
+
+    pub fn unblock_on(&self, host: &str, server_user_id: &str) {
+        if let Some(s) = self.servers.iter().find(|s| s.host == host) {
+            let _ = s.commands.send(Command::Unblock(server_user_id.to_string()));
         }
     }
 
@@ -8109,7 +8224,7 @@ impl Client {
             &mut st,
             toasts::line(
                 "channel-mention",
-                "Channel mention copied. Paste it into any message.",
+                tr("Channel mention copied. Paste it into any message."),
                 toasts::Tone::Good,
                 now_ms(),
             ),
@@ -8165,7 +8280,7 @@ impl Client {
                 id: format!("hidden:{conversation_id}"),
                 text: gryt_core::hidden::hid_line(title),
                 action: Some((
-                    "Undo".into(),
+                    tr("Undo").into(),
                     toasts::Action::UnhideConversation {
                         conversation_id: conversation_id.to_string(),
                     },
@@ -8228,6 +8343,9 @@ impl Client {
             }
             toasts::Action::SoundSettings => {
                 st.user_settings = Some("sound-video".into());
+            }
+            toasts::Action::VoiceSettings => {
+                st.user_settings = Some("sound-video/voice".into());
             }
             toasts::Action::SilenceMicWarning => {
                 crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, true);
@@ -8424,12 +8542,12 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             st.import_fetching = false;
             let Some((title, emotes, problem)) = got else {
-                st.import_problem = Some("Could not read that listing.".into());
+                st.import_problem = Some(tr("Could not read that listing.").into());
                 return;
             };
             st.import_note = problem;
             if emotes.is_empty() {
-                st.import_problem = Some("No emotes found on that link.".into());
+                st.import_problem = Some(tr("No emotes found on that link.").into());
                 return;
             }
             let existing = existing.unwrap_or_else(|| custom_emoji::cache().get(&st.http_base()).into_iter().map(|c| c.name).collect());
@@ -8438,7 +8556,7 @@ impl Client {
             let single = emotes.len() == 1;
             let fresh: Vec<_> = emotes.into_iter().filter(|e| local || single || !existing.contains(&core::sanitize_name(&e.code))).collect();
             if fresh.is_empty() {
-                st.import_problem = Some("You already have every emote on that link.".into());
+                st.import_problem = Some(tr("You already have every emote on that link.").into());
                 return;
             }
             if fresh.len() > emote_import::FETCH_CAP {
@@ -8725,7 +8843,7 @@ impl Client {
         let notes: Vec<String> = skipped.line().into_iter().chain(zip_notes).collect();
         st.emoji_skipped = (!notes.is_empty()).then(|| notes.join(" "));
         if st.importing {
-            toasts::push(&mut st, toasts::line("emoji-busy", "Wait for the import that's running to finish.", toasts::Tone::Bad, now_ms()));
+            toasts::push(&mut st, toasts::line("emoji-busy", tr("Wait for the import that's running to finish."), toasts::Tone::Bad, now_ms()));
             return;
         }
         let emotes: Vec<gryt_core::emote_import::Emote> = paths
@@ -8865,7 +8983,7 @@ impl Client {
             st.emoji_selecting = false;
             let mut toast = toasts::line("emoji-undo", format!("Deleted {} emoji", picked.len()), toasts::Tone::Plain, now_ms());
             toast.until = now_ms() + 5_000;
-            toast.action = Some(("Undo".into(), toasts::Action::UndoEmojiDelete));
+            toast.action = Some((tr("Undo").into(), toasts::Action::UndoEmojiDelete));
             toasts::push(&mut st, toast);
             st.emoji_doomed = picked;
             st.emoji_doom += 1;
@@ -8897,7 +9015,7 @@ impl Client {
         }
         if token.is_empty() {
             let mut st = self.shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("emoji", emoji_list::NOT_JOINED, toasts::Tone::Bad, now_ms()));
+            toasts::push(&mut st, toasts::line("emoji", tr(emoji_list::NOT_JOINED), toasts::Tone::Bad, now_ms()));
             return;
         }
         let shared = self.shared.clone();
@@ -8909,7 +9027,7 @@ impl Client {
                 match rt.block_on(gryt_core::http::send("DELETE", &url, 64 * 1024, Some(&token), None)) {
                     Ok(r) if (200..300).contains(&r.status) => {}
                     Ok(r) => failed = Some(emoji_list::refusal(r.status, &serde_json::from_slice(&r.body).unwrap_or(serde_json::Value::Null))),
-                    Err(_) => failed = Some("Failed to fetch".to_string()),
+                    Err(_) => failed = Some(tr("Failed to fetch").to_string()),
                 }
             }
             custom_emoji::cache().refresh(&base);
@@ -8953,7 +9071,7 @@ impl Client {
                         Err(emoji_list::refusal(r.status, &said))
                     }
                 }
-                Err(_) => Err("Failed to fetch".to_string()),
+                Err(_) => Err(tr("Failed to fetch").to_string()),
             };
             let _ = done.send(answer);
         });
@@ -10063,7 +10181,11 @@ impl Client {
     }
 
     fn open_channel(&self, id: &str) {
-        self.shared.lock().expect("ui state").leave_expanded(id);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.leave_expanded(id);
+            st.tiny_home = false;
+        }
         let forum = {
             let st = self.shared.lock().expect("ui state");
             st.channels
@@ -10113,7 +10235,7 @@ impl Client {
                 return;
             }
             if let Some(gate) = st.agree_first.clone() {
-                toasts::push(&mut st, toasts::line("agree-first", "Agree to the rules to talk here.", toasts::Tone::Plain, now_ms()));
+                toasts::push(&mut st, toasts::line("agree-first", tr("Agree to the rules to talk here."), toasts::Tone::Plain, now_ms()));
                 drop(st);
                 self.open_page(&gate.channel_id, Some(gate.page_id));
                 return;
@@ -10148,15 +10270,15 @@ impl Client {
         let mut applied = Vec::new();
         if esports {
             self.esports_mode = true;
-            applied.push("eSports mode activated");
+            applied.push(tr("eSports mode activated"));
         } else {
             if ptt {
                 self.push_to_talk = true;
-                applied.push("Push to Talk enabled");
+                applied.push(tr("Push to Talk enabled"));
             }
             if no_rnnoise {
                 self.rnnoise = false;
-                applied.push("Noise suppression off");
+                applied.push(tr("Noise suppression off"));
             }
         }
         self.apply_audio();
@@ -10175,7 +10297,7 @@ impl Client {
         self.esports_mode = esports;
         self.apply_audio();
         let mut st = self.shared.lock().expect("ui state");
-        toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", "Settings restored to your defaults", toasts::Tone::Plain, now_ms()), icons::CLOCK_CLOCKWISE_FILL));
+        toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", tr("Settings restored to your defaults"), toasts::Tone::Plain, now_ms()), icons::CLOCK_CLOCKWISE_FILL));
     }
 
     pub(crate) fn hang_up(&mut self) {
@@ -10205,6 +10327,8 @@ impl Client {
             st.voice_retry_at = None;
             st.voice_deadline = None;
             st.status = "left voice".into();
+            st.voice_shown = None;
+            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
         }
         self.routed = false;
         self.engine.send("stop");
@@ -10283,12 +10407,17 @@ impl Client {
         }
         let call = self.call_server().0;
         let deafened = call.lock().expect("ui state").deafened;
-        match self.truly_away.settle(in_call, deafened) {
+        match self.truly_away.settle(in_call && self.away_deafen, deafened) {
             Some(Act::Deafen) => {
                 self.deafened_away = Some(call);
                 self.set_deafened(true);
+                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-deafened", tr("You were away, so you're deafened. Move the mouse or press a key to come back."), i64::MAX));
             }
-            Some(Act::Undeafen) => self.undeafen_after_away(),
+            Some(Act::Undeafen) => {
+                self.undeafen_after_away();
+                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-back", tr("You're back, so you're undeafened."), now_ms() + 8000));
+            }
+            None if !self.truly_away.ours() => toasts::dismiss(&mut self.shared.lock().expect("ui state"), "away-deafened"),
             None => {}
         }
         let afk = self.voice_afk.is_some_and(|w| w.afk()) || self.truly_away.away();
@@ -10416,11 +10545,11 @@ fn list_edge_fade(above: bool) -> gpui::AnyElement {
     fade.into_any_element()
 }
 
-fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
+fn unread_pill(above: bool, (mentions, target): (usize, usize), scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
         format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
     } else {
-        "New activity".to_string()
+        tr("New activity").to_string()
     };
     let colour = if mentions > 0 { t::ACCENT_11 } else { t::UNREAD };
     let group = if above { "unread-above" } else { "unread-below" };
@@ -10429,16 +10558,12 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         12.0,
         t::NEUTRAL_12,
     );
-    let body = if icons {
-        div().size(px(8.0)).rounded_full().bg(rgb(colour)).group_hover(group, move |d| d.bg(rgb(brighter(colour))))
-    } else {
-        div()
-            .font_family(t::font_body_semibold())
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(rgb(colour))
-            .group_hover(group, move |d| d.text_color(rgb(brighter(colour))))
-            .child(label)
-    };
+    let body = div()
+        .font_family(t::font_body_semibold())
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(colour))
+        .group_hover(group, move |d| d.text_color(rgb(brighter(colour))))
+        .child(label);
     let pill = div()
         .id(group)
         .group(group)
@@ -10446,8 +10571,9 @@ fn unread_pill(above: bool, (mentions, target): (usize, usize), icons: bool, scr
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .when(icons, |d| d.size(px(32.0)).rounded_full())
-        .when(!icons, |d| d.px(px(14.0)).py(px(6.0)).rounded_full())
+        .px(px(14.0))
+        .py(px(6.0))
+        .rounded_full()
         .map(|d| crate::ui::bar_glass_or(d, t::NEUTRAL_3, t::NEUTRAL_6))
         .when(!crate::ui::glassy(), |d| d.hover(|d| d.bg(rgb(brighter(t::NEUTRAL_3))).border_color(rgb(brighter(t::NEUTRAL_6)))))
         .text_size(px(t::TEXT_XS))
@@ -10497,7 +10623,7 @@ fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
                         .border_1()
                         .border_color(rgb(t::NEUTRAL_7))
                         .rounded(px(t::radius_sm()))
-                        .child("RAW"),
+                        .child(tr("RAW")),
                 )
             })
             .when(c.max_bitrate.is_some(), |d| d.child(glyph(icons::GAUGE_FILL)))
@@ -10528,7 +10654,6 @@ fn sidebar_row(
     in_voice: &Option<String>,
     collapsed: &[String],
     rollup: &[(String, gryt_core::sidebar::Rollup)],
-    icons: bool,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
@@ -10566,7 +10691,7 @@ fn sidebar_row(
         Kind::Folder => {
             let id = row.item.id.clone();
             let label = row.item.label.clone().unwrap_or_default();
-            let label = if label.is_empty() { "Folder".to_string() } else { label };
+            let label = if label.is_empty() { tr("Folder").to_string() } else { label };
             let collapsed = collapsed.iter().any(|c| *c == id);
             let inside = rollup.iter().find(|(f, _)| *f == id).map(|(_, r)| r.clone()).unwrap_or_default();
             let holds_selected = collapsed && inside.holds_selected;
@@ -10588,15 +10713,15 @@ fn sidebar_row(
                 .line_height(px(16.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .children((!icons).then(|| {
+                .child(
                     div()
                         .min_w(px(0.0))
                         .flex_shrink(1.0)
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .child(ui::lift(emoji::shortcodes(&label).into_owned()))
-                }))
+                        .child(ui::lift(emoji::shortcodes(&label).into_owned())),
+                )
                 .child(
                     div()
                         .h(px(1.0))
@@ -10647,9 +10772,7 @@ fn sidebar_row(
                 return div().into_any_element();
             };
             let selected = open.as_deref() == Some(c.id.as_str());
-            let id = c.id.clone();
-            let voice = c.kind == "voice";
-            let text_in_voice = c.text_in_voice;
+            let picked = c.clone();
             let silent = muted.contains(&c.id);
             let waiting = gryt_core::unread::row_waiting(selected, silent, unread.get(&c.id).copied().unwrap_or(0), thread_unread.get(&c.id).copied().unwrap_or(0));
             let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
@@ -10666,15 +10789,14 @@ fn sidebar_row(
                 if selected && !apple { ui::Tone::Primary } else { ui::Tone::Ghost },
                 ui::Size::Small,
             )
-            .when(selected && apple && icons, |d| d.bg(ui::system_fill(true)))
-            .when(apple && !icons, |d| {
+            .when(apple, |d| {
                 let fill = match (selected, t::is_light()) { (false, _) => gpui::transparent_black(), (true, true) => gpui::black().opacity(t::size("selectionLight", 0.1)), (true, false) => gpui::white().opacity(t::size("selection", 0.14)) };
                 d.still(fill, rgb(if connected && !selected { t::ACCENT_11 } else { t::TEXT })).rounded(px(t::size("rowRadius", 8.0))).min_h(px(t::size("row", 32.0)))
                     .when(selected, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
             })
-            .when(!icons, |d| d.w_full().justify_start())
-            .when(icons, |d| d.relative().size(px(40.0)).p_0().rounded(px(12.0)).tooltip(ui::tip(c.name.clone())))
-            .when(locked && !icons, |d| d.tooltip(ui::tip("You cannot join this voice channel.")))
+            .w_full()
+            .justify_start()
+            .when(locked, |d| d.tooltip(ui::tip(tr("You cannot join this voice channel."))))
             .when(locked, |d| d.opacity(0.55))
             .overflow_hidden()
             // The voice card behind the row carries the in-call fill; a fill here too would stack with it.
@@ -10682,15 +10804,15 @@ fn sidebar_row(
                 let text = rgb(t::mix(t::ACCENT_11, t::TEXT, tint));
                 d.fills(gpui::transparent_black(), gpui::transparent_black()).text(text, text)
             })
-            .when(tint > 0.0 && !selected && !icons, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
+            .when(tint > 0.0 && !selected, |d| d.rounded(px(20.0)).press(press_scale::Scales { rest: 1.0, hover: 1.0, press: 1.0 }))
             .child(
                 div().flex().flex_none().items_center().child({
-                    let size = if apple && !icons { 18.0 } else { 16.0 };
+                    let size = if apple { 18.0 } else { 16.0 };
                     let colour = if selected && !apple { t::ON_ACCENT } else { crate::poster::tint(&c).unwrap_or(if apple { t::ACCENT } else { t::MUTED }) };
                     if locked { icons::icon(icons::LOCK_SIMPLE_FILL, size, colour) } else { channel_look::glyph(&c, size, colour) }
                 }),
             )
-            .children((!icons).then(|| {
+            .child(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
@@ -10698,34 +10820,14 @@ fn sidebar_row(
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
-                    .child(ui::lift(chat::channel_name(&c.name, base, selected || connected || emoji_motion::pointed(&c.id))))
-            }))
-            .children(channel_badges(&c).filter(|_| !icons))
-            .child(div().flex_none().when(icons, |d| d.absolute().top(px(2.0)).right(px(2.0))).children(indicator.map(|(count, named)| ui::badge(count, named))))
+                    .child(ui::lift(chat::channel_name(&c.name, base, selected || connected || emoji_motion::pointed(&c.id)))),
+            )
+            .children(channel_badges(&c))
+            .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
             .on_release(
                 cx.listener(move |this, _, _, cx| {
-                    if voice {
-                        if text_in_voice && !selected {
-                            this.open_channel(&id);
-                        }
-                        let here = {
-                            let st = this.shared.lock().expect("ui state");
-                            st.in_voice.as_deref() == Some(id.as_str())
-                                && (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected
-                                    || gryt_core::voice_lifecycle::opening(st.voice_state))
-                        };
-                        if here {
-                            this.toggle_call();
-                        } else {
-                            this.show_call();
-                            this.join_voice(&id);
-                            this.set_muted(false);
-                        }
-                    } else if this.shared.lock().expect("ui state").book(&id).is_some() {
-                        this.open_page(&id, None);
-                    } else {
-                        this.open_channel(&id);
-                    }
+                    this.shared.lock().expect("ui state").left_fold.shut(now_ms());
+                    this.pick_channel(&picked);
                     cx.notify();
                 }),
             )
@@ -10745,7 +10847,7 @@ fn sidebar_row(
             )
             .into_any_element();
             let pointed = c.id.clone();
-            let own = !icons && c.name.matches(':').count() > 1;
+            let own = c.name.matches(':').count() > 1;
             if inset <= 0.0 && !own { return drawn }
             div()
                 .id(gpui::SharedString::from(format!("channel-point-{}", c.id)))
@@ -10756,6 +10858,18 @@ fn sidebar_row(
                 .into_any_element()
         }
     }
+}
+
+// The rows of the channel list as they're drawn: hidden ones gone, folders folded.
+fn list_rows(view: &Shared) -> Vec<gryt_core::sidebar::Row> {
+    let plain = |id: &str| gryt_core::sidebar::Item { id: id.into(), kind: gryt_core::sidebar::Kind::Channel, position: None, channel_id: Some(id.into()), spacer_height: None, label: None, parent_item_id: None };
+    let items: Vec<gryt_core::sidebar::Item> = if view.sidebar.is_empty() { view.channels.iter().map(|c| plain(&c.id)).collect() } else { view.sidebar.clone() };
+    let gone = notify_prefs::hidden_rows(view, &items).map(|(gone, _)| gone);
+    let items: Vec<gryt_core::sidebar::Item> = items.into_iter().filter(|i| !gone.as_ref().is_some_and(|g| g.contains(&i.id))).collect();
+    if view.sidebar.is_empty() {
+        return items.into_iter().map(|item| gryt_core::sidebar::Row { item, depth: 0 }).collect();
+    }
+    gryt_core::sidebar::flatten(&items, &view.collapsed, !view.permissions.iter().any(|p| p == "manage_channels"))
 }
 
 fn sidebar(
@@ -10813,14 +10927,14 @@ fn sidebar(
         .collect();
 
     let base = view.http_base();
-    let icons = view.channel_icons();
+    let side = 6.0;
     crate::call_motion::step_scroll("channels", &scroll);
     let waiting_above = waiting(&scroll, &drawn, true);
     let waiting_below = waiting(&scroll, &drawn, false);
     let fade_above = waiting_above.map(|_| list_edge_fade(true));
     let fade_below = waiting_below.map(|_| list_edge_fade(false));
-    let pill_above = waiting_above.map(|n| unread_pill(true, n, icons, scroll.clone(), cx));
-    let pill_below = waiting_below.map(|n| unread_pill(false, n, icons, scroll.clone(), cx));
+    let pill_above = waiting_above.map(|n| unread_pill(true, n, scroll.clone(), cx));
+    let pill_below = waiting_below.map(|n| unread_pill(false, n, scroll.clone(), cx));
     let unread = view.unread.clone();
     let mentions = view.mentions.clone();
     let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();
@@ -10828,39 +10942,6 @@ fn sidebar(
     let channels = view.channels.clone();
     let collapsed = view.collapsed.clone();
     let may_drag = view.permissions.iter().any(|p| p == "manage_channels");
-    let name = if view.server.is_empty() {
-        "Gryt".to_string()
-    } else {
-        view.server.clone()
-    };
-    let initials = t::initials(&name);
-    let banner = view.overview.banner.clone().flatten().filter(|_| !view.host.is_empty()).and_then(|v| {
-        crate::images::cache().get(&format!("{}://{}/banner?v={v}", if view.secure { "https" } else { "http" }, view.host))
-    });
-    let moving = view.overview.banner.clone().flatten().filter(|v| !view.host.is_empty() && gryt_core::server_overview::art_is_video(v)).map(|v| format!("{}/banner/video?v={v}", view.http_base()));
-    let on_art = banner.is_some();
-    let colour = view.overview.banner_colour.as_deref().filter(|_| !on_art && !view.host.is_empty()).and_then(gryt_core::links::parse_hex);
-    let (name_colour, muted_colour) = match colour {
-        _ if on_art => (0xffffff, 0xffffff),
-        Some(c) => {
-            let ink = gryt_core::links::parse_hex(&gryt_core::theme::editor::readable_on(&format!("#{c:06x}"))).unwrap_or(0xffffff);
-            (ink, ink)
-        }
-        None => (t::TEXT, t::MUTED),
-    };
-    let toggle_server_menu = |this: &mut Client, e: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
-        let open = !this.shared.lock().expect("ui state").server_menu;
-        this.close_row_menu();
-        if open {
-            ui::menu_pressed(e.position);
-            this.shared.lock().expect("ui state").server_menu = true;
-            this.ask_menu_chips();
-        } else {
-            this.close_server_menu();
-        }
-        cx.notify();
-    };
-    let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
     let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
         .iter()
         .map(|r| (r.item.id.clone(), r.clone(), r.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).cloned()))
@@ -10879,7 +10960,7 @@ fn sidebar(
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     let mut seen_rows = std::collections::HashSet::new();
     for (n, row) in rows.into_iter().enumerate() {
-        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx);
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, cx);
         let row_id = row.item.channel_id.clone().unwrap_or_else(|| row.item.id.clone());
         // A server emoji in the name plays while the channel is open or pointed at, so that row is drawn every frame.
         let plays = channels.iter().any(|c| c.id == row_id && c.name.matches(':').count() > 1)
@@ -10900,8 +10981,7 @@ fn sidebar(
                 tint: connected_user::tint(&row_id, in_voice.as_deref() == Some(row_id.as_str())),
                 collapsed: collapsed.iter().any(|c| *c == row.item.id),
                 rollup: rollup.iter().find(|(f, _)| *f == row.item.id).map(|(_, r)| r),
-                icons,
-                width: view.list_width(),
+                width: SIDEBAR_WIDTH,
             }),
             plays,
             cx,
@@ -10912,12 +10992,12 @@ fn sidebar(
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
             None => drawn,
         };
-        let drawn = match row.item.channel_id.as_deref().filter(|_| !icons).and_then(|id| channels.iter().find(|c| c.id == id)).and_then(|c| readme::rows(view, c, cx)) {
+        let drawn = match row.item.channel_id.as_deref().and_then(|id| channels.iter().find(|c| c.id == id)).and_then(|c| readme::rows(view, c, cx)) {
             Some(pages) => div().flex().flex_col().w_full().child(drawn).child(pages).into_any_element(),
             None => drawn,
         };
         let drawn = match &thread_here {
-            Some((conversation, title, expanded)) if !icons && row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
+            Some((conversation, title, expanded)) if row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
                 .flex()
                 .flex_col()
                 .w_full()
@@ -10974,7 +11054,7 @@ fn sidebar(
                 .w(g.at.size.width)
                 .h(g.at.size.height)
                 .opacity(g.opacity)
-                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, icons, cx))
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &thread_unread, &mentions, &muted, &base, &in_voice, &collapsed, &rollup, cx))
                 .into_any_element()
         })
         .collect();
@@ -10983,7 +11063,7 @@ fn sidebar(
         .flex()
         .flex_col()
         .w_full()
-        .when(!t::cupertino() || icons, |d| d.gap_3())
+        .when(!t::cupertino(), |d| d.gap_3())
         .items_center()
         .children(drawn_rows)
         .children(ghosts)
@@ -11002,95 +11082,13 @@ fn sidebar(
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(view.list_width()))
+        .w(px(SIDEBAR_WIDTH))
         .h_full()
         .items_center()
         .gap_4()
-        .child(if icons {
-            ui::surface(false)
-                .w_full()
-                .flex_none()
-                .flex()
-                .justify_center()
-                .items_center()
-                .child(
-                    ui::icon_button(server_menu::TRIGGER, ui::Tone::Neutral, ui::Size::XSmall)
-                        .relative()
-                        .w_auto()
-                        .px_1()
-                        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_size(px(t::TEXT_BASE))
-                        .child(probe::probe(server_menu::TRIGGER))
-                        .child(initials)
-                        .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu)),
-                )
-        } else {
-            (if t::cupertino() { div() } else { ui::surface(false) })
-                .p_0()
-                .w(px(view.list_width() - 12.0))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .child(
-                    fade::fill(div().id(server_menu::TRIGGER).role(gpui::Role::Button).aria_label("Server menu"), rgba(t::NEUTRAL_3 << 8), rgb(t::NEUTRAL_3))
-                        .relative()
-                        .flex()
-                        .w_full()
-                        .p_4()
-                        .when(t::cupertino(), |d| d.px_2().py_2())
-                        .items_center()
-                        .gap_2()
-                        .rounded(px(if t::cupertino() { 10.0 } else { t::radius_lg() }))
-                        .cursor_pointer()
-                        .when_some(colour, |d, c| d.fills(rgb(c), rgb(t::mix(0xffffff, c, 0.12))))
-                        .when_some(banner, |d, art| {
-                            let r = px(if t::cupertino() { 10.0 } else { t::radius_lg() });
-                            let shade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::rgba(0x0000_0010), 0.3), gpui::linear_color_stop(gpui::rgba(0x0000_00b8), 1.0));
-                            d.h(px(96.0))
-                                .items_end()
-                                .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
-                                .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, (view.list_width() - 12.0) / 96.0, "none", move |i| i.rounded(r)))))
-                                .child(div().absolute().inset_0().rounded(r).bg(shade))
-                        })
-                        .child(probe::probe(server_menu::TRIGGER))
-                        .on_mouse_down(MouseButton::Left, cx.listener(toggle_server_menu))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .gap(px(2.0))
-                                .child(
-                                    div()
-                                        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(px(if t::cupertino() { 15.0 } else { t::TEXT_BASE }))
-                                        .line_height(px(if t::cupertino() { 20.0 } else { 24.0 }))
-                                        .text_color(rgb(name_colour))
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .child(ui::lift(name)),
-                                )
-                                .children(status.map(|status| {
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(6.0))
-                                        .text_size(px(t::TEXT_XS))
-                                        .text_color(rgb(t::WARNING_11))
-                                        .child(div().size(px(7.0)).rounded(px(3.5)).bg(rgb(t::WARNING_9)))
-                                        .child(status)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(rgb(muted_colour))
-                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, muted_colour)),
-                        ),
-                )
-        })
+        .child(
+            (if t::cupertino() { div() } else { ui::surface(false) }).p_0().w(px(SIDEBAR_WIDTH - 2.0 * side)).flex_none().flex().flex_col().child(server_card::card(view, SIDEBAR_WIDTH - 2.0 * side, None, cx)),
+        )
         .child(
             div()
                 .relative()
@@ -11102,7 +11100,7 @@ fn sidebar(
             div()
                 .id("channels")
                 .role(gpui::Role::Navigation)
-                .aria_label("Channels")
+                .aria_label(tr("Channels"))
                 .track_scroll(&scroll)
                 .on_mouse_down(
                     MouseButton::Right,
@@ -11119,8 +11117,8 @@ fn sidebar(
                 .gap_3()
                 .items_center()
                 .py(px(2.0))
-                .pl(px(6.0))
-                .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
+                .pl(px(side))
+                .pr(px(if ui::overflows(&scroll) { side + ui::SCROLLBAR } else { side }))
                 .overflow_y_scroll()
                 .child(listed)
                 .children(hidden_line),
@@ -11161,16 +11159,21 @@ fn pop(
         if fresh && ui::scrims_drawn() > below {
             ui::dialog_opened();
         }
-        return Some(ui::over_nested(id, below, None, ui::appear(id, open)));
+        let sheet = phone_sheet::on() && ui::scrims_drawn() > below;
+        return Some(ui::over_nested(id, below, None, if sheet { open } else { ui::appear(id, open) }));
     }
     let (last, shut) = overlays.get_mut(id)?;
     let last = last.clone();
-    if shut.get_or_insert_with(std::time::Instant::now).elapsed() >= ui::DISAPPEAR {
+    if shut.get_or_insert_with(std::time::Instant::now).elapsed() >= phone_sheet::disappears_in() {
         overlays.remove(id);
         return None;
     }
     let gone = shut.map(|s| s.elapsed());
-    let drawn = draw(&last).map(|o| ui::over_nested(id, below, gone, ui::disappear(id, o)));
+    phone_sheet::closing(gone.filter(|_| phone_sheet::on()));
+    let last = draw(&last);
+    phone_sheet::closing(None);
+    let sheet = phone_sheet::on() && ui::scrims_drawn() > below;
+    let drawn = last.map(|o| ui::over_nested(id, below, gone, if sheet { o } else { ui::disappear(id, o) }));
     if drawn.is_none() {
         overlays.remove(id);
     }
@@ -11367,7 +11370,7 @@ fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gp
         .text_color(rgb(t::MUTED))
         .cursor_pointer()
         .hover(|d| d.text_color(rgb(t::TEXT)))
-        .child(div().flex_none().child(ui::lift("Hidden")))
+        .child(div().flex_none().child(ui::lift(tr("Hidden"))))
         .child(div().h(px(1.0)).min_w(px(8.0)).flex_1().bg(rgb(t::BORDER)))
         .child(div().flex_none().child(ui::lift(count.to_string())))
         .on_release(
@@ -11550,7 +11553,9 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk, server: (&str, bool)) -> 
 }
 
 pub fn shown(mut s: Shared) -> Shared {
-    let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages);
+    // Back at the list in a phone-sized window, the chat takes its theme with it once it has slid away.
+    let away = s.tiny_list() && pages::slide("tiny-chat", false) <= 0.0;
+    let open_dm = s.dm_open.as_deref().filter(|_| s.panel == Panel::Messages && !away);
     let dm_theme = open_dm.and_then(|id| dm_feeds::store().for_host(&s.host).into_iter().find(|c| c.conversation_id == id));
     let dm_worn = dm_theme_sheet::worn(&s.host, open_dm, dm_theme.as_ref().and_then(dm_theme_sheet::stored));
     let own = dm_worn.is_none() && (s.panel == Panel::Messages || server_theme_ui::worn(&s).is_none());
@@ -11653,7 +11658,11 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
             st.new_message_waiting = None;
             st.new_message_before = None;
             st.new_message_deadline = None;
-            st.new_message_problem = Some(gryt_core::new_message::no_answer(&name));
+            let problem = gryt_core::new_message::no_answer(&name);
+            if !st.new_message_open {
+                toasts::push(st, toasts::line("new-message", problem.clone(), toasts::Tone::Bad, now_ms()));
+            }
+            st.new_message_problem = Some(problem);
         }
         return None;
     };
@@ -11667,15 +11676,19 @@ fn settle_new_message(st: &mut Shared) -> Option<String> {
         st.group_name.clear();
         st.group_picked.clear();
     }
+    st.panel = Panel::Messages;
+    st.tiny_list_over = None;
     st.dm_open = Some(id.clone());
     st.unread.remove(&id);
     Some(id)
 }
 
 // Cupertino: the server rail and the channel list share one floating sidebar, never two slabs.
-fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui::AnyElement {
+fn apple_sidebar(rail: gpui::AnyElement, list: Option<(gpui::AnyElement, f32)>, share: f32) -> gpui::AnyElement {
+    let rail = side_fold::shrink(voice_view::RAIL, share, 8.0, rail);
+    let list = list.map(|(list, width)| side_fold::shrink(width, share, 8.0, list));
     if !titlebar::flush() {
-        return crate::ui::glass(div().flex().flex_none().gap_2().p(px(8.0)).rounded(px(18.0))).child(rail).children(list).into_any_element();
+        return crate::ui::glass(div().flex().flex_none().gap_2().p(px(8.0)).mr(px(-24.0 * (1.0 - share))).opacity(share).rounded(px(18.0))).child(rail).children(list).into_any_element();
     }
     // The negative margins take back the window's padding so the sidebar meets three edges.
     div()
@@ -11683,6 +11696,8 @@ fn apple_sidebar(rail: gpui::AnyElement, list: Option<gpui::AnyElement>) -> gpui
         .flex_col()
         .flex_none()
         .ml(px(-16.0))
+        .mr(px(-8.0 * (1.0 - share)))
+        .opacity(share)
         .mt(px(-16.0 - titlebar::inset()))
         .mb(px(-16.0))
         .map(|d| crate::ui::pane(d, t::SURFACE_RAISED))
@@ -11706,16 +11721,48 @@ fn with_banners(view: &Shared, row: Vec<gpui::AnyElement>, cx: &mut Context<Clie
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
+    open: f32,
     scroll: &gpui::ScrollHandle,
     window_zoom: f32,
     cx: &mut Context<Client>,
 ) -> (gpui::AnyElement, Option<gpui::AnyElement>) {
-    match panel {
-        Some(panel) => (panel, None),
-        None if view.panel == Panel::Messages => {
-            dm_info::slot(view, cx)
-        }
-        None => {
+    let Some(panel) = panel else { return members_or_info(view, scroll, window_zoom, cx) };
+    if open >= 1.0 {
+        return (panel, None);
+    }
+    // Opening or closing, the column's width moves between what the members or the DM info had and what the panel takes.
+    let width = |name: &str, or: f32| probe::bounds(name).map_or(or, |b| f32::from(b.size.width));
+    let from = match view.panel {
+        Panel::Messages if dm_info::fits(view) && !view.dm_info_shut => dm_info::PANEL_WIDTH,
+        Panel::Messages => 0.0,
+        _ => width("right-fold", SIDEBAR_WIDTH),
+    };
+    let to = width("right-panel", 380.0);
+    // The members fade out under the panel as it opens and back in as it folds away, so neither pops at the end.
+    let (under, drawer) = members_or_info(view, scroll, window_zoom, cx);
+    let under = div().absolute().top_0().left_0().h_full().flex().opacity(1.0 - open).child(under);
+    let inner = div().relative().flex().flex_none().h_full().opacity(open).child(panel).child(probe::probe("right-panel"));
+    let slot = div()
+        .relative()
+        .flex()
+        .flex_none()
+        .h_full()
+        .overflow_hidden()
+        .occlude()
+        .rounded(px(t::radius_lg()))
+        .bg(rgb(t::NEUTRAL_3))
+        .w(px(from + (to - from) * open))
+        // A shut DM info gives back the row's gap, so the panel takes it from there.
+        .when(from <= 0.0, |d| d.ml(px(-16.0 * (1.0 - open))))
+        .child(under)
+        .child(inner);
+    (slot.into_any_element(), drawer)
+}
+
+fn members_or_info(view: &Shared, scroll: &gpui::ScrollHandle, window_zoom: f32, cx: &mut Context<Client>) -> (gpui::AnyElement, Option<gpui::AnyElement>) {
+    match view.panel {
+        Panel::Messages => dm_info::slot(view, cx),
+        _ => {
             let faces_w = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
             let k = member_mix(view.members_drag(), view.member_faces);
             let list = |cx: &mut Context<Client>| {
@@ -11869,7 +11916,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(SIDEBAR_WIDTH))
+        .map(|d| if view.tiny() { d.w_full() } else { d.w(px(SIDEBAR_WIDTH)) })
         .h_full()
         .overflow_hidden()
         .p_3()
@@ -11880,7 +11927,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
             div()
                 .id("members")
                 .role(gpui::Role::Complementary)
-                .aria_label("Members")
+                .aria_label(tr("Members"))
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -12194,7 +12241,7 @@ pub struct RailItem {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
+fn server_ring(ring: gryt_core::server_ring::Ring, icon: f32) -> Option<gpui::AnyElement> {
     use gryt_core::server_ring as sr;
     let colour = match ring {
         sr::Ring::None => return None,
@@ -12202,7 +12249,7 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
         sr::Ring::Connecting => t::NEUTRAL_10,
         sr::Ring::Reconnecting => t::WARNING_9,
     };
-    let side = t::AVATAR_SM + 6.0;
+    let side = icon + 6.0;
     Some(
         gpui::canvas(
             |_, _, _| {},
@@ -12230,29 +12277,29 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
     div()
                 .flex()
                 .flex_col()
-                .gap_4()
-                .pt_2()
+                .gap(px(16.0))
+                .pt(px(8.0))
                 .items_center()
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
-                        .aria_label(if dms_waiting > 0 { format!("Direct messages, {dms_waiting} waiting") } else { "Direct messages".into() })
+                        .aria_label(if dms_waiting > 0 { trf!("Direct messages, {dms_waiting} waiting", dms_waiting) } else { tr("Direct messages").into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
-                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Direct messages"), *over))
-                        .child(rail_hover::anchor(&rail_hover::Target::Tip("Direct messages")))
+                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip(tr("Direct messages")), *over))
+                        .child(rail_hover::anchor(&rail_hover::Target::Tip(tr("Direct messages"))))
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
                         .children((dms_waiting > 0).then(|| div().absolute().top(px(-4.0)).right(px(-4.0)).child(ui::badge(dms_waiting, false))))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
-                                this.open_panel(Panel::Messages);
+                                this.toggle_messages();
                                 cx.notify();
                             }),
                         ),
                 ))
                 .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
                 .child(
-                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap_4(), |this: &mut Client, from, to, cx| {
+                    drag_list::list(rail_order::LIST, div().flex().flex_col().gap(px(16.0)), |this: &mut Client, from, to, cx| {
                         let host = |i: usize| this.servers.get(i).map(|s| s.host.clone());
                         if let (Some(moved), Some(target)) = (host(from), host(to)) {
                             this.reorder_servers(&moved, &target);
@@ -12298,7 +12345,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                                             i.rounded(px(corner)).grayscale(grey)
                                         })),
                                 )
-                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting)))
+                                .children(server_ring(gryt_core::server_ring::ring(item.link, item.starting), t::AVATAR_SM))
                                 .child(rail_hover::anchor(&rail_hover::Target::Card(item.host.clone())))
                                 .on_hover({
                                     let host = item.host.clone();
@@ -12350,10 +12397,10 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 )
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
-                        .aria_label("Add new server")
+                        .aria_label(tr("Add new server"))
                         .relative()
-                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip("Add new server"), *over))
-                        .child(rail_hover::anchor(&rail_hover::Target::Tip("Add new server")))
+                        .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip(tr("Add new server")), *over))
+                        .child(rail_hover::anchor(&rail_hover::Target::Tip(tr("Add new server"))))
                         .on_release(cx.listener(|this, _, window, cx| {
                             add_server::open(this, window, cx);
                             cx.notify();
@@ -12367,7 +12414,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
         .into_any_element()
 }
 
-// Room each side of the scrolling server list for selection pills and badges, which sit past the 40 px column.
+// Room each side of the scrolling server list for selection pills and badges, which sit past the column.
 const RAIL_BLEED: f32 = 16.0;
 
 fn server_rail(
@@ -12417,7 +12464,8 @@ fn server_rail(
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .pb_3()
+                .pt(px(12.0))
+                .pb(px(12.0))
                 .gap(px(5.0))
                 .children((in_call || capsule_left > 0.0).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
@@ -12439,7 +12487,7 @@ fn server_rail(
                     div()
                         .id(account_menu::TRIGGER)
                         .role(gpui::Role::Button)
-                        .aria_label(if whats_new::unread() { "Settings and account, something new" } else { "Settings and account" })
+                        .aria_label(if whats_new::unread() { tr("Settings and account, something new") } else { tr("Settings and account") })
                         .relative()
                         .size(px(40.0))
                         .my(px(-4.0))
@@ -12458,13 +12506,7 @@ fn server_rail(
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-                                let open = !this.shared.lock().expect("ui state").account_menu;
-                                if open {
-                                    ui::menu_pressed(e.position);
-                                }
-                                this.close_row_menu();
-                                this.close_server_menu();
-                                this.shared.lock().expect("ui state").account_menu = open;
+                                this.press_account(e.position);
                                 cx.notify();
                             }),
                         ),
@@ -12489,7 +12531,7 @@ fn voice_rail_controls(
             if muted { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
-        .aria_label(if muted { "Unmute microphone" } else { "Mute microphone" })
+        .aria_label(if muted { tr("Unmute microphone") } else { tr("Mute microphone") })
         .child(icons::icon(
             if muted {
                 icons::MICROPHONE_SLASH_FILL
@@ -12511,7 +12553,7 @@ fn voice_rail_controls(
             if deafened { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
-        .aria_label(if deafened { "Undeafen" } else { "Deafen" })
+        .aria_label(if deafened { tr("Undeafen") } else { tr("Deafen") })
         .child(icons::icon(
             if deafened {
                 icons::SPEAKER_SLASH_FILL
@@ -12543,7 +12585,7 @@ fn voice_rail_controls(
     })
     .chain(share_ui::rail_button(share_allowed, cx))
     .chain([ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
-            .aria_label("Leave voice channel")
+            .aria_label(tr("Leave voice channel"))
             .child(icons::icon(icons::PHONE_DISCONNECT_FILL, 16.0, t::DANGER_11))
             .on_release(
                 cx.listener(|this, _, _, cx| {
@@ -12647,11 +12689,15 @@ impl Client {
         });
         let mut st = self.shared.lock().expect("ui state");
         let now = now_ms();
-        st.left_fold.tick(now);
+        if !st.holds_drawer() {
+            st.left_fold.tick(now);
+        }
         st.right_fold.tick(now);
+        st.dm_info_drawer.tick(now);
         ringing
             || st.left_fold.amount(now).1
             || st.right_fold.amount(now).1
+            || st.dm_info_drawer.amount(now).1
             || now < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
             || !st.toasts.is_empty()
             || st.new_message_deadline.is_some()
@@ -12667,6 +12713,8 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
+        browser_tile::frame(self, cx);
+        shared_browser::follow_focus(window, cx);
         ui::dialog_focus_pool(cx);
         ui::focus_opened(window, cx);
         // Focus on nothing, or on something no longer drawn (a closed dialog), leaves keys short of the window's actions.
@@ -12678,7 +12726,7 @@ impl Render for Client {
         });
         self.page_files(window, cx);
         self.sync_draft(window, cx);
-        ui::scrims_begin();
+        ui::scrims_begin(self.shared.lock().expect("ui state").tiny());
         call_motion::next_frame();
         let _timed = frame_timing::Timed::start();
         frame_timing::display(window.refresh_interval(cx));
@@ -12688,6 +12736,7 @@ impl Render for Client {
         }
         google_fonts::sync(window, cx);
         theme_art::sync(cx);
+        language::sync(cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         media_player::sweep(window);
         images::sweep(window, cx);
@@ -12882,6 +12931,9 @@ impl Render for Client {
             self.messages.scroll_to_end();
         }
         self.settle_jump(&view);
+        self.open_a_chat(&view);
+        search_window::ask(self, cx);
+        search_window::ask_servers(self);
         let dms_open = view.panel == Panel::Messages;
         let items: Vec<RailItem> = self
             .servers
@@ -12921,6 +12973,9 @@ impl Render for Client {
         let (incoming, unconfirmed, _) = friends::store().groups();
         let dms_waiting = dm_unread.values().sum::<usize>() + incoming.len() + unconfirmed.len();
         dm_list::set_unread(dm_unread);
+        if view.panel == Panel::Messages {
+            friends::note(&self.servers);
+        }
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
         {
             let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();
@@ -12936,14 +12991,30 @@ impl Render for Client {
                 .collect();
             let mut st = self.shared.lock().expect("ui state");
             if st.rail_servers != rail {
+                inbox::servers_changed(&rail);
                 st.rail_servers = rail;
             }
             if st.emoji_servers != others {
                 st.emoji_servers = others;
             }
         }
+        let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
+        let special = special.map(|pane| {
+            if view.tiny() && view.discovery_opened.is_none() && !self.servers.is_empty() {
+                let page = phone_size::server_with(&view, pane, cx);
+                phone_size::tabs(&view, self, dms_waiting, Some(page), cx)
+            } else if view.tiny() && view.discovery_opened.is_some() {
+                let back = phone_size::round("tiny-discovery-back", gryt_core::lang::tr("Back"), icons::CARET_LEFT_BOLD, 20.0, |c| c.toggle_discovery(), cx);
+                div().flex().flex_col().flex_1().min_w(px(0.0)).h_full().child(div().flex().flex_none().px_3().pt_2().child(back)).child(div().flex().flex_1().min_h(px(0.0)).child(pane)).into_any_element()
+            } else {
+                pane
+            }
+        });
+        let folds = special.is_none() && !view.tiny();
+        side_fold::set_waiting(dms_waiting > 0 || items.iter().any(|i| i.unread > 0 || i.mentions > 0));
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
-        let call_on_screen = view.in_voice.is_some() && view.server_call() == view.in_voice.as_deref();
+        let dm_call_open = view.panel == Panel::Messages && view.dm_open == view.in_voice && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
+        let call_on_screen = view.in_voice.is_some() && (dm_call_open || view.server_call() == view.in_voice.as_deref());
         let call = self.call_server().0;
         let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
             let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
@@ -13150,27 +13221,43 @@ impl Render for Client {
             if st.right_fold.set_room(room, now_ms()) || changed {
                 window.request_animation_frame();
             }
-            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { view.inline_list_width() };
+            let list_w = if view.panel == Panel::Messages { dm_space::WIDTH } else { SIDEBAR_WIDTH };
             let chat_with_list = view.window_width() as f32 - (voice_view::MIDDLE_LEFT - SIDEBAR_WIDTH + list_w) - 16.0;
             if st.left_fold.set_room(gryt_core::narrow_layout::side_panel_fits(chat_with_list), now_ms()) {
                 window.request_animation_frame();
             }
+            if st.tour.is_some() && !st.left_fold.open() {
+                st.left_fold.show(now_ms());
+            }
             if dm_info::fits(&st) {
-                st.dm_info_drawer = false;
+                st.dm_info_drawer.shut(now_ms());
+            }
+            // The sheet is the phone-sized window's call; a wider one has its own place for it.
+            if st.voice_sheet && !st.tiny() {
+                st.voice_sheet = false;
+                window.request_animation_frame();
             }
         }
         // The grip is deferred, so it would paint over any open menu or dialog.
         let grip = (voice_panel.is_some() && !ui::stack_open()).then(|| voice_grip::handle(&view, cx));
-        let panel = panels::pane(self, &view, cx);
-        let chat = if view.tiny_list() {
-            dm_space::column(&view, &self.dm_find, cx)
+        let (panel, panel_open) = panels::held(self, &view, cx);
+        // In a phone-sized window the chat is a page over the list.
+        let in_messages = view.panel == Panel::Messages;
+        let page_name = if in_messages { "tiny-chat" } else { "tiny-channel" };
+        let page = if view.tiny() { pages::slide(page_name, !view.phone_list()) } else { 1.0 };
+        let list = |cx: &mut Context<Client>| phone_size::tabs(&view, self, dms_waiting, None, cx);
+        phone_size::note(view.tiny());
+        if page >= 1.0 && !view.phone_list() || !view.tiny() {
+            phone_size::rest_tabs(&view);
+        }
+        let nothing_open = if in_messages { view.dm_open.is_none() } else { view.open.is_none() };
+        if let Some(id) = if in_messages { &view.dm_open } else { &view.open } && special.is_none() && !(view.tiny() && view.phone_list()) && away::focused() {
+            inbox::reading(&view.host, id);
+        }
+        let chat = if view.tiny() && (nothing_open || page <= 0.0) {
+            list(cx)
         } else if view.panel == Panel::Messages && view.dm_open.is_none() {
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(messages_home::pane(&view, &|host, id| self.servers.iter().find(|s| s.host == host).map_or(0, |s| s.shared.lock().expect("ui state").unread.get(id).copied().unwrap_or(0)), cx))
-                .into_any_element()
+            dm_space::no_chats(cx)
         } else if view.panel == Panel::Messages && view.mls.is_none() {
             div()
                 .flex()
@@ -13198,20 +13285,24 @@ impl Render for Client {
                 cx,
             )
         };
+        let (chat, over) = if view.tiny() && !nothing_open { phone_pages::over_chat(self, &view, chat, cx) } else { (chat, false) };
+        let chat = if view.tiny() && page > 0.0 && !nothing_open && !over { pages::pulled(page_name, chat, |c, _, _| c.phone_back(), cx) } else { chat };
+        let chat = if page > 0.0 && page < 1.0 && !nothing_open { pages::over(page, list, |_| chat, cx) } else { chat };
         #[cfg(target_os = "linux")]
         let keyring_banner = secret_service::strip(cx);
         #[cfg(not(target_os = "linux"))]
         let keyring_banner: Option<gpui::AnyElement> = None;
         let no_servers = self.servers.is_empty();
         let mut drawers: Vec<gpui::AnyElement> = Vec::new();
-        let special = if let Some(d) = discovery::pane(&view, &hosts, cx) { Some(d) } else if self.servers.is_empty() { Some(welcome::page(&view, self, cx)) } else { states::pane(&view, cx) };
-        let fold_now = now_ms();
-        // The open drawer carries the rail; the row keeps an empty slot so nothing moves.
-        let (rail, mut drawer_rail) = match rail {
-            Some(r) if special.is_none() && !view.tiny() && view.left_fold.drawer(fold_now) > 0.0 => (Some(side_fold::rail_gap()), Some(r)),
-            r => (r.map(side_fold::rail_slot), None),
-        };
-        let drawer_cover = view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view));
+        // Folded, the rail leaves the row with the list and comes back in the drawer.
+        let row_share = if folds { view.left_fold.row_share(now_ms()) } else { 1.0 };
+        let (rail, side_rail, mut drawer_rail) = if row_share > 0.0 { (rail, side_rail, None) } else { (None, None, rail.or(side_rail)) };
+        let rail = rail.map(|r| side_fold::shrink(voice_view::RAIL, row_share, 16.0, r));
+        // The Mac's window buttons sit on the Cupertino sidebar, so without it the content starts below them.
+        let lights = if titlebar::flush() && cfg!(target_os = "macos") { 24.0 * (1.0 - row_share) } else { 0.0 };
+        let bannered = theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some();
+        let top = if bannered { service_banner::HEIGHT } else { titlebar::inset() + lights };
+        let drawer_cover = if view.tiny() { 0.0 } else { view.left_fold.drawer(now_ms()).max(view.right_fold.drawer(now_ms())).max(dm_info::drawer_amount(&view)) };
         let app = div()
             .key_context("Gryt")
             .track_focus(&text_select::focus_handle(cx))
@@ -13279,11 +13370,19 @@ impl Render for Client {
                 this.press_headset();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &FocusSearch, _, cx| {
-                this.open_panel(Panel::Search);
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                if this.shared.lock().expect("ui state").panel == Panel::Messages {
+                    this.open_search_window(window, cx);
+                } else {
+                    this.open_panel(Panel::Search);
+                }
                 cx.notify();
             }))
-            .on_action(cx.listener(|_, _: &ToggleLogs, _, cx| log_console::toggle(cx)))
+            .on_action(cx.listener(|this, _: &SearchEverything, window, cx| {
+                this.open_search_window(window, cx);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleLogs, window, cx| log_console::toggle(this, window, cx)))
             .relative()
             .flex()
             .flex_1()
@@ -13291,7 +13390,8 @@ impl Render for Client {
             .w_full()
             .when(!view.tiny(), |d| d.gap_4().p_4())
             .when(titlebar::inset() > 0.0, |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + titlebar::inset())))
-            .when(theme_card::previewing() || service_banner::shown(&view).is_some() || keyring_banner.is_some(), |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
+            .when(lights > 0.0, |d| d.pt(px(16.0 + lights)))
+            .when(bannered, |d| d.pt(px(if view.tiny() { 0.0 } else { 16.0 } + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .children(ui::picture_layer())
@@ -13302,28 +13402,31 @@ impl Render for Client {
             .when(!view.tiny(), |d| d.children(rail))
             .when(!view.tiny(), |d| d.children(rail_hover::overlay(&self.servers, view.rail_menu.is_some() || cx.has_active_drag(), window)))
             .children(match special {
-                Some(pane) => side_rail.map(|r| apple_sidebar(r, None)).into_iter().chain([pane]).collect(),
+                Some(pane) => side_rail.map(|r| apple_sidebar(r, None, 1.0)).into_iter().chain([pane]).collect(),
                 None => { let row: Vec<gpui::AnyElement> = (!view.tiny()).then(|| {
-                        let (list, width, drawer_w) = if view.panel == Panel::Messages {
-                            (dm_space::column(&view, &self.dm_find, cx), dm_space::WIDTH, dm_space::WIDTH)
+                        let (list, width) = if view.panel == Panel::Messages {
+                            (dm_space::column(&view, cx), dm_space::WIDTH)
                         } else {
-                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), panel_motion::channel_list(view.inline_list_width()), side_fold::DRAWER_LIST_WIDTH)
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), SIDEBAR_WIDTH)
                         };
-                        let (list, drawer) = side_fold::wrap_left(&view.left_fold, width, drawer_w, list, drawer_rail.take(), fold_now, cx);
-                        drawers.extend(drawer);
-                        match side_rail {
-                            Some(r) => apple_sidebar(r, Some(list)),
-                            None => list,
+                        if row_share <= 0.0 {
+                            drawers.push(side_fold::left_drawer(&view, top, width, drawer_rail.take(), list, cx));
+                            return None;
                         }
+                        Some(match side_rail {
+                            Some(r) => apple_sidebar(r, Some((list, width)), row_share),
+                            None => side_fold::shrink(width, row_share, 16.0, list),
+                        })
                     })
+                .flatten()
                 .into_iter()
                 .chain([{
                     let voice_panel = voice_panel.filter(|_| !view.tiny());
-                    // The chat never lays out under its floor: past it, the voice panel covers it while it fades and shrinks behind.
-                    let floor = gryt_core::voice_grip::MIN_CHAT_WIDTH as f32;
+                    // Past Preset 3 the chat keeps its width and fades out behind the panel, gone by the time half of it is covered.
+                    let floor = gryt_core::voice_grip::CHAT_FADES_UNDER as f32;
                     let (chat_left, covered) = if voice_panel.is_some() {
                         let left = voice_drawn.min((room as f32 - floor).max(0.0));
-                        (left, ((voice_drawn - left) / floor).clamp(0.0, 1.0))
+                        (left, ((voice_drawn - left) / (floor * 0.5)).clamp(0.0, 1.0))
                     } else {
                         (0.0, 0.0)
                     };
@@ -13343,7 +13446,7 @@ impl Render for Client {
                                 this.composer.update(cx, |c, cx| c.stage(paths, cx));
                             }
                         }))
-                        .child(chat)
+                        .child(chat_cache::wrap(&view, chat.into_any_element(), cx))
                         .child(probe::probe("thread-slot"))
                         .child(
                             div()
@@ -13371,7 +13474,7 @@ impl Render for Client {
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(rgb(t::ACCENT_11))
                                         .child(icons::icon(icons::CLOUD_ARROW_UP_FILL, 48.0, t::ACCENT_11))
-                                        .child("Drop files here"),
+                                        .child(tr("Drop files here")),
                                 ),
                         )
                         .children({
@@ -13420,7 +13523,7 @@ impl Render for Client {
                     }
                 }])
                 .chain((!view.tiny()).then(|| {
-                    let (pane, drawer) = members_pane_or_panel(&view, panel, &self.members_scroll, window.zoom(), cx);
+                    let (pane, drawer) = members_pane_or_panel(&view, panel, panel_open, &self.members_scroll, window.zoom(), cx);
                     drawers.extend(drawer);
                     pane
                 }))
@@ -13429,7 +13532,7 @@ impl Render for Client {
             })
             .children(drawers)
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
-            .children(self.foreign_card(&view, window.scale_factor(), cx).or_else(|| member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx)).or_else(|| discord_members::card(&view)).map(|card| {
+            .children(self.any_card(&view, window.scale_factor(), cx).filter(|_| !view.tiny()).map(|card| {
                 let card = div().on_mouse_down_out(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
                     let mut st = this.shared.lock().expect("ui state");
                     let on_row = st.card.as_deref().is_some_and(|id| [format!("member-row:{id}"), format!("friend-row:{id}")].iter().chain(st.card_from.as_ref()).any(|k| probe::bounds(k).is_some_and(|b| b.contains(&e.position))));
@@ -13467,12 +13570,15 @@ impl Render for Client {
                     None => div().absolute().top(px(72.0)).right(px(SIDEBAR_WIDTH + 24.0)).child(card).into_any_element(),
                 }
             }))
+            .children(phone_size::drawer(&view, &items, if dms_open { usize::MAX } else { self.active }, |cx| members_pane(&view, &self.members_scroll, cx).into_any_element(), cx))
             .children(mobile_sheet::button(&view, cx))
-            .children(mobile_sheet::voice_sheet(&view, cx))
+            .children(mobile_sheet::voice_sheet(&view, f32::from(window.viewport_size().height), cx))
             .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
             .children(stack! {
                 "device_switch_dialog" => pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)),
+                "browser_dialog" => pop("browser_dialog", &view, |v| shared_browser::dialog(v, cx)),
+                "browser_warning" => pop("browser_warning", &view, |v| shared_browser::warning(v, cx)),
                 "sidebar_menu_menu" => pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)),
                 "server_menu_menu" => pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)),
                 "plus_menu" => pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)),
@@ -13495,6 +13601,10 @@ impl Render for Client {
                 "friend_menu_menu" => pop("friend_menu_menu", &view, |view| friend_menu::menu(&view, cx)),
                 "user_menu_menu" => pop("user_menu_menu", &view, |view| user_menu::menu(&view, cx)),
                 "chat_context_menu" => pop("chat_context_menu", &view, |view| chat::context_menu(&view, &self.emoji_search, &self.emoji_scroll, cx)),
+                "channel_sheet" => pop("channel_sheet", &view, |view| channel_sheet::dialog(&view, cx)),
+                "member_card_sheet" => pop("member_card_sheet", &view, |view| self.card_sheet(&view, window.scale_factor(), cx)),
+                "emoji_sheet" => pop("emoji_sheet", &view, |view| chat::picker_sheet(&view, &self.emoji_search, &self.emoji_scroll, cx)),
+                "pins_sheet" => pop("pins_sheet", &view, |view| panels::pins_sheet(&view, cx)),
                 "doctor_dialog" => pop("doctor_dialog", &view, |view| doctor::dialog(&view, &self.doctor, cx)),
                 "sidebar_edit_new_folder" => pop("sidebar_edit_new_folder", &view, |view| sidebar_edit::new_folder(&view, &self.folder_name, cx)),
                 "sidebar_edit_edit" => pop("sidebar_edit_edit", &view, |view| sidebar_edit::edit(
@@ -13524,8 +13634,12 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             )),
+                "search_window" => pop("search_window", &view, |view| search_window::dialog(self, view, cx)),
                 "new_message_dialog" => pop("new_message_dialog", &view, |view| new_message::dialog(&view, &self.servers, &self.shared, &self.nm_find, cx)),
-                "server_settings_dialog" => pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)),
+                "server_settings_dialog" => if view.tiny() {
+                OVERLAYS.lock().unwrap().get_or_insert_default().remove("server_settings_dialog");
+                server_settings::phone_page(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)
+            } else { pop("server_settings_dialog", &view, |view| server_settings::dialog(self, &view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)) },
                 "emote_import_dialog" => pop("emote_import_dialog", &view, |view| emote_import::dialog(&view, &self.import_url, &self.import_filter, &self.import_names, cx)),
                 "overview_clear_icon" => pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)),
                 "details_discard" => pop("details_discard", &view, |view| server_details::discard_confirm(&view, cx)),
@@ -13580,7 +13694,10 @@ impl Render for Client {
                 "pairing_new_key" => pop("pairing_new_key", &view, |view| pairing::new_key(&view, cx)),
                 "approve_not_me" => pop("approve_not_me", &view, |view| pairing::not_me(&view, cx)),
                 "approve_denied" => pop("approve_denied", &view, |view| pairing::denied(&view, cx)),
-                "user_settings_dialog" => {
+                "user_settings_dialog" => if view.tiny() {
+                OVERLAYS.lock().unwrap().get_or_insert_default().remove("user_settings_dialog");
+                user_settings::phone_page(&view, self, cx)
+            } else {
                 let h = f32::from(window.viewport_size().height) - titlebar::height();
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
             },
@@ -13628,10 +13745,10 @@ impl Render for Client {
                 "linking_still" => pop("linking_still", &view, |view| linking::still_linking(&view, cx)),
             })
             .children(lightbox::render(&view, window, cx))
-            .children(debug_overlay::mic(&view, self, window))
-            .children(debug_overlay::video(&view, window))
+            .children(debug_overlay::mic(&view, self))
+            .children(debug_overlay::video(&view))
             .children(toasts::stack(&view, cx))
-            .children(log_console::panel(&self.console_field, cx))
+            .children(log_console::panel(&self.console_field, window, cx))
             .children(incoming_call::card(&view, cx))
             .children({
                 let size = window.viewport_size();
@@ -13669,6 +13786,13 @@ impl Render for Client {
                     let mut st = this.shared.lock().expect("ui state");
                     tour::escape(&mut st);
                     if st.picking_for.take().is_some() || (!st.card_menu && st.card.take().is_some()) {
+                        drop(st);
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if st.left_fold.open() && !st.left_fold.in_row() && !st.holds_drawer() {
+                        st.left_fold.shut(now_ms());
                         drop(st);
                         cx.stop_propagation();
                         cx.notify();
@@ -13772,6 +13896,13 @@ fn parse() -> Result<Args, String> {
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_NO_UDP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn away_toast(id: &str, text: &str, until: i64) -> toasts::Toast {
+    let mut toast = toasts::line(id, text, toasts::Tone::Plain, now_ms());
+    (toast.until, toast.close) = (until, true);
+    toast.action = Some((tr("Settings").into(), toasts::Action::VoiceSettings));
+    toast
+}
+
 static VOICE_AFK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_STILL_HERE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_ALONE_SECONDS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
@@ -13920,6 +14051,7 @@ fn spawn_voice_joiner(mut grants: tokio::sync::mpsc::UnboundedReceiver<Granted>)
                         *SFU_ALONE_SECONDS.lock().expect("alone") = link.alone_seconds;
                         while still_here.try_recv().is_ok() {}
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
+                        log_console::voices_offered(&udp.addrs);
                         println!(
                             "engine   session {} to {}",
                             udp.session,
@@ -14048,7 +14180,7 @@ pub fn send_chat(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command
 fn send_with_files(shared: &Arc<Mutex<Shared>>, commands: &UnboundedSender<Command>, command: Command, files: Vec<composer::Staged>) {
     let Command::Send { thread_id: None, conversation_id, text, reply_to, .. } = &command else {
         if let Err(tokio::sync::mpsc::error::SendError(Command::Send { conversation_id, thread_id, text, reply_to, .. })) = commands.send(command) {
-            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None }, "Disconnected before sending.".into());
+            attach_upload::restore(shared, attach_upload::Draft { dm: false, conversation_id, thread_id, text, reply_to, files, edit: None }, tr("Disconnected before sending.").into());
         }
         return;
     };
@@ -14148,7 +14280,7 @@ fn show_down(st: &mut Shared, gave_up: bool) {
     st.report_waiting.clear();
     if st.reports_loading {
         st.reports_loading = false;
-        st.reports_error = Some(gryt_core::reports::LOST.to_string());
+        st.reports_error = Some(tr(gryt_core::reports::LOST).to_string());
     }
 }
 
@@ -14210,12 +14342,13 @@ fn spawn_session(
             let pins_broken = seed.is_some() && mls_desktop::pins_unreadable();
             if pins_broken {
                 eprintln!("mls      peer-pins.json doesn't parse, DMs stay off");
-                let toast = toasts::line("dm-pins", "Your saved DM keys couldn't be read, so DMs are off.", toasts::Tone::Bad, now_ms());
+                let toast = toasts::line("dm-pins", tr("Your saved DM keys couldn't be read, so DMs are off."), toasts::Tone::Bad, now_ms());
                 toasts::push(&mut shared.lock().expect("ui state"), toasts::Toast { until: i64::MAX, close: true, ..toast });
             }
             let mls = seed.filter(|_| !pins_broken).map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
             if let Some((jobs, _)) = &mls {
                 shared.lock().expect("ui state").mls = Some(jobs.clone());
+                inbox::keep_keys(&host, shared.clone());
                 reencrypt_run::watch(shared.clone(), auto_tx.clone());
             }
             let jobs = mls.as_ref().map(|(jobs, _)| jobs.clone());
@@ -14232,6 +14365,8 @@ fn spawn_session(
                     if let Some(jobs) = &jobs {
                         mls_desktop::observe(jobs, s, &event);
                     }
+                    let new_friends = matches!(event, Event::Friends(_));
+                    let new_requests = matches!(event, Event::Ready | Event::Friends(_) | Event::DirectMessages { .. } | Event::DirectOpened(_) | Event::DirectLeft(_) | Event::MessageRequests(_));
                     let mut st = shared.lock().expect("ui state");
                     wake();
                     if matches!(&event, Event::Ready | Event::InfoUpdated | Event::ServerSettings(_)) {
@@ -14462,6 +14597,7 @@ fn spawn_session(
                             let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
                             let suppress = crate::notify_prefs::suppress_everyone(&st.host);
                             let viewing = shown_host() == st.host;
+                            inbox::message(&st, &m, level, suppress);
                             if let Some(note) = st.state.message_notice(&m, level, suppress, viewing, crate::away::focused()).filter(|_| sounds::first_arrival(&st.host, &m.message_id)) {
                                 sounds::message_arrived();
                                 os_notify::arrived(os_notify::Note {
@@ -14625,7 +14761,7 @@ fn spawn_session(
                         Event::MessageRequests(list) => let_in::store().asked(&st.host, list),
                         Event::ServerSettings(s) => {
                             if st.state.apply_server_settings(&s) {
-                                let saved = gryt_core::server_overview::SAVED;
+                                let saved = tr(gryt_core::server_overview::SAVED);
                                 toasts::push(&mut st, toasts::line("overview-saved", saved, toasts::Tone::Good, now_ms()));
                             }
                         }
@@ -14693,6 +14829,9 @@ fn spawn_session(
                             st.state.call_members = gryt_core::call_members::remember_call_members(&st.state.call_members, &conversation_id, &server_user_ids);
                             rehold_roster(&mut st);
                         }
+                        Event::Browser(b) => shared_browser::changed(&mut st, b, &auto_tx),
+                        Event::BrowserError(text) => toasts::push(&mut st, toasts::line("shared-browser", text, toasts::Tone::Bad, now_ms())),
+                        Event::BrowserRoom(_) | Event::BrowserBackgrounds(_) => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();
@@ -14751,7 +14890,7 @@ fn spawn_session(
                                 &mut st,
                                 toasts::line(
                                     "invites",
-                                    gryt_core::invites::CREATED,
+                                    tr(gryt_core::invites::CREATED),
                                     toasts::Tone::Good,
                                     now_ms(),
                                 ),
@@ -14805,7 +14944,7 @@ fn spawn_session(
                             toasts::push(&mut st, toasts::line(&id, gryt_core::plan_mode::refusal_text(mode), toasts::Tone::Plain, now_ms()));
                         }
                         Event::Reachable(ids) => {
-                            let asking = st.new_message_open;
+                            let asking = st.new_message_open || st.search_window.is_some();
                             st.state.apply_reachable(ids, asking);
                         }
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
@@ -14827,9 +14966,9 @@ fn spawn_session(
                         }
                         Event::MessageReported { new, .. } => {
                             let (text, tone) = if new {
-                                ("Report submitted", toasts::Tone::Good)
+                                (tr("Report submitted"), toasts::Tone::Good)
                             } else {
-                                ("You\u{2019}ve already reported this message", toasts::Tone::Plain)
+                                (tr("You\u{2019}ve already reported this message"), toasts::Tone::Plain)
                             };
                             let mut line = toasts::line("report-message", text, tone, now_ms());
                             if !new {
@@ -14856,7 +14995,7 @@ fn spawn_session(
                         Event::BotRegistered { nickname, claim_token } => st.state.apply_bot_registered(nickname, claim_token),
                         Event::Bans(bans) => st.state.apply_bans(bans),
                         Event::Unbanned => {
-                            toasts::push(&mut st, toasts::line("moderation", "Unbanned.", toasts::Tone::Good, now_ms()));
+                            toasts::push(&mut st, toasts::line("moderation", tr("Unbanned."), toasts::Tone::Good, now_ms()));
                             let _ = auto_tx.send(Command::ListBans);
                         }
                         Event::Audit(items) => st.state.apply_audit(items),
@@ -14892,7 +15031,7 @@ fn spawn_session(
                                     .nickname
                                     .clone()
                                     .filter(|n| !n.is_empty())
-                                    .unwrap_or_else(|| gryt_core::friend_button::SOMEBODY.to_string());
+                                    .unwrap_or_else(|| tr(gryt_core::friend_button::SOMEBODY).to_string());
                                 friend_button::toast_request(&mut st, &p.server_user_id, &who, now_ms());
                             }
                         }
@@ -14960,7 +15099,7 @@ fn spawn_session(
                             }
                         }
                         Event::Stale => {
-                            st.status = "the server does not recognise this session".into();
+                            st.status = tr("the server does not recognise this session").into();
                             st.failed = true;
                         }
                         Event::Undecodable(what) => st.status = format!("unread: {what}"),
@@ -14983,6 +15122,12 @@ fn spawn_session(
                             toasts::push(&mut st, toast);
                             return false;
                         }
+                    }
+                    if new_friends {
+                        inbox::friends(&host);
+                    }
+                    if new_requests {
+                        inbox::requests(&host);
                     }
                     true
                 })
@@ -15050,7 +15195,7 @@ impl gryt_session::connection::Host for Connection {
         let mut st = self.shared.lock().expect("ui state");
         st.sends.lost();
         mark_sends(&mut st);
-        st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
+        st.status = if gave_up { trf!("{e} — gave up", e) } else { trf!("{e} — retrying in {backoff}s", e, backoff) };
         if gave_up {
             st.grace.disconnected(false, now_ms());
             show_down(&mut st, true);
@@ -15206,6 +15351,7 @@ fn main() {
             status: "starting".into(),
             left_fold: side_fold::Fold::load(side_fold::LEFT_KEY),
             right_fold: side_fold::Fold::load(side_fold::RIGHT_KEY),
+            dm_info_drawer: side_fold::Fold::away(),
             ..Default::default()
         };
         shared.state.hidden = true;
@@ -15308,13 +15454,15 @@ fn main() {
                         match name {
                             "emoji" => drop(post.send(debug::Request::Picker(chat::COMPOSER_EMOJI.into()))),
                             "plus" => drop(post.send(debug::Request::PlusMenu("toggle".into()))),
-                            _ => {}
+                            _ => if let Some(what) = name.strip_prefix("voice:") {
+                                drop(post.send(debug::Request::VoiceNote(what.into())));
+                            }
                         }
                     }));
                     c
                 });
                 let link_field = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::format_bar::LINK_PLACEHOLDER);
+                    let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::format_bar::LINK_PLACEHOLDER));
                     f.roomy = true;
                     f.height = Some(30.0);
                     f
@@ -15341,13 +15489,13 @@ fn main() {
                     })
                 };
                 let card_pronouns = card_field(cx, gryt_core::card_editor::PRONOUNS.2, gryt_core::card_style::PRONOUNS_MAX);
-                let card_bio = card_field(cx, gryt_core::card_editor::BIO_PLACEHOLDER, gryt_core::card_style::BIO_MAX);
+                let card_bio = card_field(cx, tr(gryt_core::card_editor::BIO_PLACEHOLDER), gryt_core::card_style::BIO_MAX);
                 card_bio.update(cx, |f, _| f.min_rows = 2);
                 let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);
-                let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
+                let card_icon_search = card_field(cx, tr(gryt_core::card_icons::PLACEHOLDER), 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
                 theme_import_input.update(cx, |f, _| f.min_rows = 2);
                 let masked_field = |cx: &mut App, placeholder: &'static str| {
@@ -15366,13 +15514,13 @@ fn main() {
                         field.update(cx, |f, cx| f.set_text_quietly(stored, cx));
                     }
                 }
-                let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER, gryt_core::theme::document::THEME_NAME_MAX);
+                let theme_import_name = card_field(cx, tr(theme_import::NAME_PLACEHOLDER), gryt_core::theme::document::THEME_NAME_MAX);
                 let theme_fields: Vec<_> = theme_editor::FIELDS
                     .iter()
                     .map(|k| match *k {
-                        "name" => card_field(cx, gryt_core::theme::editor::UNTITLED, gryt_core::theme::document::THEME_NAME_MAX),
+                        "name" => card_field(cx, tr(gryt_core::theme::editor::UNTITLED), gryt_core::theme::document::THEME_NAME_MAX),
                         "load" => card_field(cx, "{ \u{2026}", 64 * 1024),
-                        k if k.starts_with("font:") => card_field(cx, gryt_core::theme::editor::FAMILY_PLACEHOLDER, 120),
+                        k if k.starts_with("font:") => card_field(cx, tr(gryt_core::theme::editor::FAMILY_PLACEHOLDER), 120),
                         _ => card_field(cx, "#000000", 9),
                     })
                     .collect();
@@ -15384,7 +15532,7 @@ fn main() {
                 let create_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
                 let discord_query = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), gryt_core::discord_import::SEARCH_PLACEHOLDER)
+                    composer::Composer::field(cx, target.clone(), tr(gryt_core::discord_import::SEARCH_PLACEHOLDER))
                 });
                 let bug_message = cx.new(|cx| {
                     let mut f = composer::Composer::field(
@@ -15397,13 +15545,13 @@ fn main() {
                     f
                 });
                 let search_box = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), "Search");
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Search").english());
                     f.keys_pass = true;
                     f.height = Some(24.0);
                     f
                 });
                 let settings_search = cx.new(|cx| {
-                    let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER);
+                    let mut f = composer::Composer::settings_search(cx, target.clone(), tr(gryt_core::user_settings::SEARCH_PLACEHOLDER));
                     let post = debug_tx.clone();
                     f.on_enter = Some(std::rc::Rc::new(move |query: &str| {
                         let _ = post.send(debug::Request::UserSettings(format!("hit {query}")));
@@ -15411,21 +15559,22 @@ fn main() {
                     f
                 });
                 let nm_find = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::new_message::SEARCH_PLACEHOLDER);
+                    let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::new_message::SEARCH_PLACEHOLDER));
                     f.roomy = true;
                     f.keys_pass = true;
                     f.height = Some(20.0);
                     f
                 });
-                let dm_find = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), dm_space::FIND_PERSON);
+                let search_window_field = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::lang::tr("Search"));
                     f.roomy = true;
-                    f.height = Some(34.0);
+                    f.keys_pass = true;
+                    f.height = Some(26.0);
                     f
                 });
-                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
+                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), tr(gryt_core::invite_dialog::CODE_PLACEHOLDER)));
                 let invite_note = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::invite_dialog::NOTE_PLACEHOLDER));
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
@@ -15436,12 +15585,12 @@ fn main() {
                     f
                 });
                 let add_note = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::NOTE_PLACEHOLDER);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::add_server::NOTE_PLACEHOLDER));
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
                 let host_name = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::hosted_servers::DEFAULT_NAME);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::hosted_servers::DEFAULT_NAME));
                     f.max_utf16 = Some(gryt_core::hosted_servers::NAME_MAX);
                     f
                 });
@@ -15460,15 +15609,15 @@ fn main() {
                         f
                     })
                 };
-                let profile_name = profile_field(gryt_core::profile_settings::NICKNAME_PLACEHOLDER, gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
-                let profile_activity = profile_field(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER, gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
+                let profile_name = profile_field(tr(gryt_core::profile_settings::NICKNAME_PLACEHOLDER), gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
+                let profile_activity = profile_field(tr(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER), gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
                 let watch_label = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::watched_programs::CALL_IT_PLACEHOLDER);
                     f.max_utf16 = Some(gryt_core::watched_programs::LABEL_MAX);
                     f
                 });
                 let rp_name = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::rich_presence_page::NAME_PLACEHOLDER);
+                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::rich_presence_page::NAME_PLACEHOLDER));
                     f.max_utf16 = Some(gryt_core::rich_presence_page::NAME_MAX);
                     f
                 });
@@ -15482,7 +15631,7 @@ fn main() {
                     let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
-                        gryt_core::report_user::PLACEHOLDER,
+                        tr(gryt_core::report_user::PLACEHOLDER),
                     );
                     f.max_utf16 = Some(gryt_core::report_user::REASON_MAX);
                     f.min_rows = 3;
@@ -15493,8 +15642,8 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::server_confirm::REASON_MAX);
                     f
                 };
-                let kick_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::KICK_PLACEHOLDER));
-                let ban_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::BAN_PLACEHOLDER));
+                let kick_reason = cx.new(|cx| reason_field(cx, tr(gryt_core::server_confirm::KICK_PLACEHOLDER)));
+                let ban_reason = cx.new(|cx| reason_field(cx, tr(gryt_core::server_confirm::BAN_PLACEHOLDER)));
                 let ban_phrase = cx.new(|cx| composer::Composer::field(cx, target.clone(), ""));
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
@@ -15521,13 +15670,13 @@ fn main() {
                     f
                 });
                 let create_tag = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Linux, macOS, Voice\u{2026}").english());
                     f.keys_pass = true;
                     f
                 });
-                let edit_icon_search = card_field(cx, channel_look::ICON_SEARCH, 64);
+                let edit_icon_search = card_field(cx, tr(channel_look::ICON_SEARCH), 64);
                 let edit_tag = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}");
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Linux, macOS, Voice\u{2026}").english());
                     f.keys_pass = true;
                     f
                 });
@@ -15569,7 +15718,7 @@ fn main() {
                     )
                 });
                 let import_filter = cx.new(|cx| {
-                    composer::Composer::search(cx, target.clone(), "Filter emotes...")
+                    composer::Composer::search(cx, target.clone(), msg("Filter emotes...").english())
                 });
                 let import_names: Vec<_> = (0..emote_import::START_FIELDS)
                     .map(|_| {
@@ -15587,7 +15736,7 @@ fn main() {
                             let hint = if i < 2 {
                                 format!("Option {}", i + 1)
                             } else {
-                                "Add an option".to_string()
+                                tr("Add an option").to_string()
                             };
                             composer::Composer::bare(cx, target, hint)
                         })
@@ -15685,13 +15834,13 @@ fn main() {
                     })
                 };
                 let overview_fields = server_overview::Fields {
-                    name: on_page(so::DISPLAY_NAME_PLACEHOLDER, 30.0, 0, 48.0, cx),
-                    description: on_page(so::DESCRIPTION_PLACEHOLDER, t::TEXT_SM, 3, 80.0, cx),
+                    name: on_page(tr(so::DISPLAY_NAME_PLACEHOLDER), 30.0, 0, 48.0, cx),
+                    description: on_page(tr(so::DESCRIPTION_PLACEHOLDER), t::TEXT_SM, 3, 80.0, cx),
                     avatar: overview_field("e.g. 5", 0, cx),
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
                     role_name: {
-                        let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx);
+                        let f = overview_field(tr(gryt_core::role_order::NAME_PLACEHOLDER), 0, cx);
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
                         f
                     },
@@ -15710,20 +15859,25 @@ fn main() {
                         f
                     }),
                     grid_query: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::role_grid::FILTER_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::role_grid::FILTER_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(30.0);
                         f
                     }),
+                    browser_address: cx.new(|cx| {
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(shared_browser::SEARCH));
+                        f.height = Some(24.0);
+                        f
+                    }),
                     bot_name: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::bots::NAME_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::bots::NAME_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(21.0);
                         f.max_utf16 = Some(gryt_core::bots::MAX_NICKNAME);
                         f
                     }),
                     tpl_name: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::templates::NAME_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::templates::NAME_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
@@ -15741,33 +15895,33 @@ fn main() {
                         f
                     }),
                     invite_code: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::CUSTOM_CODE_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::invites::CUSTOM_CODE_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
                     }),
                     invite_note: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::NOTE_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::invites::NOTE_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
                     }),
                     replace: [
                         cx.new(|cx| {
-                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::user_replace::OLD_PLACEHOLDER);
+                            let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::user_replace::OLD_PLACEHOLDER));
                             f.roomy = true;
                             f.height = Some(34.0);
                             f
                         }),
                         cx.new(|cx| {
-                            let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::user_replace::NEW_PLACEHOLDER);
+                            let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::user_replace::NEW_PLACEHOLDER));
                             f.roomy = true;
                             f.height = Some(34.0);
                             f
                         }),
                     ],
                     webhook_name: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::webhooks::NAME_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::webhooks::NAME_PLACEHOLDER));
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
@@ -15775,6 +15929,7 @@ fn main() {
                     seen: Default::default(),
                     filled_with: Default::default(),
                 };
+                shared_browser::keep_field(overview_fields.browser_address.clone());
                 let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
                 let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_role_name(cx));
                 let mut _overview_blur: Vec<gpui::Subscription> = vec![role_blur];
@@ -15814,10 +15969,10 @@ fn main() {
                 for which in 0..2u8 {
                     _overview_blur.push(cx.observe(&overview_fields.replace[which as usize], move |this: &mut Client, _, cx| this.replace_typed(which, cx)));
                 }
-                _overview_blur.push(cx.observe(&dm_find, |this: &mut Client, _, cx| this.dm_find_typed(cx)));
                 for field in &import_names {
                     _overview_blur.push(cx.observe(field, |this: &mut Client, _, cx| this.import_name_typed(cx)));
                 }
+                _overview_blur.push(cx.observe(&search_window_field, |_: &mut Client, _, cx| cx.notify()));
                 _overview_blur.push(cx.observe(&nm_find, |this: &mut Client, _, cx| this.nm_find_typed(cx)));
                 let hook_focus = overview_fields.webhook_name.read(cx).focus_handle.clone();
                 _overview_blur.push(cx.on_blur(&hook_focus, window, |this: &mut Client, _, cx| this.leave_webhook_name(cx)));
@@ -15904,8 +16059,8 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
-                    dm_find,
                     nm_find,
+                    search_window_field,
                     search_box,
                     invite_note,
                     add_address,
@@ -15933,6 +16088,7 @@ fn main() {
                     folder_name,
                     group_name_field,
                     console_field,
+                    focus_before_console: None,
                     edit_name,
                     edit_desc,
                     edit_label,
@@ -15968,6 +16124,7 @@ fn main() {
                     truly_away: Default::default(),
                     deafened_away: None,
                     afk_minutes: user_store_file::afk_minutes(),
+                    away_deafen: user_store_file::away_deafen(),
                     silence: None,
                     warned_silent: false,
                     debug: debug_rx,
@@ -16164,7 +16321,7 @@ mod send_queue_tests {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         drop(rx);
-        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain", kept: None, url: None };
+        let file = super::composer::Staged { name: "a".into(), size: 2, path: "a".into(), mime: "text/plain", kept: None, url: None, voice: None };
         super::send_with_files(&shared, &tx, Command::Send {
             conversation_id: "c".into(), thread_id: Some("t".into()), text: String::new(),
             reply_to: Some("parent".into()), attachments: vec![],

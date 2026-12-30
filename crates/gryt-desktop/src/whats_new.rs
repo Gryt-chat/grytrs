@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release as _;
@@ -166,7 +167,7 @@ fn area_heading(icon: &'static str, label: impl Into<gpui::SharedString>, ink: u
 fn line_with_post(id: &str, line: &str, post: Option<&str>) -> AnyElement {
     let Some(post) = post else { return div().child(line.to_string()).into_any_element() };
     let href = wn::blog_href(post);
-    let text = format!("{line} {}", wn::READ_POST);
+    let text = format!("{line} {}", tr(wn::READ_POST));
     let range = line.len() + 1..text.len();
     let styled = gpui::StyledText::new(text).with_highlights(vec![(
         range.clone(),
@@ -227,7 +228,7 @@ fn release_body(r: &Release, _cx: &mut Context<Client>) -> gpui::Div {
                 rgb(t::DANGER_2).into(),
                 12.0,
                 icons::SHIELD_CHECK_FILL,
-                wn::SECURITY,
+                tr(wn::SECURITY),
                 (t::DANGER_11, t::DANGER_11),
                 rows(&security, column, t::DANGER_6),
             ),
@@ -276,7 +277,7 @@ fn update_steps(hosted_here: bool) -> gpui::Div {
                     .text_size(px(13.44))
                     .text_color(rgb(t::MUTED))
                     .child(div().font_family(t::font_mono()).text_size(px(12.8)).child(code.to_string()))
-                    .child(wn::SHOWS_THE_NAME),
+                    .child(tr(wn::SHOWS_THE_NAME)),
             );
         }
         li
@@ -287,8 +288,8 @@ fn update_steps(hosted_here: bool) -> gpui::Div {
         .pb_3()
         .border_t_1()
         .border_color(rgb(t::BORDER))
-        .child(area_heading(icons::ARROWS_CLOCKWISE_FILL, wn::HOW_TO_UPDATE, t::TEXT, t::ACCENT_11))
-        .child(text_14(if hosted_here { wn::HOSTED_HERE } else { wn::DEPENDS }).mt(px(10.0)))
+        .child(area_heading(icons::ARROWS_CLOCKWISE_FILL, tr(wn::HOW_TO_UPDATE), t::TEXT, t::ACCENT_11))
+        .child(text_14(if hosted_here { tr(wn::HOSTED_HERE) } else { tr(wn::DEPENDS) }).mt(px(10.0)))
         .when(!hosted_here, |d| d.child(div().mt(px(14.0)).flex().flex_col().gap_4().children(routes)))
 }
 
@@ -412,7 +413,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 pad = pad.child(text_14(wn::ahead_lead(&ahead.latest)).mt_4()).child(
                     div()
                         .mt(px(20.0))
-                        .child(area_heading(icons::CLOUD_ARROW_DOWN_FILL, wn::NOT_YET, t::MUTED, t::ACCENT_11))
+                        .child(area_heading(icons::CLOUD_ARROW_DOWN_FILL, tr(wn::NOT_YET), t::MUTED, t::ACCENT_11))
                         .child(release_list(&shown.releases, cx)),
                 );
             }
@@ -420,8 +421,8 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         }
         None if shown.releases.is_empty() => {
             let (from, to) = shown.jump.clone().unwrap_or_default();
-            top = Some(head_with(wn::UPDATED.into(), jump(&from, &to)));
-            pad = pad.child(text_14(wn::NO_NOTES).mt_4().pt(px(11.0)).border_t_1().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)));
+            top = Some(head_with(tr(wn::UPDATED).into(), jump(&from, &to)));
+            pad = pad.child(text_14(tr(wn::NO_NOTES)).mt_4().pt(px(11.0)).border_t_1().border_color(rgb(t::BORDER)).text_color(rgb(t::MUTED)));
         }
         None => {
             let title = wn::greeting(several && shown.jump.is_none(), shown.since.as_deref());
@@ -462,13 +463,13 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 13.0, t::ACCENT_11))
                 .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&href))),
         )
-        .child(ui::button("whats-new-done", ui::Tone::Primary, ui::Size::Small).child(wn::DONE).on_release(
+        .child(ui::button("whats-new-done", ui::Tone::Primary, ui::Size::Small).child(tr(wn::DONE)).on_release(
             cx.listener(|this, _, _, cx| {
                 close(this);
                 cx.notify();
             }),
         ));
-    let popup = crate::ui::sheet(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
+    let popup = crate::ui::sheet_dialog(div().flex().flex_col().w(px(card)).max_h(px(608.0)).overflow_hidden().rounded(px(t::radius_surface())))
         .text_color(rgb(t::TEXT))
         // The greeting stays put above the notes; a hairline shows once they scroll under it.
         .children(top.map(|h| {
@@ -509,7 +510,7 @@ pub fn open_ahead(st: &mut Shared, running: &str, latest: Option<&str>, beta: bo
         releases,
         since: None,
         capped,
-        ahead: Some(Ahead { running: running.into(), latest, empty: wn::NO_NOTES_YET.into() }),
+        ahead: Some(Ahead { running: running.into(), latest, empty: tr(wn::NO_NOTES_YET).into() }),
         jump: None,
     });
     Ok(())
@@ -577,7 +578,7 @@ pub fn open_from_menu(c: &Client) {
     let mut st = c.shared.lock().expect("ui state");
     if open(&mut st, Some(running), seen.as_deref()).or_else(|_| open(&mut st, None, None)).is_err() {
         crate::notices::load();
-        crate::toasts::push(&mut st, crate::toasts::line("whats-new", "Couldn\u{2019}t load what\u{2019}s new. Try again in a moment.", crate::toasts::Tone::Bad, crate::now_ms()));
+        crate::toasts::push(&mut st, crate::toasts::line("whats-new", tr("Couldn\u{2019}t load what\u{2019}s new. Try again in a moment."), crate::toasts::Tone::Bad, crate::now_ms()));
         return;
     }
     UNREAD.store(false, Ordering::Relaxed);

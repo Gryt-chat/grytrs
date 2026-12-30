@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Bttv,
@@ -66,7 +68,7 @@ pub fn listing_for(url: &str) -> Option<Listing> {
         return Some(Listing {
             source: Source::Bttv,
             path: format!("/api/emojis/bttv/emote/{id}"),
-            title: Some("Single emote"),
+            title: Some(tr("Single emote")),
         });
     }
     if let Some(id) = bttv_id(url, "users") {
@@ -220,11 +222,11 @@ pub fn check_name(
 ) -> crate::emoji_files::NameCheck {
     use crate::emoji_files::NameCheck;
     if name.is_empty() {
-        return NameCheck { error: Some("Name is required.".into()), warning: None };
+        return NameCheck { error: Some(tr("Name is required.").into()), warning: None };
     }
     if !crate::emoji_files::valid_name(name) {
         return NameCheck {
-            error: Some("2-32 letters (case-sensitive), numbers, or underscores.".into()),
+            error: Some(tr("2-32 letters (case-sensitive), numbers, or underscores.").into()),
             warning: None,
         };
     }
@@ -232,29 +234,29 @@ pub fn check_name(
         if i != self_at && other == name {
             return NameCheck {
                 error: None,
-                warning: Some("Duplicate name \u{2014} the animated one is imported.".into()),
+                warning: Some(tr("Duplicate name \u{2014} the animated one is imported.").into()),
             };
         }
     }
     if existing.iter().any(|n| n == name) {
         return NameCheck {
             error: None,
-            warning: Some("Replaces old".into()),
+            warning: Some(tr("Replaces old").into()),
         };
     }
     NameCheck::default()
 }
 
-pub const UNRECOGNISED: &str =
-    "Link not recognised. Paste a Twitch channel, a BetterTTV user or emote, or an emoji.gg user, pack or emoji.";
-pub const SIGNED_IN_ONLY: &str =
-    "BetterTTV only shows this user page to people signed in to BetterTTV. Paste the channel's Twitch link instead, like twitch.tv/forsen.";
-pub const SOURCES: &str = "A Twitch channel (its BetterTTV emotes), a BetterTTV user or emote, or an emoji.gg user, pack or emoji.";
+pub const UNRECOGNISED: Msg =
+    msg("Link not recognised. Paste a Twitch channel, a BetterTTV user or emote, or an emoji.gg user, pack or emoji.");
+pub const SIGNED_IN_ONLY: Msg =
+    msg("BetterTTV only shows this user page to people signed in to BetterTTV. Paste the channel's Twitch link instead, like twitch.tv/forsen.");
+pub const SOURCES: Msg = msg("A Twitch channel (its BetterTTV emotes), a BetterTTV user or emote, or an emoji.gg user, pack or emoji.");
 pub const LINK_PLACEHOLDER: &str = "https://twitch.tv/... or https://emoji.gg/pack/...";
 
 // Why a link that `listing_for` turned down can't be used.
 pub fn problem_for(url: &str) -> &'static str {
-    if bttv_signed_in_user(url) { SIGNED_IN_ONLY } else { UNRECOGNISED }
+    if bttv_signed_in_user(url) { tr(SIGNED_IN_ONLY) } else { tr(UNRECOGNISED) }
 }
 
 #[cfg(test)]
@@ -304,8 +306,8 @@ mod tests {
     fn a_new_style_betterttv_user_says_why_it_cannot_be_read() {
         let url = "https://betterttv.com/users/AbC12xyZ9";
         assert_eq!(listing_for(url), None);
-        assert_eq!(problem_for(url), SIGNED_IN_ONLY);
-        assert_eq!(problem_for("https://example.com"), UNRECOGNISED);
+        assert_eq!(problem_for(url), tr(SIGNED_IN_ONLY));
+        assert_eq!(problem_for("https://example.com"), tr(UNRECOGNISED));
     }
 
     #[test]

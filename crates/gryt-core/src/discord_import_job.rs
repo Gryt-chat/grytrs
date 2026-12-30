@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -123,7 +125,7 @@ pub fn retry_left_out(messages: &[Message], urls: &HashSet<String>) -> Vec<Messa
 }
 
 fn files_note(n: usize, what: &str) -> String {
-    if n == 1 { format!("A file from Discord {what}") } else { format!("{n} files from Discord {what}") }
+    if n == 1 { trf!("A file from Discord {what}", what) } else { format!("{n} files from Discord {what}") }
 }
 
 pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Control, report: &(dyn Fn(&Progress) + Sync)) -> Result<Progress, String> {
@@ -164,7 +166,7 @@ pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Cont
                 got => return Ok(Some(got)),
             }
         }
-        if stopped() { Ok(None) } else { Err("The server kept refusing uploads.".into()) }
+        if stopped() { Ok(None) } else { Err(tr("The server kept refusing uploads.").into()) }
     };
     let send_all = |entries: Vec<ImportEntry>| -> Result<(), String> {
         for batch in dm_archive::import_batches(entries, || deps.new_id()) {
@@ -321,8 +323,8 @@ pub fn run(messages: &[Message], deps: &dyn Deps, opts: &Options, control: &Cont
                     m.attachments.iter().filter_map(|u| up.get(u)).map(|(id, key)| (id.clone(), serde_json::to_value(key).expect("a key serialises"))).collect();
                 let big = m.attachments.iter().filter(|u| too_large.lock().expect("too large").contains(*u)).count();
                 let lost = m.attachments.len().saturating_sub(attachments.len() + big);
-                let lost_note = (lost > 0).then(|| files_note(lost, "couldn\u{2019}t be downloaded."));
-                let big_note = (big > 0).then(|| files_note(big, if big == 1 { "was too big for this server." } else { "were too big for this server." }));
+                let lost_note = (lost > 0).then(|| files_note(lost, tr("couldn\u{2019}t be downloaded.")));
+                let big_note = (big > 0).then(|| files_note(big, if big == 1 { tr("was too big for this server.") } else { tr("were too big for this server.") }));
                 let text = [Some(m.text.clone()).filter(|t| !t.is_empty()), lost_note, big_note].into_iter().flatten().collect::<Vec<_>>().join("\n");
                 entry(m, text, (!attachments.is_empty()).then_some(attachments))
             })

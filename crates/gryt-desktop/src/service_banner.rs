@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -57,7 +58,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         Glyph::Info => icons::INFO_FILL,
         Glyph::CheckCircle => icons::CHECK_CIRCLE_FILL,
     };
-    let text = if link { format!("{message} {}", ss::STATUS_LINK) } else { message.to_string() };
+    let text = if link { format!("{message} {}", tr(ss::STATUS_LINK)) } else { message.to_string() };
     let mut styled = gpui::StyledText::new(text.clone());
     let mut body: AnyElement;
     if link {
@@ -102,7 +103,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(body)
             .child(
                 ui::icon_button("status-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
-                    .aria_label("Dismiss")
+                    .aria_label(tr("Dismiss"))
                     .ml_auto()
                     .flex_none()
                     .child(icons::icon(icons::X_REGULAR, 12.0, t::MUTED))
@@ -206,7 +207,7 @@ pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(div().min_w_0().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ut::TITLE))
+                .child(div().min_w_0().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(ut::TITLE)))
                 .child(div().flex().flex_none().items_center().gap_2().child(pill).child(close)),
         )
         .children(bar)
@@ -216,7 +217,7 @@ pub fn update_card(shown: &ut::Shown, cx: &mut Context<Client>) -> AnyElement {
 
 pub fn feed(st: &mut Shared, status: ut::Status, now: i64) {
     if status == ut::Status::UpToDate {
-        crate::toasts::push(st, crate::toasts::line("update-none", ut::UP_TO_DATE, crate::toasts::Tone::Plain, now));
+        crate::toasts::push(st, crate::toasts::line("update-none", tr(ut::UP_TO_DATE), crate::toasts::Tone::Plain, now));
         return;
     }
     if let Some(next) = ut::next_shown(st.update_toast.as_ref(), &status) {

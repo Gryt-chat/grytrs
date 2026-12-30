@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -20,7 +21,7 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
         .flex_col()
         .gap_4()
         .child(text(
-            if open { inv::INTRO_OPEN } else { inv::INTRO_INVITE_ONLY },
+            if open { tr(inv::INTRO_OPEN) } else { tr(inv::INTRO_INVITE_ONLY) },
             t::TEXT_SM,
             t::TEXT,
         ));
@@ -57,13 +58,13 @@ fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .child(
                         ui::button("invite-open-copy", ui::Tone::Primary, ui::Size::Small)
                             .child(icons::icon(icons::COPY_FILL, 16.0, t::ON_ACCENT))
-                            .child(crate::ui::lift(inv::COPY))
+                            .child(crate::ui::lift(tr(inv::COPY)))
                             .on_release(
                                 cx.listener(|this, _, _, cx| this.copy_open_link(cx)),
                             ),
                     ),
             )
-            .child(text(inv::LINK_NOTE, t::TEXT_XS, t::MUTED))
+            .child(text(tr(inv::LINK_NOTE), t::TEXT_XS, t::MUTED))
             .into_any_element(),
         inv::OpenLink::NoPublicAddress { hosted } => {
             text(&inv::no_link_text(hosted), t::TEXT_XS, t::MUTED)
@@ -76,7 +77,7 @@ fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .w_full()
                 .flex_col()
                 .gap_2()
-                .child(label(inv::LINK_TITLE))
+                .child(label(tr(inv::LINK_TITLE)))
                 .child(body),
         )
         .into_any_element()
@@ -91,17 +92,17 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
             .flex_col()
             .gap_1()
             .min_w(px(220.0))
-            .child(label(inv::GIVES_ROLE))
-            .child(text(inv::NO_GRANTABLE_ROLE, t::TEXT_XS, t::MUTED))
+            .child(label(tr(inv::GIVES_ROLE)))
+            .child(text(tr(inv::NO_GRANTABLE_ROLE), t::TEXT_XS, t::MUTED))
     } else {
         let picked = view
             .invite_roles
             .iter()
             .find(|(id, _)| *id == d.grants_role)
             .map(|(_, name)| name.clone())
-            .unwrap_or_else(|| inv::NO_ROLE_LABEL.to_string());
+            .unwrap_or_else(|| tr(inv::NO_ROLE_LABEL).to_string());
         let mut options: Vec<(String, bool, Pick)> = vec![(
-            inv::NO_ROLE_LABEL.to_string(),
+            tr(inv::NO_ROLE_LABEL).to_string(),
             d.grants_role.is_empty(),
             Rc::new(|this: &mut Client| this.pick_invite_role(String::new())) as Pick,
         )];
@@ -115,9 +116,9 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
             .flex_col()
             .gap_1()
             .min_w(px(220.0))
-            .child(label(inv::GIVES_ROLE))
+            .child(label(tr(inv::GIVES_ROLE)))
             .child(crate::select::select("invite-role", picked, options, cx))
-            .child(text(inv::ROLE_NOTE, t::TEXT_XS, t::MUTED))
+            .child(text(tr(inv::ROLE_NOTE), t::TEXT_XS, t::MUTED))
     };
 
     ui::surface(false)
@@ -141,10 +142,10 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
                                 .min_w(px(170.0))
                                 .pt(px(22.0))
                                 .child(switch(d.infinite, cx))
-                                .child(label(inv::INFINITE_USES)),
+                                .child(label(tr(inv::INFINITE_USES))),
                         )
                         .child(labelled(
-                            inv::MAX_USES,
+                            tr(inv::MAX_USES),
                             if d.infinite {
                                 field_box(inv::INFINITE, "1", true)
                             } else {
@@ -153,9 +154,9 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
                             140.0,
                             false,
                         ))
-                        .child(labelled(inv::EXPIRES, typed_box(&fields.invite_hours, &d.expires_in_hours, cx), 180.0, false))
-                        .child(labelled(inv::CUSTOM_CODE, typed_box(&fields.invite_code, &d.custom_code, cx), 180.0, false))
-                        .child(labelled(inv::NOTE, typed_box(&fields.invite_note, &d.note, cx), 220.0, true)),
+                        .child(labelled(tr(inv::EXPIRES), typed_box(&fields.invite_hours, &d.expires_in_hours, cx), 180.0, false))
+                        .child(labelled(tr(inv::CUSTOM_CODE), typed_box(&fields.invite_code, &d.custom_code, cx), 180.0, false))
+                        .child(labelled(tr(inv::NOTE), typed_box(&fields.invite_note, &d.note, cx), 220.0, true)),
                 )
                 .child(roles)
                 .child(
@@ -166,7 +167,7 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
                         .gap_2()
                         .child(
                             ui::button("invite-refresh", ui::Tone::Primary, ui::Size::Small)
-                                .child(crate::ui::lift(inv::REFRESH))
+                                .child(crate::ui::lift(tr(inv::REFRESH)))
                                 .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.refresh_invites();
@@ -177,7 +178,7 @@ fn form(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement 
                         .child(
                             ui::button("invite-create", ui::Tone::Primary, ui::Size::Small)
                                 .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ON_ACCENT))
-                                .child(crate::ui::lift(inv::CREATE))
+                                .child(crate::ui::lift(tr(inv::CREATE)))
                                 .on_release(
                                     cx.listener(|this, _, _, cx| {
                                         this.create_invite();
@@ -197,9 +198,9 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .w_full()
         .flex_col()
         .gap_2()
-        .child(label(inv::LIST_TITLE));
+        .child(label(tr(inv::LIST_TITLE)));
     if view.invites.is_empty() {
-        return col.child(text(inv::NO_INVITES, t::TEXT_SM, t::TEXT)).into_any_element();
+        return col.child(text(tr(inv::NO_INVITES), t::TEXT_SM, t::TEXT)).into_any_element();
     }
     for invite in &view.invites {
         let expires = gryt_core::protocol::stamp_ms(invite.expires_at.as_ref());
@@ -210,7 +211,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             ui::Tone::Primary,
             ui::Size::Small,
         )
-        .child(crate::ui::lift(inv::REVOKE));
+        .child(crate::ui::lift(tr(inv::REVOKE)));
         revoke = if invite.revoked {
             ui::off(revoke)
         } else {
@@ -262,7 +263,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                     ui::Size::Small,
                                 )
                                 .child(icons::icon(icons::COPY_FILL, 16.0, t::ON_ACCENT))
-                                .child(crate::ui::lift(inv::COPY))
+                                .child(crate::ui::lift(tr(inv::COPY)))
                                 .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         this.copy_invite(&copy_code.clone(), cx);

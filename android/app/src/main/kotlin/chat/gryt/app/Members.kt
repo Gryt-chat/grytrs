@@ -50,14 +50,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 
 class MemberGroup(val key: String, val title: String, val members: List<Member>)
 
 fun groupMembers(members: List<Member>): List<MemberGroup> {
     val (gone, here) = members.sortedBy { it.name.lowercase() }.partition { it.presence.isEmpty() || it.presence == "offline" }
     return listOfNotNull(
-        here.takeIf { it.isNotEmpty() }?.let { MemberGroup("members", "Members", it) },
-        gone.takeIf { it.isNotEmpty() }?.let { MemberGroup("offline", "Offline", it) },
+        here.takeIf { it.isNotEmpty() }?.let { MemberGroup("members", tr("Members"), it) },
+        gone.takeIf { it.isNotEmpty() }?.let { MemberGroup("offline", tr("Offline"), it) },
     )
 }
 
@@ -98,11 +99,11 @@ private fun MembersList(shell: Shell, inline: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(2)),
     ) {
-        Txt("Members", c.text, 19.sp, Modifier.weight(1f), weight = FontWeight.W700)
+        Txt(tr("Members"), c.text, 19.sp, Modifier.weight(1f), weight = FontWeight.W700)
         Txt("${members.size}", c.muted, 13.sp)
         if (!inline) {
             Box(
-                Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = "Close" }
+                Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = tr("Close") }
                     .clickable(role = Role.Button) { shell.membersOpen = false },
                 contentAlignment = Alignment.Center,
             ) { IconView(Icon.XBold, 20.dp, c.muted) }
@@ -112,7 +113,7 @@ private fun MembersList(shell: Shell, inline: Boolean) {
     // No keys: they'd make the list follow somebody who goes offline while you read it.
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = space(6))) {
         if (members.isEmpty()) item {
-            Txt("Waiting for the member list.", c.muted, 15.sp, Modifier.fillMaxWidth().padding(space(8)), align = TextAlign.Center)
+            Txt(tr("Waiting for the member list."), c.muted, 15.sp, Modifier.fillMaxWidth().padding(space(8)), align = TextAlign.Center)
         }
         for (group in groups) {
             item { Row(
@@ -136,7 +137,7 @@ private fun MemberRow(member: Member, picture: ImageBitmap?, faded: Boolean, onT
     val c = colors
     Row(
         Modifier.alpha(if (faded) 0.55f else 1f).padding(horizontal = space(2), vertical = 3.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md)).combinedClickable(onLongClick = onHold, onLongClickLabel = "Actions", onClick = onTap)
+            .clip(RoundedCornerShape(Radius.md)).combinedClickable(onLongClick = onHold, onLongClickLabel = tr("Actions"), onClick = onTap)
             .padding(horizontal = space(3), vertical = space(2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),

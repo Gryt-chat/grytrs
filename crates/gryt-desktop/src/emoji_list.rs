@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -20,16 +22,16 @@ pub fn check(from: &str, to: &str, taken: &[String]) -> Rename {
     }
     if !crate::custom_emoji::valid_name(to) {
         return Rename::Refused(
-            "2-32 letters (case-sensitive), numbers, or underscores.".into(),
+            tr("2-32 letters (case-sensitive), numbers, or underscores.").into(),
         );
     }
     if taken.iter().any(|n| n == to) {
-        return Rename::Refused(format!("\":{to}:\" already exists."));
+        return Rename::Refused(trf!("\":{to}:\" already exists.", to));
     }
     Rename::Send(to.to_string())
 }
 
-pub const NOT_JOINED: &str = "You're not signed in to this server. Join it first.";
+pub const NOT_JOINED: Msg = msg("You're not signed in to this server. Join it first.");
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sent(pub String, pub String);
@@ -228,7 +230,7 @@ fn bar(count: usize, total: usize, cx: &mut Context<Client>) -> gpui::Div {
         .gap_2()
         .child(
             ui::icon_button("emoji-select-clear", Tone::Ghost, Size::XSmall)
-                .aria_label("Clear selection")
+                .aria_label(tr("Clear selection"))
                 .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.clear_emoji_selection();
@@ -238,13 +240,13 @@ fn bar(count: usize, total: usize, cx: &mut Context<Client>) -> gpui::Div {
         .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).text_color(rgb(t::TEXT)).child(format!("{count} selected")))
         .child(div().flex_1())
         .when(count < total, |d| {
-            d.child(quiet("emoji-select-all", "Select all").on_release(cx.listener(|this, _, _, cx| {
+            d.child(quiet("emoji-select-all", tr("Select all")).on_release(cx.listener(|this, _, _, cx| {
                 this.select_all_emoji();
                 cx.notify();
             })))
         })
         .when(count == 1, |d| {
-            d.child(quiet("emoji-rename-one", "Rename").on_release(cx.listener(|this, _, window, cx| {
+            d.child(quiet("emoji-rename-one", tr("Rename")).on_release(cx.listener(|this, _, window, cx| {
                 let one = this.shared.lock().expect("ui state").emoji_picks.selected.first().cloned();
                 if let Some(name) = one {
                     this.start_renaming(&name, window, cx);
@@ -255,7 +257,7 @@ fn bar(count: usize, total: usize, cx: &mut Context<Client>) -> gpui::Div {
         .child(
             ui::button("emoji-delete-picked", Tone::Danger, Size::XSmall)
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::ON_DANGER))
-                .child(crate::ui::lift("Delete"))
+                .child(crate::ui::lift(tr("Delete")))
                 .on_release(cx.listener(|this, _, _, cx| {
                     this.delete_picked_emoji(cx);
                     cx.notify();
@@ -283,7 +285,7 @@ pub fn pane(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx: 
                     .child(format!("Custom emojis ({})", list.len())),
             )
             .when(!list.is_empty(), |d| {
-                d.child(ui::button("emoji-select", Tone::Neutral, Size::XSmall).child(crate::ui::lift("Select")).on_release(cx.listener(|this, _, _, cx| {
+                d.child(ui::button("emoji-select", Tone::Neutral, Size::XSmall).child(crate::ui::lift(tr("Select"))).on_release(cx.listener(|this, _, _, cx| {
                     this.shared.lock().expect("ui state").emoji_selecting = true;
                     cx.notify();
                 })))
@@ -294,7 +296,7 @@ pub fn pane(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx: 
         .flex_col()
         .gap_3()
         .child(head.h(px(32.0)))
-        .children(list.is_empty().then(|| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child("No custom emojis yet.")))
+        .children(list.is_empty().then(|| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(tr("No custom emojis yet."))))
         .child(div().flex().flex_wrap().gap_2().children(list.iter().enumerate().map(|(ix, item)| {
             let editing = view.emoji_editing.as_deref() == Some(item.name.as_str());
             let on = view.emoji_picks.selected.contains(&item.name);

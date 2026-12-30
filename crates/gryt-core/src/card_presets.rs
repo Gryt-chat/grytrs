@@ -1,12 +1,13 @@
+use crate::lang::{Msg, msg};
 use serde_json::{json, Map, Value};
 
 use crate::card_style::{for_wire, normalize, CardStyle};
 
 pub const PRESET_MAX: usize = 12;
-pub const USED_BEFORE: &str = "Used before";
-pub const USE_AGAIN: &str = "Use this card again";
-pub const USE_AGAIN_BANNER: &str = "Use this card and its banner again";
-pub const FORGET: &str = "Forget this card";
+pub const USED_BEFORE: Msg = msg("Used before");
+pub const USE_AGAIN: Msg = msg("Use this card again");
+pub const USE_AGAIN_BANNER: Msg = msg("Use this card and its banner again");
+pub const FORGET: Msg = msg("Forget this card");
 
 pub fn new_id() -> String {
     let mut b = [0u8; 16];

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::ui::Release;
 
@@ -31,6 +32,8 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
                         .gap_1()
                         .child(
                             div()
@@ -38,9 +41,9 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
                                 .font_family(t::font_body_medium())
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .line_height(px(20.0))
-                                .child(tp::TITLE),
+                                .child(tr(tp::TITLE)),
                         )
-                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(tp::INTRO)),
+                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(tr(tp::INTRO))),
                 )
                 .child(icon_button(
                     "tpl-new".into(),
@@ -61,7 +64,7 @@ pub fn tab(view: &Shared, field: &Entity<Composer>, cx: &mut Context<Client>) ->
                 .w_full()
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(16.0))
-                .child(tp::NONE_YET),
+                .child(tr(tp::NONE_YET)),
         );
     }
 
@@ -173,7 +176,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entit
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
-                        .child(tp::NAME),
+                        .child(tr(tp::NAME)),
                 )
                 .child(
                     div()
@@ -214,7 +217,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, field: &Entit
                 .child(save)
                 .child(
                     ui::button("tpl-cancel", ui::Tone::Primary, ui::Size::Small)
-                        .child(crate::ui::lift(tp::CANCEL))
+                        .child(crate::ui::lift(tr(tp::CANCEL)))
                         .on_release(
                             cx.listener(|this, _, _, cx| {
                                 this.cancel_template();

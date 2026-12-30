@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 use gryt_core::lang::tr;
@@ -12,16 +13,16 @@ fn labels(p: VoicePreset) -> (&'static str, &'static str) {
         VoicePreset::Quality if noise_model::state() != noise_model::State::Ready => {
             (tr("Best quality"), tr("Auto gain and the compressor are on. So is noise suppression, once you've installed it below."))
         }
-        VoicePreset::Quality => ("Best quality \u{b7} about 40 ms", "Noise suppression, auto gain and the compressor are on. Noise suppression adds about 40 ms before your voice is sent."),
-        VoicePreset::LowLatency => ("Low latency \u{b7} no processing", "Noise suppression, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key."),
-        VoicePreset::Esports => ("eSports \u{b7} lowest", "Everything off, push to talk, and your voice sent in 10 ms pieces. The lowest delay Gryt has."),
-        VoicePreset::Custom => ("Custom", "Your own mix of the switches below. Pick a preset to set them all at once."),
+        VoicePreset::Quality => (tr("Best quality \u{b7} about 40 ms"), tr("Noise suppression, auto gain and the compressor are on. Noise suppression adds about 40 ms before your voice is sent.")),
+        VoicePreset::LowLatency => (tr("Low latency \u{b7} no processing"), tr("Noise suppression, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key.")),
+        VoicePreset::Esports => (tr("eSports \u{b7} lowest"), tr("Everything off, push to talk, and your voice sent in 10 ms pieces. The lowest delay Gryt has.")),
+        VoicePreset::Custom => (tr("Custom"), tr("Your own mix of the switches below. Pick a preset to set them all at once.")),
     }
 }
 
-const NOISE: &str = "Noise suppression";
-const NOISE_TEXT: &str = "Removes background noise before your voice is sent. It adds about 40 ms.";
-const INPUT_MODE_TEXT: &str = "Voice activity transmits whenever you speak above the noise gate. Push to talk only transmits while you hold a key, and hides the gate below.";
+const NOISE: Msg = msg("Noise suppression");
+const NOISE_TEXT: Msg = msg("Removes background noise before your voice is sent. It adds about 40 ms.");
+const INPUT_MODE_TEXT: Msg = msg("Voice activity transmits whenever you speak above the noise gate. Push to talk only transmits while you hold a key, and hides the gate below.");
 
 impl Client {
     pub(crate) fn denoising(&self) -> bool {
@@ -138,23 +139,23 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         }))
     };
     container()
-        .child(crate::user_settings::plain_heading("Audio"))
-        .child(group("Voice preset", labels(preset).1).child(preset_select(c, preset, cx)))
+        .child(crate::user_settings::plain_heading(tr("Audio")))
+        .child(group(msg("Voice preset").english(), labels(preset).1).child(preset_select(c, preset, cx)))
         .child(rule())
-        .child(group("Input mode", INPUT_MODE_TEXT).child(div().flex().child(
+        .child(group(msg("Input mode").english(), tr(INPUT_MODE_TEXT)).child(div().flex().child(
             ui::tab_list()
-                .child(mode("input-voice-activity", "Voice activity", !ptt, false, cx))
-                .child(mode("input-push-to-talk", "Push to talk", ptt, true, cx)),
+                .child(mode("input-voice-activity", tr("Voice activity"), !ptt, false, cx))
+                .child(mode("input-push-to-talk", tr("Push to talk"), ptt, true, cx)),
         )))
         .child(rule())
-        .child(section("Devices"))
+        .child(section(tr("Devices")))
         .child(device_block(c, crate::call_devices::Menu::Mic, cx))
         .child(device_block(c, crate::call_devices::Menu::Speaker, cx))
         .when(cfg!(windows), |d| {
             d.child(crate::user_settings::toggle(
                 "exclusive-audio",
-                "Exclusive output",
-                "During calls, Gryt keeps the output you picked above to itself. Delay can drop from 10 ms to 3 ms. Pick your headset's chat output and leave game sound on another. A system default is never taken.",
+                tr("Exclusive output"),
+                tr("During calls, Gryt keeps the output you picked above to itself. Delay can drop from 10 ms to 3 ms. Pick your headset's chat output and leave game sound on another. A system default is never taken."),
                 crate::prefs::EXCLUSIVE_AUDIO.load(std::sync::atomic::Ordering::Relaxed),
                 |c, on| {
                     crate::prefs::set(&crate::prefs::EXCLUSIVE_AUDIO, on);
@@ -164,8 +165,8 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             ))
             .child(crate::user_settings::toggle(
                 "exclusive-mic",
-                "Exclusive mic",
-                "During calls, no other app can use the mic you picked above, so game voice chat won't hear you. Leave it off if you also talk in game. A system default is never taken.",
+                tr("Exclusive mic"),
+                tr("During calls, no other app can use the mic you picked above, so game voice chat won't hear you. Leave it off if you also talk in game. A system default is never taken."),
                 crate::prefs::EXCLUSIVE_MIC.load(std::sync::atomic::Ordering::Relaxed),
                 |c, on| {
                     crate::prefs::set(&crate::prefs::EXCLUSIVE_MIC, on);
@@ -175,11 +176,11 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             ))
         })
         .child(rule())
-        .child(section("Input"))
+        .child(section(tr("Input")))
         .child(slider_setting(
             "mic-volume",
             format!("Microphone volume: {}%", a.volume.round()),
-            "Your microphone input level (100% = unchanged, 200% = 2x boost). At 100%, with no processing and no gate, your microphone skips processing entirely.",
+            tr("Your microphone input level (100% = unchanged, 200% = 2x boost). At 100%, with no processing and no gate, your microphone skips processing entirely."),
             (a.volume.round() as u32, 0, vp_max, 1),
             |c, v| c.set_effect(0, v as f64),
             cx,
@@ -194,7 +195,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .text_size(px(t::TEXT_BASE))
                     .line_height(px(24.0))
                     .child(medium(format!("Noise gate: {}%", a.noise_gate.round())))
-                    .child(muted("Audio below this level will be muted. The indicator shows your raw microphone input level."))
+                    .child(muted(tr("Audio below this level will be muted. The indicator shows your raw microphone input level.")))
                     .child(gate_meter(c, a.noise_gate as f32, cx))
                     .child(
                         div()
@@ -203,33 +204,33 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                             .gap_1()
                             .mt_2()
                             .child(medium(format!("Release: {} ms", a.noise_gate_release_ms.round())))
-                            .child(muted("How long the gate stays open after your voice drops below the threshold."))
+                            .child(muted(tr("How long the gate stays open after your voice drops below the threshold.")))
                             .child(crate::display::slider("gate-release", a.noise_gate_release_ms.round() as u32, 0, 1000, 10, |c, v| c.set_effect(2, v as f64), cx)),
                     ),
             )
         })
         .child(crate::user_settings::toggle(
             "test-mic",
-            gryt_core::audio_levels::TEST_MIC,
-            gryt_core::audio_levels::TEST_MIC_TEXT,
+            tr(gryt_core::audio_levels::TEST_MIC),
+            tr(gryt_core::audio_levels::TEST_MIC_TEXT),
             c.test_mic,
             |c, on| c.test_mic = on,
             cx,
         ))
         .child(rule())
-        .child(section("Voice Processing"))
+        .child(section(tr("Voice Processing")))
         .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(ui::lift(
-            "While any of these is on, a limiter also runs to catch loud peaks.",
+            tr("While any of these is on, a limiter also runs to catch loud peaks."),
         )))
         .child(if noise_model::state() != noise_model::State::Ready {
-            group(NOISE, NOISE_TEXT).child(noise_model::setting(cx))
+            group(tr(NOISE), tr(NOISE_TEXT)).child(noise_model::setting(cx))
         } else {
             toggle_with(
                 "noise-suppression",
-                NOISE,
-                NOISE_TEXT,
+                tr(NOISE),
+                tr(NOISE_TEXT),
                 c.rnnoise,
-                c.rnnoise.then_some("Noise suppression is on \u{2014} background noise will be filtered"),
+                c.rnnoise.then_some(tr("Noise suppression is on \u{2014} background noise will be filtered")),
                 |c, on| {
                     c.rnnoise = on;
                     c.apply_audio();
@@ -239,10 +240,10 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(toggle_with(
             "auto-gain",
-            "Auto gain",
-            "Brings your microphone to a target volume. Quiet speech is boosted, loud speech is reduced. No delay of its own.",
+            tr("Auto gain"),
+            tr("Brings your microphone to a target volume. Quiet speech is boosted, loud speech is reduced. No delay of its own."),
             a.auto_gain,
-            a.auto_gain.then_some("Auto gain is active \u{2014} your voice will be normalized to the target level"),
+            a.auto_gain.then_some(tr("Auto gain is active \u{2014} your voice will be normalized to the target level")),
             |c, on| c.set_effect(4, if on { 1.0 } else { 0.0 }),
             cx,
         ))
@@ -250,7 +251,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             d.child(slider_setting(
                 "agc-target",
                 format!("Target level: {} dB", a.auto_gain_target_db.round()),
-                "The volume your voice is brought to. Lower is quieter, higher is louder.",
+                tr("The volume your voice is brought to. Lower is quieter, higher is louder."),
                 ((a.auto_gain_target_db.round() + 30.0) as u32, 0, 25, 1),
                 |c, v| c.set_effect(5, v as f64 - 30.0),
                 cx,
@@ -258,10 +259,10 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(toggle_with(
             "compressor",
-            "Compressor",
-            "Narrows the gap between your quietest and loudest, so your level stays steadier. Runs after auto gain.",
+            tr("Compressor"),
+            tr("Narrows the gap between your quietest and loudest, so your level stays steadier. Runs after auto gain."),
             a.compressor,
-            a.compressor.then_some("Compressor is active \u{2014} dynamic peaks will be tamed"),
+            a.compressor.then_some(tr("Compressor is active \u{2014} dynamic peaks will be tamed")),
             |c, on| c.set_effect(6, if on { 1.0 } else { 0.0 }),
             cx,
         ))
@@ -269,7 +270,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             d.child(slider_setting(
                 "compressor-amount",
                 format!("Compression amount: {}%", a.compressor_amount.round()),
-                "How aggressively to compress. Low = subtle leveling, high = heavy squash.",
+                tr("How aggressively to compress. Low = subtle leveling, high = heavy squash."),
                 (a.compressor_amount.round() as u32, 0, 100, 1),
                 |c, v| c.set_effect(7, v as f64),
                 cx,
@@ -277,18 +278,18 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         })
         .child(crate::user_settings::toggle(
             "mic-silent-warning",
-            gryt_core::mic_silence::SETTING_TITLE,
-            gryt_core::mic_silence::SETTING_TEXT,
+            tr(gryt_core::mic_silence::SETTING_TITLE),
+            tr(gryt_core::mic_silence::SETTING_TEXT),
             !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed),
             |_, on| crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, !on),
             cx,
         ))
         .child(rule())
-        .child(section("Output"))
+        .child(section(tr("Output")))
         .child(slider_setting(
             "output-volume",
             format!("Output volume: {}%", (c.output_gain * 100.0).round()),
-            "Volume of all incoming audio (100% = unchanged, 200% = 2x boost)",
+            tr("Volume of all incoming audio (100% = unchanged, 200% = 2x boost)"),
             ((c.output_gain * 100.0).round() as u32, 0, vp_max, 1),
             |c, v| c.set_output(v as f32 / 100.0),
             cx,
@@ -302,16 +303,16 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
     let view = c.shared.lock().expect("ui state");
     let (title, placeholder, id, options, current, os_default): (&str, &str, &'static str, Vec<(String, Option<String>)>, Option<String>, Option<String>) = match menu {
         Menu::Mic => (
-            "Microphone",
-            "Select microphone device",
+            tr("Microphone"),
+            tr("Select microphone device"),
             "audio-mic",
             cd::device_options(&view.mic_devices),
             Some(cd::chosen(&view.mic_name).to_string()),
             view.os_mic.clone(),
         ),
         Menu::Speaker => (
-            "Speaker",
-            "Select output device",
+            tr("Speaker"),
+            tr("Select output device"),
             "audio-speaker",
             cd::device_options(&view.speaker_devices),
             Some(cd::chosen(&view.speaker_name).to_string()),
@@ -381,7 +382,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             }))
     });
     let refresh = ui::icon_button(("audio-refresh", menu as usize), ui::Tone::Neutral, ui::Size::XSmall)
-        .aria_label("Refresh devices")
+        .aria_label(tr("Refresh devices"))
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 12.0, t::TEXT))
         .on_release(cx.listener(|this, _, _, cx| {
             this.ask_devices();
@@ -469,7 +470,7 @@ fn spectrum_box(c: &Client) -> Option<AnyElement> {
             .rounded(px(1.0))
             .bg(rgb(if live { t::SUCCESS_9 } else { t::NEUTRAL_9 }))
     }).collect();
-    let status = if c.test_mic { "Status: Active | Playback on" } else { "Status: Active" };
+    let status = if c.test_mic { tr("Status: Active | Playback on") } else { tr("Status: Active") };
     let frame = div()
         .flex()
         .items_center()
@@ -489,8 +490,8 @@ fn spectrum_box(c: &Client) -> Option<AnyElement> {
             .gap_2()
             .text_size(px(t::TEXT_BASE))
             .line_height(px(24.0))
-            .child(medium("Audio Levels".into()))
-            .child(div().flex().flex_col().gap_1().child(muted("Audio Spectrum (Raw Input)")).child(frame))
+            .child(medium(tr("Audio Levels").into()))
+            .child(div().flex().flex_col().gap_1().child(muted(tr("Audio Spectrum (Raw Input)"))).child(frame))
             .child(muted(status))
             .into_any_element(),
     )

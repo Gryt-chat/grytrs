@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import chat.gryt.core.GrytSession
+import chat.gryt.core.tr
 import java.util.concurrent.Executors
 
 // Your camera in a call: upright CameraX frames encoded to H.264 and sent on track 0, and shown on your own tile.
@@ -33,13 +34,13 @@ class CameraSender(private val context: Context, private val session: GrytSessio
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             if (stopped) return@addListener
-            val provider = runCatching { future.get() }.getOrNull() ?: return@addListener failed("The camera didn't start.")
+            val provider = runCatching { future.get() }.getOrNull() ?: return@addListener failed(tr("The camera didn't start."))
             val size = ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()
             val analysis = ImageAnalysis.Builder().setResolutionSelector(size).setOutputImageRotationEnabled(true)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
             analysis.setAnalyzer(worker) { image -> image.use { runCatching { encode(it) } } }
             val camera = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-            if (runCatching { provider.bindToLifecycle(this, camera, analysis) }.isFailure) failed("The camera didn't start.")
+            if (runCatching { provider.bindToLifecycle(this, camera, analysis) }.isFailure) failed(tr("The camera didn't start."))
         }, context.mainExecutor)
     }
 

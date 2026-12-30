@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use gryt_core::lang::tr;
 use gryt_core::add_server::{account_chip, members_line, parse_server_input, PRIVATE_INFO};
 use gryt_core::invites::normalize_host;
 use gryt_core::invite_dialog::{fetch_info, Lookup};
@@ -62,7 +63,7 @@ pub fn spawn(command: &Value, storage: Option<Arc<HostStorage>>, events: Events)
             }
             Lookup::Private => {
                 out["status"] = "private".into();
-                out["message"] = PRIVATE_INFO.into();
+                out["message"] = tr(PRIVATE_INFO).into();
             }
             Lookup::Error(message) => {
                 out["status"] = "error".into();

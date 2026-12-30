@@ -1,0 +1,5 @@
+NSCameraUsageDescription = "Gryt bruker kameraet til video i samtaler og til å skanne en koblingskode eller gjenopprettingskoden din.";
+NSFaceIDUsageDescription = "Gryt sjekker at det er deg før identiteten din sendes til en ny enhet.";
+NSLocalNetworkUsageDescription = "Gryt ser etter servere på Wi-Fi-nettet ditt når du ber om det.";
+NSMicrophoneUsageDescription = "Gryt bruker mikrofonen så du kan snakke i talekanaler.";
+NSPhotoLibraryAddUsageDescription = "Gryt lagrer bildene du velger, i Bilder-appen.";

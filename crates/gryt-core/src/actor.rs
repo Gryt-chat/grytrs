@@ -1,3 +1,5 @@
+use crate::trf;
+
 const PLUGIN_PREFIX: &str = "plugin:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +28,7 @@ pub fn describe(actor_id: Option<&str>, nickname: Option<&str>) -> Actor {
         }
         return Actor {
             kind: Kind::Plugin,
-            label: format!("the {plugin_id} plugin"),
+            label: trf!("the {plugin_id} plugin", plugin_id),
             plugin_id: Some(plugin_id.to_string()),
         };
     }

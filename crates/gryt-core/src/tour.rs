@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use crate::guide_owl::Mood;
 
 // What a step does to the app as it becomes current: half of what a first-run person needs is behind a modal.
@@ -106,24 +107,24 @@ pub fn steps(owner: bool) -> &'static [Step] {
     if owner { &OWNER_STEPS } else { &STEPS }
 }
 
-pub const OWNER_HELLO: &str = "Hey, you made it!";
-pub const OWNER_ASK: &str = "Want me to show you around your server?";
-pub const OWNER_LATER: &str = "Okay! The tour is in server settings if you want it later.";
-pub const NOT_NOW: &str = "Not now";
-pub const OWNER_BYE: &str = "That's the tour. Have fun with your server!";
+pub const OWNER_HELLO: Msg = msg("Hey, you made it!");
+pub const OWNER_ASK: Msg = msg("Want me to show you around your server?");
+pub const OWNER_LATER: Msg = msg("Okay! The tour is in server settings if you want it later.");
+pub const NOT_NOW: Msg = msg("Not now");
+pub const OWNER_BYE: Msg = msg("That's the tour. Have fun with your server!");
 // The server remembers this one, so the owner's other devices don't ask again.
 pub const OWNER_TIP: &str = "owner_tour";
 pub const OWNER_SEEN_KEY: &str = "gryt.hasSeenOwnerTour";
 pub const OWNER_TOUR_FOR_KEY: &str = "gryt.ownerTourFor";
-pub const SHOW_ME_AROUND: &str = "Show me around";
+pub const SHOW_ME_AROUND: Msg = msg("Show me around");
 
 // Once per client: the flag is set on "Not now", Escape and the end of the tour, whatever server it was for.
 pub fn welcomes_owner(created_here: bool, seen: Option<&str>) -> bool {
     created_here && seen != Some("true")
 }
 
-pub const HELLO: &str = "Hi! Let me show you around.";
-pub const BYE: &str = "Goodbye! Enjoy Gryt!";
+pub const HELLO: Msg = msg("Hi! Let me show you around.");
+pub const BYE: Msg = msg("Goodbye! Enjoy Gryt!");
 pub const HALO: f32 = 8.0;
 pub const TARGET_WAIT_MS: i64 = 2500;
 pub const FADE_MS: i64 = 260;
@@ -136,10 +137,10 @@ pub const FORCE_MS: i64 = 500;
 // Reading time for each of a step's points, so reduced motion keeps it.
 pub const POINT_MS: i64 = 1200;
 
-pub const SKIP: &str = "Skip";
-pub const BACK: &str = "Back";
-pub const NEXT: &str = "Next";
-pub const DONE: &str = "Done";
+pub const SKIP: Msg = msg("Skip");
+pub const BACK: Msg = msg("Back");
+pub const NEXT: Msg = msg("Next");
+pub const DONE: Msg = msg("Done");
 
 pub fn step_label(index: usize, of: usize) -> String {
     format!("{}/{}", index + 1, of)

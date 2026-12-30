@@ -50,7 +50,7 @@ extension Shell {
         guard let incoming = ShareInbox.consume() else { return }
         share = incoming
         let d = incoming.dropped
-        if d > 0 { show("Only \(maxAttachments) at a time", "\(d) more \(d == 1 ? "file was" : "files were") left out.") }
+        if d > 0 { show(trf("Only {count} at a time", ["count": maxAttachments]), trn(d, "{count} more file was left out.", "{count} more files were left out.")) }
     }
 
     func shareTo(host: String, channel: Channel) {
@@ -69,13 +69,13 @@ struct ShareSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Share to").font(Theme.font(21, 700)).foregroundStyle(Theme.text)
+                Text(tr("Share to")).font(Theme.font(21, 700)).foregroundStyle(Theme.text)
                 Spacer()
                 Button { shell.share = nil } label: {
                     IconView(.xBold, size: 18, color: Theme.muted).frame(width: 34, height: 34)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close")
+                .accessibilityLabel(tr("Close"))
             }
             preview
             ScrollView {
@@ -108,7 +108,7 @@ struct ShareSheet: View {
     @ViewBuilder private var destinations: some View {
         let ready = shell.servers.compactMap { s in shell.connections[s.host].map { (s, $0) } }
         if ready.allSatisfy({ $0.1.channels.isEmpty }) {
-            Text(shell.servers.isEmpty ? "Add a server first, then share again." : "Waiting for your servers to connect…")
+            Text(shell.servers.isEmpty ? tr("Add a server first, then share again.") : tr("Waiting for your servers to connect…"))
                 .font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.vertical, 8)
         }
         ForEach(ready, id: \.0.host) { server, connection in

@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
@@ -15,10 +16,10 @@ use crate::video_send::{UNWATCHED, viewer_report};
 
 pub const CAMERA_TRACK: u8 = 0;
 
-const FAILED: &str = "Failed to start camera. Please try again.";
-const NONE: &str = "No camera detected. Make sure one is connected.";
-const BUSY: &str = "Failed to start camera — is it in use by another application?";
-const UNAVAILABLE: &str = "The camera isn't available on this machine.";
+const FAILED: Msg = msg("Failed to start camera. Please try again.");
+const NONE: Msg = msg("No camera detected. Make sure one is connected.");
+const BUSY: Msg = msg("Failed to start camera — is it in use by another application?");
+const UNAVAILABLE: Msg = msg("The camera isn't available on this machine.");
 
 const fn fourcc(c: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*c)
@@ -296,34 +297,34 @@ struct Stream {
 impl Stream {
     fn open(device: &str, quality: &str, fps: u32) -> Result<Stream, &'static str> {
         let known = listed();
-        let path = known.iter().find(|(id, _, _)| id == device).or(known.first()).map(|(id, _, _)| id.clone()).ok_or(NONE)?;
-        let fd = open_node(&path).map_err(|e| if e.raw_os_error() == Some(libc::EBUSY) { BUSY } else { NONE })?;
+        let path = known.iter().find(|(id, _, _)| id == device).or(known.first()).map(|(id, _, _)| id.clone()).ok_or(tr(NONE))?;
+        let fd = open_node(&path).map_err(|e| if e.raw_os_error() == Some(libc::EBUSY) { tr(BUSY) } else { tr(NONE) })?;
         let modes = modes(&fd);
-        let (pf, w, h, top) = pick(&modes, sq::quality_box(quality), fps).map(|i| modes[i]).ok_or(NONE)?;
+        let (pf, w, h, top) = pick(&modes, sq::quality_box(quality), fps).map(|i| modes[i]).ok_or(tr(NONE))?;
         let mut format = Format { kind: CAPTURE, pix: PixFormat { width: w, height: h, pixelformat: pf, ..zeroed() }, ..zeroed() };
-        ioctl(&fd, S_FMT, &mut format).map_err(|_| BUSY)?;
+        ioctl(&fd, S_FMT, &mut format).map_err(|_| tr(BUSY))?;
         if ![YUYV, NV12, MJPG].contains(&format.pix.pixelformat) {
-            return Err(FAILED);
+            return Err(tr(FAILED));
         }
         let mut parm = StreamParm { kind: CAPTURE, numerator: 1, denominator: fps.clamp(1, top.round().max(1.0) as u32), ..zeroed() };
         let _ = ioctl(&fd, S_PARM, &mut parm);
         let mut req = RequestBuffers { count: BUFFERS, kind: CAPTURE, memory: MMAP, ..zeroed() };
-        ioctl(&fd, REQBUFS, &mut req).map_err(|_| BUSY)?;
-        let mjpeg = if format.pix.pixelformat == MJPG { Some(Decoder::mjpeg().map_err(|_| FAILED)?) } else { None };
+        ioctl(&fd, REQBUFS, &mut req).map_err(|_| tr(BUSY))?;
+        let mjpeg = if format.pix.pixelformat == MJPG { Some(Decoder::mjpeg().map_err(|_| tr(FAILED))?) } else { None };
         let mut stream = Stream { fd, maps: Vec::new(), format: format.pix, mjpeg };
         for index in 0..req.count {
             let mut buf = Buffer { index, kind: CAPTURE, memory: MMAP, ..zeroed() };
-            ioctl(&stream.fd, QUERYBUF, &mut buf).map_err(|_| FAILED)?;
+            ioctl(&stream.fd, QUERYBUF, &mut buf).map_err(|_| tr(FAILED))?;
             // SAFETY: the driver's own buffer at the offset QUERYBUF gave, mapped read-only and unmapped in Drop.
             let at = unsafe { libc::mmap(std::ptr::null_mut(), buf.length as usize, libc::PROT_READ, libc::MAP_SHARED, stream.fd.as_raw_fd(), buf.offset as u32 as libc::off_t) };
             if at == libc::MAP_FAILED {
-                return Err(FAILED);
+                return Err(tr(FAILED));
             }
             stream.maps.push((at, buf.length as usize));
-            ioctl(&stream.fd, QBUF, &mut buf).map_err(|_| FAILED)?;
+            ioctl(&stream.fd, QBUF, &mut buf).map_err(|_| tr(FAILED))?;
         }
         let mut kind = CAPTURE;
-        ioctl(&stream.fd, STREAMON, &mut kind).map_err(|_| BUSY)?;
+        ioctl(&stream.fd, STREAMON, &mut kind).map_err(|_| tr(BUSY))?;
         eprintln!("camera   {path} {}x{} {}", stream.format.width, stream.format.height, text(&stream.format.pixelformat.to_le_bytes()));
         Ok(stream)
     }
@@ -467,7 +468,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                 return;
             }
             if !crate::h264::encodes() {
-                return failed(generation, UNAVAILABLE);
+                return failed(generation, tr(UNAVAILABLE));
             }
             let mut presenter = crate::video_presenter::Presenter::new(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK)).ok();
             if crate::camera_synth::enabled() {
@@ -481,7 +482,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         })
         .map_err(|_| {
             stop();
-            FAILED
+            tr(FAILED)
         })?;
     Ok(())
 }
@@ -507,7 +508,7 @@ fn capture(generation: u64, mut next: impl FnMut() -> io::Result<Option<Nv12>>, 
             Ok(None) => continue,
             Err(e) => {
                 eprintln!("camera   {e}");
-                return failed(generation, if e.raw_os_error() == Some(libc::ENODEV) { NONE } else { FAILED });
+                return failed(generation, if e.raw_os_error() == Some(libc::ENODEV) { tr(NONE) } else { tr(FAILED) });
             }
         };
         let (stamp, began) = (crate::video_receive::server_now_us(), Instant::now());
@@ -543,7 +544,7 @@ fn capture(generation: u64, mut next: impl FnMut() -> io::Result<Option<Nv12>>, 
                 Ok(e) => encoder = Some(e),
                 Err(e) => {
                     eprintln!("camera   {e}");
-                    return failed(generation, UNAVAILABLE);
+                    return failed(generation, tr(UNAVAILABLE));
                 }
             }
             KEYFRAME.store(true, Ordering::Relaxed);
@@ -582,7 +583,7 @@ fn capture(generation: u64, mut next: impl FnMut() -> io::Result<Option<Nv12>>, 
 pub fn take_failure() -> Option<&'static str> {
     if RUNNING.load(Ordering::Relaxed) && LAST_FRAME.lock().unwrap().is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
         eprintln!("camera   no frame for 10 s");
-        failed(GENERATION.load(Ordering::Relaxed), BUSY);
+        failed(GENERATION.load(Ordering::Relaxed), tr(BUSY));
         stop();
     }
     LOST.lock().unwrap().take()

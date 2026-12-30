@@ -1,3 +1,4 @@
+use gryt_core::lang::{msg, tr};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -83,7 +84,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_3()
-        .child(div().flex().justify_between().items_center().child(div().font_family(t::font_body_medium()).text_size(px(t::TEXT_SM)).child("Voice Latency")).child(chip(dbg::latency_mode_label(c.esports_mode, c.push_to_talk))))
+        .child(div().flex().justify_between().items_center().child(div().font_family(t::font_body_medium()).text_size(px(t::TEXT_SM)).child(tr("Voice Latency"))).child(chip(dbg::latency_mode_label(c.esports_mode, c.push_to_talk))))
         .child(
             div()
                 .flex()
@@ -99,7 +100,7 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .flex()
                         .justify_between()
                         .items_center()
-                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).child("Estimated one-way"))
+                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).child(tr("Estimated one-way")))
                         .child(
                             div()
                                 .flex()
@@ -116,17 +117,17 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(heading("Local Pipeline"))
-                .child(row("Packet size", dbg::ms(Some(call_timeline::PACKET_MS)), None))
-                .child(row("Noise suppression", if denoise { dbg::ms(Some(call_timeline::DENOISE_MS)) } else { "Off".into() }, None))
-                .children(devices.map(|(mic, _)| row("Mic buffer", dbg::ms(Some(f64::from(mic))), None)))
-                .children(devices.map(|(_, out)| row("Speaker buffer", dbg::ms(Some(f64::from(out))), None)))
-                .when(devices.is_none(), |d| d.child(row("Mic and speaker", "Not counted".into(), Some(t::MUTED))))
-                .child(row("Total pipeline", dbg::ms(Some(call_timeline::send_side_ms(denoise) + devices_ms.unwrap_or(0.0))), None)),
+                .child(heading(msg("Local Pipeline").english()))
+                .child(row(tr("Packet size"), dbg::ms(Some(call_timeline::PACKET_MS)), None))
+                .child(row(tr("Noise suppression"), if denoise { dbg::ms(Some(call_timeline::DENOISE_MS)) } else { tr("Off").into() }, None))
+                .children(devices.map(|(mic, _)| row(tr("Mic buffer"), dbg::ms(Some(f64::from(mic))), None)))
+                .children(devices.map(|(_, out)| row(tr("Speaker buffer"), dbg::ms(Some(f64::from(out))), None)))
+                .when(devices.is_none(), |d| d.child(row(tr("Mic and speaker"), tr("Not counted").into(), Some(t::MUTED))))
+                .child(row(tr("Total pipeline"), dbg::ms(Some(call_timeline::send_side_ms(denoise) + devices_ms.unwrap_or(0.0))), None)),
         )
         .child(
             ui::button("latency-call-reports", ui::Tone::Ghost, ui::Size::XSmall)
-                .child("Open call reports")
+                .child(tr("Open call reports"))
                 .on_release(cx.listener(|_, _, _, _| {
                     if let Some(dir) = crate::call_stats::reports_dir().filter(|d| std::fs::create_dir_all(d).is_ok()) {
                         let _ = crate::sealed_files::system_open(&dir, false).spawn();
@@ -140,15 +141,15 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(heading("Network"))
+                    .child(heading(msg("Network").english()))
                     .child(row("RTT", dbg::ms(rtt), None))
                     .child(row("One-way", dbg::ms(one_way), None))
-                    .child(row("Jitter", dash(), None))
-                    .child(row("Jitter buffer", dbg::ms(buffered), buffered.filter(|b| *b > 80.0).map(|_| t::WARNING_11))),
+                    .child(row(tr("Jitter"), dash(), None))
+                    .child(row(tr("Jitter buffer"), dbg::ms(buffered), buffered.filter(|b| *b > 80.0).map(|_| t::WARNING_11))),
             )
             .children(sfu.map(|host| {
                 let toggle = ui::button("latency-addresses", ui::Tone::Ghost, ui::Size::XSmall)
-                    .child(div().flex().items_center().gap_1().child(icons::icon(icons::EYE_FILL, 14.0, t::MUTED)).child(if shown { "Hide addresses" } else { "Show addresses" }))
+                    .child(div().flex().items_center().gap_1().child(icons::icon(icons::EYE_FILL, 14.0, t::MUTED)).child(if shown { tr("Hide addresses") } else { tr("Show addresses") }))
                     .on_release(cx.listener(move |_, _, _, cx| {
                         ADDRESSES_SHOWN.store(!shown, Ordering::Relaxed);
                         cx.notify();
@@ -158,23 +159,23 @@ pub fn panel(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().flex().justify_between().items_center().child(heading("Connection")).child(toggle))
-                    .child(if shown { row("SFU endpoint", address, None) } else { row("SFU endpoint", "Hidden".into(), Some(t::MUTED)) })
+                    .child(div().flex().justify_between().items_center().child(heading(msg("Connection").english())).child(toggle))
+                    .child(if shown { row(tr("SFU endpoint"), address, None) } else { row(tr("SFU endpoint"), tr("Hidden").into(), Some(t::MUTED)) })
             }))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(heading("Transport"))
-                    .child(row("Codec", "audio/opus".into(), None))
-                    .child(row("Bitrate", dash(), None))
-                    .child(row("Available out", dash(), None))
-                    .child(row("Packets sent / recv", format!("{} / {}", dash(), dash()), None))
-                    .child(row("Packets lost", dash(), None)),
+                    .child(heading(msg("Transport").english()))
+                    .child(row(tr("Codec"), "audio/opus".into(), None))
+                    .child(row(tr("Bitrate"), dash(), None))
+                    .child(row(tr("Available out"), dash(), None))
+                    .child(row(tr("Packets sent / recv"), format!("{} / {}", dash(), dash()), None))
+                    .child(row(tr("Packets lost"), dash(), None)),
             );
     } else {
-        col = col.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Connect to a voice channel to see network latency metrics."));
+        col = col.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Connect to a voice channel to see network latency metrics.")));
     }
     col.into_any_element()
 }

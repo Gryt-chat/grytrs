@@ -21,9 +21,29 @@ enum Out {
     Frame(Header, Vec<u8>),
     Request(Vec<u8>),
     Forget(u32),
+    Ways,
 }
 
 static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
+
+pub static THROUGH_WEB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Writes the addresses for pictures to the log. False with no call to ask about.
+pub fn log_ways() -> bool {
+    OUTBOX.lock().unwrap().as_ref().is_some_and(|tx| tx.send(Out::Ways).is_ok())
+}
+
+async fn write_ways(link: VideoLink, offered: Vec<String>) {
+    let _ = link.ask_all().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let Some(ways) = link.ways() else {
+        return eprintln!("connection  pictures: through the web server, because none of these answered: {}", offered.join(", "));
+    };
+    for (addr, took, used) in ways {
+        let took = took.map_or("no answer".to_string(), |t| format!("{:.1} ms", t.as_secs_f64() * 1000.0));
+        eprintln!("connection  pictures: {addr}  {took}{}", if used { "  in use" } else { "" });
+    }
+}
 
 pub const OWN_SENDER: u32 = 0;
 
@@ -145,6 +165,12 @@ pub fn send(head: Header, data: Vec<u8>) {
     }
 }
 
+pub fn request(b: Vec<u8>) {
+    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+        let _ = tx.send(Out::Request(b));
+    }
+}
+
 pub fn set_senders(senders: HashMap<u64, String>) {
     let old = SENDERS.lock().unwrap().replace(senders.clone()).unwrap_or_default();
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
@@ -165,7 +191,7 @@ pub fn sender_of(user: &str) -> Option<u32> {
     SENDERS.lock().unwrap().as_ref()?.iter().find(|(_, u)| u.as_str() == user).and_then(|(id, _)| u32::try_from(*id).ok())
 }
 
-fn user_of(sender: u32) -> Option<String> {
+pub fn user_of(sender: u32) -> Option<String> {
     SENDERS.lock().unwrap().as_ref()?.get(&(sender as u64)).cloned()
 }
 
@@ -173,12 +199,35 @@ pub fn underlay_of(sender: u32, track: u8) -> u64 {
     (sender as u64) << 8 | track as u64
 }
 
+// Shares that are heard while their picture is out of sight.
+static HEARD_ONLY: Mutex<Vec<(String, u8)>> = Mutex::new(Vec::new());
+
+pub fn heard_only(user: &str, track: u8) -> bool {
+    HEARD_ONLY.lock().unwrap().iter().any(|(u, t)| u == user && *t == track)
+}
+
+// Returns whether that changed anything.
+pub fn set_heard_only(user: &str, track: u8, on: bool) -> bool {
+    if heard_only(user, track) == on {
+        return false;
+    }
+    let mut heard = HEARD_ONLY.lock().unwrap();
+    if on { heard.push((user.into(), track)) } else { heard.retain(|(u, t)| u != user || *t != track) }
+    true
+}
+
+fn takes(user: &str, track: u8) -> bool {
+    let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
+    crate::share_ui::is_watched(user, screen) && (screen != track || !heard_only(user, screen))
+}
+
 pub fn watch(user: &str, track: u8, on: bool) {
     let Some(sender) = sender_of(user) else { return };
-    let top = if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
+    let layers = |on: bool| if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
+    let (sound, on) = (on, on && !heard_only(user, track));
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
-        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, top)));
-        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, top)));
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, layers(on))));
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, layers(sound))));
         if on {
             let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(sender, track)));
         }
@@ -212,12 +261,14 @@ pub async fn run(offer: VideoOffer) {
         Ok(l) => l,
         Err(e) => return eprintln!("video    {e}"),
     };
+    THROUGH_WEB.store(link.is_websocket(), std::sync::atomic::Ordering::Relaxed);
     match (&offer.udp, link.is_websocket()) {
         (Some(u), false) => eprintln!("video    session {} to {}", u.session, u.addrs.join(", ")),
         _ => eprintln!("video    over /video-ws"),
     }
     let (frames, decode) = mpsc::channel::<(Frame, Instant)>();
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
+    crate::shared_browser::reset();
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
     for (user, track) in crate::share_ui::watched() {
@@ -233,9 +284,7 @@ pub async fn run(offer: VideoOffer) {
             got = link.recv() => match got {
                 Ok(Incoming::Piece { sender, bytes }) => {
                     let track = bytes[2];
-                    let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
-                    let watched = user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, screen));
-                    if !watched {
+                    if !user_of(sender).is_some_and(|u| takes(&u, track)) {
                         if muted.insert((sender, track)) {
                             let _ = link.request(&gryt_core::video_wire::layers_request(sender, track, gryt_core::video_wire::LAYERS_NONE)).await;
                         }
@@ -270,14 +319,18 @@ pub async fn run(offer: VideoOffer) {
                 }
                 Ok(Incoming::Demanded { track, watchers, demand }) => crate::video_send::demanded(track, watchers, &demand),
                 Ok(Incoming::Codecs { track, decodes }) => crate::video_send::codecs(track, decodes),
+                Ok(Incoming::Input { sender, bytes }) => crate::shared_browser::incoming(sender, &bytes),
                 Err(e) => return eprintln!("video    {e}"),
             },
             _ = poll.tick() => {
+                for b in crate::shared_browser::poll() {
+                    let _ = link.request(&b).await;
+                }
                 for req in asm.poll(Instant::now()) {
                     if req[1] == gryt_core::video_wire::CONTROL_DEMAND {
                         let sender = u32::from_be_bytes([req[4], req[5], req[6], req[7]]);
                         // The tally outlives an unwatch, and its next demand would tell the sender somebody still watches.
-                        if !user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, req[2] & !gryt_core::video_wire::AUDIO_TRACK)) {
+                        if !user_of(sender).is_some_and(|u| takes(&u, req[2])) {
                             continue;
                         }
                         let _ = link.request(&gryt_core::video_wire::codecs_request(sender, req[2], decodes())).await;
@@ -295,8 +348,13 @@ pub async fn run(offer: VideoOffer) {
                 Out::Request(req) => {
                     let _ = link.request(&req).await;
                 }
+                Out::Ways => {
+                    let offered = offer.udp.as_ref().map(|u| u.addrs.clone()).unwrap_or_default();
+                    tokio::spawn(write_ways(link.clone(), offered));
+                }
                 Out::Forget(sender) => {
                     asm.forget(sender);
+                    crate::shared_browser::forget(sender);
                     muted.retain(|(s, _)| *s != sender);
                 }
             },

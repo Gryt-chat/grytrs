@@ -1,6 +1,8 @@
-pub const LEVELS_TITLE: &str = "Audio Levels";
-pub const TEST_MIC: &str = "Test microphone";
-pub const TEST_MIC_TEXT: &str = "Hear yourself through your speakers or headphones, to check what the processing is doing.";
+use crate::lang::{Msg, msg, tr};
+
+pub const LEVELS_TITLE: Msg = msg("Audio Levels");
+pub const TEST_MIC: Msg = msg("Test microphone");
+pub const TEST_MIC_TEXT: Msg = msg("Hear yourself through your speakers or headphones, to check what the processing is doing.");
 pub const ATTACK: f32 = 0.6;
 pub const RELEASE: f32 = 0.1;
 const MIN_DB: f32 = -100.0;
@@ -48,7 +50,7 @@ pub fn readout(raw: f32, processed: f32) -> String {
 }
 
 pub fn status(playback: bool) -> String {
-    format!("Status: Active{}", if playback { " | Playback on" } else { "" })
+    format!("Status: Active{}", if playback { tr(" | Playback on") } else { "" })
 }
 
 #[cfg(test)]

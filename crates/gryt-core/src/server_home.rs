@@ -1,11 +1,14 @@
-pub const INVITE: &str = "Invite a friend";
-pub const MEMBERS: &str = "Members";
-pub const MESSAGES: &str = "Messages";
-pub const ONLINE: &str = "Online now";
-pub const STORAGE: &str = "Storage";
-pub const NOT_COUNTED: &str = "Not counted yet";
-pub const NEEDS_YOU: &str = "Needs you";
-pub const NOTHING: &str = "Nothing needs you right now.";
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
+pub const INVITE: Msg = msg("Invite a friend");
+pub const MEMBERS: Msg = msg("Members");
+pub const MESSAGES: Msg = msg("Messages");
+pub const ONLINE: Msg = msg("Online now");
+pub const STORAGE: Msg = msg("Storage");
+pub const NOT_COUNTED: Msg = msg("Not counted yet");
+pub const NEEDS_YOU: Msg = msg("Needs you");
+pub const NOTHING: Msg = msg("Nothing needs you right now.");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Need {
@@ -18,11 +21,11 @@ pub struct Need {
 pub fn needs(waiting: usize, reports: usize) -> Vec<Need> {
     let mut out = Vec::new();
     if waiting > 0 {
-        out.push(Need { title: format!("{waiting} waiting to join"), line: "Let them in from Members", tab: "members", action: "Review" });
+        out.push(Need { title: trf!("{waiting} waiting to join", waiting), line: tr("Let them in from Members"), tab: "members", action: tr("Review") });
     }
     if reports > 0 {
         let noun = if reports == 1 { "report" } else { "reports" };
-        out.push(Need { title: format!("{reports} open {noun}"), line: "In Moderation", tab: "moderation", action: "Open" });
+        out.push(Need { title: format!("{reports} open {noun}"), line: tr("In Moderation"), tab: "moderation", action: tr("Open") });
     }
     out
 }

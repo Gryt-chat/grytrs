@@ -1,14 +1,15 @@
+import Gryt
 import SwiftUI
 
 enum MessageStyle {
     static let layouts = [
-        (value: "cozy", label: "Cozy", hint: "Avatars, and a run of messages from one person grouped under one name."),
-        (value: "compact", label: "Compact", hint: "No avatars. More room for the words, and more of them on screen."),
-        (value: "bubbles", label: "Bubbles", hint: "Each message in its own bubble."),
+        (value: "cozy", label: msg("Cozy"), hint: msg("Avatars, and a run of messages from one person grouped under one name.")),
+        (value: "compact", label: msg("Compact"), hint: msg("No avatars. More room for the words, and more of them on screen.")),
+        (value: "bubbles", label: msg("Bubbles"), hint: msg("Each message in its own bubble.")),
     ]
     static let sides = [
-        (value: "left", label: "On the left", hint: "With everyone else's."),
-        (value: "right", label: "On the right", hint: "Easier to spot what you said."),
+        (value: "left", label: msg("On the left"), hint: msg("With everyone else's.")),
+        (value: "right", label: msg("On the right"), hint: msg("Easier to spot what you said.")),
     ]
 }
 

@@ -1,0 +1,55 @@
+msgid ""
+msgstr ""
+"Language: nb\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Search"
+msgstr "Søk"
+
+msgid "Today"
+msgstr "I dag"
+
+msgid "Expired"
+msgstr "Utløpt"
+
+msgctxt "between thousands"
+msgid ","
+msgstr " "
+
+msgctxt "decimal mark"
+msgid "."
+msgstr ","
+
+msgid "{names} and {last}"
+msgstr "{names} og {last}"
+
+msgctxt "clock"
+msgid "AM"
+msgstr "a.m."
+
+msgid "May"
+msgstr "mai"
+
+msgctxt "short month"
+msgid "May"
+msgstr "mai"
+
+msgctxt "short month"
+msgid "Nov"
+msgstr "nov."
+
+msgid "{count} reaction"
+msgid_plural "{count} reactions"
+msgstr[0] "{count} reaksjon"
+msgstr[1] "{count} reaksjoner"
+
+msgid "Yesterday at {time}"
+msgstr "I går {time}"
+
+msgid "{mon} {day}"
+msgstr "{day}. {mon}"
+
+msgid "{day} {mon}"
+msgstr "{day}. {mon}"
