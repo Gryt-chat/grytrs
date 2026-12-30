@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use gryt_core::shared_input::{self as si, Action, Blob};
+use gryt_core::shared_input::{self as si, Action, Blob, TabAsk};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_tungstenite::tungstenite::Message;
@@ -385,6 +385,33 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                     queue.push_back(("Target.createTarget", json!({ "url": blank })));
                                 }
                                 queue.push_back(("Target.closeTarget", json!({ "targetId": tab.target })));
+                            }
+                        }
+                        Action::Tab { id, ask: want } => {
+                            let tab = tabs.all.iter().find(|t| t.id == id).map(|t| (t.session.clone(), t.url.clone()));
+                            let url = match (want, tab) {
+                                (TabAsk::Reload, Some((session, _))) => {
+                                    ask(on(&session, "Page.reload", json!({})));
+                                    None
+                                }
+                                (TabAsk::CopyLink, Some((_, url))) => {
+                                    copied(&hub, who, &url);
+                                    None
+                                }
+                                (TabAsk::Duplicate, Some((_, url))) => Some(url),
+                                (TabAsk::Reopen, _) => tabs.closed.last().cloned(),
+                                _ => None,
+                            };
+                            if let Some(url) = url.filter(|u| si::address(u).is_some_and(|a| a == *u)) {
+                                if tabs.all.len() >= MAX_TABS {
+                                    note(&hub, who, "Too many tabs. Close one first.");
+                                } else {
+                                    if want == TabAsk::Reopen {
+                                        tabs.closed.pop();
+                                    }
+                                    by = who;
+                                    queue.push_back(("Target.createTarget", json!({ "url": url })));
+                                }
                             }
                         }
                         Action::Window { width, height } => resized = fit.window(who, (width.into(), height.into()), Instant::now()).or(resized),

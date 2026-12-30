@@ -10,6 +10,7 @@ mod fade;
 mod mini_motion;
 mod dms_later;
 mod lazy;
+mod browser_tab_menu;
 mod tab_motion;
 mod reduced_motion;
 mod pages;
