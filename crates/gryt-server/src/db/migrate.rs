@@ -104,6 +104,7 @@ const COLUMNS: &[(&str, &[&str])] = &[
     ("files", &["deleted_at TEXT"]),
     ("files", &["uploaded_by_server_user_id TEXT"]),
     ("files", &["palette TEXT"]),
+    ("files", &["voice TEXT"]),
     ("server_config", &["theme TEXT"]),
 ];
 

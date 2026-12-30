@@ -196,6 +196,9 @@ pub(crate) fn enrich_attachments(state: &State, db: &Connection, messages: Vec<M
                     if let Some(p) = &f.palette {
                         a.insert("palette".into(), p.clone());
                     }
+                    if let Some(v) = &f.voice {
+                        a.insert("voice".into(), v.clone());
+                    }
                     Value::Object(a)
                 }
             }

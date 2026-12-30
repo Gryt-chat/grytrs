@@ -46,6 +46,7 @@ pub fn send(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, fil
                 }
             }
         }
+        files.iter().filter(|f| f.voice.is_some()).for_each(|f| drop(std::fs::remove_file(&f.path)));
         if let Command::Send { attachments, .. } = &mut command {
             *attachments = ids;
         }
@@ -181,6 +182,8 @@ async fn upload_file(base: &str, token: &str, f: &Staged) -> Result<String, Stri
     let size = looks.as_ref().map(|l| l.0).or_else(|| dimensions(f)).map(|(w, h)| (w.to_string(), h.to_string()));
     let mut fields: Vec<(&str, &str)> = size.as_ref().map(|(w, h)| vec![("width", w.as_str()), ("height", h.as_str())]).unwrap_or_default();
     fields.extend(looks.as_ref().map(|l| ("palette", l.1.as_str())));
+    let voice = f.voice.as_ref().map(|v| serde_json::to_string(v).expect("a voice note serializes"));
+    fields.extend(voice.as_deref().map(|v| ("voice", v)));
     upload(base, token, &f.name, f.mime, &bytes, &fields).await
 }
 
