@@ -20,6 +20,13 @@ const TRIES: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(5), Du
 const LISTEN: &str = r#"(() => {
   const context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive', sinkId: { type: 'none' } });
   const mix = context.createMediaStreamDestination();
+  const gains = new Map();
+  const muted = new Set();
+  window.grytMute = (target, on) => {
+    if (on) muted.add(target);
+    else muted.delete(target);
+    gains.get(target)?.gain.setTargetAtTime(on ? 0 : 1, context.currentTime, 0.01);
+  };
   window.grytAdd = async (target) => {
     const tab = (await chrome.debugger.getTargets()).find((t) => t.id === target)?.tabId;
     if (!tab) throw new Error('the tab is gone');
@@ -27,8 +34,10 @@ const LISTEN: &str = r#"(() => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId } } });
     await context.resume();
     const source = context.createMediaStreamSource(stream);
-    source.connect(mix);
-    stream.getAudioTracks()[0].onended = () => source.disconnect();
+    const gain = new GainNode(context, { gain: muted.has(target) ? 0 : 1 });
+    source.connect(gain).connect(mix);
+    gains.set(target, gain);
+    stream.getAudioTracks()[0].onended = () => (source.disconnect(), gain.disconnect());
   };
   const encoder = new AudioEncoder({
     output: (packet) => {
@@ -87,9 +96,9 @@ pub struct Look {
 
 pub type Looks = std::sync::Arc<std::sync::Mutex<Vec<Look>>>;
 
-pub struct Added {
-    pub target: String,
-    pub done: tokio::sync::oneshot::Sender<Result<(), String>>,
+pub enum Ask {
+    Add { target: String, done: tokio::sync::oneshot::Sender<Result<(), String>> },
+    Mute { target: String, on: bool },
 }
 
 // Follows from the key in its manifest. The flags below keep every other extension out.
@@ -106,7 +115,7 @@ pub fn install(dir: &Path) -> Result<Vec<String>, String> {
     Ok(vec![format!("--load-extension={dir}"), format!("--disable-extensions-except={dir}"), format!("--allowlisted-extension-id={EXTENSION}")])
 }
 
-pub fn start(browser: String, looks: Looks, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Added>, String> {
+pub fn start(browser: String, looks: Looks, mut packet: impl FnMut(u16, Vec<u8>) + Send + 'static) -> Result<UnboundedSender<Ask>, String> {
     let (ready_in, ready) = channel();
     let (add, adds) = unbounded_channel();
     std::thread::Builder::new()
@@ -220,7 +229,7 @@ async fn begin(socket: &str, made: &mut Option<Value>) -> Result<(Socket, String
     }
 }
 
-async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Added>, looks: &Looks, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
+async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: UnboundedReceiver<Ask>, looks: &Looks, packet: &mut impl FnMut(u16, Vec<u8>)) -> Result<(), String> {
     let (mut made, mut begun) = (None, None);
     for within in TRIES {
         match tokio::time::timeout(within, begin(socket, &mut made)).await {
@@ -238,10 +247,16 @@ async fn listen(socket: &str, ready: &Sender<Result<(), String>>, mut adds: Unbo
     let (mut seq, mut id, mut waiting) = (0u16, READY_ID + 1, HashMap::new());
     loop {
         let m = tokio::select! {
-            Some(added) = adds.recv() => {
+            Some(asked) = adds.recv() => {
                 id += 1;
-                waiting.insert(id, added.done);
-                tell(&mut ws, id, Some(&session), "Runtime.evaluate", evaluate(&format!("grytAdd({})", json!(added.target)))).await?;
+                let call = match asked {
+                    Ask::Add { target, done } => {
+                        waiting.insert(id, done);
+                        format!("grytAdd({})", json!(target))
+                    }
+                    Ask::Mute { target, on } => format!("grytMute({}, {on})", json!(target)),
+                };
+                tell(&mut ws, id, Some(&session), "Runtime.evaluate", evaluate(&call)).await?;
                 continue;
             }
             m = ws.next() => m,
