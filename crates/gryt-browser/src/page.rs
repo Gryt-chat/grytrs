@@ -241,7 +241,7 @@ impl Driver {
                             self.menu_for = Some((who, now));
                         }
                     }
-                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
+                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
                     Action::Up { button, mods, .. } => self.quiet = (*button == Button::Middle || mods & 2 != 0).then_some(now),
                     Action::Part { what, last, bytes } => {
                         if let Some(whole) = self.joiner.take(who, *what, *last, bytes) {
@@ -326,6 +326,7 @@ pub struct Tab {
     pub title: String,
     pub icon: Vec<u8>,
     pub playing: bool,
+    pub muted: bool,
     // Whoever brought it to the front last.
     pub by: u32,
 }
@@ -352,7 +353,7 @@ impl Tabs {
     pub fn open(&mut self, target: &str, session: &str, last: bool) -> u32 {
         self.made += 1;
         let at = if last { self.all.len() } else { self.all.iter().position(|t| t.id == self.shown).map_or(self.all.len(), |i| i + 1) };
-        self.all.insert(at, Tab { id: self.made, target: target.into(), session: session.into(), url: String::new(), title: String::new(), icon: vec![], playing: false, by: 0 });
+        self.all.insert(at, Tab { id: self.made, target: target.into(), session: session.into(), url: String::new(), title: String::new(), icon: vec![], playing: false, muted: false, by: 0 });
         self.made
     }
 
@@ -361,6 +362,13 @@ impl Tabs {
         let gone = self.all.remove(at);
         let next = self.all.get(at).or(self.all.last()).map(|t| t.id)?;
         (gone.id == self.shown).then_some(next)
+    }
+
+    pub fn put(&mut self, id: u32, to: usize) {
+        if let Some(from) = self.all.iter().position(|t| t.id == id) {
+            let tab = self.all.remove(from);
+            self.all.insert(to.min(self.all.len()), tab);
+        }
     }
 
     // Returns whether anything looks different.
@@ -388,7 +396,7 @@ impl Tabs {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         let title = |t: &Tab, n: usize| if t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
         let url = self.shown().map(|t| t.url.as_str()).filter(|u| !u.starts_with("about:") && !u.starts_with("data:")).unwrap_or_default();
-        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by])).collect::<Vec<_>>() }).to_string();
+        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by, u8::from(t.muted)])).collect::<Vec<_>>() }).to_string();
         let body = [32, 16, 8, 0].into_iter().map(body).find(|b| b.len() <= si::MAX_PAYLOAD).unwrap_or_default();
         si::write(Head { kind: si::STATE, track: TRACK, to: 0, seq: 0, x: 0, y: 0 }, body.as_bytes())
     }
@@ -486,6 +494,10 @@ mod tests {
         let b = tabs.open("b", "sb", false);
         let c = tabs.open("c", "sc", false);
         assert_eq!(tabs.all.iter().map(|t| t.id).collect::<Vec<_>>(), [1, c, b]);
+        tabs.put(b, 0);
+        tabs.put(1, 99);
+        assert_eq!(tabs.all.iter().map(|t| t.id).collect::<Vec<_>>(), [b, c, 1]);
+        (tabs.put(1, 0), tabs.put(b, 2), tabs.put(77, 0));
         assert_eq!(tabs.close("sb"), None);
         assert_eq!(tabs.close("sa"), Some(c));
         assert_eq!(tabs.close("sc"), None);

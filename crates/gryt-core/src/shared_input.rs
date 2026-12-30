@@ -87,6 +87,10 @@ pub enum Action {
     NewTab,
     CloseTab(u32),
     ShowTab(u32),
+    // The tab's new place, counted from the left.
+    MoveTab { id: u32, to: u8 },
+    // For everyone in the browser.
+    MuteTab { id: u32, on: bool },
     ClearData,
     // How big the page's picture is on this person's screen.
     Window { width: u16, height: u16 },
@@ -144,6 +148,8 @@ impl Action {
             Action::NewTab => vec![13],
             Action::CloseTab(id) => [&[14], &id.to_be_bytes()[..]].concat(),
             Action::ShowTab(id) => [&[15], &id.to_be_bytes()[..]].concat(),
+            Action::MoveTab { id, to } => [&[20], &id.to_be_bytes()[..], &[*to]].concat(),
+            Action::MuteTab { id, on } => [&[21], &id.to_be_bytes()[..], &[u8::from(*on)]].concat(),
             Action::ClearData => vec![16],
             Action::Window { width, height } => [&[17], &width.to_be_bytes()[..], &height.to_be_bytes()].concat(),
             Action::Quality(q) => vec![18, *q as u8],
@@ -171,6 +177,8 @@ impl Action {
             [13] => Action::NewTab,
             [14, a, b, c, d] => Action::CloseTab(u32::from_be_bytes([a, b, c, d])),
             [15, a, b, c, d] => Action::ShowTab(u32::from_be_bytes([a, b, c, d])),
+            [20, a, b, c, d, to] => Action::MoveTab { id: u32::from_be_bytes([a, b, c, d]), to },
+            [21, a, b, c, d, on] => Action::MuteTab { id: u32::from_be_bytes([a, b, c, d]), on: on != 0 },
             [16] => Action::ClearData,
             [17, a, b, c, d] => Action::Window { width: u16::from_be_bytes([a, b]), height: u16::from_be_bytes([c, d]) },
             [18, q] => Action::Quality(Quality::from_byte(q)?),
@@ -386,7 +394,7 @@ impl Turn {
                 held.retain(|k| k != key);
                 had
             }
-            Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData => !typing_by_other,
+            Action::Goto(_) | Action::Open(_) | Action::Back | Action::Forward | Action::Reload | Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::MoveTab { .. } | Action::MuteTab { .. } | Action::ClearData => !typing_by_other,
             Action::Part { .. } | Action::Window { .. } | Action::Quality(_) => true,
             Action::Choose { .. } => false,
         }
@@ -474,6 +482,8 @@ mod tests {
             Action::NewTab,
             Action::CloseTab(3),
             Action::ShowTab(70_000),
+            Action::MoveTab { id: 70_000, to: 3 },
+            Action::MuteTab { id: 9, on: true },
             Action::ClearData,
             Action::Choose { id: 7, multiple: true },
             Action::Part { what: Blob::Files, last: true, bytes: vec![1, 2] },
