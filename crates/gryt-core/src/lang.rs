@@ -72,6 +72,38 @@ pub fn trc(context: &'static str, english: &'static str) -> &'static str {
     current().and_then(|t| t.get(context, english)).map_or(english, |forms| forms[0])
 }
 
+// What a server says, which is always English. Sentences with a value in them are matched by the words around it.
+pub fn server(said: &str) -> String {
+    let Some(table) = current() else { return said.to_string() };
+    if let Some(forms) = table.get("server", said) {
+        return forms[0].to_string();
+    }
+    let known = table.lines.iter().filter(|((context, english), _)| *context == "server" && english.contains('{'));
+    let best = known.filter_map(|((_, english), forms)| Some((values(english, said)?, forms[0]))).min_by_key(|(values, _)| values.iter().map(|v| v.1.len()).sum::<usize>());
+    best.map_or_else(|| said.to_string(), |(values, text)| fill(text, &values.iter().map(|(name, value)| (*name, value as &dyn Display)).collect::<Vec<_>>()))
+}
+
+// The value in each gap of the English, when the rest of it is what was said.
+fn values<'a>(english: &'a str, said: &'a str) -> Option<Vec<(&'a str, &'a str)>> {
+    let (before, mut name, mut rest) = next_gap(english)?;
+    let mut said = said.strip_prefix(before)?;
+    let mut out = Vec::new();
+    loop {
+        let next = next_gap(rest);
+        let end = match next {
+            Some((between, ..)) => said.find(between)?,
+            None => said.strip_suffix(rest)?.len(),
+        };
+        if end == 0 {
+            return None;
+        }
+        out.push((name, &said[..end]));
+        let Some((between, following, after)) = next else { return Some(out) };
+        said = &said[end + between.len()..];
+        (name, rest) = (following, after);
+    }
+}
+
 pub fn plural(n: u64, one: &'static str, other: &'static str) -> &'static str {
     match current().and_then(|t| Some((t, t.get("", one).filter(|f| f.len() == form_count(t.code))?))) {
         Some((t, forms)) => forms[form(t.code, n)],
@@ -487,6 +519,14 @@ mod tests {
         assert_eq!(trn!(1234, "{count} file", "{count} files", count = number(1234)), "1,234 files");
         assert_eq!((number(-1234), number(999), number("1234.5")), ("-1,234".into(), "999".into(), "1,234.5".into()));
         assert_eq!((list::<&str>(&[]), list(&["a"]), list(&["a", "b", "c"])), (String::new(), "a".into(), "a, b and c".into()));
+    }
+
+    #[test]
+    fn what_a_server_said_is_matched_by_the_words_around_its_values() {
+        assert_eq!(values("Emoji :{name}: not found.", "Emoji :owl: not found."), Some(vec![("name", "owl")]));
+        assert_eq!(values("{who} changed the theme to {theme}", "[@Kari](mention:u1) changed the theme to Dunes"), Some(vec![("who", "[@Kari](mention:u1)"), ("theme", "Dunes")]));
+        assert_eq!((values("{who} joined the server", "Kari left the server"), values("No seats left ({used}/{max}).", "No seats left (/9).")), (None, None));
+        assert_eq!(server("Emoji :owl: not found."), "Emoji :owl: not found.");
     }
 
     #[test]

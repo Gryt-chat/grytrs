@@ -66,7 +66,7 @@ pub fn stamp(messages: &[Message], ix: usize) -> Option<AnyElement> {
 
 pub fn system_row(ix: usize, m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement {
     let theme = m.is_theme_line();
-    let said = gryt_core::mentions::plain_text(&super::you_first(m.body(), me), &|_, _| None);
+    let said = gryt_core::mentions::plain_text(&super::you_first(&gryt_core::lang::server(m.body()), me), &|_, _| None);
     let said = said.strip_prefix('@').unwrap_or(&said);
     let line = bare(("sys-line", ix))
         .flex()

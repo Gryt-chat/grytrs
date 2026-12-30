@@ -807,7 +807,7 @@ impl Session {
                 self.state = State::Failed;
                 self.shut_if_holding();
                 let why = v.as_ref().map(Refusal::from_value).unwrap_or_default();
-                vec![Action::Event(Event::Refused(why.describe(), why))]
+                vec![Action::Event(Event::Refused(why.describe(), why.shown()))]
             }
             Packet::Event { name, data } => self.on_event(&name, data),
             Packet::Ack { .. } | Packet::BinaryEvent { .. } | Packet::AwaitingBinary { .. } => {
@@ -1571,7 +1571,7 @@ impl Session {
         const TERMINAL: [&str; 4] = ["refresh_token_invalid", "refresh_token_expired", "membership_required", "banned"];
         self.access_token = None;
         let error = info.get("error").and_then(Value::as_str).unwrap_or("");
-        let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(String::from);
+        let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(crate::lang::server);
         if TERMINAL.contains(&error) {
             self.refresh_token = None;
             return vec![Action::Event(Event::TokenError { message, terminal: true })];
@@ -1588,7 +1588,7 @@ impl Session {
     fn on_token_revoked(&mut self, info: &Value, now: i64) -> Vec<Action> {
         use crate::session_recovery::{plan_recovery, RecoveryPlan, Stop};
         let reason = info.get("reason").and_then(Value::as_str);
-        let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(String::from);
+        let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(crate::lang::server);
         self.access_token = None;
         if reason == Some("identity_merged") {
             self.refresh_token = None;
@@ -1709,14 +1709,14 @@ impl Session {
                     Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
                 ]
             }
-            events::PROFILE_ERROR => first.as_str().map(|t| vec![Action::Event(Event::ProfileError(t.to_string()))]).unwrap_or_default(),
+            events::PROFILE_ERROR => first.as_str().map(|t| vec![Action::Event(Event::ProfileError(crate::lang::server(t)))]).unwrap_or_default(),
             events::SERVER_SESSION_REPLACED => {
                 self.access_token = None;
                 self.refresh_token = None;
                 let toast = first
                     .get("message")
                     .filter(|m| crate::js::truthy(m))
-                    .map(crate::js::string)
+                    .map(|m| crate::lang::server(&crate::js::string(m)))
                     .unwrap_or_else(|| tr("You signed in from another device or tab.").into());
                 vec![Action::Event(Event::SessionReplaced(toast))]
             }
@@ -1825,8 +1825,7 @@ impl Session {
                     .get("message")
                     .and_then(Value::as_str)
                     .or_else(|| first.as_str())
-                    .unwrap_or(tr("Failed to create the topic"))
-                    .to_string();
+                    .map_or_else(|| tr("Failed to create the topic").into(), crate::lang::server);
                 vec![Action::Event(Event::ForumError(said))]
             }
             events::THREAD_CREATED | events::THREAD_UPDATED => {
@@ -1856,8 +1855,7 @@ impl Session {
                     .get("message")
                     .and_then(Value::as_str)
                     .or_else(|| first.as_str())
-                    .unwrap_or(tr("Thread failed"))
-                    .to_string();
+                    .map_or_else(|| tr("Thread failed").into(), crate::lang::server);
                 vec![Action::Event(Event::ThreadError(said))]
             }
             events::CHANNEL_SCOPE | events::FOLDER_SCOPE => {
@@ -1914,11 +1912,11 @@ impl Session {
             "voice:doctor:granted" => {
                 let grant = serde_json::from_value::<protocol::VoiceGrant>(first)
                     .ok().filter(|g| !g.room_id.is_empty() && !g.sfu_url.is_empty() && g.join_token.room_id == g.room_id)
-                    .ok_or_else(|| "The test room response was incomplete.".to_string());
+                    .ok_or_else(|| tr("The test room response was incomplete.").to_string());
                 vec![Action::Event(Event::DoctorRoom(grant))]
             }
             "voice:doctor:error" => vec![Action::Event(Event::DoctorRoom(Err(
-                first["message"].as_str().unwrap_or(tr("The server declined the test room.")).to_string()
+                first["message"].as_str().map_or_else(|| tr("The server declined the test room.").into(), crate::lang::server)
             )))],
             events::VOICE_ROOM_GRANTED => {
                 match serde_json::from_value::<protocol::VoiceGrant>(first) {
@@ -1930,7 +1928,7 @@ impl Session {
             }
             events::VOICE_ROOM_ERROR => {
                 let why = Refusal { voice_room: true, ..Refusal::from_value(&first) };
-                vec![Action::Event(Event::Refused(why.describe(), why))]
+                vec![Action::Event(Event::Refused(why.describe(), why.shown()))]
             }
             events::DM_REQUESTS => {
                 let items = first.get("items").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
@@ -1972,8 +1970,8 @@ impl Session {
                 Err(_) => Vec::new(),
             },
             events::STORAGE_ERROR => {
-                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(tr(crate::storage::REFUSED));
-                vec![Action::Event(Event::StorageError(why.to_string()))]
+                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map_or_else(|| tr(crate::storage::REFUSED).into(), crate::lang::server);
+                vec![Action::Event(Event::StorageError(why))]
             }
             events::SERVER_ROLES => {
                 let list = first
@@ -2315,7 +2313,7 @@ impl Session {
             }
             "browser:state" => vec![Action::Event(Event::Browser(crate::channel_browser::ChannelBrowser::parse(&first)))],
             "browser:room" => vec![Action::Event(Event::BrowserRoom(crate::channel_browser::HostRoom::parse(&first)))],
-            "browser:error" => first["message"].as_str().map(|m| Action::Event(Event::BrowserError(m.into()))).into_iter().collect(),
+            "browser:error" => first["message"].as_str().map(|m| Action::Event(Event::BrowserError(crate::lang::server(m)))).into_iter().collect(),
             events::VOICE_FRAMING => {
                 let n = |k: &str| first.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
                 match (first.get("clientId").and_then(Value::as_str), n("x"), n("y")) {
@@ -2344,11 +2342,11 @@ impl Session {
             }
             events::FRIEND_ERROR => {
                 let refusal = Refusal::from_value(&first);
-                vec![Action::Event(Event::Refused(refusal.describe(), refusal))]
+                vec![Action::Event(Event::Refused(refusal.describe(), refusal.shown()))]
             }
             events::DM_ERROR => {
                 let refusal = Refusal::from_value(&first);
-                vec![Action::Event(Event::Refused(refusal.describe(), refusal))]
+                vec![Action::Event(Event::Refused(refusal.describe(), refusal.shown()))]
             }
             events::DM_OPENED => match serde_json::from_value(first.clone()) {
                 Ok(c) => vec![Action::Event(Event::DirectOpened(Box::new(c)))],
@@ -2371,8 +2369,8 @@ impl Session {
                     message: first
                         .get("message")
                         .and_then(|m| m.as_str())
-                        .unwrap_or_default()
-                        .to_string(),
+                        .map(crate::lang::server)
+                        .unwrap_or_default(),
                     new_device: first
                         .get("newDevice")
                         .and_then(|d| d.get("nickname"))
@@ -2384,12 +2382,12 @@ impl Session {
                 vec![Action::Event(Event::VoiceDropped { reason: "room_leave", toast: None })]
             }
             events::VOICE_KICKED => {
-                let reason = first.get("reason").filter(|r| crate::js::truthy(r)).map(crate::js::string);
+                let reason = first.get("reason").filter(|r| crate::js::truthy(r)).map(|r| crate::lang::server(&crate::js::string(r)));
                 let toast = reason.unwrap_or_else(|| tr("You were disconnected from voice by an admin.").into());
                 vec![Action::Event(Event::VoiceDropped { reason: "kicked", toast: Some(toast) })]
             }
             events::VOICE_ERROR if first.get("type").and_then(Value::as_str) == Some("duplicate_connection") => {
-                let toast = first.get("message").filter(|m| !m.is_null()).map(crate::js::string);
+                let toast = first.get("message").filter(|m| !m.is_null()).map(|m| crate::lang::server(&crate::js::string(m)));
                 vec![Action::Event(Event::VoiceDropped { reason: "duplicate_connection", toast })]
             }
             events::VOICE_STREAM_SET if !crate::js::truthy(&first) => {
@@ -2430,7 +2428,7 @@ impl Session {
                 if self.state == State::Joined {
                     vec![Action::Event(Event::Refused(why, refusal))]
                 } else {
-                    self.fail_with(why, refusal)
+                    self.fail_with(why, refusal.shown())
                 }
             }
             events::CHAT_ERROR => {

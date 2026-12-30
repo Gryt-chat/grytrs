@@ -93,7 +93,7 @@ pub fn upload_error(body: &[u8], status: u16) -> String {
     let data: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
     ["message", "error"]
         .iter()
-        .find_map(|k| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string))
+        .find_map(|k| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()).map(crate::lang::server))
         .unwrap_or_else(|| if raw.trim().is_empty() { format!("HTTP {status}") } else { raw.trim().to_string() })
 }
 

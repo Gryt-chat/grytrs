@@ -217,7 +217,7 @@ pub fn banner_error(status: u16, body: &[u8]) -> String {
     if status == 404 {
         return tr("this server can't take a banner yet").into();
     }
-    let message = serde_json::from_slice::<Value>(body).ok().and_then(|v| Some(v.get("message")?.as_str()?.trim().to_string()));
+    let message = serde_json::from_slice::<Value>(body).ok().and_then(|v| Some(crate::lang::server(v.get("message")?.as_str()?.trim())));
     message.filter(|m| !m.is_empty()).unwrap_or_else(|| trf!("the server refused it (HTTP {status})", status))
 }
 

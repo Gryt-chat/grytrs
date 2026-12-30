@@ -297,7 +297,9 @@ fn thread_json(t: &gryt_core::protocol::Thread) -> Value {
 }
 
 fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
-    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": m.body(), "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to, "edited": m.edited_at.is_some() });
+    let translated = m.is_system_line().then(|| gryt_core::lang::server(m.body()));
+    let body = translated.as_deref().unwrap_or(m.body());
+    let mut out = json!({ "type": "message", "conversation_id": m.conversation_id, "message_id": m.message_id, "sender_id": m.sender_id, "nickname": m.sender_nickname, "text": body, "thread_id": m.thread_id, "created_at": m.created_at, "files": files_json(m, url), "reply_to": m.reply_to, "edited": m.edited_at.is_some() });
     if m.sealed.is_some() {
         let state = m.sealed_state.unwrap_or(SealedState::Opening);
         out["sealed"] = json!(format!("{state:?}").to_lowercase());
@@ -306,14 +308,14 @@ fn message_json(st: &ServerState, m: &Message, url: FileUrl) -> Value {
         if m.sender_id.as_deref() != Some("system") {
             out["links"] = json!(previews::urls(&m.body()));
         }
-        out["blocks"] = markdown::blocks(st, m.body()).unwrap_or(Value::Null);
-        out["draft"] = json!(markdown::draft(st, &m.body()));
+        out["blocks"] = markdown::blocks(st, body).unwrap_or(Value::Null);
+        out["draft"] = json!(markdown::draft(st, body));
     }
     channels::add_sender(st, m, url, &mut out);
     if m.mls_placeholder.is_some() {
         out["placeholder"] = json!(true);
     }
-    out["quote"] = json!(markdown::quote(st, &m.body(), m.files().len()));
+    out["quote"] = json!(markdown::quote(st, body, m.files().len()));
     out["reactions"] = reactions::json(st, m);
     if let Some(p) = &m.poll {
         (out["poll"], out["text"], out["blocks"], out["links"]) = (poll::view(st, &m.conversation_id, p, now_ms()), json!(""), Value::Null, json!([]));

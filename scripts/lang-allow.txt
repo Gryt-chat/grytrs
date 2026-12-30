@@ -244,7 +244,6 @@ crates/gryt-session/src/dns_sd.rs
 "gryt pull <server>"
 "docker compose pull\ndocker compose up -d"
 "Synthetic camera"
-"You{}"
 "{:?} wire {:?} pills {pills:?} caret {} query {:?} hits {}"
 " disabled {} terms {} emoji {}"
 "{} GrytRS {} panicked on thread {thread} at {at}"

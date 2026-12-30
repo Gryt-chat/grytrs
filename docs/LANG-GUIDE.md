@@ -91,7 +91,8 @@ format!("{app}{}", if mine { ", including you" } else { "" })
 if mine { trf!("{app}, including you", app) } else { app }
 ```
 
-When a word in the middle is bold or a link, keep the sentence whole, and split it at the gap when you draw it.
+When a word in the middle is bold or a link, keep the sentence whole with a gap for it. `spans!` fills it like `trf!` and also
+gives the range of each value. On the desktop, `ui::bold_in` draws those bold and `ui::line_with` puts an element in each gap.
 
 ### A list, a number, a date
 
@@ -170,7 +171,8 @@ node scripts/lang.mjs --check                                         broken gap
 - **`settings_index_data.rs` is generated.** Change `scripts/settings-index.ts` to write `msg(...)`, not the file. The search
   should match the translation and the English.
 - **The text macOS and iOS ask for the microphone with** isn't in here. It's in `Info.plist` and needs its own files.
-- **Text the server writes** arrives in English. The apps can only translate it from the kind of message it is.
+- **Text the server writes** arrives in English. Put `lang::server(text)` around it where it's shown. The script collects those
+  sentences from `gryt-server` with the context `server`, and an unknown one shows as it came.
 
 ## The areas
 

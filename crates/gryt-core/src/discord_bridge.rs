@@ -248,7 +248,7 @@ pub fn toggle_off(off: &[String], kind: &str, on: bool) -> Vec<String> {
 pub fn refusal(body: &[u8]) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
-        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string))
+        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(crate::lang::server))
         .unwrap_or_else(|| tr(FAILED).into())
 }
 
