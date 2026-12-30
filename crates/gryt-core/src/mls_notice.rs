@@ -1,5 +1,7 @@
 use crate::trn;
 use crate::lang::{Msg, msg, tr};
+use crate::member_keys::MemberKeyState;
+use crate::peer_pins::Decision;
 use crate::trf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +83,13 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
 
 pub fn key_conflict_line(peer: &str) -> String {
     trf!("Another member on this server shows the same key as {peer}, so this app won't trust it for either. Compare codes with {peer} on a call or in person.", peer)
+}
+
+pub fn dm_line(key: Option<&MemberKeyState>, problems: &Problems, peer: &str) -> Option<(String, Vec<(String, Action)>)> {
+    let changed = key.is_some_and(|k| matches!(k.decision, Decision::Changed { .. }));
+    let conflict = key.is_some_and(MemberKeyState::key_conflict);
+    let text = if conflict { key_conflict_line(peer) } else { notice(None, problems, peer, changed, false)? };
+    Some((text, actions(problems, peer, changed || conflict)))
 }
 
 pub fn actions(problems: &Problems, peer: &str, key_changed: bool) -> Vec<(String, Action)> {
