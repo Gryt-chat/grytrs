@@ -11,6 +11,8 @@ use crate::{icons, pages, ui, ChannelRow, Client, Panel, RailItem, Shared};
 const BAR_HEIGHT: f32 = 60.0;
 const BAR_INSET: f32 = 21.0;
 const DRAWER: f32 = 0.74;
+// The top of every tab, so nothing moves when you switch between them.
+pub const HEADER: f32 = 60.0;
 pub const TAB_SPACE: f32 = BAR_HEIGHT + BAR_INSET + 20.0;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -57,7 +59,7 @@ fn clipped() -> gpui::Div {
     div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap()
 }
 
-pub fn round(id: &'static str, label: &'static str, glyph: &'static str, size: f32, press: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+pub fn round_face(id: &'static str, label: &'static str, glyph: &'static str, size: f32) -> crate::fade::Fade {
     crate::fade::fill(div().id(id).role(gpui::Role::Button).aria_label(label), rgb(t::NEUTRAL_4), rgb(t::NEUTRAL_6))
         .flex()
         .flex_none()
@@ -67,6 +69,10 @@ pub fn round(id: &'static str, label: &'static str, glyph: &'static str, size: f
         .rounded_full()
         .cursor_pointer()
         .child(icons::icon(glyph, size, t::TEXT))
+}
+
+pub fn round(id: &'static str, label: &'static str, glyph: &'static str, size: f32, press: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    round_face(id, label, glyph, size)
         .on_release(cx.listener(move |this, _, _, cx| {
             press(this);
             cx.notify();

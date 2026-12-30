@@ -216,8 +216,8 @@ pub fn page(view: &Shared, servers: &[Server], space: f32, cx: &mut Context<Clie
         .items_center()
         .justify_between()
         .px_4()
-        .pt_2()
-        .pb_1()
+        .mt_2()
+        .h(px(crate::phone_size::HEADER))
         .child(bold(div()).id("notices-title").role(gpui::Role::Heading).text_size(px(28.0)).line_height(px(34.0)).text_color(rgb(t::TEXT)).child(tr("Notifications")))
         .children((!groups.is_empty()).then(|| {
             crate::fade::fill(div().id("notices-clear").role(gpui::Role::Button), gpui::transparent_black(), gpui::transparent_black())

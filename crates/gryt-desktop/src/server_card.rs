@@ -29,7 +29,7 @@ pub fn card(view: &Shared, width: f32, phone: Option<Phone>, cx: &mut Context<Cl
     };
     let warning = if view.failed { Some("Can\u{2019}t reach it") } else if phone.is_some() && view.link != gryt_core::server_ring::Link::Up { Some("Connecting\u{2026}") } else { None };
     let small = t::cupertino() && phone.is_none();
-    let (size, line, height) = if phone.is_some() { (24.0, 30.0, 128.0) } else if small { (15.0, 20.0, 96.0) } else { (t::TEXT_BASE, 24.0, 96.0) };
+    let (size, line, height) = if phone.is_some() { (24.0, 30.0, crate::phone_size::HEADER) } else if small { (15.0, 20.0, 96.0) } else { (t::TEXT_BASE, 24.0, 96.0) };
     let bold = phone.is_some();
     let caret = icons::icon(if bold { icons::CARET_DOWN_BOLD } else { icons::CARET_DOWN_FILL }, if bold { 18.0 } else { 12.0 }, muted_colour);
     let (near, far) = if bold { (Some(caret), None) } else { (None, Some(caret)) };
@@ -54,7 +54,7 @@ pub fn card(view: &Shared, width: f32, phone: Option<Phone>, cx: &mut Context<Cl
         .relative()
         .flex()
         .w_full()
-        .map(|d| if bold { d.p_2() } else if small { d.px_2().py_2() } else { d.p_4() })
+        .map(|d| if bold { d.p_2().h(px(height)) } else if small { d.px_2().py_2() } else { d.p_4() })
         .items_center()
         .gap_2()
         .rounded(px(corner))
@@ -64,7 +64,7 @@ pub fn card(view: &Shared, width: f32, phone: Option<Phone>, cx: &mut Context<Cl
             let r = px(corner);
             let shade = gpui::linear_gradient(180.0, gpui::linear_color_stop(gpui::rgba(0x0000_0010), 0.3), gpui::linear_color_stop(gpui::rgba(0x0000_00b8), 1.0));
             d.h(px(height))
-                .items_end()
+                .when(!bold, |d| d.items_end())
                 .child(gpui::img(art).absolute().inset_0().size_full().rounded(r).object_fit(gpui::ObjectFit::Cover))
                 .children(moving.as_deref().map(|url| div().absolute().inset_0().child(crate::member_card::card_video_faded(url, width / height, "none", move |i| i.rounded(r)))))
                 .child(div().absolute().inset_0().rounded(r).bg(shade))
