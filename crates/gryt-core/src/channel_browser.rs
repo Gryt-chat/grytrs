@@ -2,11 +2,25 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use crate::lang::{Msg, msg};
+
+// Said before someone first uses each browser that is opened, both to whoever opens it and whoever joins.
+pub const WARNING_TITLE: Msg = msg("Only use this with people you trust");
+pub const WARNING: [Msg; 3] = [
+    msg("Don't sign in to private accounts here, and don't type in passwords, codes, or card or bank details."),
+    msg("Whoever runs this server can see what you type, and so can the person who opened a private browser."),
+    msg("They can keep using an account you sign in to, even after you've been shut out."),
+];
+pub const WARNING_GO_ON: Msg = msg("Continue");
+pub const WARNING_LEAVE: Msg = msg("Not now");
+
 // The browser a voice channel has open. A private one has an owner, whose data it shows; a public one is everyone's.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChannelBrowser {
     pub available: bool,
     pub channel: Option<String>,
+    // Tells one opening from the next.
+    pub opened: i64,
     pub host: String,
     pub live: bool,
     pub here: Vec<String>,
@@ -47,6 +61,7 @@ impl ChannelBrowser {
         ChannelBrowser {
             available: v["available"] == true,
             channel: text("channelId"),
+            opened: v["openedAt"].as_i64().unwrap_or(0),
             host: text("hostId").unwrap_or_default(),
             live: v["live"] == true,
             here: list(&v["here"]),
