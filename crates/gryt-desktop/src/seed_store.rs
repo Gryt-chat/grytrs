@@ -1,10 +1,12 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use gryt_core::identity::Identity;
 use gryt_core::identity_backup::{self, Key};
 use gryt_core::seed::{assert_usable_seed, SEED_BYTES};
 
 static SEED: std::sync::Mutex<Option<[u8; SEED_BYTES]>> = std::sync::Mutex::new(None);
 
-const LOCKED: &str = "Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.";
+const LOCKED: Msg = msg("Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.");
 
 #[cfg(not(test))]
 const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
@@ -97,7 +99,7 @@ impl gryt_session::storage::Storage for Store {
 }
 
 fn file(key: &str) -> Result<std::path::PathBuf, String> {
-    let base = crate::local_store::config_base().ok_or("No folder to keep Gryt's files in.")?;
+    let base = crate::local_store::config_base().ok_or(tr("No folder to keep Gryt's files in."))?;
     Ok(base.join("gryt-rs").join(format!("{key}.json")))
 }
 
@@ -108,7 +110,7 @@ pub fn imported_keys() -> Result<Vec<Key>, String> {
     let raw = match cached {
         Some(raw) => raw,
         None => {
-            let raw = read_imported().map_err(|e| format!("Couldn't read your imported identities: {e}"))?;
+            let raw = read_imported().map_err(|e| trf!("Couldn't read your imported identities: {e}", e))?;
             IMPORTED_CACHE.lock().unwrap().get_or_insert(raw).clone()
         }
     };
@@ -154,27 +156,27 @@ fn write_imported(text: Option<&str>) -> Result<(), String> {
             None => security_framework::passwords::delete_generic_password(&crate::accounts::service(), IMPORTED).or_else(|e| if e.code() == NOT_FOUND { Ok(()) } else { Err(e) }),
             Some(t) => security_framework::passwords::set_generic_password(&crate::accounts::service(), IMPORTED, t.as_bytes()),
         };
-        return saved.map_err(|e| format!("Couldn't save your identity to the keychain: {e}"));
+        return saved.map_err(|e| trf!("Couldn't save your identity to the keychain: {e}", e));
     }
     #[cfg(target_os = "linux")]
     if dev_seed_file().is_none() {
-        return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
+        return crate::secret_service::save(IMPORTED, &file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| trf!("Couldn't save your identity: {e}", e));
     }
     #[cfg(windows)]
     if dev_seed_file().is_none() {
-        return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| format!("Couldn't save your identity: {e}"));
+        return crate::dpapi::save(&file(IMPORTED)?, text.map(str::as_bytes), true).map_err(|e| trf!("Couldn't save your identity: {e}", e));
     }
     let path = file(IMPORTED)?;
     let Some(text) = text else {
         return match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Couldn't save your identity: {e}")),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(trf!("Couldn't save your identity: {e}", e)),
             _ => Ok(()),
         };
     };
     let next = path.with_extension("next");
     let _ = std::fs::remove_file(&next);
     write_private(&next, text.as_bytes())?;
-    std::fs::rename(&next, path).map_err(|e| format!("Couldn't save your identity: {e}"))
+    std::fs::rename(&next, path).map_err(|e| trf!("Couldn't save your identity: {e}", e))
 }
 
 // Uncached, for an account that isn't the one in use. iCloud's copy stays: the phone uses it.
@@ -212,9 +214,9 @@ pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         None => write(seed),
         #[cfg(target_os = "linux")]
-        None => crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| format!("Couldn't save your identity: {e}")),
+        None => crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| trf!("Couldn't save your identity: {e}", e)),
         #[cfg(windows)]
-        None => crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| format!("Couldn't save your identity: {e}")),
+        None => crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), true).map_err(|e| trf!("Couldn't save your identity: {e}", e)),
     }?;
     *SEED.lock().unwrap() = Some(*seed);
     Ok(())
@@ -224,7 +226,7 @@ fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
     let next = path.with_extension("next");
     let _ = std::fs::remove_file(&next);
     write_file(&next, seed)?;
-    std::fs::rename(&next, path).map_err(|e| format!("Couldn't save your identity: {e}"))
+    std::fs::rename(&next, path).map_err(|e| trf!("Couldn't save your identity: {e}", e))
 }
 
 fn from_hex(mut text: Vec<u8>) -> Result<[u8; SEED_BYTES], String> {
@@ -235,7 +237,7 @@ fn from_hex(mut text: Vec<u8>) -> Result<[u8; SEED_BYTES], String> {
     wipe(&mut text);
     if !parsed {
         wipe(&mut seed);
-        return Err(LOCKED.into());
+        return Err(tr(LOCKED).into());
     }
     Ok(seed)
 }
@@ -309,19 +311,19 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
     match security_framework::passwords::get_generic_password(&crate::accounts::service(), ACCOUNT) {
         Ok(text) => from_hex(text).map(Some),
         Err(e) if e.code() == NOT_FOUND => Ok(None),
-        Err(_) => Err(LOCKED.into()),
+        Err(_) => Err(tr(LOCKED).into()),
     }
 }
 
 #[cfg(target_os = "macos")]
 fn write(seed: &[u8]) -> Result<(), String> {
     security_framework::passwords::set_generic_password(&crate::accounts::service(), ACCOUNT, to_hex(seed).as_bytes())
-        .map_err(|e| format!("Couldn't save your identity to the keychain: {e}"))
+        .map_err(|e| trf!("Couldn't save your identity to the keychain: {e}", e))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn path() -> Result<std::path::PathBuf, String> {
-    let base = crate::local_store::config_base().ok_or("No folder to keep your identity in.")?;
+    let base = crate::local_store::config_base().ok_or(tr("No folder to keep your identity in."))?;
     Ok(base.join("gryt-rs").join("identity-seed"))
 }
 
@@ -331,14 +333,14 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
         Ok(found) => found.map(from_hex).transpose(),
         Err(e) => {
             eprintln!("seed     {e}");
-            Err(LOCKED.into())
+            Err(tr(LOCKED).into())
         }
     }
 }
 
 #[cfg(target_os = "linux")]
 fn write(seed: &[u8]) -> Result<(), String> {
-    crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| format!("Couldn't save your identity: {e}"))
+    crate::secret_service::save(ACCOUNT, &path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| trf!("Couldn't save your identity: {e}", e))
 }
 
 #[cfg(windows)]
@@ -347,21 +349,21 @@ fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
         Ok(found) => found.map(from_hex).transpose(),
         Err(e) => {
             eprintln!("seed     {e}");
-            Err(LOCKED.into())
+            Err(tr(LOCKED).into())
         }
     }
 }
 
 #[cfg(windows)]
 fn write(seed: &[u8]) -> Result<(), String> {
-    crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| format!("Couldn't save your identity: {e}"))
+    crate::dpapi::save(&path()?, Some(to_hex(seed).as_bytes()), false).map_err(|e| trf!("Couldn't save your identity: {e}", e))
 }
 
 fn read_file(path: &std::path::Path) -> Result<Option<[u8; SEED_BYTES]>, String> {
     match std::fs::read(path) {
         Ok(text) => from_hex(text).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(LOCKED.into()),
+        Err(_) => Err(tr(LOCKED).into()),
     }
 }
 
@@ -370,7 +372,7 @@ fn write_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
 }
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("Couldn't save your identity: {e}");
+    let fail = |e: std::io::Error| trf!("Couldn't save your identity: {e}", e);
     std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(fail)?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -394,7 +396,7 @@ mod tests {
     fn hex_round_trips_and_junk_is_locked_not_replaced() {
         let seed = generate_seed();
         assert_eq!(from_hex(to_hex(&seed).as_bytes().to_vec()).unwrap(), seed);
-        assert_eq!(from_hex(b"zz".to_vec()).unwrap_err(), LOCKED);
-        assert_eq!(from_hex(b"0102".to_vec()).unwrap_err(), LOCKED);
+        assert_eq!(from_hex(b"zz".to_vec()).unwrap_err(), tr(LOCKED));
+        assert_eq!(from_hex(b"0102".to_vec()).unwrap_err(), tr(LOCKED));
     }
 }

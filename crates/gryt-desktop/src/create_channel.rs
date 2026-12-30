@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -248,7 +249,7 @@ pub fn dialog(
             .filter(|r| r.item.kind == gryt_core::sidebar::Kind::Folder)
             .map(|r| {
                 let label = r.item.label.clone().unwrap_or_default();
-                let label = if label.is_empty() { "Folder".into() } else { label };
+                let label = if label.is_empty() { tr("Folder").into() } else { label };
                 (r.item.id, label)
             })
             .collect();
@@ -280,11 +281,11 @@ pub fn dialog(
                         .text_size(px(t::TEXT_BASE))
                         .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("Create channel"),
+                        .child(tr("Create channel")),
                 )
                 .child(
                     ui::icon_button("create-close", Tone::Ghost, Size::XSmall)
-                        .aria_label("Close")
+                        .aria_label(tr("Close"))
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
                         .on_release(
                             cx.listener(|this, _, window, cx| {
@@ -299,14 +300,14 @@ pub fn dialog(
                 .mt(px(-8.0))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child("Set it up here \u{2014} the channel is created only when you hit Create."),
+                .child(tr("Set it up here \u{2014} the channel is created only when you hit Create.")),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("Channel name", false))
+                .child(field_label(tr("Channel name"), false))
                 .child(name.clone()),
         )
         .child(
@@ -314,7 +315,7 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("Channel type", false))
+                .child(field_label(tr("Channel type"), false))
                 .child(kind_picker(
                     kind,
                     "kind",
@@ -332,7 +333,7 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("Tags", true))
+                .child(field_label(tr("Tags"), true))
                 .child(crate::forum_tags::field(
                     view,
                     crate::forum_tags::Owner::Create,
@@ -349,14 +350,14 @@ pub fn dialog(
             .map(|(_, label)| label.clone())
             .unwrap_or_else(|| "No folder".to_string());
         let mut options: Vec<(String, Option<String>)> =
-            vec![("No folder".to_string(), None)];
+            vec![(tr("No folder").to_string(), None)];
         options.extend(folders.iter().map(|(id, l)| (l.clone(), Some(id.clone()))));
         card = card.child(
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("Folder", false))
+                .child(field_label(tr("Folder"), false))
                 .child(menu(
                     "select-folder",
                     chosen,
@@ -385,7 +386,7 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("Default notifications", false))
+                .child(field_label(tr("Default notifications"), false))
                 .child(menu_large(
                     "select-level",
                     level_label,
@@ -408,7 +409,7 @@ pub fn dialog(
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::NEUTRAL_11))
                         .child(
-                            "What members get from this channel until they pick their own level for it.",
+                            tr("What members get from this channel until they pick their own level for it."),
                         ),
                 ),
         )
@@ -417,7 +418,7 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(field_label("Description", true))
+                .child(field_label(tr("Description"), true))
                 .child(description.clone()),
         )
         .child(
@@ -429,7 +430,7 @@ pub fn dialog(
                 .mt_1()
                 .child(
                     ui::button("create-cancel", Tone::Neutral, Size::Small)
-                        .child(crate::ui::lift("Cancel"))
+                        .child(crate::ui::lift(tr("Cancel")))
                         .on_release(
                             cx.listener(|this, _, window, cx| {
                                 this.close_create_channel(window, cx);
@@ -440,7 +441,7 @@ pub fn dialog(
                 .child(
                     ui::button("create-go", Tone::Primary, Size::Small)
                         .map(|b| if can_create { b } else { ui::off(b) })
-                        .child(crate::ui::lift("Create channel"))
+                        .child(crate::ui::lift(tr("Create channel")))
                         .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 if can_create {

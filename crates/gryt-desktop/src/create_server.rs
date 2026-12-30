@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::add_server::Step;
 use crate::embedded_server as es;
 use crate::theme::{rgb, rgba};
@@ -41,7 +42,7 @@ static CREATED: Mutex<Option<Result<es::State, String>>> = Mutex::new(None);
 static PENDING_ICON: Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(Vec::new());
 
 pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
-    c.host_name.update(cx, |f, cx| f.set_text_quietly(h::DEFAULT_NAME, cx));
+    c.host_name.update(cx, |f, cx| f.set_text_quietly(tr(h::DEFAULT_NAME), cx));
     c.host_port.update(cx, |f, cx| f.set_text_quietly("", cx));
     if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
         s.step = Step::Host;
@@ -141,7 +142,7 @@ fn upload_pending_icon(c: &Client) {
         println!("icon     {host} {:?}", sent.as_ref().map(|r| r.status));
         if !sent.is_ok_and(|r| (200..300).contains(&r.status)) {
             let mut st = shared.lock().expect("ui state");
-            toasts::push(&mut st, toasts::line("server-icon", gryt_core::picture_crop::ICON_FAILED, toasts::Tone::Bad, crate::now_ms()));
+            toasts::push(&mut st, toasts::line("server-icon", tr(gryt_core::picture_crop::ICON_FAILED), toasts::Tone::Bad, crate::now_ms()));
             crate::wake();
         }
     });
@@ -160,7 +161,7 @@ pub fn press_create(c: &mut Client, cx: &mut Context<Client>) {
         return;
     }
     if name.is_empty() || d.port != PortState::Free {
-        let why = if name.is_empty() { h::NAME_FIRST } else { h::PORT_FIRST };
+        let why = if name.is_empty() { tr(h::NAME_FIRST) } else { tr(h::PORT_FIRST) };
         return toasts::push(&mut st, toasts::line("create-server", why, toasts::Tone::Plain, crate::now_ms()));
     }
     d.creating = true;
@@ -284,7 +285,7 @@ pub fn community_chip(cx: &mut Context<Client>) -> AnyElement {
                 .bg(rgb(t::SURFACE_HOVER))
                 .text_size(px(t::TEXT_SM))
                 .child(div().flex().items_center().justify_center().size(px(26.0)).rounded_full().bg(rgba(t::ACCENT_A3)).child(icons::icon(icons::HAND_WAVING_FILL, 14.0, t::ACCENT_11)))
-                .child(h::COMMUNITY_CHIP)
+                .child(tr(h::COMMUNITY_CHIP))
                 .on_release(cx.listener(|this, _, window, cx| {
                     go(this, Step::Join, cx);
                     this.add_address.update(cx, |f, cx| f.set_text(gryt_core::add_server::OFFICIAL_SERVER_HOST, window, cx));
@@ -313,7 +314,7 @@ pub fn choose(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
                 .gap_1()
                 .text_size(px(t::TEXT_XS))
                 .child(h::already_running(running))
-                .child(div().id("manage-hosted").cursor_pointer().underline().child(h::MANAGE_IN_SETTINGS).on_release(cx.listener(|this, _, _, cx| {
+                .child(div().id("manage-hosted").cursor_pointer().underline().child(tr(h::MANAGE_IN_SETTINGS)).on_release(cx.listener(|this, _, _, cx| {
                     crate::add_server::close(this);
                     this.open_user_settings("servers/my-servers");
                     cx.notify();
@@ -349,7 +350,7 @@ fn picture_button(seed: &str, creating: bool, side: f32, cx: &mut Context<Client
         .size(px(side))
         .cursor_pointer()
         .role(gpui::Role::Button)
-        .aria_label("Choose a server picture")
+        .aria_label(tr("Choose a server picture"))
         .tooltip(ui::tip(gryt_core::picture_crop::best_size(&gryt_core::picture_crop::SERVER_ICON)))
         .child(gpui::img(image).size_full().rounded(px(t::radius_md())))
         .child(
@@ -373,17 +374,17 @@ fn picture_button(seed: &str, creating: bool, side: f32, cx: &mut Context<Client
 fn port_line(state: PortState) -> AnyElement {
     let line = |text: &'static str, ink: u32| div().text_size(px(t::TEXT_XS)).text_color(rgb(ink)).child(text);
     match state {
-        PortState::Free => div().flex().items_center().gap_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_11)).child(icons::icon(icons::CHECK_CIRCLE_FILL, 13.0, t::SUCCESS_11)).child(h::PORT_AVAILABLE).into_any_element(),
-        PortState::Taken => line(h::PORT_TAKEN, t::DANGER_11).into_any_element(),
-        PortState::Invalid => line(h::PORT_INVALID, t::DANGER_11).into_any_element(),
-        PortState::Loading => line(h::PORT_CHECKING, t::NEUTRAL_11).into_any_element(),
+        PortState::Free => div().flex().items_center().gap_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_11)).child(icons::icon(icons::CHECK_CIRCLE_FILL, 13.0, t::SUCCESS_11)).child(tr(h::PORT_AVAILABLE)).into_any_element(),
+        PortState::Taken => line(tr(h::PORT_TAKEN), t::DANGER_11).into_any_element(),
+        PortState::Invalid => line(tr(h::PORT_INVALID), t::DANGER_11).into_any_element(),
+        PortState::Loading => line(tr(h::PORT_CHECKING), t::NEUTRAL_11).into_any_element(),
     }
 }
 
 pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let Some(d) = view.add_server.as_ref().map(|s| s.draft.clone()) else { return div().into_any_element() };
     let name = name_of(c, cx);
-    let seed = if name.is_empty() { h::DEFAULT_NAME.to_string() } else { name.clone() };
+    let seed = if name.is_empty() { tr(h::DEFAULT_NAME).to_string() } else { name.clone() };
     let progress = es::progress();
     let col = 40.0;
     let mut body = div()
@@ -401,7 +402,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(div().w(px(col)).flex_none().text_right().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::PORT_LABEL))
+                        .child(div().w(px(col)).flex_none().text_right().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(h::PORT_LABEL)))
                         .child(div().flex().items_center().gap_3().child(div().w(px(112.0)).flex_none().child(c.host_port.clone())).child(port_line(d.port))),
                 ),
         )
@@ -413,7 +414,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                 .gap_2()
                 .cursor_pointer()
                 .child(crate::ui::checkbox("create-lan-box", d.lan))
-                .child(div().text_size(px(t::TEXT_SM)).child(h::LAN_CHECKBOX))
+                .child(div().text_size(px(t::TEXT_SM)).child(tr(h::LAN_CHECKBOX)))
                 .on_release(cx.listener(|this, _, _, cx| {
                     if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut().filter(|s| !s.draft.creating) {
                         s.draft.lan = !s.draft.lan;
@@ -438,7 +439,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                 div().flex().justify_end().child(
                     ui::button("create-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
                         .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
-                        .child(h::DISMISS)
+                        .child(tr(h::DISMISS))
                         .on_release(cx.listener(|this, _, _, cx| {
                             if let Some(s) = this.shared.lock().expect("ui state").add_server.as_mut() {
                                 s.draft.error.clear();
@@ -450,9 +451,9 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
             .into_any_element()
     }));
     if cfg!(windows) && d.creating && d.since.is_some_and(|s| s.elapsed() >= Duration::from_secs(5)) {
-        body = body.child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(h::WINDOWS_NETWORK));
+        body = body.child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::NEUTRAL_11)).child(tr(h::WINDOWS_NETWORK)));
     }
-    let label = if d.creating { progress.unwrap_or_else(|| h::CREATING.into()) } else { h::CREATE.into() };
+    let label = if d.creating { progress.unwrap_or_else(|| tr(h::CREATING).into()) } else { tr(h::CREATE).into() };
     let size = crate::server_program::download_mb().filter(|_| !d.creating).map(|mb| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(h::downloads(mb)));
     body.child(
         div().flex().items_center().justify_end().gap_3().children(size).child(

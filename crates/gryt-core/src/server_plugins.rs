@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -42,11 +44,11 @@ pub fn announced(plugins: &Value) -> Vec<Announced> {
 
 pub fn describe_capability(c: &str) -> String {
     match c {
-        "messages:read" => "Reads every message you send in a channel".into(),
-        "members:read" => "Sees when you join or leave, and the invite you used".into(),
-        "moderation" => "Can kick you, ban you, and delete your messages".into(),
-        "messaging" => "Talks to a copy of itself in people's Gryt apps".into(),
-        other => format!("{other} \u{2014} this Gryt is too old to say what that means"),
+        "messages:read" => tr("Reads every message you send in a channel").into(),
+        "members:read" => tr("Sees when you join or leave, and the invite you used").into(),
+        "moderation" => tr("Can kick you, ban you, and delete your messages").into(),
+        "messaging" => tr("Talks to a copy of itself in people's Gryt apps").into(),
+        other => trf!("{other} \u{2014} this Gryt is too old to say what that means", other),
     }
 }
 
@@ -65,32 +67,32 @@ pub fn title(host: &str) -> String {
     format!("What {} runs", if host.is_empty() { "this server" } else { host })
 }
 
-pub const INTRO: &str =
-    "Plugins run inside the server, so they see what goes through it. Whoever runs this server chose these.";
-pub const NOTHING_NAMED: &str = "This server has not named any plugins.";
-pub const MISSING_BODY: &str =
-    "Everything here works without them. You will just not see whatever they add.";
-pub const NOT_INSTALLED: &str = " \u{b7} not installed here";
-pub const ASKED_NOTHING: &str = "Asked for nothing, so it only sees what the server tells it.";
-pub const NO_ADDRESS: &str = "Whoever runs the server knows where this came from.";
+pub const INTRO: Msg =
+    msg("Plugins run inside the server, so they see what goes through it. Whoever runs this server chose these.");
+pub const NOTHING_NAMED: Msg = msg("This server has not named any plugins.");
+pub const MISSING_BODY: Msg =
+    msg("Everything here works without them. You will just not see whatever they add.");
+pub const NOT_INSTALLED: Msg = msg(" \u{b7} not installed here");
+pub const ASKED_NOTHING: Msg = msg("Asked for nothing, so it only sees what the server tells it.");
+pub const NO_ADDRESS: Msg = msg("Whoever runs the server knows where this came from.");
 
 pub fn missing_heading(n: usize) -> String {
     if n == 1 {
-        "One of these has a part you do not have".into()
+        tr("One of these has a part you do not have").into()
     } else {
         format!("{n} of these have parts you do not have")
     }
 }
 
 pub fn link_label(missing: bool) -> &'static str {
-    if missing { "Where to get it" } else { "Read about it" }
+    if missing { tr("Where to get it") } else { tr("Read about it") }
 }
 
 pub const MAX_PANEL_TITLE: usize = 48;
 pub const MAX_PANEL_ROWS: usize = 20;
 pub const MAX_PANEL_LABEL: usize = 48;
 pub const MAX_PANEL_VALUE: usize = 64;
-pub const NOTHING_TO_SHOW: &str = "Nothing to show.";
+pub const NOTHING_TO_SHOW: Msg = msg("Nothing to show.");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {

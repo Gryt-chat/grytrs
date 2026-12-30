@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+
 pub const THUMBS: usize = 6;
 
 pub const PINNED_SHOWN: usize = 5;
@@ -20,7 +22,7 @@ pub fn shared_files(messages: &[crate::protocol::Message]) -> Vec<crate::protoco
     messages.iter().rev().flat_map(|m| m.files().to_vec()).collect()
 }
 
-pub const NO_FILES: &str = "Nothing shared that this device has.";
+pub const NO_FILES: Msg = msg("Nothing shared that this device has.");
 
 pub fn members_detail(members: usize) -> String {
     format!("{} with you", members + 1)
@@ -29,7 +31,7 @@ pub fn members_detail(members: usize) -> String {
 pub fn pinned_text(text: Option<&str>) -> &str {
     match text {
         Some(t) if !t.trim().is_empty() => t,
-        _ => "Attachment",
+        _ => tr("Attachment"),
     }
 }
 
@@ -41,19 +43,19 @@ pub fn encrypting_detail(done: usize, total: usize) -> String {
     format!("{done} of {total}")
 }
 
-pub const SEARCH_LABEL: &str = "Search in this chat";
-pub const CODES_LABEL: &str = "Compare codes";
-pub const CODES_COMPARED: &str = "Compared";
-pub const IMPORT_LABEL: &str = "Import from Discord";
-pub const ENCRYPTING_LABEL: &str = "Encrypting older messages";
-pub const HIDE_LABEL: &str = "Hide conversation";
-pub const FULL_CARD_LABEL: &str = "Full card";
-pub const SHOW_LESS_LABEL: &str = "Show less";
+pub const SEARCH_LABEL: Msg = msg("Search in this chat");
+pub const CODES_LABEL: Msg = msg("Compare codes");
+pub const CODES_COMPARED: Msg = msg("Compared");
+pub const IMPORT_LABEL: Msg = msg("Import from Discord");
+pub const ENCRYPTING_LABEL: Msg = msg("Encrypting older messages");
+pub const HIDE_LABEL: Msg = msg("Hide conversation");
+pub const FULL_CARD_LABEL: Msg = msg("Full card");
+pub const SHOW_LESS_LABEL: Msg = msg("Show less");
 
-pub const GROUP_NOTE: &str = "Anybody here can rename it or add people.";
-pub const EDIT_GROUP_LABEL: &str = "Edit group";
-pub const ADD_LABEL: &str = "Add someone";
-pub const LEAVE_LABEL: &str = "Leave group";
+pub const GROUP_NOTE: Msg = msg("Anybody here can rename it or add people.");
+pub const EDIT_GROUP_LABEL: Msg = msg("Edit group");
+pub const ADD_LABEL: Msg = msg("Add someone");
+pub const LEAVE_LABEL: Msg = msg("Leave group");
 
 #[cfg(test)]
 mod tests {

@@ -79,6 +79,13 @@ final class SeedTests: XCTestCase {
         XCTAssertEqual(stored(synced: true), hex(two))
     }
 
+    func testANewSeedReplacesADamagedBackup() throws {
+        try needsKeychain()
+        XCTAssertEqual(add(Data("not hex".utf8), synced: true), errSecSuccess)
+        XCTAssertEqual(storage.putSeed(one), errSecSuccess)
+        XCTAssertEqual(stored(synced: true), hex(one))
+    }
+
     func testRestoringFromWordsReplacesBoth() throws {
         try needsKeychain()
         XCTAssertEqual(storage.putSeed(one), errSecSuccess)

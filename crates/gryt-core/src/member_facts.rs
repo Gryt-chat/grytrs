@@ -1,3 +1,6 @@
+use crate::lang::tr;
+use crate::trf;
+
 pub fn built_in_rank(role_id: &str) -> Option<i64> {
     match role_id {
         "owner" => Some(100),
@@ -54,9 +57,9 @@ impl Tier {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tier::Account => "Gryt account",
-            Tier::Local => "No account",
-            Tier::Bot => "Bot",
+            Tier::Account => tr("Gryt account"),
+            Tier::Local => tr("No account"),
+            Tier::Bot => tr("Bot"),
         }
     }
 
@@ -67,11 +70,11 @@ impl Tier {
 
 pub fn describe_renames(count: Option<i64>, at: Option<&str>, now_ms: i64, date: &dyn Fn(i64) -> String) -> Option<String> {
     let count = count.filter(|c| *c >= 1)?;
-    let times = if count == 1 { "Renamed once".to_string() } else { format!("Renamed {count} times") };
+    let times = if count == 1 { tr("Renamed once").to_string() } else { format!("Renamed {count} times") };
     let Some(when) = at.and_then(crate::protocol::iso_to_ms) else { return Some(times) };
     let minutes = (now_ms - when).div_euclid(60_000);
     if minutes < 60 {
-        return Some(format!("{times}, last just now"));
+        return Some(trf!("{times}, last just now", times));
     }
     let hours = minutes / 60;
     if hours < 24 {

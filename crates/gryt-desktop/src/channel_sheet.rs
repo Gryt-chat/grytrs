@@ -25,7 +25,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let body = match page {
         Page::About => {
             let about = crate::emoji::shortcodes(channel.description.trim()).into_owned();
-            let name = div().flex().items_center().gap_2().child(crate::channel_look::glyph(channel, 20.0, crate::poster::tint(channel).unwrap_or(t::TEXT))).child(bold(20.0).min_w(px(0.0)).truncate().child(crate::emoji::shortcodes(&channel.name).into_owned()));
+            let name = div().flex().items_center().gap_2().child(crate::channel_look::glyph(channel, 20.0, crate::poster::tint(channel).unwrap_or(t::TEXT))).child(bold(20.0).min_w(px(0.0)).truncate().child(crate::chat::channel_name(&channel.name, &view.http_base(), false)));
             let rows = vec![
                 row("sheet-pins", icons::PINNED_MESSAGES, tr("Pinned messages"), |c, _, _| {
                     close(c);

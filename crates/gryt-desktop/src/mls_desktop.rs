@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -194,7 +196,7 @@ pub fn files() -> Arc<dyn gryt_session::storage::Storage> {
 
 impl gryt_session::storage::Storage for Files {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
-        match std::fs::read(dir().ok_or("No folder for Gryt's files.")?.join(key)) {
+        match std::fs::read(dir().ok_or(tr("No folder for Gryt's files."))?.join(key)) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
@@ -202,12 +204,12 @@ impl gryt_session::storage::Storage for Files {
     }
 
     fn put(&self, key: &str, value: &[u8]) -> Result<(), String> {
-        let path = dir().ok_or("No folder for Gryt's files.")?.join(key);
+        let path = dir().ok_or(tr("No folder for Gryt's files."))?.join(key);
         crate::local_store::write_private(&path, value).map_err(|e| e.to_string())
     }
 
     fn delete(&self, key: &str) -> Result<(), String> {
-        match std::fs::remove_file(dir().ok_or("No folder for Gryt's files.")?.join(key)) {
+        match std::fs::remove_file(dir().ok_or(tr("No folder for Gryt's files."))?.join(key)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         }
@@ -358,11 +360,11 @@ impl Store {
         if let Some(last) = self.archive.messages(conversation_id).last() {
             let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
             let voice = last.text.trim().is_empty() && last.attachments.iter().flatten().any(|(_, f)| f["voice"].is_object());
-            let text = if voice { gryt_core::voice_note::LINE } else { &last.text };
+            let text = if voice { tr(gryt_core::voice_note::LINE) } else { &last.text };
             let mut line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, text, has_files, Some(&st.me));
             if let Some(by) = last.shared_by.as_ref().filter(|by| **by != last.sender_id && !line.is_empty()) {
                 let by = Some(name(by)).filter(|n| !n.is_empty()).unwrap_or_else(|| "them".into());
-                line = format!("{line} (shared by {by})");
+                line = trf!("{line} (shared by {by})", line, by);
             }
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
@@ -663,7 +665,7 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
             None
         }
         Err(e) if e.code == "offline" => {
-            send_toast(shared, Some(("Offline. Your message goes when the connection is back.", crate::toasts::Tone::Plain)));
+            send_toast(shared, Some((tr("Offline. Your message goes when the connection is back."), crate::toasts::Tone::Plain)));
             Some((f, content))
         }
         Err(e) => {
@@ -801,7 +803,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 store = Some(s);
                             }
                             Err(e) => {
-                                status(&shared, format!("Encrypted messages: {e}"));
+                                status(&shared, trf!("Encrypted messages: {e}", e));
                                 shared.lock().expect("ui state").dm_archive_failed = true;
                                 unopened = Some((scope.clone(), me.clone()));
                                 crate::wake();
@@ -816,7 +818,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Ok(identity) = crate::seed_store::identity_for(&seed, &scope) {
                         let mut ids = own_ids();
                         match member_keys::id_to_sign(&mut ids, &scope, &identity.public_jwk().thumbprint(), &me) {
-                            Err(e) => status(&shared, format!("Encrypted messages: {e}")),
+                            Err(e) => status(&shared, trf!("Encrypted messages: {e}", e)),
                             Ok(member) => {
                                 save_own_ids(&ids);
                                 let now = now_ms() / 1000;
@@ -963,12 +965,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                     crate::toasts::push(&mut st, crate::toasts::Toast {
                                         id: format!("history-ask-{conversation_id}-{from}"),
                                         text: gryt_core::mls_notice::ask_card_text(&name),
-                                        action: Some(("Not now".into(), crate::toasts::Action::NotNow)),
+                                        action: Some((tr("Not now").into(), crate::toasts::Action::NotNow)),
                                         until: i64::MAX,
                                         tone: crate::toasts::Tone::Plain,
                                         stacked: true,
                                         close: false,
-                                        second: Some(("Send my copy".into(), crate::toasts::Action::SendHistory { host, conversation_id, to: from, name })),
+                                        second: Some((tr("Send my copy").into(), crate::toasts::Action::SendHistory { host, conversation_id, to: from, name })),
                                         place: None,
                                         icon: None,
                                     });
@@ -1070,12 +1072,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 }
                 Job::Import { conversation_id, content, attachment_ids, done } => {
                     let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
-                        let _ = done.send(Err("Encrypted messages aren't ready on this server yet.".into()));
+                        let _ = done.send(Err(tr("Encrypted messages aren't ready on this server yet.").into()));
                         continue;
                     };
                     let peer = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned());
                     let (Some(peer), false) = (peer, s.lock().expect("archive").failed) else {
-                        let _ = done.send(Err("This conversation isn't ready to send to.".into()));
+                        let _ = done.send(Err(tr("This conversation isn't ready to send to.").into()));
                         continue;
                     };
                     let mut f = Flight::for_content(&conversation_id, &peer, &content, None, &attachment_ids);
@@ -1263,7 +1265,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         Some(s) => {
                             let mut s = s.lock().expect("archive");
                             if s.failed {
-                                Err("This device's message archive isn't open.".to_string())
+                                Err(tr("This device's message archive isn't open.").to_string())
                             } else {
                                 for r in &records {
                                     if let Some(m) = gryt_core::pairing_history::from_record(r) {
@@ -1313,15 +1315,15 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 }
                 Job::Send { conversation_id, content, attachment_ids } => {
                     let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
-                        status(&shared, "Encrypted messages aren't ready on this server yet.".into());
+                        status(&shared, tr("Encrypted messages aren't ready on this server yet.").into());
                         continue;
                     };
                     if s.lock().expect("archive").failed {
-                        send_toast(&shared, Some(("Not sent. Your local history won't open, so nothing is sent until it does.", crate::toasts::Tone::Bad)));
+                        send_toast(&shared, Some((tr("Not sent. Your local history won't open, so nothing is sent until it does."), crate::toasts::Tone::Bad)));
                         continue;
                     }
                     let Some(peer) = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()) else {
-                        status(&shared, "Couldn't tell who this conversation is with.".into());
+                        status(&shared, tr("Couldn't tell who this conversation is with.").into());
                         continue;
                     };
                     let_in::store().wrote(&shared.lock().expect("ui state").host.clone(), &conversation_id);

@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde::Deserialize;
 
 use crate::protocol::Attachment;
@@ -91,7 +93,7 @@ pub fn count_chip(n: i64) -> String {
 }
 
 pub fn section_label(people: bool, n: usize) -> String {
-    format!("{} \u{2014} {n}", if people { "People" } else { "Messages" })
+    format!("{} \u{2014} {n}", if people { tr("People") } else { tr("Messages") })
 }
 
 pub fn is_empty_message(report: &MessageReport) -> bool {
@@ -152,9 +154,9 @@ impl UserAction {
 
     pub fn toast(self) -> &'static str {
         match self {
-            UserAction::Dismiss => "Report dismissed",
-            UserAction::Kick => "User kicked",
-            UserAction::Ban => "User banned",
+            UserAction::Dismiss => tr("Report dismissed"),
+            UserAction::Kick => tr("User kicked"),
+            UserAction::Ban => tr("User banned"),
         }
     }
 }
@@ -192,9 +194,9 @@ pub fn apply_resolved(list: &mut Vec<MessageReport>, message_id: &str, action: O
 
 pub fn resolved_toast(action: Option<MessageAction>, was_unverified: bool, deleted: i64) -> Option<String> {
     match action? {
-        MessageAction::DeleteAllAndBan => Some(format!("User banned & {deleted} messages deleted")),
-        MessageAction::Approve => Some("Report dismissed".to_string()),
-        MessageAction::Delete => Some(if was_unverified { "Report closed" } else { "Message deleted" }.to_string()),
+        MessageAction::DeleteAllAndBan => Some(trf!("User banned & {deleted} messages deleted", deleted)),
+        MessageAction::Approve => Some(tr("Report dismissed").to_string()),
+        MessageAction::Delete => Some(if was_unverified { tr("Report closed") } else { tr("Message deleted") }.to_string()),
     }
 }
 
@@ -216,68 +218,68 @@ pub fn confirm_kind(action: MessageAction, unverified: bool) -> Confirm {
 impl Confirm {
     pub fn title(self) -> &'static str {
         match self {
-            Confirm::Ban => "Delete all messages & ban user?",
-            Confirm::Close => "Close this report?",
-            Confirm::Delete => "Delete this message?",
+            Confirm::Ban => tr("Delete all messages & ban user?"),
+            Confirm::Close => tr("Close this report?"),
+            Confirm::Delete => tr("Delete this message?"),
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Confirm::Ban => "Delete All & Ban",
-            Confirm::Close => "Close Report",
-            Confirm::Delete => "Delete Message",
+            Confirm::Ban => tr("Delete All & Ban"),
+            Confirm::Close => tr("Close Report"),
+            Confirm::Delete => tr("Delete Message"),
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
             Confirm::Ban => "",
-            Confirm::Close => "This closes the report. The message itself stays untouched. It's end-to-end encrypted, so only the people in that conversation have a copy.",
-            Confirm::Delete => "This will permanently delete this reported message. This cannot be undone.",
+            Confirm::Close => tr("This closes the report. The message itself stays untouched. It's end-to-end encrypted, so only the people in that conversation have a copy."),
+            Confirm::Delete => tr("This will permanently delete this reported message. This cannot be undone."),
         }
     }
 }
 
 pub fn ban_description(sender: Option<&str>) -> [String; 5] {
     [
-        "This will permanently delete ".to_string(),
+        tr("This will permanently delete ").to_string(),
         "all messages".to_string(),
         " from ".to_string(),
         sender.filter(|s| !s.is_empty()).unwrap_or("this user").to_string(),
-        " across every channel and ban them from the server. This cannot be undone.".to_string(),
+        tr(" across every channel and ban them from the server. This cannot be undone.").to_string(),
     ]
 }
 
 pub fn user_confirm_title(action: UserAction, name: &str) -> String {
-    format!("{} {name}?", if action == UserAction::Ban { "Ban" } else { "Kick" })
+    format!("{} {name}?", if action == UserAction::Ban { tr("Ban") } else { tr("Kick") })
 }
 
 pub fn user_confirm_description(action: UserAction) -> String {
     let first = if action == UserAction::Ban {
-        "They are removed and cannot rejoin. Their messages stay where they are \u{2014} delete those from the message queue or their profile if they should go too."
+        tr("They are removed and cannot rejoin. Their messages stay where they are \u{2014} delete those from the message queue or their profile if they should go too.")
     } else {
-        "They are removed now and can rejoin. Their messages stay where they are."
+        tr("They are removed now and can rejoin. Their messages stay where they are.")
     };
-    format!("{first} Every open report about them is closed either way.")
+    trf!("{first} Every open report about them is closed either way.", first)
 }
 
 pub fn delete_tooltip(unverified: bool) -> &'static str {
-    if unverified { "Close this report" } else { "Delete this message" }
+    if unverified { tr("Close this report") } else { tr("Delete this message") }
 }
 
-pub const TITLE: &str = "Reports";
-pub const INTRO: &str =
-    "Reported messages, and people reported for something with no single message behind it.";
-pub const NONE_PENDING: &str = "No pending reports";
-pub const TRY_AGAIN: &str = "Try again";
-pub const NOT_CONNECTED: &str = "Not connected to this server.";
-pub const JOIN_AGAIN: &str = "Join this server again to see its reports.";
-pub const LOAD_FAILED: &str = "Couldn't load the reports.";
-pub const LOST: &str = "Lost the connection to this server.";
-pub const EMPTY_MESSAGE: &str = "(empty message)";
-pub const UNVERIFIED_CHIP: &str = "Reporter\u{2019}s copy, unverified";
-pub const UNVERIFIED_TIP: &str = "This came from an encrypted DM, so the server never had a copy. It's what the reporter's app says the message was.";
+pub const TITLE: Msg = msg("Reports");
+pub const INTRO: Msg =
+    msg("Reported messages, and people reported for something with no single message behind it.");
+pub const NONE_PENDING: Msg = msg("No pending reports");
+pub const TRY_AGAIN: Msg = msg("Try again");
+pub const NOT_CONNECTED: Msg = msg("Not connected to this server.");
+pub const JOIN_AGAIN: Msg = msg("Join this server again to see its reports.");
+pub const LOAD_FAILED: Msg = msg("Couldn't load the reports.");
+pub const LOST: Msg = msg("Lost the connection to this server.");
+pub const EMPTY_MESSAGE: Msg = msg("(empty message)");
+pub const UNVERIFIED_CHIP: Msg = msg("Reporter\u{2019}s copy, unverified");
+pub const UNVERIFIED_TIP: Msg = msg("This came from an encrypted DM, so the server never had a copy. It's what the reporter's app says the message was.");
 
 #[cfg(test)]
 mod tests {

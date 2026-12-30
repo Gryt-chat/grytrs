@@ -1,11 +1,14 @@
-pub const READ_ONLY_LINE: &str = "You can read here, but not post.";
-pub const THREAD_PLACEHOLDER: &str = "Reply to thread\u{2026}";
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
+pub const READ_ONLY_LINE: Msg = msg("You can read here, but not post.");
+pub const THREAD_PLACEHOLDER: Msg = msg("Reply to thread\u{2026}");
 
 pub fn connection_line(reconnecting: bool, unreachable: bool, name: &str) -> Option<String> {
     if reconnecting {
-        Some(format!("Reconnecting to {name}\u{2026}"))
+        Some(trf!("Reconnecting to {name}\u{2026}", name))
     } else if unreachable {
-        Some(format!("Can\u{2019}t reach {name}"))
+        Some(trf!("Can\u{2019}t reach {name}", name))
     } else {
         None
     }
@@ -48,26 +51,26 @@ pub fn placeholder_for(s: &Placeholder) -> String {
         return line.to_string();
     }
     if s.voice_text_hidden {
-        return "Can't chat here right now".into();
+        return tr("Can't chat here right now").into();
     }
     if !s.may_read {
-        return "This channel is not readable with your role.".into();
+        return tr("This channel is not readable with your role.").into();
     }
     if !s.may_send {
-        return READ_ONLY_LINE.into();
+        return tr(READ_ONLY_LINE).into();
     }
     if s.wait_seconds > 0 {
         return format!("Please wait {} seconds...", s.wait_seconds);
     }
     match s.channel_name.filter(|n| !n.is_empty()) {
-        None => "Chat with your friends!".into(),
+        None => tr("Chat with your friends!").into(),
         Some(name) if !s.dm => format!("Message #{}", without_emoji_codes(name)),
-        Some(name) => format!("Message {name}{}", if s.in_clear { " (not encrypted)" } else { "" }),
+        Some(name) => format!("Message {name}{}", if s.in_clear { tr(" (not encrypted)") } else { "" }),
     }
 }
 
-pub const VOICE_TEXT_NOTICE: &str =
-    "There\u{2019}s no text chat here right now. It\u{2019}s either switched off for this channel, or you need to join the call first.";
+pub const VOICE_TEXT_NOTICE: Msg =
+    msg("There\u{2019}s no text chat here right now. It\u{2019}s either switched off for this channel, or you need to join the call first.");
 
 pub fn voice_text_hidden(is_call_channel: bool, connected: bool, text_in_voice: bool) -> bool {
     is_call_channel && !(connected && text_in_voice)
@@ -165,7 +168,7 @@ mod tests {
         assert_eq!(placeholder_for(&off), "Can\u{2019}t reach Bokhylla");
         assert_eq!(placeholder_for(&Placeholder { plan_line: Some("Bokhylla is read-only for now"), may_send: false, ..base() }), "Bokhylla is read-only for now");
         assert_eq!(placeholder_for(&Placeholder { may_read: false, may_send: false, ..base() }), "This channel is not readable with your role.");
-        assert_eq!(placeholder_for(&Placeholder { may_send: false, ..base() }), READ_ONLY_LINE);
+        assert_eq!(placeholder_for(&Placeholder { may_send: false, ..base() }), tr(READ_ONLY_LINE));
         assert_eq!(placeholder_for(&Placeholder { wait_seconds: 3, ..base() }), "Please wait 3 seconds...");
     }
 
@@ -259,30 +262,30 @@ mod tests {
     }
 }
 
-pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
-pub const DM_COPY_ASKING: &str = "Getting your messages from your other devices";
-pub const DM_COPY_MISSING: &str = "Your older messages aren\u{2019}t on this device yet. Open Gryt on one that has them and they\u{2019}ll come over.";
-pub const DM_EMPTY_CLEAR_LINE: &str = "Nothing here yet. This one isn\u{2019}t encrypted, so whoever runs the server can read it.";
+pub const DM_EMPTY_LINE: Msg = msg("Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.");
+pub const DM_COPY_ASKING: Msg = msg("Getting your messages from your other devices");
+pub const DM_COPY_MISSING: Msg = msg("Your older messages aren\u{2019}t on this device yet. Open Gryt on one that has them and they\u{2019}ll come over.");
+pub const DM_EMPTY_CLEAR_LINE: Msg = msg("Nothing here yet. This one isn\u{2019}t encrypted, so whoever runs the server can read it.");
 
 pub fn dm_history_line(server_name: &str) -> String {
     let server = if server_name.is_empty() { "this server" } else { server_name };
-    format!("This conversation is on {server}. Messaging them on another server starts a separate one.")
+    trf!("This conversation is on {server}. Messaging them on another server starts a separate one.", server)
 }
 
-pub const WAITING_LINE: &str = "Waiting for the server";
+pub const WAITING_LINE: Msg = msg("Waiting for the server");
 pub const NEW_LINE_READ_MS: i64 = 3_000;
 pub const FAR_SCREENS: f32 = 2.0;
 pub const AT_BOTTOM_PX: f32 = 120.0;
 pub const NEWER_PX: f32 = 200.0;
 pub const OLDER_PX: f32 = 200.0;
 
-pub const FAILED_LINE: &str = "Failed to send";
+pub const FAILED_LINE: Msg = msg("Failed to send");
 
 pub const DISCORD_TAG: &str = "Discord";
-pub const DISCORD_TAG_TIP: &str = "Imported from Discord";
-pub const DISCORD_ENDS: &str = "Discord history ends here";
-pub const ENCRYPTED_FROM: &str = "Encrypted from here on";
-pub const NOT_ENCRYPTED_TIP: &str = "Not encrypted. Whoever runs this server can read this message.";
+pub const DISCORD_TAG_TIP: Msg = msg("Imported from Discord");
+pub const DISCORD_ENDS: Msg = msg("Discord history ends here");
+pub const ENCRYPTED_FROM: Msg = msg("Encrypted from here on");
+pub const NOT_ENCRYPTED_TIP: Msg = msg("Not encrypted. Whoever runs this server can read this message.");
 
 pub fn marked_unencrypted(m: &crate::protocol::Message) -> bool {
     m.sealed.is_none() && m.mls_placeholder.is_none() && !m.is_system_line()
@@ -306,21 +309,21 @@ pub fn archive_page(len: usize, shown: usize) -> (usize, bool) {
 // Above a reply in Bubbles: who answered whom, the way the phones say it.
 pub fn replied(sender: Option<&str>, name: &str, to: Option<(Option<&str>, &str)>, me: &str, group: bool) -> String {
     let mine = sender == Some(me);
-    let who = if mine { "You replied".to_string() } else if group { format!("{name} replied") } else { "Replied".into() };
+    let who = if mine { tr("You replied").to_string() } else if group { format!("{name} replied") } else { tr("Replied").into() };
     match to {
-        None => format!("{who} to a message"),
+        None => trf!("{who} to a message", who),
         Some((to, _)) if to == sender => format!("{who} to {}", if mine { "yourself" } else { "themself" }),
-        Some((to, _)) if to == Some(me) => format!("{who} to you"),
+        Some((to, _)) if to == Some(me) => trf!("{who} to you", who),
         Some((_, author)) if group => format!("{who} to {author}"),
         Some(_) => who,
     }
 }
 
-pub const DELETE_TITLE: &str = "Delete message?";
+pub const DELETE_TITLE: Msg = msg("Delete message?");
 
 pub fn delete_description(replies: u64) -> String {
     if replies == 0 {
-        return "This deletes the message for everyone. You can't undo it.".into();
+        return tr("This deletes the message for everyone. You can't undo it.").into();
     }
     format!("This deletes the message and the {replies} {} in its thread. You can't undo it.", if replies == 1 { "reply" } else { "replies" })
 }

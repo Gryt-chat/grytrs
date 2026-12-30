@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.GrytSession
+import chat.gryt.core.tr
+import chat.gryt.core.trf
+import chat.gryt.core.trn
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -90,7 +93,7 @@ fun threadSummary(j: JSONObject) = ThreadSummary(
     j.optJSONArray("tags")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), j.text("answer_message_id"),
 )
 
-fun repliesLabel(n: Int) = "$n ${if (n == 1) "reply" else "replies"}"
+fun repliesLabel(n: Int) = trn(n, "{count} reply", "{count} replies")
 
 private fun ServerConnection.conversationOf(t: ThreadSummary) = t.conversationId ?: joined.orEmpty()
 
@@ -109,16 +112,16 @@ fun openChain(connection: ServerConnection?, conversation: String?): OpenThread?
         val chain = connection?.chain?.takeIf { it.conversation == conversation } ?: return@derivedStateOf null
         val list = connection.inChain(chain.ids, chain.conversation)
         val summary = ThreadSummary(chain.ids[0], chain.ids[0], conversation, null, null, null, maxOf(list.size - 1, 0), false, null, emptyList())
-        OpenThread(summary, list.firstOrNull(), list.drop(1), loading = false, gone = "These messages are gone.".takeIf { list.isEmpty() }, chained = true)
+        OpenThread(summary, list.firstOrNull(), list.drop(1), loading = false, gone = tr("These messages are gone.").takeIf { list.isEmpty() }, chained = true)
     }
 }.value
 
 // Its own thread, or else the chain it's in when there's more in it.
 fun ServerConnection.threadAction(m: ChatMessage): Action? {
-    threads[m.id]?.let { t -> return Action(if (t.replies > 0) "Open thread (${t.replies})" else "Open thread", Icon.ChatsTeardropFill) { openThread(t) } }
+    threads[m.id]?.let { t -> return Action(if (t.replies > 0) trf("Open thread ({count})", "count" to t.replies) else tr("Open thread"), Icon.ChatsTeardropFill) { openThread(t) } }
     if (chain != null) return null
     val ids = inChain(listOf(m.id), m.conversation).map { it.id }
-    return if (ids.size > 1) Action("View thread", Icon.ChatsTeardropFill) { chain = ReplyChain(m.conversation, ids) } else null
+    return if (ids.size > 1) Action(tr("View thread"), Icon.ChatsTeardropFill) { chain = ReplyChain(m.conversation, ids) } else null
 }
 
 fun ServerConnection.openThread(t: ThreadSummary) {
@@ -129,7 +132,7 @@ fun ServerConnection.openThread(t: ThreadSummary) {
 // Opens the thread on this message, starting it first when there is none.
 fun ServerConnection.startThread(m: ChatMessage) {
     threads[m.id]?.let { return openThread(it) }
-    if (!online) return onToast("Not connected to this server")
+    if (!online) return onToast(tr("Not connected to this server"))
     pendingRoot = m.id
     ask(JSONObject(mapOf("type" to "thread_start", "conversation_id" to m.conversation, "root_message_id" to m.id)))
 }
@@ -156,7 +159,7 @@ fun ServerConnection.threadsChanged(kind: String, list: List<ThreadSummary>) {
         val open = thread?.takeIf { it.summary.threadId == t.threadId }
         if (kind == "deleted") {
             threads.remove(t.rootMessageId)
-            open?.let { thread = it.copy(gone = "This thread was deleted.") }
+            open?.let { thread = it.copy(gone = tr("This thread was deleted.")) }
             continue
         }
         threads[t.rootMessageId] = t
@@ -186,7 +189,7 @@ fun RepliesLine(shell: Shell, connection: ServerConnection, t: ThreadSummary) {
     val tint = if (unread + mentions > 0) c.accent else c.text
     Row(
         Modifier.padding(top = space(2)).height(32.dp).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape)
-            .semantics(mergeDescendants = true) { contentDescription = "${repliesLabel(t.replies)}${if (mentions > 0) ", $mentions naming you" else if (unread > 0) ", $unread new" else ""}. Open thread" }
+            .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(repliesLabel(t.replies), if (mentions > 0) trf("{count} naming you", "count" to mentions) else if (unread > 0) trf("{count} new", "count" to unread) else null).joinToString(", ") + ". " + tr("Open thread") }
             .clickable(role = Role.Button) { connection.openThread(t) }.padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -225,7 +228,7 @@ fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel?, 
                     else if (channel != null && connection.canWrite(channel, key)) Composer(shell, connection, channel, beside, open.summary.threadId.takeIf { box == null }, box) else ReadOnlyLine(beside)
                 }
                 else Txt(
-                    "This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.", c.muted, 13.sp,
+                    tr("This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again."), c.muted, 13.sp,
                     Modifier.fillMaxWidth().background(c.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(horizontal = space(6), vertical = space(3)).padding(bottom = if (beside) Bar.space() else 0.dp), align = TextAlign.Center,
                 )
             }
@@ -234,7 +237,7 @@ fun ThreadScreen(shell: Shell, connection: ServerConnection, channel: Channel?, 
             when {
                 open.gone != null -> Column(center, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(space(4))) {
                     Txt(open.gone, c.muted, 15.sp, Modifier.onPill(), lineHeight = 21.sp, align = TextAlign.Center)
-                    GrytButton("Back to the conversation", Tone.Neutral, onClick = close)
+                    GrytButton(tr("Back to the conversation"), Tone.Neutral, onClick = close)
                 }
                 open.error != null -> Txt(open.error, c.dangerText, 15.sp, center.onPill(), align = TextAlign.Center)
                 open.loading -> Box(center) { Spinner(c.muted) }
@@ -262,8 +265,8 @@ private fun SolvedOffer(connection: ServerConnection, m: ChatMessage) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        Txt(m.name.takeIf { it.isNotEmpty() }?.let { "Did $it’s reply answer it?" } ?: "Did the last reply answer it?", c.text, 14.sp, Modifier.weight(1f), lineHeight = 19.sp, maxLines = 2)
-        GrytButton("Mark solved", size = ButtonSize.Small, icon = { IconView(Icon.CheckBold, 14.dp, c.onAccent) }) { connection.setThreadStatus("solved", m.id) }
+        Txt(m.name.takeIf { it.isNotEmpty() }?.let { trf("Did {name}’s reply answer it?", "name" to it) } ?: tr("Did the last reply answer it?"), c.text, 14.sp, Modifier.weight(1f), lineHeight = 19.sp, maxLines = 2)
+        GrytButton(tr("Mark solved"), size = ButtonSize.Small, icon = { IconView(Icon.CheckBold, 14.dp, c.onAccent) }) { connection.setThreadStatus("solved", m.id) }
     }
 }
 
@@ -280,7 +283,7 @@ private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Ch
     ) {
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                .semantics { contentDescription = "Back to the conversation" }.clickable(role = Role.Button, onClick = close),
+                .semantics { contentDescription = tr("Back to the conversation") }.clickable(role = Role.Button, onClick = close),
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
         Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2.5f))) {
@@ -288,21 +291,21 @@ private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Ch
                 IconView(Icon.ChatsTeardropFill, 16.dp, c.muted)
             }
             Column(Modifier.weight(1f)) {
-                Txt(t.title ?: "Thread", c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
+                Txt(t.title ?: tr("Thread"), c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 Row {
-                    Txt(if (open.chained) repliesLabel(t.replies) else "Thread in #${channel?.name}", c.muted, 12.sp, Modifier.weight(1f, fill = false), oneLine = true)
-                    if (t.status == "solved") Txt(" · Solved", c.success, 12.sp, weight = FontWeight.W600)
-                    if (!t.takesReplies) Txt(" · Closed", c.muted, 12.sp)
+                    Txt(if (open.chained) repliesLabel(t.replies) else trf("Thread in #{channel}", "channel" to channel?.name.orEmpty()), c.muted, 12.sp, Modifier.weight(1f, fill = false), oneLine = true)
+                    if (t.status == "solved") Txt(" · " + tr("Solved"), c.success, 12.sp, weight = FontWeight.W600)
+                    if (!t.takesReplies) Txt(" · " + tr("Closed"), c.muted, 12.sp)
                 }
             }
         }
         if (moderate && open.gone == null) Box(
-            Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).semantics { contentDescription = "More for this topic" }.clickable(role = Role.Button) {
+            Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).semantics { contentDescription = tr("More for this topic") }.clickable(role = Role.Button) {
                 val options = listOfNotNull(
-                    if (t.status == null || t.status == "open") SheetOption("Mark solved") { connection.setThreadStatus("solved") } else SheetOption("Reopen") { connection.setThreadStatus("open") },
-                    SheetOption("Close topic") { connection.setThreadStatus("closed") }.takeIf { t.status != "closed" },
+                    if (t.status == null || t.status == "open") SheetOption(tr("Mark solved")) { connection.setThreadStatus("solved") } else SheetOption(tr("Reopen")) { connection.setThreadStatus("open") },
+                    SheetOption(tr("Close topic")) { connection.setThreadStatus("closed") }.takeIf { t.status != "closed" },
                 )
-                shell.sheet = Sheet(t.title ?: "Thread", "Nothing is deleted, and you can open it again.", options)
+                shell.sheet = Sheet(t.title ?: tr("Thread"), tr("Nothing is deleted, and you can open it again."), options)
             },
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.DotsThreeVerticalBold, 20.dp, c.text) }
@@ -336,12 +339,12 @@ private fun ThreadList(shell: Shell, connection: ServerConnection, open: OpenThr
         }
         item(key = "count") {
             if (open.chained) Unit else if (open.summary.replies > 0) Txt(repliesLabel(open.summary.replies), c.muted, 12.sp, Modifier.padding(start = space(4), top = space(3)), weight = FontWeight.W600)
-            else if (replies.isEmpty() && open.root != null) Txt("No replies yet. Start the conversation.", c.muted, 14.sp, Modifier.padding(space(4)))
+            else if (replies.isEmpty() && open.root != null) Txt(tr("No replies yet. Start the conversation."), c.muted, 14.sp, Modifier.padding(space(4)))
         }
         item(key = "root") {
             val shape = RoundedCornerShape(18.dp)
             Box(Modifier.padding(horizontal = space(3)).fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape).padding(vertical = space(2))) {
-                open.root?.let { row(it, MessagePlace(null, null, first = true, last = true), open.chained) } ?: Txt("The message this thread started from is gone.", c.muted, 14.sp, Modifier.padding(space(4)))
+                open.root?.let { row(it, MessagePlace(null, null, first = true, last = true), open.chained) } ?: Txt(tr("The message this thread started from is gone."), c.muted, 14.sp, Modifier.padding(space(4)))
             }
         }
         if (open.hasOlder) item(key = "older") {

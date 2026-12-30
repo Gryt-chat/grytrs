@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlin.math.max
 import kotlin.math.roundToInt
 import org.json.JSONArray
@@ -217,13 +219,13 @@ fun ChatGround(shell: Shell, modifier: Modifier, content: @Composable () -> Unit
 @Composable
 fun DmThemeRow(theme: DmTheme?, onClick: () -> Unit) {
     val c = colors
-    val name = theme?.name ?: "Default"
+    val name = theme?.name ?: tr("Default")
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = "Theme, $name" }.clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().semantics { contentDescription = trf("Theme, {name}", "name" to name) }.clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         IconView(Icon.PaletteFill, 18.dp, c.muted)
-        Txt("Theme", c.text, 15.sp, Modifier.weight(1f))
+        Txt(tr("Theme"), c.text, 15.sp, Modifier.weight(1f))
         Box(Modifier.size(16.dp).background(Brush.verticalGradient(theme?.look()?.sent ?: listOf(c.accent, c.accent)), RoundedCornerShape(Radius.full)))
         Txt(name, c.muted, 14.sp)
     }
@@ -236,8 +238,8 @@ fun DmThemeSheet(shell: Shell) {
     BottomSheet(shell::closeDmThemes, 0.48f, shell.dmDraft?.full) {
         BackHandler(shell.making != null) { shell.stopMaking() }
         if (shell.making != null) ThemeMaker(shell, Modifier.weight(1f)) else LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), shell.dmDraft?.list ?: rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Txt("Theme", c.text, 20.sp, weight = FontWeight.W700) }
-            val own = listOfNotNull(null to "Default", picked?.takeIf { it.name == "Custom" }?.let { it to it.name })
+            item { Txt(tr("Theme"), c.text, 20.sp, weight = FontWeight.W700) }
+            val own = listOfNotNull(null to tr("Default"), picked?.takeIf { it.name == "Custom" }?.let { it to tr("Custom") })
             shell.dmThemes.forEachIndexed { at, section ->
                 item {
                     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -273,8 +275,8 @@ fun ThemeTrial(shell: Shell, chat: @Composable () -> Unit) {
         if (!on) return@Box
         Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } })
         Column(Modifier.align(Alignment.TopCenter).padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Txt("Theme preview", c.muted, 13.sp, weight = FontWeight.W600)
-            Txt(shell.dmDraft?.theme?.name ?: "Default", c.text, 20.sp, weight = FontWeight.W700)
+            Txt(tr("Theme preview"), c.muted, 13.sp, weight = FontWeight.W600)
+            Txt(shell.dmDraft?.theme?.name ?: tr("Default"), c.text, 20.sp, weight = FontWeight.W700)
         }
         Box(Modifier.align(Alignment.BottomCenter)) { DmThemeAsk(shell) }
     }
@@ -289,9 +291,9 @@ private fun DmThemeAsk(shell: Shell) {
             .background(c.surface, RoundedCornerShape(Radius.full)).border(1.dp, c.border, RoundedCornerShape(Radius.full)).padding(start = 20.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Txt("Use this theme?", c.text, 16.sp, Modifier.weight(1f), weight = FontWeight.W700)
-        GrytButton("No", Tone.Neutral) { shell.settleDmTheme(false) }
-        GrytButton("Yes") { shell.settleDmTheme(true) }
+        Txt(tr("Use this theme?"), c.text, 16.sp, Modifier.weight(1f), weight = FontWeight.W700)
+        GrytButton(tr("No"), Tone.Neutral) { shell.settleDmTheme(false) }
+        GrytButton(tr("Yes")) { shell.settleDmTheme(true) }
     }
 }
 

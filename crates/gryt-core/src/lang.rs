@@ -3,12 +3,16 @@ use std::fmt::Display;
 use std::sync::{Mutex, RwLock};
 
 pub mod dates;
+pub mod download;
 
 pub const SYSTEM: &str = "system";
 pub const PRETEND: &str = "en-XA";
 
-// Code, own name, file, and whether people get it: an unfinished language only shows in debug builds.
-const FILES: [(&str, &str, &str, bool); 1] = [("nb", "Norsk bokmål", include_str!("../lang/nb.po"), false)];
+// Languages are downloads. Debug builds have a few Norwegian lines for the tests, until the real ones are in the list.
+#[cfg(debug_assertions)]
+const FILES: &[(&str, &str, &str)] = &[("nb", "Norsk bokmål", include_str!("../tests/sample.po"))];
+#[cfg(not(debug_assertions))]
+const FILES: &[(&str, &str, &str)] = &[];
 
 #[cfg(debug_assertions)]
 const TEMPLATE: &str = include_str!("../lang/gryt.pot");
@@ -164,7 +168,9 @@ pub fn set(choice: &str, system: &[String], unfinished: bool) -> &'static str {
 
 pub fn available(unfinished: bool) -> Vec<(&'static str, &'static str)> {
     let mut out = vec![("en", "English")];
-    out.extend(FILES.iter().filter(|f| f.3 || unfinished).map(|f| (f.0, f.1)));
+    out.extend(download::listed().iter().map(|l| (l.code.as_str(), l.name.as_str())));
+    let here = FILES.iter().filter(|f| unfinished && out.iter().all(|o| o.0 != f.0)).map(|f| (f.0, f.1)).collect::<Vec<_>>();
+    out.extend(here);
     if unfinished && !TEMPLATE.is_empty() {
         out.push((PRETEND, "Pretend"));
     }
@@ -192,9 +198,14 @@ fn base(code: &str) -> &str {
     code.split('-').next().unwrap_or(code)
 }
 
+fn forget(code: &str) {
+    MADE.lock().expect("languages").retain(|t| t.code != code);
+}
+
+static MADE: Mutex<Vec<&'static Table>> = Mutex::new(Vec::new());
+
 // Kept for good once made, so a translation can be a &'static str like the English it stands in for.
 fn table(code: &'static str) -> Option<&'static Table> {
-    static MADE: Mutex<Vec<&'static Table>> = Mutex::new(Vec::new());
     let mut made = MADE.lock().expect("languages");
     if let Some(t) = made.iter().find(|t| t.code == code) {
         return Some(t);
@@ -204,6 +215,8 @@ fn table(code: &'static str) -> Option<&'static Table> {
             let forms = std::iter::once(&e.id).chain(&e.plural).map(|s| pretend(s)).collect();
             Entry { forms, ..e }
         }))
+    } else if let Some(text) = download::text(code) {
+        Table::new(code, parse(&text))
     } else {
         Table::new(code, parse(FILES.iter().find(|f| f.0 == code)?.2))
     }));
@@ -429,7 +442,7 @@ mod tests {
 
     #[test]
     fn every_line_in_a_built_in_language_fits() {
-        for (code, name, po, _) in FILES {
+        for (code, name, po) in FILES {
             let (entries, forms) = (parse(po), form_count(code));
             let bad: Vec<_> = entries.iter().filter(|e| e.forms.iter().any(|f| !f.is_empty()) && !e.fits(forms)).map(|e| &e.id).collect();
             assert!(bad.is_empty(), "{name}: {bad:?}");

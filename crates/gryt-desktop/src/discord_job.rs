@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -50,11 +52,11 @@ pub fn read_package(shared: &Mutex<Shared>, path: &std::path::Path) {
         let file = std::fs::File::open(path).map_err(|_| "That file couldn\u{2019}t be opened.".to_string())?;
         let zip = gryt_core::zip::Zip::open(Box::new(file)).map_err(|e| e.to_string())?;
         if !pkg::is_discord_package(&zip.names().into_iter().map(String::from).collect::<Vec<_>>()) {
-            return Err(di::NOT_A_PACKAGE.into());
+            return Err(tr(di::NOT_A_PACKAGE).into());
         }
         let dms = pkg::list_discord_dms(&zip)?;
         if dms.is_empty() {
-            return Err(di::NO_DMS.into());
+            return Err(tr(di::NO_DMS).into());
         }
         let dms = dms
             .into_iter()
@@ -211,7 +213,7 @@ fn run(shared: Arc<Mutex<Shared>>, dm: di::Dm, links_until: Option<i64>, message
         let mut st = shared.lock().expect("ui state");
         st.discord_job = match result {
             Err(e) => {
-                crate::toasts::push(&mut st, crate::toasts::line("discord-import", format!("The import stopped: {e}"), crate::toasts::Tone::Bad, now_ms()));
+                crate::toasts::push(&mut st, crate::toasts::line("discord-import", trf!("The import stopped: {e}", e), crate::toasts::Tone::Bad, now_ms()));
                 saved(&conversation_id)
             }
             Ok(done) => {
@@ -309,7 +311,7 @@ impl Deps for Desktop {
             413 => Ok(Upload::TooLarge),
             s if (200..300).contains(&s) => {
                 let answer: Value = serde_json::from_slice(&r.body).unwrap_or_default();
-                let id = answer.get("fileId").and_then(Value::as_str).ok_or("The file was uploaded without an id.")?;
+                let id = answer.get("fileId").and_then(Value::as_str).ok_or(tr("The file was uploaded without an id."))?;
                 if name == "discord-import.json" {
                     if let Some(entries) = gryt_core::dm_archive::read_import_bundle(&file.bytes) {
                         self.bundles.lock().expect("bundles").insert(id.into(), entries);

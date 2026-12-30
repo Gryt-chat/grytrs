@@ -33,8 +33,15 @@ pub fn share_count(client: &PublicClient) -> usize {
     client.screen_shares.len().max(1)
 }
 
+pub const BROWSER_STREAM: &str = "gryt-browser:";
+
+pub fn is_browser(share: &ScreenShare) -> bool {
+    share.video_stream_id.starts_with(BROWSER_STREAM)
+}
+
 pub fn track_of(share: &ScreenShare, i: usize) -> u8 {
-    share.video_stream_id.strip_prefix("gryt-video:").and_then(|t| t.parse().ok()).filter(|t| *t > 0).unwrap_or((i + 1).min(255) as u8)
+    let id = &share.video_stream_id;
+    id.strip_prefix("gryt-video:").or_else(|| id.strip_prefix(BROWSER_STREAM)).and_then(|t| t.parse().ok()).filter(|t| *t > 0).unwrap_or((i + 1).min(255) as u8)
 }
 
 #[cfg(test)]

@@ -147,6 +147,33 @@ class SeedStoreTest {
     }
 
     @Test
+    fun aNewSeedReplacesADamagedBackupAndASealedOneThatCantBeOpened() {
+        val seed = ByteArray(32) { 4 }
+        dir.mkdirs()
+        seedFile.writeBytes(ByteArray(60) { 7 })
+        putSynced("not hex")
+        storage(true).putSeed(seed)
+        assertArrayEquals(seed, storage(false).seed())
+        assertEquals(hex(seed), eventually { synced().takeIf { it != "not hex" } })
+    }
+
+    @Test
+    fun aNewSeedWorksWhileTheBackupIsDown() {
+        val seed = ByteArray(32) { 4 }
+        storage(down).putSeed(seed)
+        assertArrayEquals(seed, storage(false).seed())
+    }
+
+    @Test
+    fun aSessionSaysTheBackupIsUnreachable() {
+        GrytSession(storage = storage(down)).use { s ->
+            s.send(JSONObject(mapOf("type" to "connect", "host" to "127.0.0.1:1")))
+            assertEquals("backup_unreachable", runBlocking { withTimeout(5_000) { s.events.first() } }.getString("type"))
+            assertTrue(!seedFile.exists())
+        }
+    }
+
+    @Test
     fun restoringFromWordsReplacesBoth() {
         storage(false).putSeed(ByteArray(32) { 1 })
         putSynced(hex(ByteArray(32) { 1 }))
@@ -171,15 +198,6 @@ class SeedStoreTest {
         var got: ByteArray? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync { got = storage(true).seed() }
         assertArrayEquals(seed, got)
-    }
-
-    @Test
-    fun aSessionAnswersWithAnErrorWhenTheBackupIsDown() {
-        GrytSession(storage = storage(down)).use { s ->
-            s.send(JSONObject(mapOf("type" to "connect", "host" to "127.0.0.1:1")))
-            assertEquals("error", runBlocking { withTimeout(5_000) { s.events.first() } }.getString("type"))
-            assertTrue(!seedFile.exists())
-        }
     }
 
     @Test

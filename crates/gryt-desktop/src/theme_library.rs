@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, Rgba};
@@ -284,8 +285,12 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
         acts,
     };
     let client = cx.entity().downgrade();
-    let height = preview_size(lib::PREVIEW_WIDTH as f32).height + px(20.0);
+    let height = preview_size(preview_width()).height + px(20.0);
     crate::lazy::lazy_row(height, move |_, _| draw_row(r, client)).into_any_element()
+}
+
+fn preview_width() -> f32 {
+    if crate::phone_size::on() { 112.0 } else { lib::PREVIEW_WIDTH as f32 }
 }
 
 fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
@@ -304,7 +309,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                     let _ = client.update(cx, |this, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()));
                         let mut st = this.shared.lock().expect("ui state");
-                        crate::toasts::push(&mut st, crate::toasts::line("theme", lib::COPIED.to_string(), crate::toasts::Tone::Good, crate::now_ms()));
+                        crate::toasts::push(&mut st, crate::toasts::line("theme", tr(lib::COPIED).to_string(), crate::toasts::Tone::Good, crate::now_ms()));
                     });
                 })
                 .into_any_element()
@@ -339,7 +344,7 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                 .gap_3()
                 .cursor_pointer()
                 .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child({
-                    let width = lib::PREVIEW_WIDTH as f32;
+                    let width = preview_width();
                     crate::lazy::lazy(preview_size(width), move |_, _| draw(swatch, width, true))
                 }))
                 .child(
@@ -349,10 +354,10 @@ fn draw_row(r: Row, client: gpui::WeakEntity<Client>) -> AnyElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(name.clone()))
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note))
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_ellipsis().line_clamp(2).child(note))
                         .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).child(s))),
                 )
-                .child(radius_glyph(radius))
+                .children((!crate::phone_size::on()).then(|| radius_glyph(radius)))
                 .children(active.then(|| icons::icon(icons::CHECK_BOLD, 16.0, t::ACCENT_11)))
                 .on_release(move |_, _, cx| {
                     use_theme(if pick == "preset:gryt" { None } else { Some(&pick) });
@@ -455,15 +460,15 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         groups.push(collection(name, note, accents, presets.len(), rows, is_open, cx));
     }
     if !s.themes.is_empty() {
-        let is_open = open.iter().any(|c| c == lib::YOURS);
+        let is_open = open.iter().any(|c| c == tr(lib::YOURS));
         let accents = s.themes.iter().map(|e| colour(&e.theme.hue, "accent")).collect();
         let rows = s
             .themes
             .iter()
             .filter(|_| is_open)
-            .map(|e| row(e.id.clone(), &e.name, lib::IMPORTED, None, &e.theme, active.as_deref() == Some(e.id.as_str()), &[Act::Generator, Act::Copy, Act::Delete], cx))
+            .map(|e| row(e.id.clone(), &e.name, tr(lib::IMPORTED), None, &e.theme, active.as_deref() == Some(e.id.as_str()), &[Act::Generator, Act::Copy, Act::Delete], cx))
             .collect();
-        groups.push(collection(lib::YOURS, lib::YOURS_NOTE, accents, s.themes.len(), rows, is_open, cx));
+        groups.push(collection(tr(lib::YOURS), tr(lib::YOURS_NOTE), accents, s.themes.len(), rows, is_open, cx));
     }
     div()
         .flex()
@@ -472,7 +477,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         .child(div().flex().flex_col().gap_1().p_1().rounded(px(t::radius_surface())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(groups))
         .child(
             div().flex().flex_wrap().items_center().gap_3().pt_1().child(
-                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(lib::IMPORT).on_release(cx.listener(|this, _, window, cx| {
+                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(tr(lib::IMPORT)).on_release(cx.listener(|this, _, window, cx| {
                     crate::theme_import::open(this, window, cx);
                     cx.notify();
                 })),
@@ -483,7 +488,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
                     .text_color(rgb(t::ACCENT_11))
                     .underline()
                     .cursor_pointer()
-                    .child(lib::MAKE_ONE)
+                    .child(tr(lib::MAKE_ONE))
                     .on_release(|_, _, cx| cx.open_url(lib::GENERATOR)),
             ),
         )
@@ -527,9 +532,9 @@ pub fn delete_dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
         *DELETING.lock().expect("theme delete") = None;
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("theme-delete", lib::delete_title(&name), lib::DELETE, Box::new(on_confirm), Box::new(on_cancel));
-    c.description = Some(div().child(lib::DELETE_TEXT).into_any_element());
-    c.cancel_label = lib::KEEP.into();
+    let mut c = crate::confirm_dialog::Confirm::new("theme-delete", lib::delete_title(&name), tr(lib::DELETE), Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(tr(lib::DELETE_TEXT)).into_any_element());
+    c.cancel_label = tr(lib::KEEP).into();
     c.width = 420.0;
     Some(crate::confirm_dialog::confirm(c))
 }

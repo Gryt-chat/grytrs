@@ -26,9 +26,17 @@ pub fn answer(state: &Arc<Mutex<ServerState>>, files: &sealed::Files, emojis: &c
         return json!({ "type": "error", "message": "member_card needs a member_id" });
     };
     let st = state.lock().expect("state");
-    let Some(m) = st.members.iter().find(|m| m.id == id) else {
+    // The card being edited, before anybody else has it.
+    let trying = id == "draft";
+    let Some(m) = st.members.iter().find(|m| m.id == if trying { &st.me } else { id }) else {
         return json!({ "type": "error", "message": "no such member" });
     };
+    let mut m = m.clone();
+    let pending = if trying { crate::profile_editors::draft(|d| { m.profile = d.card.clone(); d.banner.clone() }).flatten() } else { None };
+    if let Some(b) = &pending {
+        m.banner = b.as_ref().map(|b| (b.path.clone(), b.video));
+    }
+    let m = &m;
     let again = || {
         let (state, files, emojis, events, command) = (state.clone(), files.clone(), emojis.clone(), events.clone(), command.clone());
         move || push(&events, answer(&state, &files, &emojis, &events, &command))
@@ -38,6 +46,14 @@ pub fn answer(state: &Arc<Mutex<ServerState>>, files: &sealed::Files, emojis: &c
     card["picture"] = json!(crate::art::avatar_url(&m.name, m.worn.as_deref(), m.avatar.as_ref().and_then(|id| sealed::link(files, id, m.avatar_video))));
     card["banner"] = json!(m.banner.as_ref().and_then(|(id, video)| sealed::link(files, id, *video)));
     card["banner_video"] = json!(m.banner.as_ref().filter(|(_, video)| *video).and_then(|(id, _)| sealed::link(files, id, false)));
+    if trying {
+        card["member_id"] = json!("draft");
+        if let Some(b) = pending.flatten() {
+            let file = format!("file://{}", b.path);
+            card["banner"] = json!((!b.video).then_some(&file));
+            card["banner_video"] = json!(b.video.then_some(&file));
+        }
+    }
     card
 }
 

@@ -5,15 +5,16 @@ extension Shell {
     var inDm: Bool { tab == .messages && openDm != nil }
 }
 
-private struct FriendEntry: Identifiable {
+struct FriendEntry: Identifiable {
     let host: String
     let connection: ServerConnection
     let person: Person
     var id: String { "\(host)/\(person.id)" }
     let name: String
+    @MainActor var presence: String? { connection.members.first { $0.id == person.id }?.presence }
 }
 
-private let statusLabel = ["in_voice": msg("In Voice"), "online": msg("Online"), "afk": msg("AFK"), "offline": msg("Offline")]
+let presenceLabel = ["in_voice": msg("In Voice"), "online": msg("Online"), "afk": msg("AFK"), "offline": msg("Offline")]
 
 private extension Shell {
     func friendEntries(_ list: (ServerConnection) -> [Person]) -> [FriendEntry] {
@@ -131,37 +132,107 @@ struct BlockedPeople: View {
     }
 }
 
-struct FriendsScreen: View {
+// The rows over your chats while somebody waits for an answer.
+struct AskEntries: View {
     @Environment(Shell.self) private var shell
-    @State private var removing: FriendEntry?
 
     var body: some View {
-        let friends = shell.friendEntries(\.friends)
-        FriendsPage(title: tr("Friends"), empty: friends.isEmpty ? tr("No friends yet. Hold somebody’s name in a member list to add them.") : nil, back: { shell.friendsOpen = false }) {
-            ForEach(friends) { friend($0) }
+        entry(.chatsTeardropFill, tr("Message requests"), shell.messagesAsked) { shell.messageRequestsOpen = true }
+        entry(.userPlusFill, tr("Friend requests"), shell.friendsAsked) { shell.requestsOpen = true }
+    }
+
+    @ViewBuilder private func entry(_ icon: Icon, _ title: String, _ count: Int, _ open: @escaping () -> Void) -> some View {
+        if count > 0 {
+            Button(action: open) {
+                ListLine(title: title) {
+                    IconView(icon, size: 22, color: Theme.muted).frame(width: 56, height: 56).background(Theme.text.opacity(0.07), in: Circle())
+                } tail: {
+                    Text(verbatim: "\(count)").font(Theme.font(13, 700)).monospacedDigit().foregroundStyle(Theme.text)
+                        .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22).background(Theme.text.opacity(0.07), in: Capsule())
+                }
+            }
+            .buttonStyle(RowPress())
+            .accessibilityElement(children: .combine)
         }
-        // Starting a chat from here opens it under this page.
-        .onChange(of: shell.openDm) { if shell.openDm != nil { shell.friendsOpen = false } }
-        .confirmationDialog(removing?.name ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { f in
+    }
+}
+
+extension Shell {
+    var messagesAsked: Int { connections.values.reduce(0) { $0 + $1.messageRequests.count } }
+    var friendsAsked: Int { connections.values.reduce(0) { $0 + $1.incoming.count + $1.unconfirmed.count } }
+    var asked: Bool { messagesAsked + friendsAsked > 0 }
+
+    // Friends with no chat in the list, who's around first. A chat you hid counts as none.
+    func friends(without listed: [DmEntry]) -> [FriendEntry] {
+        let written = Set(listed.filter { $0.conversation.kind != "group" }.compactMap { e in e.conversation.other.map { "\(e.host)/\($0.id)" } })
+        let rank = ["in_voice": 0, "online": 1, "afk": 2]
+        return friendEntries(\.friends).filter { !written.contains($0.id) }
+            .map { (rank[$0.presence ?? ""] ?? 3, $0.name.lowercased(), $0) }.sorted { ($0.0, $0.1, $0.2.id) < ($1.0, $1.1, $1.2.id) }.map(\.2)
+    }
+}
+
+struct FriendRow: View {
+    @Environment(Shell.self) private var shell
+    let entry: FriendEntry
+    let server: Bool
+    @State private var removing = false
+
+    var body: some View {
+        let f = entry, status = f.presence.flatMap { presenceLabel[$0].map(tr) } ?? shell.serverName(f.host)
+        Button { f.connection.startDm(with: f.person.id) } label: {
+            ListLine(title: f.name, server: server ? shell.serverName(f.host) : nil, line: status) {
+                Avatar(size: 56, picture: f.connection.picture(of: f.person.id)).presenceDot(f.presence)
+            } tail: {}
+        }
+        .buttonStyle(TapOnly())
+        .holds { removing = true }
+        .environment(\.emojiServer, f.connection)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(f.name), \(status)")
+        .accessibilityAction { f.connection.startDm(with: f.person.id) }
+        .accessibilityAction(named: tr("Remove friend")) { removing = true }
+        .confirmationDialog(f.name, isPresented: $removing, titleVisibility: .visible) {
             Button(tr("Remove friend"), role: .destructive) { f.connection.friend("remove", f.person.id) }
             Button(tr("Cancel"), role: .cancel) {}
         }
     }
+}
 
-    private func friend(_ f: FriendEntry) -> some View {
-        let presence = f.connection.members.first { $0.id == f.person.id }?.presence
-        return HStack(spacing: 12) {
-            FriendFace(entry: f) { Text(presence.flatMap { statusLabel[$0].map(tr) } ?? shell.serverName(f.host)).font(Theme.font(13)).foregroundStyle(Theme.muted).lineLimit(1) }
-            Spacer(minLength: 0)
-            Button { f.connection.startDm(with: f.person.id) } label: {
-                IconView(.chatTeardropText, size: 16).frame(width: 36, height: 36).background(Theme.surfaceRaised, in: Circle())
-            }
-            .buttonStyle(PressScale())
-            .holds { removing = f }
-            .accessibilityLabel(trf("Message {name}", ["name": f.name]))
-            .accessibilityAction(named: tr("Remove friend")) { removing = f }
+struct FriendStep: Identifiable {
+    let icon: Icon
+    let label: String
+    let run: () -> Void
+    var id: String { label }
+}
+
+extension ServerConnection {
+    // What you can do about being friends with somebody who isn't yet.
+    func friendSteps(_ id: String) -> [FriendStep] {
+        let has = { (list: [Person]) in list.contains { $0.id == id } }
+        if has(friends) { return [] }
+        if has(unconfirmed) { return [FriendStep(icon: .userPlusFill, label: tr("Add friend")) { self.confirmFriend(id) }] }
+        if has(outgoing) { return [FriendStep(icon: .clockFill, label: tr("Cancel friend request")) { self.friend("cancel", id) }] }
+        if has(incoming) {
+            return [FriendStep(icon: .checkBold, label: tr("Accept friend request")) { self.friend("accept", id) }, FriendStep(icon: .xBold, label: tr("Decline friend request")) { self.friend("decline", id) }]
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        return [FriendStep(icon: .userPlusFill, label: tr("Add friend")) { self.friend("request", id) }]
+    }
+}
+
+@MainActor func presenceColor(_ presence: String?) -> Color {
+    switch presence {
+    case "in_voice": Theme.accent
+    case "afk": Theme.warning
+    case "offline": Theme.muted
+    default: Theme.success
+    }
+}
+
+extension View {
+    func presenceDot(_ presence: String?) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            if let presence { Circle().fill(presenceColor(presence)).frame(width: 10, height: 10).padding(3).background(Theme.bg, in: Circle()).offset(x: 1, y: 1) }
+        }
     }
 }
 
@@ -240,13 +311,9 @@ struct MemberMenu: ViewModifier {
                         c.startDm(with: member.id)
                     }
                 }
-                if c.incoming.contains(where: { $0.id == member.id }) {
-                    Button(tr("Accept")) { c.friend("accept", member.id) }
-                    Button(tr("Decline")) { c.friend("decline", member.id) }
-                } else if c.friends.contains(where: { $0.id == member.id }) || c.unconfirmed.contains(where: { $0.id == member.id }) {
+                ForEach(c.friendSteps(member.id)) { step in Button(step.label, action: step.run) }
+                if (c.friends + c.unconfirmed).contains(where: { $0.id == member.id }) {
                     Button(tr("Remove friend"), role: .destructive) { c.friend("remove", member.id) }
-                } else {
-                    Button(tr("Add friend")) { c.friend("request", member.id) }
                 }
                 if c.blocked.contains(where: { $0.id == member.id }) {
                     Button(tr("Unblock")) { c.ask(.unblock(serverUserId: member.id)) }

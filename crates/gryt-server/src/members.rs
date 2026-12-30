@@ -46,7 +46,8 @@ fn roles_by_member(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<Stri
     Ok(by)
 }
 
-pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, stash: &HashMap<String, crate::voice::Stash>, secret: &str) -> rusqlite::Result<Vec<Value>> {
+pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, stash: &HashMap<String, crate::voice::Stash>, cfg: &crate::config::Config) -> rusqlite::Result<Vec<Value>> {
+    let secret = cfg.member_secret.as_str();
     let users = members::all_users(db)?;
     let roles = roles_by_member(db)?;
     let mut files: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
@@ -77,7 +78,7 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
 
     Ok(users
         .iter()
-        .filter(|u| u.is_active)
+        .filter(|u| u.is_active && !cfg.is_browser(&u.gryt_user_id))
         .map(|u| {
             let on = online.get(u.server_user_id.as_str()).copied();
             let stashed = if on.is_some() { None } else { stash.get(&u.server_user_id) };
@@ -265,7 +266,7 @@ fn send_member_list(state: &State) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
     let clients = state.clients.lock().unwrap();
-    let list = match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg.member_secret) {
+    let list = match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg) {
         Ok(l) => l,
         Err(e) => return eprintln!("Failed to broadcast member list: {e}"),
     };
@@ -304,6 +305,11 @@ pub(crate) fn sync_all_clients(state: &State) {
 }
 
 fn send_clients(state: &State) {
+    send_client_list(state);
+    crate::browser::settle(state);
+}
+
+fn send_client_list(state: &State) {
     let db = state.db.as_ref().map(|d| d.lock().unwrap());
     let clients = state.clients.lock().unwrap();
     let mut ids: Vec<&String> = clients.iter().filter(|(_, c)| joined(c)).map(|(id, _)| id).collect();
@@ -345,7 +351,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn) {
     if !joined(c) || !permissions::effective_standing(&db, c.server_user_id.as_deref().unwrap(), c.gryt_user_id.as_deref()).has("view_members") {
         return;
     }
-    match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg.member_secret) {
+    match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg) {
         Ok(list) => conn.emit("members:list", Value::Array(seen_by(&db, c, &list))),
         Err(_) => conn.emit("members:error", "Failed to fetch member list".into()),
     }

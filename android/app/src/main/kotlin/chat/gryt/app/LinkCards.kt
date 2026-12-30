@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -128,8 +130,8 @@ fun Modifier.cardFrame(): Modifier {
 @Composable
 fun CardButton(label: String, modifier: Modifier = Modifier, tone: Tone = Tone.Primary, icon: Icon? = null, onClick: () -> Unit) {
     val c = colors
-    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted }
-    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceHover; Tone.Ghost -> Color.Transparent }
+    val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
+    val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceHover; Tone.Ghost, Tone.Danger -> Color.Transparent }
     Row(
         modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(Radius.full)).background(fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (tone == Tone.Ghost) 8.dp else 16.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
@@ -191,8 +193,8 @@ private fun LinkCardView(shell: Shell, url: String, card: LinkCard) {
                     card.failure?.let { Txt(it, c.muted, 12.5.sp) }
                     if (card.image != null && !picturesOk) {
                         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(space(3))) {
-                            Txt("Show picture", c.accentText, 12.5.sp, Modifier.clickable(role = Role.Button) { shown = true }, weight = FontWeight.W600)
-                            Txt("Always for ${card.host}", c.muted, 12.5.sp, Modifier.clickable(role = Role.Button) { shell.trustPictureHost(card.host) })
+                            Txt(tr("Show picture"), c.accentText, 12.5.sp, Modifier.clickable(role = Role.Button) { shown = true }, weight = FontWeight.W600)
+                            Txt(trf("Always for {host}", "host" to card.host), c.muted, 12.5.sp, Modifier.clickable(role = Role.Button) { shell.trustPictureHost(card.host) })
                         }
                     }
                     if (card.title == null && card.description == null && card.failure == null) Txt(hostname(url), c.muted, 12.5.sp, oneLine = true)
@@ -215,7 +217,7 @@ private fun LinkPending(url: String) {
     Row(
         // As tall as a card with a small picture, which most turn into.
         Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape)
-            .semantics { contentDescription = "Loading preview for ${hostname(url)}" },
+            .semantics { contentDescription = trf("Loading preview for {site}", "site" to hostname(url)) },
     ) {
         Column(Modifier.weight(1f).padding(space(3)), verticalArrangement = Arrangement.spacedBy(space(2))) {
             Txt(hostname(url), c.muted, 12.sp, oneLine = true)
@@ -229,16 +231,16 @@ private fun LinkPending(url: String) {
 fun LinkPicturesRow(shell: Shell) {
     val c = colors
     Column(Modifier.fillMaxWidth().padding(horizontal = space(4), vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(space(2))) {
-        Txt("Link pictures", c.text, 16.sp, weight = FontWeight.W500)
+        Txt(tr("Link pictures"), c.text, 16.sp, weight = FontWeight.W500)
         Txt(
-            if (shell.trustedPictureHosts.isEmpty()) "A link's picture loads from its site, which sees who looked, so it waits until you tap Show picture."
-            else "These load straight away. The rest wait until you tap Show picture.",
+            if (shell.trustedPictureHosts.isEmpty()) tr("A link's picture loads from its site, which sees who looked, so it waits until you tap Show picture.")
+            else tr("These load straight away. The rest wait until you tap Show picture."),
             c.muted, 13.sp, lineHeight = 18.sp,
         )
         for (host in shell.trustedPictureHosts) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2))) {
                 Txt(host, c.text, 14.sp, Modifier.weight(1f), oneLine = true)
-                Txt("Forget", c.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.forgetPictureHost(host) }, weight = FontWeight.W600)
+                Txt(tr("Forget"), c.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.forgetPictureHost(host) }, weight = FontWeight.W600)
             }
         }
     }

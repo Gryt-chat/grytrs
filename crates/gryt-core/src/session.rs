@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde_json::{json, Value};
 
 use crate::identity::Identity;
@@ -166,6 +168,11 @@ pub enum Event {
     CallWithdrawn(crate::dm_call::Withdrawn),
     CallError { error: Option<String>, message: Option<String> },
     Framing { client_id: String, x: f64, y: f64 },
+    Browser(crate::channel_browser::ChannelBrowser),
+    BrowserError(String),
+    BrowserBackgrounds(Vec<crate::browser_backgrounds::Background>),
+    // For the browser itself: the channel to be in, or none.
+    BrowserRoom(Option<crate::channel_browser::HostRoom>),
     OwnClient(crate::protocol::PublicClient),
     ServerMuted { muted: bool, until: Option<f64>, reason: Option<String> },
     ServerDeafened(bool),
@@ -430,6 +437,12 @@ pub enum Command {
     ScreenState { shares: Vec<(String, String)> },
     CameraState(bool),
     Framing { x: f64, y: f64 },
+    OpenBrowser { private: bool },
+    ShareBrowser(bool),
+    LetIntoBrowser { user: String, on: bool },
+    CloseBrowser,
+    BrowserHere { on: bool, listening: bool },
+    RemoveBrowserBackgrounds(Vec<String>),
     Kick { target_server_user_id: String, reason: Option<String> },
     SidebarReorder(Vec<Value>),
     SidebarItemDelete { item_id: String },
@@ -946,6 +959,15 @@ impl Session {
             }
             Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
             Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
+            Command::OpenBrowser { private } => {
+                let key = private.then(|| crate::channel_browser::DataKey::of(&self.identity).text());
+                self.emit("browser:open", json!({ "private": private, "key": key }))
+            }
+            Command::ShareBrowser(everyone) => self.emit("browser:share", json!({ "everyone": everyone })),
+            Command::LetIntoBrowser { user, on } => self.emit("browser:let", json!({ "userId": user, "on": on })),
+            Command::CloseBrowser => self.emit("browser:close", json!({})),
+            Command::BrowserHere { on, listening } => self.emit("browser:here", json!({ "in": on, "listening": listening })),
+            Command::RemoveBrowserBackgrounds(ids) => self.emit("browser:backgrounds:remove", json!({ "ids": ids })),
             Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
@@ -1605,7 +1627,7 @@ impl Session {
                 if held.len() <= MAX_HELD_EVENTS {
                     return Vec::new();
                 }
-                let failure = crate::server_pins::Failure::Malformed("Too many events before the identity proof".into());
+                let failure = crate::server_pins::Failure::Malformed(tr("Too many events before the identity proof").into());
                 let pins = self.pins.clone().unwrap_or_default();
                 let p = pins.lock().unwrap_or_else(|e| e.into_inner());
                 return vec![self.refuse_identity(&failure, &p)];
@@ -1614,6 +1636,10 @@ impl Session {
         }
         let mut rest = data.into_iter();
         let first = rest.next().unwrap_or(Value::Null);
+        if name.ends_with(":error") {
+            let at = rest.as_slice().first().and_then(|r| r["at"].as_str()).map(|at| format!(", from the server's {:?}", at.chars().take(60).collect::<String>()));
+            eprintln!("refused  {} {name:?} {}{}", self.host, crate::server_error::brief(&first), at.unwrap_or_default());
+        }
         match name {
             events::IDENTITY => {
                 let proof = first.get("proof").and_then(Value::as_str).map(String::from);
@@ -1679,7 +1705,7 @@ impl Session {
             events::PROFILE_MEDIA_REFUSED => {
                 let what = if first.get("purpose").and_then(Value::as_str) == Some("banner") { "banner" } else { "avatar" };
                 vec![
-                    Action::Event(Event::MediaRefused(format!("That {what} couldn't be processed, so you still have your old one. Try a different file."))),
+                    Action::Event(Event::MediaRefused(trf!("That {what} couldn't be processed, so you still have your old one. Try a different file.", what))),
                     Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
                 ]
             }
@@ -1799,7 +1825,7 @@ impl Session {
                     .get("message")
                     .and_then(Value::as_str)
                     .or_else(|| first.as_str())
-                    .unwrap_or("Failed to create the topic")
+                    .unwrap_or(tr("Failed to create the topic"))
                     .to_string();
                 vec![Action::Event(Event::ForumError(said))]
             }
@@ -1830,7 +1856,7 @@ impl Session {
                     .get("message")
                     .and_then(Value::as_str)
                     .or_else(|| first.as_str())
-                    .unwrap_or("Thread failed")
+                    .unwrap_or(tr("Thread failed"))
                     .to_string();
                 vec![Action::Event(Event::ThreadError(said))]
             }
@@ -1892,7 +1918,7 @@ impl Session {
                 vec![Action::Event(Event::DoctorRoom(grant))]
             }
             "voice:doctor:error" => vec![Action::Event(Event::DoctorRoom(Err(
-                first["message"].as_str().unwrap_or("The server declined the test room.").to_string()
+                first["message"].as_str().unwrap_or(tr("The server declined the test room.")).to_string()
             )))],
             events::VOICE_ROOM_GRANTED => {
                 match serde_json::from_value::<protocol::VoiceGrant>(first) {
@@ -1946,7 +1972,7 @@ impl Session {
                 Err(_) => Vec::new(),
             },
             events::STORAGE_ERROR => {
-                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(crate::storage::REFUSED);
+                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(tr(crate::storage::REFUSED));
                 vec![Action::Event(Event::StorageError(why.to_string()))]
             }
             events::SERVER_ROLES => {
@@ -2287,6 +2313,10 @@ impl Session {
                 let text = |k: &str| first.get(k).and_then(Value::as_str).map(str::to_string);
                 vec![Action::Event(Event::CallError { error: text("error"), message: text("message") })]
             }
+            "browser:state" => vec![Action::Event(Event::Browser(crate::channel_browser::ChannelBrowser::parse(&first)))],
+            "browser:room" => vec![Action::Event(Event::BrowserRoom(crate::channel_browser::HostRoom::parse(&first)))],
+            "browser:backgrounds" => vec![Action::Event(Event::BrowserBackgrounds(crate::browser_backgrounds::parse(&first)))],
+            "browser:error" => first["message"].as_str().map(|m| Action::Event(Event::BrowserError(m.into()))).into_iter().collect(),
             events::VOICE_FRAMING => {
                 let n = |k: &str| first.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
                 match (first.get("clientId").and_then(Value::as_str), n("x"), n("y")) {
@@ -2431,8 +2461,8 @@ impl Session {
         };
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
         if takes_account && self.account.is_none() && self.account_unreadable {
-            let refusal = protocol::Refusal { error: Some("session_expired".into()), message: Some(ACCOUNT_UNREADABLE.into()), ..Default::default() };
-            return self.fail_with(ACCOUNT_UNREADABLE.into(), refusal);
+            let refusal = protocol::Refusal { error: Some("session_expired".into()), message: Some(tr(ACCOUNT_UNREADABLE).into()), ..Default::default() };
+            return self.fail_with(tr(ACCOUNT_UNREADABLE).into(), refusal);
         }
         self.answered_as_guest = self.account.is_none() || !takes_account;
         let mut link = None;
@@ -2527,7 +2557,7 @@ impl Session {
     }
 }
 
-const ACCOUNT_UNREADABLE: &str = "Your saved sign-in couldn't be read. Sign in again to reconnect to this server.";
+const ACCOUNT_UNREADABLE: Msg = msg("Your saved sign-in couldn't be read. Sign in again to reconnect to this server.");
 
 // One heal per 10 s, as the web client: a server refusing every try must not get a loop.
 fn cooled(last: &mut i64, now: i64) -> bool {

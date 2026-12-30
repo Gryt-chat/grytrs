@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::embedded_config::{self as ec, Config, LogLevel};
 use gryt_core::hosting::{self, DeserializeOwned, LogLine, Snapshot};
 pub use gryt_core::hosting::{Source, State, Status};
@@ -159,7 +160,7 @@ fn start_host() -> Result<(), String> {
             return Ok(());
         }
     }
-    Err(h::HOST_SILENT.into())
+    Err(tr(h::HOST_SILENT).into())
 }
 
 fn removed() -> bool {
@@ -178,7 +179,7 @@ fn ready() -> Result<(), String> {
     keep_up_to_date();
     if crate::global_store::get(TOLD).is_none() {
         crate::global_store::set(TOLD, Value::Bool(true));
-        say(h::KEEPS_RUNNING, true);
+        say(tr(h::KEEPS_RUNNING), true);
     }
     Ok(())
 }
@@ -191,7 +192,7 @@ pub fn create(name: &str, lan_discoverable: bool, port: Option<u16>) -> Result<S
     CREATING.store(true, Ordering::Relaxed);
     let made = ready().and_then(|_| ask("create", json!({ "name": name, "lan": lan_discoverable, "port": port }), SLOW).map_err(|e| {
         eprintln!("hosting  {e}");
-        h::CREATE_FAILED.into()
+        tr(h::CREATE_FAILED).into()
     }));
     CREATING.store(false, Ordering::Relaxed);
     refresh();
@@ -256,7 +257,7 @@ pub fn update_ports(id: &str, server: i64, sfu: i64, media: i64) -> Result<(), S
     if host().is_some() {
         ask::<bool>("ports", json!({ "id": id, "server": server, "sfu": sfu, "media": media }), QUICK)?;
     } else {
-        ec::update_ports(&root(), id, server, sfu, media)?.ok_or(h::PORTS_GONE)?;
+        ec::update_ports(&root(), id, server, sfu, media)?.ok_or(tr(h::PORTS_GONE))?;
     }
     after_edit()
 }

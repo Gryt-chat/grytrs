@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import chat.gryt.core.GrytSession
+import chat.gryt.core.tr
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -265,9 +266,9 @@ fun TourOverlay(shell: Shell, kind: TourKind) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Txt("${index + 1}/${steps.size}", c.muted, 12.sp)
-                    GrytButton("Skip", Tone.Ghost, size = ButtonSize.Small) { bye = true }
-                    if (index > 0) GrytButton("Back", Tone.Neutral, size = ButtonSize.Small) { index-- }
-                    GrytButton(if (index == steps.size - 1) "Done" else "Next", size = ButtonSize.Small) { next() }
+                    GrytButton(tr("Skip"), Tone.Ghost, size = ButtonSize.Small) { bye = true }
+                    if (index > 0) GrytButton(tr("Back"), Tone.Neutral, size = ButtonSize.Small) { index-- }
+                    GrytButton(if (index == steps.size - 1) tr("Done") else tr("Next"), size = ButtonSize.Small) { next() }
                 }
             }
         }

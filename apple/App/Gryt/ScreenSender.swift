@@ -36,7 +36,7 @@ nonisolated final class ScreenSender: @unchecked Sendable {
         }
         guard let inbox, Self.ask(path) else {
             inbox?.stop()
-            return ended("Couldn't start screen sharing.")
+            return ended(tr("Couldn't start screen sharing."))
         }
         self.inbox = inbox
         queue.asyncAfter(deadline: .now() + Self.patience) { [weak self] in

@@ -15,7 +15,10 @@ use crate::{icons, ui, Client, Panel, Shared};
 #[cfg(target_os = "macos")]
 #[path = "voice_recorder_mac.rs"]
 mod imp;
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+#[path = "voice_recorder_win.rs"]
+mod imp;
+#[cfg(not(any(target_os = "macos", windows)))]
 #[path = "voice_recorder_off.rs"]
 mod imp;
 
@@ -63,10 +66,13 @@ pub fn available() -> bool {
     imp::AVAILABLE
 }
 
-// Only a chat between two people seals its files, and the wave travels in the key.
+// Where the message box sends. A sealed file carries the wave in its key; any other upload sends it alongside.
 fn chat(st: &Shared) -> Option<Key> {
-    let id = st.dm_open.as_ref().filter(|_| st.panel == Panel::Messages && st.mls.is_some())?;
-    crate::group_dm::group(&st.host, id).is_none().then(|| (st.host.clone(), id.clone()))
+    let id = match (st.panel, &st.dm_open) {
+        (Panel::Messages, Some(dm)) if st.mls.is_some() => dm,
+        _ => st.open.as_ref()?,
+    };
+    Some((st.host.clone(), id.clone()))
 }
 
 pub fn offered(st: &Shared) -> bool {
@@ -126,7 +132,12 @@ impl Client {
                     Permission::Waiting => cx.background_executor().timer(TICK).await,
                     Permission::Denied => {
                         let _ = this.update(cx, |c, cx| {
-                            c.toast_bad("voice-note", tr("Gryt can\u{2019}t use your microphone. Allow it in System Settings, under Privacy & Security."));
+                            let why = if cfg!(windows) {
+                                tr("Gryt can\u{2019}t use your microphone. Allow it in Settings, under Privacy & security > Microphone.")
+                            } else {
+                                tr("Gryt can\u{2019}t use your microphone. Allow it in System Settings, under Privacy & Security.")
+                            };
+                            c.toast_bad("voice-note", why);
                             cx.notify();
                         });
                         return;

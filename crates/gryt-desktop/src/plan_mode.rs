@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 
@@ -65,7 +66,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         cx.notify();
                     })),
             )
-            .child(billing("plan-try-again", pm::TRY_AGAIN.into(), cx))
+            .child(billing("plan-try-again", tr(pm::TRY_AGAIN).into(), cx))
             .into_any_element(),
     )
 }
@@ -107,7 +108,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .items_center()
                 .gap_3()
                 .child(tile(icons::WARNING_FILL, 36.0, 18.0, t::DANGER_3, t::DANGER_11))
-                .child(div().flex_1().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(pm::WHY_TITLE))
+                .child(div().flex_1().text_size(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(pm::WHY_TITLE)))
                 .child(ui::icon_button("plan-why-x", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::X_BOLD, 16.0, t::TEXT)).on_release(close_why(cx))),
         )
         .child(
@@ -120,11 +121,11 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .border_color(rgb(t::BORDER))
                 .px_4()
                 .py_3()
-                .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(pm::WHAT_HAPPENED))
+                .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(tr(pm::WHAT_HAPPENED)))
                 .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(what)),
         )
         .when(!steps.is_empty(), |d| {
-            d.child(label(pm::WHAT_NEXT)).child(div().flex().gap(px(6.0)).children(steps.into_iter().map(|(when, what, c)| {
+            d.child(label(tr(pm::WHAT_NEXT))).child(div().flex().gap(px(6.0)).children(steps.into_iter().map(|(when, what, c)| {
                 div()
                     .flex()
                     .flex_col()
@@ -137,7 +138,7 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(what)
             })))
         })
-        .child(label(pm::CAUSES_TITLE))
+        .child(label(tr(pm::CAUSES_TITLE)))
         .child(
             div().flex().flex_col().overflow_hidden().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).children(pm::CAUSES.iter().zip(causes).enumerate().map(|(i, (text, glyph))| {
                 div()
@@ -159,8 +160,8 @@ pub fn why(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             div()
                 .flex()
                 .gap(px(10.0))
-                .child(ui::button("plan-why-close", ui::Tone::Ghost, ui::Size::Large).flex_1().child("Close").on_release(close_why(cx)))
-                .child(billing("plan-why-retry", pm::TRY_AGAIN.into(), cx).flex_1()),
+                .child(ui::button("plan-why-close", ui::Tone::Ghost, ui::Size::Large).flex_1().child(tr("Close")).on_release(close_why(cx)))
+                .child(billing("plan-why-retry", tr(pm::TRY_AGAIN).into(), cx).flex_1()),
         );
     Some(crate::confirm_dialog::backdrop("plan-why-dialog", div().occlude().child(popup)))
 }
@@ -179,12 +180,12 @@ pub fn paused(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .justify_center()
             .gap(px(10.0))
             .pt(px(6.0))
-            .child(ui::button("paused-download", ui::Tone::Neutral, ui::Size::Medium).child(pm::DOWNLOAD).on_release(
+            .child(ui::button("paused-download", ui::Tone::Neutral, ui::Size::Medium).child(tr(pm::DOWNLOAD)).on_release(
                 cx.listener(|_, _, _, cx| cx.open_url(&format!("{}/servers", gryt_core::cloud::CONSOLE))),
             ))
             .child(billing("paused-renew", pm::renew_label(view.plan_usage.as_ref().and_then(|u| u.amount)), cx))
     } else {
-        div().flex().justify_center().pt(px(6.0)).child(ui::button("paused-leave", ui::Tone::Neutral, ui::Size::Medium).child(pm::LEAVE).on_release(
+        div().flex().justify_center().pt(px(6.0)).child(ui::button("paused-leave", ui::Tone::Neutral, ui::Size::Medium).child(tr(pm::LEAVE)).on_release(
             cx.listener(move |this, _, _, cx| {
                 this.shared.lock().expect("ui state").leave_server = Some((host.clone(), true));
                 cx.notify();

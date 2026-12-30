@@ -36,12 +36,17 @@ extension Shell {
             return tab = .you
         }
         // A sign-in or an invite is about no message in there.
-        jumpTo = ["dm", "group", "channel", "reaction"].contains(item.kind) ? Spot(conversation: id, message: item.messageId, thread: item.threadId) : nil
-        if item.kind == "channel" {
-            (activeHost, tab) = (item.host, .server)
-            openChannels[item.host] = id
+        let spot = ["dm", "group", "channel", "reaction"].contains(item.kind) ? Spot(conversation: id, message: item.messageId, thread: item.threadId) : nil
+        open(item.host, id, at: spot, channel: item.kind == "channel")
+    }
+
+    func open(_ host: String, _ id: String, at spot: Spot?, channel: Bool) {
+        jumpTo = spot
+        if channel {
+            (activeHost, tab) = (host, .server)
+            openChannels[host] = id
         } else {
-            (tab, openDm) = (.messages, DmTarget(host: item.host, id: id))
+            (tab, openDm) = (.messages, DmTarget(host: host, id: id))
         }
     }
 }
@@ -94,7 +99,7 @@ struct InboxScreen: View {
                 Button(tr("Clear")) { try? shell.you?.send(.noticesClear) }.font(Theme.font(15, 600)).foregroundStyle(Theme.muted).buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+        .padding(.horizontal, 16).frame(height: TabHeader.height)
         .background {
             VStack(spacing: 0) {
                 Theme.bg

@@ -13,7 +13,7 @@ use crate::server_icon::{INVALID, INVALID_VIDEO, max_bytes, refuse};
 use crate::upload_media::VIDEO_TYPES;
 
 const TYPES: [&str; 5] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
-const NOT_OWNER: &str = "Only the server owner can change this picture";
+const NOT_OWNER: &str = "Only an owner can change this picture";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Art {
@@ -85,7 +85,7 @@ fn owner(state: &State, db: &Connection, auth: Option<&str>, host: &str) -> Resu
     let p = crate::api::bearer(state, db, auth, host)?;
     let cfg = server_config(db).map_err(broken)?.filter(|c| c.owner_gryt_user_id.as_deref().is_some_and(|o| !o.is_empty()));
     let Some(cfg) = cfg else { return Err(refuse(StatusCode::CONFLICT, "no_owner", "Server has no owner configured")) };
-    if cfg.owner_gryt_user_id.as_deref() != Some(p.gryt_user_id.as_str()) {
+    if !crate::permissions::owns(db, &p) {
         return Err(refuse(StatusCode::FORBIDDEN, "forbidden", NOT_OWNER));
     }
     Ok((p, cfg))

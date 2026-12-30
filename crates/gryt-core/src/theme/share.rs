@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use super::create::{token, Appearance, Curve, Glass, LIGHT_TOKENS, RADIUS};
 use super::document::{decode_gryt_theme, normalize_hex_color, theme_hues, GrytTheme, Palette, FONT_KEYS, HUE_KEYS, NEUTRAL_KEYS, RADIUS_KEYS};
 use crate::js::number_to_string;
@@ -133,9 +134,9 @@ pub fn theme_json(d: &GrytTheme) -> String {
 pub fn import_theme(input: &str) -> Result<(GrytTheme, Appearance), &'static str> {
     let text = crate::js::trim(input);
     if text.is_empty() {
-        return Err("Nothing to import.");
+        return Err(tr("Nothing to import."));
     }
-    decode_gryt_theme(text).ok_or(if text.starts_with('{') { "No theme in that JSON." } else { "No theme in that link." })
+    decode_gryt_theme(text).ok_or(if text.starts_with('{') { tr("No theme in that JSON.") } else { tr("No theme in that link.") })
 }
 
 #[cfg(test)]

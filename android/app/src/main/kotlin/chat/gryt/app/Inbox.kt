@@ -111,18 +111,20 @@ fun Shell.open(item: InboxItem) {
             tellInbox("notices_read", "host" to item.host, "kind" to item.kind)
             tab = Tab.You
         }
-        item.kind == "channel" -> {
-            select(item.host)
-            channelId = id
-            spot = Spot(id, item.message, item.thread)
-            tab = Tab.Server
-        }
+        item.kind == "channel" -> openChannel(item.host, Spot(id, item.message, item.thread))
         else -> {
             jumpTo = item.message.takeIf { item.kind in listOf("dm", "group", "reaction") }
             tab = Tab.Messages
             openDm = DmTarget(item.host, id)
         }
     }
+}
+
+fun Shell.openChannel(host: String, at: Spot) {
+    select(host)
+    channelId = at.conversation
+    spot = at
+    tab = Tab.Server
 }
 
 @Composable
@@ -132,7 +134,7 @@ fun InboxScreen(shell: Shell) {
     var all by remember { mutableStateOf(false) }
     LaunchedEffect(shell.tab) { if (shell.tab == Tab.Notifications) shell.openedInbox() }
     Column(Modifier.fillMaxSize().background(c.bg).padding(WindowInsets.statusBars.asPaddingValues())) {
-        Row(Modifier.fillMaxWidth().padding(start = space(4), end = space(4), top = space(2), bottom = space(1)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = space(4)).height(TAB_HEADER), verticalAlignment = Alignment.CenterVertically) {
             Txt(tr("Notifications"), c.text, 28.sp, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.W700)
             if (inbox.groups.isNotEmpty()) Box(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { shell.tellInbox("notices_clear") }.padding(vertical = space(2))) { Txt(tr("Clear"), c.muted, 15.sp, weight = FontWeight.W600) }
         }

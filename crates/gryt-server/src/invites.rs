@@ -175,6 +175,7 @@ pub(crate) fn apply_role(db: &Connection, code: &str, server_user_id: &str, now:
     Ok(())
 }
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

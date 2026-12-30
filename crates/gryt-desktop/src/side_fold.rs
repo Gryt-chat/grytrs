@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
 use gryt_core::spring::{self, Spring};
@@ -289,7 +290,7 @@ pub fn left_drawer(view: &Shared, top: f32, width: f32, rail: Option<AnyElement>
     let open = view.left_fold.open();
     let full = PAD + crate::voice_view::RAIL + PAD + width + PAD;
     let news = WAITING.get();
-    let edge = (amount < 1.0).then(|| edge(Side::Left, if news { "Servers and channels, something new" } else { "Servers and channels" }, news, cx).opacity(1.0 - amount));
+    let edge = (amount < 1.0).then(|| edge(Side::Left, if news { tr("Servers and channels, something new") } else { tr("Servers and channels") }, news, cx).opacity(1.0 - amount));
     let shut = cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
         let mut st = this.shared.lock().expect("ui state");
         if !st.holds_drawer() {
