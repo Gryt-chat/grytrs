@@ -55,6 +55,9 @@ struct At {
     to: SocketAddr,
     all: Vec<SocketAddr>,
     heard: Instant,
+    // For the connection command: when they were all asked, and how long each took.
+    asked: Instant,
+    took: Vec<(SocketAddr, Duration)>,
 }
 
 impl At {
@@ -76,6 +79,9 @@ impl At {
         }
         if from == self.to {
             self.heard = now;
+        }
+        if !self.took.iter().any(|(a, _)| *a == from) {
+            self.took.push((from, now.duration_since(self.asked)));
         }
     }
 }
@@ -123,7 +129,7 @@ impl Way {
 
     async fn open(self, to: SocketAddr) -> io::Result<VideoLink> {
         let route = Arc::new(std::net::UdpSocket::bind(local_for(to))?);
-        let link = VideoLink::new(Pipe::Udp { socket: Arc::new(self.socket), at: Arc::new(Mutex::new(At { to, all: self.addrs, heard: Instant::now() })), route, session: Arc::new(Mutex::new(self.session)) });
+        let link = VideoLink::new(Pipe::Udp { socket: Arc::new(self.socket), at: Arc::new(Mutex::new(At { to, all: self.addrs, heard: Instant::now(), asked: Instant::now(), took: Vec::new() })), route, session: Arc::new(Mutex::new(self.session)) });
         link.keep_alive().await?;
         Ok(link)
     }
@@ -244,10 +250,34 @@ impl VideoLink {
         if due { self.hello().await } else { Ok(()) }
     }
 
+    // Asks every address, in use or not. `ways` has the answers a moment later.
+    pub async fn ask_all(&self) -> io::Result<()> {
+        let Pipe::Udp { at, .. } = &self.pipe else { return Ok(()) };
+        let all = {
+            let mut at = at.lock().expect("video address");
+            at.asked = Instant::now();
+            at.took.clear();
+            at.all.clone()
+        };
+        self.hello_to(all).await
+    }
+
+    // Every address offered, how long it took to answer, and whether it's the one in use. None on the WebSocket.
+    pub fn ways(&self) -> Option<Vec<(SocketAddr, Option<Duration>, bool)>> {
+        let Pipe::Udp { at, .. } = &self.pipe else { return None };
+        let at = at.lock().expect("video address");
+        Some(at.all.iter().map(|a| (*a, at.took.iter().find(|(t, _)| t == a).map(|(_, d)| *d), *a == at.to)).collect())
+    }
+
     pub async fn hello(&self) -> io::Result<()> {
-        let hello = video_wire::keyframe_request(0, 0);
-        let Pipe::Udp { socket, at, session, .. } = &self.pipe else { return self.request(&hello).await };
+        let Pipe::Udp { at, .. } = &self.pipe else { return self.request(&video_wire::keyframe_request(0, 0)).await };
         let asks = at.lock().expect("video address").asks(Instant::now());
+        self.hello_to(asks).await
+    }
+
+    async fn hello_to(&self, asks: Vec<SocketAddr>) -> io::Result<()> {
+        let hello = video_wire::keyframe_request(0, 0);
+        let Pipe::Udp { socket, session, .. } = &self.pipe else { return Ok(()) };
         for to in asks {
             let sealed = session.lock().expect("video seal").seal(&hello[..HEADER], &hello[HEADER..]);
             let _ = socket.send_to(&sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?, to).await;
@@ -458,6 +488,10 @@ mod tests {
         assert_eq!((after(1), after(5), after(60)), (KEEP_ALIVE, ASK_AGAIN, KEEP_ALIVE));
         at.lock().unwrap().heard_from(first, Instant::now());
         assert_eq!(at.lock().unwrap().to, second, "a good way isn't left for another");
+        link.ask_all().await.unwrap();
+        at.lock().unwrap().heard_from(first, Instant::now());
+        let ways: Vec<_> = link.ways().unwrap().into_iter().map(|(a, took, used)| (a, took.is_some(), used)).collect();
+        assert_eq!(ways, [(first, true, false), (second, false, true)]);
     }
 
     #[tokio::test]

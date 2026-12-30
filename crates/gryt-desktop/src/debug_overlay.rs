@@ -136,7 +136,7 @@ pub fn video(view: &Shared, window: &mut Window) -> Option<AnyElement> {
         "Connection:",
         vec![
             line(format!("RTT: {}", dbg::ms(connected.then(crate::call_stats::rtt).flatten()))),
-            line("Path: UDP to the SFU (Gryt's own transport)"),
+            line(if crate::video_receive::THROUGH_WEB.load(std::sync::atomic::Ordering::Relaxed) { "Path: WebSocket through the web server" } else { "Path: UDP to the SFU (Gryt's own transport)" }),
             line(format!("State: {}", format!("{:?}", view.voice_state).to_lowercase())),
         ],
     ));
