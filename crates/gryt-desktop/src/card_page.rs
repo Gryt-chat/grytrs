@@ -75,6 +75,7 @@ pub fn choose_banner(cx: &mut Context<Client>) {
     .detach();
 }
 
+#[track_caller]
 fn toast(c: &Client, text: impl Into<String>, tone: toasts::Tone) {
     let mut st = c.shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("card", text.into(), tone, crate::now_ms()));

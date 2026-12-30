@@ -5682,6 +5682,7 @@ impl Client {
         self.shared.lock().expect("ui state").friend_requests_open = open;
     }
 
+    #[track_caller]
     pub fn toast_bad(&self, key: &'static str, text: &str) {
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(&mut st, toasts::line(key, text.to_string(), toasts::Tone::Bad, now_ms()));

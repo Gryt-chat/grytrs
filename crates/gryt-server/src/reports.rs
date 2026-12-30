@@ -105,6 +105,7 @@ fn insert_report(db: &Connection, r: &Report) -> rusqlite::Result<()> {
     .map(drop)
 }
 
+#[track_caller]
 fn chat_error(conn: &Conn, v: Value) {
     conn.emit("chat:error", v);
 }

@@ -53,6 +53,7 @@ fn bgra(mut rgba: image::RgbaImage) -> Arc<gpui::RenderImage> {
     Arc::new(gpui::RenderImage::new(vec![image::Frame::new(rgba)]))
 }
 
+#[track_caller]
 fn toast(c: &Client, text: &str) {
     let mut st = c.shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("picture", text, toasts::Tone::Bad, crate::now_ms()));

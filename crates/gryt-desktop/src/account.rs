@@ -171,6 +171,7 @@ pub fn identity_service() -> String {
     crate::local_store::get_item(CUSTOM_IDENTITY_KEY).filter(|s| !s.is_empty()).unwrap_or_else(|| oidc::IDENTITY_SERVICE.to_string())
 }
 
+#[track_caller]
 fn toast(shared: &Arc<Mutex<Shared>>, text: String) {
     let mut st = shared.lock().expect("ui state");
     crate::toasts::push(&mut st, crate::toasts::line("account", text, crate::toasts::Tone::Bad, crate::now_ms()));

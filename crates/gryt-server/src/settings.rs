@@ -97,6 +97,7 @@ fn set_plan_dates(input: &Value) {
     }
 }
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

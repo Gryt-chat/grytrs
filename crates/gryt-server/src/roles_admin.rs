@@ -10,6 +10,7 @@ use crate::socket::Conn;
 
 const BUILT_IN: [&str; 5] = ["owner", "admin", "mod", "member", "guest"];
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

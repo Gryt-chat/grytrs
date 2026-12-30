@@ -180,6 +180,7 @@ pub(crate) fn describe(db: &Connection, channel_id: &str) -> rusqlite::Result<Op
     Ok(Some(json!({ "defaults": parsed(Some(defaults)), "banner": banner_out(db, banner), "pages": pages })))
 }
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

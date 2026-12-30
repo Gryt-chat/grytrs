@@ -1276,6 +1276,9 @@ impl ServerState {
     pub fn apply_chat_error(&mut self, error: &serde_json::Value, host: &str, now: i64) -> ChatErrorShown {
         let mut shown = ChatErrorShown::default();
         let active = self.open.is_some();
+        // Servers send some reasons as plain text, which Gryt's own handler doesn't read.
+        let said = error.as_str().filter(|s| !s.is_empty()).map(|s| serde_json::json!({ "message": s }));
+        let error = said.as_ref().unwrap_or(error);
         let out = gryt_core::chat_error::handle_chat_error(error, active, &mut self.recent_toasts, now as f64);
         if let Some(until) = out.muted {
             let until = until.and_then(|u| gryt_core::text_mute::parse_mute_expiry(&serde_json::Value::String(u)));
@@ -1776,6 +1779,8 @@ mod tests {
         let shown = st.apply_chat_error(&serde_json::json!({ "error": "rate_limited", "retryAfterMs": 3000 }), "h", 1_000);
         assert_eq!((shown.countdown_until, st.rate_limited_until), (Some(4_000), Some(4_000)));
         assert_eq!(st.cache_meta["c"].rate_limited_until_ms, Some(4_000.0));
+        let shown = st.apply_chat_error(&"Message not found".into(), "h", 1_000);
+        assert_eq!(shown.toast.map(|t| t.1).as_deref(), Some("Message not found"));
     }
 
     #[test]
