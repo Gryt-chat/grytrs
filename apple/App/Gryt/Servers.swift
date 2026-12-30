@@ -175,6 +175,7 @@ final class ServerConnection {
     var dmFiles: [String: DmFiles] = [:]
     var cameraWanted = false
     var dmNotices: [String: DmNotice] = [:]
+    var dmCodes: [String: DmCodes] = [:]
     var reachable: Set<String>?
     var mlsReady = false
     var friends: [Person] = []
@@ -934,6 +935,7 @@ final class ServerConnection {
             if ownDevices != nil { listDevices() }
         case let .dmNotice(conversationId, peer, text, actions):
             dmNotices[conversationId] = text.map { DmNotice(peer: peer, text: $0, actions: actions) }
+        case let .dmCodes(codes): dmCodes[codes.peer] = codes
         case let .dmTold(text):
             onChatError(text)
         case let .approveAsk(ask):

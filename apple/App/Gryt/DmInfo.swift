@@ -15,6 +15,7 @@ struct DmInfoSheet: View {
     @State private var leaving = false
     @State private var choosing = false
     @State private var importing = false
+    @State private var comparing = false
     @State private var person: Member?
 
     private var group: Bool { conversation.kind == "group" }
@@ -33,7 +34,12 @@ struct DmInfoSheet: View {
                 .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 40)
         }
         .sheetLook([.fraction(0.82), .large])
-        .task { if !group { connection.ask(.dmPictures(conversationId: conversation.id)) } }
+        .task {
+            guard !group else { return }
+            connection.ask(.dmPictures(conversationId: conversation.id))
+            if let id = conversation.other?.id { connection.ask(.dmCodes(peer: id)) }
+        }
+        .modifier(CompareCodes(connection: connection, conversation: conversation, open: $comparing) { open = false })
         .modifier(MemberMenu(held: $person, on: connection))
         .alert(trf("Leave {title}?", ["title": conversation.title]), isPresented: $leaving) {
             Button(tr("Leave group"), role: .destructive) {
@@ -79,6 +85,17 @@ struct DmInfoSheet: View {
                 ForEach(connection.friendSteps(other.id)) { option($0.icon, $0.label, $0.run) }
             }
             option(.archiveFill, tr("Import from Discord"), startImport)
+            let compared = connection.dmCodes[conversation.other?.id ?? ""]?.comparedAt != nil
+            Button { comparing = true } label: {
+                HStack(spacing: 10) {
+                    IconView(.shieldCheckFill, size: 18, color: Theme.muted)
+                    Text(tr("Compare codes")).font(Theme.font(15)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 0)
+                    if compared { Text(tr("Compared")).font(Theme.font(14)).foregroundStyle(Theme.muted) }
+                }
+                .padding(.vertical, 8).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
 
         let level = shell.notify?.level(server.host, conversation.id) ?? "all"
@@ -231,4 +248,73 @@ struct DmInfoSheet: View {
         .padding(.horizontal, 2)
     }
 
+}
+
+struct CompareCodes: ViewModifier {
+    @Environment(Shell.self) private var shell
+    let connection: ServerConnection
+    let conversation: Conversation
+    @Binding var open: Bool
+    var calling: () -> Void = {}
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $open) {
+            if let id = conversation.other?.id {
+                CompareSheet(connection: connection, peer: id, name: conversation.title, close: { open = false }, call: shell.inCall != nil || connection.calling != nil ? nil : {
+                    open = false
+                    calling()
+                    shell.startCall(connection, conversation)
+                })
+            }
+        }
+    }
+}
+
+private struct CompareSheet: View {
+    let connection: ServerConnection
+    let peer: String
+    let name: String
+    let close: () -> Void
+    let call: (() -> Void)?
+    @State private var different = false
+
+    var body: some View {
+        let codes = connection.dmCodes[peer]
+        VStack(alignment: .leading, spacing: 14) {
+            Text(trf("Compare codes with {name}", ["name": name])).font(Theme.font(20, 700)).foregroundStyle(Theme.text).lineLimit(2).accessibilityAddTraits(.isHeader)
+            if let code = codes?.code {
+                hint(trf("Read these numbers to each other on a call, show them with a screen share, or compare in person. If {name} sees the same ones, nobody is in between.", ["name": name]))
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 10) {
+                    ForEach(Array(code.split(separator: " ").enumerated()), id: \.offset) { _, group in
+                        Text(verbatim: String(group)).font(.system(size: 18, design: .monospaced)).foregroundStyle(Theme.accentText).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
+                .padding(.vertical, 16).padding(.horizontal, 8)
+                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18))
+                .accessibilityElement(children: .combine)
+                if let note = codes?.note { hint(note, Theme.dangerText) }
+                if different { hint(trf("Don\u{2019}t trust this key. Somebody may be between you and {name}. Check again on another app or in person.", ["name": name]), Theme.dangerText) }
+                if let at = codes?.comparedAt {
+                    if !different { hint(trf("You compared codes on {date}.", ["date": Date(timeIntervalSince1970: at / 1000).formatted(date: .long, time: .omitted)])) }
+                    GrytButton(title: tr("Close"), tone: .neutral, wide: true, action: close)
+                } else {
+                    GrytButton(title: tr("They match"), wide: true) { connection.ask(.dmCodes(peer: peer, name: name, match: code)) }
+                    GrytButton(title: tr("Not the same"), tone: .neutral, wide: true) { different = true }
+                }
+                if let call { GrytButton(title: trf("Call {name}", ["name": name]), tone: .neutral, wide: true, action: call) }
+            } else {
+                hint(trf("There\u{2019}s no key from {name} on this device yet, so there\u{2019}s nothing to compare.", ["name": name]))
+                GrytButton(title: tr("Close"), tone: .neutral, wide: true, action: close)
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 16)
+        .sheetLook()
+        .onAppear { connection.ask(.dmCodes(peer: peer)) }
+        .onChange(of: codes?.comparedAt) { was, now in if was == nil, now != nil { close() } }
+        .onChange(of: codes?.code) { different = false }
+    }
+
+    private func hint(_ text: String, _ color: Color = Theme.muted) -> some View {
+        Text(text).font(Theme.font(15)).lineSpacing(3).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+    }
 }
