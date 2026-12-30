@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -78,25 +80,25 @@ pub fn percent(used: Option<u64>, limit: Option<u64>) -> f32 {
     }
 }
 
-pub const SPACE_USED: &str = "Space used";
-pub const FREE_UP: &str = "Free up space";
-pub const BIGGEST_CHANNELS: &str = "Biggest channels";
-pub const BIGGEST_FILES: &str = "Biggest files";
-pub const NO_FILES: &str = "No files posted yet.";
-pub const DIRECT_MESSAGES: &str = "Direct messages";
-pub const TIMEOUT: &str = "The server didn't answer. Try again.";
-pub const TOO_OLD: &str = "This server doesn't show its storage yet. It needs an update first.";
-pub const REFUSED: &str = "The server refused that.";
+pub const SPACE_USED: Msg = msg("Space used");
+pub const FREE_UP: Msg = msg("Free up space");
+pub const BIGGEST_CHANNELS: Msg = msg("Biggest channels");
+pub const BIGGEST_FILES: Msg = msg("Biggest files");
+pub const NO_FILES: Msg = msg("No files posted yet.");
+pub const DIRECT_MESSAGES: Msg = msg("Direct messages");
+pub const TIMEOUT: Msg = msg("The server didn't answer. Try again.");
+pub const TOO_OLD: Msg = msg("This server doesn't show its storage yet. It needs an update first.");
+pub const REFUSED: Msg = msg("The server refused that.");
 
-pub const FREE_DESCRIPTION: &str = "Delete files by age, size or channel. Their messages stay.";
-pub const OLDER_THAN: &str = "Older than";
-pub const BIGGER_THAN: &str = "Bigger than";
-pub const IN: &str = "In";
-pub const ALL_CHANNELS: &str = "All channels";
-pub const COUNTING: &str = "Counting\u{2026}";
-pub const GONE_FOR_EVERYONE: &str = "Deleted files are gone for everyone.";
-pub const STILL_COUNTING: &str = "Still counting the files. Try again in a second.";
-pub const NONE_MATCH: &str = "No files match these filters. Try a shorter time or a smaller size.";
+pub const FREE_DESCRIPTION: Msg = msg("Delete files by age, size or channel. Their messages stay.");
+pub const OLDER_THAN: Msg = msg("Older than");
+pub const BIGGER_THAN: Msg = msg("Bigger than");
+pub const IN: Msg = msg("In");
+pub const ALL_CHANNELS: Msg = msg("All channels");
+pub const COUNTING: Msg = msg("Counting\u{2026}");
+pub const GONE_FOR_EVERYONE: Msg = msg("Deleted files are gone for everyone.");
+pub const STILL_COUNTING: Msg = msg("Still counting the files. Try again in a second.");
+pub const NONE_MATCH: Msg = msg("No files match these filters. Try a shorter time or a smaller size.");
 
 pub const AGES: &[(&str, u64)] = &[("Any age", 0), ("1 month", 30), ("6 months", 182), ("1 year", 365)];
 pub const SIZES: &[(&str, u64)] = &[("Any size", 0), ("10 MB", 10 << 20), ("50 MB", 50 << 20), ("200 MB", 200 << 20)];
@@ -105,11 +107,11 @@ pub const DEFAULT_SIZE: u64 = 50 << 20;
 
 pub fn kind_label(kind: &str) -> &'static str {
     match kind {
-        "uploads" => "Files in messages",
-        "avatars" => "Avatars",
-        "banners" => "Banners",
-        "emojis" => "Emoji",
-        _ => "Other",
+        "uploads" => tr("Files in messages"),
+        "avatars" => tr("Avatars"),
+        "banners" => tr("Banners"),
+        "emojis" => tr("Emoji"),
+        _ => tr("Other"),
     }
 }
 
@@ -120,7 +122,7 @@ pub fn kinds(o: &Overview) -> Vec<(&str, u64)> {
 }
 
 pub fn channel_label(c: &Channel) -> String {
-    c.channel_name.as_ref().map_or_else(|| DIRECT_MESSAGES.to_string(), |n| format!("#{n}"))
+    c.channel_name.as_ref().map_or_else(|| tr(DIRECT_MESSAGES).to_string(), |n| format!("#{n}"))
 }
 
 pub fn purge_payload(days: u64, min_bytes: u64, conversation: Option<&str>, dry_run: bool) -> serde_json::Value {
@@ -164,17 +166,17 @@ pub fn purged_toast(p: &Purged) -> String {
     format!("Deleted {} files, {} freed", p.count, crate::discord_import::format_file_size(p.bytes))
 }
 
-pub const FILES: &str = "Files";
-pub const SEARCH: &str = "Search files";
-pub const NO_MATCH: &str = "No files match.";
-pub const SHOW_MORE: &str = "Show more";
-pub const DESELECT_ALL: &str = "Deselect all";
-pub const SELECT_SHOWN: &str = "Select all shown";
-pub const SEE_ALL: &str = "See all files";
-pub const REVIEW: &str = "Review";
-pub const PREVIEW: &str = "Preview";
-pub const GO_TO: &str = "Go to message";
-pub const DELETE: &str = "Delete";
+pub const FILES: Msg = msg("Files");
+pub const SEARCH: Msg = msg("Search files");
+pub const NO_MATCH: Msg = msg("No files match.");
+pub const SHOW_MORE: Msg = msg("Show more");
+pub const DESELECT_ALL: Msg = msg("Deselect all");
+pub const SELECT_SHOWN: Msg = msg("Select all shown");
+pub const SEE_ALL: Msg = msg("See all files");
+pub const REVIEW: Msg = msg("Review");
+pub const PREVIEW: Msg = msg("Preview");
+pub const GO_TO: Msg = msg("Go to message");
+pub const DELETE: Msg = msg("Delete");
 pub const PAGE: u64 = 50;
 pub const DELETE_CHUNK: usize = 500;
 pub const KINDS: &[(&str, Option<&str>)] = &[("All types", None), ("Videos", Some("video")), ("Images", Some("image")), ("Other files", Some("other"))];
@@ -286,7 +288,7 @@ pub fn deleted_toast(d: &Deleted) -> String {
 }
 
 pub const CLOUD_CONSOLE: &str = crate::cloud::CONSOLE;
-pub const UPGRADE: &str = "Upgrade";
+pub const UPGRADE: Msg = msg("Upgrade");
 
 pub fn full(body: &[u8]) -> Option<(u64, u64)> {
     let v: serde_json::Value = serde_json::from_slice(body).ok()?;
@@ -296,7 +298,7 @@ pub fn full(body: &[u8]) -> Option<(u64, u64)> {
 }
 
 pub fn out_of_space(server: &str) -> String {
-    format!("{server} is out of space")
+    trf!("{server} is out of space", server)
 }
 
 pub fn full_line(used: u64, limit: u64) -> String {

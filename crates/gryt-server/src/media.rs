@@ -28,6 +28,7 @@ fn referenced(db: &Connection) -> rusqlite::Result<HashSet<String>> {
         "SELECT avatar_file_id FROM webhooks WHERE avatar_file_id IS NOT NULL",
         "SELECT j.value FROM server_config s, json_each(CASE WHEN json_valid(s.theme) THEN s.theme ELSE '{}' END, '$.chat.image') j WHERE j.type = 'text'",
         "SELECT json_extract(poster, '$.image') FROM channels WHERE json_valid(poster) AND json_extract(poster, '$.image') IS NOT NULL",
+        "SELECT file_id FROM browser_backgrounds",
     ] {
         for id in db.prepare(sql)?.query_map([], |r| r.get::<_, String>(0))? {
             ids.insert(id?);

@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use crate::pairing::HistoryProgress;
 
 // The list both devices show from the pictures matching until the link is done.
@@ -38,20 +40,20 @@ pub struct Linking {
     pub history: Option<HistoryProgress>,
 }
 
-pub const KEEP_OPEN_TITLE: &str = "Don\u{2019}t close Gryt";
-pub const KEEP_OPEN: &str = "Keep it open on both devices until every step is done.";
-pub const QUIT_TITLE: &str = "Still linking";
-pub const STOP_BODY: &str = "Stopping now can leave some of your messages behind.";
-pub const QUIT_STAY: &str = "Keep linking";
-pub const QUIT_ANYWAY: &str = "Quit anyway";
-pub const STOP: &str = "Stop linking";
+pub const KEEP_OPEN_TITLE: Msg = msg("Don\u{2019}t close Gryt");
+pub const KEEP_OPEN: Msg = msg("Keep it open on both devices until every step is done.");
+pub const QUIT_TITLE: Msg = msg("Still linking");
+pub const STOP_BODY: Msg = msg("Stopping now can leave some of your messages behind.");
+pub const QUIT_STAY: Msg = msg("Keep linking");
+pub const QUIT_ANYWAY: Msg = msg("Quit anyway");
+pub const STOP: Msg = msg("Stop linking");
 
 pub fn heading(device: Option<&str>, done: bool) -> String {
     match (device.filter(|d| !d.is_empty()), done) {
-        (Some(d), false) => format!("Linking {d}"),
-        (Some(d), true) => format!("{d} is linked"),
-        (None, false) => "Linking this device".into(),
-        (None, true) => "This device is linked".into(),
+        (Some(d), false) => trf!("Linking {d}", d),
+        (Some(d), true) => trf!("{d} is linked", d),
+        (None, false) => tr("Linking this device").into(),
+        (None, true) => tr("This device is linked").into(),
     }
 }
 
@@ -67,13 +69,13 @@ impl Linking {
 
     pub fn rows(&self) -> Vec<Row> {
         let now = self.now();
-        let mut rows = vec![Row { title: "Checked it\u{2019}s yours", detail: Some("The pictures matched".into()), state: State::Done, share: None }];
+        let mut rows = vec![Row { title: tr("Checked it\u{2019}s yours"), detail: Some(tr("The pictures matched").into()), state: State::Done, share: None }];
         let messages = self.history.as_ref().map(|h| (h.messages.min(h.total.unwrap_or(u64::MAX)), h.total));
         let steps = [
-            (Step::SigningIn, "Signing in", "Signed in", None),
-            (Step::Joining, "Joining your servers", "Joined your servers", self.servers),
-            (Step::Chats, "Adding it to your chats", "Added to your chats", self.chats),
-            (Step::Messages, "Copying older messages", "Copied older messages", None),
+            (Step::SigningIn, tr("Signing in"), tr("Signed in"), None),
+            (Step::Joining, tr("Joining your servers"), tr("Joined your servers"), self.servers),
+            (Step::Chats, tr("Adding it to your chats"), tr("Added to your chats"), self.chats),
+            (Step::Messages, tr("Copying older messages"), tr("Copied older messages"), None),
         ];
         for (step, doing, did, count) in steps {
             let state = if now > step { State::Done } else if now == step { State::Now } else { State::Next };

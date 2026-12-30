@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -113,8 +114,8 @@ fn header() -> AnyElement {
         .pb_2()
         .text_center()
         .child(gpui::img(crate::first_run::logo()).size(px(72.0)))
-        .child(div().text_size(px(30.0)).line_height(px(36.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(a::WELCOME_TITLE))
-        .child(div().max_w(px(448.0)).text_size(px(t::TEXT_BASE)).text_color(rgb(t::NEUTRAL_11)).child(ui::lift(a::WELCOME_BODY)))
+        .child(div().text_size(px(30.0)).line_height(px(36.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(a::WELCOME_TITLE)))
+        .child(div().max_w(px(448.0)).text_size(px(t::TEXT_BASE)).text_color(rgb(t::NEUTRAL_11)).child(ui::lift(tr(a::WELCOME_BODY))))
         .into_any_element()
 }
 
@@ -133,7 +134,7 @@ fn form(s: &add_server::AddServer, c: &Client, cx: &mut Context<Client>) -> AnyE
             add_server::press_join(this, cx);
             cx.notify();
         }))
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(a::WELCOME_JOIN))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(a::WELCOME_JOIN)))
         .child(
             div()
                 .flex()
@@ -148,7 +149,7 @@ fn form(s: &add_server::AddServer, c: &Client, cx: &mut Context<Client>) -> AnyE
 fn clear(s: &add_server::AddServer, cx: &mut Context<Client>) -> Option<AnyElement> {
     (!s.host.is_empty()).then(|| {
         let x = ui::icon_button("welcome-clear", ui::Tone::Ghost, ui::Size::XSmall)
-            .aria_label("Clear")
+            .aria_label(tr("Clear"))
             .child(icons::icon(icons::X_BOLD, 12.0, t::MUTED))
             .stop_press().on_release(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
@@ -205,7 +206,7 @@ fn start_your_own(show_official: bool, cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_7()
-        .child(crate::create_server::rule(a::WELCOME_OR))
+        .child(crate::create_server::rule(tr(a::WELCOME_OR)))
         .child(cards)
         .children((!can_host).then(|| desktop_note(true)))
         .children(show_official.then(|| div().relative().child(crate::create_server::community_chip(cx)).child(crate::tour::anchor("official-server"))))

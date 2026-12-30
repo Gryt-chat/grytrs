@@ -306,7 +306,7 @@ CREATE TABLE files (
       original_name TEXT,
       dominant_color TEXT,
       created_at TEXT NOT NULL
-    , deleted_at TEXT, uploaded_by_server_user_id TEXT, palette TEXT);
+    , deleted_at TEXT, uploaded_by_server_user_id TEXT, palette TEXT, voice TEXT);
 
 CREATE TABLE invites (
       code TEXT PRIMARY KEY,
@@ -677,4 +677,14 @@ CREATE TABLE message_requests (
       state TEXT NOT NULL,
       sent_at TEXT,
       PRIMARY KEY (from_gryt_user_id, to_gryt_user_id)
+    );
+
+CREATE TABLE browser_backgrounds (
+      id TEXT PRIMARY KEY,
+      file_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      grp TEXT NOT NULL DEFAULT '',
+      added_by TEXT,
+      added_at TEXT NOT NULL,
+      position INTEGER NOT NULL
     );

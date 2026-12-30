@@ -1,9 +1,12 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 static DEFAULT_CHANGED: AtomicBool = AtomicBool::new(false);
+static LAST_EVENT_MS: AtomicI64 = AtomicI64::new(0);
+const SETTLE_MS: i64 = 500;
 
+// Windows sends a burst of events when a monitor's speakers come or go, so this waits for them to settle.
 pub fn default_changed() -> bool {
-    DEFAULT_CHANGED.swap(false, Ordering::Relaxed)
+    crate::now_ms() - LAST_EVENT_MS.load(Ordering::Relaxed) >= SETTLE_MS && DEFAULT_CHANGED.swap(false, Ordering::Relaxed)
 }
 
 #[cfg(target_os = "macos")]
@@ -192,9 +195,63 @@ pub fn list() -> Option<(Vec<String>, Vec<String>)> {
 
 #[cfg(windows)]
 mod win {
+    use super::*;
     use windows::Win32::Foundation::PROPERTYKEY;
-    use windows::Win32::Media::Audio::{EDataFlow, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender};
+    use windows::Win32::Media::Audio::{
+        DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture, eConsole, eRender,
+    };
     use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ};
+    use windows::core::{PCWSTR, Result, implement};
+
+    fn moved() {
+        LAST_EVENT_MS.store(crate::now_ms(), Ordering::Relaxed);
+        DEFAULT_CHANGED.store(true, Ordering::Relaxed);
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(SETTLE_MS as u64 + 50));
+            crate::wake();
+        });
+    }
+
+    #[implement(IMMNotificationClient)]
+    struct Watcher;
+
+    impl IMMNotificationClient_Impl for Watcher_Impl {
+        fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
+            moved();
+            Ok(())
+        }
+        fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> {
+            moved();
+            Ok(())
+        }
+        fn OnDefaultDeviceChanged(&self, _: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
+            if role == eConsole {
+                moved();
+            }
+            Ok(())
+        }
+        fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    // The enumerator has to outlive the registration, so the thread that made it stays parked.
+    pub fn watch() {
+        std::thread::spawn(|| {
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let Ok(e) = (unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }) else { return };
+            let client: IMMNotificationClient = Watcher.into();
+            if let Err(err) = unsafe { e.RegisterEndpointNotificationCallback(&client) } {
+                return eprintln!("devices  cannot watch for audio devices: {err}");
+            }
+            loop {
+                std::thread::park();
+            }
+        });
+    }
 
     const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
 
@@ -225,6 +282,8 @@ pub fn defaults() -> (Option<String>, Option<String>) {
 }
 
 pub fn watch() {
+    #[cfg(windows)]
+    win::watch();
     #[cfg(target_os = "macos")]
     mac::watch();
     #[cfg(target_os = "linux")]

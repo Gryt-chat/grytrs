@@ -51,7 +51,7 @@ struct MessageView: View {
         let discord = message.importedFrom != nil
         let state = connection.dmStates[message.messageId]
         VStack(alignment: .leading, spacing: 0) {
-            if bubbles { if let time = place.time { DmTime(label: discord ? "\(time) · Discord" : time) } }
+            if bubbles { if let time = place.time { DmTime(label: discord ? trf("{time} · Discord", ["time": time]) : time) } }
             else if let day = place.day { DayDivider(label: day, discord: discord) }
             Group {
                 if message.senderId == "system" {
@@ -69,14 +69,14 @@ struct MessageView: View {
             .contentShape(Rectangle())
             // A bubble is held by itself, so the space around it stays free for the chat's own hold.
             .modifier(HoldRow(enabled: !bubbles, hold: held))
-            .accessibilityAction(named: "Actions", held)
+            .accessibilityAction(named: tr("Actions"), held)
         }
         .opacity(state == .sending || state == .waiting ? 0.5 : 1)
         if case let .failed(code) = state {
             HStack(spacing: 8) {
                 Text(sendFailure(code)).foregroundStyle(Theme.danger)
-                Button("Try again") { connection.retrySend(message) }.font(Theme.font(13, 700)).foregroundStyle(Theme.text)
-                Button("Discard") { connection.discardSend(message.messageId, in: message.conversationId) }.foregroundStyle(Theme.muted)
+                Button(tr("Try again")) { connection.retrySend(message) }.font(Theme.font(13, 700)).foregroundStyle(Theme.text)
+                Button(tr("Discard")) { connection.discardSend(message.messageId, in: message.conversationId) }.foregroundStyle(Theme.muted)
             }
             .font(Theme.font(13)).buttonStyle(.plain).onPill().padding(.leading, bubbles ? 16 : 68).padding(.trailing, bubbles ? 8 : 16).padding(.top, 4)
             .frame(maxWidth: .infinity, alignment: bubbles && shell.ownSide == "right" ? .trailing : .leading)
@@ -105,7 +105,7 @@ struct AnswerMark: View {
     var body: some View {
         HStack(spacing: 4) {
             IconView(.checkBold, size: 12, color: Theme.success)
-            Text("The answer").font(Theme.font(12, 700)).foregroundStyle(Theme.success)
+            Text(tr("The answer")).font(Theme.font(12, 700)).foregroundStyle(Theme.success)
         }
         .onPill()
     }
@@ -166,18 +166,18 @@ struct HoldMenu: ViewModifier {
                     let isPinned = pinned(m.messageId)
                     let close = { self.held = nil }
                     let pictures = (m.files ?? []).filter { $0.state == "image" }
-                    let ofPictures = pictures.isEmpty ? [] : (pictures.count == 1 ? [DmAction(icon: .imageFill, label: "Copy image") { shell.copyPicture(pictures[0]) }] : [])
-                        + [DmAction(icon: .downloadSimpleFill, label: pictures.count == 1 ? "Save image" : "Save \(pictures.count) images") { shell.savePictures(pictures) }]
+                    let ofPictures = pictures.isEmpty ? [] : (pictures.count == 1 ? [DmAction(icon: .imageFill, label: tr("Copy image")) { shell.copyPicture(pictures[0]) }] : [])
+                        + [DmAction(icon: .downloadSimpleFill, label: pictures.count == 1 ? tr("Save image") : trn(pictures.count, "Save {count} image", "Save {count} images")) { shell.savePictures(pictures) }]
                     if let frame = held.frame {
                         DmHoldMenu(held: DmHeld(message: m, place: held.place, frame: frame), connection: connection, actions: [
-                            can.reply.map { DmAction(icon: .arrowBendUpLeftBold, label: "Reply", run: $0) },
+                            can.reply.map { DmAction(icon: .arrowBendUpLeftBold, label: tr("Reply"), run: $0) },
                             can.thread.map { DmAction(icon: .chatsTeardropFill, label: $0.label, run: $0.run) },
-                            m.text.isEmpty ? nil : DmAction(icon: .copy, label: "Copy text") { UIPasteboard.general.string = m.text },
+                            m.text.isEmpty ? nil : DmAction(icon: .copy, label: tr("Copy text")) { UIPasteboard.general.string = m.text },
                         ].compactMap { $0 } + ofPictures + [
-                            can.pin.map { set in DmAction(icon: isPinned ? .pushPinSlashFill : .pushPinFill, label: isPinned ? "Unpin" : "Pin") { set(!isPinned) } },
-                            can.edit.map { DmAction(icon: .pencilSimpleFill, label: "Edit", run: $0) },
-                            can.report.map { DmAction(icon: .flagFill, label: "Report", danger: true, run: $0) },
-                            can.delete.map { DmAction(icon: .trashSimpleFill, label: "Delete", danger: true, run: $0) },
+                            can.pin.map { set in DmAction(icon: isPinned ? .pushPinSlashFill : .pushPinFill, label: isPinned ? tr("Unpin") : tr("Pin")) { set(!isPinned) } },
+                            can.edit.map { DmAction(icon: .pencilSimpleFill, label: tr("Edit"), run: $0) },
+                            can.report.map { DmAction(icon: .flagFill, label: tr("Report"), danger: true, run: $0) },
+                            can.delete.map { DmAction(icon: .trashSimpleFill, label: tr("Delete"), danger: true, run: $0) },
                         ].compactMap { $0 }, react: can.react, more: { connection.pickEmoji(for: m) }, close: close)
                         .environment(\.dmLook, (shell.worn ?? Palette.shared.chat)?.look(scheme))
                         .transition(.opacity)

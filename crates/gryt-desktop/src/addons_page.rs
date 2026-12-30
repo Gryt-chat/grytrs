@@ -1,3 +1,5 @@
+use gryt_core::lang::{Msg, msg, tr};
+use gryt_core::trf;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -9,14 +11,14 @@ use serde_json::Value;
 use crate::theme::{self as t, rgb};
 use crate::{icons, ui, Client};
 
-pub const TITLE: &str = "Addons";
-pub const OPEN_FOLDER: &str = "Open Addons Folder";
-pub const EMPTY: &str = "No addons yet";
-pub const EMPTY_TEXT: &str = "Addons are folders in your addons directory, each with a manifest.json.";
-pub const HOW: &str = "How addons work";
+pub const TITLE: Msg = msg("Addons");
+pub const OPEN_FOLDER: Msg = msg("Open Addons Folder");
+pub const EMPTY: Msg = msg("No addons yet");
+pub const EMPTY_TEXT: Msg = msg("Addons are folders in your addons directory, each with a manifest.json.");
+pub const HOW: Msg = msg("How addons work");
 pub const HOW_URL: &str = "https://gryt.chat/developers/addons";
-pub const ASKS: &str = "This addon asks to";
-pub const ASKS_NOTE: &str = "An addon runs as part of Gryt and could ignore this. Only turn on what you would trust whoever wrote it with.";
+pub const ASKS: Msg = msg("This addon asks to");
+pub const ASKS_NOTE: Msg = msg("An addon runs as part of Gryt and could ignore this. Only turn on what you would trust whoever wrote it with.");
 const ENABLED_PREFIX: &str = "addons.enabled.";
 
 #[derive(Clone)]
@@ -166,9 +168,9 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
             .flex_col()
             .gap_1()
             .children(risk)
-            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(ASKS))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr(ASKS)))
             .children(rows)
-            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ASKS_NOTE))
+            .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(ASKS_NOTE)))
             .into_any_element(),
     )
 }
@@ -208,11 +210,11 @@ fn release_action(addon: &Addon, id: &str) -> Option<AnyElement> {
     let key = (repo.clone(), version.clone());
     let status = CACHE.lock().unwrap().get(&key).cloned();
     let label = match &status {
-        None => "Check for updates".to_string(),
-        Some(Release::Checking) => "Checking releases…".into(),
-        Some(Release::Unavailable) => "Release unavailable · Retry".into(),
-        Some(Release::Current) => "Up to date · Check again".into(),
-        Some(Release::New(number, _)) => format!("Review v{number} on GitHub"),
+        None => tr("Check for updates").to_string(),
+        Some(Release::Checking) => tr("Checking releases…").into(),
+        Some(Release::Unavailable) => tr("Release unavailable · Retry").into(),
+        Some(Release::Current) => tr("Up to date · Check again").into(),
+        Some(Release::New(number, _)) => trf!("Review v{number} on GitHub", number),
     };
     Some(div().id(gpui::SharedString::from(format!("release-{id}"))).text_size(px(t::TEXT_XS))
         .text_color(rgb(t::ACCENT_11)).cursor_pointer().child(label)
@@ -302,9 +304,9 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                                         .flex_wrap()
                                         .items_center()
                                         .gap_2()
-                                        .child(chip(if theme { "Theme" } else { "Plugin" }.into(), t::BORDER, t::SURFACE_RAISED, t::TEXT))
+                                        .child(chip(if theme { tr("Theme") } else { tr("Plugin") }.into(), t::BORDER, t::SURFACE_RAISED, t::TEXT))
                                         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("v{}", addon.text("version").unwrap_or_default())))
-                                        .children((!theme && addon.manifest.get("requiresReloadOnDisable").and_then(Value::as_bool) == Some(true)).then(|| chip("Reload on disable".into(), t::WARNING_6, t::WARNING_3, t::WARNING_11))),
+                                        .children((!theme && addon.manifest.get("requiresReloadOnDisable").and_then(Value::as_bool) == Some(true)).then(|| chip(tr("Reload on disable").into(), t::WARNING_6, t::WARNING_3, t::WARNING_11))),
                                 )
                                 .child(div().truncate().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(addon.text("name").unwrap_or_default().to_string())),
                         )
@@ -332,17 +334,17 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             .items_center()
             .gap_2()
             .py(px(48.0))
-            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(EMPTY))
-            .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(EMPTY_TEXT))
-            .child(div().id("addons-how").text_color(rgb(t::ACCENT_11)).underline().cursor_pointer().child(HOW).on_release(|_, _, cx| cx.open_url(HOW_URL)))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(tr(EMPTY)))
+            .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(EMPTY_TEXT)))
+            .child(div().id("addons-how").text_color(rgb(t::ACCENT_11)).underline().cursor_pointer().child(tr(HOW)).on_release(|_, _, cx| cx.open_url(HOW_URL)))
             .into_any_element()
     } else {
         div().flex().flex_wrap().gap(px(12.0)).children(addons.iter().map(|a| card(a, cx))).into_any_element()
     };
     crate::user_settings::container()
         .child(
-            div().flex().justify_between().items_center().child(crate::user_settings::heading(TITLE)).child(
-                ui::button("addons-folder", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::FOLDER_FILL, 16.0, t::TEXT)).child(OPEN_FOLDER).on_release(|_, _, cx| {
+            div().flex().justify_between().items_center().child(crate::user_settings::heading(tr(TITLE))).child(
+                ui::button("addons-folder", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::FOLDER_FILL, 16.0, t::TEXT)).child(tr(OPEN_FOLDER)).on_release(|_, _, cx| {
                     if let Some(dir) = folder() {
                         let _ = std::fs::create_dir_all(&dir);
                         cx.open_url(&format!("file:///{}", dir.display().to_string().replace('\\', "/")));

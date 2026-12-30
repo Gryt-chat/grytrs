@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -120,7 +121,7 @@ fn settings_link(cx: &mut Context<Client>) -> AnyElement {
         .text_size(px(t::TEXT_SM))
         .text_color(rgb(t::MUTED))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)).text_color(rgb(t::TEXT)))
-        .child(cd::OPEN_AUDIO_SETTINGS)
+        .child(tr(cd::OPEN_AUDIO_SETTINGS))
         .child(icons::icon(icons::ARROW_RIGHT_BOLD, 12.0, t::MUTED))
         .on_pick(cx.listener(|this, _, _, cx| {
             this.shared.lock().expect("ui state").device_menu = None;
@@ -131,7 +132,7 @@ fn settings_link(cx: &mut Context<Client>) -> AnyElement {
 }
 
 pub fn default_pill() -> gpui::Div {
-    div().ml_auto().px(px(6.0)).rounded_full().bg(rgb(t::NEUTRAL_6)).text_size(px(10.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(cd::DEFAULT)
+    div().ml_auto().px(px(6.0)).rounded_full().bg(rgb(t::NEUTRAL_6)).text_size(px(10.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(tr(cd::DEFAULT))
 }
 
 pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>, bool)>, os_default: Option<&str>, open: bool, menu: Menu, cx: &mut Context<Client>) -> AnyElement {
@@ -214,14 +215,14 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
             let rnnoise = c.rnnoise;
             let installed = crate::noise_model::state() == crate::noise_model::State::Ready;
             vec![
-                header(cd::MICROPHONE).into_any_element(),
+                header(tr(cd::MICROPHONE)).into_any_element(),
                 div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("mic-select", &current, options, view.os_mic.as_deref(), select_open, menu, cx)).into_any_element(),
                 div()
                     .px(px(10.0))
                     .pt(px(6.0))
                     .pb_1()
                     .child(mic_meter(level, c.audio.noise_gate as f32, muted))
-                    .children(muted.then(|| div().mt(px(6.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(cd::MUTED_LINE)))
+                    .children(muted.then(|| div().mt(px(6.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(tr(cd::MUTED_LINE))))
                     .into_any_element(),
                 rule().into_any_element(),
                 div()
@@ -233,7 +234,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                     .py_2()
                     .rounded(px(10.0))
                     .text_size(px(t::TEXT_SM))
-                    .child(div().flex_1().child(cd::NOISE_SUPPRESSION))
+                    .child(div().flex_1().child(tr(cd::NOISE_SUPPRESSION)))
                     .when(!installed, |d| d.child(crate::noise_model::install_button("mic-noise-install", cx)))
                     .when(installed, |d| {
                         d.cursor_pointer().child(ui::switch("mic-noise-switch", rnnoise)).on_release(cx.listener(|this, _, _, cx| {
@@ -250,7 +251,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
             let options: Vec<(String, Option<String>, bool)> = cd::device_options(&view.speaker_devices).into_iter().map(|(l, v)| (l, v, false)).collect();
             let current = cd::chosen(&view.speaker_name).to_string();
             vec![
-                header(cd::SPEAKER).into_any_element(),
+                header(tr(cd::SPEAKER)).into_any_element(),
                 div().px(px(10.0)).pt(px(2.0)).pb(px(6.0)).child(select("speaker-select", &current, options, view.os_speaker.as_deref(), select_open, menu, cx)).into_any_element(),
                 rule().into_any_element(),
                 settings_link(cx),

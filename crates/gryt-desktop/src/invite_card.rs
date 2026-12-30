@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -132,31 +133,32 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
     let key = format!("{ix}:{n}:{url}");
     let copied = COPIED.lock().expect("copied").as_ref().is_some_and(|(k, at)| *k == key && crate::now_ms() - at < COPIED_MS);
     let nth = (ix * 8 + n) as u64;
+    let narrow = crate::chat::room(WIDTH) < 320.0;
     let copy_button = {
         let url = url.to_string();
         ui::button(("invite-copy", nth), ui::Tone::Neutral, ui::Size::Medium)
             .gap_2()
-            .when(mine && !member, |d| d.flex_1())
+            .when(narrow || mine && !member, |d| d.flex_1())
             .child(icons::icon(icons::COPY_FILL, 16.0, t::TEXT))
-            .child(ui::lift(if copied { "Copied" } else { "Copy link" }))
+            .child(ui::lift(if copied { tr("Copied") } else { tr("Copy link") }))
             .on_release(cx.listener(move |_, _, _, cx| copy(key.clone(), url.clone(), cx)))
     };
     let main = |label: &'static str, tone| ui::button(("invite-main", nth), tone, ui::Size::Medium).flex_1().child(ui::lift(label));
     let (at, with) = (host.to_string(), code.to_string());
     let main_button = if member {
-        Some(main(id::GO_TO, ui::Tone::Primary).on_release(cx.listener(move |this, _, _, cx| {
+        Some(main(tr(id::GO_TO), ui::Tone::Primary).on_release(cx.listener(move |this, _, _, cx| {
             this.go_to_host(&at);
             cx.notify();
         })))
     } else if mine {
         None
-    } else if c.main == Some(id::OPEN_INVITE) {
-        Some(main(id::OPEN_INVITE, ui::Tone::Primary).on_release(cx.listener(move |this, _, window, cx| {
+    } else if c.main == Some(tr(id::OPEN_INVITE)) {
+        Some(main(tr(id::OPEN_INVITE), ui::Tone::Primary).on_release(cx.listener(move |this, _, window, cx| {
             this.offer_invite(&at, &with, false, false, false, window, cx);
             cx.notify();
         })))
     } else {
-        Some(main(id::ACCEPT, ui::Tone::Primary).on_release(cx.listener(move |this, _, window, cx| {
+        Some(main(tr(id::ACCEPT), ui::Tone::Primary).on_release(cx.listener(move |this, _, window, cx| {
             accept(this, &at, &with, window, cx);
             cx.notify();
         })))
@@ -201,7 +203,7 @@ pub fn card(ix: usize, n: usize, url: &str, host: &str, code: &str, mine: bool, 
                 .children(gone.map(|g| crate::pairing::alert(crate::pairing::Severity::Error, id::gone_text(g))))
                 .children(c.description.map(|d| div().text_size(px(t::TEXT_SM)).child(d)))
                 .when(!facts.is_empty(), |d| d.child(div().flex().flex_wrap().gap_x_4().gap_y_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).children(facts)))
-                .when(gone.is_none(), |d| d.child(div().mt_1().flex().gap_2().children(main_button).child(copy_button))),
+                .when(gone.is_none(), |d| d.child(div().mt_1().flex().when(narrow, |d| d.flex_wrap()).gap_2().children(main_button).child(copy_button))),
         )
         .into_any_element()
 }

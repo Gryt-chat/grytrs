@@ -24,6 +24,7 @@ import android.telecom.DisconnectCause
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import chat.gryt.core.tr
 import java.util.UUID
 
 private const val HOST = "gryt.host"
@@ -145,7 +146,7 @@ class CallConnection(private val context: Context, val host: String, val convers
     override fun onShowIncomingCallUi() {
         val manager = context.getSystemService(NotificationManager::class.java)
         val ringtone = Uri.parse("android.resource://${context.packageName}/${R.raw.ring_classic}")
-        val channel = NotificationChannel(RING_CHANNEL, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+        val channel = NotificationChannel(RING_CHANNEL, tr("Calls"), NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(ringtone, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
         }
         manager.createNotificationChannel(channel)
@@ -154,12 +155,12 @@ class CallConnection(private val context: Context, val host: String, val convers
         val answer = PendingIntent.getActivity(context, 2, intent(ANSWER), flags)
         val show = PendingIntent.getActivity(context, 3, intent(SHOW_RING), flags)
         val builder = Notification.Builder(context, RING_CHANNEL).setSmallIcon(R.drawable.ic_call).setContentTitle(title)
-            .setContentText("Incoming call").setCategory(Notification.CATEGORY_CALL).setOngoing(true).setFullScreenIntent(show, true)
+            .setContentText(tr("Incoming call")).setCategory(Notification.CATEGORY_CALL).setOngoing(true).setFullScreenIntent(show, true)
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setStyle(Notification.CallStyle.forIncomingCall(AndroidPerson.Builder().setName(title).build(), decline, answer))
         } else {
-            builder.addAction(Notification.Action.Builder(null, "Decline", decline).build())
-                .addAction(Notification.Action.Builder(null, "Answer", answer).build())
+            builder.addAction(Notification.Action.Builder(null, tr("Decline"), decline).build())
+                .addAction(Notification.Action.Builder(null, tr("Answer"), answer).build())
         }
         manager.notify(NOTIFICATION, builder.build().apply { this.flags = this.flags or Notification.FLAG_INSISTENT })
     }

@@ -3,3 +3,4 @@ scripts/.secret
 shots/
 # Unreleased chat themes for dev builds.
 /local-themes/
+/crates/gryt-server/docker/browser/seccomp.json

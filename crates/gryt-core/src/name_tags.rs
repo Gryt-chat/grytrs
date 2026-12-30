@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 use std::collections::HashMap;
 
 pub struct Taggable {
@@ -91,4 +92,4 @@ mod tests {
     }
 }
 
-pub const TAG_TIP: &str = "Someone else here uses this name too. #1 joined first, #2 after them, and so on.";
+pub const TAG_TIP: Msg = msg("Someone else here uses this name too. #1 joined first, #2 after them, and so on.");

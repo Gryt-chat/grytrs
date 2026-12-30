@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{actions, App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType};
 
 actions!(gryt_app, [About, Quit, Hide, HideOthers, ShowAll, Minimize, Zoom]);
@@ -28,28 +29,28 @@ pub fn install(cx: &mut App) {
     use crate::composer::{Copy, Cut, Paste, Redo, SelectAll, Undo};
     cx.set_menus([
         Menu::new("Gryt").items([
-            MenuItem::action("About Gryt", About),
+            MenuItem::action(tr("About Gryt"), About),
             MenuItem::separator(),
-            MenuItem::os_submenu("Services", SystemMenuType::Services),
+            MenuItem::os_submenu(tr("Services"), SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("Hide Gryt", Hide),
-            MenuItem::action("Hide Others", HideOthers),
-            MenuItem::action("Show All", ShowAll),
+            MenuItem::action(tr("Hide Gryt"), Hide),
+            MenuItem::action(tr("Hide Others"), HideOthers),
+            MenuItem::action(tr("Show All"), ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Quit Gryt", Quit),
+            MenuItem::action(tr("Quit Gryt"), Quit),
         ]),
-        Menu::new("Edit").items([
-            MenuItem::os_action("Undo", Undo, OsAction::Undo),
-            MenuItem::os_action("Redo", Redo, OsAction::Redo),
+        Menu::new(tr("Edit")).items([
+            MenuItem::os_action(tr("Undo"), Undo, OsAction::Undo),
+            MenuItem::os_action(tr("Redo"), Redo, OsAction::Redo),
             MenuItem::separator(),
-            MenuItem::os_action("Cut", Cut, OsAction::Cut),
-            MenuItem::os_action("Copy", Copy, OsAction::Copy),
-            MenuItem::os_action("Paste", Paste, OsAction::Paste),
-            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            MenuItem::os_action(tr("Cut"), Cut, OsAction::Cut),
+            MenuItem::os_action(tr("Copy"), Copy, OsAction::Copy),
+            MenuItem::os_action(tr("Paste"), Paste, OsAction::Paste),
+            MenuItem::os_action(tr("Select All"), SelectAll, OsAction::SelectAll),
         ]),
         // macOS puts its own Enter Full Screen (⌃⌘F) in a menu named View.
-        Menu::new("View"),
-        Menu::new("Window").items([MenuItem::action("Minimize", Minimize), MenuItem::action("Zoom", Zoom)]),
+        Menu::new(tr("View")),
+        Menu::new(tr("Window")).items([MenuItem::action(tr("Minimize"), Minimize), MenuItem::action(tr("Zoom"), Zoom)]),
     ]);
 }
 

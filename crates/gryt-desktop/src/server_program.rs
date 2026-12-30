@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -6,7 +7,7 @@ use gryt_core::hosted_servers as h;
 use gryt_core::server_program::{self as sp, Manifest, Part};
 use gryt_core::update_check as uc;
 
-const FULL: &str = "the disk is full";
+const FULL: Msg = msg("the disk is full");
 // Asked for in pieces, so a dropped line costs one of them and the next try goes on from there.
 const PIECE: u64 = 4 * 1024 * 1024;
 
@@ -63,7 +64,7 @@ fn base() -> String {
 }
 
 pub fn offered() -> Result<Offer, String> {
-    let platform = sp::PLATFORM.ok_or("There's no server program for this computer")?;
+    let platform = sp::PLATFORM.ok_or(tr("There's no server program for this computer"))?;
     let read = |beta: bool| -> Result<Offer, String> {
         let r = crate::updater::block_on(gryt_core::http::get_following(&format!("{}{}", base(), sp::manifest_asset(platform, beta)), 64 * 1024)).map_err(|e| e.0)?;
         if r.status != 200 {
@@ -85,7 +86,7 @@ pub(crate) fn write(path: &Path, bytes: &[u8], append: bool) -> Result<(), Strin
     o.create(true).append(append).write(true).truncate(!append);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o755);
-    o.open(path).and_then(|mut f| f.write_all(bytes)).map_err(|e| if e.kind() == std::io::ErrorKind::StorageFull { FULL.into() } else { e.to_string() })
+    o.open(path).and_then(|mut f| f.write_all(bytes)).map_err(|e| if e.kind() == std::io::ErrorKind::StorageFull { tr(FULL).into() } else { e.to_string() })
 }
 
 pub(crate) fn download(base: &str, part: &Part, into: &Path, reading: &(dyn Fn(u64) + Sync)) -> Result<Vec<u8>, String> {
@@ -123,7 +124,7 @@ pub fn fetch(o: &Offer, dir: &Path) -> Result<(), String> {
     done.map_err(|e| {
         eprintln!("hosting  {e}");
         let room = o.list.parts.iter().map(|p| p.size + p.raw_size).sum::<u64>().div_ceil(1_000_000);
-        if e == FULL { h::needs_room(room) } else { h::DOWNLOAD_FAILED.into() }
+        if e == tr(FULL) { h::needs_room(room) } else { tr(h::DOWNLOAD_FAILED).into() }
     })
 }
 
@@ -163,7 +164,7 @@ pub fn make_sure() -> Result<(), String> {
     let _ = std::fs::remove_file(dir.join(sp::MANIFEST));
     let offer = offered().map_err(|e| {
         eprintln!("hosting  {e}");
-        h::DOWNLOAD_FAILED
+        tr(h::DOWNLOAD_FAILED)
     })?;
     fetch(&offer, &dir)?;
     sp::put_in_place(&dir).map(drop)

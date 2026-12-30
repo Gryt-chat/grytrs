@@ -68,9 +68,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.Lang
 import chat.gryt.core.Language
+import chat.gryt.core.msg
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 
-enum class YouPage { Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Accounts }
+enum class YouPage { Card, Owl, Privacy, Identity, Devices, LinkThis, LinkOther, Theme, ThemeEditor, Notifications, MicTest, AuthServer, Feedback, Bug, Accounts }
 
 @Composable
 fun YouScreen(shell: Shell) {
@@ -84,8 +86,19 @@ fun YouScreen(shell: Shell) {
 }
 
 @Composable
+private fun ProfilePage(shell: Shell, value: String) {
+    val back = { shell.youPage = null }
+    shell.connection?.let { return SettingsFormScreen(shell, it, value, back = back) }
+    AdminPageFrame(if (value == "card") tr("Edit my card") else tr("Design your owl"), back) {
+        Txt(tr("Join a server first. Your card lives on the servers you’re on."), colors.muted, 15.sp)
+    }
+}
+
+@Composable
 private fun YouPageScreen(shell: Shell, page: YouPage) {
     when (page) {
+        YouPage.Card -> ProfilePage(shell, "card")
+        YouPage.Owl -> ProfilePage(shell, "owl")
         YouPage.Privacy -> PrivacyScreen(shell)
         YouPage.Identity -> IdentityScreen(shell)
         YouPage.Devices -> DevicesScreen(shell)
@@ -96,6 +109,8 @@ private fun YouPageScreen(shell: Shell, page: YouPage) {
         YouPage.Notifications -> NotificationsScreen(shell)
         YouPage.MicTest -> MicTestScreen(shell)
         YouPage.AuthServer -> AuthServerScreen(shell)
+        YouPage.Feedback -> FeedbackScreen(shell, "feedback")
+        YouPage.Bug -> FeedbackScreen(shell, "bug")
         YouPage.Accounts -> AccountsScreen(shell)
     }
 }
@@ -111,66 +126,79 @@ private fun YouHome(shell: Shell) {
         verticalArrangement = Arrangement.spacedBy(space(5)),
     ) {
         Box(Modifier.tourTarget("profile-card")) { CardHeader(shell) }
-        YouGroup("Account & security") {
+        YouGroup(tr("Your card")) {
+            YouRow(tr("Edit my card"), tr("Colours, pattern, banner and bio"), Icon.IdentificationCardFill) { shell.youPage = YouPage.Card }
+            YouRow(tr("Design your owl"), tr("Its colours, its expression, and what it is wearing"), Icon.EyesFill) { shell.youPage = YouPage.Owl }
+        }
+        YouGroup(tr("Account & security")) {
             Box(Modifier.tourTarget("account-row")) {
-                YouRow("Gryt account", shell.account?.let { it.email ?: "Signed in" } ?: "Not signed in", Icon.UserCircleFill) {
+                YouRow(tr("Gryt account"), shell.account?.let { it.email ?: tr("Signed in") } ?: tr("Not signed in"), Icon.UserCircleFill) {
                     if (shell.account == null) shell.signIn()
-                    else shell.sheet = Sheet("Sign out of your Gryt account?", "Servers that need an account will stop letting you in on this phone.", listOf(SheetOption("Sign out", destructive = true) { shell.signOut() }))
+                    else shell.sheet = Sheet(tr("Sign out of your Gryt account?"), tr("Servers that need an account will stop letting you in on this phone."), listOf(SheetOption(tr("Sign out"), destructive = true) { shell.signOut() }))
                 }
             }
-            YouRow("Switch account", icon = Icon.UsersThreeFill) { shell.youPage = YouPage.Accounts }
-            YouRow("Your identity", icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
-            YouRow("Your devices", icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
-            YouRow("Link a device", icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkOther }
-            YouRow("Link this device", icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkThis }
+            YouRow(tr("Switch account"), icon = Icon.UsersThreeFill) { shell.youPage = YouPage.Accounts }
+            YouRow(tr("Your identity"), icon = Icon.FingerprintFill) { shell.youPage = YouPage.Identity }
+            YouRow(tr("Your devices"), icon = Icon.DevicesFill) { shell.youPage = YouPage.Devices }
+            YouRow(tr("Link a device"), icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkOther }
+            YouRow(tr("Link this device"), icon = Icon.QrCodeFill) { shell.youPage = YouPage.LinkThis }
         }
-        YouGroup("Privacy") {
-            YouRow("Who can reach me", ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
+        YouGroup(tr("Privacy")) {
+            YouRow(tr("Who can reach me"), ContactChoice.label(ContactChoice.Messages, shell.contact.messages), Icon.ShieldCheckFill) { shell.youPage = YouPage.Privacy }
             Spacer(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
             LinkPicturesRow(shell)
         }
-        YouGroup("Messages") {
-            for ((value, label, hint) in MESSAGE_LAYOUTS) ChoiceRow(label, hint, shell.messageLayout == value, { MessageStylePreview(value, shell.ownSide) }) { shell.pickMessageLayout(value) }
+        YouGroup(tr("Messages")) {
+            for ((value, label, hint) in MESSAGE_LAYOUTS) ChoiceRow(tr(label), tr(hint), shell.messageLayout == value, { MessageStylePreview(value, shell.ownSide) }) { shell.pickMessageLayout(value) }
         }
-        YouGroup("Your messages") {
-            for ((value, label, hint) in OWN_SIDES) ChoiceRow(label, hint, shell.ownSide == value, { MessageStylePreview(shell.messageLayout, value) }) { shell.pickOwnSide(value) }
+        YouGroup(tr("Your messages")) {
+            for ((value, label, hint) in OWN_SIDES) ChoiceRow(tr(label), tr(hint), shell.ownSide == value, { MessageStylePreview(shell.messageLayout, value) }) { shell.pickOwnSide(value) }
         }
-        YouGroup("Notifications") {
-            YouRow("Notifications", icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
-            SwitchRow("Play sounds", "A message arriving, and somebody joining or leaving a call. Silent when the phone is.", shell.playSounds) { shell.pickPlaySounds(it) }
+        YouGroup(tr("Notifications")) {
+            YouRow(tr("Notifications"), icon = Icon.BellSimpleFill) { shell.youPage = YouPage.Notifications }
+            SwitchRow(tr("Play sounds"), tr("A message arriving, and somebody joining or leaving a call. Silent when the phone is."), shell.playSounds) { shell.pickPlaySounds(it) }
         }
-        YouGroup("Voice & video") {
-            SwitchRow("Push to talk", "In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you.", shell.pushToTalk) { shell.pickPushToTalk(it) }
-            YouRow("Microphone test", "Check the phone hears you, without joining a call", Icon.MicrophoneFill) { shell.youPage = YouPage.MicTest }
+        YouGroup(tr("Voice & video")) {
+            SwitchRow(tr("Push to talk"), tr("In a call, the mute button becomes one you hold down to talk. Let go and nobody hears you."), shell.pushToTalk) { shell.pickPushToTalk(it) }
+            YouRow(tr("Microphone test"), tr("Check the phone hears you, without joining a call"), Icon.MicrophoneFill) { shell.youPage = YouPage.MicTest }
         }
-        YouGroup("Appearance") {
-            for ((value, label, hint) in APPEARANCES) ChoiceRow(label, hint, shell.appearance == value) { shell.pickAppearance(value) }
+        YouGroup(tr("Appearance")) {
+            for ((value, label, hint) in APPEARANCES) ChoiceRow(tr(label), tr(hint), shell.appearance == value) { shell.pickAppearance(value) }
         }
         // One language and there's nothing to choose.
         if (Lang.languages.size > 1) YouGroup(tr("Language")) {
-            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, null, shell.language == code) { shell.pickLanguage(code) }
+            val state = when (shell.languageGetting) {
+                "now" -> tr("Downloading…")
+                "failed" -> tr("Couldn't download it. Check your connection and try again.")
+                else -> null
+            }
+            for ((code, name) in listOf(Language("system", tr("System"))) + Lang.languages) ChoiceRow(name, state.takeIf { shell.language == code }, shell.language == code) { shell.pickLanguage(code) }
         }
-        if (GrytEmoji.supported) YouGroup("Emoji style") {
-            ChoiceRow("Gryt", "The same on every computer and phone.", GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }
-            ChoiceRow("System", "The ones that come with your phone.", !GrytEmoji.on, { EmojiChoicePreview(false) }) { shell.pickEmojiStyle(false) }
-            Txt(EMOJI_CREDIT, colors.muted, 12.sp, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), lineHeight = 16.sp)
+        if (GrytEmoji.supported) YouGroup(tr("Emoji style")) {
+            ChoiceRow("Gryt", tr("The same on every computer and phone."), GrytEmoji.on, { EmojiChoicePreview(true) }) { shell.pickEmojiStyle(true) }
+            ChoiceRow(tr("System"), tr("The ones that come with your phone."), !GrytEmoji.on, { EmojiChoicePreview(false) }) { shell.pickEmojiStyle(false) }
+            Txt(tr(EMOJI_CREDIT), colors.muted, 12.sp, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp), lineHeight = 16.sp)
         }
-        YouGroup("Theme") {
-            YouRow("Theme", shell.themeName, Icon.PaletteFill) { shell.youPage = YouPage.Theme }
-            SwitchRow("Show conversation themes", "Turn it off to see every conversation in your own colours.", shell.showDmThemes) { shell.pickShowDmThemes(it) }
+        YouGroup(tr("Theme")) {
+            YouRow(tr("Theme"), shell.themeName, Icon.PaletteFill) { shell.youPage = YouPage.Theme }
+            SwitchRow(tr("Show conversation themes"), tr("Turn it off to see every conversation in your own colours."), shell.showDmThemes) { shell.pickShowDmThemes(it) }
         }
-        YouGroup("Advanced") {
-            YouRow("Auth server", shell.authIssuer.ifEmpty { "Gryt" }, Icon.ShieldCheckFill) { shell.youPage = YouPage.AuthServer }
+        YouGroup(tr("Advanced")) {
+            YouRow(tr("Auth server"), shell.authIssuer.ifEmpty { "Gryt" }, Icon.ShieldCheckFill) { shell.youPage = YouPage.AuthServer }
         }
-        YouGroup("About") {
-            YouRow("Show the tour again", icon = Icon.CompassFill) { shell.showTour() }
+        YouGroup(tr("Help")) {
+            YouRow(tr("Give feedback"), icon = Icon.ChatTeardropDotsFill) { shell.youPage = YouPage.Feedback }
+            YouRow(tr("Report a bug"), icon = Icon.BugFill) { shell.youPage = YouPage.Bug }
+        }
+        YouGroup(tr("About")) {
+            YouRow(tr("Show the tour again"), icon = Icon.CompassFill) { shell.showTour() }
             BuildRow()
-            LinkRow(Icon.GlobeFill, "Gryt.chat", "The site", "https://gryt.chat")
-            LinkRow(Icon.BookOpenFill, "Documentation", "docs.gryt.chat", "https://docs.gryt.chat")
-            LinkRow(Icon.FileTextFill, "Terms of use", "gryt.chat/terms", "https://gryt.chat/terms")
-            LinkRow(Icon.LockFill, "Privacy policy", "gryt.chat/privacy", "https://gryt.chat/privacy")
+            LinkRow(Icon.GlobeFill, "Gryt.chat", tr("The site"), "https://gryt.chat")
+            LinkRow(Icon.BookOpenFill, tr("Documentation"), "docs.gryt.chat", "https://docs.gryt.chat")
+            LinkRow(Icon.FileTextFill, tr("Terms of use"), "gryt.chat/terms", "https://gryt.chat/terms")
+            LinkRow(Icon.LockFill, tr("Privacy policy"), "gryt.chat/privacy", "https://gryt.chat/privacy")
         }
-        Txt("© 2022–2026 Sivert Gullberg Hansen · PolyForm Noncommercial 1.0.0", c.muted, 12.sp, Modifier.fillMaxWidth(), align = TextAlign.Center)
+        Txt(tr("© 2022–2026 Sivert Gullberg Hansen · PolyForm Noncommercial 1.0.0"), c.muted, 12.sp, Modifier.fillMaxWidth(), align = TextAlign.Center)
         Spacer(Modifier.height(Bar.space()))
     }
 }
@@ -195,7 +223,7 @@ private fun CardHeader(shell: Shell) {
         else Box(
             Modifier.alpha(if (connection.pictureSaving) 0.6f else 1f)
                 .clickable(enabled = connection.online && !connection.pictureSaving, role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                .semantics { contentDescription = "Change your picture" },
+                .semantics { contentDescription = tr("Change your picture") },
         ) {
             Avatar(96.dp, image = shell.owl, picture = shell.picture)
             Box(Modifier.align(Alignment.BottomEnd).size(30.dp).clip(CircleShape).background(c.accent).border(2.dp, c.surface, CircleShape), contentAlignment = Alignment.Center) {
@@ -206,7 +234,7 @@ private fun CardHeader(shell: Shell) {
         BasicTextField(
             draft,
             { draft = it },
-            Modifier.fillMaxWidth().padding(horizontal = space(4)).semantics { contentDescription = "Nickname" }
+            Modifier.fillMaxWidth().padding(horizontal = space(4)).semantics { contentDescription = tr("Nickname") }
                 .onPreviewKeyEvent { if (it.key == Key.Enter) focus.clearFocus(); it.key == Key.Enter }
                 .onFocusChanged {
                     if (editing && !it.isFocused) shell.rename(draft)
@@ -218,7 +246,7 @@ private fun CardHeader(shell: Shell) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         )
-        Txt(connection?.let { "on ${shell.serverName(it.server.host)}" } ?: "On this device", c.muted, 14.sp)
+        Txt(connection?.let { trf("on {name}", "name" to shell.serverName(it.server.host)) } ?: tr("On this device"), c.muted, 14.sp)
     }
 }
 
@@ -256,9 +284,9 @@ private fun LinkRow(icon: Icon, label: String, hint: String, url: String) {
 }
 
 private val APPEARANCES = listOf(
-    Triple("system", "System", "Follows the phone, and changes with it."),
-    Triple("light", "Light", "Always light, even when the phone is dark."),
-    Triple("dark", "Dark", "Always dark, even when the phone is light."),
+    Triple("system", msg("System"), msg("Follows the phone, and changes with it.")),
+    Triple("light", msg("Light"), msg("Always light, even when the phone is dark.")),
+    Triple("dark", msg("Dark"), msg("Always dark, even when the phone is light.")),
 )
 
 @Composable
@@ -268,12 +296,12 @@ private fun BuildRow() {
     var copied by remember { mutableStateOf(false) }
     val details = remember {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        "Gryt ${info.versionName} (${info.longVersionCode}) · Android ${Build.VERSION.RELEASE}"
+        "Gryt ${info.versionName.orEmpty()} (${info.longVersionCode}) · Android ${Build.VERSION.RELEASE}"
     }
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Copy build details: $details" }
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = trf("Copy build details: {details}", "details" to details) }
             .clickable(role = Role.Button) {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Build", details))
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(tr("Build"), details))
                 copied = true
             }.padding(horizontal = space(4), vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(space(3)),
@@ -281,14 +309,14 @@ private fun BuildRow() {
     ) {
         IconView(if (copied) Icon.CheckBold else Icon.Copy, 22.dp, if (copied) c.success else c.text)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Txt(if (copied) "Copied" else "Version", c.text, 16.sp, weight = FontWeight.W500)
+            Txt(if (copied) tr("Copied") else tr("Version"), c.text, 16.sp, weight = FontWeight.W500)
             Txt(details, c.muted, 13.sp)
         }
     }
 }
 
 @Composable
-fun YouHeader(title: String, onBack: () -> Unit) {
+fun YouHeader(title: String, trailing: (@Composable () -> Unit)? = null, onBack: () -> Unit) {
     val c = colors
     Row(
         Modifier.fillMaxWidth().background(c.surface).drawBehind { drawLine(c.border, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -298,28 +326,29 @@ fun YouHeader(title: String, onBack: () -> Unit) {
     ) {
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).border(1.dp, c.border, CircleShape)
-                .semantics { contentDescription = "Back" }.clickable(role = Role.Button, onClick = onBack),
+                .semantics { contentDescription = tr("Back") }.clickable(role = Role.Button, onClick = onBack),
             contentAlignment = Alignment.Center,
         ) { IconView(Icon.CaretLeftBold, 20.dp, c.text) }
-        Txt(title, c.text, 18.sp, Modifier.semantics { heading() }, weight = FontWeight.W700)
+        Txt(title, c.text, 18.sp, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.W700)
+        trailing?.invoke()
     }
 }
 
 enum class ContactChoice(val title: String) {
-    Messages("Who can send me messages"),
-    Calls("Who can call me");
+    Messages(msg("Who can send me messages")),
+    Calls(msg("Who can call me"));
 
     val choices: List<Triple<String, String, String>>
         get() {
-            val friends = "People you've added on that server. Until you add one, anybody you've written to counts."
+            val friends = tr("People you've added on that server. Until you add one, anybody you've written to counts.")
             return if (this == Messages) listOf(
-                Triple("everyone", "Anyone on the server", "Anybody who shares the server with you."),
-                Triple("friends", "Friends", friends),
-                Triple("nobody", "Nobody", "Conversations you already have stop taking messages too, and nobody can send you a friend request."),
+                Triple("everyone", tr("Anyone on the server"), tr("Anybody who shares the server with you.")),
+                Triple("friends", tr("Friends"), friends),
+                Triple("nobody", tr("Nobody"), tr("Conversations you already have stop taking messages too, and nobody can send you a friend request.")),
             ) else listOf(
-                Triple("everyone", "Anyone who can message me", "Whoever your message setting lets through."),
-                Triple("friends", "Friends", friends),
-                Triple("nobody", "Nobody", "Nothing rings."),
+                Triple("everyone", tr("Anyone who can message me"), tr("Whoever your message setting lets through.")),
+                Triple("friends", tr("Friends"), friends),
+                Triple("nobody", tr("Nobody"), tr("Nothing rings.")),
             )
         }
 
@@ -332,24 +361,24 @@ enum class ContactChoice(val title: String) {
 private fun PrivacyScreen(shell: Shell) {
     val c = colors
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        YouHeader("Privacy") { shell.youPage = null }
+        YouHeader(tr("Privacy")) { shell.youPage = null }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(5))) {
             ContactChoice.entries.forEach { kind ->
-                YouGroup(kind.title) {
+                YouGroup(tr(kind.title)) {
                     val current = if (kind == ContactChoice.Messages) shell.contact.messages else shell.contact.sentCalls
                     kind.choices.forEach { (value, label, hint) ->
                         ChoiceRow(label, hint, current == value) {
                             when {
                                 kind == ContactChoice.Messages -> shell.changeContact(shell.contact.copy(messages = value))
                                 shell.contact.messages == "nobody" && value != "nobody" ->
-                                    shell.show("Nobody can message you, so nobody can call", "A call rings inside a conversation. Let somebody message you first.")
+                                    shell.show(tr("Nobody can message you, so nobody can call"), tr("A call rings inside a conversation. Let somebody message you first."))
                                 else -> shell.changeContact(shell.contact.copy(calls = value))
                             }
                         }
                     }
                 }
             }
-            Txt("Every server you're on gets these.", c.muted, 13.sp, Modifier.padding(horizontal = space(1)))
+            Txt(tr("Every server you're on gets these."), c.muted, 13.sp, Modifier.padding(horizontal = space(1)))
             BlockedPeople(shell)
             Spacer(Modifier.height(Bar.space()))
         }

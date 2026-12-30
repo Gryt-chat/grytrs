@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -68,39 +70,39 @@ pub fn parse_mute_expiry(value: &Value) -> Option<f64> {
 
 pub fn muted_toast(muted: bool, reason: Option<&str>, lifts_at: Option<&str>) -> String {
     if !muted {
-        return "Your server mute has been removed.".into();
+        return tr("Your server mute has been removed.").into();
     }
     match (reason, lifts_at) {
-        (Some("spam"), Some(at)) => format!("The spam filter muted you until {at}."),
-        _ => "You have been server muted by an admin.".into(),
+        (Some("spam"), Some(at)) => trf!("The spam filter muted you until {at}.", at),
+        _ => tr("You have been server muted by an admin.").into(),
     }
 }
 
 pub fn deafened_toast(deafened: bool) -> &'static str {
     if deafened {
-        "You have been server deafened by an admin."
+        tr("You have been server deafened by an admin.")
     } else {
-        "Your server deafen has been removed."
+        tr("Your server deafen has been removed.")
     }
 }
 
 pub fn mute_line(lifts_at: Option<&str>) -> String {
     match lifts_at {
-        Some(at) => format!("You\u{2019}re muted on this server until {at}."),
-        None => "You\u{2019}re muted on this server.".into(),
+        Some(at) => trf!("You\u{2019}re muted on this server until {at}.", at),
+        None => tr("You\u{2019}re muted on this server.").into(),
     }
 }
 
 pub fn moderation_result(event: &str, payload: &Value) -> Option<&'static str> {
     let flag = |k: &str| payload.get(k).is_some_and(crate::js::truthy);
     Some(match event {
-        "server:kick:success" => "Kicked.",
-        "server:ban:success" => "Banned.",
-        "server:unban:success" => "Unbanned.",
-        "server:mute:success" if flag("muted") => "Server muted.",
-        "server:mute:success" => "Server mute removed.",
-        "server:deafen:success" if flag("deafened") => "Server deafened.",
-        "server:deafen:success" => "Server deafen removed.",
+        "server:kick:success" => tr("Kicked."),
+        "server:ban:success" => tr("Banned."),
+        "server:unban:success" => tr("Unbanned."),
+        "server:mute:success" if flag("muted") => tr("Server muted."),
+        "server:mute:success" => tr("Server mute removed."),
+        "server:deafen:success" if flag("deafened") => tr("Server deafened."),
+        "server:deafen:success" => tr("Server deafen removed."),
         _ => return None,
     })
 }

@@ -54,7 +54,7 @@ struct TwitchCard: View {
             .overlay { IconView(.playFill, size: 22, color: .white).frame(width: 48, height: 48).background(Self.shade, in: Circle()) }
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 6) {
-                    pill("LIVE", Color(red: 235 / 255, green: 4 / 255, blue: 0))
+                    pill(tr("LIVE"), Color(red: 235 / 255, green: 4 / 255, blue: 0))
                     if let watching = channel.watching { pill(watching, Self.shade) }
                 }
                 .padding(8)
@@ -157,7 +157,7 @@ private struct TwitchLoading: View {
         .clipped()
         .onAppear { lit = true }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading preview for twitch.tv")
+        .accessibilityLabel(tr("Loading preview for twitch.tv"))
     }
 
     private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {

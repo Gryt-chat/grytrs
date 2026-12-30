@@ -192,7 +192,7 @@ static int store_delete(void *ctx, const char *key) {
 }
 
 static int store_get_seed(void *ctx, GrytValue *out) {
-    return call(ctx, ((Store *)ctx)->get_seed, NULL, NULL, 0, out);
+    return call(ctx, ((Store *)ctx)->get_seed, NULL, NULL, 0, out) == 0 ? 0 : GRYT_SEED_UNREACHABLE;
 }
 
 static int store_put_seed(void *ctx, const uint8_t *seed, size_t len) {

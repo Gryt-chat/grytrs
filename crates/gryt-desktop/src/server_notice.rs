@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -103,7 +104,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .child(
                 ui::icon_button("notice-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
-                    .aria_label("Dismiss")
+                    .aria_label(tr("Dismiss"))
                     .flex_none()
                     .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
                     .on_release(

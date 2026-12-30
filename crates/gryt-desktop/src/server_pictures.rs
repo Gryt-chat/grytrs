@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
@@ -63,8 +64,8 @@ impl Client {
     pub fn send_server_picture(&self, which: Which, path: &Path) {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let refused = match (so::icon_mime(&name), std::fs::metadata(path)) {
-            (None, _) => Some(so::PICTURE_FORMAT.to_string()),
-            (_, Ok(m)) if m.len() > so::MAX_ICON_BYTES => Some(so::PICTURE_TOO_LARGE.to_string()),
+            (None, _) => Some(tr(so::PICTURE_FORMAT).to_string()),
+            (_, Ok(m)) if m.len() > so::MAX_ICON_BYTES => Some(tr(so::PICTURE_TOO_LARGE).to_string()),
             (_, Err(e)) => Some(e.to_string()),
             _ => None,
         };
@@ -158,7 +159,7 @@ pub(crate) fn send_all(shared: &Arc<Mutex<Shared>>, commands: &tokio::sync::mpsc
         let mut st = shared.lock().expect("ui state");
         st.overview.sending_picture = None;
         st.details.saving = false;
-        let (text, tone) = failed.as_deref().map_or((so::PICTURE_SAVED, toasts::Tone::Good), |why| (why, toasts::Tone::Bad));
+        let (text, tone) = failed.as_deref().map_or((tr(so::PICTURE_SAVED), toasts::Tone::Good), |why| (why, toasts::Tone::Bad));
         toasts::push(&mut st, toasts::line("server-picture", text, tone, crate::now_ms()));
         crate::wake();
     });
@@ -180,7 +181,7 @@ fn send(rt: &tokio::runtime::Runtime, base: &str, token: &str, which: Which, cha
     match sent {
         Some(r) if (200..300).contains(&r.status) => None,
         Some(r) => Some(so::response_error(r.status, &String::from_utf8_lossy(&r.body))),
-        None => Some(so::UPLOAD_FAILED.to_string()),
+        None => Some(tr(so::UPLOAD_FAILED).to_string()),
     }
 }
 

@@ -8,7 +8,7 @@ string, and the areas. For translators there's [TRANSLATING.md](TRANSLATING.md).
 - The English text is the key. `tr("Search")` gives the translation, or "Search" when there's none.
 - It's looked up when it's shown, so a new language shows on the next frame.
 - `crates/gryt-core/src/lang.rs` has it all. The phones call the same names through `gryt-ffi`.
-- `node scripts/lang.mjs` collects the texts into `crates/gryt-core/lang/gryt.pot` and brings each language up to date.
+- `node scripts/lang.mjs` collects the texts into `crates/gryt-core/lang/gryt.pot`.
 
 | | Rust | Swift | Kotlin |
 |---|---|---|---|

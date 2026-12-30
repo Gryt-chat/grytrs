@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -133,7 +134,7 @@ pub fn installed(dir: &Path) -> Option<Manifest> {
 }
 
 pub fn check(dir: &Path) -> Result<Manifest, String> {
-    let m = installed(dir).ok_or("the server program is missing")?;
+    let m = installed(dir).ok_or(tr("the server program is missing"))?;
     m.parts.iter().try_for_each(|part| check_part(dir, part)).map(|_| m)
 }
 
@@ -150,7 +151,7 @@ pub(crate) fn check_part(dir: &Path, part: &Part) -> Result<(), String> {
 pub fn program(dir: &Path, name: &str) -> Result<PathBuf, String> {
     // A debug build runs the ones built next to it.
     if !(cfg!(debug_assertions) && !dir.join(MANIFEST).exists()) {
-        let m = installed(dir).ok_or("the server program is missing")?;
+        let m = installed(dir).ok_or(tr("the server program is missing"))?;
         for part in m.parts.iter().filter(|p| p.name == file_name(name) || p.name.starts_with("lib")) {
             check_part(dir, part)?;
         }

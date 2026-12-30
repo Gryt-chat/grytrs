@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::io::{BufRead, BufReader, Read};
 #[cfg(unix)]
 use std::io::Write;
@@ -198,7 +199,7 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
                 c.open_user_settings("card");
                 if !crate::card_page::show_shared(c, &text, window, cx) {
                     let mut st = c.shared.lock().expect("ui state");
-                    toasts::push(&mut st, toasts::line("link", deep_link::NO_CARD, toasts::Tone::Bad, crate::now_ms()));
+                    toasts::push(&mut st, toasts::line("link", tr(deep_link::NO_CARD), toasts::Tone::Bad, crate::now_ms()));
                 }
             }
             DeepLink::Auth(_) => {}

@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -38,11 +39,11 @@ pub struct Button {
 
 pub fn card_heading(kind: &str) -> &'static str {
     match kind {
-        "listening" => "Listening to",
-        "watching" => "Watching",
-        "competing" => "Competing in",
-        "using" => "Using",
-        _ => "Playing",
+        "listening" => tr("Listening to"),
+        "watching" => tr("Watching"),
+        "competing" => tr("Competing in"),
+        "using" => tr("Using"),
+        _ => tr("Playing"),
     }
 }
 

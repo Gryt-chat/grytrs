@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 
 const val DEFAULT_ISSUER = "https://auth.gryt.chat/realms/gryt"
 const val DEFAULT_IDENTITY = "https://id.gryt.chat"
@@ -73,9 +74,9 @@ fun AuthServerScreen(shell: Shell) {
             return false
         }
         shell.sheet = Sheet(
-            "Change the auth server?",
-            "You will be signed out of your Gryt account. Your servers and your twenty-four words stay exactly as they are.",
-            listOf(SheetOption("Change and sign out", destructive = true) { save(next, nextIdentity) }),
+            tr("Change the auth server?"),
+            tr("You will be signed out of your Gryt account. Your servers and your twenty-four words stay exactly as they are."),
+            listOf(SheetOption(tr("Change and sign out"), destructive = true) { save(next, nextIdentity) }),
         ) {
             issuer = shell.authIssuer
             identity = shell.authIdentity
@@ -87,7 +88,7 @@ fun AuthServerScreen(shell: Shell) {
         focus.clearFocus()
         issuer = next
         identity = nextIdentity
-        if (next == shell.authIssuer && nextIdentity == shell.authIdentity) shell.show(if (next.isEmpty()) "Already using Gryt’s own" else "Already using these")
+        if (next == shell.authIssuer && nextIdentity == shell.authIdentity) shell.show(if (next.isEmpty()) tr("Already using Gryt’s own") else tr("Already using these"))
         else commit()
     }
 
@@ -97,28 +98,28 @@ fun AuthServerScreen(shell: Shell) {
     }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        YouHeader("Auth server") { back() }
+        YouHeader(tr("Auth server")) { back() }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(5))) {
             Txt(
-                "Where Gryt accounts on this phone come from. Leave both empty to use Gryt’s own. Changes save when you leave a field, and signing out is part of it — a session from one server means nothing to another.",
+                tr("Where Gryt accounts on this phone come from. Leave both empty to use Gryt’s own. Changes save when you leave a field, and signing out is part of it — a session from one server means nothing to another."),
                 c.muted, 15.sp, lineHeight = 21.sp,
             )
-            AuthField("Auth server", "A Keycloak realm. This is the URL that appears in a token's issuer.", DEFAULT_ISSUER, issuer, { issuer = it; saved = false }) { commit() }
+            AuthField(tr("Auth server"), tr("A Keycloak realm. This is the URL that appears in a token's issuer."), DEFAULT_ISSUER, issuer, { issuer = it; saved = false }) { commit() }
             AuthField(
-                "Identity service",
-                "Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too.",
+                tr("Identity service"),
+                tr("Signs the certificate that proves your account to a Gryt server. A separate host from the auth server, so it has to be set too."),
                 DEFAULT_IDENTITY, identity, { identity = it; saved = false },
             ) { commit() }
-            if (halfSet) Callout(Icon.ShieldWarningFill, c.warning8, "Set both, or neither — nothing is saved until you do. A token from one server posted to the other's identity service is refused with an error that does not say why.")
-            if (saved) Callout(Icon.CheckCircleFill, c.success, "Saved, and signed out. Sign in again from the You tab.")
+            if (halfSet) Callout(Icon.ShieldWarningFill, c.warning8, tr("Set both, or neither — nothing is saved until you do. A token from one server posted to the other's identity service is refused with an error that does not say why."))
+            if (saved) Callout(Icon.CheckCircleFill, c.success, tr("Saved, and signed out. Sign in again from the You tab."))
             Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
-                Txt("PRESETS", c.muted, 13.sp, weight = FontWeight.W600)
-                GrytButton("Local development", Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) { apply(LOCAL_ISSUER, LOCAL_IDENTITY) }
+                Txt(tr("PRESETS"), c.muted, 13.sp, weight = FontWeight.W600)
+                GrytButton(tr("Local development"), Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) { apply(LOCAL_ISSUER, LOCAL_IDENTITY) }
                 Txt(
-                    "Keycloak and the identity service that ops/start_dev.sh brings up. localhost is this Mac from a simulator; on a real phone, use the computer's address on your network.",
+                    tr("Keycloak and the identity service that ops/start_dev.sh brings up. localhost is this Mac from a simulator; on a real phone, use the computer's address on your network."),
                     c.muted, 13.sp, lineHeight = 18.sp,
                 )
-                GrytButton("Use Gryt’s own", Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) { apply("", "") }
+                GrytButton(tr("Use Gryt’s own"), Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium) { apply("", "") }
             }
             Spacer(Modifier.height(Bar.space()))
         }

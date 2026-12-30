@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::rgb;
@@ -7,7 +8,7 @@ use gryt_core::friend_list::State;
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
-fn glyph(icon: Icon) -> &'static str {
+pub fn glyph(icon: Icon) -> &'static str {
     match icon {
         Icon::Add | Icon::Confirm => icons::USER_PLUS_FILL,
         Icon::Clock => icons::CLOCK_FILL,
@@ -75,11 +76,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let yes = (host.clone(), server_user_id.clone(), step.clone());
 
     Some(
-        crate::ui::backdrop("friend-confirm-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("friend-confirm-backdrop")
             .child(
                 div()
                     .flex()
@@ -89,7 +86,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_3()
                     .p(px(20.0))
                     .rounded(px(t::radius_popup()))
-                    .map(crate::ui::glass)
+                    .map(crate::ui::dialog)
                     .text_color(rgb(t::TEXT))
                     .child(
                         div()
@@ -156,7 +153,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         .gap_3()
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
@@ -173,7 +170,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         );
 
     if let Some(m) = member {
-        card = card.children(crate::member_card::draw_inline(view, m, cx));
+        card = card.child(div().flex().justify_center().children(crate::member_card::draw_inline(view, m, cx)));
     }
 
     card = if answerable {
@@ -185,7 +182,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .child(
                     ui::button("friend-req-accept", ui::Tone::Primary, ui::Size::Medium)
                         .flex_1()
-                        .child(crate::ui::lift(fb::ACCEPT))
+                        .child(crate::ui::lift(tr(fb::ACCEPT)))
                         .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 let (host, id) = accept.clone();
@@ -197,7 +194,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .child(
                     ui::button("friend-req-decline", ui::Tone::Neutral, ui::Size::Medium)
                         .flex_1()
-                        .child(crate::ui::lift(fb::DECLINE))
+                        .child(crate::ui::lift(tr(fb::DECLINE)))
                         .on_release(
                             cx.listener(move |this, _, _, cx| {
                                 let (host, id) = decline.clone();
@@ -212,16 +209,12 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(fb::ALREADY_ANSWERED),
+                .child(tr(fb::ALREADY_ANSWERED)),
         )
     };
 
     Some(
-        crate::ui::backdrop("friend-request-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("friend-request-backdrop")
             .child(card)
             .into_any_element(),
     )
@@ -269,9 +262,9 @@ pub fn toast_request(st: &mut Shared, server_user_id: &str, nickname: &str, now:
         ask: fb::Ask::default(),
     };
     toasted(|all| all.insert(id.clone(), shown));
-    let mut toast = crate::toasts::line(&id, format!("{name} {}", fb::WANTS), crate::toasts::Tone::Plain, now);
+    let mut toast = crate::toasts::line(&id, format!("{name} {}", tr(fb::WANTS)), crate::toasts::Tone::Plain, now);
     toast.until = until;
-    toast.action = Some((fb::ACCEPT.into(), crate::toasts::Action::OpenFriendRequest { host, server_user_id: server_user_id.to_string() }));
+    toast.action = Some((tr(fb::ACCEPT).into(), crate::toasts::Action::OpenFriendRequest { host, server_user_id: server_user_id.to_string() }));
     crate::toasts::push(st, toast);
     crate::redraw_at(Some(until as f64));
 }
@@ -303,7 +296,7 @@ fn answer_toast(c: &mut Client, id: &str, action: &str) {
         return bad(c, "friend:offline", fb::offline(&shown.server, action));
     };
     if shown.ask.busy(still) {
-        return bad(c, "friend:busy", fb::STILL_WAITING.into());
+        return bad(c, "friend:busy", tr(fb::STILL_WAITING).into());
     }
     c.friend_action(&shown.host, action, &shown.server_user_id);
     if action == "decline" {
@@ -346,7 +339,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(20.0))
                         .child(ellipsis(div().min_w(px(0.0))).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(shown.name.clone()))
-                        .child(div().flex_none().text_color(rgb(t::MUTED)).child(if friend_now { fb::FRIEND_NOW } else { fb::WANTS })),
+                        .child(div().flex_none().text_color(rgb(t::MUTED)).child(if friend_now { tr(fb::FRIEND_NOW) } else { tr(fb::WANTS) })),
                 )
                 .child(
                     div()
@@ -380,7 +373,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
                 }),
             )
     };
-    let decline = button("decline", ui::Tone::Neutral, fb::DECLINE, "decline", cx);
+    let decline = button("decline", ui::Tone::Neutral, tr(fb::DECLINE), "decline", cx);
     let accept = button("accept", ui::Tone::Primary, shown.ask.label(still), "accept", cx);
     Some(
         div()
@@ -401,7 +394,7 @@ pub fn toast_card(toast: &crate::toasts::Toast, cx: &mut Context<Client>) -> Opt
                     .my(px(4.0))
                     .gap(px(14.0))
                     .child(who)
-                    .children(shown.ask.failed.then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::DANGER_11)).child(fb::NO_ANSWER)))
+                    .children(shown.ask.failed.then(|| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::DANGER_11)).child(tr(fb::NO_ANSWER))))
                     .children((!friend_now).then(|| div().flex().gap_2().child(decline).child(accept))),
             )
             .into_any_element(),

@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FirstServerProfile {
     pub host: String,
@@ -43,13 +45,13 @@ pub fn main_identity_changes(first: Option<&FirstServerProfile>, local: &LocalPr
     out
 }
 
-pub const CLAIM_TITLE: &str = "Were you here as a guest before?";
-pub const CLAIM_MOVE: &str = "You can move that guest to your account. Your account then gets the guest\u{2019}s name, picture, roles and messages on this server. If the guest owns the server, your account will own it instead.";
-pub const CLAIM_WARN: &str = "Only say yes if that guest was you. On a shared computer, it might have been someone else. You can\u{2019}t undo this, and the server will know the guest was you.";
-pub const CLAIM_LATER_NOTE: &str = "If you say no, the guest and your account stay separate. You can still move it later by right-clicking the server and picking \u{201c}I\u{2019}ve used this server before\u{201d}.";
-pub const CLAIM_POSTPONE: &str = "Ask me later";
-pub const CLAIM_NO: &str = "No, keep them separate";
-pub const CLAIM_YES: &str = "Yes, move it to my account";
+pub const CLAIM_TITLE: Msg = msg("Were you here as a guest before?");
+pub const CLAIM_MOVE: Msg = msg("You can move that guest to your account. Your account then gets the guest\u{2019}s name, picture, roles and messages on this server. If the guest owns the server, your account will own it instead.");
+pub const CLAIM_WARN: Msg = msg("Only say yes if that guest was you. On a shared computer, it might have been someone else. You can\u{2019}t undo this, and the server will know the guest was you.");
+pub const CLAIM_LATER_NOTE: Msg = msg("If you say no, the guest and your account stay separate. You can still move it later by right-clicking the server and picking \u{201c}I\u{2019}ve used this server before\u{201d}.");
+pub const CLAIM_POSTPONE: Msg = msg("Ask me later");
+pub const CLAIM_NO: Msg = msg("No, keep them separate");
+pub const CLAIM_YES: Msg = msg("Yes, move it to my account");
 
 pub fn format_last_used(at_ms: i64, now_ms: i64) -> String {
     use crate::lang::{dates::Moment, tr};
@@ -60,9 +62,9 @@ pub fn format_last_used(at_ms: i64, now_ms: i64) -> String {
 pub fn claim_description(server: &str, last_used: Option<i64>, now_ms: i64) -> (String, String, String) {
     let tail = match last_used {
         Some(at) => format!(" as a guest, without an account, last on {}.", format_last_used(at, now_ms)),
-        None => " as a guest, without an account.".into(),
+        None => tr(" as a guest, without an account.").into(),
     };
-    ("This device joined ".into(), server.to_string(), tail)
+    (tr("This device joined ").into(), server.to_string(), tail)
 }
 
 pub fn should_ask_claim(signed_in: bool, visited: bool, decided: bool, postponed: bool) -> bool {
@@ -73,15 +75,15 @@ pub fn short_date(ms: i64) -> String {
     crate::lang::dates::Moment::utc(ms).show(crate::lang::tr("{month_number}/{day}/{year}"))
 }
 
-pub const WORDS_LOCKED_TITLE: &str = "Your private messages are locked";
-pub const WORDS_TITLE: &str = "Your 24 words";
-pub const WORDS_INTRO: &str = "Gryt made a key for you on this device. Only your devices can open your DMs, not us and not the server. Your other devices get the key when you approve them.";
-pub const WORDS_STEP: &str = "One more step: save your 24 words. They\u{2019}re the only way back if you ever lose every device.";
-pub const WORDS_SAVE: &str = "Save my 24 words";
-pub const WORDS_LATER: &str = "Remind me tomorrow";
-pub const WORDS_NOTE: &str = "This is your key, written out. Anyone with these words can read your messages, so keep them somewhere private.";
-pub const WORDS_DONE: &str = "I\u{2019}ve saved them";
-pub const WORDS_WHERE: &str = "You can find them again any time in Settings, under Your devices.";
+pub const WORDS_LOCKED_TITLE: Msg = msg("Your private messages are locked");
+pub const WORDS_TITLE: Msg = msg("Your 24 words");
+pub const WORDS_INTRO: Msg = msg("Gryt made a key for you on this device. Only your devices can open your DMs, not us and not the server. Your other devices get the key when you approve them.");
+pub const WORDS_STEP: Msg = msg("One more step: save your 24 words. They\u{2019}re the only way back if you ever lose every device.");
+pub const WORDS_SAVE: Msg = msg("Save my 24 words");
+pub const WORDS_LATER: Msg = msg("Remind me tomorrow");
+pub const WORDS_NOTE: Msg = msg("This is your key, written out. Anyone with these words can read your messages, so keep them somewhere private.");
+pub const WORDS_DONE: Msg = msg("I\u{2019}ve saved them");
+pub const WORDS_WHERE: Msg = msg("You can find them again any time in Settings, under Your devices.");
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub fn should_ask_words(signed_in: bool, need_saving: bool, remind_after: Option<i64>, now_ms: i64) -> bool {

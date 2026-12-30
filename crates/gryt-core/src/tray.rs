@@ -1,3 +1,6 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VoiceState {
     pub in_voice: bool,
@@ -12,11 +15,11 @@ pub fn tooltip(v: &VoiceState) -> String {
     }
     let at = v.server_name.as_deref().filter(|n| !n.is_empty()).map_or(String::new(), |n| format!(" \u{2014} {n}"));
     if v.deafened {
-        format!("Gryt \u{2014} deafened{at}")
+        trf!("Gryt \u{2014} deafened{at}", at)
     } else if v.muted {
-        format!("Gryt \u{2014} muted{at}")
+        trf!("Gryt \u{2014} muted{at}", at)
     } else {
-        format!("Gryt \u{2014} in voice{at}")
+        trf!("Gryt \u{2014} in voice{at}", at)
     }
 }
 
@@ -40,21 +43,21 @@ fn action(label: impl Into<String>, command: Command) -> Item {
     Item::Action { label: label.into(), command, checked: None }
 }
 
-pub const DEAFENED_MUTE: &str = "You're deafened. Undeafen to unmute.";
+pub const DEAFENED_MUTE: Msg = msg("You're deafened. Undeafen to unmute.");
 
 pub fn menu(v: &VoiceState, window_visible: bool) -> Vec<Item> {
-    let mut items = vec![action(if window_visible { "Hide Gryt" } else { "Show Gryt" }, Command::ToggleWindow)];
+    let mut items = vec![action(if window_visible { tr("Hide Gryt") } else { tr("Show Gryt") }, Command::ToggleWindow)];
     if v.in_voice {
         items.push(Item::Separator);
-        items.push(Item::Label(v.server_name.as_deref().filter(|n| !n.is_empty()).map_or("Voice".into(), |n| format!("Voice \u{2014} {n}"))));
-        items.push(Item::Action { label: "Mute".into(), command: Command::ToggleMute, checked: Some(v.muted) });
-        items.push(Item::Action { label: "Deafen".into(), command: Command::ToggleDeafen, checked: Some(v.deafened) });
+        items.push(Item::Label(v.server_name.as_deref().filter(|n| !n.is_empty()).map_or(tr("Voice").into(), |n| format!("Voice \u{2014} {n}"))));
+        items.push(Item::Action { label: tr("Mute").into(), command: Command::ToggleMute, checked: Some(v.muted) });
+        items.push(Item::Action { label: tr("Deafen").into(), command: Command::ToggleDeafen, checked: Some(v.deafened) });
         items.push(Item::Separator);
     } else {
         items.push(Item::Separator);
     }
-    items.push(action("Restart Gryt", Command::Restart));
-    items.push(action("Quit", Command::Quit));
+    items.push(action(tr("Restart Gryt"), Command::Restart));
+    items.push(action(tr("Quit"), Command::Quit));
     items
 }
 

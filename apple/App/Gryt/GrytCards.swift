@@ -109,7 +109,7 @@ struct ThemeCard: View {
     }
 
     private func use() {
-        if theme.using == true { return shell.show("You’re using this theme") }
+        if theme.using == true { return shell.show(tr("You’re using this theme")) }
         if let saved = theme.saved { shell.themeId = saved } else { shell.saveTheme(url, name: theme.name) }
     }
 }
@@ -120,7 +120,7 @@ private struct CopyLink: View {
     @State private var copied = false
 
     var body: some View {
-        CardButton(title: copied ? "Copied" : "Copy link", tone: .neutral, icon: .copyFill, wide: wide) {
+        CardButton(title: copied ? tr("Copied") : tr("Copy link"), tone: .neutral, icon: .copyFill, wide: wide) {
             UIPasteboard.general.string = url
             copied = true
             Task {

@@ -61,6 +61,7 @@ pub(crate) fn caller_gone(state: &State, server_user_id: &str) {
     }
 }
 
+#[track_caller]
 fn call_error(conn: &Conn, v: Value) {
     conn.emit("call:error", v);
 }
