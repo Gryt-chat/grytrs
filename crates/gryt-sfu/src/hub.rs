@@ -308,7 +308,13 @@ impl Hub {
         let others: Vec<Arc<Member>> = {
             let s = self.state.lock().unwrap();
             let Some(room) = s.rooms.get(&m.room_id) else { return };
-            room.values().filter(|o| o.id != m.id && !o.is_virtual && reach.is_none_or(|to| to == o.id) && !w.as_ref().is_some_and(|w| w.holds(&o.peer_id, &m.peer_id, false))).cloned().collect()
+            let holds = |to: &Member, from: &Member| w.as_ref().is_some_and(|w| w.holds(&to.peer_id, &from.peer_id, false));
+            // Whose page a cursor or a click is for. Someone kept from that page neither sends nor sees them.
+            let page = room.values().find(|o| b[4..8] == o.id.to_be_bytes());
+            if page.is_some_and(|p| holds(m, p)) {
+                return;
+            }
+            room.values().filter(|o| o.id != m.id && !o.is_virtual && reach.is_none_or(|to| to == o.id) && !holds(o, m) && !page.is_some_and(|p| holds(o, p))).cloned().collect()
         };
         let out = [&m.id.to_be_bytes(), b].concat();
         let bytes = m.counters(self);
@@ -626,6 +632,29 @@ mod tests {
         let _md = audio.join("r", "deaf", Box::new(Rec(deaf.clone())), None);
         audio.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         assert_eq!((b.lock().unwrap().len(), deaf.lock().unwrap().len()), (1, 0));
+    }
+
+    #[test]
+    fn someone_kept_from_a_page_gets_nothing_of_it_and_sends_it_nothing() {
+        let hub = Hub::new(VIDEO);
+        let seen: Vec<_> = (0..3).map(|_| Arc::new(Mutex::new(vec![]))).collect();
+        let page = hub.join("r", "page", Box::new(Rec(seen[0].clone())), None);
+        let user = hub.join("r", "user", Box::new(Rec(seen[1].clone())), None);
+        let kept = hub.join("r", "kept", Box::new(Rec(seen[2].clone())), None);
+        let input = |kind: u8, to: u32| [&[crate::video::INPUT_VERSION, kind, 1, 0], &to.to_be_bytes()[..], &[0; 8]].concat();
+        let now = Instant::now();
+        let all = |to: &[usize]| to.iter().map(|i| std::mem::take(&mut *seen[*i].lock().unwrap()).len()).collect::<Vec<_>>();
+        hub.forward(&user, &input(1, page.id), now);
+        assert_eq!(all(&[0, 1, 2]), [1, 0, 1], "a cursor goes to everyone");
+        hub.set_withheld("r", Withheld { hidden: [("kept".into(), ["page".into()].into())].into(), ..Default::default() });
+        hub.forward(&page, &piece(1, 7), now);
+        hub.forward(&page, &input(4, 0), now);
+        hub.forward(&user, &input(1, page.id), now);
+        assert_eq!(all(&[0, 1, 2]), [1, 2, 0], "neither the picture, the address nor others' cursors");
+        for kind in [1, 2] {
+            hub.forward(&kept, &input(kind, page.id), now);
+        }
+        assert_eq!(all(&[0, 1, 2]), [0, 0, 0]);
     }
 
     #[test]

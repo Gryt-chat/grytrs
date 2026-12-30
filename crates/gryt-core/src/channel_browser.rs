@@ -13,6 +13,8 @@ pub struct ChannelBrowser {
     pub owner: Option<String>,
     // Who may use the page right now, its owner among them.
     pub users: Vec<String>,
+    // People in the channel who may not join browsers. They get no picture of it.
+    pub kept_out: Vec<String>,
     // The owner has let in everyone in the channel, and whoever comes later.
     pub everyone: bool,
 }
@@ -50,12 +52,17 @@ impl ChannelBrowser {
             here: list(&v["here"]),
             owner: text("ownerId"),
             users: list(&v["users"]),
+            kept_out: list(&v["keptOut"]),
             everyone: v["everyone"] == true,
         }
     }
 
     pub fn may_use(&self, me: &str) -> bool {
         self.users.iter().any(|u| u == me)
+    }
+
+    pub fn may_join(&self, me: &str) -> bool {
+        !self.kept_out.iter().any(|p| p == me)
     }
 
     pub fn is_open_in(&self, channel: &str) -> bool {
@@ -69,8 +76,8 @@ mod tests {
 
     #[test]
     fn a_state_reads_back_and_an_empty_one_is_closed() {
-        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia"], "ownerId": "mia", "users": ["mia", "kim"], "everyone": false }));
-        assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo"));
+        let b = ChannelBrowser::parse(&serde_json::json!({ "available": true, "channelId": "v", "hostId": "h", "live": true, "here": ["mia"], "ownerId": "mia", "users": ["mia", "kim"], "keptOut": ["tor"], "everyone": false }));
+        assert!(b.may_use("mia") && b.may_use("kim") && !b.may_use("leo") && b.may_join("leo") && !b.may_join("tor"));
         assert!(b.available && b.live && b.is_open_in("v") && b.host == "h" && b.here == ["mia"]);
         assert_eq!(ChannelBrowser::parse(&serde_json::json!({ "channelId": null })), ChannelBrowser::default());
     }

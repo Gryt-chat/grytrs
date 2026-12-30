@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 const PAGE: &str = r#"<!doctype html><meta charset=utf-8><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
-const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0;
-const say=()=>document.title='visits='+n+' clicks='+c;say();
+const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0,k=0,u=0;
+const say=()=>document.title='visits='+n+' clicks='+c+' k='+k+'/'+u;say();onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
 fetch('http://site.test:8098/',{mode:'no-cors'}).catch(()=>{});new Image().src='http://site.test:8098/i.png';
 let x=0;(function step(){x=(x+7)%900;b.style.transform=`translateX(${x}px)`;requestAnimationFrame(step)})();
 onmousedown=()=>{c++;say();if(c==1){const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.start()}}</script>"#;
@@ -229,6 +229,82 @@ impl Person {
     }
 }
 
+// How many keys the page has seen go down and up.
+fn keys(p: &Person) -> (u32, u32) {
+    let t = p.see(|s| title(&s.page));
+    let (down, up) = t.rsplit_once("k=").and_then(|(_, k)| k.split_once('/')).unwrap_or_default();
+    (down.parse().unwrap_or(0), up.parse().unwrap_or(0))
+}
+
+fn frames_in(p: &Person, how_long: Duration) -> usize {
+    p.see(|s| (s.frames.clear(), s.sound = 0));
+    std::thread::sleep(how_long);
+    p.see(|s| s.frames.len() + s.sound)
+}
+
+fn someone_without_the_permission(server: String, mia: &Person, leo: &Person) {
+    println!("someone who may not join browsers");
+    let role = |id: &str, permissions: &[&str]| mia.send(Command::SaveRole(json!({ "roleId": id, "name": id, "rank": 20, "permissions": permissions })));
+    let give = |who: &Person, role: &str, add: bool| mia.send(Command::MemberRole { add, server_user_id: who.see(|s| s.me.clone()).unwrap_or_default(), role: role.into() });
+    role("caller", &["read_messages", "view_members", "join_voice", "speak"]);
+    let kim = Person::new("Kim", server, mia.see(|s| s.invite.clone()));
+    kim.wait("the server", 20, |s| s.me.is_some());
+    (give(&kim, "caller", true), give(&kim, "member", false));
+    std::thread::sleep(Duration::from_secs(1));
+    kim.call();
+    let me = |s: &Seen| s.me.clone().unwrap_or_default();
+    kim.wait("that a browser is open and closed to her", 10, |s| s.browser.live && !s.browser.may_join(&me(s)));
+    let (hers, his) = (frames_in(&kim, Duration::from_secs(3)), frames_in(leo, Duration::from_secs(3)));
+    println!("    Kim got {hers} packets of picture and sound in 3 s, and Leo {his}");
+    check(hers == 0 && his > 100, "Kim gets no picture and no sound");
+    check(kim.see(|s| s.page.is_null() && s.host == 0), "nor the address");
+    let before = mia.see(|s| title(&s.page));
+    kim.see(|s| s.host = mia.see(|m| m.host));
+    kim.click();
+    still(mia, &before, "Kim's clicks do nothing");
+    mia.send(Command::LetIntoBrowser { user: kim.see(|s| me(s)), on: true });
+    mia.wait("that Kim can't be let in", 5, |s| s.refused.take().is_some());
+    kim.see(|s| (s.host = 0, s.out = Default::default()));
+    give(&kim, "member", true);
+    kim.wait("the picture once her role allows it", 10, |s| !s.frames.is_empty() && s.page["tabs"].is_array());
+    give(&kim, "member", false);
+    kim.wait("that she may not any more", 5, |s| !s.browser.may_join(&me(s)));
+    std::thread::sleep(Duration::from_millis(300));
+    check(frames_in(&kim, Duration::from_secs(2)) == 0, "and the picture stops");
+    kim.send(Command::VoiceJoined(false));
+    mia.wait("that she left", 10, |s| s.browser.kept_out.is_empty());
+}
+
+fn let_in_and_out(mia: &Person, leo: &Person) {
+    println!("letting one person in and out");
+    let him = leo.see(|s| s.me.clone()).unwrap_or_default();
+    mia.send(Command::LetIntoBrowser { user: him.clone(), on: true });
+    leo.wait("that he was let in", 5, |s| s.browser.users.contains(&him) && !s.browser.everyone);
+    let key = |down: bool, key: &str| leo.act(if down { Action::KeyDown { key: key.into(), text: key.into(), mods: 0 } } else { Action::KeyUp { key: key.into(), mods: 0 } });
+    key(true, "h");
+    for n in 0..200 {
+        (key(true, "a"), key(false, "a"));
+        if n == 50 {
+            mia.send(Command::LetIntoBrowser { user: him.clone(), on: false });
+        }
+        if n > 50 && leo.see(|s| !s.browser.users.contains(&him)) {
+            println!("    out after {} more keys", n - 50);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    let then = keys(mia);
+    for _ in 0..50 {
+        (key(true, "a"), key(false, "a"));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    println!("    the page saw {} keys go down and {} up, and {:?} after a second more of typing", then.0, then.1, keys(mia));
+    check(then.0 > 10 && keys(mia) == then, "his keys stop when he is taken out");
+    check(then.0 == then.1, "and the one he held is let go");
+}
+
 fn title(page: &Value) -> String {
     page["tabs"].as_array().into_iter().flatten().filter_map(|t| t[1].as_str()).collect::<Vec<_>>().join(" | ")
 }
@@ -255,7 +331,7 @@ fn main() {
     mia.wait("the server", 20, |s| s.me.is_some());
     mia.send(Command::CreateInvite(json!({ "maxUses": 5 })));
     mia.wait("an invite", 10, |s| s.invite.is_some());
-    let leo = Person::new("Leo", server, mia.see(|s| s.invite.clone()));
+    let leo = Person::new("Leo", server.clone(), mia.see(|s| s.invite.clone()));
     leo.wait("the server", 20, |s| s.me.is_some());
     (mia.call(), leo.call());
 
@@ -290,7 +366,15 @@ fn main() {
     leo.send(Command::CloseBrowser);
     leo.wait("a refusal to close it", 5, |s| s.refused.take().is_some());
     check(mia.see(|s| s.browser.live && !s.browser.everyone), "it is still Mia's");
+    let_in_and_out(&mia, &leo);
+    someone_without_the_permission(server, &mia, &leo);
     mia.close();
+
+    leo.send(Command::OpenBrowser { private: true });
+    leo.wait("a refusal to open one", 5, |s| s.refused.take().is_some());
+    mia.send(Command::SaveRole(json!({ "roleId": "opener", "name": "Opener", "rank": 30, "permissions": ["open_private_browser", "open_public_browser"] })));
+    mia.send(Command::MemberRole { add: true, server_user_id: leo.see(|s| s.me.clone()).unwrap_or_default(), role: "opener".into() });
+    std::thread::sleep(Duration::from_secs(1));
 
     println!("someone else's private browser");
     leo.open(true);
