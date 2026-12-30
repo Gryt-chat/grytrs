@@ -1593,7 +1593,7 @@ pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, 
 
 fn lang_offers() -> Vec<Value> {
     use lang::download::{offers, size_text, State};
-    offers().iter().map(|o| {
+    offers().iter().filter(|o| o.state != State::Wanted).map(|o| {
         let (state, percent) = match o.state {
             State::Away => ("away", None),
             State::Getting(percent) => ("getting", Some(percent)),
