@@ -17,6 +17,6 @@ jobs:
           sed -i 's|"crates/gryt-desktop", ||' Cargo.toml
           cargo build -p gryt-browser --example resize 2>&1 | tail -20
           EXE=$(ls ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); $EXE --version
-          timeout 200 ./target/debug/examples/resize $EXE > out.txt 2>&1 || echo "exit $?"
-          grep -E '^==' out.txt | head -80; L=$(grep -n STUCK out.txt | head -1 | cut -d: -f1); [ -n "$L" ] && sed -n "$((L>140?L-140:1)),$((L+30))p" out.txt | grep -v libx264 | uniq -c | cut -c1-170
+          timeout 400 ./target/debug/examples/resize $EXE > out.txt 2>&1 || echo "exit $?"
+          grep -E '^==' out.txt | tail -40; L=$(grep -n STUCK out.txt | head -1 | cut -d: -f1); [ -n "$L" ] && sed -n "$((L>140?L-140:1)),$((L+30))p" out.txt | grep -v libx264 | uniq -c | cut -c1-170
           grep -vE '^(wl|ask|==|screen|camera|\[libx264)' out.txt | head -10

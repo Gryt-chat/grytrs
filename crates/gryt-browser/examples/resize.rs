@@ -19,7 +19,7 @@ fn main() {
     eprintln!("== at first {} pictures in 0.7 s", moving());
     let _ = &last;
     let mut stuck = 0;
-    for round in 0..60u32 {
+    for round in 0..130u32 {
         let gap = [20, 45, 90, 180, 350][round as usize % 5];
         let sizes: Vec<(u32, u32)> = (0..3).map(|i| (1000 + (round * 74 + i * 38) % 900 & !1, 600 + (round * 46 + i * 22) % 400 & !1)).collect();
         for s in &sizes { eprintln!("ask {s:?}"); screen.resize(*s); std::thread::sleep(Duration::from_millis(gap)); }
