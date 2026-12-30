@@ -230,6 +230,16 @@ pub fn available(unfinished: bool) -> Vec<(&'static str, &'static str)> {
     out
 }
 
+// The ones to pick between: what's downloaded, and in debug builds the ones in the code.
+pub fn here(unfinished: bool) -> Vec<(&'static str, &'static str)> {
+    available(unfinished).into_iter().filter(|(code, _)| download::is_here(code) || download::listed().iter().all(|l| l.code != *code)).collect()
+}
+
+// What "system" comes to, among the languages there are.
+pub fn spoken(system: &[String]) -> &'static str {
+    resolve(SYSTEM, system, false)
+}
+
 fn resolve(choice: &str, system: &[String], unfinished: bool) -> &'static str {
     if let Some((code, _)) = available(unfinished).into_iter().find(|(code, _)| *code == choice) {
         return code;

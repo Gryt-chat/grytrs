@@ -403,9 +403,10 @@ impl gpui::Element for Pills {
             .iter()
             .filter_map(|(range, url)| {
                 let font = f32::from(layout.line_layout_for_index(range.start)?.font_size());
-                let (a, b) = (layout.position_for_index(range.start)?, layout.position_for_index(range.end)?);
+                let (mut a, b) = (layout.position_for_index(range.start)?, layout.position_for_index(range.end)?);
+                // One that wraps starts its row, where the index before it still says the end of the last row.
                 if a.y != b.y {
-                    return None;
+                    a = gpui::point(px(left), b.y);
                 }
                 let side = font * self.emoji_em;
                 let picture = emoji_picture(url, cx);
