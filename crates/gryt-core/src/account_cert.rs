@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde_json::{json, Value};
 
 use crate::identity::{Identity, PublicJwk};
@@ -47,15 +48,15 @@ pub struct Certificate {
 
 impl Certificate {
     pub fn from_response(body: &Value) -> Result<Certificate, String> {
-        let token = body.get("certificate").and_then(Value::as_str).ok_or("The identity service gave no certificate.")?;
-        let claims = crate::oidc::claims(token).ok_or("The identity service's certificate couldn't be read.")?;
+        let token = body.get("certificate").and_then(Value::as_str).ok_or(tr("The identity service gave no certificate."))?;
+        let claims = crate::oidc::claims(token).ok_or(tr("The identity service's certificate couldn't be read."))?;
         let s = |v: &Value| v.as_str().map(str::to_string);
         Ok(Certificate {
             token: token.to_string(),
-            sub: s(&claims["sub"]).ok_or("The certificate names no account.")?,
-            exp: claims["exp"].as_i64().ok_or("The certificate has no expiry.")?,
-            x: s(&claims["jwk"]["x"]).ok_or("The certificate carries no key.")?,
-            y: s(&claims["jwk"]["y"]).ok_or("The certificate carries no key.")?,
+            sub: s(&claims["sub"]).ok_or(tr("The certificate names no account."))?,
+            exp: claims["exp"].as_i64().ok_or(tr("The certificate has no expiry."))?,
+            x: s(&claims["jwk"]["x"]).ok_or(tr("The certificate carries no key."))?,
+            y: s(&claims["jwk"]["y"]).ok_or(tr("The certificate carries no key."))?,
         })
     }
 

@@ -148,7 +148,7 @@ struct UnreadPill: View {
             let capped = shown > 9 ? "9+" : "\(shown)"
             Text(mentions > 0 ? "@\(capped)" : capped).font(Theme.font(12, 700)).foregroundStyle(Theme.onAccent).lineLimit(1)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Theme.accent, in: Capsule())
-                .accessibilityLabel(mentions > 0 ? trn(mentions, "{count} mention", "{count} mentions") : trf("{count} unread", ["count": count]))
+                .accessibilityLabel(mentions > 0 ? trn(mentions, "{count} mention", "{count} mentions") : trn(count, "{count} unread", "{count} unread"))
         }
     }
 }

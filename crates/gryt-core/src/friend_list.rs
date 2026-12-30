@@ -270,7 +270,7 @@ pub fn status_line(
     clashing: bool,
 ) -> String {
     let Some(status) = present_status else {
-        return trf!("Not on {server_name} right now", server_name);
+        return trf!("Not on {server} right now", server = server_name);
     };
     if status != "offline"
         && let Some(game) = game.map(str::trim).filter(|g| !g.is_empty())

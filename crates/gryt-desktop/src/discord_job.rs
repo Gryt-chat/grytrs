@@ -49,7 +49,7 @@ pub fn choose_package(shared: Arc<Mutex<Shared>>, cx: &mut gpui::Context<Client>
 
 pub fn read_package(shared: &Mutex<Shared>, path: &std::path::Path) {
     let read = (|| -> Result<(Box<dyn PackageFiles + Send>, Vec<di::Dm>), String> {
-        let file = std::fs::File::open(path).map_err(|_| "That file couldn\u{2019}t be opened.".to_string())?;
+        let file = std::fs::File::open(path).map_err(|_| tr("That file couldn\u{2019}t be opened.").to_string())?;
         let zip = gryt_core::zip::Zip::open(Box::new(file)).map_err(|e| e.to_string())?;
         if !pkg::is_discord_package(&zip.names().into_iter().map(String::from).collect::<Vec<_>>()) {
             return Err(tr(di::NOT_A_PACKAGE).into());
@@ -213,7 +213,7 @@ fn run(shared: Arc<Mutex<Shared>>, dm: di::Dm, links_until: Option<i64>, message
         let mut st = shared.lock().expect("ui state");
         st.discord_job = match result {
             Err(e) => {
-                crate::toasts::push(&mut st, crate::toasts::line("discord-import", trf!("The import stopped: {e}", e), crate::toasts::Tone::Bad, now_ms()));
+                crate::toasts::push(&mut st, crate::toasts::line("discord-import", trf!("The import stopped: {why}", why = e), crate::toasts::Tone::Bad, now_ms()));
                 saved(&conversation_id)
             }
             Ok(done) => {
@@ -263,7 +263,7 @@ impl Deps for Desktop {
             Content::ImportBundle { id, attachments } => attachments.keys().next().and_then(|f| self.bundles.lock().expect("bundles").remove(f)).map(|e| (id.clone(), e)),
             _ => None,
         };
-        let closed = || "The connection to the server closed.".to_string();
+        let closed = || tr("The connection to the server closed.").to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         self.mls.send(Job::Import { conversation_id: self.conversation_id.clone(), content, attachment_ids, done: tx }).map_err(|_| closed())?;
         rx.recv().unwrap_or_else(|_| Err(closed()))?;

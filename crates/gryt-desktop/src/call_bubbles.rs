@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, img, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb, rgba};
@@ -193,7 +194,7 @@ fn actions(b: &gryt_core::call_bubbles::Bubble, cx: &mut Context<Client>) -> Any
                             (kind == "react")
                                 .then(|| icons::icon(icons::HEART_FILL, 11.0, 0xf87171)),
                         )
-                        .child(*label)
+                        .child(tr(*label))
                         .on_release(
                             cx.listener(move |this, _, window, cx| {
                                 this.bubble_action(&kind, &id, window, cx);

@@ -166,7 +166,7 @@ class Accounts(private val context: Context, private val shell: Shell, private v
     }
 
     fun addGuest() {
-        runCatching { make() }.onSuccess { add(it) }.onFailure { shell.show(trf("Couldn't make the account: {e}", "e" to it.message.orEmpty())) }
+        runCatching { make() }.onSuccess { add(it) }.onFailure { shell.show(trf("Couldn't make the account: {why}", "why" to it.message.orEmpty())) }
     }
 
     // The new account signs in on its own storage and is only listed once that worked, so a sign-in you leave adds nothing.
@@ -187,7 +187,7 @@ class Accounts(private val context: Context, private val shell: Shell, private v
                 }
             }
             session.send(shell.signInCommand(register, adding = folder))
-        }.onFailure { shell.show(trf("Couldn't make the account: {e}", "e" to it.message.orEmpty())) }
+        }.onFailure { shell.show(trf("Couldn't make the account: {why}", "why" to it.message.orEmpty())) }
     }
 
     // True when the browser came back to a sign-in started here.

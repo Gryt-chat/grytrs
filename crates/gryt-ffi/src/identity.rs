@@ -36,7 +36,7 @@ pub fn restore(store: &dyn Storage, command: &Value) -> Value {
 // Only while the backup can't be read, so it never replaces an identity that's there.
 pub fn start_new(store: &dyn Storage, command: &Value) -> Value {
     restored(match store.seed() {
-        Err(e) if e == BACKUP_UNREACHABLE => new_seed(store, &generate_seed(), hosts(command)),
+        Err(e) if e == tr(BACKUP_UNREACHABLE) => new_seed(store, &generate_seed(), hosts(command)),
         Err(e) => Err(e),
         Ok(_) => Err(tr("Gryt can reach your backup now. Choose Try again.").into()),
     })
@@ -92,7 +92,7 @@ mod tests {
     fn an_unreachable_backup_takes_the_words_or_a_new_identity_and_nothing_else() {
         let down = || Memory { unreachable: true.into(), ..Memory::default() };
         let phone = down();
-        assert_eq!(words(&phone)["message"], BACKUP_UNREACHABLE);
+        assert_eq!(words(&phone)["message"], tr(BACKUP_UNREACHABLE));
         assert!(phone.seed.lock().unwrap().is_none(), "no new seed was made");
         let mine = words(&Memory::default())["words"].clone();
         assert_eq!(restore(&phone, &json!({ "words": mine }))["ok"], true);

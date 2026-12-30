@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 use std::collections::BTreeMap;
@@ -403,10 +404,10 @@ fn js_json(v: &Value) -> String {
 pub fn jwk_thumbprint(jwk: &Value) -> Result<String, String> {
     let get = |k: &str| jwk.get(k).filter(|v| js::truthy(v));
     let (Some(Value::String(kty)), Some(crv), Some(x), Some(y)) = (jwk.get("kty"), get("crv"), get("x"), get("y")) else {
-        return Err(tr("Error: Not an EC public JWK").into());
+        return Err("Error: Not an EC public JWK".into());
     };
     if kty != "EC" {
-        return Err(tr("Error: Not an EC public JWK").into());
+        return Err("Error: Not an EC public JWK".into());
     }
     let canonical = format!(
         "{{\"crv\":{},\"kty\":{},\"x\":{},\"y\":{}}}",
@@ -445,7 +446,7 @@ struct ParsedProof {
 }
 
 fn json_part(part: &str) -> Result<Value, String> {
-    let bytes = base64url_decode(part).ok_or(tr("Error: Not base64url"))?;
+    let bytes = base64url_decode(part).ok_or("Error: Not base64url")?;
     serde_json::from_str(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("SyntaxError: {e}"))
 }
 
@@ -456,7 +457,7 @@ fn parse_proof(proof: &str, now: i64) -> Result<Result<ParsedProof, Failure>, Th
     }
     let (header, payload) = match (json_part(parts[0]), json_part(parts[1])) {
         (Ok(h), Ok(p)) => (h, p),
-        (Err(e), _) | (_, Err(e)) => return Ok(Err(Failure::Malformed(trf!("Undecodable JWT: {e}", e)))),
+        (Err(e), _) | (_, Err(e)) => return Ok(Err(Failure::Malformed(trf!("Undecodable JWT: {why}", why = e)))),
     };
     if header.is_null() {
         return Err(Thrown("TypeError: Cannot read properties of null (reading 'alg')".into()));
@@ -492,7 +493,7 @@ fn parse_proof(proof: &str, now: i64) -> Result<Result<ParsedProof, Failure>, Th
         let skew_ms = payload.get("iat").and_then(Value::as_f64).map(|iat| now as f64 - iat * 1000.0);
         return Ok(Err(Failure::Expired { skew_ms }));
     }
-    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown(tr("Error: Not base64url").into()))?;
+    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown("Error: Not base64url".into()))?;
     Ok(Ok(ParsedProof {
         key_id,
         jwk: jwk.clone(),
@@ -533,7 +534,7 @@ fn parse_vouch(vouch: &str, now: i64) -> Result<Option<ParsedVouch>, Thrown> {
     if jwk_thumbprint(jwk).ok().as_ref() != Some(next) {
         return Ok(None);
     }
-    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown(tr("Error: Not base64url").into()))?;
+    let signature = base64url_decode(parts[2]).ok_or_else(|| Thrown("Error: Not base64url".into()))?;
     Ok(Some(ParsedVouch {
         prev: prev.clone(),
         next: next.clone(),
@@ -558,20 +559,19 @@ pub fn log_line(host: &str, decision: &Decision) -> Option<String> {
 }
 
 pub fn describe_gap(ms: f64) -> String {
-    let unit = |n: f64, word: &str| format!("{} {word}{}", js::number_to_string(n), if n == 1.0 { "" } else { "s" });
     let seconds = js::round(ms / 1000.0);
     if seconds < 90.0 {
-        return unit(seconds, "second");
+        return trn!(seconds, "{count} second", "{count} seconds");
     }
     let minutes = js::round(seconds / 60.0);
     if minutes < 90.0 {
-        return unit(minutes, "minute");
+        return trn!(minutes, "{count} minute", "{count} minutes");
     }
     let hours = js::round(minutes / 60.0);
     if hours < 48.0 {
-        return unit(hours, "hour");
+        return trn!(hours, "{count} hour", "{count} hours");
     }
-    unit(js::round(hours / 24.0), "day")
+    trn!(js::round(hours / 24.0), "{count} day", "{count} days")
 }
 
 pub fn help_url(failure: &Failure) -> Option<&'static str> {
@@ -589,11 +589,8 @@ pub fn refusal_message(failure: &Failure, pins: &Pins) -> String {
         },
         Failure::NonceMismatch => tr("This server's identity proof answered a different request. Try again.").into(),
         Failure::Expired { skew_ms: None } => tr("This server's identity proof had expired, which usually means its clock is wrong.").into(),
-        Failure::Expired { skew_ms: Some(skew) } => format!(
-            "This server's clock is about {} {} yours, so its identity proof looked expired. If it is your server, turn on time sync.",
-            describe_gap(skew.abs()),
-            if *skew > 0.0 { "behind" } else { "ahead of" }
-        ),
+        Failure::Expired { skew_ms: Some(skew) } if *skew > 0.0 => trf!("This server's clock is about {time} behind yours, so its identity proof looked expired. If it is your server, turn on time sync.", time = describe_gap(*skew)),
+        Failure::Expired { skew_ms: Some(skew) } => trf!("This server's clock is about {time} ahead of yours, so its identity proof looked expired. If it is your server, turn on time sync.", time = describe_gap(skew.abs())),
         Failure::Malformed(_) | Failure::BadSignature(_) => tr("This server's identity proof could not be checked.").into(),
     }
 }

@@ -1,4 +1,6 @@
-use gryt_core::lang::tr;
+use gryt_core::trn;
+use gryt_core::trf;
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::bots::{self as b, Policy, Status};
 use gryt_core::protocol::{ms_to_iso, stamp_ms, Attachment, BotEntry};
 use gryt_core::reports::{self as rp, MessageAction, UserAction};
@@ -10,16 +12,16 @@ use serde_json::{json, Value};
 use crate::settings_form::{note, section};
 
 // The pages that ask the server for their contents, where the phones have a row for them.
-const PAGES: [(&str, &str, &str); 9] = [
-    ("roles", "Roles", "Who may do what"),
-    ("emoji", "Emoji", "This server\u{2019}s own emoji"),
-    ("reports", rp::TITLE.english(), "Messages and people somebody reported"),
-    ("waiting", "Waiting", "People asking to be let in"),
-    ("audit", "Audit log", "What moderators and admins have done"),
-    ("bots", "Bots", "Which bots are here, and what they may do"),
-    ("webhooks", "Webhooks", "Links that let other services post here"),
-    ("storage", "Storage", "What the files here take up"),
-    ("folders", "Folders", "Group channels, and who may see them"),
+const PAGES: [(&str, Msg, Msg); 9] = [
+    ("roles", msg("Roles"), msg("Who may do what")),
+    ("emoji", msg("Emoji"), msg("This server\u{2019}s own emoji")),
+    ("reports", rp::TITLE, msg("Messages and people somebody reported")),
+    ("waiting", msg("Waiting"), msg("People asking to be let in")),
+    ("audit", msg("Audit log"), msg("What moderators and admins have done")),
+    ("bots", msg("Bots"), msg("Which bots are here, and what they may do")),
+    ("webhooks", msg("Webhooks"), msg("Links that let other services post here")),
+    ("storage", msg("Storage"), msg("What the files here take up")),
+    ("folders", msg("Folders"), msg("Group channels, and who may see them")),
 ];
 
 pub fn rows(st: &ServerState) -> Vec<Value> {
@@ -32,7 +34,7 @@ pub fn rows(st: &ServerState) -> Vec<Value> {
         "folders" => crate::sidebar::can_move(st) && !st.sidebar.is_empty(),
         value => open.contains(&value),
     };
-    PAGES.iter().filter(|(value, ..)| shown(value)).map(|(value, label, hint)| json!({ "value": value, "label": label, "hint": hint, "sections": [] })).collect()
+    PAGES.iter().filter(|(value, ..)| shown(value)).map(|(value, label, hint)| json!({ "value": value, "label": tr(*label), "hint": tr(*hint), "sections": [] })).collect()
 }
 
 pub fn load(value: &str) -> Option<Command> {
@@ -48,7 +50,7 @@ pub fn load(value: &str) -> Option<Command> {
 
 pub fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
     let (value, label, hint) = PAGES.iter().find(|(v, ..)| *v == value).expect("a page of ours");
-    json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": label, "hint": hint, "sections": sections } })
+    json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": tr(*label), "hint": tr(*hint), "sections": sections } })
 }
 
 pub fn cards(title: &str, cards: Vec<Value>) -> Value {
@@ -62,10 +64,10 @@ pub fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, S
 pub fn storage(o: &gryt_core::storage::Overview) -> Value {
     use gryt_core::{discord_import::format_file_size as size, storage as so};
     let line = |label: String, size: String| note(&format!("{label} \u{b7} {size}"));
-    let used = o.limit.map_or_else(|| size(o.used), |l| format!("{} of {}", size(o.used), size(l)));
+    let used = o.limit.map_or_else(|| size(o.used), |l| trf!("{done} of {total}", done = size(o.used), total = size(l)));
     let mut sections = vec![section(tr(so::SPACE_USED), std::iter::once(note(&used)).chain(so::kinds(o).into_iter().map(|(k, bytes)| line(so::kind_label(k).to_string(), size(bytes)))).collect())];
     if !o.channels.is_empty() {
-        sections.push(section(tr(so::BIGGEST_CHANNELS), o.channels.iter().map(|c| line(so::channel_label(c).to_string(), format!("{} in {}", size(c.bytes), if c.files == 1 { "1 file".to_string() } else { format!("{} files", c.files) }))).collect()));
+        sections.push(section(tr(so::BIGGEST_CHANNELS), o.channels.iter().map(|c| line(so::channel_label(c).to_string(), trn!(c.files, "{size} in {count} file", "{size} in {count} files", size = size(c.bytes)))).collect()));
     }
     page("storage", sections, None)["page"].clone()
 }
@@ -103,7 +105,7 @@ pub fn reports(st: &ServerState, url: &dyn Fn(&str, bool) -> String, toast: Opti
             let name = named(r.sender_nickname.as_ref(), &r.sender_server_user_id, &people);
             let answer = |label: &str, action: MessageAction| {
                 let kind = rp::confirm_kind(action, r.unverified);
-                let text = if kind == rp::Confirm::Ban { rp::ban_description(r.sender_nickname.as_deref()).concat() } else { kind.description().to_string() };
+                let text = if kind == rp::Confirm::Ban { rp::ban_description(r.sender_nickname.as_deref()).0 } else { kind.description().to_string() };
                 let confirm = (action != MessageAction::Approve).then(|| (kind.title().to_string(), text, kind.label()));
                 act(label, action != MessageAction::Approve, json!({ "type": "report_resolve", "id": r.message_id, "action": action.as_str() }), confirm)
             };
@@ -136,7 +138,7 @@ pub fn waiting(st: &ServerState, toast: Option<String>) -> Value {
             json!({ "id": r.gryt_user_id, "title": r.nickname, "chips": [], "lines": lines, "actions": [answer(md::Decision::Approved, tr(md::LET_IN)), answer(md::Decision::Denied, tr(md::TURN_DOWN))] })
         })
         .collect();
-    let mut sections = vec![section("", vec![note(&md::requests_note())])];
+    let mut sections = vec![section("", vec![note(&md::requests_note().0)])];
     sections.push(if requests.is_empty() { section("", vec![note(tr(md::NOBODY_WAITING))]) } else { cards(&md::waiting_count(true, requests.len()), requests) });
     page("waiting", sections, toast)
 }
@@ -182,9 +184,9 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
             let wanted = if more { &bot.more } else { &bot.requested };
             let ticked = st.bot_ticked.get(&bot.registration_id);
             let mut lines = vec![json!({ "text": null, "note": if wanted.is_empty() { tr(b::NOTHING_AT_ALL).to_string() } else { b::asking_for(wanted.len()) } })];
-            lines.extend(more.then(|| json!({ "text": null, "note": format!("It keeps: {}", b::granted_line(&bot.granted)) })));
+            lines.extend(more.then(|| json!({ "text": null, "note": trf!("It keeps: {permissions}", permissions = b::granted_line(&bot.granted)) })));
             let switches: Vec<Value> = wanted.iter().map(|p| permission(bot, p, ticked.is_some_and(|t| t.contains(p)))).collect();
-            let title = if more { format!("{}{}", bot.nickname, b::WANTS_MORE) } else { bot.nickname.clone() };
+            let title = if more { trf!(b::WANTS_MORE, name = bot.nickname) } else { bot.nickname.clone() };
             json!({ "id": format!("ask-{}", bot.registration_id), "title": title, "chips": [], "lines": lines, "parts": switches, "actions": [act(tr(b::APPROVE), false, ask("bot_approve", bot), None), act(tr(b::DECLINE), true, ask("bot_decline", bot), None)] })
         })
         .collect();
@@ -193,7 +195,7 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
         .filter(|bot| Status::parse(&bot.status) != Status::Pending)
         .map(|bot| {
             let state = b::settled_state(Status::parse(&bot.status), bot.awaiting_claim);
-            let confirm = (format!("Remove {}?", bot.nickname), tr("It leaves the server and has to ask again to come back.").to_string(), tr("Remove"));
+            let confirm = (trf!("Remove {name}?", name = bot.nickname), tr("It leaves the server and has to ask again to come back.").to_string(), tr("Remove"));
             json!({ "id": bot.registration_id, "title": bot.nickname, "by": state.trim_start_matches("\u{b7} "), "at": stamp_ms(bot.decided_at.as_ref()).map(ms_to_iso), "chips": [], "lines": [{ "text": null, "note": b::granted_line(&bot.granted) }], "actions": [act(tr("Remove"), true, ask("bot_revoke", bot), Some(confirm))] })
         })
         .collect();
@@ -202,7 +204,7 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
     sections.push(section(tr(b::AHEAD_TITLE), vec![note(tr(b::AHEAD_BODY)), create]));
     if let Some((name, token)) = &st.bot_token {
         let actions = [act(tr("Copy token"), false, json!({ "type": "copy", "text": token, "toast": tr(b::COPIED) }), None), act(tr(b::TOKEN_DISMISS), false, json!({ "type": "bot_token_seen" }), None)];
-        sections.push(cards("", vec![json!({ "id": "token", "title": format!("{name}{}", tr(b::TOKEN_READY)), "chips": [], "lines": [{ "text": token, "note": b::token_body() }], "actions": actions })]));
+        sections.push(cards("", vec![json!({ "id": "token", "title": trf!(b::TOKEN_READY, name), "chips": [], "lines": [{ "text": token, "note": b::token_body() }], "actions": actions })]));
     }
     sections.push(if answered.is_empty() { section(tr(b::ANSWERED), vec![note(tr(b::NO_BOTS))]) } else { cards(tr(b::ANSWERED), answered) });
     page("bots", sections, toast)

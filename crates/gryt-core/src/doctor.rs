@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 
@@ -119,7 +120,7 @@ pub fn signalling_detail(reachable: usize, total: usize) -> String {
         if total == 1 {
             tr("The address advertised for voice answers.").into()
         } else {
-            trf!("All {total} addresses advertised for voice answer.", total)
+            trn!(total, "The {count} address advertised for voice answers.", "All {count} addresses advertised for voice answer.")
         }
     } else {
         trf!(

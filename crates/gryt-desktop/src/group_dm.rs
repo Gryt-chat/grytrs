@@ -281,7 +281,7 @@ fn edit_sealed(shared: &Arc<Mutex<Shared>>, commands: UnboundedSender<Command>, 
                 Some(id) => crate::sealed_files::key(id, &conversation_id).map(|k| (id.clone(), serde_json::to_value(k).expect("a key serializes"))),
                 None => new.next().and_then(|id| Some((id.clone(), new_keys.get(id)?.clone()))),
             };
-            let Some((id, key)) = entry else { return crate::attach_upload::restore(&shared, draft, format!("Not edited: {} couldn't be kept.", f.name)) };
+            let Some((id, key)) = entry else { return crate::attach_upload::restore(&shared, draft, trf!("Not edited: {file} couldn't be kept.", file = f.name)) };
             ids.push(id.clone());
             keyed.insert(id, key);
         }
@@ -310,13 +310,14 @@ pub fn plaintext_description(st: &Shared, held: &Held) -> String {
     }
     let Some(SealDecision::Plaintext(blocked)) = now else { return out };
     if blocked.is_empty() {
-        out.push_str(tr(" This device's key isn't ready yet."));
+        out.push(' ');
+        out.push_str(tr("This device's key isn't ready yet."));
         return out;
     }
     let lines: Vec<String> = blocked
         .iter()
         .map(|(id, reason)| {
-            let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody in this conversation".into());
+            let who = st.members.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| tr("Somebody in this conversation").into());
             match reason {
                 sm::Blocked::Changed => trf!("{who} changed their key", who),
                 sm::Blocked::Unusable if st.key_states.get(id).is_some_and(|k| k.key_conflict()) => trf!("{who}'s key is already another member's here", who),

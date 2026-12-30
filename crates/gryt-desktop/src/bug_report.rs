@@ -178,25 +178,16 @@ fn body(
         )
         .child({
             let url = br::issue_url(&report);
-            let (before, link, after) = br::SCREENSHOT;
-            div()
-                .flex()
-                .flex_wrap()
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::MUTED))
-                .child(before)
-                .child(
-                    div()
-                        .id("bug-report-issue")
-                        .cursor_pointer()
-                        .text_color(rgb(t::ACCENT_11))
-                        .underline()
-                        .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
-                        .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
-                        .child(link)
-                        .on_release(move |_, _, cx| cx.open_url(&url)),
-                )
-                .child(after)
+            let link = div()
+                .id("bug-report-issue")
+                .cursor_pointer()
+                .text_color(rgb(t::ACCENT_11))
+                .underline()
+                .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
+                .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
+                .child(tr(br::OPEN_ISSUE))
+                .on_release(move |_, _, cx| cx.open_url(&url));
+            crate::ui::line_with(gryt_core::spans!(br::SCREENSHOT, issue = tr(br::OPEN_ISSUE)), [link.into_any_element()]).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED))
         });
 
     popup
@@ -207,10 +198,10 @@ fn body(
                     .items_center()
                     .gap_2()
                     .child(icons::icon(icon, 18.0, t::TEXT))
-                    .child(copy.title),
+                    .child(tr(copy.title)),
             ),
         )
-        .child(description(copy.description))
+        .child(description(tr(copy.description)))
         .child(
             div()
                 .mt_4()
@@ -254,7 +245,7 @@ fn body(
                                 .map(|b| if !ready { crate::ui::off(b) } else { b })
                                 .gap(px(6.0))
                                 .child(icons::icon(icons::ARROW_CIRCLE_UP_FILL, 14.0, t::ON_ACCENT))
-                                .child(if form.sending { tr(br::SENDING) } else { copy.send })
+                                .child(if form.sending { tr(br::SENDING) } else { tr(copy.send) })
                                 .on_release(
                                     cx.listener(move |this, _, _, cx| {
                                         if ready {

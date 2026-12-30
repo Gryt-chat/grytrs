@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,8 +17,8 @@ pub enum Corner {
 }
 
 pub struct Shape {
-    pub title: &'static str,
-    pub hint: &'static str,
+    pub title: Msg,
+    pub hint: Msg,
     pub aspect: f64,
     pub out_w: u32,
     pub name: &'static str,
@@ -25,8 +26,8 @@ pub struct Shape {
 }
 
 pub const AVATAR: Shape = Shape {
-    title: "Frame your picture",
-    hint: "Drag the circle to move it, pull a corner to resize. The circle is what everyone sees.",
+    title: msg("Frame your picture"),
+    hint: msg("Drag the circle to move it, pull a corner to resize. The circle is what everyone sees."),
     aspect: 1.0,
     out_w: 256,
     name: "avatar",
@@ -34,8 +35,8 @@ pub const AVATAR: Shape = Shape {
 };
 
 pub const SERVER_ICON: Shape = Shape {
-    title: "Frame the server picture",
-    hint: "Drag the circle to move it, pull a corner to resize. Some themes show the whole square.",
+    title: msg("Frame the server picture"),
+    hint: msg("Drag the circle to move it, pull a corner to resize. Some themes show the whole square."),
     aspect: 1.0,
     out_w: 256,
     name: "server-icon",
@@ -43,15 +44,15 @@ pub const SERVER_ICON: Shape = Shape {
 };
 
 pub const BANNER: Shape = Shape {
-    title: "Frame your banner",
-    hint: "Drag the box to move it, pull a corner to resize. The box is exactly what your card shows.",
+    title: msg("Frame your banner"),
+    hint: msg("Drag the box to move it, pull a corner to resize. The box is exactly what your card shows."),
     aspect: 960.0 / 492.0,
     out_w: 960,
     name: "banner",
     round: false,
 };
 
-pub const CARD_BANNER: Shape = Shape { hint: "Drag the box to move it, pull a corner to resize. A short card shows the middle of it.", aspect: 960.0 / 1260.0, ..BANNER };
+pub const CARD_BANNER: Shape = Shape { hint: msg("Drag the box to move it, pull a corner to resize. A short card shows the middle of it."), aspect: 960.0 / 1260.0, ..BANNER };
 
 pub const MAX_PICTURE_BYTES: u64 = 25 * 1024 * 1024;
 pub const MAX_PICTURE_PIXELS: u64 = 100_000_000;
@@ -63,7 +64,7 @@ pub const CANT_CROP: Msg = msg("Couldn't crop the picture");
 pub const ICON_FAILED: Msg = msg("Couldn't set the server picture. You can set it in Server settings.");
 
 pub fn best_size(s: &Shape) -> String {
-    format!("Best at {} × {} px or bigger.", s.out_w, (s.out_w as f64 / s.aspect).round())
+    trf!("Best at {width} × {height} px or bigger.", width = s.out_w, height = (s.out_w as f64 / s.aspect).round())
 }
 
 pub fn fit(w: f64, h: f64, frame: (f64, f64), pad: f64) -> f64 {

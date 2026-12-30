@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
@@ -27,7 +27,7 @@ async fn probe(url: &str) -> Probe {
         Err(_) => Probe {
             ok: false,
             latency_ms,
-            error: Some("timed out".into()),
+            error: Some(tr("timed out").into()),
             service: None,
         },
         Ok(Err(e)) => Probe {
@@ -43,18 +43,20 @@ async fn probe(url: &str) -> Probe {
             Probe {
                 ok: r.status == 200,
                 latency_ms,
-                error: (r.status != 200).then(|| format!("answered {}", r.status)),
+                error: (r.status != 200).then(|| trf!("answered {status}", status = r.status)),
                 service,
             }
         }
     }
 }
 
+const NOT_THE_SFU: Msg = msg("this is the Gryt server, not the SFU");
+
 async fn upgrade(url: &str) -> Result<u64, String> {
     let at = std::time::Instant::now();
     let wait = std::time::Duration::from_millis(PROBE_TIMEOUT_MS);
     match tokio::time::timeout(wait, gryt_core::tls::ws_connect(url, false)).await {
-        Err(_) => Err("timed out".into()),
+        Err(_) => Err(tr("timed out").into()),
         Ok(Err(e)) => Err(e.to_string()),
         Ok(Ok((stream, _))) => {
             drop(stream);
@@ -86,13 +88,12 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
             set(&results, CheckId::ServerHttp, |c| {
                 if health.ok {
                     c.status = Status::Pass;
-                    c.detail = Some(format!("{host} answered in {} ms", health.latency_ms));
+                    c.detail = Some(trf!("{host} answered in {ms} ms", host, ms = health.latency_ms));
                 } else {
                     c.status = Status::Fail;
-                    c.detail = Some(format!(
-                        "{host} {}. Chat and joining go over this address, so nothing \
-                         will work until it does.",
-                        health.error.clone().unwrap_or_else(|| "did not answer".into())
+                    c.detail = Some(health.error.as_ref().map_or_else(
+                        || trf!("{host} did not answer. Chat and joining go over this address, so nothing will work until it does.", host),
+                        |why| trf!("{host} {why}. Chat and joining go over this address, so nothing will work until it does.", host, why),
                     ));
                     c.help = Some(doctor::help_server());
                 }
@@ -149,7 +150,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                         address: raw.clone(),
                         ok: false,
                         latency_ms: Some(got.latency_ms),
-                        error: Some(tr("this is the Gryt server, not the SFU").into()),
+                        error: Some(tr(NOT_THE_SFU).into()),
                     });
                     continue;
                 }
@@ -164,7 +165,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                 addresses.iter().filter(|a| a.ok).collect();
             let misconfigured = addresses
                 .iter()
-                .any(|a| a.error.as_deref().is_some_and(|e| e.contains("Gryt server")));
+                .any(|a| a.error.as_deref().is_some_and(|e| e == tr(NOT_THE_SFU)));
             let first_ok = reachable.first().map(|a| a.address.clone());
             let total = addresses.len();
             let ok_count = reachable.len();
@@ -217,7 +218,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                         Err(e) => {
                             c.status = Status::Fail;
                             c.detail = Some(trf!(
-                                "{url} answers over http but refused the upgrade: {e}", url, e
+                                "{url} answers over http but refused the upgrade: {why}", url, why = e
                             ));
                             c.help = Some(doctor::help_sfu());
                         }
@@ -362,7 +363,7 @@ fn row(check: &Check, cx: &mut Context<Client>) -> AnyElement {
                         .text_size(px(t::TEXT_XS))
                         .children(check.addresses.iter().map(|a| {
                             let tail = match (a.ok, a.latency_ms, &a.error) {
-                                (true, Some(ms), _) => format!("{} \u{2014} {ms} ms", a.address),
+                                (true, Some(ms), _) => trf!("{address} \u{2014} {ms} ms", address = a.address, ms),
                                 (false, _, Some(e)) => format!("{} \u{2014} {e}", a.address),
                                 _ => a.address.clone(),
                             };

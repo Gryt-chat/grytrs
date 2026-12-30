@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 
 pub const THUMBS: usize = 6;
@@ -15,7 +16,7 @@ pub fn where_line(status_label: Option<&str>, activity: Option<&str>) -> String 
 }
 
 pub fn shared_files_detail(count: usize) -> String {
-    format!("{count} on this device")
+    trn!(count, "{count} on this device", "{count} on this device")
 }
 
 pub fn shared_files(messages: &[crate::protocol::Message]) -> Vec<crate::protocol::Attachment> {
@@ -25,7 +26,7 @@ pub fn shared_files(messages: &[crate::protocol::Message]) -> Vec<crate::protoco
 pub const NO_FILES: Msg = msg("Nothing shared that this device has.");
 
 pub fn members_detail(members: usize) -> String {
-    format!("{} with you", members + 1)
+    trn!(members + 1, "{count} with you", "{count} with you")
 }
 
 pub fn pinned_text(text: Option<&str>) -> &str {

@@ -50,8 +50,8 @@ pub const STOP: Msg = msg("Stop linking");
 
 pub fn heading(device: Option<&str>, done: bool) -> String {
     match (device.filter(|d| !d.is_empty()), done) {
-        (Some(d), false) => trf!("Linking {d}", d),
-        (Some(d), true) => trf!("{d} is linked", d),
+        (Some(d), false) => trf!("Linking {device}", device = d),
+        (Some(d), true) => trf!("{device} is linked", device = d),
         (None, false) => tr("Linking this device").into(),
         (None, true) => tr("This device is linked").into(),
     }
@@ -89,8 +89,8 @@ impl Linking {
             let (detail, share) = match step {
                 Step::SigningIn => (self.account.clone().filter(|a| !a.is_empty()), None),
                 Step::Messages => match messages.filter(|_| state != State::Next) {
-                    Some((n, Some(total))) => (Some(format!("{n} of {total}")), (total > 0).then(|| n as f32 / total as f32)),
-                    Some((n, None)) => (Some(format!("{n} so far")), None),
+                    Some((n, Some(total))) => (Some(trf!("{done} of {total}", done = n, total)), (total > 0).then(|| n as f32 / total as f32)),
+                    Some((n, None)) => (Some(trf!("{done} so far", done = n)), None),
                     None => (None, None),
                 },
                 _ => match count.filter(|(_, total)| state != State::Next && *total > 0) {

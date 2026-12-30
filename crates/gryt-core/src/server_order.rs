@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::tr;
 use crate::trf;
 
@@ -33,14 +34,12 @@ pub fn keep_label(host: &str) -> String {
 }
 
 pub fn merge_description(host: &str, others: &[String]) -> String {
-    let first = if others.len() == 1 {
-        format!("{} is the same server as {host}, reached at a different address.", others[0])
-    } else {
-        format!("{} are the same server as {host}, reached at different addresses.", others.join(", "))
-    };
-    let entries = if others.len() == 1 { "other entry" } else { "other entries" };
-    trf!(
-        "{first} Keeping {host} removes the {entries} from your list. You stay a member either way \u{2014} this is your list, not the server. Your place in the list and the channel you were last in are kept.", first, host, entries
+    trn!(
+        others.len(),
+        "{others} is the same server as {host}, reached at a different address. Keeping {host} removes the other entry from your list. You stay a member either way \u{2014} this is your list, not the server. Your place in the list and the channel you were last in are kept.",
+        "{others} are the same server as {host}, reached at different addresses. Keeping {host} removes the other entries from your list. You stay a member either way \u{2014} this is your list, not the server. Your place in the list and the channel you were last in are kept.",
+        others = others.join(", "),
+        host
     )
 }
 

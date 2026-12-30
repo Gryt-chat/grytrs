@@ -1,3 +1,5 @@
+use crate::spans;
+use crate::trn;
 use crate::lang::{Msg, msg};
 use crate::lang::{dates::Moment, decimal, tr};
 use crate::trf;
@@ -147,7 +149,8 @@ pub fn ymd(ms: i64) -> (i64, usize, i64) {
     (at.year, at.month, at.day)
 }
 
-pub type Rich = Vec<(&'static str, bool)>;
+// A sentence and where its bold words are.
+pub type Rich = (String, Vec<std::ops::Range<usize>>);
 
 pub fn step_label(step: u8) -> String {
     trf!("Step {step} of 3", step)
@@ -161,34 +164,22 @@ pub const GET_HINT: Msg = msg("Gryt doesn\u{2019}t log in to Discord. You ask Di
 
 pub fn get_steps() -> Vec<Rich> {
     vec![
-        vec![(tr("In Discord, open "), false), (tr("Settings \u{2192} Data & Privacy \u{2192} Request all of my data"), true), (".", false)],
-        vec![
-            (tr("Tick "), false),
-            (tr("Account"), true),
-            (", ", false),
-            (tr("Messages"), true),
-            (" and ", false),
-            (tr("Servers"), true),
-            (". Discord emails you a .zip, usually within a few days.", false),
-        ],
-        vec![
-            (tr("Drop the .zip here "), false),
-            (tr("the day the email comes"), true),
-            (". The file links in it stop working soon after.", false),
-        ],
+        spans!("In Discord, open {menu}.", menu = tr("Settings \u{2192} Data & Privacy \u{2192} Request all of my data")),
+        spans!("Tick {account}, {messages} and {servers}. Discord emails you a .zip, usually within a few days.", account = tr("Account"), messages = tr("Messages"), servers = tr("Servers")),
+        spans!("Drop the .zip here {when}. The file links in it stop working soon after.", when = tr("the day the email comes")),
     ]
 }
 
 pub const READING: Msg = msg("Reading the package\u{2026}");
+pub const DROP: Msg = msg("{drop} or {choose}");
 pub const DROP_BOLD: Msg = msg("Drop package.zip");
-pub const DROP_OR: &str = " or ";
-pub const DROP_LINK: &str = "choose a file";
+pub const DROP_LINK: Msg = msg("choose a file");
 pub const NOT_A_PACKAGE: Msg = msg("That zip isn\u{2019}t a Discord data package. It should have a Messages folder in it.");
 pub const NO_DMS: Msg = msg("There are no DMs with messages in that package. Was Messages ticked when you asked for it?");
 
 pub const PICK_TITLE: Msg = msg("Which chat is this?");
 pub fn pick_hint(n: usize) -> String {
-    format!("Your package has {} DMs. The one you talk most in is first.", fmt_count(n as u64))
+    trn!(n, "Your package has {count} DM. The one you talk most in is first.", "Your package has {count} DMs. The one you talk most in is first.", count = fmt_count(n as u64))
 }
 pub const SEARCH_PLACEHOLDER: Msg = msg("Search by Discord name");
 
@@ -198,12 +189,12 @@ pub fn filter<'a>(dms: &'a [Dm], query: &str) -> Vec<&'a Dm> {
 }
 
 pub fn dm_line(d: &Dm) -> String {
-    format!(
-        "{} messages from you \u{b7} {} files \u{b7} {} to {}",
-        fmt_count(d.messages),
-        fmt_count(d.files),
-        year(d.first_at),
-        year(d.last_at)
+    trf!(
+        "{messages} messages from you \u{b7} {files} files \u{b7} {first} to {last}",
+        messages = fmt_count(d.messages),
+        files = fmt_count(d.files),
+        first = year(d.first_at),
+        last = year(d.last_at)
     )
 }
 
@@ -217,10 +208,10 @@ pub fn expired(links_until: Option<i64>, now_ms: i64) -> bool {
 
 pub fn facts(plan: &Plan, now_ms: i64, dates: &dyn Dates) -> Vec<(&'static str, String, bool)> {
     let mut out = vec![
-        (tr("From"), format!("{} on Discord", plan.dm.name), false),
+        (tr("From"), trf!("{name} on Discord", name = plan.dm.name), false),
         (
             tr("Your messages"),
-            format!("{}, from {}", fmt_count(plan.dm.messages), dates.day_month_year(plan.dm.first_at)),
+            trf!("{messages}, from {date}", messages = fmt_count(plan.dm.messages), date = dates.day_month_year(plan.dm.first_at)),
             false,
         ),
         (tr("Files"), fmt_count(plan.dm.files), false),
@@ -246,49 +237,46 @@ pub fn start_label(expired: bool) -> &'static str {
 }
 
 pub fn done_side(theirs: Option<u64>) -> &'static str {
-    if theirs.is_none() { "your side" } else { "both sides" }
+    if theirs.is_none() { tr("your side") } else { tr("both sides") }
 }
 
 pub fn done_counts(mine: u64, theirs: Option<u64>, peer: &str) -> String {
     match theirs {
-        None => format!("{} from you", fmt_count(mine)),
-        Some(t) => format!("{} from you, {} from {peer}", fmt_count(mine), fmt_count(t)),
+        None => trf!("{mine} from you", mine = fmt_count(mine)),
+        Some(t) => trf!("{mine} from you, {theirs} from {name}", mine = fmt_count(mine), theirs = fmt_count(t), name = peer),
     }
 }
 
 pub fn too_large_line(n: u64) -> String {
-    format!(
-        "{} {} too big for this server, and their messages say so.",
-        fmt_count(n),
-        if n == 1 { "file was" } else { "files were" }
-    )
+    trn!(n, "{count} file was too big for this server, and their messages say so.", "{count} files were too big for this server, and their messages say so.", count = fmt_count(n))
 }
 
 pub fn done_span(files: u64, first_at: i64, last_at: i64, dates: &dyn Dates) -> String {
-    format!("{} files \u{b7} {} to {}", fmt_count(files), dates.month_year(first_at), dates.month_year(last_at))
+    trn!(files, "{count} file \u{b7} {first} to {last}", "{count} files \u{b7} {first} to {last}", count = fmt_count(files), first = dates.month_year(first_at), last = dates.month_year(last_at))
 }
 
 pub fn stopped_text(name: &str, done: u64, total: u64) -> String {
-    format!(
-        "{} of {} messages from {name} are in. Drop the same package again to carry on. Anything already here is skipped, and files that finished downloading aren\u{2019}t fetched twice.",
-        fmt_count(done),
-        fmt_count(total)
+    trf!(
+        "{done} of {total} messages from {name} are in. Drop the same package again to carry on. Anything already here is skipped, and files that finished downloading aren\u{2019}t fetched twice.",
+        done = fmt_count(done),
+        total = fmt_count(total),
+        name
     )
 }
 
 pub fn asked_title(by: &str) -> String {
-    trf!("{by} is bringing your Discord chat over", by)
+    trf!("{name} is bringing your Discord chat over", name = by)
 }
 
 pub const ASKED_TEXT: Msg = msg("Their messages from Discord are coming in. Yours aren\u{2019}t in their package, so add them from your own Discord data.");
 
 pub fn missing_title(left: u64) -> String {
-    format!("{} {} couldn\u{2019}t be downloaded", fmt_count(left), if left == 1 { "file" } else { "files" })
+    trn!(left, "{count} file couldn\u{2019}t be downloaded", "{count} files couldn\u{2019}t be downloaded", count = fmt_count(left))
 }
 
 pub fn why_missing(links_until: Option<i64>, now_ms: i64, desktop: bool, dates: &dyn Dates) -> String {
     match links_until {
-        Some(at) if at < now_ms => format!("The links stopped working {}.", dates.when(at)),
+        Some(at) if at < now_ms => trf!("The links stopped working {when}.", when = dates.when(at)),
         _ if desktop => tr("Discord didn\u{2019}t hand them over.").into(),
         _ => tr("A browser can only download pictures, videos and text from Discord, so PDFs, zips and similar need the Gryt desktop app.").into(),
     }
@@ -296,17 +284,17 @@ pub fn why_missing(links_until: Option<i64>, now_ms: i64, desktop: bool, dates: 
 
 pub fn missing_text(links_until: Option<i64>, imported: u64, now_ms: i64, desktop: bool, dates: &dyn Dates) -> String {
     format!(
-        "{} All messages are in, and {} files are too.",
+        "{} {}",
         why_missing(links_until, now_ms, desktop, dates),
-        fmt_count(imported)
+        trn!(imported, "All messages are in, and {count} file is too.", "All messages are in, and {count} files are too.", count = fmt_count(imported))
     )
 }
 
 pub fn missing_steps() -> Vec<Rich> {
     vec![
-        vec![(tr("Request your data from Discord again, with "), false), (tr("Messages"), true), (" ticked.", false)],
-        vec![(tr("Drop the new .zip in here the day the email comes."), false)],
-        vec![(tr("Gryt fetches only the missing files."), false)],
+        spans!("Request your data from Discord again, with {messages} ticked.", messages = tr("Messages")),
+        spans!("Drop the new .zip in here the day the email comes."),
+        spans!("Gryt fetches only the missing files."),
     ]
 }
 
@@ -315,14 +303,15 @@ pub fn running_title(paused: bool) -> &'static str {
 }
 
 pub fn bar_count(c: Count) -> String {
-    format!("{} of {}", fmt_count(c.done), fmt_count(c.total))
+    trf!("{done} of {total}", done = fmt_count(c.done), total = fmt_count(c.total))
 }
 
 pub fn speed_line(bytes_per_second: f64, finishes_at: Option<i64>, links_until: Option<i64>, dates: &dyn Dates) -> String {
     let mut s = format!("{}/s.", format_file_size(bytes_per_second.round() as u64));
     if let Some(at) = finishes_at {
-        let links = links_until.map(|l| format!(", links work until {}", dates.when(l))).unwrap_or_default();
-        s.push_str(&format!(" Finishes around {}{links}.", dates.time(at)));
+        let time = dates.time(at);
+        s.push(' ');
+        s.push_str(&links_until.map_or_else(|| trf!("Finishes around {time}.", time), |l| trf!("Finishes around {time}, links work until {when}.", time, when = dates.when(l))));
     }
     s
 }
@@ -339,10 +328,11 @@ pub fn receipt_summary(left_out: usize) -> String {
     if left_out == 0 {
         tr("Everything came over.").into()
     } else {
-        format!(
-            "{} {} didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
-            fmt_count(left_out as u64),
-            if left_out == 1 { "file" } else { "files" }
+        trn!(
+            left_out,
+            "{count} file didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
+            "{count} files didn\u{2019}t come over. All your messages did, and those messages say a file is missing.",
+            count = fmt_count(left_out as u64)
         )
     }
 }
@@ -359,14 +349,14 @@ pub fn need_mb(left_out: &[LeftOut]) -> u64 {
 
 pub fn too_big_hint(can_change_limit: bool, need: u64) -> String {
     if can_change_limit {
-        format!(
-            "Raise this server\u{2019}s upload limit to at least {} MB in Server settings, then try again.",
-            fmt_count(need)
+        trf!(
+            "Raise this server\u{2019}s upload limit to at least {mb} MB in Server settings, then try again.",
+            mb = fmt_count(need)
         )
     } else {
-        format!(
-            "Ask whoever runs this server to raise the upload limit to at least {} MB, then try again.",
-            fmt_count(need)
+        trf!(
+            "Ask whoever runs this server to raise the upload limit to at least {mb} MB, then try again.",
+            mb = fmt_count(need)
         )
     }
 }

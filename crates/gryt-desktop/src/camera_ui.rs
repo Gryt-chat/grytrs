@@ -203,7 +203,7 @@ fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
 
     let caps = crate::camera::capabilities(&device);
     let max_height = caps.ceiling.or(caps.live).map(|m| m.height);
-    let native = sq::native_detail(&caps, quality == "native" && (crate::camera::running() || crate::camera::previewing())).map_or(tr("Native").to_string(), |d| trf!("Native \u{b7} {d}", d));
+    let native = sq::native_detail(&caps, quality == "native" && (crate::camera::running() || crate::camera::previewing())).map_or(tr("Native").to_string(), |d| trf!("Native \u{b7} {size}", size = d));
     let sizes = sq::camera_quality_order()
         .filter(|q| *q == "native" || max_height.is_none_or(|mh| sq::quality_box(q).is_none_or(|(_, h)| f64::from(h) <= mh)))
         .map(|q| {
