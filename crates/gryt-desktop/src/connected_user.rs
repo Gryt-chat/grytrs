@@ -114,7 +114,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .child(row)
         // The edge goes over the row, or the row's pill softens it at the top corners.
         .when(shown > 0.0, |d| d.child(edge().border_1().border_color(rgb(t::ACCENT_6)).opacity(shown)))
-        .child(div().flex().flex_col().w_full().children(people))
+        .child(div().flex().flex_col().w_full().children(people).children(crate::browser_tile::row(view, channel, cx)))
         .into_any_element()
 }
 

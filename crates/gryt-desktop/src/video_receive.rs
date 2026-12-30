@@ -179,12 +179,35 @@ pub fn underlay_of(sender: u32, track: u8) -> u64 {
     (sender as u64) << 8 | track as u64
 }
 
+// Shares that are heard while their picture is out of sight.
+static HEARD_ONLY: Mutex<Vec<(String, u8)>> = Mutex::new(Vec::new());
+
+pub fn heard_only(user: &str, track: u8) -> bool {
+    HEARD_ONLY.lock().unwrap().iter().any(|(u, t)| u == user && *t == track)
+}
+
+// Returns whether that changed anything.
+pub fn set_heard_only(user: &str, track: u8, on: bool) -> bool {
+    if heard_only(user, track) == on {
+        return false;
+    }
+    let mut heard = HEARD_ONLY.lock().unwrap();
+    if on { heard.push((user.into(), track)) } else { heard.retain(|(u, t)| u != user || *t != track) }
+    true
+}
+
+fn takes(user: &str, track: u8) -> bool {
+    let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
+    crate::share_ui::is_watched(user, screen) && (screen != track || !heard_only(user, screen))
+}
+
 pub fn watch(user: &str, track: u8, on: bool) {
     let Some(sender) = sender_of(user) else { return };
-    let top = if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
+    let layers = |on: bool| if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
+    let (sound, on) = (on, on && !heard_only(user, track));
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
-        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, top)));
-        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, top)));
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, layers(on))));
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, layers(sound))));
         if on {
             let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(sender, track)));
         }
@@ -240,9 +263,7 @@ pub async fn run(offer: VideoOffer) {
             got = link.recv() => match got {
                 Ok(Incoming::Piece { sender, bytes }) => {
                     let track = bytes[2];
-                    let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
-                    let watched = user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, screen));
-                    if !watched {
+                    if !user_of(sender).is_some_and(|u| takes(&u, track)) {
                         if muted.insert((sender, track)) {
                             let _ = link.request(&gryt_core::video_wire::layers_request(sender, track, gryt_core::video_wire::LAYERS_NONE)).await;
                         }
@@ -288,7 +309,7 @@ pub async fn run(offer: VideoOffer) {
                     if req[1] == gryt_core::video_wire::CONTROL_DEMAND {
                         let sender = u32::from_be_bytes([req[4], req[5], req[6], req[7]]);
                         // The tally outlives an unwatch, and its next demand would tell the sender somebody still watches.
-                        if !user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, req[2] & !gryt_core::video_wire::AUDIO_TRACK)) {
+                        if !user_of(sender).is_some_and(|u| takes(&u, req[2])) {
                             continue;
                         }
                         let _ = link.request(&gryt_core::video_wire::codecs_request(sender, req[2], decodes())).await;
