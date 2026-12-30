@@ -23,7 +23,9 @@ struct Open {
     here: BTreeSet<String>,
     empty: Option<Instant>,
     owner: Option<Owner>,
+    // Who the owner has let use a private browser: everyone in the channel, or these.
     everyone: bool,
+    let_in: BTreeSet<String>,
 }
 
 // Whose data a private browser shows. It isn't kept open for anyone else.
@@ -34,8 +36,25 @@ struct Owner {
 
 impl Open {
     // Nobody uses someone's browser while they're out of the channel, even if they had let others in.
-    fn everyone(&self, people: &HashSet<String>) -> bool {
-        self.owner.as_ref().is_none_or(|o| self.everyone && people.contains(&o.sid))
+    fn users(&self, people: &HashSet<String>) -> BTreeSet<String> {
+        let Some(o) = &self.owner else { return people.iter().cloned().collect() };
+        if !people.contains(&o.sid) {
+            return BTreeSet::new();
+        }
+        people.iter().filter(|p| **p == o.sid || self.everyone || self.let_in.contains(*p)).cloned().collect()
+    }
+
+    // Taking one person out while everyone is in leaves the others in, but nobody who comes later.
+    fn let_in(&mut self, who: &str, on: bool, people: &HashSet<String>) {
+        if self.everyone && !on {
+            self.everyone = false;
+            self.let_in = people.iter().cloned().collect();
+        }
+        if !on {
+            self.let_in.remove(who);
+        } else if people.contains(who) {
+            self.let_in.insert(who.into());
+        }
     }
 
     fn wanted(&self, people: &HashSet<String>) -> bool {
@@ -48,6 +67,7 @@ impl Inner {
     fn settle(&mut self, people: &HashSet<String>, linger: Duration, now: Instant) -> Option<Duration> {
         let open = self.open.as_mut()?;
         open.here.retain(|p| people.contains(p));
+        open.let_in.retain(|p| people.contains(p));
         if open.wanted(people) {
             open.empty = None;
             return None;
@@ -107,9 +127,11 @@ pub(crate) fn settle(state: &State) {
     }
     let channel = inner.open.as_ref().map(|o| o.channel.clone());
     let owner = inner.open.as_ref().and_then(|o| o.owner.as_ref());
-    let (owner_id, everyone) = (owner.map(|o| &o.sid), inner.open.as_ref().is_some_and(|o| o.everyone(&people)));
+    let owner_id = owner.map(|o| &o.sid);
+    let users = inner.open.as_ref().map(|o| o.users(&people)).unwrap_or_default();
+    let everyone = inner.open.as_ref().is_some_and(|o| o.everyone);
     if let Some((id, _)) = &host {
-        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "ownerId": owner_id, "everyone": everyone });
+        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "ownerId": owner_id, "users": users });
         let told = Some((id.clone(), room.to_string()));
         if inner.told != told
             && let Some(conn) = sockets.get(id)
@@ -122,7 +144,7 @@ pub(crate) fn settle(state: &State) {
     let live = host.as_ref().is_some_and(|(_, c)| channel.is_some() && channel_of(c) == channel.as_deref() && c.voice.screen_share_enabled);
     let here: Vec<&String> = inner.open.iter().flat_map(|o| &o.here).collect();
     let away = json!({ "available": host.is_some() }).to_string();
-    let shown = json!({ "available": host.is_some(), "channelId": channel, "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "ownerId": owner_id, "everyone": everyone }).to_string();
+    let shown = json!({ "available": host.is_some(), "channelId": channel, "hostId": host.as_ref().map(|(_, c)| &c.server_user_id), "live": live, "here": here, "ownerId": owner_id, "users": users, "everyone": everyone }).to_string();
     let mut out = vec![];
     {
         let db = state.db.as_ref().map(|d| d.lock().unwrap());
@@ -192,7 +214,7 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
                 }
                 o.here.insert(sid);
             }
-            _ => inner.open = Some(Open { channel, here: BTreeSet::from([sid]), empty: None, everyone: owner.is_none(), owner }),
+            _ => inner.open = Some(Open { channel, here: BTreeSet::from([sid]), empty: None, owner, everyone: false, let_in: BTreeSet::new() }),
         }
     }
     settle(state);
@@ -230,6 +252,19 @@ pub(crate) fn share(state: &State, conn: &Conn, p: &Value) {
     }
     if let Some(o) = &mut state.browser.0.lock().unwrap().open {
         o.everyone = p["everyone"] == true;
+        o.let_in.clear();
+    }
+    settle(state);
+}
+
+pub(crate) fn let_in(state: &State, conn: &Conn, p: &Value) {
+    if !owns(state, conn) {
+        return refuse(conn, "Only the person who opened a private browser can let others use it.");
+    }
+    let clients = state.clients.lock().unwrap().clone();
+    if let (Some(o), Some(who)) = (&mut state.browser.0.lock().unwrap().open, p["userId"].as_str()) {
+        let people = people_in(&clients, &o.channel);
+        o.let_in(who, p["on"] == true, &people);
     }
     settle(state);
 }
@@ -254,13 +289,13 @@ mod tests {
     const LINGER: Duration = Duration::from_secs(300);
 
     fn opened() -> Inner {
-        Inner { open: Some(Open { channel: "voice".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), empty: None, owner: None, everyone: true }), ..Default::default() }
+        Inner { open: Some(Open { channel: "voice".into(), here: BTreeSet::from(["mia".into(), "leo".into()]), empty: None, owner: None, everyone: false, let_in: BTreeSet::new() }), ..Default::default() }
     }
 
     fn private() -> Inner {
         let mut b = opened();
         let o = b.open.as_mut().unwrap();
-        (o.owner, o.everyone) = (Some(Owner { sid: "mia".into(), gryt: "g".into() }), false);
+        o.owner = Some(Owner { sid: "mia".into(), gryt: "g".into() });
         b
     }
 
@@ -275,12 +310,44 @@ mod tests {
 
     #[test]
     fn others_only_use_it_while_the_owner_lets_them_and_is_there() {
-        let (mut b, both, leo) = (private(), HashSet::from(["mia".to_string(), "leo".into()]), HashSet::from(["leo".to_string()]));
+        let (mut b, both, leo) = (private(), group(&["mia", "leo"]), group(&["leo"]));
         let o = b.open.as_mut().unwrap();
-        assert!(!o.everyone(&both));
+        assert_eq!(users(o, &both), ["mia"]);
         o.everyone = true;
-        assert!(o.everyone(&both) && !o.everyone(&leo));
-        assert!(opened().open.unwrap().everyone(&leo));
+        assert_eq!((users(o, &both), users(o, &leo)), (vec!["leo".to_string(), "mia".into()], vec![]));
+        assert_eq!(users(&opened().open.unwrap(), &leo), ["leo"]);
+    }
+
+    #[test]
+    fn the_owner_picks_people_one_by_one() {
+        let (mut b, all) = (private(), group(&["mia", "leo", "kim"]));
+        let o = b.open.as_mut().unwrap();
+        o.let_in("leo", true, &all);
+        o.let_in("someone-elsewhere", true, &all);
+        assert_eq!((users(o, &all), o.let_in.len()), (vec!["leo".to_string(), "mia".into()], 1));
+        o.let_in("leo", false, &all);
+        assert_eq!(users(o, &all), ["mia"]);
+        o.everyone = true;
+        o.let_in("leo", false, &all);
+        assert_eq!((users(o, &all), o.everyone), (vec!["kim".to_string(), "mia".into()], false));
+        assert_eq!(users(o, &group(&["mia", "kim", "tor"])), ["kim", "mia"], "who comes later isn't let in");
+    }
+
+    #[test]
+    fn leaving_the_call_takes_someone_off_the_list() {
+        let (mut b, all, t) = (private(), group(&["mia", "leo"]), Instant::now());
+        b.open.as_mut().unwrap().let_in("leo", true, &all);
+        b.settle(&group(&["mia"]), LINGER, t);
+        b.settle(&all, LINGER, t);
+        assert_eq!(users(b.open.as_ref().unwrap(), &all), ["mia"]);
+    }
+
+    fn group(all: &[&str]) -> HashSet<String> {
+        all.iter().map(|p| p.to_string()).collect()
+    }
+
+    fn users(o: &Open, people: &HashSet<String>) -> Vec<String> {
+        o.users(people).into_iter().collect()
     }
 
     #[test]

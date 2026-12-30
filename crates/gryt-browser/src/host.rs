@@ -141,7 +141,7 @@ fn same(a: &HostRoom, b: &HostRoom) -> bool {
 // The page takes a few seconds to close. Until then it's still the last owner's, so the next room's people get no say in it.
 fn rights(shown: Option<&HostRoom>, next: Option<&HostRoom>) -> Rights {
     match next {
-        Some(n) if shown.is_none_or(|s| same(s, n)) => Rights { owner: n.owner.clone(), everyone: n.everyone },
+        Some(n) if shown.is_none_or(|s| same(s, n)) => Rights { owner: n.owner.clone(), users: n.users.clone() },
         _ => Rights::default(),
     }
 }
@@ -301,13 +301,13 @@ mod tests {
 
     #[test]
     fn a_page_that_is_closing_obeys_nobody() {
-        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), everyone: false };
-        let public = HostRoom { channel: "voice".into(), profile: None, owner: None, everyone: true };
-        let nobody = Rights { owner: None, everyone: false };
+        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), users: ["mia".into()].into() };
+        let public = HostRoom { channel: "voice".into(), profile: None, owner: None, users: ["mia".into(), "leo".into()].into() };
+        let nobody = Rights::default();
         assert_eq!((rights(Some(&mia), Some(&public)), rights(Some(&mia), None), rights(Some(&public), Some(&mia))), (nobody.clone(), nobody.clone(), nobody));
-        assert_eq!(rights(None, Some(&public)), Rights { owner: None, everyone: true });
-        let shared = HostRoom { everyone: true, ..mia.clone() };
-        assert_eq!(rights(Some(&mia), Some(&shared)), Rights { owner: Some("mia".into()), everyone: true });
+        assert_eq!(rights(None, Some(&public)), Rights { owner: None, users: public.users.clone() });
+        let shared = HostRoom { users: public.users.clone(), ..mia.clone() };
+        assert_eq!(rights(Some(&mia), Some(&shared)), Rights { owner: Some("mia".into()), users: public.users });
     }
 
     #[test]

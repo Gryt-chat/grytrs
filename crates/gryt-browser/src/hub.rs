@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -14,11 +14,11 @@ pub enum HostEvent {
     Left(u32),
 }
 
-// Who may use the page. A public browser has no owner.
+// Who may use the page. The server names them all, and a public browser has no owner.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rights {
     pub owner: Option<String>,
-    pub everyone: bool,
+    pub users: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -39,7 +39,7 @@ impl Inner {
     }
 
     fn may(&self, who: u32) -> bool {
-        self.rights.everyone || self.owns(who)
+        self.people.get(&who).is_some_and(|p| self.rights.users.contains(p))
     }
 }
 
@@ -54,6 +54,7 @@ impl Hub {
         h.rights = rights;
         for who in could {
             if !h.may(who) {
+                h.events.retain(|e| !matches!(e, HostEvent::Move { who: w, .. } | HostEvent::Act { who: w, .. } if *w == who));
                 h.events.push_back(HostEvent::Left(who));
             }
         }
@@ -112,6 +113,10 @@ impl Hub {
         out
     }
 
+    pub fn may(&self, who: u32) -> bool {
+        self.0.lock().unwrap().may(who)
+    }
+
     pub fn act(&self, to: u32, action: &Action) {
         let overdue = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         self.0.lock().unwrap().out.entry(to).or_default().push(to, TRACK, (0, 0), action, overdue);
@@ -134,10 +139,14 @@ mod tests {
         all.iter().map(|(id, u)| (*id, u.to_string())).collect()
     }
 
-    fn hub(owner: Option<&str>, everyone: bool) -> Hub {
+    fn rights(owner: Option<&str>, users: &[&str]) -> Rights {
+        Rights { owner: owner.map(String::from), users: users.iter().map(|u| u.to_string()).collect() }
+    }
+
+    fn hub(owner: Option<&str>, users: &[&str]) -> Hub {
         let h = Hub::default();
         h.set_people(&people(&[(1, "mia"), (2, "leo")]));
-        h.set_rights(Rights { owner: owner.map(String::from), everyone });
+        h.set_rights(rights(owner, users));
         h
     }
 
@@ -151,7 +160,7 @@ mod tests {
 
     #[test]
     fn a_private_browser_only_obeys_its_owner() {
-        let (h, t) = (hub(Some("mia"), false), Instant::now());
+        let (h, t) = (hub(Some("mia"), &["mia"]), Instant::now());
         for from in [2, 3] {
             h.incoming(from, &event(1, &DOWN), t);
             h.incoming(from, &event(2, &Action::Goto("https://a.example".into())), t);
@@ -166,19 +175,21 @@ mod tests {
 
     #[test]
     fn letting_others_in_and_out_again() {
-        let (h, t) = (hub(Some("mia"), true), Instant::now());
+        let (h, t) = (hub(Some("mia"), &["mia", "leo"]), Instant::now());
         h.incoming(2, &event(1, &DOWN), t);
         h.incoming(2, &event(2, &Action::ClearData), t);
         assert_eq!(h.events(), [HostEvent::Act { who: 2, at: (5, 6), action: DOWN }], "only the owner clears their own data");
-        h.set_rights(Rights { owner: Some("mia".into()), everyone: false });
-        assert_eq!(h.events(), [HostEvent::Left(2)], "a held button is let go");
-        h.incoming(2, &event(3, &DOWN), t);
+        h.incoming(2, &event(3, &Action::Reload), t);
+        h.incoming(1, &event(1, &Action::Back), t);
+        h.set_rights(rights(Some("mia"), &["mia"]));
+        assert_eq!(h.events(), [HostEvent::Act { who: 1, at: (5, 6), action: Action::Back }, HostEvent::Left(2)], "what they had sent is dropped, and a held button let go");
+        h.incoming(2, &event(4, &DOWN), t);
         assert_eq!(h.events(), []);
     }
 
     #[test]
     fn a_public_browser_is_for_everyone() {
-        let (h, t) = (hub(None, true), Instant::now());
+        let (h, t) = (hub(None, &["mia", "leo"]), Instant::now());
         h.incoming(2, &moving(7), t);
         h.incoming(2, &moving(6), t);
         h.incoming(1, &event(1, &Action::ClearData), t);

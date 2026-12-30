@@ -315,7 +315,7 @@ fn main() {
     mia.open(false);
     mia.goto();
     mia.title("visits=1 clicks=0");
-    leo.wait("the public browser", 10, |s| s.browser.live && s.browser.everyone && s.page["tabs"].is_array());
+    leo.wait("the public browser", 10, |s| s.browser.live && s.browser.may_use(s.me.as_deref().unwrap_or_default()) && s.page["tabs"].is_array());
     leo.click();
     leo.title("clicks=1");
     (mia.send(Command::VoiceJoined(false)), leo.send(Command::VoiceJoined(false)));
