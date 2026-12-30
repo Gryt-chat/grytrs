@@ -13,6 +13,7 @@ pub mod nv12;
 pub mod page;
 pub mod shelf;
 pub mod sound;
+pub mod translate;
 pub mod vault;
 pub mod wire;
 
