@@ -13744,8 +13744,8 @@ impl Render for Client {
                 "linking_still" => pop("linking_still", &view, |view| linking::still_linking(&view, cx)),
             })
             .children(lightbox::render(&view, window, cx))
-            .children(debug_overlay::mic(&view, self, window))
-            .children(debug_overlay::video(&view, window))
+            .children(debug_overlay::mic(&view, self))
+            .children(debug_overlay::video(&view))
             .children(toasts::stack(&view, cx))
             .children(log_console::panel(&self.console_field, window, cx))
             .children(incoming_call::card(&view, cx))
