@@ -135,7 +135,7 @@ enum Object<F> {
 pub struct Compositor<F> {
     output: Output,
     objects: HashMap<u32, Object<F>>,
-    outputs: Vec<u32>,
+    outputs: Vec<(u32, u32)>,
     keys: HashMap<u64, u32>,
     next_key: Arc<AtomicU64>,
     next_id: u32,
@@ -215,7 +215,7 @@ impl<F> Compositor<F> {
                     (s.role, s.configured) = (Role::None, false);
                 }
             }
-            Some(Object::Output) => self.outputs.retain(|o| *o != id),
+            Some(Object::Output) => self.outputs.retain(|(o, _)| *o != id),
             _ => {}
         }
         self.gone(id);
@@ -262,9 +262,32 @@ impl<F> Compositor<F> {
         event(&mut self.out, top, 0).i32(self.output.width as i32).i32(self.output.height as i32).words(&[FULLSCREEN, ACTIVATED]);
         event(&mut self.out, xdg, 0).u32(self.serial);
         if first {
-            for o in &self.outputs {
+            for (o, _) in &self.outputs {
                 event(&mut self.out, surface, 0).u32(*o);
             }
+        }
+    }
+
+    fn describe(&mut self, id: u32, version: u32) {
+        let (o, out) = (self.output, &mut self.out);
+        event(out, id, 0).i32(0).i32(0).i32((o.width * 254 / 960) as i32).i32((o.height * 254 / 960) as i32).i32(0).string("Gryt").string("browser").i32(0);
+        event(out, id, 1).u32(3).i32(o.width as i32).i32(o.height as i32).i32((o.fps * 1000) as i32);
+        if version >= 2 {
+            event(out, id, 3).i32(1);
+            event(out, id, 2);
+        }
+    }
+
+    // The screen changes size, and every window on it with it.
+    pub fn resize(&mut self, output: Output) {
+        self.output = output;
+        for (id, version) in self.outputs.clone() {
+            self.describe(id, version);
+        }
+        let mut windows: Vec<u32> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Surface(s) if s.configured && matches!(s.role, Role::Toplevel(_)))).map(|(id, _)| *id).collect();
+        windows.sort_unstable();
+        for w in windows {
+            self.configure(w);
         }
     }
 
@@ -338,20 +361,15 @@ impl<F> Compositor<F> {
             _ => Object::Dmabuf,
         };
         self.add(id, object)?;
-        let (o, out) = (self.output, &mut self.out);
+        let out = &mut self.out;
         match interface.as_str() {
             "wl_shm" => {
                 event(out, id, 0).u32(0);
                 event(out, id, 0).u32(1);
             }
             "wl_output" => {
-                self.outputs.push(id);
-                event(out, id, 0).i32(0).i32(0).i32((o.width * 254 / 960) as i32).i32((o.height * 254 / 960) as i32).i32(0).string("Gryt").string("browser").i32(0);
-                event(out, id, 1).u32(3).i32(o.width as i32).i32(o.height as i32).i32((o.fps * 1000) as i32);
-                if version >= 2 {
-                    event(out, id, 3).i32(1);
-                    event(out, id, 2);
-                }
+                self.outputs.push((id, version));
+                self.describe(id, version);
             }
             "wp_presentation" => drop(event(out, id, 0).u32(CLOCK_MONOTONIC)),
             "zwp_linux_dmabuf_v1" => {
@@ -691,6 +709,23 @@ mod tests {
         c.sent();
         c.say(10, 6, &[]);
         assert!(is(&c.sent(), 13, 0));
+    }
+
+    #[test]
+    fn a_new_size_reaches_the_window_and_only_pictures_of_it_are_shown() {
+        let mut c = Client::window(false);
+        c.shm_buffer(20, 21, (64, 32));
+        c.sent();
+        c.c.resize(Output { width: 48, height: 40, ..c.c.output });
+        let sent = c.sent();
+        let words_of = |object, opcode| words(&sent.iter().find(|m| (m.0, m.1) == (object, opcode)).unwrap().2);
+        assert_eq!((&words_of(12, 0)[..2], &words_of(6, 1)[1..3]), (&[48, 40][..], &[48, 40][..]));
+        assert!(is(&sent, 11, 0) && is(&sent, 6, 2) && !is(&sent, 10, 0), "it's on that screen already");
+        c.draw(21, 30);
+        assert!(c.c.pictures.is_empty());
+        c.shm_buffer(22, 23, (48, 40));
+        c.draw(23, 34);
+        assert_eq!(c.c.pictures.pop_front().map(|p| (p.width, p.height)), Some((48, 40)));
     }
 
     #[test]

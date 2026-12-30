@@ -42,6 +42,12 @@ impl Screen {
         self.size
     }
 
+    // The page follows once the browser has drawn it at its new size.
+    pub fn resize(&self, size: (u32, u32)) {
+        *self.shared.resized.lock().unwrap() = Some(size);
+        self.shared.wake.ring();
+    }
+
     pub fn fps(&self) -> u32 {
         self.fps
     }

@@ -2,6 +2,7 @@ pub mod carry;
 pub mod compositor;
 pub mod control;
 pub mod devtools;
+pub mod fit;
 pub mod drive;
 pub mod gate;
 #[cfg(target_os = "linux")]

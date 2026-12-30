@@ -15,13 +15,14 @@ use gryt_core::video_wire::{AUDIO_TRACK, Header, keyframe_request};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-const PAGE: &str = r#"<!doctype html><meta charset=utf-8><link rel=icon href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="8"/></svg>'><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
-const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0,k=0,u=0;
-const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+' k='+k+'/'+u;say();onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
+const PAGE: &str = r#"<!doctype html><meta charset=utf-8><script>if(navigator.webdriver)document.write('<title>BOT</title>')</script><link rel=icon href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="8"/></svg>'><body style="margin:0;height:100vh;background:#223"><div id=b style="width:200px;height:200px;background:#e64"></div><script>
+const n=+(document.cookie.match(/n=(\d+)/)?.[1]??0)+1;document.cookie='n='+n+';max-age=99999';let c=0,k=0,u=0,w='';
+const say=()=>document.title=(innerHeight===outerHeight?'':'BAR ')+'visits='+n+' clicks='+c+w+' k='+k+'/'+u;say();onresize=()=>{w=' w'+innerWidth;say()};setInterval(say,300);onkeydown=()=>{k++;say()};onkeyup=()=>{u++;say()};
 fetch('http://site.test:8098/',{mode:'no-cors'}).catch(()=>{});new Image().src='http://site.test:8098/i.png';
 let x=0;(function step(){x=(x+7)%900;b.style.transform=`translateX(${x}px)`;requestAnimationFrame(step)})();
 onmousedown=()=>{c++;say();if(c==1){const a=new AudioContext,o=a.createOscillator();o.connect(a.destination);o.start()}}</script>"#;
 
+static AGENT: Mutex<String> = Mutex::new(String::new());
 static FORBIDDEN: AtomicUsize = AtomicUsize::new(0);
 
 fn site(port: u16, hits: Option<&'static AtomicUsize>) {
@@ -33,7 +34,11 @@ fn site(port: u16, hits: Option<&'static AtomicUsize>) {
                 h.fetch_add(1, Relaxed);
             }
             std::thread::spawn(move || {
-                let _ = s.read(&mut [0; 8192]);
+                let mut asked = [0; 8192];
+                let n = s.read(&mut asked).unwrap_or(0);
+                if let Some(a) = String::from_utf8_lossy(&asked[..n]).lines().find_map(|l| l.strip_prefix("User-Agent: ")) {
+                    *AGENT.lock().unwrap() = a.into();
+                }
                 let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}", PAGE.len());
             });
         }
@@ -351,6 +356,16 @@ fn main() {
     mia.click();
     mia.title("visits=1 clicks=1");
     leo.wait("the site's icon, and that it plays", 10, |s| s.icons.get(s.page["tabs"][0][2].as_u64().unwrap_or(0) as u16).is_some_and(|i| i.starts_with(b"\x89PNG")) && s.page["tabs"][0][3] == 1);
+
+    let agent = AGENT.lock().unwrap().clone();
+    println!("    sites see {agent}");
+    check(agent.contains("X11; Linux") && agent.contains(" Chrome/") && !agent.contains("Headless"), "it's an ordinary desktop browser to a site");
+
+    mia.act(Action::Window { width: 900, height: 620 });
+    mia.title("w900");
+    check(!mia.see(|s| title(&s.page)).contains("BAR"), "the page fills the picture at its new size too");
+    mia.act(Action::Quality(si::Quality::Smooth));
+    leo.wait("the quality Mia picked", 5, |s| s.page["quality"] == 2);
 
     let (at, before, sound) = leo.see(|s| (Instant::now(), std::mem::take(&mut s.frames).len(), std::mem::take(&mut s.sound)));
     std::thread::sleep(Duration::from_secs(5));
