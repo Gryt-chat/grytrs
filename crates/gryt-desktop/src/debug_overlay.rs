@@ -1,12 +1,10 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::theme::{rgb};
 use gryt_core::debug_overlay as dbg;
 
-use crate::{icons, theme as t, Client, Shared};
+use crate::{float_window as fw, icons, theme as t, Client, Shared};
 
 pub static SHOW_ADVANCED: AtomicBool = AtomicBool::new(false);
 pub static SHOW_MIC: AtomicBool = AtomicBool::new(false);
@@ -114,7 +112,7 @@ fn or_dash(v: Option<f64>, unit: &str, decimals: usize) -> String {
 
 pub fn video(view: &Shared) -> Option<AnyElement> {
     if !SHOW_VIDEO.load(Ordering::Relaxed) {
-        hidden("video");
+        fw::forget("video");
         return None;
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -174,7 +172,7 @@ pub fn video(view: &Shared) -> Option<AnyElement> {
 
 pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
     if !SHOW_MIC.load(Ordering::Relaxed) {
-        hidden("mic");
+        fw::forget("mic");
         return None;
     }
     let in_call = view.in_voice.is_some();
@@ -222,97 +220,9 @@ pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
 const WIDTH: f32 = 320.0;
 const TOP: f32 = 10.0;
 
-struct Grab {
-    mouse: (f32, f32),
-    panel: (f32, f32),
-}
-
-#[derive(Default)]
-struct Panel {
-    // Where it was dropped. Until then it's at its own place at the top.
-    at: Option<(f32, f32)>,
-    room: Option<(f32, f32)>,
-    size: (f32, f32),
-    grab: Option<Grab>,
-}
-
-impl Panel {
-    // Always whole inside the window, also after the window got smaller.
-    fn place(&self, inset: f32) -> (f32, f32) {
-        let (w, h) = self.room.unwrap_or_default();
-        let (x, y) = self.at.unwrap_or((w - inset, TOP));
-        (x.clamp(0.0, (w - self.size.0).max(0.0)), y.clamp(0.0, (h - self.size.1).max(0.0)))
-    }
-
-    fn moved(&mut self, mouse: (f32, f32)) {
-        if let Some(g) = &self.grab {
-            self.at = Some((g.panel.0 + mouse.0 - g.mouse.0, g.panel.1 + mouse.1 - g.mouse.1));
-        }
-    }
-}
-
-thread_local! {
-    static PANELS: RefCell<HashMap<&'static str, Panel>> = RefCell::new(HashMap::new());
-}
-
-fn with_panel<R>(key: &'static str, f: impl FnOnce(&mut Panel) -> R) -> R {
-    PANELS.with_borrow_mut(|m| f(m.entry(key).or_default()))
-}
-
-// Shown again, it starts at its own place.
-fn hidden(key: &'static str) {
-    PANELS.with_borrow_mut(|m| m.remove(key));
-}
-
 fn float(key: &'static str, inset: f32, panel: gpui::Div) -> AnyElement {
-    let drawn = crate::probe::bounds(&format!("debug-{key}")).map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
-    let (left, top) = with_panel(key, |p| {
-        p.size = drawn.unwrap_or((WIDTH, 0.0));
-        p.place(inset)
-    });
-    let room = gpui::canvas(
-        move |bounds, window, _| {
-            let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-            if with_panel(key, |p| p.room.replace(size) != Some(size)) {
-                window.refresh();
-            }
-        },
-        move |_, _, window, _| {
-            window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, window, _| {
-                if phase == gpui::DispatchPhase::Bubble && with_panel(key, |p| p.grab.is_some()) {
-                    with_panel(key, |p| p.moved((e.position.x.into(), e.position.y.into())));
-                    window.refresh();
-                }
-            });
-            window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, _| {
-                if phase == gpui::DispatchPhase::Bubble && e.button == gpui::MouseButton::Left {
-                    with_panel(key, |p| p.grab = None);
-                }
-            });
-        },
-    )
-    .absolute()
-    .inset_0();
-    let panel = panel.id(key).occlude().cursor_grab().absolute().left(px(left)).top(px(top)).child(crate::probe::probe(format!("debug-{key}"))).on_mouse_down(gpui::MouseButton::Left, move |e, _, _| {
-        with_panel(key, |p| p.grab = Some(Grab { mouse: (e.position.x.into(), e.position.y.into()), panel: (left, top) }));
-    });
-    div().absolute().inset_0().child(room).child(panel).into_any_element()
-}
-
-#[cfg(test)]
-mod drag_tests {
-    use super::*;
-
-    #[test]
-    fn a_panel_stays_where_it_was_dropped_and_inside_the_window() {
-        let mut p = Panel { room: Some((1000.0, 600.0)), size: (WIDTH, 200.0), ..Default::default() };
-        assert_eq!(p.place(340.0), (660.0, TOP));
-        p.grab = Some(Grab { mouse: (700.0, 50.0), panel: (660.0, 10.0) });
-        p.moved((400.0, 90.0));
-        assert_eq!(p.place(340.0), (360.0, 50.0));
-        p.moved((5000.0, 5000.0));
-        assert_eq!(p.place(340.0), (680.0, 400.0));
-        p.room = Some((300.0, 100.0));
-        assert_eq!(p.place(340.0), (0.0, 0.0));
-    }
+    let drawn = crate::probe::bounds(&format!("debug-{key}")).map_or((WIDTH, 0.0), |b| (b.size.width.into(), b.size.height.into()));
+    let at = fw::rect(key, |(w, _)| (w - inset, TOP, drawn.0, drawn.1));
+    let panel = panel.id(key).occlude().cursor_grab().absolute().left(px(at.0)).top(px(at.1)).child(crate::probe::probe(format!("debug-{key}"))).on_mouse_down(gpui::MouseButton::Left, fw::grab(key, at, (0, 0), (0.0, 0.0)));
+    div().absolute().inset_0().child(fw::tracker(key)).child(panel).into_any_element()
 }

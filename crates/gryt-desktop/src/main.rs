@@ -10,6 +10,7 @@ mod fade;
 mod mini_motion;
 mod dms_later;
 mod lazy;
+mod float_window;
 mod tab_motion;
 mod reduced_motion;
 mod pages;
@@ -15693,7 +15694,7 @@ fn main() {
                     f
                 });
                 let console_field = cx.new(|cx| {
-                    let mut f = composer::Composer::small_field(cx, target.clone(), log_console::PLACEHOLDER);
+                    let mut f = composer::Composer::bare(cx, target.clone(), log_console::PLACEHOLDER);
                     f.keys_pass = true;
                     let post = debug_tx.clone();
                     f.on_enter = Some(std::rc::Rc::new(move |text: &str| {
