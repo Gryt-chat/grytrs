@@ -11,7 +11,7 @@ pub enum Shape {
 }
 
 pub const SHAPES: [(Shape, Msg); 4] = [(Shape::Arrow, msg("Arrow")), (Shape::Kite, msg("Kite")), (Shape::Dot, msg("Dot")), (Shape::Star, msg("Star"))];
-pub const SIZES: [&str; 3] = ["Small", "Medium", "Large"];
+pub const SIZES: [Msg; 3] = [msg("Small"), msg("Medium"), msg("Large")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorLook {
