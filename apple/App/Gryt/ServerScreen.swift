@@ -76,7 +76,7 @@ private struct ServerHeader: View {
                     .accessibilityLabel("Switch server")
                     .tourTarget("server-switcher")
             }
-            Menu { ServerActions(server: server, menu: true) } label: {
+            Menu { ServerActions(server: server) } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(server.name).font(Theme.font(24, 700)).tracking(-0.4).foregroundStyle(ink ?? Theme.text).lineLimit(1)
@@ -230,7 +230,7 @@ struct ListBlock: Identifiable {
 extension ServerConnection {
     func blocks(closed: [String]) -> [ListBlock] {
         let byId = Dictionary(channels.map { ($0.id, $0) }) { a, _ in a }
-        let rows = sidebar.isEmpty ? channels.map { SidebarRow(id: $0.id, channelId: $0.id) } : sidebar
+        let rows = sidebar.isEmpty && !hideMuted ? channels.map { SidebarRow(id: $0.id, channelId: $0.id) } : sidebar
         var out: [ListBlock] = []
         for row in rows {
             if row.depth > 0, let parent = row.parent, closed.contains(parent) { continue }
@@ -337,7 +337,12 @@ private struct ChannelList: View {
                 .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(spacing: 10) { ForEach(connection.blocks(closed: closed)) { block($0) } }
+                VStack(spacing: 10) {
+                    ForEach(connection.blocks(closed: closed)) { block($0) }
+                    if connection.hideMuted, !connection.sidebar.contains(where: { $0.kind == "channel" }) {
+                        GrytButton(title: "Show muted channels", tone: .neutral) { connection.ask(.hideMuted(false)) }.padding(.top, 24)
+                    }
+                }
                 .padding(.horizontal, 16)
                 .padding(.top, 16)
                 .padding(.bottom, 8 + TabBar.space)

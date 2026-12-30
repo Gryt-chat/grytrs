@@ -54,7 +54,7 @@ struct ServerSwitcher: View {
                     Text("Your servers").font(Theme.font(22, 800)).foregroundStyle(Theme.text)
                         .padding(.horizontal, 8).padding(.bottom, 12)
                     ForEach(shell.servers) { server in
-                        row(server)
+                        ServerRow(server: server) { shell.heldServer = HeldServer(server: server, frame: $0) }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -81,47 +81,116 @@ struct ServerSwitcher: View {
             .padding(.bottom, 8)
         }
     }
+}
 
-    private func row(_ server: JoinedServer) -> some View {
+struct HeldServer {
+    let server: JoinedServer
+    let frame: CGRect
+}
+
+private struct ServerRow: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+    var hold: ((CGRect) -> Void)?
+    @State private var frame = CGRect.zero
+
+    var body: some View {
         let active = server.host == shell.activeHost
-        return Button { shell.pick(server) } label: {
+        Button { shell.pick(server) } label: {
             HStack(spacing: 12) {
                 ServerIcon(server: server, size: 48)
                     .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.text, lineWidth: active ? 2 : 0))
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(server.name).font(Theme.font(17, 700)).foregroundStyle(Theme.text)
+                    Text(server.name).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
                     Text(server.host).font(Theme.font(14)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if let counts = shell.connections[server.host]?.unread {
                     UnreadPill(count: counts.unread.values.reduce(0, +) + counts.threadUnread.values.reduce(0, +), mentions: counts.mentions.values.reduce(0, +))
                 }
-                Button { shell.menuFor = server } label: {
-                    IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 32, height: 32)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Options for \(server.name)")
             }
             .padding(8)
             .background(active ? Theme.surfaceHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .holds { shell.menuFor = server }
-        .accessibilityAddTraits(active ? .isSelected : [])
+        .buttonStyle(TapOnly())
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .holds(enabled: hold != nil) { hold?(frame) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction { shell.pick(server) }
+        .accessibilityAction(named: "More") { hold?(frame) }
     }
 }
 
-struct ServerMenu: ViewModifier {
+struct ServerHoldMenu: View {
+    @Environment(Shell.self) private var shell
+    let held: HeldServer
+
+    var body: some View {
+        let notify = DmAction(icon: .bellFill, label: "Notifications") { shell.levelFor = held.server }
+        let hide = shell.connections[held.server.host].map { c in
+            DmAction(icon: .bellSlashFill, label: c.hideMuted ? "Show muted channels" : "Hide muted channels") { c.ask(.hideMuted(!c.hideMuted)) }
+        }
+        let actions = shell.serverActions(held.server)
+        HoldLift(frame: held.frame, actions: Array(actions.dropLast()) + [notify] + (hide.map { [$0] } ?? []) + actions.suffix(1)) { shell.heldServer = nil } held: {
+            ServerRow(server: held.server).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        }
+    }
+}
+
+extension Shell {
+    // What you can do with a server, under its name and when you hold it in the list. Leaving is last.
+    func serverActions(_ server: JoinedServer) -> [DmAction] {
+        let here = server.host == activeHost, c = connections[server.host]
+        let pages = here ? (c?.rights?.tabs ?? []).compactMap { AdminPage.entry($0)?.page } : []
+        let open = c?.overview.flatMap { $0.join == "open" ? $0.link : nil }
+        let invite = pages.contains(.invites) ? DmAction(icon: .userPlusFill, label: "Invite people") { self.openSettings(at: .invites) }
+            : open.map { link in DmAction(icon: .linkFill, label: "Copy invite link") { self.copyInvite(link) } }
+        return [
+            invite,
+            DmAction(icon: .copyFill, label: "Copy address") { self.copyAddress(server.host) },
+            (c?.unread.waiting ?? 0) > 0 ? DmAction(icon: .checkCircleFill, label: "Mark as read") { c?.markRead() } : nil,
+            here && c?.managesChannels == true ? DmAction(icon: .hashBold, label: "Create channel") { (self.switcherOpen, self.channelEditing) = (false, ChannelEditing()) } : nil,
+            pages.isEmpty ? nil : DmAction(icon: .gearSixFill, label: "Server settings") { self.openSettings() },
+            DmAction(icon: .doorOpenFill, label: "Leave \(server.name)", danger: true) { self.leaving = server },
+        ].compactMap { $0 }
+    }
+}
+
+// The dropdown under a server's name.
+struct ServerActions: View {
+    @Environment(Shell.self) private var shell
+    let server: JoinedServer
+
+    var body: some View {
+        let actions = shell.serverActions(server)
+        ForEach(actions.dropLast()) { a in Button(a.label, action: a.run) }
+        Menu("Notifications") {
+            Picker("Notifications", selection: Binding { shell.notify?.servers[server.host] } set: { shell.setNotify(.notifySet(host: server.host, level: $0)) }) {
+                Text("Default").tag(String?.none)
+                ForEach(notifyLevels, id: \.0) { Text($1).tag(String?.some($0)) }
+            }
+        }
+        if let c = shell.connections[server.host] {
+            Toggle("Hide muted channels", isOn: Binding { c.hideMuted } set: { c.ask(.hideMuted($0)) })
+        }
+        if let leave = actions.last { Button(leave.label, role: .destructive, action: leave.run) }
+    }
+}
+
+struct ServerDialogs: ViewModifier {
     @Environment(Shell.self) private var shell
 
     func body(content: Content) -> some View {
         @Bindable var shell = shell
         content
-            .confirmationDialog(shell.menuFor?.name ?? "", isPresented: present($shell.menuFor), titleVisibility: .visible, presenting: shell.menuFor) { server in
-                ServerActions(server: server)
-                Button("Cancel", role: .cancel) {}
-            } message: { Text($0.host) }
+            .confirmationDialog(shell.levelFor?.name ?? "", isPresented: present($shell.levelFor), titleVisibility: .visible, presenting: shell.levelFor) { server in
+                let now = shell.notify?.servers[server.host]
+                ForEach([(String?.none, "Default")] + notifyLevels.map { ($0, $1) }, id: \.1) { level, label in
+                    Button(level == now ? "\(label) ✓" : label) { shell.setNotify(.notifySet(host: server.host, level: level)) }
+                }
+            } message: { _ in Text("Notifications") }
             .alert("Leave \(shell.leaving?.name ?? "")?", isPresented: present($shell.leaving), presenting: shell.leaving) { server in
                 Button("Leave", role: .destructive) {
                     shell.leave(server.host)
@@ -133,37 +202,6 @@ struct ServerMenu: ViewModifier {
 
     private func present(_ item: Binding<JoinedServer?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
-    }
-}
-
-// What you can do with a server: under its name, and behind the dots in the list.
-struct ServerActions: View {
-    @Environment(Shell.self) private var shell
-    let server: JoinedServer
-    var menu = false
-
-    var body: some View {
-        let here = server.host == shell.activeHost, c = shell.connections[server.host]
-        let pages = here ? (c?.rights?.tabs ?? []).compactMap { AdminPage.entry($0)?.page } : []
-        if !here { Button("Switch to this server") { shell.pick(server) } }
-        if pages.contains(.invites) {
-            Button("Invite people") { shell.openSettings(at: .invites) }
-        } else if let o = c?.overview, o.join == "open" {
-            Button("Copy invite link") { shell.copyInvite(o.link) }
-        }
-        Button("Copy address") { shell.copyAddress(server.host) }
-        if menu {
-            Menu("Notifications") {
-                Picker("Notifications", selection: Binding { shell.notify?.servers[server.host] } set: { shell.setNotify(.notifySet(host: server.host, level: $0)) }) {
-                    Text("Default").tag(String?.none)
-                    ForEach(notifyLevels, id: \.0) { Text($1).tag(String?.some($0)) }
-                }
-            }
-        }
-        if let c, c.unread.waiting > 0 { Button("Mark as read") { c.markRead() } }
-        if here, c?.managesChannels == true { Button("Create channel") { shell.channelEditing = ChannelEditing() } }
-        if !pages.isEmpty { Button("Server settings") { shell.openSettings() } }
-        Button("Leave \(server.name)", role: .destructive) { shell.leaving = server }
     }
 }
 

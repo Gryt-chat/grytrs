@@ -262,14 +262,8 @@ fun ChatRowMenu(shell: Shell, held: HeldRow) {
             shell.show("Hidden on this phone", "It comes back when either of you writes. Search finds it too.")
         },
     )
-    BackHandler(onBack = close)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = close)) {
-        val density = LocalDensity.current
-        val (top, bottom) = with(density) { held.bounds.top.toDp() to held.bounds.bottom.toDp() }
-        val tall = HOLD_ROW * actions.size + 16.dp
-        val shape = RoundedCornerShape(18.dp)
-        Box(Modifier.offset(y = top).padding(horizontal = 10.dp).shadow(12.dp, shape).background(c.surface, shape)) { WithServerEmoji(shell, e.connection) { ChatRow(shell, e, false, pinned, open = close) } }
-        HoldList(null, 240.dp, actions, Modifier.offset(x = 14.dp, y = if (bottom + 10.dp + tall < maxHeight - 24.dp) bottom + 10.dp else top - 10.dp - tall), close)
+    HoldLift(held.bounds, actions, close) {
+        Box(Modifier.padding(horizontal = 10.dp).background(c.surface, RoundedCornerShape(18.dp))) { WithServerEmoji(shell, e.connection) { ChatRow(shell, e, false, pinned, open = close) } }
     }
 }
 

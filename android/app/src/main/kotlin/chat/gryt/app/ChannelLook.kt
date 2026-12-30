@@ -75,10 +75,10 @@ data class SidebarRow(val id: String, val kind: String, val depth: Int = 0, val 
 // The list the way it's cut up on screen: runs of channels in one card, with folders, lines and gaps between them.
 data class ListBlock(val row: SidebarRow, val channels: List<Channel> = emptyList())
 
-fun listBlocks(channels: List<Channel>, sidebar: List<SidebarRow>, closed: (String) -> Boolean): List<ListBlock> {
+fun listBlocks(channels: List<Channel>, sidebar: List<SidebarRow>, hiding: Boolean = false, closed: (String) -> Boolean): List<ListBlock> {
     val byId = channels.associateBy { it.id }
     val out = mutableListOf<ListBlock>()
-    for (row in sidebar.ifEmpty { channels.map { SidebarRow(it.id, "channel", channelId = it.id) } }) {
+    for (row in if (sidebar.isEmpty() && !hiding) channels.map { SidebarRow(it.id, "channel", channelId = it.id) } else sidebar) {
         if (row.depth > 0 && row.parent != null && closed(row.parent)) continue
         if (row.kind != "channel") {
             out += ListBlock(row)

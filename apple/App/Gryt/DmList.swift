@@ -136,22 +136,10 @@ struct ChatRowMenu: View {
                 shell.show("Hidden on this phone", "It comes back when either of you writes. Search finds it too.")
             },
         ].compactMap { $0 }
-        let tall = CGFloat(actions.count) * DmHoldMenu.row + 16
-        return GeometryReader { geo in
-            let place = row.frame.offsetBy(dx: 0, dy: -geo.frame(in: .global).minY)
-            let below = place.maxY + 10 + tall < geo.size.height
-            ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { shell.heldDm = nil }.accessibilityLabel("Close").accessibilityAddTraits(.isButton)
-                ChatRow(entry: e, server: false, pinned: pinned)
-                    .allowsHitTesting(false)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18)).shadow(color: .black.opacity(0.16), radius: 18, y: 6)
-                    .padding(.horizontal, 10).frame(width: geo.size.width).offset(y: place.minY)
-                HoldList(width: 240, actions: actions) { shell.heldDm = nil }
-                    .padding(.leading, 14).offset(y: below ? place.maxY + 10 : place.minY - 10 - tall)
-            }
+        return HoldLift(frame: row.frame, actions: actions) { shell.heldDm = nil } held: {
+            ChatRow(entry: e, server: false, pinned: pinned)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 10)
         }
-        .transition(.opacity)
-        .accessibilityAddTraits(.isModal)
     }
 }
 

@@ -13,6 +13,7 @@ public enum Command: Encodable, Sendable {
     case channelSave(channelId: String?, name: String, kind: String, description: String, folder: String? = nil)
     case channelDelete(channelId: String)
     case sidebarMove(id: String, up: Bool)
+    case hideMuted(Bool)
     case scopeChoose(value: String)
     case scopeRole(roleId: String)
     case scopeCell(roleId: String, permission: String)
@@ -252,6 +253,9 @@ public enum Command: Encodable, Sendable {
         case let .channelDelete(channelId):
             try c.encode("channel_delete", forKey: .type)
             try c.encode(channelId, forKey: .channelId)
+        case let .hideMuted(on):
+            try c.encode("hide_muted", forKey: .type)
+            try c.encode(on, forKey: .on)
         case let .sidebarMove(id, up):
             try c.encode("sidebar_move", forKey: .type)
             try c.encode(id, forKey: .id)
@@ -1886,7 +1890,7 @@ public enum Event: Decodable, Sendable, Equatable {
     case friends(confirmed: [Person], unconfirmed: [Person], incoming: [Person], outgoing: [Person])
     case blocks([Person])
     case messageRequests([MessageRequest])
-    case sidebar([SidebarRow])
+    case sidebar([SidebarRow], hideMuted: Bool)
     case voiceGranted
     case voiceStarted(ok: Bool)
     case voiceReport(speaking: [String], micSpeaking: Bool)
@@ -1968,7 +1972,7 @@ public enum Event: Decodable, Sendable, Equatable {
 
     private enum Key: String, CodingKey {
         case type, id, message, error, misses, gaveUp, server, me, channels, members, messages, fatal, reason, conversationId, messageId, pinned, state, host, port, taken, may, draft
-        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked
+        case conversations, pending, content, mode, ids, confirmed, unconfirmed, incoming, outgoing, blocked, hideMuted
         case kinds, rows, ok, speaking, micSpeaking, voice, muted, deafened, people, db
         case nickname, kind, key, png, words, devices, deviceId, servers, want, text
         case bans, loaded, items, report, roles, held, mine, requestId
@@ -2095,7 +2099,7 @@ public enum Event: Decodable, Sendable, Equatable {
             )
         case "reachable": self = .reachable(try c.decodeIfPresent([String].self, forKey: .ids) ?? [])
         case "sidebar":
-            self = .sidebar(try c.decode([SidebarRow].self, forKey: .rows))
+            self = .sidebar(try c.decode([SidebarRow].self, forKey: .rows), hideMuted: try c.decode(Bool.self, forKey: .hideMuted))
         case "voice_granted": self = .voiceGranted
         case "voice_started": self = .voiceStarted(ok: try c.decode(Bool.self, forKey: .ok))
         case "voice_report": self = .voiceReport(speaking: try c.decode([String].self, forKey: .speaking), micSpeaking: try c.decode(Bool.self, forKey: .micSpeaking))

@@ -230,6 +230,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
     fun unblocked(list: List<ChatMessage>) = if (blocked.isEmpty()) list else list.filter { m -> blocked.none { it.id == m.sender } }
     var unconfirmed by mutableStateOf(emptyList<Person>())
     var outgoing by mutableStateOf(emptyList<Person>())
+    var hideMuted by mutableStateOf(false)
     var incoming by mutableStateOf(emptyList<Person>())
     var messageRequests by mutableStateOf(emptyList<MessageRequest>())
     var held by mutableStateOf<HeldSend?>(null)
@@ -1077,6 +1078,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             "sidebar" -> {
                 folderRows = event.getJSONArray("rows").objects()
                 sidebar = folderRows.map(::sidebarRow)
+                hideMuted = event.optBoolean("hide_muted")
                 voiceSeats = folderRows.mapNotNull { it.optJSONObject("channel") }.associate { ch ->
                 ch.getString("id") to ch.getJSONArray("voice").objects().map { Seat(it.getString("user"), it.optString("name"), it.optBoolean("muted"), it.optBoolean("deafened"), it.optBoolean("camera"), it.optInt("shares")) }
             }
@@ -1628,6 +1630,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var requestsOpen by mutableStateOf(false)
     var messageRequestsOpen by mutableStateOf(false)
     var heldDm by mutableStateOf<HeldRow?>(null)
+    var heldServer by mutableStateOf<HeldServer?>(null)
     var inbox by mutableStateOf(Inbox())
     var pinnedDms by mutableStateOf(prefs.getString("gryt.pinnedDms", null)?.split("\n").orEmpty().filter { it.isNotEmpty() })
         private set
