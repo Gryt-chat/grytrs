@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gryt_core::account_cert;
@@ -29,6 +30,7 @@ pub fn sealed_name(seed: &[u8; 32]) -> String {
     gryt_core::device_name::seal(seed, &crate::mls_desktop::device_name())
 }
 
+#[track_caller]
 fn toast(shared: &Arc<Mutex<Shared>>, text: &str, tone: toasts::Tone) {
     let mut st = shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("account-key", text, tone, crate::now_ms()));
@@ -42,8 +44,8 @@ fn kept_key(shared: &Arc<Mutex<Shared>>) {
         &mut st,
         toasts::Toast {
             id: "kept-account-key".into(),
-            text: format!("{}\n{}", p::KEPT_TITLE, p::KEPT_BODY),
-            action: Some((p::KEPT_APPROVE.into(), toasts::Action::YourDevices)),
+            text: format!("{}\n{}", tr(p::KEPT_TITLE), tr(p::KEPT_BODY)),
+            action: Some((tr(p::KEPT_APPROVE).into(), toasts::Action::YourDevices)),
             until: i64::MAX,
             tone: toasts::Tone::Plain,
             stacked: true,
@@ -145,7 +147,7 @@ pub fn remind_later(c: &mut Client) {
 pub fn reset(c: &mut Client) {
     let shared = c.shared.clone();
     if crate::account::pending().is_none() {
-        return toast(&shared, p::TRY_AGAIN, toasts::Tone::Bad);
+        return toast(&shared, tr(p::TRY_AGAIN), toasts::Tone::Bad);
     }
     std::thread::spawn(move || {
         let tokens = match crate::account::fresh_pending() {
@@ -158,7 +160,7 @@ pub fn reset(c: &mut Client) {
                 shared.lock().expect("ui state").pairing.sign_in = Some(Some(at));
                 crate::wake();
             }
-            None => toast(&shared, p::TRY_AGAIN, toasts::Tone::Bad),
+            None => toast(&shared, tr(p::TRY_AGAIN), toasts::Tone::Bad),
         }
     });
 }
@@ -172,9 +174,9 @@ pub fn stop(c: &mut Client) {
         let ok = crate::seed_store::seed().ok().and_then(|seed| call_signed_in("reset/cancel", &seed)).is_some_and(|r| r["ok"] == true);
         if ok {
             shared.lock().expect("ui state").pairing.warning = None;
-            toast(&shared, p::WARNING_STOPPED, toasts::Tone::Good);
+            toast(&shared, tr(p::WARNING_STOPPED), toasts::Tone::Good);
         } else {
-            toast(&shared, p::TRY_AGAIN, toasts::Tone::Bad);
+            toast(&shared, tr(p::TRY_AGAIN), toasts::Tone::Bad);
         }
     });
 }
@@ -182,7 +184,7 @@ pub fn stop(c: &mut Client) {
 pub fn restore(c: &mut Client, typed: &str) {
     let shared = c.shared.clone();
     if typed.trim().is_empty() {
-        return toast(&shared, "Type your 24 words first.", toasts::Tone::Bad);
+        return toast(&shared, tr("Type your 24 words first."), toasts::Tone::Bad);
     }
     let seed = match gryt_core::seed::words_to_seed(typed) {
         Ok(s) => s,

@@ -1,6 +1,9 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::contact_prefs::{Prefs, Rule};
+use crate::lang::{msg, Msg};
 
 pub const ASK_GRACE_MS: i64 = 30_000;
 
@@ -231,14 +234,7 @@ pub fn row_name(member_nickname: Option<&str>, person_nickname: Option<&str>) ->
             return n.to_string();
         }
     }
-    "Somebody".into()
-}
-
-pub fn matches(row: &Row, server_name: &str, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    needle.is_empty()
-        || row.name.to_lowercase().contains(&needle)
-        || server_name.to_lowercase().contains(&needle)
+    tr("Somebody").into()
 }
 
 pub fn clashes(rows: &[Row]) -> BTreeSet<String> {
@@ -261,13 +257,10 @@ pub fn by_name(rows: &mut [Row]) {
     });
 }
 
-pub const WANTS_LINE: &str = "Wants to be friends";
-pub const UNCONFIRMED_LINE: &str = "The server says you\u{2019}re friends. Until you add them here, they can\u{2019}t call you on this device.";
-pub const EMPTY_NOTE: &str = "No friends yet. Right-click somebody on a server, or open your conversation with them, and pick Add friend.";
-
-pub fn no_match_note(query: &str) -> String {
-    format!("Nobody matches \u{201c}{}\u{201d}.", query.trim())
-}
+pub const WANTS_LINE: Msg = msg("Wants to be friends");
+pub const UNCONFIRMED_LINE: Msg = msg("The server says you\u{2019}re friends. Until you add them here, they can\u{2019}t call you on this device.");
+pub const REQUESTS: Msg = msg("Friend requests");
+pub const NO_REQUESTS: Msg = msg("No friend requests.");
 
 pub fn status_line(
     present_status: Option<&str>,
@@ -277,12 +270,12 @@ pub fn status_line(
     clashing: bool,
 ) -> String {
     let Some(status) = present_status else {
-        return format!("Not on {server_name} right now");
+        return trf!("Not on {server_name} right now", server_name);
     };
     if status != "offline"
         && let Some(game) = game.map(str::trim).filter(|g| !g.is_empty())
     {
-        return format!("Playing {game}");
+        return trf!("Playing {game}", game);
     }
     let label = status_label.unwrap_or(status);
     if clashing {
@@ -528,15 +521,6 @@ mod tests {
         let clashing = clashes(&rows);
         assert!(clashing.contains("Kari"));
         assert!(!clashing.contains("Jonas"));
-    }
-
-    #[test]
-    fn the_search_matches_the_server_as_well_as_the_name() {
-        let r = row("127.0.0.1:5099", "Kari");
-        assert!(matches(&r, "Gryt Rust POC", ""));
-        assert!(matches(&r, "Gryt Rust POC", "kar"));
-        assert!(matches(&r, "Gryt Rust POC", "rust"));
-        assert!(!matches(&r, "Gryt Rust POC", "jonas"));
     }
 
     #[test]

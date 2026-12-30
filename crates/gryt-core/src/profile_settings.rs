@@ -1,30 +1,33 @@
-pub const TITLE: &str = "Profile";
-pub const ALL_SERVERS: &str = "All Servers";
-pub const APPLIES_TO_ALL: &str = "Changes apply to all servers";
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
+
+pub const TITLE: Msg = msg("Profile");
+pub const ALL_SERVERS: Msg = msg("All Servers");
+pub const APPLIES_TO_ALL: Msg = msg("Changes apply to all servers");
 pub const SERVERS_BEFORE_DROPDOWN: usize = 5;
-pub const NICKNAME: &str = "Nickname";
-pub const NICKNAME_PLACEHOLDER: &str = "Enter a nickname";
+pub const NICKNAME: Msg = msg("Nickname");
+pub const NICKNAME_PLACEHOLDER: Msg = msg("Enter a nickname");
 pub const NICKNAME_MAX: usize = 20;
-pub const MAIN_IDENTITY: &str = "This is your main identity. It follows the first server in your sidebar, and servers you join get it. Use Sync to apply it to servers you're already on.";
-pub const SYNC: &str = "Sync to all servers";
-pub const USE_EVERYWHERE: &str = "Use this avatar everywhere";
+pub const MAIN_IDENTITY: Msg = msg("This is your main identity. It follows the first server in your sidebar, and servers you join get it. Use Sync to apply it to servers you're already on.");
+pub const SYNC: Msg = msg("Sync to all servers");
+pub const USE_EVERYWHERE: Msg = msg("Use this avatar everywhere");
 pub const COPYING: &str = "Copying...";
-pub const NAME_STAYS: &str = "Your name on each server stays as it is.";
-pub const NOTHING_TO_COPY: &str = "Nothing to copy: this server has no avatar of its own yet.";
-pub const WHICH_SERVER: &str = "Which server";
+pub const NAME_STAYS: Msg = msg("Your name on each server stays as it is.");
+pub const NOTHING_TO_COPY: Msg = msg("Nothing to copy: this server has no avatar of its own yet.");
+pub const WHICH_SERVER: Msg = msg("Which server");
 
 pub fn copy_failed(why: &str) -> String {
-    format!("Could not copy that avatar: {why}")
+    trf!("Could not copy that avatar: {why}", why)
 }
 pub const SYNCING: &str = "Syncing...";
-pub const REMOVE_AVATAR: &str = "Remove avatar";
-pub const ACTIVITY: &str = "What you are doing";
-pub const ACTIVITY_TEXT: &str = "Shown under your name on every server you are on. Leave it empty for nothing.";
-pub const ACTIVITY_PLACEHOLDER: &str = "What are you up to?";
+pub const REMOVE_AVATAR: Msg = msg("Remove avatar");
+pub const ACTIVITY: Msg = msg("What you are doing");
+pub const ACTIVITY_TEXT: Msg = msg("Shown under your name on every server you are on. Leave it empty for nothing.");
+pub const ACTIVITY_PLACEHOLDER: Msg = msg("What are you up to?");
 pub const ACTIVITY_MAX: usize = 96;
-pub const COPY_ID: &str = "Copy User ID";
-pub const COPY_USER_ID: &str = "Copy User ID";
-pub const COPIED_TIP: &str = "Copied!";
+pub const COPY_ID: Msg = msg("Copy User ID");
+pub const COPY_USER_ID: Msg = msg("Copy User ID");
+pub const COPIED_TIP: Msg = msg("Copied!");
 pub const EPHEMERAL_DEVICE_ID: &str = "device:ephemeral";
 
 pub fn avatar_hint(uploading: bool, removing: bool) -> &'static str {
@@ -33,7 +36,7 @@ pub fn avatar_hint(uploading: bool, removing: bool) -> &'static str {
     } else if removing {
         "Removing..."
     } else {
-        "Click to change avatar"
+        tr("Click to change avatar")
     }
 }
 
@@ -48,22 +51,22 @@ pub fn avatar_max_bytes(limits: &[Option<f64>]) -> u64 {
 }
 
 pub const MAX_AVATAR_FILE: u64 = 25 * 1024 * 1024;
-pub const AVATAR_TOO_LARGE: &str = "Avatar file too large (max 25MB).";
-pub const NOT_AN_AVATAR: &str = "That isn't a picture or video Gryt can use.";
-pub const VIDEO_NEEDS_A_SERVER: &str = "A video avatar lives on a server, so connect to one first.";
-pub const VIDEO_UPLOADED: &str = "Your video is uploaded. It shows on your card once the server has converted it.";
-pub const NOWHERE_TO_COPY: &str = "That server is the only one you're on, so there's nowhere to copy it to.";
+pub const AVATAR_TOO_LARGE: Msg = msg("Avatar file too large (max 25MB).");
+pub const NOT_AN_AVATAR: Msg = msg("That isn't a picture or video Gryt can use.");
+pub const VIDEO_NEEDS_A_SERVER: Msg = msg("A video avatar lives on a server, so connect to one first.");
+pub const VIDEO_UPLOADED: Msg = msg("Your video is uploaded. It shows on your card once the server has converted it.");
+pub const NOWHERE_TO_COPY: Msg = msg("That server is the only one you're on, so there's nowhere to copy it to.");
 
 pub fn no_video_taken(hosts: usize) -> &'static str {
     if hosts == 1 {
-        "This server doesn't take video avatars. Pick a picture instead."
+        tr("This server doesn't take video avatars. Pick a picture instead.")
     } else {
-        "None of these servers take video avatars. Pick a picture instead."
+        tr("None of these servers take video avatars. Pick a picture instead.")
     }
 }
 
 pub fn video_goes_to(takes: usize, of: usize) -> String {
-    format!("Your video goes to the {takes} of {of} servers that take one. The others keep your current avatar.")
+    trf!("Your video goes to the {takes} of {of} servers that take one. The others keep your current avatar.", takes, of)
 }
 
 pub fn video_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -95,29 +98,29 @@ pub fn upload_error(body: &[u8], status: u16) -> String {
 
 pub fn no_picture_allowed(hosts: usize) -> &'static str {
     if hosts == 1 {
-        "This server does not let you upload a picture. Designing an owl still works."
+        tr("This server does not let you upload a picture. Designing an owl still works.")
     } else {
-        "None of these servers let you upload a picture. Designing an owl still works."
+        tr("None of these servers let you upload a picture. Designing an owl still works.")
     }
 }
 
-pub const AVATAR_UPDATED: &str = "Avatar updated";
-pub const AVATAR_PROCESSING: &str = "Your avatar has been uploaded. It's being processed by the server \u{2014} once done, your avatar will be animated.";
-pub const AVATAR_REMOVED: &str = "Avatar removed";
-pub const REMOVE_FAILED: &str = "Your avatar couldn't be removed. Try again in a moment.";
+pub const AVATAR_UPDATED: Msg = msg("Avatar updated");
+pub const AVATAR_PROCESSING: Msg = msg("Your avatar has been uploaded. It's being processed by the server \u{2014} once done, your avatar will be animated.");
+pub const AVATAR_REMOVED: Msg = msg("Avatar removed");
+pub const REMOVE_FAILED: Msg = msg("Your avatar couldn't be removed. Try again in a moment.");
 
 pub fn upload_failed(failed: usize, of: usize) -> String {
     if of == 1 {
-        "Your avatar didn't upload. Try again in a moment.".into()
+        tr("Your avatar didn't upload. Try again in a moment.").into()
     } else {
-        format!("Your avatar didn't upload to {failed} of your {of} servers. Try again in a moment.")
+        trf!("Your avatar didn't upload to {failed} of your {of} servers. Try again in a moment.", failed, of)
     }
 }
 
-pub const REMOVED_FOR_LATER: &str = "Avatar removed. Your servers catch up next time you connect.";
-pub const REMOVE_TITLE: &str = "Remove avatar?";
-pub const REMOVE: &str = "Remove";
-pub const PLAYING_TEXT: &str = "Two ways to show it: games that report it themselves, and programs you add by hand.";
+pub const REMOVED_FOR_LATER: Msg = msg("Avatar removed. Your servers catch up next time you connect.");
+pub const REMOVE_TITLE: Msg = msg("Remove avatar?");
+pub const REMOVE: Msg = msg("Remove");
+pub const PLAYING_TEXT: Msg = msg("Two ways to show it: games that report it themselves, and programs you add by hand.");
 pub const BEST_SIZE: &str = "Best at 256 \u{d7} 256 px or bigger.";
 
 pub fn remove_description(server: Option<&str>) -> String {
@@ -141,11 +144,11 @@ pub fn sync_failed(picture: bool, failed: usize, of: usize) -> String {
 }
 
 pub fn removed_with_failures(failed: usize, of: usize) -> String {
-    format!("Avatar removed, but {failed} of your {of} servers still show the old one.")
+    trf!("Avatar removed, but {failed} of your {of} servers still show the old one.", failed, of)
 }
 
 pub fn seen_on(server: &str) -> String {
-    format!("This is how other people on {server} see you.")
+    trf!("This is how other people on {server} see you.", server)
 }
 
 pub fn nickname_to_save(draft: &str, current: &str) -> Option<String> {

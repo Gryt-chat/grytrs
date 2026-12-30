@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -13,7 +14,7 @@ const NON_RETRYABLE_ERRORS: [&str; 5] = [
 ];
 
 const RATE_LIMIT_DEBOUNCE_MS: f64 = 2_000.0;
-const SOMETHING_WRONG: &str = "Something went wrong. Try again in a moment.";
+const SOMETHING_WRONG: Msg = msg("Something went wrong. Try again in a moment.");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
@@ -89,7 +90,7 @@ pub fn rate_limit_toast(error: &Value, context: &str, recent: &mut RecentToasts,
                 if (wait / 1000.0).ceil() > 1.0 {
                     text += &format!(" Please wait {} seconds before trying again.", crate::js::number_to_string((wait / 1000.0).ceil()));
                 } else {
-                    text += " Please wait a moment before trying again.";
+                    text += tr(" Please wait a moment before trying again.");
                 }
             }
             return Some(Toast { id: None, text });
@@ -100,7 +101,7 @@ pub fn rate_limit_toast(error: &Value, context: &str, recent: &mut RecentToasts,
             return Some(Toast { id: Some(format!("contact-refused:{message}")), text: message.clone() });
         }
     }
-    let text = message.unwrap_or_else(|| SOMETHING_WRONG.to_string());
+    let text = message.unwrap_or_else(|| tr(SOMETHING_WRONG).to_string());
     Some(Toast { id: Some(format!("error:{text}")), text })
 }
 
@@ -113,7 +114,7 @@ pub fn handle_chat_error(error: &Value, has_active: bool, recent: &mut RecentToa
         return Outcome { muted: Some(until), ..Outcome::default() };
     }
     if is_contact_refusal(error) {
-        return Outcome { toast: rate_limit_toast(error, "Chat", recent, now), ..Outcome::default() };
+        return Outcome { toast: rate_limit_toast(error, tr("Chat"), recent, now), ..Outcome::default() };
     }
     if code_is(error, "rate_limited") {
         let retry = field(error, "retryAfterMs");
@@ -123,11 +124,11 @@ pub fn handle_chat_error(error: &Value, has_active: bool, recent: &mut RecentToa
             .map(|ms| now + ms);
         let wait = retry.filter(|v| truthy(v)).map(number).filter(|&w| w > 0.0);
         return Outcome {
-            toast: rate_limit_toast(error, "Chat", recent, now),
+            toast: rate_limit_toast(error, tr("Chat"), recent, now),
             countdown: Some(wait.map_or(5.0, |w| (w / 1000.0).ceil())),
             rate_limited_until,
             ..Outcome::default()
         };
     }
-    Outcome { toast: rate_limit_toast(error, "Chat", recent, now), ..Outcome::default() }
+    Outcome { toast: rate_limit_toast(error, tr("Chat"), recent, now), ..Outcome::default() }
 }

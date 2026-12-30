@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import org.json.JSONObject
 
 data class TwitchChannel(
@@ -94,7 +95,7 @@ fun TwitchCard(shell: Shell, url: String, channel: TwitchChannel, player: LinkPl
 private fun Screen(shell: Shell, channel: TwitchChannel) = Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).background(colors.surfaceHover)) {
     shell.image(channel.thumb)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     Row(Modifier.padding(space(2)), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Pill("LIVE", LIVE)
+        Pill(tr("LIVE"), LIVE)
         channel.watching?.let { Pill(it, SHADE) }
     }
     Box(Modifier.align(Alignment.Center).size(48.dp).background(SHADE, CircleShape), contentAlignment = Alignment.Center) { IconView(Icon.PlayFill, 22.dp, Color.White) }
@@ -159,7 +160,7 @@ private fun TwitchLoading() {
             drawContent()
             val x = size.width * sweep
             drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.12f), Color.Transparent), startX = x, endX = x + size.width))
-        }.clearAndSetSemantics { contentDescription = "Loading preview for twitch.tv" },
+        }.clearAndSetSemantics { contentDescription = tr("Loading preview for twitch.tv") },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(5f / 2).background(c.surfaceHover))
         Column(Modifier.fillMaxWidth().raised(22.dp).padding(start = space(3), end = space(3), bottom = space(3)), verticalArrangement = Arrangement.spacedBy(6.dp)) {

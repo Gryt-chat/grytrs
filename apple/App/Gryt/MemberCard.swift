@@ -3,7 +3,7 @@ import Gryt
 import SwiftUI
 import UIKit
 
-private let statusLabel = ["in_voice": "In Voice", "online": "Online", "afk": "AFK", "offline": "Offline"]
+private let statusLabel = ["in_voice": msg("In Voice"), "online": msg("Online"), "afk": msg("AFK"), "offline": msg("Offline")]
 
 private func rgba(_ hex: String) -> (Double, Double, Double, Double)? {
     let h = hex.dropFirst()
@@ -12,7 +12,7 @@ private func rgba(_ hex: String) -> (Double, Double, Double, Double)? {
     return (Double(rgb >> 16 & 0xff) / 255, Double(rgb >> 8 & 0xff) / 255, Double(rgb & 0xff) / 255, a)
 }
 
-private func color(_ hex: String?) -> Color? {
+func color(_ hex: String?) -> Color? {
     hex.flatMap(rgba).map { Color(.sRGB, red: $0.0, green: $0.1, blue: $0.2, opacity: $0.3) }
 }
 
@@ -49,9 +49,12 @@ struct MemberCard: View {
     let connection: ServerConnection
     let width: CGFloat
     var buttons: [(label: String, action: () -> Void)] = []
+    // The card being edited, drawn again each time this moves on.
+    var draft: String?
     @State private var cardHeight: CGFloat = 0
 
-    private var art: MemberCardArt? { connection.cards[member.id] }
+    private var id: String { draft == nil ? member.id : "draft" }
+    private var art: MemberCardArt? { connection.cards[id] }
 
     var body: some View {
         let look = art?.look
@@ -68,9 +71,9 @@ struct MemberCard: View {
         let statusInk = full ? text : member.presence == "offline" ? muted : ring
         let textHex = look?.text ?? hexOf(Theme.text, scheme)
         let heading = color(look.map { blend(String(textHex.prefix(7)), $0.accent, 0.75) }) ?? text
-        let hasBanner = member.banner != nil
-        let banner = (art?.banner ?? member.banner).flatMap(URL.init(string:))
-        let video = member.bannerVideo == nil ? nil : (art?.bannerVideo ?? member.bannerVideo).flatMap(URL.init(string:))
+        let hasBanner = draft == nil ? member.banner != nil : art?.banner != nil || art?.bannerVideo != nil
+        let banner = (art?.banner ?? (draft == nil ? member.banner : nil)).flatMap(URL.init(string:))
+        let video = (draft != nil ? art?.bannerVideo : member.bannerVideo == nil ? nil : art?.bannerVideo ?? member.bannerVideo).flatMap(URL.init(string:))
         let game = member.presence == "offline" ? nil : art?.game
         let under = game != nil ? color(look?.band?.colour) ?? Theme.surface : Theme.surface
         let overInk = game != nil ? color(look?.band?.ink) : nil
@@ -102,7 +105,7 @@ struct MemberCard: View {
                     VStack(alignment: .leading, spacing: 0) {
                         (Text(verbatim: member.name) + Text(verbatim: member.tag.map { " \($0)" } ?? "").font(Theme.font(13, 600)).foregroundColor(muted))
                             .font(Theme.font(21, 800)).foregroundStyle(overInk ?? text).lineLimit(2)
-                        (Text(statusLabel[member.presence] ?? "Online").foregroundColor(overInk ?? statusInk)
+                        (Text(tr(statusLabel[member.presence] ?? "Online")).foregroundColor(overInk ?? statusInk)
                             + Text(verbatim: member.presence == "in_voice" ? member.voiceChannel.map { " · \($0)" } ?? "" : "").foregroundColor(muted))
                             .font(Theme.font(12.5))
                     }
@@ -117,7 +120,7 @@ struct MemberCard: View {
                          line: !full && look?.band != nil ? color(blend(hexOf(Theme.border, scheme), look?.accent ?? "#000000", 0.32)) : nil)
             } else if let line = art?.statusLine {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Status").font(Theme.font(12, 700)).foregroundStyle(heading)
+                    Text(tr("Status")).font(Theme.font(12, 700)).foregroundStyle(heading)
                     Text(verbatim: line).font(Theme.font(17, 700)).foregroundStyle(text)
                 }
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
@@ -150,8 +153,8 @@ struct MemberCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 28))
         .overlay { if !full { RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.border) } }
         .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { cardHeight = $0 }
-        .task(id: "\(member.id)|\(scheme)|\(width)|\(cardHeight)") {
-            connection.ask(.memberCard(memberId: member.id, width: width, cardHeight: cardHeight > 0 ? cardHeight : nil, scale: UIScreen.main.scale, light: scheme == .light, surface: hexOf(Theme.surface, scheme)))
+        .task(id: "\(id)\(draft ?? "")|\(scheme)|\(width)|\(cardHeight)") {
+            connection.ask(.memberCard(memberId: id, width: width, cardHeight: cardHeight > 0 ? cardHeight : nil, scale: UIScreen.main.scale, light: scheme == .light, surface: hexOf(Theme.surface, scheme)))
         }
     }
 }
@@ -278,8 +281,8 @@ struct MemberCardSheet: View {
     private var buttons: [(label: String, action: () -> Void)] {
         guard open.member.id != connection.me else { return [] }
         let withThem = shell.openDm.flatMap { t in connection.conversations.first { $0.id == t.id && $0.kind != "group" } }?.other?.id == open.member.id
-        let more = ("More", { held = live })
-        return withThem ? [more] : [("Message", {
+        let more = (tr("More"), { held = live })
+        return withThem ? [more] : [(tr("Message"), {
             shell.card = nil
             shell.membersOpen = false
             connection.startDm(with: open.member.id)

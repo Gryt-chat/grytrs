@@ -1,7 +1,9 @@
-pub const TITLE: &str = "Server settings";
-pub const LOADING_PERMISSIONS: &str = "Loading permissions\u{2026}";
-pub const NO_PERMISSIONS: &str =
-    "Your role does not include any of the permissions these settings need.";
+use crate::lang::{Msg, msg};
+
+pub const TITLE: Msg = msg("Server settings");
+pub const LOADING_PERMISSIONS: Msg = msg("Loading permissions\u{2026}");
+pub const NO_PERMISSIONS: Msg =
+    msg("Your role does not include any of the permissions these settings need.");
 
 pub const MAX_WIDTH: f32 = 1320.0;
 pub const MAX_HEIGHT: f32 = 860.0;

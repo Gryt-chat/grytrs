@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Entity, MouseButton};
@@ -36,11 +37,11 @@ fn people_on(view: &Shared) -> nm::ServerPeople {
     }
 }
 
-fn people(view: &Shared, servers: &[crate::Server], active: &std::sync::Arc<std::sync::Mutex<Shared>>) -> Vec<nm::ServerPeople> {
+pub(crate) fn people(view: &Shared, servers: &[crate::Server], active: &std::sync::Arc<std::sync::Mutex<Shared>>) -> Vec<nm::ServerPeople> {
     let mut all = vec![people_on(view)];
     for server in servers.iter().filter(|s| !std::sync::Arc::ptr_eq(&s.shared, active)) {
         let other = server.shared.lock().expect("ui state");
-        if other.status == "joined" {
+        if other.connected() {
             all.push(people_on(&other));
         }
     }
@@ -78,7 +79,7 @@ pub fn dialog(
         .gap_4()
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(header(mode, cx));
 
@@ -117,11 +118,7 @@ pub fn dialog(
     }
 
     Some(
-        crate::ui::backdrop("new-message-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("new-message-backdrop")
             .child(card)
             .into_any_element(),
     )
@@ -142,7 +139,7 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
         )
         .child(
             crate::ui::icon_button("new-message-close", crate::ui::Tone::Ghost, crate::ui::Size::Small)
-                .aria_label("Close")
+                .aria_label(tr("Close"))
                 .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                 .on_release(
                     cx.listener(|this, _, _, cx| {
@@ -170,8 +167,8 @@ fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
     };
     crate::ui::tab_list()
         .w_full()
-        .child(tab("nm-tab-message", "Message", Mode::Message, cx))
-        .child(tab("nm-tab-group", "Group", Mode::Group, cx))
+        .child(tab("nm-tab-message", tr("Message"), Mode::Message, cx))
+        .child(tab("nm-tab-group", tr("Group"), Mode::Group, cx))
         .into_any_element()
 }
 
@@ -478,18 +475,18 @@ fn footer(view: &Shared, waiting: bool, cx: &mut Context<Client>) -> AnyElement 
                 .items_center()
                 .gap_1()
                 .text_size(px(t::TEXT_SM))
-                .child(nm::NAME_AND_PICTURE)
+                .child(tr(nm::NAME_AND_PICTURE))
                 .child(
                     div()
                         .text_color(rgb(t::MUTED))
-                        .child(format!("\u{b7} {}", nm::OPTIONAL)),
+                        .child(format!("\u{b7} {}", tr(nm::OPTIONAL))),
                 ),
         )
         .child(
             ui::button("nm-create", ui::Tone::Primary, ui::Size::Medium)
                 .flex_none()
                 .when(!ready, ui::off)
-                .child(if waiting { nm::CREATING_LABEL } else { nm::CREATE_LABEL })
+                .child(if waiting { tr(nm::CREATING_LABEL) } else { tr(nm::CREATE_LABEL) })
                 .when(ready, |d| {
                     d.on_release(
                         cx.listener(|this, _, _, cx| {

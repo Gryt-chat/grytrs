@@ -1,3 +1,4 @@
+use crate::trf;
 use std::collections::BTreeMap;
 
 pub type HiddenAt = BTreeMap<String, i64>;
@@ -71,18 +72,10 @@ where
     out
 }
 
-pub fn confirm_title(name: Option<&str>) -> String {
-    format!("Hide {}?", name.unwrap_or("this conversation"))
-}
-
-pub const CONFIRM_BODY: &str = "It moves to Hidden at the bottom of your list, on this device only. Nothing is deleted, and a new message brings it back.";
-
-pub const CONFIRM_LABEL: &str = "Hide";
-
 pub const UNDO_MS: u64 = 5_000;
 
 pub fn hid_line(name: &str) -> String {
-    format!("Hid {name}")
+    trf!("Hid {name}", name)
 }
 
 #[cfg(test)]
@@ -173,11 +166,5 @@ mod tests {
             storage_key("gryt.chat", "u_42"),
             "gryt:hiddenConversations:gryt.chat:u_42"
         );
-    }
-
-    #[test]
-    fn the_dialog_stands_in_for_a_missing_name() {
-        assert_eq!(confirm_title(Some("Kari")), "Hide Kari?");
-        assert_eq!(confirm_title(None), "Hide this conversation?");
     }
 }

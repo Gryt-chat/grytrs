@@ -1,3 +1,5 @@
+use crate::lang::tr;
+
 pub const UNGROUPED: &str = "__ungrouped__";
 pub const OFFLINE: &str = "__offline__";
 
@@ -56,19 +58,19 @@ pub fn group_by_role<M: Clone>(
     }
     if let Some(mut rest) = take(&mut present, UNGROUPED) {
         rest.sort_by(by_name(&name));
-        let title = if out.is_empty() { "Members" } else { "Everyone else" };
+        let title = if out.is_empty() { tr("Members") } else { tr("Everyone else") };
         out.push(Group { key: UNGROUPED.into(), title: title.into(), color: None, members: rest });
     }
     if !gone.is_empty() {
         gone.sort_by(by_name(&name));
-        out.push(Group { key: OFFLINE.into(), title: "Offline".into(), color: None, members: gone });
+        out.push(Group { key: OFFLINE.into(), title: tr("Offline").into(), color: None, members: gone });
     }
     out
 }
 
 pub fn status_line(presence: &str) -> Option<&'static str> {
     match presence {
-        "in_voice" => Some("In Voice"),
+        "in_voice" => Some(tr("In Voice")),
         "afk" => Some("AFK"),
         _ => None,
     }

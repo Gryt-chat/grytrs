@@ -15,7 +15,7 @@ async fn main() -> std::io::Result<()> {
         gryt_server::host::shut_down();
         std::process::exit(code);
     }
-    let cfg = Config::from_env();
+    let mut cfg = Config::from_env();
     if let Some(e) = cfg.startup_error() {
         eprintln!("{e}");
         std::process::exit(1);
@@ -30,11 +30,21 @@ async fn main() -> std::io::Result<()> {
     }
     let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;
     eprintln!("gryt-server listening on {}", listener.local_addr()?);
+    let mut browser = gryt_server::browser_process::Browser::prepare(&mut cfg, listener.local_addr()?.port()).unwrap_or_else(|e| {
+        eprintln!("The shared browser is off: {e}");
+        None
+    });
+    if let Some(b) = &mut browser {
+        b.start();
+    }
     let r = tokio::select! {
         r = serve(listener, cfg, db) => r,
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminated() => Ok(()),
     };
+    if let Some(mut b) = browser {
+        let _ = tokio::task::spawn_blocking(move || b.stop()).await;
+    }
     gryt_server::mdns::stop().await;
     r
 }

@@ -1,3 +1,6 @@
+use crate::lang::tr;
+use crate::trf;
+
 pub const DEFAULT_MAX_EMOJI_BYTES: u64 = 5 * 1024 * 1024;
 
 pub const IMAGE_EXT: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "avif", "webm", "mp4"];
@@ -81,11 +84,11 @@ pub fn valid_name(name: &str) -> bool {
 
 pub fn check_name(name: &str, existing: &[String], batch: &[String], self_at: usize) -> NameCheck {
     if name.is_empty() {
-        return NameCheck { error: Some("Name is required.".into()), warning: None };
+        return NameCheck { error: Some(tr("Name is required.").into()), warning: None };
     }
     if !valid_name(name) {
         return NameCheck {
-            error: Some("2-32 letters (case-sensitive), numbers, or underscores.".into()),
+            error: Some(tr("2-32 letters (case-sensitive), numbers, or underscores.").into()),
             warning: None,
         };
     }
@@ -93,14 +96,14 @@ pub fn check_name(name: &str, existing: &[String], batch: &[String], self_at: us
         if i != self_at && other == name {
             return NameCheck {
                 error: None,
-                warning: Some("Duplicate in selection \u{2014} last one wins.".into()),
+                warning: Some(tr("Duplicate in selection \u{2014} last one wins.").into()),
             };
         }
     }
     if existing.iter().any(|n| n == name) {
         return NameCheck {
             error: None,
-            warning: Some("Already exists \u{2014} will replace.".into()),
+            warning: Some(tr("Already exists \u{2014} will replace.").into()),
         };
     }
     NameCheck::default()
@@ -139,8 +142,8 @@ impl Skipped {
         } else {
             format!(" ({})", parts.join(" \u{b7} "))
         };
-        Some(format!(
-            "Skipped {total} item(s) from your selection{tail}."
+        Some(trf!(
+            "Skipped {total} item(s) from your selection{tail}.", total, tail
         ))
     }
 }

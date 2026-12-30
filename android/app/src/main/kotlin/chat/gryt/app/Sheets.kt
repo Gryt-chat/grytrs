@@ -65,6 +65,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
+import chat.gryt.core.tr
+import chat.gryt.core.trf
+import org.json.JSONObject
 
 val Scrim = Color(0, 0, 0, 153)
 
@@ -91,7 +98,7 @@ fun ServerSwitcher(shell: Shell) {
             held = ((held ?: 1f) + dx / reach).coerceIn(0f, 1f)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (shell.switcherOpen) push else Modifier)) {
+    BoxWithConstraints(Modifier.fillMaxSize().behindLift(shell).then(if (shell.switcherOpen) push else Modifier)) {
         val width = maxWidth * DRAWER
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = out.value }.background(Scrim)
@@ -107,9 +114,9 @@ fun ServerSwitcher(shell: Shell) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = space(3), end = space(3), top = space(4)),
                 verticalArrangement = Arrangement.spacedBy(space(1)),
             ) {
-                Txt("Your servers", c.text, 22.sp, Modifier.padding(start = space(2), end = space(2), bottom = space(3)), weight = FontWeight.W800)
+                Txt(tr("Your servers"), c.text, 22.sp, Modifier.padding(start = space(2), end = space(2), bottom = space(3)), weight = FontWeight.W800)
                 for (server in shell.servers) {
-                    ServerRow(shell, server, server.host == shell.activeHost)
+                    ServerRow(shell, server) { shell.heldServer = HeldServer(server, it) }
                 }
             }
             Column(Modifier.padding(start = space(3), end = space(3), bottom = space(2))) {
@@ -123,63 +130,87 @@ fun ServerSwitcher(shell: Shell) {
                     horizontalArrangement = Arrangement.spacedBy(space(3)),
                 ) {
                     IconView(Icon.Plus, 22.dp, c.text)
-                    Txt("Add a server", c.text, 16.sp, weight = FontWeight.W500)
+                    Txt(tr("Add a server"), c.text, 16.sp, weight = FontWeight.W500)
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+class HeldServer(val server: JoinedServer, val bounds: Rect)
+
 @Composable
-private fun ServerRow(shell: Shell, server: JoinedServer, active: Boolean) {
+private fun ServerRow(shell: Shell, server: JoinedServer, hold: ((Rect) -> Unit)? = null) {
     val c = colors
-    val pick = {
-        shell.select(server.host)
-        shell.switcherOpen = false
-    }
+    val active = server.host == shell.activeHost
+    val bounds = remember { arrayOf(Rect.Zero) }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.lg)).background(if (active) c.surfaceHover else Color.Transparent)
-            .combinedClickable(onLongClick = { serverMenu(shell, server) }, onClick = pick).padding(space(2)),
+        Modifier.fillMaxWidth().onGloballyPositioned { bounds[0] = it.boundsInRoot() }.clip(RoundedCornerShape(Radius.lg)).background(if (active) c.surfaceHover else Color.Transparent)
+            .then(if (hold != null) Modifier.onHold(server.host) { hold(bounds[0]) } else Modifier)
+            .clickable(role = Role.Button) {
+                shell.select(server.host)
+                shell.switcherOpen = false
+            }.padding(space(2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
         ServerIcon(shell, server, 48.dp, if (active) Modifier.border(2.dp, c.text, RoundedCornerShape(Radius.md)) else Modifier)
         Column(Modifier.weight(1f)) {
-            Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700)
+            Txt(server.name.ifEmpty { server.host }, c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
             Txt(server.host, c.muted, 14.sp, oneLine = true)
         }
         shell.connections[server.host]?.let { k ->
             UnreadPill(k.unread.values.sum() + k.threadUnreadIn.values.sum(), k.mentions.values.sum())
         }
-        Box(Modifier.size(32.dp).clip(CircleShape).clickable { serverMenu(shell, server) }, contentAlignment = Alignment.Center) {
-            IconView(Icon.DotsThreeVerticalBold, 20.dp, c.muted)
-        }
+    }
+}
+
+@Composable
+fun ServerHoldMenu(shell: Shell, held: HeldServer) {
+    val at = shell.servers.indexOfFirst { it.host == held.server.host }
+    val moves = listOfNotNull(
+        Action(tr("Move up"), Icon.ArrowUpBold) { shell.moveServer(at, at - 1) }.takeIf { at > 0 },
+        Action(tr("Move down"), Icon.ArrowDownBold) { shell.moveServer(at, at + 1) }.takeIf { at in 0 until shell.servers.lastIndex },
+    )
+    val actions = serverActions(shell, held.server)
+    HoldLift(held.bounds, actions.dropLast(1) + moves + actions.takeLast(1), { shell.heldServer = null }) {
+        Box(Modifier.background(colors.surface, RoundedCornerShape(Radius.lg))) { ServerRow(shell, held.server) }
     }
 }
 
 fun serverMenu(shell: Shell, server: JoinedServer) {
+    shell.sheet = Sheet(server.name.ifEmpty { server.host }, server.host, serverActions(shell, server).map { SheetOption(it.label, destructive = it.danger, run = it.run) })
+}
+
+// What you can do with a server, under its name and when you hold it in the list.
+private fun serverActions(shell: Shell, server: JoinedServer): List<Action> {
     val name = server.name.ifEmpty { server.host }
-    val switch = SheetOption("Switch to this server") {
-        shell.select(server.host)
-        shell.switcherOpen = false
-    }
-    val leave = SheetOption("Leave $name", destructive = true) {
-        shell.sheet = Sheet(
-            "Leave $name?",
-            "${server.host}\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.",
-            listOf(SheetOption("Leave", destructive = true) {
-                shell.leave(server.host)
-                shell.switcherOpen = false
-            }),
-        )
-    }
-    val read = shell.connections[server.host]?.takeIf { it.waiting > 0 }?.let { k -> SheetOption("Mark as read") { k.markRead() } }
-    val copy = SheetOption("Copy address") { shell.copyAddress(server.host) }
-    val settings = SheetOption("Server settings") { shell.openSettings() }
-        .takeIf { server.host == shell.activeHost && pagesFor(shell.connection?.rights.orEmpty()).isNotEmpty() }
-    val create = SheetOption("Create channel") { shell.channelEditing = ChannelEditing() }.takeIf { server.host == shell.activeHost && shell.connection?.managesChannels == true }
-    shell.sheet = Sheet(name, server.host, listOfNotNull(switch.takeIf { server.host != shell.activeHost }, settings, create, read, copy, leave))
+    val connection = shell.connections[server.host]
+    val here = server.host == shell.activeHost
+    val pages = if (here) pagesFor(connection?.rights.orEmpty()).map { it.second } else emptyList()
+    val open = connection?.overview?.takeIf { it.join == "open" }
+    return listOfNotNull(
+        if (AdminPage.Invites in pages) Action(tr("Invite people"), Icon.UserPlusFill) { shell.openSettings(AdminPage.Invites) } else open?.let { Action(tr("Copy invite link"), Icon.LinkFill) { shell.copyInvite(it.link) } },
+        Action(tr("Copy address"), Icon.CopyFill) { shell.copyAddress(server.host) },
+        Action(tr("Notifications"), Icon.BellFill) { pickServerLevel(shell, server) },
+        connection?.let { k -> Action(if (k.hideMuted) tr("Show muted channels") else tr("Hide muted channels"), Icon.BellSlashFill) { k.ask(JSONObject(mapOf("type" to "hide_muted", "on" to !k.hideMuted))) } },
+        connection?.takeIf { it.waiting > 0 }?.let { k -> Action(tr("Mark as read"), Icon.CheckCircleFill) { k.markRead() } },
+        if (here && connection?.managesChannels == true) Action(tr("Create channel"), Icon.HashBold) {
+            shell.switcherOpen = false
+            shell.channelEditing = ChannelEditing()
+        } else null,
+        if (pages.isNotEmpty()) Action(tr("Server settings"), Icon.GearSixFill) { shell.openSettings() } else null,
+        Action(trf("Leave {name}", "name" to name), Icon.DoorOpenFill, danger = true) {
+            shell.sheet = Sheet(
+                trf("Leave {name}?", "name" to name),
+                "${server.host}\n\n" + tr("It goes off your list. You will need an invite to come back, unless the server lets anyone join."),
+                listOf(SheetOption(tr("Leave"), destructive = true) {
+                    shell.leave(server.host)
+                    shell.switcherOpen = false
+                }),
+            )
+        },
+    )
 }
 
 @Composable
@@ -207,7 +238,7 @@ fun ActionSheet(shell: Shell, sheet: Sheet) {
         }
         Box(
             Modifier.fillMaxWidth().drawBehind { drawLine(c.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }.clickable { shell.dismissSheet() }.padding(space(4)),
-        ) { Txt("Cancel", c.muted, 16.sp, weight = FontWeight.W600) }
+        ) { Txt(tr("Cancel"), c.muted, 16.sp, weight = FontWeight.W600) }
     }
 }
 
@@ -223,7 +254,7 @@ fun AddServerSheet(shell: Shell) {
     BottomSheet({ shell.addServerOpen = false }) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3.5f))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt("Add a server", c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
+                Txt(tr("Add a server"), c.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
                 Box(Modifier.size(34.dp).clickable { shell.addServerOpen = false }, contentAlignment = Alignment.Center) {
                     IconView(Icon.XBold, 18.dp, c.muted)
                 }
@@ -241,7 +272,7 @@ fun AddServerSheet(shell: Shell) {
                 keyboardActions = KeyboardActions(onGo = { shell.add(input) }),
                 decorationBox = { inner ->
                     Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                        if (input.isEmpty()) Txt("Invite link or address", c.muted, 14.sp)
+                        if (input.isEmpty()) Txt(tr("Invite link or address"), c.muted, 14.sp)
                         inner()
                     }
                 },
@@ -252,23 +283,23 @@ fun AddServerSheet(shell: Shell) {
                         .clickable {
                             val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
                             val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-                            if (text.isNullOrBlank()) shell.show("Nothing to paste. Copy an invite link first.") else input = text.trim()
+                            if (text.isNullOrBlank()) shell.show(tr("Nothing to paste. Copy an invite link first.")) else input = text.trim()
                         }.padding(horizontal = space(3)),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     IconView(Icon.ClipboardText, 15.dp, c.muted)
-                    Txt("Paste invite link", c.text, 13.5.sp)
+                    Txt(tr("Paste invite link"), c.text, 13.5.sp)
                 }
             } else {
-                GrytButton("Add this server", modifier = Modifier.fillMaxWidth()) { shell.add(input) }
+                GrytButton(tr("Add this server"), modifier = Modifier.fillMaxWidth()) { shell.add(input) }
             }
             shell.lanError?.let { reason ->
                 Column(
                     Modifier.fillMaxWidth().clip(field).border(1.dp, c.border, field).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Txt("Gryt couldn't look on this network", c.text, 14.sp, weight = FontWeight.W600)
+                    Txt(tr("Gryt couldn't look on this network"), c.text, 14.sp, weight = FontWeight.W600)
                     Txt(reason, c.muted, 12.5.sp)
                 }
             }
@@ -276,25 +307,25 @@ fun AddServerSheet(shell: Shell) {
                 val added = shell.servers.any { it.host == found.addr }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 40.dp).alpha(if (added) 0.5f else 1f).clip(field).border(1.dp, c.border, field)
-                        .clickable { if (added) shell.show("${found.name} is already in your list") else input = found.addr }.padding(horizontal = 14.dp),
+                        .clickable { if (added) shell.show(trf("{name} is already in your list", "name" to found.name)) else input = found.addr }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Txt(found.name, c.text, 14.sp, Modifier.weight(1f), weight = FontWeight.W600)
-                    Txt(if (added) "${found.addr} · already added" else found.addr, c.muted, 12.sp)
+                    Txt(if (added) trf("{address} · already added", "address" to found.addr) else found.addr, c.muted, 12.sp)
                 }
             }
             if (shell.looking && shell.lanServers.isEmpty()) {
-                Txt("Looking…", c.muted, 13.5.sp)
+                Txt(tr("Looking…"), c.muted, 13.5.sp)
             } else if (!shell.looking && shell.lanError == null) {
                 if (shell.lanNothing && shell.lanServers.isEmpty()) {
-                    Txt("Nothing found. A server only shows up here if it is discoverable.", c.muted, 13.5.sp)
+                    Txt(tr("Nothing found. A server only shows up here if it is discoverable."), c.muted, 13.5.sp)
                 }
                 Row(
                     Modifier.height(32.dp).clip(RoundedCornerShape(Radius.full)).border(1.dp, c.border, RoundedCornerShape(Radius.full))
                         .clickable { shell.lookOnNetwork() }.padding(horizontal = space(3)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Txt(if (shell.lanNothing) "Look again" else "Look on this network", c.text, 13.5.sp)
+                    Txt(if (shell.lanNothing) tr("Look again") else tr("Look on this network"), c.text, 13.5.sp)
                 }
             }
         }
@@ -310,19 +341,19 @@ fun Welcome(shell: Shell) {
                 Avatar(44.dp, picture = shell.owl("Sivert"))
                 Column {
                     Txt("Sivert", c.text, 14.sp, weight = FontWeight.W600)
-                    Txt("Maintains Gryt", c.muted, 12.sp)
+                    Txt(tr("Maintains Gryt"), c.muted, 12.sp)
                 }
             }
             Column(
                 Modifier.padding(top = space(4)).fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(c.surfaceRaised).padding(space(4)),
                 verticalArrangement = Arrangement.spacedBy(space(3)),
             ) {
-                Txt("Hey there! 👋 Welcome to Gryt!", c.text, 14.sp)
-                Txt("I’m really glad you’re here, and that you decided to give it a go. It’s all built by me, a senior product engineer from Norway 🇳🇴", c.text, 14.sp)
-                Txt("It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings.", c.text, 14.sp)
-                Txt("Enjoy Gryt! 😊", c.text, 14.sp)
+                Txt(tr("Hey there! 👋 Welcome to Gryt!"), c.text, 14.sp)
+                Txt(tr("I’m really glad you’re here, and that you decided to give it a go. It’s all built by me, a senior product engineer from Norway 🇳🇴"), c.text, 14.sp)
+                Txt(tr("It’s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There’s a Give feedback button in settings."), c.text, 14.sp)
+                Txt(tr("Enjoy Gryt! 😊"), c.text, 14.sp)
             }
-            GrytButton("Get started", modifier = Modifier.padding(top = space(4)).fillMaxWidth(), size = ButtonSize.Medium) { shell.completeWelcome() }
+            GrytButton(tr("Get started"), modifier = Modifier.padding(top = space(4)).fillMaxWidth(), size = ButtonSize.Medium) { shell.completeWelcome() }
         }
     }
 }

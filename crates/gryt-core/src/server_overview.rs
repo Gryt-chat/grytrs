@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use serde_json::{json, Map, Value};
 
 pub const MAX_ICON_BYTES: u64 = 25 * 1024 * 1024;
@@ -5,35 +6,35 @@ pub const MAX_ICON_BYTES: u64 = 25 * 1024 * 1024;
 
 pub const NEEDS: &str = "manage_server";
 
-pub const DISPLAY_NAME: &str = "Display name";
-pub const DISPLAY_NAME_PLACEHOLDER: &str = "My Gryt Server";
-pub const DESCRIPTION: &str = "Description";
-pub const DESCRIPTION_PLACEHOLDER: &str = "A place to hang out";
-pub const SAVING: &str = "Saving\u{2026}";
+pub const DISPLAY_NAME: Msg = msg("Display name");
+pub const DISPLAY_NAME_PLACEHOLDER: Msg = msg("My Gryt Server");
+pub const DESCRIPTION: Msg = msg("Description");
+pub const DESCRIPTION_PLACEHOLDER: Msg = msg("A place to hang out");
+pub const SAVING: Msg = msg("Saving\u{2026}");
 
-pub const CLEAR_ICON: &str = "Clear icon";
-pub const CLEAR_ICON_TITLE: &str = "Clear server icon?";
-pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You can upload a new one at any time.";
-pub const PICTURE_SAVED: &str = "Saved";
-pub const PICTURE_FORMAT: &str = "Use a PNG, JPEG, WebP, GIF or AVIF picture, or an MP4 or WebM video.";
-pub const PICTURE_TOO_LARGE: &str = "File too large (max 25MB).";
-pub const COLOUR: &str = "Colour";
-pub const AUTOMATIC_COLOUR: &str = "From the icon";
-pub const BANNER_COLOUR: &str = "Same as the banner";
-pub const CUSTOM_COLOUR: &str = "Custom\u{2026}";
-pub const ON_THE_WEB: &str = "On gryt.chat";
-pub const IN_CHAT: &str = "In chat";
-pub const OPEN_IN_GRYT: &str = "Open in Gryt";
-pub const BACKGROUNDS: &str = "Backgrounds";
-pub const BANNER_NOTE: &str = "Best at 1920 \u{d7} 550.";
-pub const INVITE_BACKGROUND_NOTE: &str = "Best at 4096 \u{d7} 1440 for a picture and 2560 \u{d7} 900 for a video. Narrow screens cut off the sides, so keep what matters in the middle.";
-pub const PICTURE_LIMITS: &str = "PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM, up to 25 MB.";
-pub const ICON_CLEARED: &str = "Icon cleared";
-pub const CLEAR_FAILED: &str = "Failed to clear icon";
-pub const ICON_UPDATED: &str = "Icon updated";
-pub const ICON_TOO_LARGE: &str = "Icon too large (max 25MB).";
-pub const ICON_FORMAT: &str = "Unsupported icon format. Use PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM.";
-pub const UPLOAD_FAILED: &str = "Icon upload failed";
+pub const CLEAR_ICON: Msg = msg("Clear icon");
+pub const CLEAR_ICON_TITLE: Msg = msg("Clear server icon?");
+pub const CLEAR_ICON_NOTE: Msg = msg("This will remove the current server icon. You can upload a new one at any time.");
+pub const PICTURE_SAVED: Msg = msg("Saved");
+pub const PICTURE_FORMAT: Msg = msg("Use a PNG, JPEG, WebP, GIF or AVIF picture, or an MP4 or WebM video.");
+pub const PICTURE_TOO_LARGE: Msg = msg("File too large (max 25MB).");
+pub const COLOUR: Msg = msg("Colour");
+pub const AUTOMATIC_COLOUR: Msg = msg("From the icon");
+pub const BANNER_COLOUR: Msg = msg("Same as the banner");
+pub const CUSTOM_COLOUR: Msg = msg("Custom\u{2026}");
+pub const ON_THE_WEB: Msg = msg("On gryt.chat");
+pub const IN_CHAT: Msg = msg("In chat");
+pub const OPEN_IN_GRYT: Msg = msg("Open in Gryt");
+pub const BACKGROUNDS: Msg = msg("Backgrounds");
+pub const BANNER_NOTE: Msg = msg("Best at 1920 \u{d7} 550.");
+pub const INVITE_BACKGROUND_NOTE: Msg = msg("Best at 4096 \u{d7} 1440 for a picture and 2560 \u{d7} 900 for a video. Narrow screens cut off the sides, so keep what matters in the middle.");
+pub const PICTURE_LIMITS: Msg = msg("PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM, up to 25 MB.");
+pub const ICON_CLEARED: Msg = msg("Icon cleared");
+pub const CLEAR_FAILED: Msg = msg("Failed to clear icon");
+pub const ICON_UPDATED: Msg = msg("Icon updated");
+pub const ICON_TOO_LARGE: Msg = msg("Icon too large (max 25MB).");
+pub const ICON_FORMAT: Msg = msg("Unsupported icon format. Use PNG, JPEG, WebP, GIF, AVIF, MP4 or WebM.");
+pub const UPLOAD_FAILED: Msg = msg("Icon upload failed");
 
 pub fn icon_mime(name: &str) -> Option<&'static str> {
     let mime = crate::attach_files::mime_for(name);
@@ -63,9 +64,9 @@ pub fn icon_hint(uploading: bool, clearing: bool, can_edit: bool) -> &'static st
     } else if clearing {
         "Clearing..."
     } else if can_edit {
-        "Click to change icon"
+        tr("Click to change icon")
     } else {
-        "Server icon"
+        tr("Server icon")
     }
 }
 
@@ -122,9 +123,9 @@ impl JoinPolicy {
 
     pub fn label(self) -> &'static str {
         match self {
-            JoinPolicy::Invite => "With an invite",
-            JoinPolicy::Request => "After you let them in",
-            JoinPolicy::Open => "Anyone, no invite",
+            JoinPolicy::Invite => tr("With an invite"),
+            JoinPolicy::Request => tr("After you let them in"),
+            JoinPolicy::Open => tr("Anyone, no invite"),
         }
     }
 }
@@ -159,9 +160,9 @@ impl Sensitivity {
 
     pub fn label(self) -> &'static str {
         match self {
-            Sensitivity::Low => "Low: only obvious floods",
-            Sensitivity::Normal => "Normal",
-            Sensitivity::High => "High: trips sooner, can catch real people",
+            Sensitivity::Low => tr("Low: only obvious floods"),
+            Sensitivity::Normal => tr("Normal"),
+            Sensitivity::High => tr("High: trips sooner, can catch real people"),
         }
     }
 }
@@ -199,10 +200,10 @@ impl Profanity {
 
     pub fn label(self) -> &'static str {
         match self {
-            Profanity::Off => "Off \u{2014} no filtering",
-            Profanity::Flag => "Flag \u{2014} blur profanity (clients can reveal)",
-            Profanity::Censor => "Censor \u{2014} replace profanity",
-            Profanity::Block => "Block \u{2014} reject message entirely",
+            Profanity::Off => tr("Off \u{2014} no filtering"),
+            Profanity::Flag => tr("Flag \u{2014} blur profanity (clients can reveal)"),
+            Profanity::Censor => tr("Censor \u{2014} replace profanity"),
+            Profanity::Block => tr("Block \u{2014} reject message entirely"),
         }
     }
 }
@@ -243,11 +244,11 @@ impl CensorStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            CensorStyle::Grawlix => "Symbols \u{2014} $#@!%&*",
-            CensorStyle::Asterisks => "Asterisks \u{2014} ****",
-            CensorStyle::Emoji => "Swear emoji \u{2014} \u{1f92c}\u{1f92c}",
-            CensorStyle::Block => "Black bars \u{2014} \u{2588}\u{2588}\u{2588}\u{2588}",
-            CensorStyle::Hearts => "Hearts \u{2014} \u{2665}\u{2665}\u{2665}\u{2665}",
+            CensorStyle::Grawlix => tr("Symbols \u{2014} $#@!%&*"),
+            CensorStyle::Asterisks => tr("Asterisks \u{2014} ****"),
+            CensorStyle::Emoji => tr("Swear emoji \u{2014} \u{1f92c}\u{1f92c}"),
+            CensorStyle::Block => tr("Black bars \u{2014} \u{2588}\u{2588}\u{2588}\u{2588}"),
+            CensorStyle::Hearts => tr("Hearts \u{2014} \u{2665}\u{2665}\u{2665}\u{2665}"),
         }
     }
 }
@@ -264,62 +265,62 @@ pub fn shows_censor_style(mode: Profanity) -> bool {
     mode == Profanity::Censor
 }
 
-pub const UPLOADS: &str = "Uploads";
-pub const UPLOADS_SANDBOXED: &str =
-    "New pictures and videos are checked and written out again in a sandbox before anyone sees them.";
-pub const UPLOADS_BARE: &str =
-    "This server can\u{2019}t check uploads in a sandbox, so it shrinks pictures itself and can\u{2019}t take videos. Hosting from the Gryt desktop app, or with Docker, does both.";
-pub const VIDEO_SWITCH: &str = "Let members use video avatars and banners";
-pub const VIDEO_YES: &str =
-    "Each video becomes a silent clip of up to ten seconds, at the size of the card.";
-pub const VIDEO_NO: &str = "Not available here: it needs the same sandbox.";
+pub const UPLOADS: Msg = msg("Uploads");
+pub const UPLOADS_SANDBOXED: Msg =
+    msg("New pictures and videos are checked and written out again in a sandbox before anyone sees them.");
+pub const UPLOADS_BARE: Msg =
+    msg("This server can\u{2019}t check uploads in a sandbox, so it shrinks pictures itself and can\u{2019}t take videos. Hosting from the Gryt desktop app, or with Docker, does both.");
+pub const VIDEO_SWITCH: Msg = msg("Let members use video avatars and banners");
+pub const VIDEO_YES: Msg =
+    msg("Each video becomes a silent clip of up to ten seconds, at the size of the card.");
+pub const VIDEO_NO: Msg = msg("Not available here: it needs the same sandbox.");
 
-pub const EXTERNAL_EMOJI: &str = "Emoji from other servers";
-pub const EXTERNAL_EMOJI_SWITCH: &str =
-    "Let members use custom emoji from their other servers";
-pub const EXTERNAL_EMOJI_NOTE: &str =
-    "Each one loads through this server, so the server it\u{2019}s from never sees who reads it. This server can\u{2019}t check what the picture shows.";
+pub const EXTERNAL_EMOJI: Msg = msg("Emoji from other servers");
+pub const EXTERNAL_EMOJI_SWITCH: Msg =
+    msg("Let members use custom emoji from their other servers");
+pub const EXTERNAL_EMOJI_NOTE: Msg =
+    msg("Each one loads through this server, so the server it\u{2019}s from never sees who reads it. This server can\u{2019}t check what the picture shows.");
 
-pub const KEEP_EMOJI_SWITCH: &str = "Keep this server\u{2019}s custom emoji here";
-pub const KEEP_EMOJI_NOTE: &str =
-    "Other Gryt servers won\u{2019}t load them, so nobody can use them there. People can still save a picture and upload it somewhere else.";
+pub const KEEP_EMOJI_SWITCH: Msg = msg("Keep this server\u{2019}s custom emoji here");
+pub const KEEP_EMOJI_NOTE: Msg =
+    msg("Other Gryt servers won\u{2019}t load them, so nobody can use them there. People can still save a picture and upload it somewhere else.");
 
-pub const LINK_HISTORY: &str = "Linking a new device";
-pub const LINK_HISTORY_SWITCH: &str = "Carry members\u{2019} old messages to a device they link";
-pub const LINK_HISTORY_NOTE: &str =
-    "The messages wait here for up to an hour, locked so this server can\u{2019}t read them. Turned off, a member\u{2019}s old messages stay on the device they link from, unless another of their servers carries them.";
+pub const LINK_HISTORY: Msg = msg("Linking a new device");
+pub const LINK_HISTORY_SWITCH: Msg = msg("Carry members\u{2019} old messages to a device they link");
+pub const LINK_HISTORY_NOTE: Msg =
+    msg("The messages wait here for up to an hour, locked so this server can\u{2019}t read them. Turned off, a member\u{2019}s old messages stay on the device they link from, unless another of their servers carries them.");
 
-pub const LIMITS: &str = "Limits (optional)";
-pub const LIMITS_NOTE: &str =
-    "Leave blank for defaults. These affect uploads and voice bandwidth.";
-pub const AVATAR_MAX: &str = "Max avatar upload (MB)";
-pub const UPLOAD_MAX: &str = "Max file upload (MB)";
-pub const EMOJI_MAX: &str = "Max emoji upload (MB)";
+pub const LIMITS: Msg = msg("Limits (optional)");
+pub const LIMITS_NOTE: Msg =
+    msg("Leave blank for defaults. These affect uploads and voice bandwidth.");
+pub const AVATAR_MAX: Msg = msg("Max avatar upload (MB)");
+pub const UPLOAD_MAX: Msg = msg("Max file upload (MB)");
+pub const EMOJI_MAX: Msg = msg("Max emoji upload (MB)");
 
-pub const PROFANITY: &str = "Profanity filter";
-pub const PROFANITY_NOTE: &str =
-    "Controls how profane messages are handled on this server.";
+pub const PROFANITY: Msg = msg("Profanity filter");
+pub const PROFANITY_NOTE: Msg =
+    msg("Controls how profane messages are handled on this server.");
 
-pub const SPAM: &str = "Spam filter";
-pub const SPAM_NOTE: &str = "Times out anyone who floods chat: the same message over and over, bursts of links or mentions, or DMs to lots of people at once. It never touches the owner, moderators or approved bots. Every timeout goes in the audit log, and repeat offenders get longer ones each time: a minute, then ten, then an hour, then a day.";
-pub const SPAM_SWITCH: &str = "Time out spammers automatically";
+pub const SPAM: Msg = msg("Spam filter");
+pub const SPAM_NOTE: Msg = msg("Times out anyone who floods chat: the same message over and over, bursts of links or mentions, or DMs to lots of people at once. It never touches the owner, moderators or approved bots. Every timeout goes in the audit log, and repeat offenders get longer ones each time: a minute, then ten, then an hour, then a day.");
+pub const SPAM_SWITCH: Msg = msg("Time out spammers automatically");
 
-pub const SYSTEM_CHANNEL: &str = "System messages channel";
-pub const SYSTEM_CHANNEL_NOTE: &str = "Choose which text channel receives system messages like \u{201c}user joined\u{201d} and \u{201c}user left\u{201d}.";
+pub const SYSTEM_CHANNEL: Msg = msg("System messages channel");
+pub const SYSTEM_CHANNEL_NOTE: Msg = msg("Choose which text channel receives system messages like \u{201c}user joined\u{201d} and \u{201c}user left\u{201d}.");
 pub const SYSTEM_CHANNEL_AUTO: &str = "__auto__";
-pub const SYSTEM_CHANNEL_AUTO_LABEL: &str = "Auto (first text channel)";
+pub const SYSTEM_CHANNEL_AUTO_LABEL: Msg = msg("Auto (first text channel)");
 
-pub const WHO_CAN_JOIN: &str = "Who can join";
-pub const WHO_CAN_JOIN_NOTE: &str = "Bans still apply whichever of these you pick, but they hold only as well as the identity behind them \u{2014} somebody without a Gryt account can make a new one, so lean on invites if that matters.";
-pub const REQUESTS_NOTE: &str = "People who ask show up under Requests. Nobody gets in until somebody there approves them.";
+pub const WHO_CAN_JOIN: Msg = msg("Who can join");
+pub const WHO_CAN_JOIN_NOTE: Msg = msg("Bans still apply whichever of these you pick, but they hold only as well as the identity behind them \u{2014} somebody without a Gryt account can make a new one, so lean on invites if that matters.");
+pub const REQUESTS_NOTE: Msg = msg("People who ask show up under Requests. Nobody gets in until somebody there approves them.");
 
-pub const LAN: &str = "LAN access";
-pub const LAN_NOTE: &str = "When enabled, clients on the same local network can join without an invite code. Remote connections still require an invite.";
-pub const LAN_SWITCH: &str = "Allow anyone on LAN to join";
+pub const LAN: Msg = msg("LAN access");
+pub const LAN_NOTE: Msg = msg("When enabled, clients on the same local network can join without an invite code. Remote connections still require an invite.");
+pub const LAN_SWITCH: Msg = msg("Allow anyone on LAN to join");
 
-pub const DISCOVERABILITY: &str = "Discoverability";
-pub const DISCOVERABILITY_NOTE: &str = "When disabled, the server\u{2019}s public info endpoint is hidden. Non-members will not be able to see the server name, description, or member count before joining.";
-pub const DISCOVERABILITY_SWITCH: &str = "Allow public server info";
+pub const DISCOVERABILITY: Msg = msg("Discoverability");
+pub const DISCOVERABILITY_NOTE: Msg = msg("When disabled, the server\u{2019}s public info endpoint is hidden. Non-members will not be able to see the server name, description, or member count before joining.");
+pub const DISCOVERABILITY_SWITCH: Msg = msg("Allow public server info");
 
 pub fn shows_requests_note(policy: JoinPolicy) -> bool {
     policy == JoinPolicy::Request
@@ -329,11 +330,11 @@ pub fn video_switch(media_video: bool, setting: bool) -> bool {
     media_video && setting
 }
 
-pub const SAVED: &str = "Settings saved";
-pub const SAVE_FAILED: &str = "Failed to save settings.";
-pub const NOT_CONNECTED: &str = "Not connected to the server.";
-pub const NOT_SIGNED_IN: &str = "You're not signed in to this server. Leave it and join again.";
-pub const OWNER_ONLY: &str = "Only the server owner can change settings.";
+pub const SAVED: Msg = msg("Settings saved");
+pub const SAVE_FAILED: Msg = msg("Failed to save settings.");
+pub const NOT_CONNECTED: Msg = msg("Not connected to the server.");
+pub const NOT_SIGNED_IN: Msg = msg("You're not signed in to this server. Leave it and join again.");
+pub const OWNER_ONLY: Msg = msg("Only the server owner can change settings.");
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
@@ -491,11 +492,11 @@ impl Saves {
 
 pub fn refusal(connected: bool, signed_in: bool, can_edit: bool) -> Option<&'static str> {
     if !connected {
-        Some(NOT_CONNECTED)
+        Some(tr(NOT_CONNECTED))
     } else if !signed_in {
-        Some(NOT_SIGNED_IN)
+        Some(tr(NOT_SIGNED_IN))
     } else if !can_edit {
-        Some(OWNER_ONLY)
+        Some(tr(OWNER_ONLY))
     } else {
         None
     }
@@ -635,9 +636,9 @@ mod tests {
 
     #[test]
     fn the_guards_answer_in_the_order_the_tab_checks_them() {
-        assert_eq!(refusal(false, false, false), Some(NOT_CONNECTED));
-        assert_eq!(refusal(true, false, false), Some(NOT_SIGNED_IN));
-        assert_eq!(refusal(true, true, false), Some(OWNER_ONLY));
+        assert_eq!(refusal(false, false, false), Some(tr(NOT_CONNECTED)));
+        assert_eq!(refusal(true, false, false), Some(tr(NOT_SIGNED_IN)));
+        assert_eq!(refusal(true, true, false), Some(tr(OWNER_ONLY)));
         assert_eq!(refusal(true, true, true), None);
     }
 

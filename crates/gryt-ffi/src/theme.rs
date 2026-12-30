@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gryt_core::dm_theme_art::{app_theme, APP_PREFIX};
 use gryt_core::theme::create::{create_gryt_theme, with_readable_text, Appearance, TOKENS};
 use gryt_core::theme::document::{encode_gryt_theme, gryt_theme, theme_hues, theme_to_options, GrytTheme};
@@ -18,7 +20,7 @@ pub fn saved(store: Option<&dyn Storage>) -> SavedThemes {
 }
 
 fn keep(store: Option<&dyn Storage>, themes: &SavedThemes) -> Result<(), String> {
-    store.ok_or("Nowhere to keep it on this device.")?.put(THEMES_KEY, themes.storage().0.as_bytes())
+    store.ok_or(tr("Nowhere to keep it on this device."))?.put(THEMES_KEY, themes.storage().0.as_bytes())
 }
 
 pub fn colours(theme: &GrytTheme, appearance: Appearance) -> Value {
@@ -40,14 +42,14 @@ pub fn presets(store: Option<&dyn Storage>) -> Value {
     let yours: Vec<Value> = saved(store)
         .themes
         .iter()
-        .map(|t| json!({ "id": t.id, "name": t.name, "note": "Imported", "accent": t.theme.hue.get("accent"), "link": format!("{GENERATOR}?{}", gryt_core::js::search_string(&encode_gryt_theme(&t.theme, None))) }))
+        .map(|t| json!({ "id": t.id, "name": t.name, "note": tr("Imported"), "accent": t.theme.hue.get("accent"), "link": format!("{GENERATOR}?{}", gryt_core::js::search_string(&encode_gryt_theme(&t.theme, None))) }))
         .collect();
     json!({ "type": "theme_presets", "collections": collections, "yours": yours })
 }
 
 pub fn read(command: &Value) -> Value {
     match import_theme(command["input"].as_str().unwrap_or_default()) {
-        Ok((theme, _)) => json!({ "type": "theme_read", "name": theme.name.as_deref().unwrap_or("Imported theme"), "swatches": SWATCHES.iter().map(|k| theme.hue.get(*k)).collect::<Vec<_>>() }),
+        Ok((theme, _)) => json!({ "type": "theme_read", "name": theme.name.as_deref().unwrap_or(tr("Imported theme")), "swatches": SWATCHES.iter().map(|k| theme.hue.get(*k)).collect::<Vec<_>>() }),
         Err(e) => json!({ "type": "theme_read", "error": e }),
     }
 }
@@ -58,12 +60,12 @@ fn add(themes: &mut SavedThemes, name: &str, theme: &GrytTheme) -> String {
 }
 
 pub fn save(store: Option<&dyn Storage>, command: &Value) -> Value {
-    let Ok((theme, _)) = import_theme(command["input"].as_str().unwrap_or_default()) else { return json!({ "type": "theme_saved", "error": "No theme in that." }) };
+    let Ok((theme, _)) = import_theme(command["input"].as_str().unwrap_or_default()) else { return json!({ "type": "theme_saved", "error": tr("No theme in that.") }) };
     let mut themes = saved(store);
     let id = add(&mut themes, command["name"].as_str().unwrap_or_default(), &theme);
     match keep(store, &themes) {
         Ok(()) => json!({ "type": "theme_saved", "id": id }),
-        Err(e) => json!({ "type": "theme_saved", "error": format!("Couldn't save the theme: {e}") }),
+        Err(e) => json!({ "type": "theme_saved", "error": trf!("Couldn't save the theme: {e}", e) }),
     }
 }
 
@@ -72,7 +74,7 @@ pub fn delete(store: Option<&dyn Storage>, command: &Value) -> Value {
     themes.delete(command["id"].as_str().unwrap_or_default());
     match keep(store, &themes) {
         Ok(()) => presets(store),
-        Err(e) => json!({ "type": "error", "message": format!("Couldn't delete the theme: {e}") }),
+        Err(e) => json!({ "type": "error", "message": trf!("Couldn't delete the theme: {e}", e) }),
     }
 }
 
@@ -93,7 +95,7 @@ fn lookup(yours: &SavedThemes, id: Option<&str>) -> Option<(GrytTheme, String)> 
 
 pub fn resolve(store: Option<&dyn Storage>, command: &Value) -> Value {
     let id = command["id"].as_str().filter(|id| *id != "preset:gryt");
-    let Some((theme, _)) = lookup(&saved(store), id) else { return json!({ "type": "theme", "id": id, "error": "That theme isn't here any more." }) };
+    let Some((theme, _)) = lookup(&saved(store), id) else { return json!({ "type": "theme", "id": id, "error": tr("That theme isn't here any more.") }) };
     let chat = crate::dm_theme::of_app(id);
     let side = |key: &str, a: Appearance| {
         let mut all = colours(&theme, a);
@@ -114,7 +116,7 @@ fn editor_view(id: Option<&str>, name: &str, theme: &GrytTheme, a: Appearance) -
     let neutrals = if a == Appearance::Light { &theme.light } else { &theme.dark };
     let neutral = |title: &str, keys: &[&str]| json!({ "title": title, "rows": keys.iter().map(|k| json!({ "kind": "neutral", "key": k, "label": label(&NEUTRAL_LABELS, k), "value": neutrals.get(*k) })).collect::<Vec<_>>() });
     let hues = theme_hues(theme, a);
-    let mut groups = vec![neutral("Surfaces", &SURFACE_KEYS), neutral("Text", &TEXT_KEYS)];
+    let mut groups = vec![neutral(tr("Surfaces"), &SURFACE_KEYS), neutral(tr("Text"), &TEXT_KEYS)];
     groups.extend(HUE_GROUPS.iter().map(|(title, keys, _)| json!({ "title": title, "rows": keys.iter().map(|k| json!({ "kind": "hue", "key": k, "label": label(&HUE_LABELS, k), "value": hues.get(*k) })).collect::<Vec<_>>() })));
     json!({ "type": "theme_editor", "id": id, "name": name, "appearance": if a == Appearance::Light { "light" } else { "dark" }, "groups": groups })
 }
@@ -129,11 +131,11 @@ pub fn editor(store: Option<&dyn Storage>, command: &Value) -> Value {
 
 // Editing a preset forks a "<name> copy" on the first change; a theme already on the phone is written in place.
 pub fn edit(store: Option<&dyn Storage>, command: &Value) -> Value {
-    let Some(value) = command["value"].as_str().and_then(hex_to_hsv).map(hsv_to_hex) else { return json!({ "type": "error", "message": "That isn't a colour." }) };
+    let Some(value) = command["value"].as_str().and_then(hex_to_hsv).map(hsv_to_hex) else { return json!({ "type": "error", "message": tr("That isn't a colour.") }) };
     let (a, key) = (appearance(command), command["key"].as_str().unwrap_or_default().to_string());
     let mut themes = saved(store);
     let id = command["id"].as_str();
-    let Some((mut theme, name)) = lookup(&themes, id) else { return json!({ "type": "error", "message": "That theme isn't here any more." }) };
+    let Some((mut theme, name)) = lookup(&themes, id) else { return json!({ "type": "error", "message": tr("That theme isn't here any more.") }) };
     if command["kind"] == "neutral" {
         if a == Appearance::Light { &mut theme.light } else { &mut theme.dark }.insert(key, value);
     } else if hue_slot(&theme, a) == "lightHue" {
@@ -153,7 +155,7 @@ pub fn edit(store: Option<&dyn Storage>, command: &Value) -> Value {
     };
     match keep(store, &themes) {
         Ok(()) => json!({ "type": "theme_edited", "editor": editor_view(Some(&id), &name, &theme, a) }),
-        Err(e) => json!({ "type": "error", "message": format!("Couldn't save the colour: {e}") }),
+        Err(e) => json!({ "type": "error", "message": trf!("Couldn't save the colour: {e}", e) }),
     }
 }
 

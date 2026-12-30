@@ -1,4 +1,5 @@
 // A conversation's look; no theme is "Default". Mirrors @gryt/core's conversations/theme.ts, which makes the fixtures.
+use crate::lang::{Msg, msg, tr};
 use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -217,7 +218,7 @@ pub fn readable(colors: &[String]) -> Vec<String> {
 
 const COLLECTIONS: [&str; 10] = ["Gryt", "Owl", "Midnight", "Winter", "Spring", "Summer", "Autumn", "Nature", "Pastel", "Brands"];
 
-pub const ART_NOTE: &str = "These backgrounds are made with AI for now. We\u{2019}re working with an artist to replace them.";
+pub const ART_NOTE: Msg = msg("These backgrounds are made with AI for now. We\u{2019}re working with an artist to replace them.");
 
 pub struct Section {
     pub over: Option<&'static str>,
@@ -229,11 +230,11 @@ pub struct Section {
 // The theme list in the order both apps show it. Pattern themes aren't offered, but a chat can still wear one.
 pub fn sections() -> Vec<Section> {
     let of = |group: &str, collection: Option<&str>| presets().iter().chain(with_art()).filter(|p| p.group == group && (collection.is_none() || p.collection.as_deref() == collection)).collect();
-    let one = |over, title, group: &str, collection| Section { over, title, note: (group == "art").then_some(ART_NOTE), presets: of(group, collection) };
-    let mut out = vec![one(None, "Artwork", "art", None)];
-    out.extend(["Artwork", "Gradients"].into_iter().enumerate().map(|(i, c)| one((i == 0).then_some("On this computer only"), c, "local", Some(c))));
-    out.push(one(None, "Colours", "colours", None));
-    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some("App themes"), c, "app", Some(c))));
+    let one = |over, title, group: &str, collection| Section { over, title, note: (group == "art").then_some(tr(ART_NOTE)), presets: of(group, collection) };
+    let mut out = vec![one(None, tr("Artwork"), "art", None)];
+    out.extend(["Artwork", "Gradients"].into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("On this computer only")), c, "local", Some(c))));
+    out.push(one(None, tr("Colours"), "colours", None));
+    out.extend(COLLECTIONS.into_iter().enumerate().map(|(i, c)| one((i == 0).then_some(tr("App themes")), c, "app", Some(c))));
     out.retain(|s| !s.presets.is_empty());
     out
 }

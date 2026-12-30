@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use serde_json::Value;
 
 use crate::server_ring::Link;
@@ -23,10 +24,10 @@ pub struct Voice {
 
 pub fn voice_label(v: Voice) -> &'static str {
     match (v.live, v.muted, v.reconnecting) {
-        (false, _, true) => "Reconnecting to voice",
-        (false, _, false) => "Joining voice",
-        (true, true, _) => "In voice, muted",
-        (true, false, _) => "Connected to voice",
+        (false, _, true) => tr("Reconnecting to voice"),
+        (false, _, false) => tr("Joining voice"),
+        (true, true, _) => tr("In voice, muted"),
+        (true, false, _) => tr("Connected to voice"),
     }
 }
 
@@ -36,19 +37,19 @@ pub fn statuses(link: Link, starting: bool, awaiting: bool, voice: Option<Voice>
         out.push((voice_label(v), if v.live { Tone::Accent } else { Tone::Warning }));
     }
     if awaiting {
-        out.push(("Requested access", Tone::Warning));
+        out.push((tr("Requested access"), Tone::Warning));
     }
     if link == Link::Down && !starting && !awaiting {
-        out.push(("Can\u{2019}t reach it", Tone::Warning));
+        out.push((tr("Can\u{2019}t reach it"), Tone::Warning));
     }
     if link == Link::Reconnecting && !starting {
-        out.push(("Reconnecting", Tone::Warning));
+        out.push((tr("Reconnecting"), Tone::Warning));
     }
     if starting {
-        out.push(("Starting your server", Tone::Accent));
+        out.push((tr("Starting your server"), Tone::Accent));
     }
     if link == Link::Connecting && !starting {
-        out.push(("Connecting", Tone::Warning));
+        out.push((tr("Connecting"), Tone::Warning));
     }
     out
 }
@@ -80,7 +81,7 @@ pub fn in_voice_line(names: &[String]) -> String {
 pub fn duplicate_line(others: usize) -> Option<String> {
     match others {
         0 => None,
-        1 => Some("Also in your list under another address".into()),
+        1 => Some(tr("Also in your list under another address").into()),
         n => Some(format!("Also in your list under {n} other addresses")),
     }
 }

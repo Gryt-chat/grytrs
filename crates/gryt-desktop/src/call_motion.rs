@@ -148,6 +148,12 @@ pub fn fade(name: &str, on: bool, ms: f32, now: i64, ease: impl Fn(f32) -> f32) 
     })
 }
 
+// Puts a fade where a finger or the mouse left it, so letting go carries on from there.
+pub fn set_fade(name: &str, value: f32, now: i64) {
+    FADES.with(|f| f.borrow_mut().insert(name.to_string(), (true, value, now)));
+    keep_drawing(now);
+}
+
 // A CSS transition on one value: a new target starts from what's shown, and a first sight doesn't move.
 pub fn glide(name: &str, to: f32, ms: f32, now: i64, ease: impl Fn(f32) -> f32) -> f32 {
     GLIDES.with(|g| {

@@ -19,7 +19,25 @@ private func copy(_ write: (URL) throws -> Void, name: String, mime: String) -> 
     guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil, (try? write(url)) != nil else { return nil }
     let image = mime.hasPrefix("image/") ? UIImage(contentsOfFile: url.path) : nil
     let size = image.map { (Int($0.size.width * $0.scale), Int($0.size.height * $0.scale)) }
-    return StagedFile(file: OutgoingFile(path: url.path, name: name, mime: mime, width: size?.0, height: size?.1), preview: image)
+    return StagedFile(file: OutgoingFile(path: url.path, name: name, mime: mime, width: size?.0, height: size?.1, colours: image.flatMap(sixColours)), preview: image)
+}
+
+// What others see while the picture is on its way: three by two of it, or two by three when it's tall.
+private func sixColours(_ image: UIImage) -> [String?]? {
+    let (cols, rows) = image.size.width >= image.size.height ? (3, 2) : (2, 3)
+    var pixels = [UInt8](repeating: 0, count: 24)
+    let drawn: Bool = pixels.withUnsafeMutableBytes { bytes in
+        guard let c = CGContext(data: bytes.baseAddress, width: cols, height: rows, bitsPerComponent: 8, bytesPerRow: cols * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        c.interpolationQuality = .high
+        c.translateBy(x: 0, y: CGFloat(rows))
+        c.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(c)
+        image.draw(in: CGRect(x: 0, y: 0, width: cols, height: rows))
+        UIGraphicsPopContext()
+        return true
+    }
+    guard drawn else { return nil }
+    return stride(from: 0, to: 24, by: 4).map { pixels[$0 + 3] > 31 ? String(format: "#%02x%02x%02x", pixels[$0], pixels[$0 + 1], pixels[$0 + 2]) : nil }
 }
 
 // The picker deletes its file when the import returns, so the copy is made inside it.
@@ -105,7 +123,7 @@ struct StagedStrip: View {
                                         .overlay(Circle().strokeBorder(Theme.border))
                                 }
                                 .offset(x: 6, y: -6)
-                                .accessibilityLabel("Remove \(staged.file.name)")
+                                .accessibilityLabel(trf("Remove {name}", ["name": staged.file.name]))
                             }
                         }
                         .opacity(busy ? 0.5 : 1)

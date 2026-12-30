@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use gryt_core::dm_archive::{self, Archive, Archived, Content, Outboxed};
 use gryt_core::member_keys::{self, PinnedPeople};
 use gryt_core::history_chunks::Record;
+use gryt_core::peer_pins::{codes_match, codes_match_text, Decision, Pins};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, GroupPosition, LogEntry, MlsEvents, OwnDevice, OwnDeviceAdd, SealingMode, WelcomeDelivery, Wire};
 use gryt_core::pairing_history::{self, Noted};
 use gryt_core::push_client::{self, Registration, Relay};
@@ -14,7 +15,7 @@ use gryt_core::transport::Push;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage};
+use crate::storage::{install_id, load_peer_pins, load_push, save_peer_pin_changes, save_push, Storage, BACKUP_UNREACHABLE};
 
 // Which part of a history somebody wants: the newest, from a message they have, further back, or far enough to hold one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,6 +26,12 @@ pub struct Page {
     pub pictures: bool,
 }
 
+// What was uploaded for a group message: ids as they are, or ids with the keys that open them.
+pub enum GroupFiles {
+    Plain(Vec<String>),
+    Sealed(BTreeMap<String, serde_json::Value>),
+}
+
 pub enum Input {
     Ready { scope: String, me: String, mls: bool },
     Session(Event),
@@ -32,7 +39,9 @@ pub enum Input {
     Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
     Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
     Ids { conversation_id: String, done: std::sync::mpsc::Sender<HashSet<String>> },
-    GroupSend { conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool },
+    // Answers whether the files have to be sealed; a refused send answers with its own event and closes `sealed`.
+    GroupGate { conversation_id: String, id: String, plaintext_ok: bool, sealed: std::sync::mpsc::Sender<bool> },
+    GroupSend { conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool, files: Option<GroupFiles> },
     Mode { conversation_id: String, peer: String },
     History { conversation_id: String, page: Page },
     // Drops this device's copy of a message request that was deleted.
@@ -48,6 +57,8 @@ pub enum Input {
     Diagnose { conversation_id: String },
     RequestAdd { conversation_id: String },
     AskCopy { conversation_id: String, name: String },
+    Codes { peer: String },
+    CodesMatch { peer: String, name: String, code: String },
     SignDmPreview { key: [u8; 32] },
     GroupPositions { done: tokio::sync::oneshot::Sender<Vec<GroupPosition>> },
     HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<Record>> },
@@ -102,7 +113,16 @@ pub enum DmEvent {
     // Whether the server refused this device for the account's device limit, on each start.
     DeviceLimit(bool),
     Told(String),
+    Keys(BTreeMap<String, member_keys::MemberKeyState>),
+    Codes { peer: String, code: Option<String>, compared_at: Option<i64>, note: Option<String> },
     Error(String),
+}
+
+impl DmEvent {
+    fn codes(peer: String, code: Option<(String, Option<i64>)>, note: Option<String>) -> DmEvent {
+        let (code, compared_at) = code.map_or((None, None), |(code, at)| (Some(code), at));
+        DmEvent::Codes { peer, code, compared_at, note }
+    }
 }
 
 enum Inbound {
@@ -148,6 +168,8 @@ struct Running {
     pushed: std::collections::HashSet<(String, u64)>,
     host: String,
     key_states: BTreeMap<String, member_keys::MemberKeyState>,
+    listed: Vec<gryt_core::protocol::Member>,
+    own_key: (String, String),
     plaintext_ok: HashSet<String>,
     noting: Option<(String, std::sync::mpsc::Sender<Noted>)>,
 }
@@ -186,7 +208,11 @@ fn tag(seed: &[u8; SEED_BYTES]) -> String {
 }
 
 pub fn change_seed(store: &dyn Storage, seed: &[u8; SEED_BYTES], scopes: &[String]) -> Result<(), String> {
-    if store.seed()?.as_ref() == Some(seed) {
+    let kept = match store.seed() {
+        Err(e) if e == BACKUP_UNREACHABLE => None,
+        read => read?,
+    };
+    if kept.as_ref() == Some(seed) {
         store.put_seed(seed)?;
         for scope in scopes {
             let _ = store.delete(&key(scope, "removed"));
@@ -215,6 +241,35 @@ pub fn finish_reset(store: &dyn Storage) {
 }
 
 impl Running {
+    fn judge_keys<T>(&mut self, store: &dyn Storage, change: impl FnOnce(&mut Pins) -> T) -> Result<T, String> {
+        let p = &self.people;
+        let mut pins = p.pins.lock().unwrap();
+        let before = pins.clone();
+        let mut next = before.clone();
+        let done = change(&mut next);
+        let states = member_keys::evaluate(&mut next, &p.scope, None, None, &self.listed, Some(&p.me), now_ms());
+        if next != before {
+            *pins = save_peer_pin_changes(store, &before, &next)?;
+        }
+        drop(pins);
+        crate::let_in::store().set_keys(&self.host, &states);
+        self.key_states = states;
+        Ok(done)
+    }
+
+    fn code_with(&self, peer: &str) -> Option<(String, Option<i64>)> {
+        gryt_core::comparison_code::code_with((&self.own_key.0, &self.own_key.1), &self.key_states.get(peer)?.decision)
+    }
+
+    fn codes_match(&mut self, store: &dyn Storage, peer: &str, name: &str, code: &str) -> Result<(bool, String), String> {
+        let decision = self.key_states.get(peer).map(|k| k.decision.clone());
+        let shown = decision.as_ref().filter(|_| self.code_with(peer).is_some_and(|(now, _)| now == code)).and_then(Decision::shown_key).unwrap_or_default();
+        let scope = self.people.scope.clone();
+        let done = self.judge_keys(store, |pins| codes_match(pins, &scope, peer, decision.as_ref(), (&shown.0, &shown.1), now_ms()))?;
+        self.driver.retry_unattributed();
+        Ok((done.0 || done.1, codes_match_text(name, done)))
+    }
+
     fn note(&self, conversation_id: &str, id: &str, seq: u64, epoch: i64) {
         let Some((host, to)) = &self.noting else { return };
         let Some(m) = self.archive.messages(conversation_id).iter().find(|m| m.message_id == id) else { return };
@@ -399,6 +454,7 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     if requests != crate::dm_feeds::store().requests().len() {
                         out(DmEvent::Requested);
                     }
+                    out(DmEvent::Keys(r.key_states.clone()));
                     if listed {
                         r.flush(&*store, &seed, &device_name, &mut out).await;
                     }
@@ -526,9 +582,21 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                 Some(Input::Ids { conversation_id, done }) => {
                     let _ = done.send(running.as_ref().map(|r| r.archive.messages(&conversation_id).iter().map(|m| m.message_id.clone()).collect()).unwrap_or_default());
                 }
-                Some(Input::GroupSend { conversation_id, id, text, reply_to, plaintext_ok }) => {
+                Some(Input::GroupGate { conversation_id, id, plaintext_ok, sealed }) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::Failed { conversation_id, id, error: "not_ready".into() }); continue };
-                    out(group_send(r, &seed, &commands, conversation_id, id, text, reply_to, plaintext_ok));
+                    match group_gate(r, &seed, &conversation_id, &id, plaintext_ok) {
+                        Ok((decision, _)) => drop(sealed.send(matches!(decision, gryt_core::sealed_message::SealDecision::Seal(_)))),
+                        Err(event) => out(event),
+                    }
+                }
+                Some(Input::GroupSend { conversation_id, id, text, reply_to, plaintext_ok, files }) => {
+                    let Some(r) = running.as_mut() else { out(DmEvent::Failed { conversation_id, id, error: "not_ready".into() }); continue };
+                    let sent = group_gate(r, &seed, &conversation_id, &id, plaintext_ok).and_then(|(decision, keys)| {
+                        let (command, sealed) = group_command(&decision, &keys, &conversation_id, &text, reply_to, files).map_err(|error| DmEvent::Failed { conversation_id: conversation_id.clone(), id: id.clone(), error: error.into() })?;
+                        let _ = commands.send(command);
+                        Ok(DmEvent::GroupSent { conversation_id, id, sealed })
+                    });
+                    out(sent.unwrap_or_else(|event| event));
                 }
                 Some(Input::OwnDevices) => {
                     let Some(r) = running.as_mut() else { out(DmEvent::OwnDevices(Err(not_ready()))); continue };
@@ -560,6 +628,19 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
                     };
                     out(DmEvent::Told(text));
                 }
+                Some(Input::Codes { peer }) => {
+                    let code = running.as_ref().and_then(|r| r.code_with(&peer));
+                    out(DmEvent::codes(peer, code, None));
+                }
+                Some(Input::CodesMatch { peer, name, code }) => if let Some(r) = running.as_mut() {
+                    let note = match r.codes_match(&*store, &peer, &name, &code) {
+                        Ok((true, text)) => { out(DmEvent::Told(text)); None }
+                        Ok((false, text)) | Err(text) => Some(text),
+                    };
+                    out(DmEvent::Keys(r.key_states.clone()));
+                    let code = r.code_with(&peer);
+                    out(DmEvent::codes(peer, code, note));
+                },
                 Some(Input::SignDmPreview { key }) => {
                     let signed = running.as_ref().filter(|r| r.started).map(|r| {
                         let (device_id, sign_key) = (r.driver.device_id().to_string(), r.driver.sign_key());
@@ -629,41 +710,41 @@ pub async fn run(host: String, seed: [u8; 32], device_name: String, wire: Wire, 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn group_send(r: &mut Running, seed: &[u8; 32], commands: &UnboundedSender<Command>, conversation_id: String, id: String, text: String, reply_to: Option<String>, plaintext_ok: bool) -> DmEvent {
+fn group_gate(r: &mut Running, seed: &[u8; 32], conversation_id: &str, id: &str, plaintext_ok: bool) -> Result<(gryt_core::sealed_message::SealDecision, gryt_core::seed::DmKeyPair), DmEvent> {
     use gryt_core::sealed_message::{self as sm, SealDecision};
-    let Some(members) = r.people.members.lock().unwrap().get(&conversation_id).cloned() else {
-        return DmEvent::Failed { conversation_id, id, error: "unknown_conversation".into() };
-    };
-    let Ok(keys) = gryt_core::seed::dm_key_pair(seed, &r.people.scope) else {
-        return DmEvent::Failed { conversation_id, id, error: "no_key".into() };
-    };
+    let failed = |error: &str| DmEvent::Failed { conversation_id: conversation_id.into(), id: id.into(), error: error.into() };
+    let members = r.people.members.lock().unwrap().get(conversation_id).cloned().ok_or_else(|| failed("unknown_conversation"))?;
+    let keys = gryt_core::seed::dm_key_pair(seed, &r.people.scope).map_err(|_| failed("no_key"))?;
     let decision = sm::decide_for_members(members.iter().map(String::as_str), &r.key_states, Some((&r.people.me, keys.public_key)));
-    match &decision {
-        SealDecision::Plaintext(blocked) if !blocked.is_empty() => {
-            let mut who: Vec<String> = blocked.iter().map(|(m, b)| format!("{m}:{}", b.as_str())).collect();
-            who.sort();
-            let gate = format!("{conversation_id}::{}", who.join("|"));
-            if plaintext_ok {
-                r.plaintext_ok.insert(gate);
-            } else if !r.plaintext_ok.contains(&gate) {
-                let blocked = blocked.iter().map(|(m, b)| (m.clone(), b.as_str())).collect();
-                return DmEvent::GroupPlaintext { conversation_id, id, blocked };
-            }
-            let _ = commands.send(Command::Send { thread_id: None, conversation_id: conversation_id.clone(), text, reply_to, attachments: Vec::new() });
-            DmEvent::GroupSent { conversation_id, id, sealed: false }
+    if let SealDecision::Plaintext(blocked) = &decision {
+        let mut who: Vec<String> = blocked.iter().map(|(m, b)| format!("{m}:{}", b.as_str())).collect();
+        who.sort();
+        let gate = format!("{conversation_id}::{}", who.join("|"));
+        if plaintext_ok {
+            r.plaintext_ok.insert(gate);
+        } else if !blocked.is_empty() && !r.plaintext_ok.contains(&gate) {
+            let blocked = blocked.iter().map(|(m, b)| (m.clone(), b.as_str())).collect();
+            return Err(DmEvent::GroupPlaintext { conversation_id: conversation_id.into(), id: id.into(), blocked });
         }
-        SealDecision::Plaintext(_) => {
-            let _ = commands.send(Command::Send { thread_id: None, conversation_id: conversation_id.clone(), text, reply_to, attachments: Vec::new() });
-            DmEvent::GroupSent { conversation_id, id, sealed: false }
-        }
-        SealDecision::Seal(_) => match sm::seal_for_conversation(&text, &conversation_id, &keys, &decision, &BTreeMap::new()) {
-            Ok(Some(sealed)) => {
-                let _ = commands.send(Command::SendSealed { conversation_id: conversation_id.clone(), sealed, reply_to, attachments: Vec::new() });
-                DmEvent::GroupSent { conversation_id, id, sealed: true }
-            }
-            Ok(None) | Err(_) => DmEvent::Failed { conversation_id, id, error: "seal_failed".into() },
-        },
     }
+    Ok((decision, keys))
+}
+
+// Files uploaded one way never go out the other, even if a member's key changed meanwhile.
+fn group_command(decision: &gryt_core::sealed_message::SealDecision, keys: &gryt_core::seed::DmKeyPair, conversation_id: &str, text: &str, reply_to: Option<String>, files: Option<GroupFiles>) -> Result<(Command, bool), &'static str> {
+    use gryt_core::sealed_message::{self as sm, SealDecision};
+    let conversation = conversation_id.to_string();
+    let (plain, keyed) = match (decision, files) {
+        (_, None) => Default::default(),
+        (SealDecision::Plaintext(_), Some(GroupFiles::Plain(ids))) => (ids, BTreeMap::new()),
+        (SealDecision::Seal(_), Some(GroupFiles::Sealed(keyed))) => (Vec::new(), keyed),
+        _ => return Err("keys_changed"),
+    };
+    if let SealDecision::Plaintext(_) = decision {
+        return Ok((Command::Send { thread_id: None, conversation_id: conversation, text: text.into(), reply_to, attachments: plain }, false));
+    }
+    let sealed = sm::seal_for_conversation(text, conversation_id, keys, decision, &keyed).ok().flatten().ok_or("seal_failed")?;
+    Ok((Command::SendSealed { conversation_id: conversation, sealed, reply_to, attachments: keyed.into_keys().collect() }, true))
 }
 
 async fn push_register(store: &dyn Storage, p: &PushRequest, device: Option<(&str, &[u8; 32])>) -> Result<serde_json::Value, String> {
@@ -685,6 +766,7 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
         Err(_) => (Archive::default(), true),
     };
     let identity = crate::storage::identity_for(&**store, seed, scope)?;
+    let own_key = (identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&gryt_core::seed::dm_key_pair(seed, scope)?.public_key));
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let mut ids: member_keys::OwnIds = store.get(OWN_IDS_KEY).ok().flatten().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (other_identity, publish_refused) = match member_keys::id_to_sign(&mut ids, scope, &identity.public_jwk().thumbprint(), me) {
@@ -724,22 +806,15 @@ async fn open(host: &str, seed: &[u8; 32], device_name: &str, scope: &str, me: &
     });
     let driver = Driver::open(sealed.as_deref(), *seed, scope, device_name, me, wire.clone(), people.clone(), Box::new(Inbox(inbox)), save)?;
     let resume = archive.outbox.clone();
-    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), plaintext_ok: HashSet::new(), noting: None })
+    Ok(Running { driver, people, held: Vec::new(), archive, archive_damaged, removed, started: false, server_has_mls: false, waiting: Vec::new(), resume, other_identity, publish_refused, pushed: Default::default(), host: host.into(), key_states: BTreeMap::new(), listed: Vec::new(), own_key, plaintext_ok: HashSet::new(), noting: None })
 }
 
 async fn session_event(r: &mut Running, store: &dyn Storage, e: Event) -> Result<(), String> {
     let p = &r.people;
     match e {
         Event::Members(list) => {
-            let mut pins = p.pins.lock().unwrap();
-            let before = pins.clone();
-            let mut next = before.clone();
-            let states = member_keys::evaluate(&mut next, &p.scope, None, None, &list, Some(&p.me), now_ms());
-            if next != before {
-                *pins = save_peer_pin_changes(store, &before, &next)?;
-            }
-            crate::let_in::store().set_keys(&r.host, &states);
-            r.key_states = states;
+            r.listed = list;
+            r.judge_keys(store, |_| ())?;
         }
         Event::DirectMessages { conversations, .. } => {
             for c in conversations {
@@ -803,7 +878,7 @@ fn not_ready() -> (String, String) {
     ("not_ready".into(), "Encrypted messages aren't set up on this server yet.".into())
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -891,5 +966,25 @@ mod mode_tests {
             _ => refused("too_many_devices"),
         };
         assert_eq!(mode_after_ready(answer, true).await, mode("refused", "no_own_device"));
+    }
+}
+
+#[cfg(test)]
+mod group_file_tests {
+    use super::*;
+    use gryt_core::sealed_message::{Recipient, SealDecision};
+
+    #[test]
+    fn files_in_a_group_go_out_only_the_way_they_were_uploaded() {
+        let keys = gryt_core::seed::dm_key_pair(&std::array::from_fn::<u8, 32, _>(|i| i as u8), "scope").unwrap();
+        let seal = SealDecision::Seal(vec![Recipient { member_id: "me".into(), public_key: keys.public_key }]);
+        let plain = SealDecision::Plaintext(Vec::new());
+        let send = |decision: &SealDecision, files| group_command(decision, &keys, "c", "look", None, files);
+        let sealed = || Some(GroupFiles::Sealed(BTreeMap::from([("f1".to_string(), json!({ "key": "k" }))])));
+        let open = || Some(GroupFiles::Plain(vec!["f1".into()]));
+        assert!(matches!(send(&seal, sealed()), Ok((Command::SendSealed { attachments, sealed, .. }, true)) if attachments == ["f1"] && !sealed.contains("look")));
+        assert!(matches!(send(&plain, open()), Ok((Command::Send { attachments, .. }, false)) if attachments == ["f1"]));
+        assert!(matches!(send(&seal, None), Ok((Command::SendSealed { .. }, true))));
+        assert!(send(&seal, open()).is_err() && send(&plain, sealed()).is_err());
     }
 }

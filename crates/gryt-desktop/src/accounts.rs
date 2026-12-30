@@ -1,4 +1,6 @@
 // Each account on this PC keeps its files in a folder and its secrets under a keychain service of its own.
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -17,7 +19,7 @@ fn load(root: &Path) -> List {
 fn save(list: &List, root: &Path) -> Result<(), String> {
     let path = file(root);
     let saved = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::local_store::write_atomically(&path, &list.json().to_string()));
-    saved.map_err(|e| format!("Couldn't save your accounts: {e}"))
+    saved.map_err(|e| trf!("Couldn't save your accounts: {e}", e))
 }
 
 fn file(root: &Path) -> PathBuf {
@@ -63,7 +65,7 @@ pub fn service() -> String {
 }
 
 fn edit<T>(f: impl FnOnce(&mut List) -> T) -> Result<T, String> {
-    let root = crate::local_store::root().ok_or("No folder to keep your accounts in.")?;
+    let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
     let mut list = load(&root);
     let out = f(&mut list);
     save(&list, &root)?;
@@ -105,11 +107,11 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
 
 // Makes the folder only. The account shows up once `add` lists it, so a failed sign-in leaves nothing in the picker.
 pub fn make() -> Result<(String, String), String> {
-    let root = crate::local_store::root().ok_or("No folder to keep your accounts in.")?;
+    let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
     crate::local_store::flush();
     crate::user_store_file::flush();
     let id = gryt_core::accounts::new_id();
-    copy_settings(&folder(&root, &active()), &folder(&root, &id)).map_err(|e| format!("Couldn't make the account: {e}"))?;
+    copy_settings(&folder(&root, &active()), &folder(&root, &id)).map_err(|e| trf!("Couldn't make the account: {e}", e))?;
     let name = gryt_core::random_name::pick().to_string();
     with(&id, || {
         crate::user_store_file::set("nickname", json!(name));
@@ -124,7 +126,7 @@ pub fn add(entry: Entry) -> Result<(), String> {
 
 pub fn switch(id: &str, then: Option<&str>) -> Result<(), String> {
     if !edit(|l| l.switch(id, then))? {
-        return Err("That account isn't on this PC any more.".into());
+        return Err(tr("That account isn't on this PC any more.").into());
     }
     crate::local_store::flush();
     crate::user_store_file::flush();
@@ -135,7 +137,7 @@ pub fn switch(id: &str, then: Option<&str>) -> Result<(), String> {
     // Or coming back here within ten minutes would put you in the call you left.
     crate::run_state::quit();
     crate::crash::relaunch();
-    Err("Couldn't restart Gryt.".into())
+    Err(tr("Couldn't restart Gryt.").into())
 }
 
 pub fn take_then() -> Option<String> {
@@ -168,12 +170,12 @@ fn erase_files(root: &Path, id: &str) -> std::io::Result<()> {
 }
 
 fn erase(id: &str) -> Result<(), String> {
-    let root = crate::local_store::root().ok_or("No folder to keep your accounts in.")?;
+    let root = crate::local_store::root().ok_or(tr("No folder to keep your accounts in."))?;
     with(id, || {
         let _ = crate::account::sign_out_raw();
         crate::seed_store::erase()
     })?;
-    erase_files(&root, id).map_err(|e| format!("Couldn't remove all of it: {e}"))
+    erase_files(&root, id).map_err(|e| trf!("Couldn't remove all of it: {e}", e))
 }
 
 pub fn remove(id: &str) -> Result<(), String> {

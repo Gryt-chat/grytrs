@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::BTreeSet;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -67,20 +68,20 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
         .gap(px(14.0))
         .p(px(20.0))
         .rounded(px(t::radius_popup()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .child(
             div()
                 .text_size(px(18.0))
                 .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
-                .child(if made { gd::MADE_TITLE } else { gd::TITLE }),
+                .child(if made { tr(gd::MADE_TITLE) } else { tr(gd::TITLE) }),
         )
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(if made { gd::MADE_DESCRIPTION } else { gd::description(can_add) }),
+                .child(if made { tr(gd::MADE_DESCRIPTION) } else { gd::description(can_add) }),
         )
         .child(face_fields(&seed, picture, &conversation_id, field, cx));
 
@@ -95,7 +96,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .child(gd::ADD_LABEL),
+                        .child(tr(gd::ADD_LABEL)),
                 )
                 .child(
                     crate::ui::with_bar("group-add-list", div()
@@ -126,7 +127,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
             .children((!made).then(|| {
                 ui::button("group-leave", ui::Tone::Danger, ui::Size::Medium)
                     .flex_none()
-                    .child(crate::ui::lift(gd::LEAVE))
+                    .child(crate::ui::lift(tr(gd::LEAVE)))
                     .on_release(
                         cx.listener(move |this, _, _, cx| {
                             this.ask_leave_group(&leaving.clone());
@@ -137,7 +138,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
             .child(
                 ui::button("group-done", ui::Tone::Primary, ui::Size::Medium)
                     .flex_none()
-                    .child(crate::ui::lift(gd::DONE))
+                    .child(crate::ui::lift(tr(gd::DONE)))
                     .on_release(
                         cx.listener(|this, _, _, cx| {
                             this.finish_group_dialog(cx);
@@ -148,11 +149,7 @@ pub fn dialog(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx
     );
 
     Some(
-        crate::ui::backdrop("group-backdrop")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(crate::ui::backdrop_fill(0x06070ab8))
+        crate::ui::scrim("group-backdrop")
             .child(card)
             .into_any_element(),
     )
@@ -206,7 +203,7 @@ fn face_fields(
                         .child(
                             ui::button("group-pic", ui::Tone::Ghost, ui::Size::Small)
                                 .flex_none()
-                                .child(crate::ui::lift(gd::CHOOSE_PICTURE))
+                                .child(crate::ui::lift(tr(gd::CHOOSE_PICTURE)))
                                 .on_release(
                                     cx.listener(move |this, _, _, cx| choose_picture(this, conversation_id.clone(), cx)),
                                 ),
@@ -214,7 +211,7 @@ fn face_fields(
                         .children(has_icon.then(|| {
                             ui::button("group-egg", ui::Tone::Ghost, ui::Size::Small)
                                 .flex_none()
-                                .child(crate::ui::lift(gd::USE_THE_EGG))
+                                .child(crate::ui::lift(tr(gd::USE_THE_EGG)))
                         })),
                 )
                 .child(
@@ -234,14 +231,14 @@ fn face_fields(
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .child(gd::NAME_LABEL),
+                        .child(tr(gd::NAME_LABEL)),
                 )
                 .child(div().w_full().child(field.clone()))
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(gd::NAME_HINT),
+                        .child(tr(gd::NAME_HINT)),
                 ),
         )
         .into_any_element()
@@ -295,7 +292,7 @@ fn row(
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .child(gd::ALREADY_IN)
+                .child(tr(gd::ALREADY_IN))
         }))
         .when(!locked, |d| {
             d.on_release(
@@ -328,7 +325,7 @@ fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
     std::thread::spawn(move || {
         let sent = (|| -> Result<String, String> {
             let bytes = std::fs::read(&path).map_err(|_| "That file couldn't be read.".to_string())?;
-            let mime = crate::avatar_change::mime_of(&bytes).ok_or("That isn't a picture the server takes.")?;
+            let mime = crate::avatar_change::mime_of(&bytes).ok_or(tr("That isn't a picture the server takes."))?;
             let boundary = gryt_core::http::boundary();
             let form = gryt_core::http::multipart(&[], "file", "group.png", mime, &bytes, &boundary);
             let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
@@ -338,12 +335,12 @@ fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
                 .block_on(gryt_core::http::send("POST", &url, 64 * 1024, (!token.is_empty()).then_some(token.as_str()), Some(&body)))
                 .map_err(|e| e.to_string())?;
             if r.status == 404 {
-                return Err("This server needs an update before groups can have their own picture.".into());
+                return Err(tr("This server needs an update before groups can have their own picture.").into());
             }
             let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
             match data["fileId"].as_str() {
                 Some(id) if (200..300).contains(&r.status) => Ok(id.to_string()),
-                _ => Err(data["message"].as_str().unwrap_or("The server would not take that picture").to_string()),
+                _ => Err(data["message"].as_str().unwrap_or(tr("The server would not take that picture")).to_string()),
             }
         })();
         match sent {
