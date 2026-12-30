@@ -56,6 +56,7 @@ mod sealed;
 mod custom_emoji;
 mod moderation_pages;
 mod settings_form;
+mod webhooks;
 mod sidebar;
 #[cfg(test)]
 mod test_store;
@@ -474,7 +475,7 @@ impl GrytSession {
                 None => json!({ "type": "error", "message": "push_open needs a session with storage" }),
             }),
             (Some("join" | "channel_close" | "reconnect" | "send" | "dms" | "dm_open" | "friends" | "friend" | "friend_confirm" | "block" | "unblock" | "message_request" | "reachable" | "group_create" | "group_update" | "group_add" | "group_leave" | "dm_send" | "group_send" | "dm_mode" | "dm_history" | "dm_devices" | "dm_device_remove" | "dm_diagnose" | "dm_preview_sign" | "dm_ask" | "approve_deny" | "push_register" | "push_unregister" | "contact_prefs" | "edit" | "delete" | "report_message" | "pin" | "pins" | "history_older" | "history_newer" | "history_around" | "history_present" | "poll_vote" | "poll" | "react" | "quick_reactions" | "emoji_picker" | "emoji_search" | "mention_candidates" | "unread" | "owner_tour_seen" | "mark_read" | "hide_muted" | "notify_menu" | "typing" | "search" | "voice_join" | "voice_leave" | "voice_mute" | "call_ring" | "call_decline" | "call_cancel" | "dm_theme_set" | "theme_wear" | "set_picture" | "open_file" | "file_link" | "member_card" | "channel_poster" | "channel_save" | "channel_delete" | "thread_start" | "thread_fetch" | "thread_close" | "thread_status" | "thread_tags" | "forum_filter" | "forum_create" | "scope_open" | "scope_choose" | "scope_role" | "scope_cell" | "scope_save" | "scope_follow"), None) => Some(json!({ "type": "error", "message": "not connected" })),
-            (Some(kind), None) if admin::COMMANDS.contains(&kind) || readme::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
+            (Some(kind), None) if admin::COMMANDS.contains(&kind) || webhooks::COMMANDS.contains(&kind) || readme::COMMANDS.contains(&kind) => Some(json!({ "type": "error", "message": "not connected" })),
             (Some("cloud_usage"), Some(l)) => {
                 if l.state.lock().expect("state").is_owner && gryt_core::cloud::is_cloud_host(&l.host) {
                     account::cloud_usage(l.host.clone(), self.storage.clone(), self.events.clone());
@@ -485,6 +486,7 @@ impl GrytSession {
             }
             (Some("emoji_admin" | "emoji_stage" | "emoji_rename"), Some(l)) => custom_emoji::admin(l, &self.events, &command),
             (Some("definitions" | "save_definition" | "save_template"), Some(l)) => definitions::handle(&l.commands, &l.state, &command),
+            (Some(kind), Some(l)) if webhooks::COMMANDS.contains(&kind) || kind == "settings_page" && command["value"] == "webhooks" => webhooks::run(&l.upload, &l.state, &self.events, &command),
             (Some(kind), Some(l)) if admin::COMMANDS.contains(&kind) => admin::handle(&l.commands, &l.state, &command),
             (Some("join"), Some(l)) => match text("conversation_id") {
                 Some(id) => {

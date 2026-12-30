@@ -9,11 +9,12 @@ use serde_json::{json, Value};
 use crate::settings_form::{note, section};
 
 // The pages that ask the server for their contents, where the phones have a row for them.
-const PAGES: [(&str, &str, &str); 4] = [
+const PAGES: [(&str, &str, &str); 5] = [
     ("reports", rp::TITLE, "Messages and people somebody reported"),
     ("waiting", "Waiting", "People asking to be let in"),
     ("audit", "Audit log", "What moderators and admins have done"),
     ("bots", "Bots", "Which bots are here, and what they may do"),
+    ("webhooks", "Webhooks", "Links that let other services post here"),
 ];
 
 pub fn rows(st: &ServerState) -> Vec<Value> {
@@ -32,16 +33,16 @@ pub fn load(value: &str) -> Option<Command> {
     }
 }
 
-fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
+pub fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
     let (value, label, hint) = PAGES.iter().find(|(v, ..)| *v == value).expect("a page of ours");
     json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": label, "hint": hint, "sections": sections } })
 }
 
-fn cards(title: &str, cards: Vec<Value>) -> Value {
+pub fn cards(title: &str, cards: Vec<Value>) -> Value {
     json!({ "title": title, "parts": [], "cards": cards })
 }
 
-fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, String, &str)>) -> Value {
+pub fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, String, &str)>) -> Value {
     json!({ "label": label, "danger": danger, "command": command, "confirm": confirm.map(|(title, text, label)| json!({ "title": title, "text": text, "label": label })) })
 }
 
@@ -160,7 +161,7 @@ pub fn bots(st: &ServerState, toast: Option<String>) -> Value {
             lines.extend(more.then(|| json!({ "text": null, "note": format!("It keeps: {}", b::granted_line(&bot.granted)) })));
             let switches: Vec<Value> = wanted.iter().map(|p| permission(bot, p, ticked.is_some_and(|t| t.contains(p)))).collect();
             let title = if more { format!("{}{}", bot.nickname, b::WANTS_MORE) } else { bot.nickname.clone() };
-            json!({ "id": format!("ask-{}", bot.registration_id), "title": title, "chips": [], "lines": lines, "switches": switches, "actions": [act(b::APPROVE, false, ask("bot_approve", bot), None), act(b::DECLINE, true, ask("bot_decline", bot), None)] })
+            json!({ "id": format!("ask-{}", bot.registration_id), "title": title, "chips": [], "lines": lines, "parts": switches, "actions": [act(b::APPROVE, false, ask("bot_approve", bot), None), act(b::DECLINE, true, ask("bot_decline", bot), None)] })
         })
         .collect();
     let answered: Vec<Value> = list
@@ -256,8 +257,8 @@ mod tests {
         st.apply_bots(vec![bot("new", "pending", json!(["read_messages", "send_messages"]), json!([]), json!([])), bot("old", "approved", json!([]), json!(["read_messages"]), json!(["kick_members"]))], Policy::Request);
         let shown = bots(&st, None)["page"]["sections"].clone();
         assert_eq!((shown[2]["cards"].as_array().unwrap().len(), shown[3]["cards"].as_array().unwrap().len()), (2, 1));
-        assert_eq!(shown[2]["cards"][0]["switches"][1]["on"], true);
-        assert!(tick(&mut st, &shown[2]["cards"][0]["switches"][1]["command"]).is_some());
+        assert_eq!(shown[2]["cards"][0]["parts"][1]["on"], true);
+        assert!(tick(&mut st, &shown[2]["cards"][0]["parts"][1]["command"]).is_some());
         assert!(tick(&mut st, &json!({ "id": "new", "permission": "manage_server" })).is_none());
         let sent = |st: &ServerState, c: &Value| match decide(st, c) { Some(Command::DecideBot { permissions, rank, approved, .. }) => (permissions, rank, approved), _ => panic!("an answer") };
         assert_eq!(sent(&st, &shown[2]["cards"][0]["actions"][0]["command"]), (vec!["read_messages".to_string()], None, true));
