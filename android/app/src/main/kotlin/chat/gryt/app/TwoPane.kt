@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
+import chat.gryt.core.trn
 
 private const val TWO_PANE_MIN_WIDTH = 640
 private const val MEMBERS_COLUMN_MIN_WIDTH = 1100
@@ -196,7 +198,7 @@ fun UnreadPill(count: Int, mentions: Int = 0) {
     val c = colors
     val shown = if (mentions > 0) mentions else count
     val capped = if (shown > 9) "9+" else "$shown"
-    val label = if (mentions > 0) (if (mentions == 1) "1 mention" else "$mentions mentions") else "$count unread"
+    val label = if (mentions > 0) (trn(mentions, "{count} mention", "{count} mentions")) else trf("{count} unread", "count" to count)
     Box(
         Modifier.height(20.dp).widthIn(min = 20.dp).clip(RoundedCornerShape(Radius.full)).background(c.accent).semantics { contentDescription = label }
             .padding(horizontal = 6.dp),

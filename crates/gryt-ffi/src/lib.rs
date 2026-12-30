@@ -437,7 +437,10 @@ impl GrytSession {
             (Some("guide_owl"), _) => Some(tour::owl(&command)),
             (Some("tour_place"), _) => Some(tour::placed(&command)),
             (Some("dm_themes"), _) => Some(dm_theme::open(&self.events)),
-            (Some("theme_store"), _) => dm_theme::store(&command),
+            (Some("theme_store"), _) => {
+                *LANG_EVENTS.lock().expect("language events") = Some(self.events.clone());
+                dm_theme::store(&command)
+            }
             (Some("dm_art"), _) => dm_theme::art(&self.events, &command),
             (Some("theme_make"), _) => Some(dm_theme::make(&command)),
             (Some("theme_turn"), _) => dm_theme::turn(&self.events, &command),
@@ -1584,14 +1587,29 @@ pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, 
     video::send(&session.video, track, keyframe != 0, unsafe { std::slice::from_raw_parts(data, len) })
 }
 
+// Whoever hears that a language arrived, asks gryt_lang again.
+static LANG_EVENTS: Mutex<Option<Events>> = Mutex::new(None);
+
 #[unsafe(no_mangle)]
 pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
     let Some(ask) = parse(request_json) else { return std::ptr::null_mut() };
     let system: Vec<String> = ask["system"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let unfinished = ask["unfinished"].as_bool().unwrap_or(false);
-    let code = lang::set(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished);
+    if let Some(dir) = ask["dir"].as_str() {
+        gryt_core::packs::open_first(std::path::Path::new(dir));
+    }
+    let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, || {
+        if let Some(events) = LANG_EVENTS.lock().expect("language events").as_ref() {
+            push(events, json!({ "type": "language" }));
+        }
+    });
+    let getting = match lang::download::getting() {
+        lang::download::Getting::Nothing => None,
+        lang::download::Getting::Now => Some("now"),
+        lang::download::Getting::Failed => Some("failed"),
+    };
     let languages: Vec<Value> = lang::available(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
-    let answer = json!({ "code": code, "languages": languages, "lines": lang::lines() });
+    let answer = json!({ "code": code, "languages": languages, "getting": getting, "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 

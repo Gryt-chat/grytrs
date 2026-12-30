@@ -47,7 +47,7 @@ struct ModerationSheet: View {
     @State private var duration = "permanent"
     @State private var deleteContent = true
 
-    private static let durations = [("1h", "1 hour"), ("1d", "1 day"), ("7d", "7 days"), ("30d", "30 days"), ("permanent", msg("Permanent"))]
+    private static let durations = [("1h", msg("1 hour")), ("1d", msg("1 day")), ("7d", msg("7 days")), ("30d", msg("30 days")), ("permanent", msg("Permanent"))]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -110,7 +110,7 @@ struct ModerationSheet: View {
                 Text(tr("Duration")).font(Theme.font(13, 600)).foregroundStyle(Theme.text)
                 Spacer()
                 Picker(tr("Duration"), selection: $duration) {
-                    ForEach(Self.durations, id: \.0) { Text($0.1).tag($0.0) }
+                    ForEach(Self.durations, id: \.0) { Text(tr($0.1)).tag($0.0) }
                 }
                 .pickerStyle(.menu).tint(Theme.text)
             }
@@ -119,7 +119,7 @@ struct ModerationSheet: View {
                 Text(tr("Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them."))
                     .font(Theme.font(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
-            AdminField(label: trf("Type {name} to confirm", ["name": target.name]), text: $phrase)
+            AdminField(label: trf("Type {phrase} to confirm", ["phrase": target.name]), text: $phrase)
         case .report:
             AdminField(label: tr("What happened?"), text: $reason, placeholder: tr("Following me between channels and repeating it after I asked them to stop"))
             Text("\(reason.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count)/1000").font(Theme.font(12)).foregroundStyle(Theme.muted)
@@ -147,7 +147,7 @@ struct BansScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let bans = connection.bans, bans.loaded {
-                        Text(bans.bans.count == 1 ? tr("1 ban") : "\(bans.bans.count) bans").font(Theme.font(14, 600)).foregroundStyle(Theme.text)
+                        Text(trn(bans.bans.count, "{count} ban", "{count} bans")).font(Theme.font(14, 600)).foregroundStyle(Theme.text)
                         if bans.bans.isEmpty { Text(tr("Nobody is banned from this server.")).font(Theme.font(14)).foregroundStyle(Theme.muted) }
                         ForEach(bans.bans) { row($0) }
                     } else {
@@ -166,7 +166,7 @@ struct BansScreen: View {
     private func row(_ ban: Ban) -> some View {
         let who = ban.nickname.flatMap { $0.isEmpty ? nil : $0 } ?? ban.id
         let when = ban.createdMs.map { Date(timeIntervalSince1970: $0 / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Lang.locale)) } ?? ""
-        let length = ban.expiresMs.map { "until " + Date(timeIntervalSince1970: $0 / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Lang.locale)) } ?? "permanent"
+        let length = ban.expiresMs.map { trf("until {date}", ["date": Date(timeIntervalSince1970: $0 / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Lang.locale))]) } ?? tr("permanent")
         return AdminCard {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -177,12 +177,12 @@ struct BansScreen: View {
                             .overlay(Capsule().strokeBorder(ban.expiresMs == nil ? Theme.danger : Theme.border))
                     }
                     if let reason = ban.reason, !reason.isEmpty { Text(reason).font(Theme.font(12)).foregroundStyle(Theme.text) }
-                    Text(trf("{when} · by {by}", ["when": when, "by": ban.by])).font(Theme.font(12)).foregroundStyle(Theme.muted)
+                    Text(trf("{when} · by {actor}", ["when": when, "actor": ban.by])).font(Theme.font(12)).foregroundStyle(Theme.muted)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 GrytButton(title: tr("Unban"), tone: .neutral, size: .small) { connection.ask(.unban(grytUserId: ban.id)) }
-                    .accessibilityLabel(trf("Unban {who}", ["who": who]))
+                    .accessibilityLabel(trf("Unban {name}", ["name": who]))
             }
         }
     }

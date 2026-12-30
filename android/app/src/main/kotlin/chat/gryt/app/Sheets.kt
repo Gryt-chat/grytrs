@@ -203,7 +203,7 @@ private fun serverActions(shell: Shell, server: JoinedServer): List<Action> {
         Action(trf("Leave {name}", "name" to name), Icon.DoorOpenFill, danger = true) {
             shell.sheet = Sheet(
                 trf("Leave {name}?", "name" to name),
-                trf("{host}\n\nIt goes off your list. You will need an invite to come back, unless the server lets anyone join.", "host" to server.host),
+                "${server.host}\n\n" + tr("It goes off your list. You will need an invite to come back, unless the server lets anyone join."),
                 listOf(SheetOption(tr("Leave"), destructive = true) {
                     shell.leave(server.host)
                     shell.switcherOpen = false
@@ -311,7 +311,7 @@ fun AddServerSheet(shell: Shell) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Txt(found.name, c.text, 14.sp, Modifier.weight(1f), weight = FontWeight.W600)
-                    Txt(if (added) trf("{addr} · already added", "addr" to found.addr) else found.addr, c.muted, 12.sp)
+                    Txt(if (added) trf("{address} · already added", "address" to found.addr) else found.addr, c.muted, 12.sp)
                 }
             }
             if (shell.looking && shell.lanServers.isEmpty()) {

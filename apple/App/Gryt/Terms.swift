@@ -22,9 +22,9 @@ struct TermsPrompt: View {
         .sheetLook()
     }
 
-    private static let agree: AttributedString = {
-        var words = (try? AttributedString(markdown: tr("Please agree to the [Terms of Use](https://gryt.chat/terms) and the [Community Guidelines](https://gryt.chat/community-guidelines)."))) ?? AttributedString(tr("Please agree to the Terms of Use and the Community Guidelines."))
+    private static var agree: AttributedString {
+        var words = (try? AttributedString(markdown: trf("Please agree to the {terms} and the {guidelines}.", ["terms": "[\(tr("Terms of Use"))](https://gryt.chat/terms)", "guidelines": "[\(tr("Community Guidelines"))](https://gryt.chat/community-guidelines)"]))) ?? AttributedString("")
         for run in words.runs where run.link != nil { words[run.range].underlineStyle = .single }
         return words
-    }()
+    }
 }

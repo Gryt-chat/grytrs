@@ -86,7 +86,7 @@ fun ThemeScreen(shell: Shell) {
             groups.forEach { group ->
                 val shown = group.name in open
                 val yours = group.name == YOURS
-                item { Box(apart) { CollectionLabel(group.name, group.note, group.themes.map { it.accent }, shown) { open = if (shown) open - group.name else open + group.name } } }
+                item { Box(apart) { CollectionLabel(if (yours) tr(YOURS) else group.name, group.note, group.themes.map { it.accent }, shown) { open = if (shown) open - group.name else open + group.name } } }
                 if (shown) items(group.themes) { entry ->
                     Box(Modifier.padding(top = space(1))) {
                         ThemeRow(

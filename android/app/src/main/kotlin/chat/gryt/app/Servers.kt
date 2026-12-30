@@ -23,11 +23,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.Lang
+import chat.gryt.core.trf
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -803,7 +805,7 @@ class ServerConnection(val server: JoinedServer, private val scope: CoroutineSco
             ringing = null
             onRingEnded(it.conversationId, null)
         }
-        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, UNREACHABLE)
+        if (status != ConnectionStatus.Ready || gaveUp) status = ConnectionStatus.Error(null, tr(UNREACHABLE))
     }
 
     private fun apply(event: JSONObject) {
@@ -1194,6 +1196,13 @@ fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString
 
 private fun JSONObject?.counts(): Map<String, Int> = this?.keys()?.asSequence()?.associateWith { optInt(it) }.orEmpty()
 
+private fun themesDir(context: Context) = File(context.cacheDir, "themes").path
+
+fun setLanguage(context: Context, code: String = context.getSharedPreferences("gryt", Context.MODE_PRIVATE).getString("gryt.language", null) ?: "system"): Boolean {
+    val phone = android.content.res.Resources.getSystem().configuration.locales
+    return Lang.set(code, List(phone.size()) { phone[it] }, themesDir(context), context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+}
+
 enum class Tab { Server, Messages, Notifications, You }
 
 data class OwnDevice(val id: String, val name: String?, val thisDevice: Boolean)
@@ -1227,6 +1236,10 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     private val storage = DeviceStorage(context)
     val sealedDir: String = java.io.File(context.cacheDir, "sealed").path
     private val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    var languageGetting by mutableStateOf<String?>(null)
+        private set
+    var languageCame by mutableIntStateOf(0)
+        private set
     init { speak(prefs.getString("gryt.language", null) ?: "system") }
     private val dev = DevSettings(
         intent.getStringExtra("GRYT_DEV_SEED"),
@@ -1378,8 +1391,8 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     // Android puts its own default locale back when the phone's settings change, so every start of the screen says it again.
     fun speak(code: String = language) {
-        val phone = android.content.res.Resources.getSystem().configuration.locales
-        Lang.set(code, List(phone.size()) { phone[it] }, debuggable)
+        if (setLanguage(context, code)) languageCame++
+        languageGetting = Lang.getting
     }
 
     fun pickAppearance(value: String) {
@@ -1791,7 +1804,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         val current = you
         scope.launch(Dispatchers.Main) { current.events.collect(::applyYou) }
         dev.nickname?.let(::named) ?: you.send(JSONObject(mapOf("type" to "profile")))
-        val store = { you.send(JSONObject(mapOf("type" to "theme_store", "dir" to File(context.cacheDir, "themes").path))) }
+        val store = { you.send(JSONObject(mapOf("type" to "theme_store", "dir" to themesDir(context)))) }
         // Only a theme you wear has to be there for the first frame.
         themeId?.let { store(); you.send(JSONObject(mapOf("type" to "theme", "id" to it))) }
         scope.launch(Dispatchers.Default) { runCatching {
@@ -1805,6 +1818,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
 
     private fun applyYou(e: JSONObject) {
         when (e.optString("type")) {
+            "language" -> speak()
             "event_overflow" -> {
                 show(tr("Refreshing account settings"), tr("Check pending changes."))
                 you.close()
@@ -2031,7 +2045,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
         }
         approving = true
         val session = pairing
-        askOwner("Link ${link?.device ?: "this device"}") { ok ->
+        askOwner(link?.device?.let { trf("Link {device}", "device" to it) } ?: tr("Link this device")) { ok ->
             if (session !== pairing || link?.phase != "confirming") return@askOwner
             approving = false
             if (!ok) return@askOwner show(tr("Not linked yet"), tr("Unlock to approve it, or tap They don't match."))

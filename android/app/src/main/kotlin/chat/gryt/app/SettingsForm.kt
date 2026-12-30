@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -332,7 +333,7 @@ private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, titl
             LaunchedEffect(typing) { if (!typing) done() }
             val limit = p.optInt("limit", Int.MAX_VALUE)
             val field = @Composable {
-                AdminField(label, text, p.optString("placeholder"), number = p.getString("kind") == "number", lines = p.getString("kind") == "lines", count = if (p.getString("kind") == "lines" && p.has("limit")) "${text.length} of $limit" else "", done = { done() }) {
+                AdminField(label, text, p.optString("placeholder"), number = p.getString("kind") == "number", lines = p.getString("kind") == "lines", count = if (p.getString("kind") == "lines" && p.has("limit")) trf("{number} of {total}", "number" to text.length, "total" to limit) else "", done = { done() }) {
                     text = it.take(limit)
                     if (live) save(text)
                 }
