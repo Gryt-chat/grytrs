@@ -8,5 +8,6 @@
   "PrintingEnabled": false,
   "DefaultGeolocationSetting": 2,
   "DefaultNotificationsSetting": 2,
-  "MetricsReportingEnabled": false
+  "MetricsReportingEnabled": false,
+  "CommandLineFlagSecurityWarningsEnabled": false
 }
