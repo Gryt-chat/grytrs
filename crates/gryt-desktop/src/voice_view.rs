@@ -238,7 +238,7 @@ pub fn panel(
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.when(!page_fills, |d| d.child(fullscreen_label(&name, &server, here.len(), shown)))
                         } else {
-                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx)), (connected && !popout && width < CORNER_FULLSCREEN_MIN).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
+                            d.child(header(&name, &view.http_base(), here.len(), text_chat.then(|| text_chat_button(&name, open, cx)), (connected && !popout && !corner_fits(view, width)).then(|| crate::shared_browser::call_button(view, true, cx)).flatten()))
                         }
                     })
                     .children(alone_bar(view, cx))
@@ -251,7 +251,7 @@ pub fn panel(
                             .min_h(px(0.0))
                             .child(body)
                             .children((connected && !popout).then(|| {
-                                let controls = bar(view, width >= CORNER_FULLSCREEN_MIN, if page_fills { 1.0 } else { shown }, cx);
+                                let controls = bar(view, corner_fits(view, width), if page_fills { 1.0 } else { shown }, cx);
                                 // Over a page that fills the screen, the call's buttons only come out from under the pointer.
                                 if page_fills { div().id("call-over-page").absolute().bottom_0().left_0().right_0().h(px(voice_layout::CONTROLS_HEIGHT)).opacity(0.0).hover(|s| s.opacity(1.0)).child(controls).into_any_element() } else { controls }
                             })),
@@ -1689,7 +1689,18 @@ fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
         .into_any_element()
 }
 
-const CORNER_FULLSCREEN_MIN: f32 = 424.0;
+// Widths from bar_button (44), call_devices::split (74) and the three 32 px corner buttons.
+fn corner_fits(view: &Shared, width: f32) -> bool {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    let camera = view.may_here("share_video") || crate::camera::running();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    let camera = false;
+    let sharing = crate::share_ui::screen_state().is_some();
+    let splits = 2 + camera as usize;
+    let singles = 1 + (view.may_here("share_screen") || sharing) as usize + (cfg!(windows) && sharing) as usize + crate::shared_browser::shows_call_button(view) as usize;
+    let controls = splits as f32 * 74.0 + singles as f32 * 44.0 + (splits + singles - 1) as f32 * 6.0 + if t::cupertino() { 12.0 } else { 0.0 };
+    width + 24.0 >= 24.0 + controls + 12.0 + 3.0 * 32.0 + 2.0 * 8.0 + 24.0
+}
 
 fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
     let toggle = cx.listener(move |this, _, window, cx| {
@@ -1734,6 +1745,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
     // The browser has these on its own bar.
     let browser = browser_is_big();
     let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    let fits = corner;
     let corner = corner && !fullscreen;
     let right = if corner && !browser {
         let pop = ui::icon_button("voice-popout", ui::Tone::Neutral, ui::Size::XSmall)
@@ -1744,9 +1756,9 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 crate::call_popout::open(this, cx);
                 cx.notify();
             }));
-        Some(div().absolute().right(px(24.0)).bottom(px(20.0)).flex().gap_2().children(toggle).child(pop).child(fullscreen_button(false, cx)))
+        Some(div().flex().gap_2().children(toggle).child(pop).child(fullscreen_button(false, cx)))
     } else {
-        toggle.map(|t| div().absolute().right(px(24.0)).bottom(px(20.0)).child(t))
+        toggle.map(|t| div().child(t))
     };
     div()
         .absolute()
@@ -1755,10 +1767,10 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .right(px(-12.0))
         .flex()
         .items_end()
-        .justify_center()
-        .gap_3()
         .py_3()
         .opacity(shown)
+        // Two equal halves keep the controls centred until the corner buttons need the room.
+        .child(div().flex_1().min_w(px(0.0)).pl(px(24.0)))
         .child(
             div()
                 .flex()
@@ -1815,7 +1827,7 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                 .children(crate::share_ui::button(view.may_here("share_screen"), cx))
                 .children(crate::share_ui::audio_button(cx))
                 // A narrow call has no room for a sixth button, so there it sits in the header.
-                .children(corner.then(|| crate::shared_browser::call_button(view, false, cx)).flatten())
+                .children(fits.then(|| crate::shared_browser::call_button(view, false, cx)).flatten())
                 .child(bar_button(
                     "call-leave",
                     if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },
@@ -1828,8 +1840,8 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
                     }),
                 )),
         )
-        .children(fullscreen.then(|| fullscreen_button(true, cx)))
-        .children(right)
+        .children(fullscreen.then(|| div().flex_none().ml_3().child(fullscreen_button(true, cx))))
+        .child(div().flex_1().flex().justify_end().pl_3().pr(px(24.0)).pb(px(8.0)).children(right))
         .into_any_element()
 }
 
