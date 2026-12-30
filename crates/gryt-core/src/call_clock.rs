@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::tr;
 
 pub fn call_clock(seconds: i64) -> String {
@@ -20,7 +21,7 @@ pub fn elapsed(since: Option<i64>, now_ms: i64) -> i64 {
 
 pub fn capsule_line(live: bool, seconds: i64) -> String {
     if live {
-        format!("In a call \u{b7} {}", call_clock(seconds))
+        trf!("In a call \u{b7} {time}", time = call_clock(seconds))
     } else {
         tr("Connecting\u{2026}").to_string()
     }

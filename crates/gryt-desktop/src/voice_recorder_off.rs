@@ -6,7 +6,7 @@ pub struct Engine;
 
 impl Engine {
     pub fn start(_: &std::path::Path, _: &str) -> Result<Engine, String> {
-        Err("not on this system yet".into())
+        Err(gryt_core::lang::tr("not on this system yet").into())
     }
 
     pub fn db(&self) -> f64 {

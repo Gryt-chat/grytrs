@@ -84,7 +84,7 @@ pub async fn upload_avatar(base: &str, token: &str, name: &str, mime: &str, byte
     let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
     match data["fileId"].as_str() {
         Some(id) if (200..300).contains(&r.status) => Ok(id.to_string()),
-        _ => Err(data["message"].as_str().filter(|m| !m.is_empty()).map_or_else(failed, str::to_string)),
+        _ => Err(data["message"].as_str().filter(|m| !m.is_empty()).map_or_else(failed, crate::lang::server)),
     }
 }
 

@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::sync::{Mutex, OnceLock};
 
@@ -190,7 +191,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
             }))
             .into_any_element();
     }
-    let subtitle = format!("{} \u{b7} Opens in your browser", provider.name);
+    let subtitle = trf!("{site} \u{b7} Opens in your browser", site = provider.name);
     let overlay_title = plays_here.then(|| title.clone());
     let r = if plays_here { px(t::radius_md()) } else { t::inner(t::radius_md()) };
     container(large)

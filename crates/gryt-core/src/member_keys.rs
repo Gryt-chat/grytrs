@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -20,9 +21,9 @@ pub struct MemberKeyState {
 
 impl MemberKeyState {
     pub fn key_conflict(&self) -> bool {
-        matches!(&self.decision, Decision::Claimed { .. } | Decision::Conflict { .. }) || matches!(&self.decision, Decision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
+        matches!(&self.decision, Decision::Claimed { .. } | Decision::Conflict { .. }) || matches!(&self.decision, Decision::Unusable(r) if r == tr(peer_pins::KEY_CONFLICT))
             || matches!(&self.person_key, PersonDecision::Claimed { .. } | PersonDecision::Conflict { .. })
-            || matches!(&self.person_key, PersonDecision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
+            || matches!(&self.person_key, PersonDecision::Unusable(r) if r == tr(peer_pins::KEY_CONFLICT))
     }
 }
 
@@ -80,7 +81,7 @@ pub fn evaluate(pins: &mut Pins, scope: &str, own_key: Option<[u8; 32]>, own_per
 
 pub type OwnIds = BTreeMap<String, String>;
 
-pub const ID_CHANGED: &str = "This server now says you're a different member than before, so this device won't sign new keys for you there. Your messages still open. If you moved a guest to your account on another device, sign out and back in here.";
+pub const ID_CHANGED: Msg = msg("This server now says you're a different member than before, so this device won't sign new keys for you there. Your messages still open. If you moved a guest to your account on another device, sign out and back in here.");
 
 const SIGNED_IN: &str = "signedInAt";
 
@@ -103,7 +104,7 @@ pub fn note_guest_claim(own_ids: &mut OwnIds, scope: &str) {
 
 pub fn id_to_sign(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &str) -> Result<OwnMemberId, String> {
     if me.is_empty() {
-        return Err("This server hasn't said which member this device is yet, so it won't publish its keys here.".into());
+        return Err(tr("This server hasn't said which member this device is yet, so it won't publish its keys here.").into());
     }
     let (key, used) = (format!("{scope} {thumbprint}"), format!("used {scope}"));
     let prev_key = format!("prev {key}");
@@ -115,7 +116,7 @@ pub fn id_to_sign(own_ids: &mut OwnIds, scope: &str, thumbprint: &str, me: &str)
     }
     if let Some(pinned) = own_ids.get(&key).cloned().filter(|p| p != me) {
         if !may_change {
-            return Err(ID_CHANGED.into());
+            return Err(tr(ID_CHANGED).into());
         }
         match carry {
             true => own_ids.insert(prev_key.clone(), pinned),
@@ -469,7 +470,7 @@ mod tests {
         assert!(ids.is_empty());
         assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(id("u1", None)));
         assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(id("u1", None)));
-        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u2").unwrap_err(), ID_CHANGED);
+        assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u2").unwrap_err(), tr(ID_CHANGED));
         assert_eq!(id_to_sign(&mut ids, SCOPE, "t1", "u1"), Ok(id("u1", None)));
         assert_eq!(id_to_sign(&mut ids, SCOPE, "t2", "u2"), Ok(id("u2", None)));
         assert_eq!(id_to_sign(&mut ids, "srv:other", "t1", "u3"), Ok(id("u3", None)));

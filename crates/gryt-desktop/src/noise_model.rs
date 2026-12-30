@@ -81,7 +81,7 @@ pub fn load() {
     }
     std::thread::spawn(|| {
         let library = beside().map(Ok).or_else(|| Some(np::library(&dir()?.join(np::TAG))));
-        match library.unwrap_or_else(|| Err("there's no folder for it".into())) {
+        match library.unwrap_or_else(|| Err(tr("there's no folder for it").into())) {
             Ok(path) => crate::voice::command(format!("denoiser {}", path.display())),
             Err(e) => broken(&e),
         }
@@ -99,7 +99,7 @@ pub fn broken(why: &str) {
 }
 
 fn fetch() -> Result<(), String> {
-    let dir = dir().ok_or("there's nowhere to keep it")?;
+    let dir = dir().ok_or(tr("there's nowhere to keep it"))?;
     let base = uc::download_base(&crate::updater::feed(), np::TAG);
     let program = if program_there(&dir) { None } else { Some(offered(&base)?) };
     let model = if MODEL.held(&dir).is_some() { 0 } else { MODEL.size as u64 };
@@ -112,10 +112,10 @@ fn fetch() -> Result<(), String> {
 }
 
 fn offered(base: &str) -> Result<(sp::Manifest, Vec<u8>), String> {
-    let platform = np::PLATFORM.ok_or("there's none for this computer")?;
+    let platform = np::PLATFORM.ok_or(tr("there's none for this computer"))?;
     let r = crate::updater::block_on(gryt_core::http::get_following(&format!("{base}{}", np::manifest_asset(platform)), 64 * 1024)).map_err(|e| e.0)?;
     if r.status != 200 {
-        return Err(format!("the noise library's list answered {}", r.status));
+        return Err(trf!("the noise library's list answered {status}", status = r.status));
     }
     Ok((np::open(&r.body)?, r.body))
 }
@@ -173,7 +173,7 @@ fn install(turn_on: bool, cx: &mut Context<Client>) {
     // The background executor's threads have too small a stack for a download.
     std::thread::spawn(move || drop(tx.send(fetch())));
     cx.spawn(async move |this, cx| {
-        let done = rx.await.unwrap_or_else(|_| Err("the download stopped".into()));
+        let done = rx.await.unwrap_or_else(|_| Err(tr("the download stopped").into()));
         set(if done.is_ok() { State::Ready } else { State::Failed });
         if let Err(e) = done {
             return eprintln!("voice    noise suppression: {e}");

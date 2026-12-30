@@ -266,7 +266,7 @@ private fun InvitesScreen(shell: Shell, connection: ServerConnection) {
         AdminCard {
             AdminToggle(tr("Infinite uses"), draft.infinite) { draft = draft.copy(infinite = it) }
             if (!draft.infinite) AdminField(tr("Max uses"), draft.maxUses, "1", number = true) { draft = draft.copy(maxUses = it) }
-            AdminField(tr("Expires (hours)"), draft.expiresInHours, "e.g. 24", number = true) { draft = draft.copy(expiresInHours = it) }
+            AdminField(tr("Expires (hours)"), draft.expiresInHours, tr("e.g. 24"), number = true) { draft = draft.copy(expiresInHours = it) }
             AdminField(tr("Custom code"), draft.customCode, tr("Leave blank for random")) { draft = draft.copy(customCode = it) }
             AdminField(tr("Note"), draft.note, tr("Optional")) { draft = draft.copy(note = it) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
@@ -79,7 +79,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let qualities = sq::QUALITIES.iter().map(|(q, _, _)| (sq::quality_label(q), *q == quality, store("screenShareQuality", json!(q)))).collect();
     let mut rates: Vec<u32> = sq::SCREEN_FPS.iter().chain(experimental.then_some(&sq::EXPERIMENTAL_SCREEN_FPS[..]).unwrap_or(&[])).copied().collect();
     rates.sort_unstable();
-    let fps_label = |f: u32| format!("{f} FPS{}", if f > 60 { " (Native)" } else { "" });
+    let fps_label = |f: u32| if f > 60 { trf!("{fps} FPS (Native)", fps = f) } else { trf!("{fps} FPS", fps = f) };
     let rate_options = rates.iter().map(|f| (fps_label(*f), f64::from(*f) == fps, store("screenShareFps", json!(f)))).collect();
     let codecs: &[(&str, &str)] = if cfg!(any(windows, target_os = "macos")) {
         &[("auto", tr("Auto")), ("h264", tr("H.264 only"))]
@@ -112,14 +112,14 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .gap_8()
         .pb_4()
         .child(div().text_size(px(t::TEXT_LG)).child(tr("Screen share")))
-        .child(field("Quality", "The size a new share starts at. Lower uses less bandwidth.", crate::select::select("share-quality-default", sq::quality_label(quality), qualities, cx)))
-        .child(field("Frame rate", "Above 60 uses native capture, which only the Windows desktop app has.", crate::select::select("share-fps-default", fps_label(fps as u32), rate_options, cx)))
-        .child(field("Gaming mode", "Gives fast-moving content like games 50% more bitrate, so motion stays smooth.", div().child(gaming_switch).into_any_element()))
-        .child(field("Codec", codec_help, crate::select::select("share-codec", codec_label, codec_options, cx)))
-        .child(field("Bitrate", "Auto works it out from quality and frame rate. Higher is sharper but needs more upload.", crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
+        .child(field(tr("Quality"), tr("The size a new share starts at. Lower uses less bandwidth."), crate::select::select("share-quality-default", sq::quality_label(quality), qualities, cx)))
+        .child(field(tr("Frame rate"), tr("Above 60 uses native capture, which only the Windows desktop app has."), crate::select::select("share-fps-default", fps_label(fps as u32), rate_options, cx)))
+        .child(field(tr("Gaming mode"), tr("Gives fast-moving content like games 50% more bitrate, so motion stays smooth."), div().child(gaming_switch).into_any_element()))
+        .child(field(tr("Codec"), codec_help, crate::select::select("share-codec", codec_label, codec_options, cx)))
+        .child(field(tr("Bitrate"), tr("Auto works it out from quality and frame rate. Higher is sharper but needs more upload."), crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
         .child(crate::user_settings::toggle_with(
             "experimental-screen-share",
-            tr("Experimental screen share"),
+            msg("Experimental screen share"),
             tr("Unlock high frame rate options (144 and 165 FPS) for screen sharing. These require significant bandwidth and may not work on all hardware."),
             experimental,
             experimental.then_some(tr("High FPS options (144, 165) are available under Frame rate above")),

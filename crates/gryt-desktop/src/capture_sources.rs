@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -22,7 +23,7 @@ pub enum Source {
 impl Source {
     pub fn label(&self, index: usize) -> String {
         match self {
-            Source::Monitor { .. } => format!("Screen {}", index + 1),
+            Source::Monitor { .. } => trf!("Screen {number}", number = index + 1),
             Source::Window { title, .. } => title.clone(),
         }
     }

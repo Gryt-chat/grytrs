@@ -15,11 +15,11 @@ pub fn tooltip(v: &VoiceState) -> String {
     }
     let at = v.server_name.as_deref().filter(|n| !n.is_empty()).map_or(String::new(), |n| format!(" \u{2014} {n}"));
     if v.deafened {
-        trf!("Gryt \u{2014} deafened{at}", at)
+        format!("{}{at}", tr("Gryt \u{2014} deafened"))
     } else if v.muted {
-        trf!("Gryt \u{2014} muted{at}", at)
+        format!("{}{at}", tr("Gryt \u{2014} muted"))
     } else {
-        trf!("Gryt \u{2014} in voice{at}", at)
+        format!("{}{at}", tr("Gryt \u{2014} in voice"))
     }
 }
 
@@ -49,7 +49,7 @@ pub fn menu(v: &VoiceState, window_visible: bool) -> Vec<Item> {
     let mut items = vec![action(if window_visible { tr("Hide Gryt") } else { tr("Show Gryt") }, Command::ToggleWindow)];
     if v.in_voice {
         items.push(Item::Separator);
-        items.push(Item::Label(v.server_name.as_deref().filter(|n| !n.is_empty()).map_or(tr("Voice").into(), |n| format!("Voice \u{2014} {n}"))));
+        items.push(Item::Label(v.server_name.as_deref().filter(|n| !n.is_empty()).map_or(tr("Voice").into(), |n| trf!("Voice \u{2014} {server}", server = n))));
         items.push(Item::Action { label: tr("Mute").into(), command: Command::ToggleMute, checked: Some(v.muted) });
         items.push(Item::Action { label: tr("Deafen").into(), command: Command::ToggleDeafen, checked: Some(v.deafened) });
         items.push(Item::Separator);

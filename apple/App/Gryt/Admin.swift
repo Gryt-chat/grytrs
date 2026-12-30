@@ -207,7 +207,7 @@ private struct InvitesScreen: View {
         AdminCard {
             Toggle(isOn: $draft.infinite) { Text(tr("Infinite uses")).font(Theme.font(14, 600)).foregroundStyle(Theme.text) }.tint(Theme.accent)
             if !draft.infinite { AdminField(label: tr("Max uses"), text: $draft.maxUses, placeholder: "1", keyboard: .numberPad) }
-            AdminField(label: tr("Expires (hours)"), text: $draft.expiresInHours, placeholder: "e.g. 24", keyboard: .decimalPad)
+            AdminField(label: tr("Expires (hours)"), text: $draft.expiresInHours, placeholder: tr("e.g. 24"), keyboard: .decimalPad)
             AdminField(label: tr("Custom code"), text: $draft.customCode, placeholder: tr("Leave blank for random"))
             AdminField(label: tr("Note"), text: $draft.note, placeholder: tr("Optional"))
             VStack(alignment: .leading, spacing: 6) {

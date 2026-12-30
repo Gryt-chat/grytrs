@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
@@ -206,18 +207,18 @@ fn how_it_works(cx: &mut Context<Client>) -> AnyElement {
                 .line_height(px(16.0))
                 .text_color(rgb(t::MUTED))
                 .child(icons::icon(if open { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL }, 10.0, t::MUTED))
-                .child(wp::HOW_IT_WORKS)
+                .child(tr(wp::HOW_IT_WORKS))
                 .on_release(cx.listener(|_, _, _, cx| {
                     HOW_OPEN.fetch_xor(true, Ordering::Relaxed);
                     cx.notify();
                 })),
         )
-        .children(open.then(|| div().flex().flex_col().gap_1().mt_1().child(small_text(wp::HOW_1)).child(small_text(wp::HOW_2))))
+        .children(open.then(|| div().flex().flex_col().gap_1().mt_1().child(small_text(tr(wp::HOW_1))).child(small_text(tr(wp::HOW_2)))))
         .into_any_element()
 }
 
 fn title() -> gpui::Div {
-    div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(wp::TITLE))
+    div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(tr(wp::TITLE)))
 }
 
 fn picker(options: Vec<String>, cx: &mut Context<Client>) -> AnyElement {
@@ -226,9 +227,9 @@ fn picker(options: Vec<String>, cx: &mut Context<Client>) -> AnyElement {
     let label = if !picked.is_empty() {
         picked.clone()
     } else if LOADING.load(Ordering::Relaxed) {
-        wp::LOOKING.into()
+        tr(wp::LOOKING).into()
     } else {
-        wp::PICK_PLACEHOLDER.into()
+        tr(wp::PICK_PLACEHOLDER).into()
     };
     let trigger = div()
         .id("watched-pick")
@@ -292,10 +293,10 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .flex_col()
             .gap_2()
             .child(title())
-            .child(small_text(wp::ASK))
+            .child(small_text(tr(wp::ASK)))
             .child(how_it_works(cx))
             .child(div().flex().items_center().gap_2().mt_1().child(
-                ui::button("watched-allow", ui::Tone::Primary, ui::Size::Small).child(wp::ALLOW).on_release(
+                ui::button("watched-allow", ui::Tone::Primary, ui::Size::Small).child(tr(wp::ALLOW)).on_release(
                     cx.listener(|_, _, _, cx| {
                         set_consent(true);
                         cx.notify();
@@ -313,7 +314,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let loading = LOADING.load(Ordering::Relaxed);
     let nothing = OPEN.lock().expect("watched").is_empty() && !loading;
     let picked = !PICKED.lock().expect("watched").is_empty();
-    let add_button = ui::button("watched-add", ui::Tone::Primary, ui::Size::Small).child(wp::ADD);
+    let add_button = ui::button("watched-add", ui::Tone::Primary, ui::Size::Small).child(tr(wp::ADD));
     let add_button = if picked {
         add_button.on_release(cx.listener(|this, _, window, cx| {
             add(this, window, cx);
@@ -322,7 +323,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     } else {
         ui::off(add_button)
     };
-    let refresh_button = ui::button("watched-refresh", ui::Tone::Neutral, ui::Size::Small).child(wp::REFRESH);
+    let refresh_button = ui::button("watched-refresh", ui::Tone::Neutral, ui::Size::Small).child(tr(wp::REFRESH));
     let refresh_button = if loading {
         ui::off(refresh_button)
     } else {
@@ -336,7 +337,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_2()
         .child(title())
-        .child(small_text(wp::ON_TEXT))
+        .child(small_text(tr(wp::ON_TEXT)))
         .children((!list.is_empty()).then(|| {
             div().flex().flex_col().gap_1().children(list.into_iter().enumerate().map(|(i, entry)| {
                 let is_running = running.contains(&entry.name);
@@ -351,8 +352,8 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .bg(rgb(t::NEUTRAL_3))
                     .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(entry.name.clone()))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(entry.r#match.clone()))
-                    .children(is_running.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_11)).child(wp::RUNNING)))
-                    .child(ui::button(("watched-remove", i), ui::Tone::Neutral, ui::Size::XSmall).child(wp::REMOVE).on_release(
+                    .children(is_running.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::SUCCESS_11)).child(tr(wp::RUNNING))))
+                    .child(ui::button(("watched-remove", i), ui::Tone::Neutral, ui::Size::XSmall).child(tr(wp::REMOVE)).on_release(
                         cx.listener(move |_, _, _, cx| {
                             remove(&m);
                             cx.notify();
@@ -365,25 +366,25 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .items_end()
                 .gap_2()
-                .child(field(wp::PICK_LABEL, picker(options, cx)))
-                .child(field(wp::CALL_IT, c.watch_label.clone()))
+                .child(field(tr(wp::PICK_LABEL), picker(options, cx)))
+                .child(field(tr(wp::CALL_IT), c.watch_label.clone()))
                 .child(add_button)
                 .child(refresh_button),
         )
-        .children(nothing.then(|| small_text(wp::NOTHING)))
+        .children(nothing.then(|| small_text(tr(wp::NOTHING))))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .mt_2()
-                .child(ui::button("watched-forget", ui::Tone::Neutral, ui::Size::XSmall).child(wp::STOP).on_release(
+                .child(ui::button("watched-forget", ui::Tone::Neutral, ui::Size::XSmall).child(tr(wp::STOP)).on_release(
                     cx.listener(|_, _, _, cx| {
                         set_consent(false);
                         cx.notify();
                     }),
                 ))
-                .child(small_text(wp::STOP_TEXT)),
+                .child(small_text(tr(wp::STOP_TEXT))),
         )
         .into_any_element()
 }

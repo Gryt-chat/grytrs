@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Kind {
     #[default]
@@ -36,7 +37,7 @@ impl Kind {
 }
 
 // The kinds a server takes; one that's already a readme keeps it on offer.
-pub fn picker(readme: bool) -> &'static [(Kind, &'static str, &'static str)] {
+pub fn picker(readme: bool) -> &'static [(Kind, Msg, Msg)] {
     &PICKER[..if readme { 5 } else { 4 }]
 }
 
@@ -58,21 +59,21 @@ impl Level {
     }
 }
 
-pub const LEVELS: [(&str, Level); 3] = [
-    ("Everything", Level::All),
-    ("Only mentions", Level::Mentions),
-    ("Nothing", Level::None),
+pub const LEVELS: [(Msg, Level); 3] = [
+    (msg("Everything"), Level::All),
+    (msg("Only mentions"), Level::Mentions),
+    (msg("Nothing"), Level::None),
 ];
 
 // The most a voice channel lets anybody send, in bits a second.
-pub const BITRATES: [(&str, Option<i64>); 7] = [
-    ("Default", None),
-    ("32 kbps", Some(32_000)),
-    ("64 kbps", Some(64_000)),
-    ("96 kbps", Some(96_000)),
-    ("128 kbps", Some(128_000)),
-    ("256 kbps", Some(256_000)),
-    ("510 kbps", Some(510_000)),
+pub const BITRATES: [(Msg, Option<i64>); 7] = [
+    (msg("Default"), None),
+    (msg("32 kbps"), Some(32_000)),
+    (msg("64 kbps"), Some(64_000)),
+    (msg("96 kbps"), Some(96_000)),
+    (msg("128 kbps"), Some(128_000)),
+    (msg("256 kbps"), Some(256_000)),
+    (msg("510 kbps"), Some(510_000)),
 ];
 
 pub fn default_level(kind: Kind) -> Level {
@@ -115,12 +116,12 @@ pub fn from_fields(kind: Option<&str>, layout: Option<&str>, automated: bool) ->
     Kind::Chat
 }
 
-pub const PICKER: [(Kind, &str, &str); 5] = [
-    (Kind::Chat, "Chat", "Normal real-time messages."),
-    (Kind::Voice, "Voice", "Talk and screen share."),
-    (Kind::Forum, "Forum", "Topics you can browse and solve."),
-    (Kind::Automated, "Automated", "Only bots and the system post."),
-    (Kind::Readme, "Readme", "Pages to read, like rules or a guide."),
+pub const PICKER: [(Kind, Msg, Msg); 5] = [
+    (Kind::Chat, msg("Chat"), msg("Normal real-time messages.")),
+    (Kind::Voice, msg("Voice"), msg("Talk and screen share.")),
+    (Kind::Forum, msg("Forum"), msg("Topics you can browse and solve.")),
+    (Kind::Automated, msg("Automated"), msg("Only bots and the system post.")),
+    (Kind::Readme, msg("Readme"), msg("Pages to read, like rules or a guide.")),
 ];
 
 #[cfg(test)]

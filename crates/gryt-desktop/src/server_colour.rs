@@ -63,7 +63,7 @@ fn menu(which: Which, held: Option<&str>, hex: &str, cx: &mut Context<Client>) -
             .id(("server-colour-preset", i))
             .relative()
             .cursor_pointer()
-            .tooltip(ui::tip(*name))
+            .tooltip(ui::tip(tr(*name)))
             .child(dot(22.0, gryt_core::links::parse_hex(c)))
             .when(on, |d| d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).size(px(30.0)).rounded_full().border_2().border_color(rgb(t::TEXT))))
             .on_release(cx.listener(move |this, _, _, cx| {

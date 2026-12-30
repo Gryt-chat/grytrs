@@ -307,9 +307,9 @@ pub fn tab(view: &Shared, fields: &Fields, only: &str, cx: &mut Context<Client>)
             .child(
                 div().relative().children(s.media.is_none().then(|| crate::tour::anchor("server-uploads"))).child(section(tr(so::LIMITS))
                     .child(div().w_full().text_size(px(t::TEXT_SM)).line_height(px(20.0)).child(tr(so::LIMITS_NOTE)))
-                    .child(field(tr(so::AVATAR_MAX), &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
-                    .child(field(tr(so::UPLOAD_MAX), &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
-                    .child(field(tr(so::EMOJI_MAX), &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0))),
+                    .child(field(tr(so::AVATAR_MAX), &fields.avatar, &s.avatar_max_mb, tr("e.g. 5"), can_edit, 40.0))
+                    .child(field(tr(so::UPLOAD_MAX), &fields.upload, &s.upload_max_mb, tr("e.g. 25"), can_edit, 40.0))
+                    .child(field(tr(so::EMOJI_MAX), &fields.emoji, &s.emoji_max_mb, tr("e.g. 5"), can_edit, 40.0))),
             );
     }
     if shows("chat") {

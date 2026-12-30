@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,7 +70,7 @@ pub const NEVER_REACHED: Msg = msg("Could not reach the voice server after sever
 This network may not allow voice traffic through, which is common on mobile data.");
 
 pub fn join_wait_text(left_ms: i64) -> String {
-    format!("You're joining too fast. Try again in {}s.", ((left_ms.max(0) + 999) / 1000).max(1))
+    trf!("You're joining too fast. Try again in {seconds}s.", seconds = ((left_ms.max(0) + 999) / 1000).max(1))
 }
 
 pub const NO_UDP: Msg = msg("Voice on this server doesn't work with this app yet: its voice server has no UDP port. Whoever runs the server can turn one on.");

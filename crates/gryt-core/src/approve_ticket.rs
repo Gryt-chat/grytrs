@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::collections::HashSet;
 
 use base64::Engine as _;
@@ -50,12 +52,15 @@ pub fn check(ticket: &str, my_sub: &str, now_ms: i64, keys: &[Value], shown: &mu
     }
     shown.jtis.insert(jti.to_string());
     shown.at.push(now_ms);
-    Some(payload["deviceType"].as_str().filter(|d| !d.is_empty()).unwrap_or("device").to_string())
+    Some(payload["deviceType"].as_str().filter(|d| !d.is_empty()).unwrap_or(tr("device")).to_string())
 }
 
 pub fn prompt_title(device_type: &str) -> String {
-    let article = if device_type.starts_with(|c: char| "aeiouAEIOU".contains(c)) { "An" } else { "A" };
-    format!("{article} {device_type} wants to be approved")
+    if device_type.starts_with(|c: char| "aeiouAEIOU".contains(c)) {
+        trf!("An {device} wants to be approved", device = device_type)
+    } else {
+        trf!("A {device} wants to be approved", device = device_type)
+    }
 }
 
 // The prompt's icon: a phone for these, a monitor for the rest, as approvePromptToast.tsx.
@@ -64,21 +69,21 @@ pub fn is_phone(device_type: &str) -> bool {
     ["phone", "android", "ipad"].iter().any(|w| t.contains(w))
 }
 
-pub const PROMPT_BODY: &str = "Signed in to your account just now. Only approve it if it\u{2019}s in front of you: you\u{2019}ll type the code it shows.";
-pub const NOT_ME: &str = "Not me";
-pub const APPROVE: &str = "Approve";
+pub const PROMPT_BODY: Msg = msg("Signed in to your account just now. Only approve it if it\u{2019}s in front of you: you\u{2019}ll type the code it shows.");
+pub const NOT_ME: Msg = msg("Not me");
+pub const APPROVE: Msg = msg("Approve");
 
-pub const NOT_ME_TITLE: &str = "That wasn\u{2019}t you?";
-pub const NOT_ME_BODY: &str = "You said you don\u{2019}t know that device. Most likely someone else has your password. The device didn\u{2019}t get your key, so it can\u{2019}t read your messages. Change your password so it can\u{2019}t sign in again.";
-pub const LATER: &str = "Later";
-pub const CHANGE_PASSWORD: &str = "Change password";
+pub const NOT_ME_TITLE: Msg = msg("That wasn\u{2019}t you?");
+pub const NOT_ME_BODY: Msg = msg("You said you don\u{2019}t know that device. Most likely someone else has your password. The device didn\u{2019}t get your key, so it can\u{2019}t read your messages. Change your password so it can\u{2019}t sign in again.");
+pub const LATER: Msg = msg("Later");
+pub const CHANGE_PASSWORD: Msg = msg("Change password");
 
-pub const DENIED_TITLE: &str = "Your other device said no";
-pub const DENIED_BODY: &str = "One of your devices answered \u{201c}Not me\u{201d}, so this one wasn\u{2019}t approved. Your DMs stay locked here. Servers and calls still work.";
-pub const DENIED_MISTAKE: &str = "Pressed it by mistake? Ask again.";
-pub const USE_WORDS: &str = "Use your 24 words instead";
-pub const CLOSE: &str = "Close";
-pub const ASK_AGAIN: &str = "Ask again";
+pub const DENIED_TITLE: Msg = msg("Your other device said no");
+pub const DENIED_BODY: Msg = msg("One of your devices answered \u{201c}Not me\u{201d}, so this one wasn\u{2019}t approved. Your DMs stay locked here. Servers and calls still work.");
+pub const DENIED_MISTAKE: Msg = msg("Pressed it by mistake? Ask again.");
+pub const USE_WORDS: Msg = msg("Use your 24 words instead");
+pub const CLOSE: Msg = msg("Close");
+pub const ASK_AGAIN: Msg = msg("Ask again");
 
 #[cfg(test)]
 mod tests {

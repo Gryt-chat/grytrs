@@ -133,7 +133,7 @@ pub fn people(view: &Shared, s: &Setup, cx: &mut Context<Client>) -> Option<AnyE
     let taken: Vec<&str> = people.iter().filter_map(|p| p.linked_to.as_deref()).collect();
     let rows = people.iter().map(|p| {
         let id = p.discord_user_id.clone();
-        let name = p.name.clone().unwrap_or_else(|| "Discord user".into());
+        let name = p.name.clone().unwrap_or_else(|| tr("Discord user").into());
         let picture = p.avatar_id.as_deref().and_then(|id| view.preview_image_url(id)).and_then(|u| crate::images::cache().get(&u));
         let mut options: Vec<(String, bool, Pick)> = vec![{
             let id = id.clone();
@@ -272,7 +272,7 @@ pub fn setup(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement 
     match pages[index] {
         "which" => {
             let radios = db::DIRECTIONS.iter().map(|&(value, label, hint)| {
-                radio_row(format!("discord-setup-{value}"), s.direction == value, label, Some(hint), move |c, _| c.shared.lock().expect("ui state").discord.setup.direction = value, cx)
+                radio_row(format!("discord-setup-{value}"), s.direction == value, tr(label), Some(tr(hint)), move |c, _| c.shared.lock().expect("ui state").discord.setup.direction = value, cx)
             });
             col = col
                 .child(div().flex().flex_col().gap_2().child(medium(tr(db::WHICH_WAY))).children(radios).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(db::LATER))))
@@ -351,7 +351,7 @@ pub fn live_sections(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> Any
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().flex_1().flex().text_size(px(t::TEXT_SM)).child(medium(tr("Channels"))).child(div().text_color(rgb(t::MUTED)).child(db::channels_summary(linked, total - linked))))
+                .child(div().flex_1().flex().text_size(px(t::TEXT_SM)).child(medium(tr("Channels"))).child(div().text_color(rgb(t::MUTED)).child(format!(" \u{b7} {}", db::channels_summary(linked, total - linked)))))
                 .child(button("discord-edit-matches", ui::Tone::Ghost, if editing { tr("Close") } else { tr("Edit matches") }, move |c, _| c.shared.lock().expect("ui state").discord.setup.editing = !editing, cx)),
         )
         .child(muted(tr(db::CHANNELS_BODY)))
