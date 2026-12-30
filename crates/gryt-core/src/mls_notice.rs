@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::member_keys::MemberKeyState;
 use crate::peer_pins::Decision;
@@ -45,7 +46,7 @@ pub enum Action {
 
 pub fn removed_here_line(signed_in: bool) -> String {
     let again = if signed_in { tr("To set it up again, sign out and sign back in.") } else { tr("To set it up again, restore your identity from its recovery key.") };
-    trf!("This device was removed from encrypted DMs on this server. {again}", again)
+    format!("{} {again}", tr("This device was removed from encrypted DMs on this server."))
 }
 
 pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_changed: bool, signed_in: bool) -> Option<String> {
@@ -69,13 +70,11 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
         None if refused.is_some() => tr("Can't send yet. This device isn't set up for end-to-end encryption here.").into(),
         None if problems.undecryptable > 0 => {
             let n = problems.undecryptable;
-            let (what, it) = if n == 1 { ("message", "it") } else { ("messages", "them") };
-            format!("{n} {what} couldn't be opened on this device. {peer} has {it} and can send you a copy.")
+            trn!(n, "{count} message couldn't be opened on this device. {peer} has it and can send you a copy.", "{count} messages couldn't be opened on this device. {peer} has them and can send you a copy.", peer)
         }
         None if problems.held > 0 => {
             let n = problems.held;
-            let (what, it) = if n == 1 { ("message is", "it") } else { ("messages are", "them") };
-            format!("{n} {what} waiting until this device can check who sent {it}.")
+            trn!(n, "{count} message is waiting until this device can check who sent it.", "{count} messages are waiting until this device can check who sent them.")
         }
         None => return None,
     };
@@ -117,13 +116,22 @@ pub fn ask_card_text(peer: &str) -> String {
 }
 
 pub fn sent_copy_text(peer: &str, n: usize) -> String {
-    format!("Sent {peer} your copy: {n} message{}", if n == 1 { "" } else { "s" })
+    trn!(n, "Sent {peer} your copy: {count} message", "Sent {peer} your copy: {count} messages", peer)
 }
 
 pub fn send_failure(code: &str) -> String {
-    const TRY_AGAIN: Msg = msg("It's back in the message box. Press Send to try again.");
-    match code {
-        "unexpected_member" => trf!("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt. {again}", again = tr(TRY_AGAIN)),
+    let (said, back) = failure(code);
+    if back { format!("{said} {}", tr("It's back in the message box. Press Send to try again.")) } else { said }
+}
+
+// For an import, where nothing goes back in the message box.
+pub fn import_failure(code: &str) -> String {
+    failure(code).0
+}
+
+fn failure(code: &str) -> (String, bool) {
+    let said: String = match code {
+        "unexpected_member" => return (tr("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt.").into(), true),
         "device_removed" => tr("Not sent. This device was removed from encrypted messages on this server.").into(),
         "request_waiting" => crate::lang::tr("Not sent. You can write more once they accept your message.").into(),
         "request_text_only" => crate::lang::tr("Not sent. You can send files once they accept your message.").into(),
@@ -143,9 +151,10 @@ pub fn send_failure(code: &str) -> String {
                 "too_many_attachments" => tr("That's more files than one message can carry."),
                 _ => tr("Something went wrong while encrypting it."),
             };
-            trf!("Not sent. {why} {again}", why, again = tr(TRY_AGAIN))
+            return (format!("{} {why}", tr("Not sent.")), true);
         }
-    }
+    };
+    (said, false)
 }
 
 pub const LOCAL_HISTORY_PROBLEM: Msg = msg("Gryt couldn't open your local history on this device.");

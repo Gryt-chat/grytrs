@@ -1,39 +1,41 @@
+use crate::trn;
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use super::create::{create_gryt_theme, Appearance};
 use super::document::{theme_hues, theme_to_options, GrytTheme, Palette};
 use super::oklch::{contrast, hex_to_oklch, oklch_to_hex, Oklch};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const HUE_LABELS: [(&str, &str); 11] = [
-    ("accent", "Accent"),
-    ("accentLight", "Accent, light"),
-    ("secondary", "Secondary"),
-    ("secondaryLight", "Secondary, light"),
-    ("success", "Success"),
-    ("danger", "Danger"),
-    ("dangerLight", "Danger, light"),
-    ("warning", "Warning"),
-    ("onAccent", "Text on accent"),
-    ("onSecondary", "Text on secondary"),
-    ("onDanger", "Text on danger"),
+pub const HUE_LABELS: [(&str, Msg); 11] = [
+    ("accent", msg("Accent")),
+    ("accentLight", msg("Accent, light")),
+    ("secondary", msg("Secondary")),
+    ("secondaryLight", msg("Secondary, light")),
+    ("success", msg("Success")),
+    ("danger", msg("Danger")),
+    ("dangerLight", msg("Danger, light")),
+    ("warning", msg("Warning")),
+    ("onAccent", msg("Text on accent")),
+    ("onSecondary", msg("Text on secondary")),
+    ("onDanger", msg("Text on danger")),
 ];
 
-pub const NEUTRAL_LABELS: [(&str, &str); 7] = [
-    ("bg", "Page"),
-    ("surface", "Surface"),
-    ("surfaceRaised", "Raised surface"),
-    ("surfaceHover", "Surface, hovered"),
-    ("border", "Border"),
-    ("muted", "Muted text"),
-    ("text", "Text"),
+pub const NEUTRAL_LABELS: [(&str, Msg); 7] = [
+    ("bg", msg("Page")),
+    ("surface", msg("Surface")),
+    ("surfaceRaised", msg("Raised surface")),
+    ("surfaceHover", msg("Surface, hovered")),
+    ("border", msg("Border")),
+    ("muted", msg("Muted text")),
+    ("text", msg("Text")),
 ];
 
-pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
-    ("sm", "Small", "Chips, swatches, small insets"),
-    ("md", "Medium", "Menu rows, list items"),
-    ("lg", "Large", "Cards and panels"),
-    ("xl", "Extra large", "Dialogs, composers, bubbles"),
-    ("full", "Full", "Buttons, fields, avatars"),
+pub const RADIUS_LABELS: [(&str, Msg, Msg); 5] = [
+    ("sm", msg("Small"), msg("Chips, swatches, small insets")),
+    ("md", msg("Medium"), msg("Menu rows, list items")),
+    ("lg", msg("Large"), msg("Cards and panels")),
+    ("xl", msg("Extra large"), msg("Dialogs, composers, bubbles")),
+    ("full", msg("Full"), msg("Buttons, fields, avatars")),
 ];
 
 pub const SCALE_FAMILIES: [&str; 6] = ["neutral", "accent", "secondary", "success", "danger", "warning"];
@@ -43,10 +45,10 @@ pub const RADIUS_MAX: [(&str, f64); 5] = [("sm", 24.0), ("md", 32.0), ("lg", 48.
 pub const PILL: f64 = 999.0;
 pub const SURFACE_KEYS: [&str; 5] = ["bg", "surface", "surfaceRaised", "surfaceHover", "border"];
 pub const TEXT_KEYS: [&str; 2] = ["text", "muted"];
-pub const HUE_GROUPS: [(&str, &[&str], &[&str]); 3] = [
-    ("Accent", &["accent", "accentLight", "onAccent"], &["accent"]),
-    ("Secondary", &["secondary", "secondaryLight", "onSecondary"], &["secondary"]),
-    ("Status", &["success", "danger", "dangerLight", "onDanger", "warning"], &["success", "danger", "warning"]),
+pub const HUE_GROUPS: [(Msg, &[&str], &[&str]); 3] = [
+    (msg("Accent"), &["accent", "accentLight", "onAccent"], &["accent"]),
+    (msg("Secondary"), &["secondary", "secondaryLight", "onSecondary"], &["secondary"]),
+    (msg("Status"), &["success", "danger", "dangerLight", "onDanger", "warning"], &["success", "danger", "warning"]),
 ];
 pub const AUTO_LABEL_KEYS: [&str; 3] = ["onAccent", "onSecondary", "onDanger"];
 
@@ -80,18 +82,18 @@ pub const DIALOG_RIM: Msg = msg("Rim light");
 pub const DIALOG_SPLIT: Msg = msg("Colour split");
 pub const DIALOG_NOTE: Msg = msg("The dialog itself. Linux draws a plain blur so far.");
 pub const LIQUID_GLASS: Msg = msg("Liquid glass");
-pub const CURVES: [(&str, &str); 4] = [
-    ("spring", "Spring \u{2014} overshoots and settles"),
-    ("smooth", "Smooth \u{2014} settles without passing"),
-    ("linear", "Linear \u{2014} no easing at all"),
-    ("custom", "Draw one\u{2026}"),
+pub const CURVES: [(&str, Msg); 4] = [
+    ("spring", msg("Spring \u{2014} overshoots and settles")),
+    ("smooth", msg("Smooth \u{2014} settles without passing")),
+    ("linear", msg("Linear \u{2014} no easing at all")),
+    ("custom", msg("Draw one\u{2026}")),
 ];
 pub const CURVE_NOTE: Msg = msg("The faint line is the shipped spring, to compare against. Anything drawn above the box overshoots \u{2014} fine on a button, and it throws a drawer outside its own edge, because one curve now does both jobs.");
 pub const MOTION_PREVIEW: Msg = msg("Preview");
 pub const CUSTOM_START: [f64; 4] = [0.22, 1.0, 0.36, 1.0];
 
 pub fn speed_value(scale: f64) -> String {
-    if scale == 0.0 { "off".into() } else { format!("{scale:.2}\u{d7} \u{b7} {}ms", (500.0 * scale).round()) }
+    if scale == 0.0 { tr("off").into() } else { format!("{scale:.2}\u{d7} \u{b7} {}", trf!("{ms}ms", ms = (500.0 * scale).round())) }
 }
 
 pub fn bezier_text(b: [f64; 4]) -> String {
@@ -116,7 +118,7 @@ pub const FETCH_BLOCKED: Msg = msg("This one is fetched from Google, which is of
 
 pub fn contrast_count(checks: &[ContrastCheck]) -> (String, bool) {
     let failing = checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).count();
-    if failing > 0 { (format!("{failing} of {}", checks.len()), true) } else { (format!("{} checks pass", checks.len()), false) }
+    if failing > 0 { (trf!("{failing} of {total}", failing, total = checks.len()), true) } else { (trn!(checks.len(), "{count} check passes", "{count} checks pass"), false) }
 }
 
 pub fn shown_level(c: &ContrastCheck) -> Level {
@@ -131,11 +133,13 @@ pub fn family_stack(role: &str, family: &str) -> Option<String> {
 pub const OPEN_EDITOR_TEXT: Msg = msg("The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.");
 
 pub fn editing_line(a: Appearance, split: bool) -> String {
-    format!(
-        "Editing the {} half. The neutrals below belong to it{}",
-        half(a),
-        if split { tr(" and so do the hues.") } else { tr("; the hues are shared, because step 9 is the same colour in both.") }
-    )
+    tr(match (a, split) {
+        (Appearance::Light, true) => msg("Editing the light half. The neutrals below belong to it and so do the hues."),
+        (Appearance::Dark, true) => msg("Editing the dark half. The neutrals below belong to it and so do the hues."),
+        (Appearance::Light, false) => msg("Editing the light half. The neutrals below belong to it; the hues are shared, because step 9 is the same colour in both."),
+        (Appearance::Dark, false) => msg("Editing the dark half. The neutrals below belong to it; the hues are shared, because step 9 is the same colour in both."),
+    })
+    .into()
 }
 
 pub fn radius_position(key: &str, value: f64) -> f64 {
@@ -151,7 +155,7 @@ pub fn warnings(checks: &[ContrastCheck]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for c in checks.iter().filter(|c| !c.advisory && c.level == Level::Fail) {
         for p in &c.paths {
-            out.entry(p.clone()).or_insert_with(|| format!("{}: {:.1}, needs {}", c.label, c.ratio, crate::js::number_to_string(c.min)));
+            out.entry(p.clone()).or_insert_with(|| trf!("{check}: {ratio}, needs {min}", check = c.label, ratio = format!("{:.1}", c.ratio), min = crate::js::number_to_string(c.min)));
         }
     }
     out
@@ -209,7 +213,7 @@ fn check(id: &str, label: &str, fg: &str, bg: &str, min: f64, paths: Vec<String>
     ContrastCheck { id: id.into(), label: label.into(), foreground: fg.into(), background: bg.into(), ratio, min, level, advisory, paths }
 }
 
-const HUES: [(&str, &str); 5] = [("accent", "Accent"), ("secondary", "Secondary"), ("success", "Success"), ("danger", "Danger"), ("warning", "Warning")];
+const HUES: [(&str, Msg); 5] = [("accent", msg("Accent")), ("secondary", msg("Secondary")), ("success", msg("Success")), ("danger", msg("Danger")), ("warning", msg("Warning"))];
 
 pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: Appearance) -> Vec<ContrastCheck> {
     let neutral = scale_from(theme, "neutral");
@@ -219,16 +223,16 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
     let hues = theme_hues(draft, a);
     let p = |list: &[String]| list.to_vec();
     let mut checks = vec![
-        check("text-page", "Text on the page", text, page, 4.5, p(&[format!("{ap}.text"), format!("{ap}.bg")]), false),
-        check("text-surface", "Text on a surface", text, surface, 4.5, p(&[format!("{ap}.text"), format!("{ap}.surface")]), false),
-        check("muted-page", "Muted text on the page", muted, page, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.bg")]), false),
-        check("muted-surface", "Muted text on a surface", muted, surface, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.surface")]), false),
+        check("text-page", tr("Text on the page"), text, page, 4.5, p(&[format!("{ap}.text"), format!("{ap}.bg")]), false),
+        check("text-surface", tr("Text on a surface"), text, surface, 4.5, p(&[format!("{ap}.text"), format!("{ap}.surface")]), false),
+        check("muted-page", tr("Muted text on the page"), muted, page, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.bg")]), false),
+        check("muted-surface", tr("Muted text on a surface"), muted, surface, 4.5, p(&[format!("{ap}.muted"), format!("{ap}.surface")]), false),
     ];
     for (family, label) in HUES {
         let steps = scale_from(theme, family);
         checks.push(check(
             &format!("{family}-text"),
-            &format!("{label} text on the page"),
+            &trf!("{colour} text on the page", colour = tr(label)),
             &steps[10],
             page,
             4.5,
@@ -245,7 +249,7 @@ pub fn contrast_checks(draft: &GrytTheme, theme: &BTreeMap<String, String>, a: A
         let fg = hues.get(on).map_or("undefined", String::as_str);
         checks.push(check(&format!("{on}-fill"), label, fg, fill, 4.5, vec![format!("{h}.{on}"), format!("{h}.{family}")], false));
     }
-    checks.push(check("border-page", "Border against the page", border, page, 1.15, vec![format!("{ap}.border"), format!("{ap}.bg")], true));
+    checks.push(check("border-page", tr("Border against the page"), border, page, 1.15, vec![format!("{ap}.border"), format!("{ap}.bg")], true));
     checks
 }
 

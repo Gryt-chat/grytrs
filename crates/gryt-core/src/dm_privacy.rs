@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 
 pub const SECURITY_DOC_PLAINTEXT: &str =
@@ -61,9 +62,9 @@ pub fn shape(decision: Decision, peer_in_clear: Option<&str>) -> Shape {
 
 pub fn notice(shape: Shape, peer_in_clear: Option<&str>, reason: Option<&str>) -> String {
     match shape {
-        Shape::OneWay => format!(
-            "You are encrypting, {} isn\u{2019}t. Whoever runs this server can\u{2019}t read what you send, and can read what they send.",
-            peer_in_clear.unwrap_or_default()
+        Shape::OneWay => trf!(
+            "You are encrypting, {name} isn\u{2019}t. Whoever runs this server can\u{2019}t read what you send, and can read what they send.",
+            name = peer_in_clear.unwrap_or_default()
         ),
         Shape::Sealed => {
             tr("This conversation is encrypted. Whoever runs this server can\u{2019}t read it.").into()

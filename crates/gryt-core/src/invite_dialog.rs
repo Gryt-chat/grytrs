@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
@@ -132,13 +133,12 @@ pub fn invited_by(server: &str, inviter: Option<&str>) -> String {
 pub fn expires_line(expires_at_ms: Option<i64>, now_ms: i64) -> String {
     let Some(at) = expires_at_ms else { return tr("Never expires").into() };
     let left = at - now_ms;
-    let unit = |n: i64, one: &str| format!("Expires in {n} {one}{}", if n == 1 { "" } else { "s" });
     match left {
         ..=0 => tr("Expired").into(),
         1..60_000 => tr("Expires in under a minute").into(),
-        60_000..3_600_000 => unit(left / 60_000, "minute"),
-        3_600_000..172_800_000 => unit(left / 3_600_000, "hour"),
-        _ => unit(left / 86_400_000, "day"),
+        60_000..3_600_000 => trn!(left / 60_000, "Expires in {count} minute", "Expires in {count} minutes"),
+        3_600_000..172_800_000 => trn!(left / 3_600_000, "Expires in {count} hour", "Expires in {count} hours"),
+        _ => trn!(left / 86_400_000, "Expires in {count} day", "Expires in {count} days"),
     }
 }
 
@@ -322,15 +322,15 @@ pub const SIGN_IN: Msg = msg("Sign in to join");
 pub const NOTHING_ANSWERED: Msg = msg("Nothing answered at this address.");
 
 pub fn members_line(members: &str) -> String {
-    format!("{members} member{}", if members == "1" { "" } else { "s" })
+    crate::add_server::members_line(members)
 }
 
 pub fn responded_with(status: u16) -> String {
     trf!("Server responded with {status}", status)
 }
 
-pub fn leave_title_verb(leaving: bool) -> &'static str {
-    if leaving { tr("Leave") } else { tr("Remove") }
+pub fn leave_title(server: &str, leaving: bool) -> (String, Vec<std::ops::Range<usize>>) {
+    if leaving { crate::spans!("Leave {server}", server) } else { crate::spans!("Remove {server}", server) }
 }
 
 pub fn leave_body(name: &str, leaving: bool) -> String {
@@ -346,8 +346,9 @@ pub fn leave_dms(conversations: &[crate::dm::Conversation]) -> Option<String> {
     let who = match names.as_slice() {
         [] => return None,
         [one] => one.clone(),
-        [first @ .., last] if names.len() <= 3 => format!("{} and {last}", first.join(", ")),
-        [a, b, rest @ ..] => format!("{a}, {b} and {} others", rest.len()),
+        _ if names.len() <= 3 => crate::lang::list(&names),
+        [a, b, rest @ ..] => trn!(rest.len(), "{names} and {count} other", "{names} and {count} others", names = format!("{a}, {b}")),
+        [_] => unreachable!("one name is above"),
     };
     Some(trf!("You won\u{2019}t see your messages with {who} until you join again. If everyone in a conversation leaves, its messages are deleted.", who))
 }

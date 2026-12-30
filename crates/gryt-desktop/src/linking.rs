@@ -170,7 +170,7 @@ fn code_path() -> gpui::Div {
     let parts = p::CODE_PATH.iter().enumerate().flat_map(|(i, part)| {
         let caret = (i > 0).then(|| icons::icon(icons::CARET_RIGHT_BOLD, 10.0, t::NEUTRAL_10).into_any_element());
         let ink = if i == last { t::TEXT } else { t::MUTED };
-        let word = div().text_color(rgb(ink)).when(i == last, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)).child(*part);
+        let word = div().text_color(rgb(ink)).when(i == last, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)).child(tr(*part));
         caret.into_iter().chain([word.into_any_element()])
     });
     div().flex().items_center().justify_center().gap_2().text_size(px(15.0)).children(parts)
@@ -566,8 +566,8 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
         Approver::Waiting => waiting("approve-waiting", tr(p::WAITING_NEW)),
         Approver::Confirming { device, emoji, deadline, location, yours, full } => {
             let seconds = p::seconds_left(Some(deadline), crate::now_ms());
-            let (name, rest) = p::device_parts(&device.name, device.app.as_deref(), device.platform.as_deref());
-            let line = ui::with_bold("", &name, &rest, t::TEXT);
+            let (text, at) = p::device_parts(&device.name, device.app.as_deref(), device.platform.as_deref());
+            let line = ui::bold_in((text, vec![at[0].clone()]), t::TEXT);
             let caps = (!full.is_empty()).then(|| {
                 alert(
                     Severity::Info,

@@ -1437,14 +1437,14 @@ fn cursor_panel(me: &Person, cx: &mut Context<Client>) -> AnyElement {
         .child(crate::channel_look::swatches(COLOR_KEY, look.color.map(cursor_look::hex).as_deref(), true, |_, hex| set_color(hex), cx))
         .child(label(tr("Shape")))
         .child(div().flex().gap_1().children(SHAPES.iter().enumerate().map(|(i, (shape, name))| {
-            choice(("browser-cursor-shape", i as u64), name, look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
+            choice(("browser-cursor-shape", i as u64), gryt_core::lang::tr(*name), look.shape == *shape, shape_art(*shape, 24.0, color).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.shape = SHAPES[i].0);
                 cx.notify();
             }))
         })))
         .child(label(tr("Size")))
         .child(div().flex().gap_1().children(SIZES.iter().enumerate().map(|(i, name)| {
-            choice(("browser-cursor-size", i as u64), name, usize::from(look.size) == i, div().child(*name).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
+            choice(("browser-cursor-size", i as u64), gryt_core::lang::tr(*name), usize::from(look.size) == i, div().child(gryt_core::lang::tr(*name)).into_any_element()).on_click(cx.listener(move |_, _, _, cx| {
                 set_look(|l| l.size = i as u8);
                 cx.notify();
             }))

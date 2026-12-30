@@ -73,7 +73,7 @@ pub fn muted_toast(muted: bool, reason: Option<&str>, lifts_at: Option<&str>) ->
         return tr("Your server mute has been removed.").into();
     }
     match (reason, lifts_at) {
-        (Some("spam"), Some(at)) => trf!("The spam filter muted you until {at}.", at),
+        (Some("spam"), Some(at)) => trf!("The spam filter muted you until {time}.", time = at),
         _ => tr("You have been server muted by an admin.").into(),
     }
 }
@@ -88,7 +88,7 @@ pub fn deafened_toast(deafened: bool) -> &'static str {
 
 pub fn mute_line(lifts_at: Option<&str>) -> String {
     match lifts_at {
-        Some(at) => trf!("You\u{2019}re muted on this server until {at}.", at),
+        Some(at) => trf!("You\u{2019}re muted on this server until {time}.", time = at),
         None => tr("You\u{2019}re muted on this server.").into(),
     }
 }

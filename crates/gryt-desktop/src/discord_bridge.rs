@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use std::cell::RefCell;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
@@ -79,13 +79,13 @@ fn step_bar(at: usize) -> AnyElement {
                         .text_color(rgb(ink))
                         .child(if i < at { "\u{2713}".to_string() } else { (i + 1).to_string() }),
                 )
-                .child(*label)
+                .child(tr(*label))
         }))
         .into_any_element()
 }
 
 pub fn guild_card(guild: Option<&db::Guild>, line: String) -> AnyElement {
-    let name = guild.and_then(|g| g.name.clone()).unwrap_or_else(|| "Discord server".into());
+    let name = guild.and_then(|g| g.name.clone()).unwrap_or_else(|| tr("Discord server").into());
     let picture = guild.and_then(|g| g.icon.as_deref()).and_then(|u| crate::images::cache().get(u));
     ui::surface(false)
         .flex()
@@ -105,22 +105,9 @@ pub fn guild_card(guild: Option<&db::Guild>, line: String) -> AnyElement {
         .into_any_element()
 }
 
-fn with_bold(parts: &[&str]) -> AnyElement {
-    let text: String = parts.concat();
-    let mut at = 0;
-    let mut bold = Vec::new();
-    for (i, p) in parts.iter().enumerate() {
-        if i % 2 == 1 {
-            bold.push(at..at + p.len());
-        }
-        at += p.len();
-    }
-    let style = gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() };
-    div()
-        .text_size(px(t::TEXT_SM))
-        .text_color(rgb(t::MUTED))
-        .child(gpui::StyledText::new(text).with_highlights(bold.into_iter().map(|r| (r, style))))
-        .into_any_element()
+fn intents(text: Msg) -> AnyElement {
+    let words = gryt_core::spans!(text, first = "Message Content Intent", second = "Server Members Intent");
+    div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::bold_in(words, t::TEXT)).into_any_element()
 }
 
 fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Client>) -> AnyElement {
@@ -180,13 +167,12 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mut col = div().flex().flex_col().gap_5().child(header);
 
     if !b.configured {
-        let portal = db::STEP_PORTAL;
         let link = div()
             .id("discord-portal")
             .cursor_pointer()
             .text_color(rgb(t::ACCENT_11))
             .underline()
-            .child(portal[1])
+            .child(tr(db::PORTAL))
             .on_release(cx.listener(|_, _, _, cx| cx.open_url(db::PORTAL_URL)));
         let steps = div()
             .flex()
@@ -195,8 +181,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .pl_5()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::MUTED))
-            .child(div().flex().flex_wrap().child("1. ").child(portal[0]).child(link).child(portal[2]))
-            .child(div().flex().child("2. ").child(with_bold(&db::INTENTS)))
+            .child(div().flex().child("1. ").child(ui::line_with(gryt_core::spans!(db::STEP_PORTAL, portal = tr(db::PORTAL)), [link.into_any_element()])))
+            .child(div().flex().child("2. ").child(intents(db::INTENTS)))
             .child(div().child(format!("3. {}", tr(db::STEP_COPY))));
         return col
             .child(surface().gap_2().p_4().child(medium(tr(db::MAKE_APP))).child(steps))
@@ -213,9 +199,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             col = col.child(surface().p_4().child(medium(tr(db::TOKEN_INVALID))).child(muted(tr(db::TOKEN_INVALID_BODY))).child(token_form(&b, tr(db::NEW_BOT_TOKEN), s.busy, cx)));
         }
         "intents_missing" => {
-            let mut parts = db::INTENTS.to_vec();
-            parts.push(tr(db::THEN_RECONNECT));
-            col = col.child(surface().p_4().child(medium(tr(db::INTENTS_OFF))).child(with_bold(&parts)).child(token_form(&b, tr(db::BOT_TOKEN), s.busy, cx)));
+            col = col.child(surface().p_4().child(medium(tr(db::INTENTS_OFF))).child(intents(db::INTENTS_THEN_RECONNECT)).child(token_form(&b, tr(db::BOT_TOKEN), s.busy, cx)));
         }
         "waiting_for_invite" | "removed" => {
             let title = if b.status == "removed" { db::removed(&guild) } else { tr(db::ADD_BOT).into() };
@@ -356,7 +340,7 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
             .cursor_pointer()
             .text_size(px(t::TEXT_SM))
             .child(crate::ui::radio(gpui::SharedString::from(format!("discord-direction-{value}-dot")), direction == value))
-            .child(label)
+            .child(tr(label))
             .on_release(cx.listener(move |this, _, _, cx| {
                 this.discord_settings(json!({ "direction": value }), cx);
                 cx.notify();
@@ -367,7 +351,7 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         let off = off.clone();
         div()
             .w(px(180.0))
-            .child(switch_row(format!("discord-kind-{kind}"), !off.iter().any(|k| k == kind), label, None, move |this, on, cx| {
+            .child(switch_row(format!("discord-kind-{kind}"), !off.iter().any(|k| k == kind), tr(label), None, move |this, on, cx| {
                 this.discord_settings(json!({ "syncOff": db::toggle_off(&off, kind, on) }), cx);
             }, cx))
     }));

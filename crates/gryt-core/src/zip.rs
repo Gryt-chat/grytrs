@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::io::{Read, Seek, SeekFrom};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,13 +218,13 @@ pub enum ZipError {
 impl std::fmt::Display for ZipError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Self::NotZip => f.write_str("That file isn't a zip."),
-            Self::TooBig => f.write_str("That zip is too big to read here."),
-            Self::Truncated => f.write_str("That zip is cut short."),
-            Self::Missing(n) => write!(f, "{n} isn't in the zip."),
-            Self::Damaged(n) => write!(f, "{n} is damaged in the zip."),
-            Self::Packing(n) => write!(f, "{n} is packed in a way this can't read."),
-            Self::Inflate => f.write_str("Failed to fetch"),
+            Self::NotZip => f.write_str(tr("That file isn't a zip.")),
+            Self::TooBig => f.write_str(tr("That zip is too big to read here.")),
+            Self::Truncated => f.write_str(tr("That zip is cut short.")),
+            Self::Missing(n) => f.write_str(&trf!("{file} isn't in the zip.", file = n)),
+            Self::Damaged(n) => f.write_str(&trf!("{file} is damaged in the zip.", file = n)),
+            Self::Packing(n) => f.write_str(&trf!("{file} is packed in a way this can't read.", file = n)),
+            Self::Inflate => f.write_str(tr("Failed to fetch")),
             Self::Io(e) => f.write_str(e),
         }
     }

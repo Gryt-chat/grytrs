@@ -173,7 +173,7 @@ fn row(g: &[&Notice], names: Names, phone: &Phone, now: i64) -> Value {
     }
     let bold = |s: &str| format!("{}{}{}", BOLD[0], s.replace(BOLD, ""), BOLD[1]);
     let who = match &people[..] {
-        [a, b, rest @ ..] if !rest.is_empty() => trf!("{a}, {b} and {others}", a = bold(&a.1), b = bold(&b.1), others = bold(&trn!(rest.len(), "{count} other", "{count} others"))),
+        [a, b, rest @ ..] if !rest.is_empty() => trf!("{names} and {others}", names = format!("{}, {}", bold(&a.1), bold(&b.1)), others = bold(&trn!(rest.len(), "{count} other", "{count} others"))),
         few => gryt_core::lang::list(&few.iter().map(|p| bold(&p.1)).collect::<Vec<_>>()),
     };
     let server = phone.servers.get(&n.host).filter(|_| phone.servers.len() > 1);
@@ -203,8 +203,8 @@ fn sentence(n: &Notice, many: usize, who: &str, place: Option<&str>, text: &str)
         (_, "mention", _, None) => trf!("{who} mentioned you: {text}", who, text),
         (_, "reply", _, Some(place)) => trf!("{who} replied to you in {place}: {text}", who, place, text),
         (_, "reply", _, None) => trf!("{who} replied to you: {text}", who, text),
-        (_, _, "", Some(place)) if many > 1 => trf!("{who} sent {count} messages in {place}: {text}", who, count = many, place, text),
-        (_, _, "", None) if many > 1 => trf!("{who} sent you {count} messages: {text}", who, count = many, text),
+        (_, _, "", Some(place)) if many > 1 => trn!(many, "{who} sent {count} message in {place}: {text}", "{who} sent {count} messages in {place}: {text}", who, place, text),
+        (_, _, "", None) if many > 1 => trn!(many, "{who} sent you {count} message: {text}", "{who} sent you {count} messages: {text}", who, text),
         (_, _, "picture", Some(place)) => trn!(n.count, "{who} sent a picture in {place}", "{who} sent {count} pictures in {place}", who, place),
         (_, _, "picture", None) => trn!(n.count, "{who} sent a picture", "{who} sent {count} pictures", who),
         (_, _, "voice", Some(place)) => trf!("{who} sent a voice message in {place}", who, place),

@@ -171,7 +171,7 @@ function lineCounter(src) {
 
 // ── Collecting ────────────────────────────────────────────────────────────
 
-const WRAPS = new Set(["tr", "trc", "trf", "trf!", "trn", "trn!", "msg", "msgc", "plural"]);
+const WRAPS = new Set(["tr", "trc", "trf", "trf!", "spans!", "trn", "trn!", "msg", "msgc", "plural"]);
 const gapsIn = (s) => [...new Set([...s.matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]))].sort();
 const problems = [];
 
@@ -195,7 +195,7 @@ function collect() {
         entry.plural = next?.value ?? "";
       }
       if (s.holes || (next?.holes && (entry.plural !== null || entry.context))) problems.push(`${where}: put values in named gaps, as in trf("{name} left"), not in the string itself`);
-      if (name === "trf" || name === "trn") {
+      if (name === "trf" || name === "spans" || name === "trn") {
         const given = new Set([...s.args.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map((m) => m[0]));
         const lost = gapsIn(entry.id + (entry.plural ?? "")).filter((g) => !given.has(g) && !(name === "trn" && g === "count"));
         if (lost.length) problems.push(`${where}: nothing given for {${lost.join("}, {")}}`);
@@ -207,9 +207,51 @@ function collect() {
       entries.set(key, known);
     }
   }
+  for (const [id, file] of serverSays()) {
+    const key = `server\u0004${id}`;
+    if (!entries.has(key)) entries.set(key, { context: "server", id, plural: null, files: new Set() });
+    entries.get(key).files.add(file);
+  }
   const byPlace = (e) => [...e.files][0];
   return [...entries.values()].sort((a, b) => (byPlace(a) < byPlace(b) ? -1 : byPlace(a) > byPlace(b) ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : a.context < b.context ? -1 : 1));
 }
+
+// The server writes English and isn't told which language you use, so its sentences are matched in lang::server.
+const SERVER = ["crates/gryt-server/src", "Server"];
+const SAYS = /^(error|err|fail|fail_with|refuse|bad)$/;
+const LINKED = /\[@\{\}\]\(mention:\{\w+\}\)/g;
+const THEME = ["{who} changed the theme", "{who} changed the theme to {theme}", "{who} removed the theme"];
+
+function serverSays() {
+  const found = [];
+  const files = execFileSync("git", ["-C", root, "ls-files", SERVER[0]], { encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".rs") && !/\/(tests?|bin|cli|db|auth|host|config|management|oembed|link_preview|rest|picture|webhook\w*|discord\/(commands|avatar))(\/|\.rs)/.test(f)).sort();
+  for (const file of files) {
+    for (const s of strings(read(join(root, file)), "rs")) {
+      const calls = s.calls.filter((c) => /^\w/.test(c));
+      if (calls.some((c) => /^(e?print(ln)?!|panic!|expect|assert\w*!|matches!|prepare|execute\w*|query\w*|log|warn|info|raw)$/.test(c))) continue;
+      const linked = s.value.replace(LINKED, "\u0000");
+      const said = /"message":\s*(format!\()?$/.test(s.before) || calls.slice(-2).some((c) => SAYS.test(c)) || (/[.!]$/.test(s.value) && !/^SELECT|^INSERT/.test(s.value));
+      if (linked === s.value ? !said || !/^[A-Z"][^\n]*\s\S/.test(s.value) : !/[a-z]{3}/.test(linked)) continue;
+      const args = s.call?.name === "format!" ? s.args.split(",").slice(1) : [];
+      const who = ["who", "whom"];
+      const used = [];
+      const id = linked
+        .replace(/\u0000/g, () => (args.shift(), `{${who.shift()}}`))
+        .replace(/\{(?!whom?\})(\w*)(?::[^{}]*)?\}/g, (_, name) => {
+          const gap = gapName(name || args.shift() || "");
+          used.push(gap);
+          return `{${gap}${used.filter((g) => g === gap).length > 1 ? used.length : ""}}`;
+        });
+      if (!/^\{who\} \{\w+\}$/.test(id)) found.push([id, file]);
+    }
+  }
+  return [...found, ...THEME.map((id) => [id, `${SERVER[0]}/dm.rs`])];
+}
+
+const gapName = (code) => {
+  const word = /(\w+)(?:\([^()]*\))?\s*$/.exec(code)?.[1].toLowerCase() ?? "value";
+  return /max|limit/.test(word) ? "max" : { iso: "date", u: "date", perm: "permission", e: "why", ceil: "seconds", refusal_text: "why", unwrap_or_default: "kind" }[word] ?? (/^\d/.test(word) ? "size" : word);
+};
 
 // ── Language files ────────────────────────────────────────────────────────
 
@@ -218,7 +260,7 @@ const unquote = (s) => s.slice(1, -1).replace(/\\(.)/g, (_, c) => ({ n: "\n", t:
 const keyOf = (e) => `${e.context}\u0004${e.id}`;
 
 function show(e, forms, notes = []) {
-  const apps = [...new Set([...e.files].map((f) => APPS.find((a) => f.startsWith(a[0]))[1]))];
+  const apps = [...new Set([...e.files].map((f) => [...APPS, SERVER].find((a) => f.startsWith(a[0]))[1]))];
   const out = [...notes.filter((n) => !n.startsWith("#,")), `#. ${apps.join(", ")}`, ...[...e.files].map((f) => `#: ${f}`), ...notes.filter((n) => n.startsWith("#,"))];
   if (e.context) out.push(`msgctxt ${quote(e.context)}`);
   out.push(`msgid ${quote(e.id)}`);

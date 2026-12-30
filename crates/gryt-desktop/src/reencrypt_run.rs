@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -87,7 +88,7 @@ struct Desktop {
 }
 
 fn answer<T>(rx: mpsc::Receiver<Result<T, String>>) -> Result<T, String> {
-    rx.recv().map_err(|_| "The encrypted messages stopped.".to_string())?
+    rx.recv().map_err(|_| tr("The encrypted messages stopped.").to_string())?
 }
 
 impl Deps for Desktop {
@@ -99,7 +100,7 @@ impl Deps for Desktop {
             Some(before) => Command::FetchBefore { conversation_id, limit: re::PAGE as u32, before },
             None => Command::FetchHistory { conversation_id, limit: re::PAGE as u32 },
         });
-        let of = rx.recv_timeout(FETCH_TIMEOUT).map_err(|_| "The server didn\u{2019}t send the older messages.".to_string())?;
+        let of = rx.recv_timeout(FETCH_TIMEOUT).map_err(|_| tr("The server didn\u{2019}t send the older messages.").to_string())?;
         Ok(Page { items: re::page_items(&of.items)?, has_more: of.has_more == Some(true) })
     }
     async fn send(&mut self, content: &Content) -> Result<(), String> {

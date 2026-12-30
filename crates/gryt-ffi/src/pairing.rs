@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, tr};
 use gryt_core::trf;
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex};
@@ -240,8 +240,8 @@ fn error(message: &str) -> Option<Value> {
     Some(json!({ "type": "error", "message": message }))
 }
 
-fn emoji(e: &[(&str, &str); 4]) -> Value {
-    e.iter().map(|(g, n)| json!({ "emoji": g, "name": n })).collect()
+fn emoji(e: &[(&str, Msg); 4]) -> Value {
+    e.iter().map(|(g, n)| json!({ "emoji": g, "name": tr(*n) })).collect()
 }
 
 fn servers(list: &[Server]) -> Value {

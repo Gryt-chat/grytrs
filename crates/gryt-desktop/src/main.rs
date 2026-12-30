@@ -1296,8 +1296,8 @@ impl Shared {
         };
         match typing.len() {
             0 => None,
-            1 => Some(format!("{} is typing...", name(&typing[0]))),
-            2 => Some(format!("{} and {} are typing...", name(&typing[0]), name(&typing[1]))),
+            1 => Some(trf!("{name} is typing...", name = name(&typing[0]))),
+            2 => Some(trf!("{names} are typing...", names = gryt_core::lang::list(&[name(&typing[0]), name(&typing[1])]))),
             _ => Some(tr("Several people are typing...").to_string()),
         }
     }
@@ -4354,7 +4354,7 @@ impl Client {
             }
             if self.jump_search.as_ref().is_none_or(|(id, ..)| id != message_id) {
                 self.jump_search = Some((message_id.to_string(), st.open.clone(), 0, 0));
-                toasts::push(&mut st, toasts::line(JUMP_TOAST, "Looking further back\u{2026}", toasts::Tone::Plain, now_ms()));
+                toasts::push(&mut st, toasts::line(JUMP_TOAST, tr("Looking further back\u{2026}"), toasts::Tone::Plain, now_ms()));
             }
             return;
         };
@@ -5463,15 +5463,15 @@ impl Client {
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if lost.video && camera::running() {
             self.set_camera(false);
-            said.push(("share-video-taken", "You can't share video in this channel any more, so your camera is off."));
+            said.push(("share-video-taken", tr("You can't share video in this channel any more, so your camera is off.")));
         }
         if lost.screen && share_ui::screen_state().is_some() {
             share_ui::stop(self);
-            said.push(("share-screen-taken", "You can't share your screen in this channel any more, so the share stopped."));
+            said.push(("share-screen-taken", tr("You can't share your screen in this channel any more, so the share stopped.")));
         }
         if lost.speak && !muted {
             self.set_muted(true);
-            said.push(("speak-taken", "You can't speak in this channel any more, so you're muted."));
+            said.push(("speak-taken", tr("You can't speak in this channel any more, so you're muted.")));
         }
         let mut st = self.shared.lock().expect("ui state");
         for (id, text) in said {
@@ -5591,12 +5591,12 @@ impl Client {
             let mut st = server.shared.lock().expect("ui state");
             let host = server.host.clone();
             if st.left {
-                gone.push((host.clone(), toasts::Tone::Good, format!("Left {host}")));
+                gone.push((host.clone(), toasts::Tone::Good, trf!("Left {server}", server = host)));
             } else if let Some((n, at)) = st.leaving
                 && now - at > 6000
             {
                 if n >= 5 {
-                    gone.push((host.clone(), toasts::Tone::Bad, format!("{host} didn't answer, so it may still list you as a member. It's off your sidebar.")));
+                    gone.push((host.clone(), toasts::Tone::Bad, trf!("{server} didn't answer, so it may still list you as a member. It's off your sidebar.", server = host)));
                 } else {
                     st.leaving = Some((n + 1, now));
                     let _ = server.commands.send(Command::LeaveServer);
@@ -6110,7 +6110,7 @@ impl Client {
     }
 
     pub fn ask_leave_group(&self, conversation_id: &str) {
-        let title = dm_feeds::store().all().iter().find(|e| e.conversation.conversation_id == conversation_id).map(|e| gryt_core::dm::conversation_title(&e.conversation)).unwrap_or_else(|| "this group".into());
+        let title = dm_feeds::store().all().iter().find(|e| e.conversation.conversation_id == conversation_id).map(|e| gryt_core::dm::conversation_title(&e.conversation)).unwrap_or_else(|| tr("this group").into());
         self.shared.lock().expect("ui state").leaving_group = Some((conversation_id.to_string(), title));
     }
 
@@ -7094,7 +7094,7 @@ impl Client {
         };
         self.shared.lock().expect("ui state").bug_report =
             Some(bug_report::Form::new(kind, Some(screen)));
-        let placeholder = gryt_core::bug_report::copy(kind).placeholder;
+        let placeholder = gryt_core::bug_report::copy(kind).placeholder.english();
         let draft = draft.to_string();
         self.bug_message.update(cx, |f, cx| {
             f.set_placeholder(placeholder);
@@ -7586,7 +7586,7 @@ impl Client {
                 no.until = now_ms() + 7_000;
                 toasts::push(&mut st, no);
                 if hosted {
-                    let text = format!("{}, then copy the link again.", tr(inv::ADD_PUBLIC_ADDRESS).trim_end_matches('.'));
+                    let text = tr("Add a public IP or hostname under Settings \u{2192} My servers, then copy the link again.");
                     let mut add = toasts::line("invite-add-address", text, toasts::Tone::Plain, now_ms());
                     (add.until, add.icon) = (now_ms() + 10_000, Some(icons::INFO_FILL));
                     toasts::push(&mut st, add);
@@ -8561,10 +8561,10 @@ impl Client {
                 return;
             }
             if fresh.len() > emote_import::FETCH_CAP {
-                st.import_note = Some(format!(
-                    "Showing {} of the {} you don't have yet. Import these, then fetch again for the next ones.",
-                    emote_import::FETCH_CAP,
-                    fresh.len()
+                st.import_note = Some(trf!(
+                    "Showing {shown} of the {total} you don't have yet. Import these, then fetch again for the next ones.",
+                    shown = emote_import::FETCH_CAP,
+                    total = fresh.len()
                 ));
             }
             let emotes: Vec<_> = fresh.into_iter().take(emote_import::FETCH_CAP).collect();
@@ -8819,7 +8819,7 @@ impl Client {
                     said.push((id, note.clone(), toasts::Tone::Bad));
                     zip_notes.push(note);
                 }
-                None => said.push((id, format!("Extracted {} image(s) from \"{}\".", unpacked.paths.len(), unpacked.label), toasts::Tone::Good)),
+                None => said.push((id, trn!(unpacked.paths.len(), "Extracted {count} image from \"{file}\".", "Extracted {count} images from \"{file}\".", file = unpacked.label), toasts::Tone::Good)),
             }
             paths.extend(unpacked.paths);
         }
@@ -8982,7 +8982,7 @@ impl Client {
                 return;
             }
             st.emoji_selecting = false;
-            let mut toast = toasts::line("emoji-undo", format!("Deleted {} emoji", picked.len()), toasts::Tone::Plain, now_ms());
+            let mut toast = toasts::line("emoji-undo", trn!(picked.len(), "Deleted {count} emoji", "Deleted {count} emoji"), toasts::Tone::Plain, now_ms());
             toast.until = now_ms() + 5_000;
             toast.action = Some((tr("Undo").into(), toasts::Action::UndoEmojiDelete));
             toasts::push(&mut st, toast);
@@ -9378,7 +9378,7 @@ impl Client {
             }
             Kind::Separator | Kind::Folder => {
                 let untitled = if item.kind == Kind::Folder {
-                    Some(item.label.clone().unwrap_or_else(|| "New folder".into()))
+                    Some(item.label.clone().unwrap_or_else(|| tr("New folder").into()))
                 } else {
                     None
                 };
@@ -10283,7 +10283,7 @@ impl Client {
             }
         }
         self.apply_audio();
-        let text = format!("Channel rules applied: {}", applied.join(", "));
+        let text = trf!("Channel rules applied: {rules}", rules = applied.join(", "));
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(&mut st, toasts::with_icon(toasts::line("channel-rules", text, toasts::Tone::Plain, now_ms()), icons::FADERS_HORIZONTAL_FILL));
     }
@@ -10548,7 +10548,7 @@ fn list_edge_fade(above: bool) -> gpui::AnyElement {
 
 fn unread_pill(above: bool, (mentions, target): (usize, usize), scroll: gpui::ScrollHandle, cx: &mut Context<Client>) -> gpui::AnyElement {
     let label = if mentions > 0 {
-        format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
+        trn!(mentions, "{count} mention", "{count} mentions")
     } else {
         tr("New activity").to_string()
     };
@@ -12284,7 +12284,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                 .when(items.is_empty(), |d| d.child(dms_later::trigger(cx)))
                 .when(!items.is_empty(), |d| d.child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
-                        .aria_label(if dms_waiting > 0 { trf!("Direct messages, {dms_waiting} waiting", dms_waiting) } else { tr("Direct messages").into() })
+                        .aria_label(if dms_waiting > 0 { trn!(dms_waiting, "Direct messages, {count} waiting", "Direct messages, {count} waiting") } else { tr("Direct messages").into() })
                         .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .relative()
                         .on_hover(|over, _, _| rail_hover::point(rail_hover::Target::Tip(tr("Direct messages")), *over))
@@ -12326,7 +12326,7 @@ fn rail_top(items: &[RailItem], active: usize, dms_open: bool, dms_waiting: usiz
                             let face = div()
                                 .id(ix)
                                 .role(gpui::Role::Button)
-                                .aria_label(if item.others_in_voice { format!("{}, someone in voice", item.name) } else { item.name.clone() })
+                                .aria_label(if item.others_in_voice { trf!("{server}, someone in voice", server = item.name) } else { item.name.clone() })
                                 .aria_selected(selected)
                                 .relative()
                                 .child(
@@ -14629,7 +14629,7 @@ fn spawn_session(
                             if st.leaving.is_some() && (refusal.plain || refusal.error.as_deref().is_some_and(|e| ["owner_cannot_leave", "leave_failed", "not_registered"].contains(&e))) =>
                         {
                             st.leaving = None;
-                            let text = refusal.message.clone().or_else(|| refusal.error.clone().filter(|_| refusal.plain)).unwrap_or_else(|| "The server refused.".into());
+                            let text = refusal.message.clone().or_else(|| refusal.error.as_deref().filter(|_| refusal.plain).map(gryt_core::lang::server)).unwrap_or_else(|| tr("The server refused.").into());
                             toasts::push(&mut st, toasts::line("leave-refused", text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::Refused(why, refusal) => {
@@ -15196,7 +15196,7 @@ impl gryt_session::connection::Host for Connection {
         let mut st = self.shared.lock().expect("ui state");
         st.sends.lost();
         mark_sends(&mut st);
-        st.status = if gave_up { trf!("{e} — gave up", e) } else { trf!("{e} — retrying in {backoff}s", e, backoff) };
+        st.status = if gave_up { trf!("{why} — gave up", why = e) } else { trf!("{why} — retrying in {seconds}s", why = e, seconds = backoff) };
         if gave_up {
             st.grace.disconnected(false, now_ms());
             show_down(&mut st, true);
@@ -15463,7 +15463,7 @@ fn main() {
                     c
                 });
                 let link_field = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::format_bar::LINK_PLACEHOLDER));
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::format_bar::LINK_PLACEHOLDER.english());
                     f.roomy = true;
                     f.height = Some(30.0);
                     f
@@ -15490,13 +15490,13 @@ fn main() {
                     })
                 };
                 let card_pronouns = card_field(cx, gryt_core::card_editor::PRONOUNS.2, gryt_core::card_style::PRONOUNS_MAX);
-                let card_bio = card_field(cx, tr(gryt_core::card_editor::BIO_PLACEHOLDER), gryt_core::card_style::BIO_MAX);
+                let card_bio = card_field(cx, gryt_core::card_editor::BIO_PLACEHOLDER.english(), gryt_core::card_style::BIO_MAX);
                 card_bio.update(cx, |f, _| f.min_rows = 2);
-                let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
+                let card_status = card_field(cx, gryt_core::card_editor::STATUS.2.english(), gryt_core::card_style::STATUS_LINE_MAX);
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);
-                let card_icon_search = card_field(cx, tr(gryt_core::card_icons::PLACEHOLDER), 64);
+                let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER.english(), 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
                 theme_import_input.update(cx, |f, _| f.min_rows = 2);
                 let masked_field = |cx: &mut App, placeholder: &'static str| {
@@ -15515,13 +15515,13 @@ fn main() {
                         field.update(cx, |f, cx| f.set_text_quietly(stored, cx));
                     }
                 }
-                let theme_import_name = card_field(cx, tr(theme_import::NAME_PLACEHOLDER), gryt_core::theme::document::THEME_NAME_MAX);
+                let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER.english(), gryt_core::theme::document::THEME_NAME_MAX);
                 let theme_fields: Vec<_> = theme_editor::FIELDS
                     .iter()
                     .map(|k| match *k {
-                        "name" => card_field(cx, tr(gryt_core::theme::editor::UNTITLED), gryt_core::theme::document::THEME_NAME_MAX),
+                        "name" => card_field(cx, gryt_core::theme::editor::UNTITLED.english(), gryt_core::theme::document::THEME_NAME_MAX),
                         "load" => card_field(cx, "{ \u{2026}", 64 * 1024),
-                        k if k.starts_with("font:") => card_field(cx, tr(gryt_core::theme::editor::FAMILY_PLACEHOLDER), 120),
+                        k if k.starts_with("font:") => card_field(cx, gryt_core::theme::editor::FAMILY_PLACEHOLDER.english(), 120),
                         _ => card_field(cx, "#000000", 9),
                     })
                     .collect();
@@ -15529,17 +15529,17 @@ fn main() {
                     composer::Composer::search(cx, target.clone(), msg("Search emoji").english())
                 });
                 let emoji_name =
-                    cx.new(|cx| composer::Composer::bare(cx, target.clone(), "name"));
+                    cx.new(|cx| composer::Composer::bare(cx, target.clone(), msg("name").english()));
                 let create_name =
-                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), msg("support").english()));
                 let discord_query = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), tr(gryt_core::discord_import::SEARCH_PLACEHOLDER))
+                    composer::Composer::field(cx, target.clone(), gryt_core::discord_import::SEARCH_PLACEHOLDER.english())
                 });
                 let bug_message = cx.new(|cx| {
                     let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
-                        gryt_core::bug_report::copy(gryt_core::bug_report::Kind::Bug).placeholder,
+                        gryt_core::bug_report::copy(gryt_core::bug_report::Kind::Bug).placeholder.english(),
                     );
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f.min_rows = 5;
@@ -15552,7 +15552,7 @@ fn main() {
                     f
                 });
                 let settings_search = cx.new(|cx| {
-                    let mut f = composer::Composer::settings_search(cx, target.clone(), tr(gryt_core::user_settings::SEARCH_PLACEHOLDER));
+                    let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER.english());
                     let post = debug_tx.clone();
                     f.on_enter = Some(std::rc::Rc::new(move |query: &str| {
                         let _ = post.send(debug::Request::UserSettings(format!("hit {query}")));
@@ -15560,22 +15560,22 @@ fn main() {
                     f
                 });
                 let nm_find = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), tr(gryt_core::new_message::SEARCH_PLACEHOLDER));
+                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::new_message::SEARCH_PLACEHOLDER.english());
                     f.roomy = true;
                     f.keys_pass = true;
                     f.height = Some(20.0);
                     f
                 });
                 let search_window_field = cx.new(|cx| {
-                    let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::lang::tr("Search"));
+                    let mut f = composer::Composer::bare(cx, target.clone(), msg("Search").english());
                     f.roomy = true;
                     f.keys_pass = true;
                     f.height = Some(26.0);
                     f
                 });
-                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), tr(gryt_core::invite_dialog::CODE_PLACEHOLDER)));
+                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER.english()));
                 let invite_note = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::invite_dialog::NOTE_PLACEHOLDER));
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER.english());
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
@@ -15586,12 +15586,12 @@ fn main() {
                     f
                 });
                 let add_note = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::add_server::NOTE_PLACEHOLDER));
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::NOTE_PLACEHOLDER.english());
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
                 let host_name = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::hosted_servers::DEFAULT_NAME));
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::hosted_servers::DEFAULT_NAME.english());
                     f.max_utf16 = Some(gryt_core::hosted_servers::NAME_MAX);
                     f
                 });
@@ -15610,15 +15610,15 @@ fn main() {
                         f
                     })
                 };
-                let profile_name = profile_field(tr(gryt_core::profile_settings::NICKNAME_PLACEHOLDER), gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
-                let profile_activity = profile_field(tr(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER), gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
+                let profile_name = profile_field(gryt_core::profile_settings::NICKNAME_PLACEHOLDER.english(), gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
+                let profile_activity = profile_field(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER.english(), gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
                 let watch_label = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::watched_programs::CALL_IT_PLACEHOLDER);
                     f.max_utf16 = Some(gryt_core::watched_programs::LABEL_MAX);
                     f
                 });
                 let rp_name = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), tr(gryt_core::rich_presence_page::NAME_PLACEHOLDER));
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::rich_presence_page::NAME_PLACEHOLDER.english());
                     f.max_utf16 = Some(gryt_core::rich_presence_page::NAME_MAX);
                     f
                 });
@@ -15632,7 +15632,7 @@ fn main() {
                     let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
-                        tr(gryt_core::report_user::PLACEHOLDER),
+                        gryt_core::report_user::PLACEHOLDER.english(),
                     );
                     f.max_utf16 = Some(gryt_core::report_user::REASON_MAX);
                     f.min_rows = 3;
@@ -15643,30 +15643,30 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::server_confirm::REASON_MAX);
                     f
                 };
-                let kick_reason = cx.new(|cx| reason_field(cx, tr(gryt_core::server_confirm::KICK_PLACEHOLDER)));
-                let ban_reason = cx.new(|cx| reason_field(cx, tr(gryt_core::server_confirm::BAN_PLACEHOLDER)));
+                let kick_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::KICK_PLACEHOLDER.english()));
+                let ban_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::BAN_PLACEHOLDER.english()));
                 let ban_phrase = cx.new(|cx| composer::Composer::field(cx, target.clone(), ""));
                 let create_desc = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), "What's this channel for?")
+                    composer::Composer::field(cx, target.clone(), msg("What's this channel for?").english())
                 });
                 let topic_title =
-                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Title"));
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), msg("Title").english()));
                 let topic_body = cx.new(|cx| {
                     let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
-                        "Describe what\u{2019}s happening\u{2026}",
+                        msg("Describe what\u{2019}s happening\u{2026}").english(),
                     );
                     f.min_rows = 5;
                     f
                 });
                 let readme_title = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), "Title");
+                    let mut f = composer::Composer::field(cx, target.clone(), msg("Title").english());
                     f.max_utf16 = Some(80);
                     f
                 });
                 let readme_body = cx.new(|cx| {
-                    let mut f = composer::Composer::field(cx, target.clone(), "Write like in chat. Paste a link or a file, or type @ # :");
+                    let mut f = composer::Composer::field(cx, target.clone(), msg("Write like in chat. Paste a link or a file, or type @ # :").english());
                     (f.min_rows, f.writes_page, f.live) = (18, true, true);
                     f
                 });
@@ -15675,14 +15675,14 @@ fn main() {
                     f.keys_pass = true;
                     f
                 });
-                let edit_icon_search = card_field(cx, tr(channel_look::ICON_SEARCH), 64);
+                let edit_icon_search = card_field(cx, channel_look::ICON_SEARCH.english(), 64);
                 let edit_tag = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), msg("Linux, macOS, Voice\u{2026}").english());
                     f.keys_pass = true;
                     f
                 });
                 let folder_name =
-                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Games"));
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), msg("Games").english()));
                 let group_name_field = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), "");
                     f.keys_pass = true;
@@ -15703,12 +15703,12 @@ fn main() {
                     f
                 });
                 let edit_name =
-                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Channel name"));
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), msg("Channel name").english()));
                 let edit_desc = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), "What's this channel for?")
+                    composer::Composer::field(cx, target.clone(), msg("What's this channel for?").english())
                 });
                 let edit_label =
-                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Optional"));
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), msg("Optional").english()));
                 let edit_height =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "16"));
                 let import_url = cx.new(|cx| {
@@ -15724,18 +15724,18 @@ fn main() {
                 let import_names: Vec<_> = (0..emote_import::START_FIELDS)
                     .map(|_| {
                         let target = target.clone();
-                        cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
+                        cx.new(move |cx| composer::Composer::bare(cx, target, msg("shortcode").english()))
                     })
                     .collect();
                 let poll_question = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), "What are we playing Friday?")
+                    composer::Composer::field(cx, target.clone(), msg("What are we playing Friday?").english())
                 });
                 let poll_options: Vec<_> = (0..gryt_core::polls::POLL_OPTIONS_MAX)
                     .map(|i| {
                         let target = target.clone();
                         cx.new(move |cx| {
                             let hint = if i < 2 {
-                                format!("Option {}", i + 1)
+                                trf!("Option {number}", number = i + 1)
                             } else {
                                 tr("Add an option").to_string()
                             };
@@ -15835,13 +15835,13 @@ fn main() {
                     })
                 };
                 let overview_fields = server_overview::Fields {
-                    name: on_page(tr(so::DISPLAY_NAME_PLACEHOLDER), 30.0, 0, 48.0, cx),
-                    description: on_page(tr(so::DESCRIPTION_PLACEHOLDER), t::TEXT_SM, 3, 80.0, cx),
+                    name: on_page(so::DISPLAY_NAME_PLACEHOLDER.english(), 30.0, 0, 48.0, cx),
+                    description: on_page(so::DESCRIPTION_PLACEHOLDER.english(), t::TEXT_SM, 3, 80.0, cx),
                     avatar: overview_field("e.g. 5", 0, cx),
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
                     role_name: {
-                        let f = overview_field(tr(gryt_core::role_order::NAME_PLACEHOLDER), 0, cx);
+                        let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER.english(), 0, cx);
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
                         f
                     },

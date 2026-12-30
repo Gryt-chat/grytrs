@@ -1,4 +1,3 @@
-use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::sync::Mutex;
 
@@ -157,9 +156,8 @@ fn card(server: &Server, hosts: &[String]) -> gpui::Div {
                 .children(statuses.into_iter().map(|(label, c)| div().ml(px(8.0)).text_color(rgb(tone(c))).child(format!("\u{2022} {label}")))),
         )
         .children((!in_voice.is_empty()).then(|| {
-            let prefix = tr("In voice: ");
-            let text = format!("{prefix}{}", rc::in_voice_line(&in_voice));
-            line(div()).child(gpui::StyledText::new(text).with_highlights(vec![(0..prefix.len(), gpui::HighlightStyle { color: Some(rgb(t::MUTED).into()), ..Default::default() })]))
+            let (text, at) = gryt_core::spans!("In voice: {names}", names = rc::in_voice_line(&in_voice));
+            line(div()).text_color(rgb(t::MUTED)).child(gpui::StyledText::new(text).with_highlights(vec![(at[0].clone(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), ..Default::default() })]))
         }))
         .children(rc::duplicate_line(dups).map(|text| line(div()).text_color(rgb(t::WARNING_11)).child(text)))
 }

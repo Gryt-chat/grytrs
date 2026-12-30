@@ -1,3 +1,5 @@
+use crate::trf;
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::member_facts::{rank_of, RoleSummary};
 
@@ -11,11 +13,11 @@ pub const NO_ROLE: Msg = msg("Same as a new member");
 pub const NO_MEMBERS: Msg = msg("No members found.");
 
 pub fn search_placeholder(count: usize) -> String {
-    format!("Search {count} {}", if count == 1 { "member" } else { "members" })
+    trn!(count, "Search {count} member", "Search {count} members")
 }
 
 pub fn no_match(query: &str) -> String {
-    format!("Nobody here matches \"{}\".", query.trim())
+    trf!("Nobody here matches \"{query}\".", query = query.trim())
 }
 
 pub fn list_names(names: &[String]) -> String {
@@ -71,7 +73,7 @@ pub fn updated(names: &[String]) -> String {
     if names.is_empty() {
         tr("No roles now.").to_string()
     } else {
-        format!("Now {}.", list_names(names))
+        trf!("Now {roles}.", roles = list_names(names))
     }
 }
 
