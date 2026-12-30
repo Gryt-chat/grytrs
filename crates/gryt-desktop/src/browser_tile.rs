@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use gpui::{AnyElement, Context, div, prelude::*, px};
@@ -16,7 +17,9 @@ pub fn drawn() {
 }
 
 // Runs once per frame, after the window is drawn.
-pub fn frame(cx: &mut Context<Client>) {
+pub fn frame(c: &mut Client, cx: &mut Context<Client>) {
+    let b = c.shared.lock().expect("ui state").browser.clone();
+    apply(c, &b);
     DRAWN.store(false, Relaxed);
     cx.defer(|_| sb::listen_only(!DRAWN.load(Relaxed) && !voice_view::browser_is_elsewhere()));
 }
@@ -40,31 +43,77 @@ fn audio(b: &ChannelBrowser) -> Option<u32> {
     crate::video_receive::sender_of(&b.host).map(|id| gryt_core::video_wire::share_audio_id(id, TRACK))
 }
 
+const SOUND: &str = "browserSound";
+static LEVEL: Mutex<Option<Level>> = Mutex::new(None);
+
+// How loud this person has the browser, in every call. Halfway is as loud as the page is made for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Level {
+    percent: u32,
+    muted: bool,
+}
+
+impl Level {
+    fn read(v: &serde_json::Value) -> Level {
+        Level { percent: v["volume"].as_u64().unwrap_or(50).min(100) as u32, muted: v["muted"] == true }
+    }
+
+    fn heard(self) -> u32 {
+        if self.muted { 0 } else { self.percent }
+    }
+
+    // Sliding to nothing mutes it, and unmuting never leaves it silent.
+    fn slid(self, percent: u32) -> Level {
+        if percent == 0 { Level { muted: true, ..self } } else { Level { percent, muted: false } }
+    }
+}
+
+fn level() -> Level {
+    *LEVEL.lock().unwrap().get_or_insert_with(|| Level::read(&crate::user_store_file::read().get(SOUND, serde_json::Value::Null)))
+}
+
+fn set_level(c: &mut Client, b: &ChannelBrowser, to: Level) {
+    *LEVEL.lock().unwrap() = Some(to);
+    crate::user_store_file::set(SOUND, serde_json::json!({ "volume": to.percent, "muted": to.muted }));
+    apply(c, b);
+}
+
+// A share's own scale goes to 200, so it can be made louder than it came.
+fn apply(c: &mut Client, b: &ChannelBrowser) {
+    if let Some(a) = audio(b).filter(|a| voice_view::share_volume(*a) != level().heard() * 2) {
+        c.set_share_volume(a, level().heard() * 2);
+    }
+}
+
 pub fn mute_button(id: &'static str, b: &ChannelBrowser, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let a = audio(b)?;
-    let on = voice_view::share_volume(a) > 0;
-    let label = if on { "Mute the browser" } else { "Unmute the browser" };
+    audio(b)?;
+    let (muted, b) = (level().muted, b.clone());
+    let label = if muted { "Unmute the browser" } else { "Mute the browser" };
     Some(
-        sb::round_button(id, if on { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, label)
+        sb::round_button(id, if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, label)
             .stop_press()
             .on_release(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.set_share_volume(a, if on { 0 } else { 100 });
+                set_level(this, &b, Level { muted: !muted, ..level() });
                 cx.notify();
             }))
             .into_any_element(),
     )
 }
 
+// The slider, and how loud that is in numbers.
 pub fn volume(place: &'static str, b: &ChannelBrowser, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let a = audio(b)?;
-    Some(crate::display::slider(voice_view::share_slider_id(a, place), voice_view::share_volume(a), 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx))
+    let (a, b) = (audio(b)?, b.clone());
+    let heard = level().heard();
+    let slider = crate::display::slider(voice_view::share_slider_id(a, place), heard, 0, 100, 1, move |c, v| set_level(c, &b, level().slid(v)), cx);
+    let number = div().flex_none().w(px(40.0)).text_right().text_size(px(t::TEXT_SM)).text_color(rgb(if heard == 0 { t::MUTED } else { t::TEXT })).child(format!("{heard}%"));
+    Some(div().flex().flex_1().items_center().gap_2().child(div().flex_1().min_w(px(0.0)).child(slider)).child(number).into_any_element())
 }
 
 // The browser as one of the people in the call: its site's icon as it is, and the page's title for a name.
 pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Client>) -> AnyElement {
     let page = sb::page_in(b);
-    let muted = audio(b).is_some_and(|a| voice_view::share_volume(a) == 0);
+    let muted = level().muted;
     let plays = page.playing && !muted;
     let small = h < 110.0;
     let leave = b.clone();
@@ -82,7 +131,7 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
         .group_hover("browser-tile", |s| s.visible())
         .id("browser-tile-acts")
         .stop_press()
-        .children(volume("browser-tile", b, cx).map(|v| div().w(px(90.0)).pl(px(8.0)).child(v)))
+        .children(volume("browser-tile", b, cx).map(|v| div().flex().w(px(138.0)).pl(px(8.0)).child(v)))
         .children(mute_button("browser-tile-mute", b, cx))
         .child(sb::round_button("browser-tile-leave", icons::X_BOLD, "Leave the browser").stop_press().on_release(cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
@@ -131,7 +180,10 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
 
 fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyElement {
     let glyph = icons::icon(if muted { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL }, 14.0, t::TEXT);
-    let Some(a) = audio(b) else { return glyph.into_any_element() };
+    if audio(b).is_none() {
+        return glyph.into_any_element();
+    }
+    let b = b.clone();
     let label = if muted { "Unmute the browser" } else { "Mute the browser" };
     div()
         .id("browser-row-sound")
@@ -150,10 +202,62 @@ fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyEl
         .stop_press()
         .on_release(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
-            this.set_share_volume(a, if muted { 100 } else { 0 });
+            set_level(this, &b, Level { muted: !muted, ..level() });
             cx.notify();
         }))
         .into_any_element()
+}
+
+// Where the menu is, and whether it's asking before it closes the browser.
+static ROW_MENU: Mutex<Option<(gpui::Point<gpui::Pixels>, bool)>> = Mutex::new(None);
+
+fn shut_row_menu() {
+    *ROW_MENU.lock().unwrap() = None;
+}
+
+// The browser's own menu has more to it. This one is for getting in, getting out and the sound.
+fn row_menu(view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use crate::chat::{menu_item, menu_rule};
+    let (at, closing) = (*ROW_MENU.lock().unwrap())?;
+    let shut = shut_row_menu;
+    let place = |popup: AnyElement| Some(gpui::deferred(ui::edge_padded(at, gpui::Anchor::TopLeft, popup)).with_priority(2).into_any_element());
+    if closing {
+        return place(sb::close_panel(b.owner.is_some(), shut, cx));
+    }
+    let mut rows = vec![];
+    let (channel, open) = (channel.to_string(), b.clone());
+    if inside {
+        let go = channel.clone();
+        rows.push(menu_item("browser-row-show", icons::GLOBE_BOLD, "Show the browser".into(), t::TEXT, move |this, _, _| {
+            shut();
+            this.open_channel(&go);
+            show(&mut this.shared.lock().expect("ui state"));
+        }, cx));
+        if let Some(v) = volume("browser-row", b, cx) {
+            rows.push(div().flex().items_center().gap_1().h(px(40.0)).pr(px(8.0)).children(mute_button("browser-row-mute", b, cx)).child(v).into_any_element());
+        }
+        rows.push(menu_rule());
+        rows.push(menu_item("browser-row-leave", icons::DOOR_OPEN_BOLD, "Leave the browser".into(), t::TEXT, move |this, _, _| {
+            shut();
+            minimise(&mut this.shared.lock().expect("ui state"));
+            sb::leave(&open);
+        }, cx));
+    } else {
+        rows.push(menu_item("browser-row-join", icons::GLOBE_BOLD, "Join the browser".into(), t::TEXT, move |_, _, _| {
+            shut();
+            sb::join(&open);
+        }, cx));
+    }
+    if sb::may_close(b, &view.me) {
+        rows.push(menu_item("browser-row-close", icons::X_BOLD, "Close it for everyone".into(), t::DANGER_11, move |_, _, _| {
+            *ROW_MENU.lock().unwrap() = Some((at, true));
+        }, cx));
+    }
+    let popup = ui::popover("browser-row-menu").p(px(4.0)).w(px(230.0)).occlude().on_mouse_down_out(cx.listener(move |_, _, _, cx| {
+        shut();
+        cx.notify();
+    })).children(rows);
+    place(popup.into_any_element())
 }
 
 // Only those in the browser see which page it's on. To anyone else it's just open.
@@ -164,17 +268,18 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
     }
     let inside = inside(&b);
     let page = inside.then(|| sb::page_in(&b));
-    let muted = inside && audio(&b).is_some_and(|a| voice_view::share_volume(a) == 0);
+    let muted = inside && level().muted;
     let playing = page.as_ref().is_some_and(|p| p.playing);
     let (icon, title) = page.map_or((0, "Shared browser".to_string()), |p| (p.icon, p.title));
     let channel = channel.to_string();
     let in_call = view.in_voice.as_deref() == Some(channel.as_str());
+    let menu = row_menu(view, &b, &channel, inside, cx);
     Some(
         div()
             .id("browser-row")
             .role(gpui::Role::Button)
             .aria_label(title.clone())
-            .tooltip(ui::tip(title.clone()))
+            .when(menu.is_none(), |d| d.tooltip(ui::tip(title.clone())))
             .flex()
             .items_center()
             .gap_2()
@@ -187,6 +292,12 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             .child(div().flex().flex_none().items_center().justify_center().size(px(24.0)).child(sb::site_icon(icon, 20.0)))
             .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(title))
             .children((playing || muted).then(|| row_sound(&b, muted, cx)))
+            .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                *ROW_MENU.lock().unwrap() = (inside || in_call).then_some((e.position, false));
+                cx.notify();
+            }))
+            .children(menu)
             .on_release(cx.listener(move |this, _, _, cx| {
                 this.open_channel(&channel);
                 if inside {
@@ -198,4 +309,17 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             }))
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_browser_starts_halfway_and_comes_back_as_loud_as_it_was() {
+        let first = Level::read(&serde_json::Value::Null);
+        assert_eq!((first.heard(), first.slid(80).heard()), (50, 80));
+        let quiet = first.slid(80).slid(0);
+        assert_eq!((quiet.heard(), Level { muted: false, ..quiet }.heard()), (0, 80));
+    }
 }

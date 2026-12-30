@@ -12671,7 +12671,7 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
-        browser_tile::frame(cx);
+        browser_tile::frame(self, cx);
         shared_browser::follow_focus(window, cx);
         ui::dialog_focus_pool(cx);
         ui::focus_opened(window, cx);
