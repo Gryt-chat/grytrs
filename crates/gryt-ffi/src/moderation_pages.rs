@@ -1,0 +1,207 @@
+use gryt_core::protocol::{ms_to_iso, stamp_ms, Attachment};
+use gryt_core::reports::{self as rp, MessageAction, UserAction};
+use gryt_core::session::Command;
+use gryt_core::{moderation as md, server_settings as ss};
+use gryt_session::state::ServerState;
+use serde_json::{json, Value};
+
+use crate::settings_form::{note, section};
+
+// The pages that ask the server for their contents, where the phones have a row for them.
+const PAGES: [(&str, &str, &str); 3] = [
+    ("reports", rp::TITLE, "Messages and people somebody reported"),
+    ("waiting", "Waiting", "People asking to be let in"),
+    ("audit", "Audit log", "What moderators and admins have done"),
+];
+
+pub fn rows(st: &ServerState) -> Vec<Value> {
+    let has = |p: &str| crate::admin::holds(st, p);
+    let open: Vec<&str> = ss::visible(st.permissions_known, &has, false).iter().flat_map(|t| ss::pages(st.permissions_known, &has, t)).map(|p| p.value).collect();
+    PAGES.iter().filter(|(value, ..)| open.contains(value)).map(|(value, label, hint)| json!({ "value": value, "label": label, "hint": hint, "sections": [] })).collect()
+}
+
+pub fn load(value: &str) -> Option<Command> {
+    match value {
+        "reports" => Some(Command::ListReports),
+        "waiting" => Some(Command::ListJoinRequests),
+        "audit" => Some(Command::ListAudit),
+        _ => None,
+    }
+}
+
+fn page(value: &str, sections: Vec<Value>, toast: Option<String>) -> Value {
+    let (value, label, hint) = PAGES.iter().find(|(v, ..)| *v == value).expect("a page of ours");
+    json!({ "type": "settings_page", "toast": toast, "page": { "value": value, "label": label, "hint": hint, "sections": sections } })
+}
+
+fn cards(title: &str, cards: Vec<Value>) -> Value {
+    json!({ "title": title, "parts": [], "cards": cards })
+}
+
+fn act(label: &str, danger: bool, command: Value, confirm: Option<(String, String, &str)>) -> Value {
+    json!({ "label": label, "danger": danger, "command": command, "confirm": confirm.map(|(title, text, label)| json!({ "title": title, "text": text, "label": label })) })
+}
+
+fn named(name: Option<&String>, id: &str, people: &[(String, String)]) -> String {
+    name.filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| rp::live_name(id, people))
+}
+
+pub fn reports(st: &ServerState, url: &dyn Fn(&str, bool) -> String, toast: Option<String>) -> Value {
+    let people: Vec<(String, String)> = st.members.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
+    let mut sections = vec![section("", vec![note(rp::INTRO)])];
+    if st.reports.is_empty() && st.user_reports.is_empty() {
+        sections.push(section("", vec![note(rp::NONE_PENDING)]));
+    }
+    let users: Vec<Value> = st
+        .user_reports
+        .iter()
+        .map(|r| {
+            let name = named(r.reported_nickname.as_ref(), &r.reported_server_user_id, &people);
+            let answer = |label: &str, action: UserAction| {
+                let confirm = (action != UserAction::Dismiss).then(|| (rp::user_confirm_title(action, &name), rp::user_confirm_description(action), if action == UserAction::Ban { "Ban" } else { "Kick" }));
+                act(label, action != UserAction::Dismiss, json!({ "type": "user_report_resolve", "id": r.reported_server_user_id, "action": action.as_str() }), confirm)
+            };
+            let mut actions = vec![answer("Dismiss", UserAction::Dismiss)];
+            actions.extend(crate::admin::holds(st, "kick_members").then(|| answer("Kick", UserAction::Kick)));
+            actions.extend(crate::admin::holds(st, "ban_members").then(|| answer("Ban", UserAction::Ban)));
+            let lines: Vec<Value> = r.reasons.iter().map(|e| json!({ "text": e.reason, "note": rp::reporter_name(e.reporter_nickname.as_deref(), &e.reporter_server_user_id, &people) })).collect();
+            json!({ "id": r.reported_server_user_id, "title": name, "chips": [rp::count_chip(r.report_count)], "lines": lines, "actions": actions })
+        })
+        .collect();
+    let messages: Vec<Value> = st
+        .reports
+        .iter()
+        .map(|r| {
+            let name = named(r.sender_nickname.as_ref(), &r.sender_server_user_id, &people);
+            let answer = |label: &str, action: MessageAction| {
+                let kind = rp::confirm_kind(action, r.unverified);
+                let text = if kind == rp::Confirm::Ban { rp::ban_description(r.sender_nickname.as_deref()).concat() } else { kind.description().to_string() };
+                let confirm = (action != MessageAction::Approve).then(|| (kind.title().to_string(), text, kind.label()));
+                act(label, action != MessageAction::Approve, json!({ "type": "report_resolve", "id": r.message_id, "action": action.as_str() }), confirm)
+            };
+            let known = r.enriched_attachments.clone().unwrap_or_default();
+            let files: Vec<Attachment> = r.attachments.iter().flatten().enumerate().map(|(i, id)| known.get(i).cloned().flatten().unwrap_or_else(|| Attachment { file_id: id.clone(), ..Default::default() })).collect();
+            let text = r.message_text.clone().filter(|t| !t.is_empty()).or_else(|| rp::is_empty_message(r).then(|| rp::EMPTY_MESSAGE.to_string()));
+            let mut chips = vec![rp::count_chip(r.report_count)];
+            chips.extend(r.unverified.then(|| rp::UNVERIFIED_CHIP.to_string()));
+            let lines = [json!({ "text": text, "note": rp::reported_by(&r.reporters, &people) })];
+            let actions = [answer("Dismiss", MessageAction::Approve), answer(if r.unverified { "Close" } else { "Delete" }, MessageAction::Delete), answer("Ban", MessageAction::DeleteAllAndBan)];
+            json!({ "id": r.message_id, "title": name, "chips": chips, "lines": lines, "files": files.iter().map(|a| crate::file_json(a, url)).collect::<Vec<_>>(), "actions": actions })
+        })
+        .collect();
+    if !users.is_empty() {
+        sections.push(cards(&rp::section_label(true, users.len()), users));
+    }
+    if !messages.is_empty() {
+        sections.push(cards(&rp::section_label(false, messages.len()), messages));
+    }
+    page("reports", sections, toast)
+}
+
+pub fn waiting(st: &ServerState, toast: Option<String>) -> Value {
+    let requests: Vec<Value> = st
+        .join_requests
+        .iter()
+        .map(|r| {
+            let answer = |decision: md::Decision, label: &str| act(label, decision == md::Decision::Denied, json!({ "type": "join_request_decide", "id": r.gryt_user_id, "decision": decision.as_str() }), None);
+            let lines: Vec<Value> = r.note.iter().filter(|n| !n.is_empty()).map(|n| json!({ "text": n, "note": null })).collect();
+            json!({ "id": r.gryt_user_id, "title": r.nickname, "chips": [], "lines": lines, "actions": [answer(md::Decision::Approved, md::LET_IN), answer(md::Decision::Denied, md::TURN_DOWN)] })
+        })
+        .collect();
+    let mut sections = vec![section("", vec![note(&md::requests_note())])];
+    sections.push(if requests.is_empty() { section("", vec![note(md::NOBODY_WAITING)]) } else { cards(&md::waiting_count(true, requests.len()), requests) });
+    page("waiting", sections, toast)
+}
+
+// The desktop shows an entry's details as JSON. A phone has room for a line of them.
+fn details(meta: Option<&Value>) -> Option<String> {
+    let Some(Value::Object(m)) = meta else { return md::audit_meta(meta) };
+    let shown = m.iter().filter(|(_, v)| !v.is_null() && *v != "").map(|(k, v)| format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_string)));
+    Some(shown.collect::<Vec<_>>().join(" \u{b7} ")).filter(|l| !l.is_empty())
+}
+
+pub fn audit(st: &ServerState) -> Value {
+    let name = |id: &str| st.members.iter().find(|m| m.id == id).map(|m| m.name.clone());
+    let rows: Vec<Value> = st
+        .audit
+        .iter()
+        .map(|e| {
+            let by = gryt_core::actor::describe(e.actor_server_user_id.as_deref(), None).label;
+            let by = e.actor_server_user_id.as_deref().and_then(name).unwrap_or(by);
+            let target = e.target.as_deref().map(|t| name(t).unwrap_or_else(|| t.to_string()));
+            let meta: Vec<Value> = details(e.meta.as_ref()).map(|m| json!({ "text": null, "note": m })).into_iter().collect();
+            json!({ "id": e.event_id, "title": md::audit_title(&e.action, target.as_deref()), "by": format!("by {by}"), "at": stamp_ms(e.created_at.as_ref()).map(ms_to_iso), "chips": [], "lines": meta, "actions": [] })
+        })
+        .collect();
+    page("audit", if rows.is_empty() { vec![section("", vec![note(md::NO_AUDIT)])] } else { vec![cards("", rows)] }, None)
+}
+
+// What a button on one of the cards asked for, checked against what the server sent.
+pub fn decide(st: &ServerState, command: &Value) -> Option<Command> {
+    let id = command["id"].as_str()?;
+    match command["type"].as_str()? {
+        "report_resolve" => {
+            let report = st.reports.iter().find(|r| r.message_id == id)?;
+            Some(Command::ResolveReport(rp::resolve_payload(report, MessageAction::parse(command["action"].as_str()?)?)))
+        }
+        "user_report_resolve" => {
+            st.user_reports.iter().find(|r| r.reported_server_user_id == id)?;
+            Some(Command::ResolveUserReport(rp::resolve_user_payload(id, UserAction::parse(command["action"].as_str()?)?)))
+        }
+        "join_request_decide" => {
+            st.join_requests.iter().find(|r| r.gryt_user_id == id)?;
+            Some(Command::DecideJoinRequest { gryt_user_id: id.into(), decision: md::Decision::parse(command["decision"].as_str()?) })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> ServerState {
+        let mut st = ServerState { permissions_known: true, permissions: vec!["view_reports".into(), "kick_members".into(), "manage_join_requests".into()], ..Default::default() };
+        st.apply_reports(
+            vec![serde_json::from_value(json!({ "messageId": "m1", "conversationId": "c", "messageText": "buy now", "attachments": ["f1"], "enrichedAttachments": [{ "file_id": "f1", "mime": "image/png", "original_name": "a.png" }], "senderServerUserId": "spam", "senderNickname": "Spammer", "reportCount": 2, "reporters": ["u"] })).unwrap()],
+            vec![serde_json::from_value(json!({ "reportedServerUserId": "rude", "reportedNickname": "Rude", "reportCount": 1, "reasons": [{ "reporterServerUserId": "u", "reporterNickname": "Kim", "reason": "Shouting" }] })).unwrap()],
+        );
+        st
+    }
+
+    #[test]
+    fn a_report_card_offers_only_what_you_may_do_and_asks_first() {
+        let st = state();
+        let page = reports(&st, &|id, _| format!("/{id}"), None)["page"].clone();
+        let labels = |card: &Value| card["actions"].as_array().unwrap().iter().map(|a| (a["label"].as_str().unwrap().to_string(), !a["confirm"].is_null())).collect::<Vec<_>>();
+        let person = &page["sections"][1]["cards"][0];
+        assert_eq!(labels(person), [("Dismiss".into(), false), ("Kick".into(), true)]);
+        assert_eq!((person["lines"][0]["text"].as_str(), person["lines"][0]["note"].as_str()), (Some("Shouting"), Some("Kim")));
+        let message = &page["sections"][2]["cards"][0];
+        assert_eq!(labels(message), [("Dismiss".into(), false), ("Delete".into(), true), ("Ban".into(), true)]);
+        assert_eq!(message["files"][0]["url"], "/f1");
+    }
+
+    #[test]
+    fn a_button_sends_back_the_command_its_card_carried() {
+        let st = state();
+        let page = reports(&st, &|_, _| String::new(), None)["page"].clone();
+        let Some(Command::ResolveReport(sent)) = decide(&st, &page["sections"][2]["cards"][0]["actions"][2]["command"]) else { panic!("a report answer") };
+        assert_eq!((sent["action"].as_str(), sent["senderServerUserId"].as_str()), (Some("delete_all_and_ban"), Some("spam")));
+        assert!(decide(&st, &json!({ "type": "report_resolve", "id": "gone", "action": "delete" })).is_none());
+        assert!(decide(&st, &json!({ "type": "user_report_resolve", "id": "rude", "action": "promote" })).is_none());
+    }
+
+    #[test]
+    fn an_entrys_details_fit_on_a_line() {
+        assert_eq!(details(Some(&json!({ "name": "Random", "type": "text", "old": null, "note": "" }))).as_deref(), Some("name: Random \u{b7} type: text"));
+        assert_eq!(details(Some(&json!("spam"))).as_deref(), Some("spam"));
+        assert_eq!(details(Some(&json!({ "a": null }))), None);
+    }
+
+    #[test]
+    fn only_the_pages_your_role_opens_get_a_row() {
+        let values: Vec<String> = rows(&state()).iter().map(|r| r["value"].as_str().unwrap().into()).collect();
+        assert_eq!(values, ["reports", "waiting"]);
+    }
+}
