@@ -38,6 +38,12 @@ pub struct State {
     pub active: usize,
 }
 
+impl State {
+    pub fn ask_again(&mut self) {
+        self.sent = None;
+    }
+}
+
 const MAX_OPTIONS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -253,6 +259,7 @@ fn chip(f: &Chip, cx: &mut Context<Client>) -> AnyElement {
 
 fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.search;
+    let phone = view.tiny();
     let tabs = searching.then(|| {
         let tab = |kind: SearchKind, label: &str| {
             let on = s.tab == kind;
@@ -281,9 +288,9 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(tab(SearchKind::Messages, "Messages"))
-            .child(tab(SearchKind::Files, "Files"))
-            .child(div().ml_auto().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("Newest first"))
+            .child(tab(SearchKind::Messages, tr("Messages")))
+            .child(tab(SearchKind::Files, tr("Files")))
+            .child(div().ml_auto().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child(tr("Newest first")))
     });
     div()
         .flex()
@@ -297,6 +304,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                 .flex()
                 .items_center()
                 .gap_2()
+                .children(phone.then(|| crate::phone_size::round("search-back", tr("Back"), icons::CARET_LEFT_BOLD, 20.0, |c| close(c), cx)))
                 .child(
                     div()
                         .flex()
@@ -316,7 +324,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                         .children(s.filters.iter().map(|f| chip(f, cx)))
                         .child(div().flex_1().min_w(px(80.0)).text_size(px(t::TEXT_SM)).child(field.clone())),
                 )
-                .child(
+                .children((!phone).then(|| {
                     div()
                         .id("search-close")
                         .flex()
@@ -329,8 +337,8 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                                 close(this);
                                 cx.notify();
                             }),
-                        ),
-                ),
+                        )
+                })),
         )
         .children(tabs)
         .into_any_element()
@@ -342,7 +350,7 @@ fn hints() -> AnyElement {
         .flex_col()
         .gap_2()
         .p_3()
-        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(muted())).child("NARROW IT DOWN"))
+        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(muted())).child(tr("NARROW IT DOWN")))
         .child(div().flex().flex_wrap().gap(px(6.0)).children(HINTS.iter().map(|(k, hint)| {
             div()
                 .flex()
@@ -358,7 +366,7 @@ fn hints() -> AnyElement {
                 .child(div().text_color(rgb(t::ACCENT_11)).child(format!("{k}:")))
                 .child(*hint)
         })))
-        .child(div().mt_2().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("Searches the channels you can read here. Direct messages aren\u{2019}t included."))
+        .child(div().mt_2().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child(tr("Searches the channels you can read here. Direct messages aren\u{2019}t included.")))
         .into_any_element()
 }
 
@@ -388,12 +396,35 @@ fn day_label(ms: i64) -> String {
 
 fn no_hits_line(error: Option<&str>, tab: SearchKind) -> &'static str {
     match error {
-        Some("unsupported") => "This server doesn't support search yet. It needs an update.",
-        Some("rate_limited") => "Searching too fast. Give it a few seconds.",
-        Some(_) => "Search didn't work this time. Try again.",
-        None if tab == SearchKind::Files => "No files match.",
-        None => "No messages match.",
+        Some("unsupported") => tr("This server doesn't support search yet. It needs an update."),
+        Some("rate_limited") => tr("Searching too fast. Give it a few seconds."),
+        Some(_) => tr("Search didn't work this time. Try again."),
+        None if tab == SearchKind::Files => tr("No files match."),
+        None => tr("No messages match."),
     }
+}
+
+// A hit's words on one line after `lead`, with where the matches are.
+pub fn snippet(hit: &SearchHit, lead: &str, mark: gpui::Hsla) -> (String, Vec<(std::ops::Range<usize>, gpui::Hsla)>) {
+    let mut text = lead.to_string();
+    let mut marks = Vec::new();
+    for (run, matched) in hit.runs() {
+        let mut flat = String::new();
+        for c in run.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
+            if c == ' ' && (flat.ends_with(' ') || (flat.is_empty() && text.ends_with(' '))) {
+                continue;
+            }
+            flat.push(c);
+        }
+        if matched {
+            marks.push((text.len()..text.len() + flat.len(), mark));
+        }
+        text.push_str(&flat);
+    }
+    if text.len() == lead.len() {
+        text.push_str(tr("Attachment"));
+    }
+    (text, marks)
 }
 
 fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> AnyElement {
@@ -404,7 +435,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
         .find(|m| m.id == hit.sender_server_id)
         .map(|m| m.name.clone())
         .or_else(|| hit.sender_display_name.clone().filter(|n| !n.is_empty()))
-        .unwrap_or_else(|| if system { "System".into() } else { "Someone".into() });
+        .unwrap_or_else(|| if system { tr("System").into() } else { tr("Someone").into() });
     let channel = view.channels.iter().find(|c| c.id == hit.conversation_id).map(|c| format!("#{}", c.name)).unwrap_or_default();
     let time = ms_of(hit).map(time_of).unwrap_or_default();
     let id = format!("{}{}", hit.message_id, hit.file.as_ref().map_or("", |f| f.file_id.as_str()));
@@ -439,25 +470,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
             .child([f.size.map(gryt_core::discord_import::format_file_size), Some(who), Some(time.clone())].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
             .into_any_element(),
         None => {
-            let mut text = String::new();
-            let mut marks = Vec::new();
-            for (run, matched) in hit.runs() {
-                let mut flat = String::new();
-                for c in run.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
-                    if c == ' ' && (flat.ends_with(' ') || (flat.is_empty() && text.ends_with(' '))) {
-                        continue;
-                    }
-                    flat.push(c);
-                }
-                let run = flat;
-                if matched {
-                    marks.push((text.len()..text.len() + run.len(), rgb(t::ACCENT_5).into()));
-                }
-                text.push_str(&run);
-            }
-            if text.is_empty() {
-                text.push_str("Attachment");
-            }
+            let (text, marks) = snippet(hit, "", rgb(t::ACCENT_5).into());
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(muted()))
@@ -505,7 +518,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
                         .child(div().ml_auto().flex_none().text_color(rgb(muted())).child(channel)),
                 )
                 .child(body)
-                .when(hit.thread_id.is_some(), |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("In a thread"))),
+                .when(hit.thread_id.is_some(), |d| d.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child(tr("In a thread")))),
         )
         .on_release(
             cx.listener(move |this, _, _, cx| {
@@ -522,6 +535,11 @@ fn open(this: &mut Client, id: &str, conversation: &str, message: &str) {
         st.search.opened = Some(id.to_string());
         st.dm_search && st.dm_messages.contains_key(conversation)
     };
+    // There it's a page over the chat the message is in.
+    if crate::phone_sheet::on() {
+        close(this);
+        this.shared.lock().expect("ui state").dm_info_drawer.shut(crate::now_ms());
+    }
     if in_dm {
         this.open_dm(conversation);
     } else {
@@ -599,7 +617,7 @@ fn hits(view: &Shared, scroll: &gpui::ScrollHandle, near_end: &std::rc::Rc<std::
         list = list.child(div().px_1().py(px(24.0)).text_center().text_size(px(t::TEXT_SM)).text_color(rgb(muted())).child(no_hits_line(tab.error.as_deref(), s.tab)));
     }
     if tab.loading {
-        list = list.child(div().px_1().py_3().text_center().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("Searching\u{2026}"));
+        list = list.child(div().px_1().py_3().text_center().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child(tr("Searching\u{2026}")));
     }
     if tab.has_more {
         let (scroll, near) = (scroll.clone(), near_end.clone());
@@ -622,7 +640,7 @@ fn picker(key: &'static str, opts: &[Opt], chosen: usize, start: usize, cx: &mut
     let muted_line = |text: &'static str| div().px_3().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(muted())).child(text).into_any_element();
     let mut list = div().flex().flex_col().py_1();
     if opts.is_empty() {
-        return list.child(muted_line(if key == "before" || key == "after" { "Type a date like 2026-10-01, or today." } else { "Nothing matches that." })).into_any_element();
+        return list.child(muted_line(if key == "before" || key == "after" { tr("Type a date like 2026-10-01, or today.") } else { tr("Nothing matches that.") })).into_any_element();
     }
     for (i, o) in opts.iter().enumerate() {
         let chip = o.chip.clone();
@@ -681,14 +699,8 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
         this.search_box.update(cx, |b, _| b.set_placeholder(prompt));
     }
     let searching = !query.trim().is_empty() || !view.search.filters.is_empty();
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(PANEL_WIDTH))
-        .h_full()
+    crate::phone_pages::column(div(), PANEL_WIDTH)
         .overflow_hidden()
-        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
         .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
             if key_down(this, e, cx) {

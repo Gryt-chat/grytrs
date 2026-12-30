@@ -37,13 +37,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.delay
 
 @Composable
 private fun SheetTitle(shell: Shell, title: String, close: () -> Unit = { shell.newMessageOpen = false }) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Txt(title, colors.text, 21.sp, Modifier.weight(1f), weight = FontWeight.W700)
-        Box(Modifier.size(34.dp).semantics { contentDescription = "Close" }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).semantics { contentDescription = tr("Close") }.clickable(role = Role.Button, onClick = close), contentAlignment = Alignment.Center) {
             IconView(Icon.XBold, 18.dp, colors.muted)
         }
     }
@@ -54,11 +56,11 @@ private fun NameField(value: String, placeholder: String, onChange: (String) -> 
     val c = colors
     val shape = RoundedCornerShape(Radius.md)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Txt("Name", c.text, 14.sp, weight = FontWeight.W700)
+        Txt(tr("Name"), c.text, 14.sp, weight = FontWeight.W700)
         BasicTextField(
             value,
             onChange,
-            Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape).semantics { contentDescription = "Name" },
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape).semantics { contentDescription = tr("Name") },
             textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Atkinson),
             singleLine = true,
             cursorBrush = SolidColor(c.accent),
@@ -83,36 +85,36 @@ fun GroupSettingsSheet(shell: Shell, conn: ServerConnection, group: Conversation
     }
     BottomSheet(done, 0.72f) {
         Column(Modifier.padding(SheetPadding), verticalArrangement = Arrangement.spacedBy(space(3))) {
-            SheetTitle(shell, "Group settings") { done() }
-            Txt("Anybody here can rename it or add people. Nobody can remove anybody else.", c.muted, 14.sp)
+            SheetTitle(shell, tr("Group settings")) { done() }
+            Txt(tr("Anybody here can rename it or add people. Nobody can remove anybody else."), c.muted, 14.sp)
             NameField(name, group.title) { name = it }
-            Txt("Add people", c.text, 14.sp, weight = FontWeight.W700)
+            Txt(tr("Add people"), c.text, 14.sp, weight = FontWeight.W700)
             LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 items(conn.members.filter { it.id != conn.me }.sortedBy { it.name.lowercase() }, key = { it.id }) { member ->
                     val inside = group.members.any { it.id == member.id }
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.md))
-                            .semantics(mergeDescendants = true) { contentDescription = if (inside) "${member.name}, already in" else "Add ${member.name}" }
+                            .semantics(mergeDescendants = true) { contentDescription = if (inside) trf("{name}, already in", "name" to member.name) else trf("Add {name}", "name" to member.name) }
                             .clickable(role = Role.Button) { if (!inside) conn.addToGroup(group.id, member.id) }.padding(space(2)),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(space(3)),
                     ) {
                         Avatar(24.dp, picture = shell.image(member.picture, FACE))
                         Txt(member.name, c.text, 15.sp, Modifier.weight(1f), oneLine = true)
-                        if (inside) Txt("Already in", c.muted, 12.sp)
+                        if (inside) Txt(tr("Already in"), c.muted, 12.sp)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GrytButton("Leave group", Tone.Ghost, size = ButtonSize.Medium) {
-                    shell.sheet = Sheet("Leave ${group.title}?", null, listOf(SheetOption("Leave group", destructive = true) {
+                GrytButton(tr("Leave group"), Tone.Ghost, size = ButtonSize.Medium) {
+                    shell.sheet = Sheet(trf("Leave {title}?", "title" to group.title), null, listOf(SheetOption(tr("Leave group"), destructive = true) {
                         conn.leaveGroup(group.id)
                         shell.groupSettings = null
                         shell.openDm = null
                     }))
                 }
                 Spacer(Modifier.weight(1f))
-                GrytButton("Done", size = ButtonSize.Medium) { done() }
+                GrytButton(tr("Done"), size = ButtonSize.Medium) { done() }
             }
         }
     }

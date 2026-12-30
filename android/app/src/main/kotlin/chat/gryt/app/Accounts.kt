@@ -39,6 +39,8 @@ import chat.gryt.core.AccountList
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.OldApp
+import chat.gryt.core.tr
+import chat.gryt.core.trf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -158,13 +160,13 @@ class Accounts(private val context: Context, private val shell: Shell, private v
         return id
     }
 
-    private fun add(id: String, signedOut: Boolean = false, saying: String? = null) = change("your new account") {
+    private fun add(id: String, signedOut: Boolean = false, saying: String? = null) = change(tr("your new account")) {
         AccountList.ask(folder, "add", "id" to id, "signed_out" to signedOut)
         AccountList.ask(folder, "use", "id" to id, "then" to saying)
     }
 
     fun addGuest() {
-        runCatching { make() }.onSuccess { add(it) }.onFailure { shell.show("Couldn't make the account: ${it.message}") }
+        runCatching { make() }.onSuccess { add(it) }.onFailure { shell.show(trf("Couldn't make the account: {e}", "e" to it.message.orEmpty())) }
     }
 
     // The new account signs in on its own storage and is only listed once that worked, so a sign-in you leave adds nothing.
@@ -185,7 +187,7 @@ class Accounts(private val context: Context, private val shell: Shell, private v
                 }
             }
             session.send(shell.signInCommand(register, adding = folder))
-        }.onFailure { shell.show("Couldn't make the account: ${it.message}") }
+        }.onFailure { shell.show(trf("Couldn't make the account: {e}", "e" to it.message.orEmpty())) }
     }
 
     // True when the browser came back to a sign-in started here.
@@ -220,7 +222,7 @@ class Accounts(private val context: Context, private val shell: Shell, private v
 fun Switching(name: String) {
     Column(Modifier.fillMaxSize().background(colors.bg).clickable(remember { MutableInteractionSource() }, null) {}, Arrangement.spacedBy(space(4), Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Spinner(colors.accent, 28.dp)
-        Txt("Switching to $name…", colors.text, 16.sp)
+        Txt(trf("Switching to {name}…", "name" to name), colors.text, 16.sp)
     }
 }
 
@@ -229,32 +231,32 @@ fun AccountsScreen(shell: Shell) {
     val accounts = shell.accounts
     fun ask(label: String, go: () -> Unit) {
         if (shell.inCall == null) go()
-        else shell.sheet = Sheet("Leave the call?", "You leave the call when you switch to another account.", listOf(SheetOption(label, run = go)))
+        else shell.sheet = Sheet(tr("Leave the call?"), tr("You leave the call when you switch to another account."), listOf(SheetOption(label, run = go)))
     }
     fun pick(entry: AccountEntry, then: String?) {
-        if (entry.inUse) accounts.use(entry, then) else ask("Leave and switch") { accounts.use(entry, then) }
+        if (entry.inUse) accounts.use(entry, then) else ask(tr("Leave and switch")) { accounts.use(entry, then) }
     }
     fun more(entry: AccountEntry) {
-        val sign = if (entry.signedIn) SheetOption("Sign out") { accounts.signOut(entry) } else SheetOption("Sign in") { pick(entry, "sign-in") }
-        shell.sheet = Sheet(entry.name, null, listOf(sign, SheetOption("Remove from this phone", destructive = true) {
-            shell.sheet = Sheet("Remove ${entry.name}?", entry.beforeRemoving, listOf(
-                SheetOption("Show the words") { pick(entry, "words") },
-                SheetOption("Remove", destructive = true) { accounts.remove(entry) },
+        val sign = if (entry.signedIn) SheetOption(tr("Sign out")) { accounts.signOut(entry) } else SheetOption(tr("Sign in")) { pick(entry, "sign-in") }
+        shell.sheet = Sheet(entry.name, null, listOf(sign, SheetOption(tr("Remove from this phone"), destructive = true) {
+            shell.sheet = Sheet(trf("Remove {name}?", "name" to entry.name), entry.beforeRemoving, listOf(
+                SheetOption(tr("Show the words")) { pick(entry, "words") },
+                SheetOption(tr("Remove"), destructive = true) { accounts.remove(entry) },
             ))
         }))
     }
     Column(Modifier.fillMaxSize().background(colors.bg)) {
-        YouHeader("Switch account") { shell.youPage = null }
+        YouHeader(tr("Switch account")) { shell.youPage = null }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
-            YouGroup("On this phone") {
+            YouGroup(tr("On this phone")) {
                 accounts.list?.accounts?.forEach { entry -> AccountRow(shell, entry, { pick(entry, if (entry.signedOut) "sign-in" else null) }, { more(entry) }) }
             }
-            GrytButton("Add account", Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium, { IconView(Icon.PlusBold, 17.dp, colors.text) }) {
-                ask("Continue") {
-                    shell.sheet = Sheet("Add account", null, listOf(
-                        SheetOption("Sign in") { accounts.addSignedIn(false) },
-                        SheetOption("Create account") { accounts.addSignedIn(true) },
-                        SheetOption("Use without an account") { accounts.addGuest() },
+            GrytButton(tr("Add account"), Tone.Neutral, Modifier.fillMaxWidth(), ButtonSize.Medium, { IconView(Icon.PlusBold, 17.dp, colors.text) }) {
+                ask(tr("Continue")) {
+                    shell.sheet = Sheet(tr("Add account"), null, listOf(
+                        SheetOption(tr("Sign in")) { accounts.addSignedIn(false) },
+                        SheetOption(tr("Create account")) { accounts.addSignedIn(true) },
+                        SheetOption(tr("Use without an account")) { accounts.addGuest() },
                     ))
                 }
             }
@@ -269,7 +271,7 @@ private fun AccountRow(shell: Shell, entry: AccountEntry, pick: () -> Unit, more
     val face = remember(entry.id) { if (entry.inUse) null else DeviceStorage(context, entry.id).face?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clickable(role = Role.Button, onClick = pick).semantics(mergeDescendants = true) { contentDescription = if (entry.inUse) "${entry.name}, in use" else entry.name }
+            Modifier.weight(1f).clickable(role = Role.Button, onClick = pick).semantics(mergeDescendants = true) { contentDescription = if (entry.inUse) trf("{name}, in use", "name" to entry.name) else entry.name }
                 .padding(start = space(4), top = space(3), bottom = space(3)),
             horizontalArrangement = Arrangement.spacedBy(space(3)),
             verticalAlignment = Alignment.CenterVertically,
@@ -277,11 +279,11 @@ private fun AccountRow(shell: Shell, entry: AccountEntry, pick: () -> Unit, more
             if (entry.inUse) Avatar(40.dp, image = shell.owl, picture = shell.picture) else Avatar(40.dp, image = shell.owl(entry.name), picture = face)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Txt(entry.name, colors.text, 16.sp, weight = FontWeight.W500, oneLine = true)
-                Txt(entry.line, colors.muted, 13.sp, oneLine = true)
+                Txt(tr(entry.line), colors.muted, 13.sp, oneLine = true)
             }
             if (entry.inUse) IconView(Icon.CheckBold, 18.dp, colors.accent)
         }
-        Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = more).semantics { contentDescription = "More for ${entry.name}" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = more).semantics { contentDescription = trf("More for {name}", "name" to entry.name) }, contentAlignment = Alignment.Center) {
             IconView(Icon.DotsThreeVerticalBold, 20.dp, colors.muted)
         }
     }

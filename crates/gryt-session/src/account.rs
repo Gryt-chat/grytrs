@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::account_cert::{self, Certificate};
 use gryt_core::http::{self, Body};
 use gryt_core::identity::{Identity, SELF_ISSUER};
@@ -142,7 +143,7 @@ pub async fn certify_or_ticket(at: Where, tokens: Tokens, seed: &[u8; SEED_BYTES
     let r = http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&Body::json(body.as_bytes()))).await.map_err(|e| message(e.0))?;
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status == 403 && answer["error"] == "approval_required" {
-        return Err((APPROVAL.into(), answer["ticket"].as_str().map(str::to_string)));
+        return Err((tr(APPROVAL).into(), answer["ticket"].as_str().map(str::to_string)));
     }
     if !(200..300).contains(&r.status) {
         return Err(message(format!("The identity service said no ({}).", r.status)));

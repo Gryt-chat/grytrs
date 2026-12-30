@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.tr
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -70,15 +71,15 @@ data class WebhookCard(
     val fields: List<Pair<String, String>>, val thumbnail: String?, val image: String?, val footer: String?, val timestamp: String?,
 )
 
-data class SidebarRow(val id: String, val kind: String, val depth: Int = 0, val parent: String? = null, val label: String? = null, val spacer: Int? = null, val channelId: String? = null)
+data class SidebarRow(val id: String, val kind: String, val depth: Int = 0, val parent: String? = null, val label: String? = null, val spacer: Int? = null, val channelId: String? = null, val up: Boolean = false, val down: Boolean = false)
 
 // The list the way it's cut up on screen: runs of channels in one card, with folders, lines and gaps between them.
 data class ListBlock(val row: SidebarRow, val channels: List<Channel> = emptyList())
 
-fun listBlocks(channels: List<Channel>, sidebar: List<SidebarRow>, closed: (String) -> Boolean): List<ListBlock> {
+fun listBlocks(channels: List<Channel>, sidebar: List<SidebarRow>, hiding: Boolean = false, closed: (String) -> Boolean): List<ListBlock> {
     val byId = channels.associateBy { it.id }
     val out = mutableListOf<ListBlock>()
-    for (row in sidebar.ifEmpty { channels.map { SidebarRow(it.id, "channel", channelId = it.id) } }) {
+    for (row in if (sidebar.isEmpty() && !hiding) channels.map { SidebarRow(it.id, "channel", channelId = it.id) } else sidebar) {
         if (row.depth > 0 && row.parent != null && closed(row.parent)) continue
         if (row.kind != "channel") {
             out += ListBlock(row)
@@ -98,10 +99,11 @@ fun channelLook(o: JSONObject) = ChannelLook(
 
 fun sidebarRow(o: JSONObject) = SidebarRow(
     o.getString("id"), o.optString("kind"), o.optInt("depth"), o.text("parent"), o.text("label"), o.optInt("spacer_height", -1).takeIf { it >= 0 }, o.optJSONObject("channel")?.getString("id"),
+    o.optBoolean("up"), o.optBoolean("down"),
 )
 
 fun channelPoster(o: JSONObject): ChannelPoster {
-    val art = o.text("png")?.let { Base64.decode(it, Base64.DEFAULT) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+    val art = pngOf(o.text("png"))
     return ChannelPoster(o.optString("layout"), o.optString("label"), o.optBoolean("words", true), o.text("ink")?.let(::parseHex) ?: Color.White, o.optDouble("shade", 0.0).toFloat(), art, o.text("picture"), o.text("mark")?.let(::parseHex))
 }
 
@@ -133,8 +135,21 @@ fun ChannelBadges(badges: List<ChannelBadge>) {
 
 // What stands in the message box's place for somebody who can't post here.
 @Composable
+fun AgreeFirstLine(shell: Shell, connection: ServerConnection, gate: Pair<String, String>, beside: Boolean) = Row(
+    Modifier.fillMaxWidth().background(colors.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)).padding(bottom = if (beside) Bar.space() else 0.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3)),
+) {
+    IconView(Icon.ListChecksFill, 20.dp, colors.accentText)
+    Txt(tr("Agree to the rules to write here."), colors.text, 15.sp, Modifier.weight(1f), weight = FontWeight.W600)
+    GrytButton(tr("Read the rules"), size = ButtonSize.Small) {
+        connection.readmePage = gate.second
+        shell.channelId = gate.first
+    }
+}
+
+@Composable
 fun ReadOnlyLine(beside: Boolean) = Txt(
-    "You can read here, but not post.", colors.muted, 15.sp,
+    tr("You can read here, but not post."), colors.muted, 15.sp,
     Modifier.fillMaxWidth().background(colors.bg).padding(WindowInsets.navigationBars.asPaddingValues()).padding(space(3)).padding(bottom = if (beside) Bar.space() else 0.dp).wrapContentWidth(), align = TextAlign.Center,
 )
 
@@ -162,14 +177,14 @@ private fun Modifier.posterArt(shell: Shell, poster: ChannelPoster): Modifier {
 
 // The start of a channel that has a poster: its name and description over the picture.
 @Composable
-fun PosterView(shell: Shell, channel: Channel, poster: ChannelPoster) {
+fun PosterView(shell: Shell, channel: Channel, poster: ChannelPoster, around: Dp = space(4)) {
     val c = colors
     val (centred, quiet) = (poster.layout == "centred") to (poster.layout == "quiet")
     val ink = if (quiet) c.text else poster.ink
     val align = if (centred) TextAlign.Center else TextAlign.Start
     val black = Color.Black.copy(alpha = poster.shade)
     Box(
-        Modifier.padding(start = space(4), end = space(4), bottom = space(4)).fillMaxWidth().heightIn(min = if (quiet) 0.dp else POSTER_HEIGHT).clip(RoundedCornerShape(Radius.lg))
+        Modifier.padding(start = around, end = around, bottom = around).fillMaxWidth().heightIn(min = if (quiet) 0.dp else POSTER_HEIGHT).clip(RoundedCornerShape(Radius.lg))
             .then(if (quiet) Modifier.background(c.surface) else Modifier.posterArt(shell, poster))
             .then(if (centred && poster.words) Modifier.background(black) else Modifier).semantics(mergeDescendants = true) { heading() },
         contentAlignment = if (centred) Alignment.Center else Alignment.BottomStart,
@@ -210,7 +225,7 @@ fun Modifier.posterPlate(on: Boolean): Modifier =
 fun BotTag() {
     val c = colors
     val shape = RoundedCornerShape(4.dp)
-    Txt("BOT", c.text, 9.5.sp, Modifier.background(c.text.copy(alpha = 0.16f), shape).border(1.dp, c.text.copy(alpha = 0.32f), shape).padding(horizontal = 4.dp, vertical = 1.5.dp), weight = FontWeight.W700)
+    Txt(tr("BOT"), c.text, 9.5.sp, Modifier.background(c.text.copy(alpha = 0.16f), shape).border(1.dp, c.text.copy(alpha = 0.32f), shape).padding(horizontal = 4.dp, vertical = 1.5.dp), weight = FontWeight.W700)
 }
 
 // The cards a webhook or bot sends with its message.
@@ -229,7 +244,7 @@ private fun WebhookCardView(shell: Shell, connection: ServerConnection, message:
     val dot = @Composable { Box(Modifier.size(8.dp).clip(CircleShape).background(card.color?.let(::parseHex) ?: c.border)) }
     Column(
         Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.border, shape)
-            .then(card.url?.let { Modifier.clickable(role = Role.Button, onClickLabel = "Open the link") { open(it) } } ?: Modifier).padding(space(3)),
+            .then(card.url?.let { Modifier.clickable(role = Role.Button, onClickLabel = tr("Open the link")) { open(it) } } ?: Modifier).padding(space(3)),
         verticalArrangement = Arrangement.spacedBy(space(2)),
     ) {
         if (card.author != null || card.title != null || card.thumbnail != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(3))) {

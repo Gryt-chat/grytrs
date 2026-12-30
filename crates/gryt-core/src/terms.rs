@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg};
+
 pub const TERMS_URL: &str = "https://gryt.chat/terms";
 pub const GUIDELINES_URL: &str = "https://gryt.chat/community-guidelines";
 pub const TERMS_VERSION: &str = "2026-09-03";
@@ -29,13 +31,13 @@ pub fn agreement_json(iso: &str) -> String {
     serde_json::json!({ "version": TERMS_VERSION, "agreedAt": iso }).to_string()
 }
 
-pub const TITLE: &str = "Before you post";
+pub const TITLE: Msg = msg("Before you post");
 pub const AGREE_PARTS: [&str; 3] = ["Please agree to the ", " and the ", "."];
-pub const TERMS_LINK: &str = "Terms of Use";
-pub const GUIDELINES_LINK: &str = "Community Guidelines";
-pub const ABUSE: &str = "Abusive content and abusive people aren\u{2019}t tolerated. You can report both, and block anyone who bothers you.";
-pub const NOT_NOW: &str = "Not now";
-pub const AGREE: &str = "Agree";
+pub const TERMS_LINK: Msg = msg("Terms of Use");
+pub const GUIDELINES_LINK: Msg = msg("Community Guidelines");
+pub const ABUSE: Msg = msg("Abusive content and abusive people aren\u{2019}t tolerated. You can report both, and block anyone who bothers you.");
+pub const NOT_NOW: Msg = msg("Not now");
+pub const AGREE: Msg = msg("Agree");
 
 #[cfg(test)]
 mod tests {

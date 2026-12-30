@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -44,7 +45,7 @@ pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<Any
     }?;
     let host = view.host.clone();
     let leave = |id: &'static str, host: String, cx: &mut Context<Client>| {
-        ui::button(id, ui::Tone::Neutral, ui::Size::Medium).child(cl::LEAVE).on_release(
+        ui::button(id, ui::Tone::Neutral, ui::Size::Medium).child(tr(cl::LEAVE)).on_release(
             cx.listener(move |this, _, _, cx| {
                 this.remove_servers(std::slice::from_ref(&host));
                 cx.notify();
@@ -59,7 +60,7 @@ pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<Any
             title,
             line,
             div().flex().flex_wrap().justify_center().gap(px(10.0)).child(leave("gone-leave", host, cx)).child(
-                ui::button("gone-new", ui::Tone::Primary, ui::Size::Medium).child(cl::START_NEW).on_release(
+                ui::button("gone-new", ui::Tone::Primary, ui::Size::Medium).child(tr(cl::START_NEW)).on_release(
                     cx.listener(|this, _, window, cx| {
                         crate::add_server::open(this, window, cx);
                         cx.notify();
@@ -79,10 +80,10 @@ pub fn pane(view: &Shared, server: &str, cx: &mut Context<Client>) -> Option<Any
                 .flex_wrap()
                 .justify_center()
                 .gap(px(10.0))
-                .child(ui::button("away-status", ui::Tone::Neutral, ui::Size::Medium).child("Status page").on_release(
+                .child(ui::button("away-status", ui::Tone::Neutral, ui::Size::Medium).child(tr("Status page")).on_release(
                     cx.listener(|_, _, _, cx| cx.open_url(cl::STATUS_PAGE)),
                 ))
-                .child(ui::button("away-try", ui::Tone::Primary, ui::Size::Medium).child("Try again").on_release(
+                .child(ui::button("away-try", ui::Tone::Primary, ui::Size::Medium).child(tr("Try again")).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.reconnect();
                         cx.notify();
@@ -162,7 +163,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .flex_col()
                     .items_center()
                     .gap(px(6.0))
-                    .child(div().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_center().child(cl::WELCOME_TITLE))
+                    .child(div().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_center().child(tr(cl::WELCOME_TITLE)))
                     .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).text_center().child(cl::welcome_line(&server))),
             )
             .child(
@@ -173,8 +174,8 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(
                         row()
                             .child(tile(icons::USERS_THREE_FILL))
-                            .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(cl::WELCOME_INVITE))
-                            .child(ui::button("welcome-copy", ui::Tone::Primary, ui::Size::Medium).child(if copied { cl::WELCOME_COPIED } else { cl::WELCOME_COPY }).on_release(
+                            .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(cl::WELCOME_INVITE)))
+                            .child(ui::button("welcome-copy", ui::Tone::Primary, ui::Size::Medium).child(if copied { tr(cl::WELCOME_COPIED) } else { tr(cl::WELCOME_COPY) }).on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     if open_link {
                                         this.copy_open_link(cx);
@@ -198,8 +199,8 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .flex()
                                     .flex_col()
                                     .flex_1()
-                                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(cl::WELCOME_SETTINGS))
-                                    .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(cl::WELCOME_SETTINGS_LINE)),
+                                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(cl::WELCOME_SETTINGS)))
+                                    .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(tr(cl::WELCOME_SETTINGS_LINE))),
                             )
                             .child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED))
                             .on_release(cx.listener(|this, _, _, cx| {
@@ -214,7 +215,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .border_t_1()
                             .border_color(rgb(t::BORDER))
                             .child(tile(icons::CLOUD_FILL))
-                            .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(gryt_core::cloud::MANAGE))
+                            .child(div().flex_1().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(gryt_core::cloud::MANAGE)))
                             .child(icons::icon(icons::ARROW_SQUARE_OUT_BOLD, 14.0, t::MUTED))
                             .on_release(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
                     ),

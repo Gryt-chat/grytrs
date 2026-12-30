@@ -22,6 +22,27 @@ final class MessagesUITests: GrytUITestCase {
         XCTAssert(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", peer)).firstMatch.waitForExistence(timeout: 3), "the conversation isn't listed")
         shot("messages")
     }
+
+    func testCompareCodes() throws {
+        guard let who = env["GRYT_TEST_DM_TO"] else { throw XCTSkip("GRYT_TEST_DM_TO names a member to message") }
+        if app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        app.buttons["Messages"].tap()
+        app.buttons["New message"].tap()
+        XCTAssert(app.textFields["To"].waitForExistence(timeout: 10))
+        app.textFields["To"].tap()
+        app.textFields["To"].typeText(who)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", who)).firstMatch.tap()
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "\(who), Lights")).firstMatch.tap()
+        XCTAssert(app.buttons["Compare codes"].waitForExistence(timeout: 5))
+        app.buttons["Compare codes"].tap()
+        XCTAssert(app.buttons["They match"].waitForExistence(timeout: 5), "no code came")
+        app.buttons["Not the same"].tap()
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Don’t trust this key'")).firstMatch.waitForExistence(timeout: 5))
+        shot("compare-codes")
+        app.buttons["They match"].tap()
+        XCTAssert(app.buttons["Compare codes, Compared"].waitForExistence(timeout: 5), "the match wasn't kept")
+        shot("codes-compared")
+    }
 }
 
 final class FriendsUITests: GrytUITestCase {
@@ -38,10 +59,10 @@ final class FriendsUITests: GrytUITestCase {
             XCTAssert(app.staticTexts["Members"].waitForNonExistence(timeout: 3))
         }
         app.buttons["Messages"].tap()
-        app.buttons["Friends"].tap()
-        XCTAssert(app.buttons["Message \(peer)"].waitForExistence(timeout: 15), "\(peer) never became a friend")
+        let friend = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(peer), ")).firstMatch
+        XCTAssert(friend.waitForExistence(timeout: 15), "\(peer) never became a friend")
         shot("friends")
-        app.buttons["Message \(peer)"].tap()
+        friend.tap()
         XCTAssert(app.textViews["Message \(peer)"].waitForExistence(timeout: 10), "the conversation never opened")
     }
 }
@@ -78,5 +99,41 @@ final class GroupsUITests: GrytUITestCase {
         XCTAssert(app.staticTexts["Add people"].waitForExistence(timeout: 3))
         shot("group-settings")
         app.buttons["Done"].tap()
+    }
+}
+
+final class MessageListUITests: GrytUITestCase {
+    func testFriendsAndRequestsInTheList() throws {
+        guard let friend = env["GRYT_TEST_FRIEND"], let stranger = env["GRYT_TEST_STRANGER"] else { throw XCTSkip("GRYT_TEST_FRIEND asks to be friends, GRYT_TEST_STRANGER is somebody else") }
+        if app.buttons["Not now"].waitForExistence(timeout: 5) { app.buttons["Not now"].tap() }
+        app.buttons["Messages"].firstMatch.tap()
+        let ask = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Friend requests'")).firstMatch
+        XCTAssert(ask.waitForExistence(timeout: 60), "the request isn't in the list")
+        shot("list-asked")
+        ask.tap()
+        XCTAssert(app.staticTexts["Wants to be friends"].waitForExistence(timeout: 5))
+        shot("list-requests")
+        app.buttons["Accept"].firstMatch.tap()
+        XCTAssert(app.staticTexts["No friend requests."].waitForExistence(timeout: 10), "the request is still there")
+        app.buttons["Back"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(friend), ")).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 15), "the new friend isn't in the list")
+        shot("list-friend")
+        XCTAssert(ask.waitForNonExistence(timeout: 5), "nobody is asking any more")
+        row.tap()
+        XCTAssert(app.textViews["Message \(friend)"].waitForExistence(timeout: 10), "the chat never opened")
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssert(row.waitForExistence(timeout: 5), "an empty chat pushed the friend out")
+        app.buttons["New message"].tap()
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(stranger) on ")).firstMatch
+        XCTAssert(other.waitForExistence(timeout: 10), "\(stranger) isn't offered")
+        other.tap()
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", stranger, "Lights")).firstMatch.tap()
+        let add = app.buttons["Add friend"]
+        XCTAssert(add.waitForExistence(timeout: 5), "chat info doesn't offer it")
+        shot("info-add")
+        add.tap()
+        XCTAssert(app.buttons["Cancel friend request"].waitForExistence(timeout: 10), "the request didn't go out")
+        shot("info-asked")
     }
 }

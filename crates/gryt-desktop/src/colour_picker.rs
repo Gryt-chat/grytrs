@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -230,7 +231,7 @@ pub fn popup(value: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .rounded(px(t::radius_sm()))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                                    .tooltip(ui::tip(ed::EYEDROPPER))
+                                    .tooltip(ui::tip(tr(ed::EYEDROPPER)))
                                     .child(icons::icon(icons::EYEDROPPER_BOLD, 16.0, t::TEXT))
                                     .stop_press()
                                     .on_release(|_, window, cx| {

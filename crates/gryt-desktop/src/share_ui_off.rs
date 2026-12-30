@@ -27,6 +27,7 @@ pub fn set_watched(user: &str, track: u8, on: bool) {
         w.remove(&(user.to_string(), track));
     }
     crate::video_receive::watch(user, track, on);
+    crate::shared_browser::watch_changed(user, on);
 }
 
 pub fn unwatch_all() {

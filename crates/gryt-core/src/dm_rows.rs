@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dm::{conversation_title, Entry};
@@ -22,6 +24,21 @@ pub fn stamp_kind(last_message_at: Option<&str>, now_ms: i64) -> Stamp {
         Stamp::Weekday
     } else {
         Stamp::Date
+    }
+}
+
+pub fn short_ago(iso: Option<&str>, now_ms: i64) -> String {
+    iso.and_then(crate::protocol::iso_to_ms).map_or_else(String::new, |at| ago_since(at, now_ms))
+}
+
+pub fn ago_since(at: i64, now_ms: i64) -> String {
+    let minutes = (now_ms - at).max(0) / 60_000;
+    match minutes {
+        0 => crate::lang::tr("now").into(),
+        1..60 => crate::trf!("{count}m", count = minutes),
+        60..1440 => crate::trf!("{count}h", count = minutes / 60),
+        1440..10080 => crate::trf!("{count}d", count = minutes / 1440),
+        _ => crate::trf!("{count}w", count = minutes / 10080),
     }
 }
 
@@ -91,12 +108,12 @@ pub fn pin_for(entry: &Entry, own_server_user_id: &str) -> Pin {
 
 pub fn one_to_one_preview(sender_id: &str, text: &str, has_attachments: bool, own_id: Option<&str>) -> String {
     let body: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let body = if body.is_empty() && has_attachments { "Sent a file".to_string() } else { body };
+    let body = if body.is_empty() && has_attachments { tr("Sent a file").to_string() } else { body };
     if body.is_empty() {
         return body;
     }
     if own_id.is_some_and(|id| id == sender_id) {
-        return format!("You: {body}");
+        return trf!("You: {body}", body);
     }
     body
 }
@@ -146,35 +163,6 @@ pub fn clashes(entries: &[Entry]) -> BTreeSet<String> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Panel {
-    Friends,
-    Empty,
-    NoMatch,
-    List,
-}
-
-pub fn sidebar_panel(friends_tab: bool, listed: usize, matched: usize) -> Panel {
-    if friends_tab {
-        return Panel::Friends;
-    }
-    if listed == 0 {
-        return Panel::Empty;
-    }
-    if matched == 0 { Panel::NoMatch } else { Panel::List }
-}
-
-pub fn matches(entry: &Entry, server_name: &str, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return true;
-    }
-    conversation_title(&entry.conversation)
-        .to_lowercase()
-        .contains(&needle)
-        || server_name.to_lowercase().contains(&needle)
-}
-
 pub fn split_pinned(
     entries: &[Entry],
     pins: &Pins,
@@ -198,19 +186,11 @@ pub fn split_pinned(
     (pinned.into_iter().map(|(_, e)| e).collect(), unpinned)
 }
 
-pub fn hidden_label(n: usize) -> String {
-    format!("Hidden, {n} {}", if n == 1 { "conversation" } else { "conversations" })
-}
+pub const PREVIEW_NOTE: Msg = msg("Previews come from this device\u{2019}s history");
+pub const EMPTY_NOTE: Msg = msg("No conversations yet.");
 
-pub const PREVIEW_NOTE: &str = "Previews come from this device\u{2019}s history";
-pub const EMPTY_NOTE: &str = "No conversations yet.";
-
-pub fn no_match_note(query: &str) -> String {
-    format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())
-}
-
-pub const HIDE_LABEL: &str = "Hide this conversation";
-pub const HIDE_NOTE: &str = "Only on this device. Comes back if they write.";
+pub const HIDE_LABEL: Msg = msg("Hide this conversation");
+pub const HIDE_NOTE: Msg = msg("Only on this device. Comes back if they write.");
 
 #[cfg(test)]
 mod tests {
@@ -255,24 +235,6 @@ mod tests {
     }
 
     #[test]
-    fn the_friends_tab_wins_over_every_state_of_the_list() {
-        assert_eq!(sidebar_panel(true, 0, 0), Panel::Friends);
-        assert_eq!(sidebar_panel(true, 9, 9), Panel::Friends);
-        assert_eq!(sidebar_panel(false, 0, 0), Panel::Empty);
-        assert_eq!(sidebar_panel(false, 9, 0), Panel::NoMatch);
-        assert_eq!(sidebar_panel(false, 9, 3), Panel::List);
-    }
-
-    #[test]
-    fn the_search_matches_the_server_as_well_as_the_name() {
-        let e = entry("gryt.chat", "c1", "dm", &[("u1", "Kari")]);
-        assert!(matches(&e, "Gryt Rust POC", ""));
-        assert!(matches(&e, "Gryt Rust POC", "kar"));
-        assert!(matches(&e, "Gryt Rust POC", "rust"));
-        assert!(!matches(&e, "Gryt Rust POC", "jon"));
-    }
-
-    #[test]
     fn pinned_rows_keep_the_order_they_were_dragged_into() {
         let a = entry("h", "a", "dm", &[]);
         let b = entry("h", "b", "dm", &[]);
@@ -300,12 +262,6 @@ mod tests {
         let (pinned, unpinned) = split_pinned(&[a], &pins, "me");
         assert!(pinned.is_empty());
         assert_eq!(unpinned.len(), 1);
-    }
-
-    #[test]
-    fn the_hidden_group_counts_in_words() {
-        assert_eq!(hidden_label(1), "Hidden, 1 conversation");
-        assert_eq!(hidden_label(3), "Hidden, 3 conversations");
     }
 
     #[test]

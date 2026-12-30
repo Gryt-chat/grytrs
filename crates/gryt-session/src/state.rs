@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::{HashMap, HashSet};
 
 use gryt_core::held_presence::{HeldPresence, Roster};
@@ -17,12 +18,15 @@ pub struct ServerState {
     pub catalogue: Vec<String>,
     pub roles: Vec<Role>,
     pub is_owner: bool,
+    // Whether you choose the owners. None from a server that has only one.
+    pub is_main_owner: Option<bool>,
     pub plugins: Vec<Announced>,
     pub clients: Vec<PublicClient>,
     pub roster: Roster,
     pub held_voice: HeldPresence,
     pub raw_roster: Roster,
     pub framing: HashMap<String, (f64, f64)>,
+    pub browser: gryt_core::channel_browser::ChannelBrowser,
     pub member_roles: HashMap<String, Vec<String>>,
     pub channels: Vec<ChannelRow>,
     pub sidebar: Vec<gryt_core::sidebar::Item>,
@@ -334,7 +338,7 @@ pub struct PageEdit {
     pub others: std::collections::BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct MemberRow {
     pub id: String,
     pub name: String,
@@ -358,7 +362,7 @@ pub struct MemberRow {
     pub profile: gryt_core::card_style::CardProfile,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChannelRow {
     pub id: String,
     pub name: String,
@@ -383,6 +387,15 @@ pub struct ChannelRow {
 }
 
 impl ServerState {
+    pub fn chooses_owners(&self) -> bool {
+        self.is_main_owner == Some(true)
+    }
+
+    // Everyone else can leave, other owners too.
+    pub fn cannot_leave(&self) -> bool {
+        self.is_main_owner.unwrap_or(self.is_owner)
+    }
+
     pub fn apply_info(&mut self, info: &ServerInfo) {
         self.role = info.role.clone();
         self.role_ids = info.role_ids.clone();
@@ -397,6 +410,7 @@ impl ServerState {
             r.member_count = counts.get(&r.id).copied().unwrap_or(0);
         }
         self.is_owner = info.is_owner;
+        self.is_main_owner = info.is_main_owner;
         self.polls = info.polls;
         self.external_emojis = info.external_emojis;
         self.keep_emojis = info.keep_emojis;
@@ -1223,6 +1237,23 @@ impl ServerState {
         self.bots_busy = false;
     }
 
+    pub fn tick_bot(&mut self, registration_id: &str, permission: &str) {
+        let held = self.bot_ticked.entry(registration_id.to_string()).or_default();
+        if !held.remove(permission) {
+            held.insert(permission.to_string());
+        }
+    }
+
+    // A bot asking for more keeps what it has, and gets the ticked part of the rest.
+    pub fn answer_bot(&self, registration_id: &str, approved: bool) -> Option<Command> {
+        use gryt_core::bots::{approve_more, approve_pending, Status};
+        let bot = self.bots.as_ref()?.iter().find(|b| b.registration_id == registration_id)?;
+        let chosen = self.bot_ticked.get(registration_id).cloned().unwrap_or_default();
+        let more = Status::parse(&bot.status) == Status::Approved && !bot.more.is_empty();
+        let permissions = if more { approve_more(&bot.granted, &bot.more, &chosen) } else { approve_pending(&chosen) };
+        Some(Command::DecideBot { bot_id: bot.bot_id.clone(), approved, permissions, rank: more.then_some(bot.rank) })
+    }
+
     pub fn apply_bot_registered(&mut self, nickname: String, claim_token: String) {
         self.bot_token = Some((nickname, claim_token));
     }
@@ -1246,6 +1277,9 @@ impl ServerState {
     pub fn apply_chat_error(&mut self, error: &serde_json::Value, host: &str, now: i64) -> ChatErrorShown {
         let mut shown = ChatErrorShown::default();
         let active = self.open.is_some();
+        // Servers send some reasons as plain text, which Gryt's own handler doesn't read.
+        let said = error.as_str().filter(|s| !s.is_empty()).map(|s| serde_json::json!({ "message": s }));
+        let error = said.as_ref().unwrap_or(error);
         let out = gryt_core::chat_error::handle_chat_error(error, active, &mut self.recent_toasts, now as f64);
         if let Some(until) = out.muted {
             let until = until.and_then(|u| gryt_core::text_mute::parse_mute_expiry(&serde_json::Value::String(u)));
@@ -1275,7 +1309,7 @@ impl ServerState {
                 refusal
                     .message
                     .clone()
-                    .unwrap_or_else(|| gryt_core::reports::LOAD_FAILED.to_string()),
+                    .unwrap_or_else(|| tr(gryt_core::reports::LOAD_FAILED).to_string()),
             );
         }
         if self.overview.saves.refused(refusal.error.as_deref()) {
@@ -1546,7 +1580,7 @@ impl ServerState {
 
     pub fn apply_user_report_answer(&mut self, id: &str, already: bool) -> Option<&'static str> {
         use gryt_core::report_user::{ALREADY, SENT};
-        self.report_waiting.settle(id).then_some(if already { ALREADY } else { SENT })
+        self.report_waiting.settle(id).then_some(if already { tr(ALREADY) } else { tr(SENT) })
     }
 
     pub fn apply_server_notice(&mut self, host: &str, payload: &serde_json::Value) {
@@ -1746,6 +1780,8 @@ mod tests {
         let shown = st.apply_chat_error(&serde_json::json!({ "error": "rate_limited", "retryAfterMs": 3000 }), "h", 1_000);
         assert_eq!((shown.countdown_until, st.rate_limited_until), (Some(4_000), Some(4_000)));
         assert_eq!(st.cache_meta["c"].rate_limited_until_ms, Some(4_000.0));
+        let shown = st.apply_chat_error(&"Message not found".into(), "h", 1_000);
+        assert_eq!(shown.toast.map(|t| t.1).as_deref(), Some("Message not found"));
     }
 
     #[test]
@@ -2041,7 +2077,7 @@ mod tests {
         let mut st = ServerState::default();
         assert_eq!(st.apply_user_report_answer("u", false), None);
         st.report_waiting.start("u", 1);
-        assert_eq!(st.apply_user_report_answer("u", true), Some(gryt_core::report_user::ALREADY));
+        assert_eq!(st.apply_user_report_answer("u", true), Some(tr(gryt_core::report_user::ALREADY)));
         assert_eq!(st.apply_user_report_answer("u", false), None);
     }
 

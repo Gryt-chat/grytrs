@@ -100,6 +100,10 @@ pub fn poster(value: &Value) -> Option<Value> {
         if raw.get("video") == Some(&Value::Bool(true)) {
             out.insert("video".into(), true.into());
         }
+        let palette = raw.get("palette").map(|p| gryt_core::links::read_palette_up_to(p, gryt_core::channel_poster::PALETTE_MAX)).unwrap_or_default();
+        if !palette.is_empty() {
+            out.insert("palette".into(), gryt_core::palette_mesh::to_json(&palette));
+        }
     }
     if raw.get("words") == Some(&Value::Bool(false)) {
         out.insert("words".into(), false.into());
@@ -132,6 +136,18 @@ fn a_poster_takes_a_picture_by_its_file_id() {
     for bad in [json!("../x"), json!("https://example.com/a.png"), json!(7), Value::Null] {
         let p = with(bad);
         assert!(p.get("image").is_none() && p.get("video").is_none());
+    }
+}
+
+#[test]
+fn a_poster_keeps_only_a_palette_that_reads_and_only_with_a_picture() {
+    let id = "00000000-0000-4000-8000-00000000000a";
+    let point = json!({ "x": 0.25, "y": 2, "color": "#a1b2c3", "extra": 1 });
+    let with = |image: Value, palette: Value| poster(&json!({ "layout": "classic", "fill": "solid", "image": image, "palette": palette })).unwrap();
+    assert_eq!(with(id.into(), json!([point]))["palette"], json!([{ "x": 0.25, "y": 1.0, "color": "#a1b2c3" }]));
+    assert_eq!(with(id.into(), json!(vec![point.clone(); 99]))["palette"].as_array().map(Vec::len), Some(64));
+    for (image, palette) in [(json!(id), json!("red")), (json!(id), json!([{ "x": 0.5 }])), (Value::Null, json!([point]))] {
+        assert!(with(image, palette).get("palette").is_none());
     }
 }
 

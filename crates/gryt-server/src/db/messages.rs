@@ -272,6 +272,7 @@ pub struct FileRow {
     pub deleted: bool,
     pub quarantined: bool,
     pub palette: Option<serde_json::Value>,
+    pub voice: Option<serde_json::Value>,
 }
 
 pub fn file_row(db: &Connection, file_id: &str) -> rusqlite::Result<Option<FileRow>> {
@@ -286,6 +287,7 @@ pub fn file_row(db: &Connection, file_id: &str) -> rusqlite::Result<Option<FileR
             deleted: text(r, "deleted_at")?.is_some_and(|s| !s.is_empty()),
             quarantined: r.get::<_, String>("s3_key")?.starts_with("quarantine/"),
             palette: text(r, "palette")?.and_then(|p| serde_json::from_str(&p).ok()),
+            voice: text(r, "voice")?.and_then(|v| serde_json::from_str(&v).ok()),
         })
     })
     .optional()

@@ -30,7 +30,7 @@ extension ThreadSummary {
     var takesReplies: Bool { status != "closed" && locked != true }
 }
 
-func repliesLabel(_ n: Int) -> String { "\(n) \(n == 1 ? "reply" : "replies")" }
+func repliesLabel(_ n: Int) -> String { trn(n, "{count} reply", "{count} replies") }
 
 extension ServerConnection {
     // The loaded messages in the chain with the first of these that's still here.
@@ -45,15 +45,15 @@ extension ServerConnection {
         let list = inChain(chain.ids, conversationId)
         var summary = ThreadSummary(root: chain.ids[0])
         summary.replyCount = max(list.count - 1, 0)
-        return OpenThread(summary: summary, root: list.first, replies: Array(list.dropFirst()), loading: false, gone: list.isEmpty ? "These messages are gone." : nil)
+        return OpenThread(summary: summary, root: list.first, replies: Array(list.dropFirst()), loading: false, gone: list.isEmpty ? tr("These messages are gone.") : nil)
     }
 
     // Its own thread, or else the chain it's in when there's more in it.
     func threadItem(_ m: Message) -> (label: String, run: () -> Void)? {
-        if let t = threads[m.messageId] { return (t.replies > 0 ? "Open thread (\(t.replies))" : "Open thread", { self.openThread(t) }) }
+        if let t = threads[m.messageId] { return (t.replies > 0 ? trf("Open thread ({count})", ["count": t.replies]) : tr("Open thread"), { self.openThread(t) }) }
         guard chain == nil else { return nil }
         let ids = inChain([m.messageId], m.conversationId).map(\.messageId)
-        return ids.count > 1 ? ("View thread", { self.chain = ReplyChain(conversationId: m.conversationId, ids: ids) }) : nil
+        return ids.count > 1 ? (tr("View thread"), { self.chain = ReplyChain(conversationId: m.conversationId, ids: ids) }) : nil
     }
 
     func openThread(_ t: ThreadSummary) {
@@ -64,7 +64,7 @@ extension ServerConnection {
     // Opens the thread on this message, starting it first when there is none.
     func startThread(on message: Message) {
         if let t = threads[message.messageId] { return openThread(t) }
-        guard online else { return onChatError("Not connected to this server") }
+        guard online else { return onChatError(tr("Not connected to this server")) }
         pendingRoot = message.messageId
         ask(.threadStart(conversationId: message.conversationId, rootMessageId: message.messageId))
     }
@@ -89,7 +89,7 @@ extension ServerConnection {
         for t in list {
             if kind == "deleted" {
                 threads[t.rootMessageId] = nil
-                if thread?.summary.threadId == t.threadId { thread?.gone = "This thread was deleted." }
+                if thread?.summary.threadId == t.threadId { thread?.gone = tr("This thread was deleted.") }
                 continue
             }
             threads[t.rootMessageId] = t
@@ -134,7 +134,7 @@ struct RepliesLine: View {
         }
         .buttonStyle(PressScale())
         .padding(.top, 8)
-        .accessibilityLabel("\(repliesLabel(thread.replies))\(mentions > 0 ? ", \(mentions) naming you" : unread > 0 ? ", \(unread) new" : ""). Open thread")
+        .accessibilityLabel([repliesLabel(thread.replies), mentions > 0 ? trf("{count} naming you", ["count": mentions]) : unread > 0 ? trf("{count} new", ["count": unread]) : nil].compactMap { $0 }.joined(separator: ", ") + ". " + tr("Open thread"))
     }
 }
 
@@ -148,7 +148,7 @@ struct UnreadPill: View {
             let capped = shown > 9 ? "9+" : "\(shown)"
             Text(mentions > 0 ? "@\(capped)" : capped).font(Theme.font(12, 700)).foregroundStyle(Theme.onAccent).lineLimit(1)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Theme.accent, in: Capsule())
-                .accessibilityLabel(mentions > 0 ? (mentions == 1 ? "1 mention" : "\(mentions) mentions") : "\(count) unread")
+                .accessibilityLabel(mentions > 0 ? trn(mentions, "{count} mention", "{count} mentions") : trf("{count} unread", ["count": count]))
         }
     }
 }
@@ -219,7 +219,7 @@ struct ThreadScreen: View {
                 if let gone = open.gone {
                     VStack(spacing: 16) {
                         Text(gone).font(Theme.font(15)).lineSpacing(6).foregroundStyle(Theme.muted).multilineTextAlignment(.center).onPill()
-                        GrytButton(title: "Back to the conversation", tone: .neutral, action: close)
+                        GrytButton(title: tr("Back to the conversation"), tone: .neutral, action: close)
                     }
                     .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let error = open.error {
@@ -241,7 +241,7 @@ struct ThreadScreen: View {
                             if let conversation { DmComposer(server: server, connection: connection, conversation: conversation, chain: box) }
                             else if let channel, connection.canWrite(channel, key: key) { Composer(server: server, connection: connection, channel: channel, threadId: chained ? nil : open.summary.threadId, chain: box).id(key) } else { ReadOnlyLine() }
                         } else {
-                            Text("This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again.")
+                            Text(tr("This thread is closed, so you can’t reply to it. Nothing is deleted, and the author or a moderator can open it again."))
                                 .font(Theme.font(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 12).background(Theme.bg.ignoresSafeArea(edges: .bottom))
                         }
                     }
@@ -255,16 +255,16 @@ struct ThreadScreen: View {
             if m.messageId == open.root?.messageId { (can.reply, can.delete) = (nil, nil) }
             return can
         })
-        .confirmationDialog(open.summary.title ?? "Thread", isPresented: $statusMenu, titleVisibility: .visible) {
+        .confirmationDialog(open.summary.title ?? tr("Thread"), isPresented: $statusMenu, titleVisibility: .visible) {
             if open.summary.status == "open" || open.summary.status == nil {
-                Button("Mark solved") { connection.setThreadStatus("solved") }
+                Button(tr("Mark solved")) { connection.setThreadStatus("solved") }
             } else {
-                Button("Reopen") { connection.setThreadStatus("open") }
+                Button(tr("Reopen")) { connection.setThreadStatus("open") }
             }
-            if open.summary.status != "closed" { Button("Close topic") { connection.setThreadStatus("closed") } }
-            Button("Cancel", role: .cancel) {}
+            if open.summary.status != "closed" { Button(tr("Close topic")) { connection.setThreadStatus("closed") } }
+            Button(tr("Cancel"), role: .cancel) {}
         } message: {
-            Text("Nothing is deleted, and you can open it again.")
+            Text(tr("Nothing is deleted, and you can open it again."))
         }
     }
 
@@ -279,9 +279,9 @@ struct ThreadScreen: View {
 
     private func offer(_ m: Message) -> some View {
         HStack(spacing: 12) {
-            Text(m.nickname.flatMap { $0.isEmpty ? nil : "Did \($0)’s reply answer it?" } ?? "Did the last reply answer it?")
+            Text(m.nickname.flatMap { $0.isEmpty ? nil : trf("Did {name}’s reply answer it?", ["name": $0]) } ?? tr("Did the last reply answer it?"))
                 .font(Theme.font(14)).lineSpacing(3).foregroundStyle(Theme.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            GrytButton(title: "Mark solved", size: .small, icon: .checkBold) { connection.setThreadStatus("solved", answer: m.messageId) }
+            GrytButton(title: tr("Mark solved"), size: .small, icon: .checkBold) { connection.setThreadStatus("solved", answer: m.messageId) }
         }
         .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
         .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 18))
@@ -296,16 +296,16 @@ struct ThreadScreen: View {
                     .frame(width: 40, height: 40).glass(in: Circle())
             }
             .buttonStyle(PressScale())
-            .accessibilityLabel("Back to the conversation")
+            .accessibilityLabel(tr("Back to the conversation"))
             HStack(spacing: 10) {
                 IconView(.chatsTeardropFill, size: 16, color: Theme.muted)
                     .frame(width: 32, height: 32)
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 0) {
-                    EmojiText(open.summary.title ?? "Thread", size: 17).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
-                    (Text(chained ? repliesLabel(open.summary.replies) : "Thread in #\(channel?.name ?? "")")
-                        + (open.summary.status == "solved" ? Text(" · Solved").foregroundColor(Theme.success).fontWeight(.semibold) : Text(""))
-                        + Text(open.summary.takesReplies ? "" : " · Closed"))
+                    EmojiText(open.summary.title ?? tr("Thread"), size: 17).font(Theme.font(17, 700)).foregroundStyle(Theme.text).lineLimit(1)
+                    (Text(chained ? repliesLabel(open.summary.replies) : trf("Thread in #{channel}", ["channel": channel?.name ?? ""]))
+                        + (open.summary.status == "solved" ? Text(" · \(tr("Solved"))").foregroundColor(Theme.success).fontWeight(.semibold) : Text(""))
+                        + Text(open.summary.takesReplies ? "" : " · \(tr("Closed"))"))
                         .font(Theme.font(12)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -316,7 +316,7 @@ struct ThreadScreen: View {
                     IconView(.dotsThreeVerticalBold, size: 20).frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("More for this topic")
+                .accessibilityLabel(tr("More for this topic"))
             }
         }
         .padding(.top, 4).padding(.bottom, 8).padding(.leading, 8).padding(.trailing, 16)
@@ -343,7 +343,7 @@ struct ThreadScreen: View {
                         if let root = open.root {
                             row(root, .alone, replies: chained)
                         } else {
-                            Text("The message this thread started from is gone.").font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
+                            Text(tr("The message this thread started from is gone.")).font(Theme.font(14)).foregroundStyle(Theme.muted).padding(16)
                         }
                     }
                     .padding(.vertical, 8)
@@ -353,7 +353,7 @@ struct ThreadScreen: View {
                     if open.summary.replies > 0, !chained {
                         Text(repliesLabel(open.summary.replies)).font(Theme.font(12, 600)).foregroundStyle(Theme.muted).onPill().padding(.horizontal, 16).padding(.top, 12)
                     } else if replies.isEmpty, open.root != nil {
-                        Text("No replies yet. Start the conversation.").font(Theme.font(14)).foregroundStyle(Theme.muted).onPill().padding(16)
+                        Text(tr("No replies yet. Start the conversation.")).font(Theme.font(14)).foregroundStyle(Theme.muted).onPill().padding(16)
                     }
                     ForEach(Array(replies.enumerated()), id: \.element.messageId) { index, message in
                         row(message, places[index], parent: message.replyTo.flatMap { byId[$0] })

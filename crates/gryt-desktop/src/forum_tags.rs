@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -133,7 +134,7 @@ pub fn field(
             div()
                 .text_size(px(11.5))
                 .text_color(rgb(t::NEUTRAL_10))
-                .child("Press Enter to add a tag. People pick from these when they post a topic."),
+                .child(tr("Press Enter to add a tag. People pick from these when they post a topic.")),
         )
         .into_any_element()
 }

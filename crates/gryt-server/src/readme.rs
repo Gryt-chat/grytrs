@@ -17,7 +17,7 @@ const SWITCHES: [&str; 6] = ["front", "cover", "pic", "toc", "next", "by"];
 // What somebody who hasn't agreed to the rules can't do yet.
 pub(crate) const HELD_BACK: &[Permission] = &[
     "send_messages", "send_direct_messages", "create_groups", "attach_files", "add_reactions", "mention_everyone", "join_voice", "speak",
-    "share_video", "share_screen", "start_calls",
+    "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser", "start_calls",
 ];
 
 // A database of its own. A table in gryt.db would lock out the TypeScript server, which has to open the same file.
@@ -180,6 +180,7 @@ pub(crate) fn describe(db: &Connection, channel_id: &str) -> rusqlite::Result<Op
     Ok(Some(json!({ "defaults": parsed(Some(defaults)), "banner": banner_out(db, banner), "pages": pages })))
 }
 
+#[track_caller]
 fn fail(conn: &Conn, error: &str, message: &str) {
     conn.emit("server:error", json!({ "error": error, "message": message }));
 }

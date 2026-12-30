@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
 
@@ -8,7 +9,9 @@ pub const TRIGGER: &str = "account-menu-trigger";
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.account_menu {
-        crate::accounts_menu::forget();
+        if !crate::you::is_open() {
+            crate::accounts_menu::forget();
+        }
         return None;
     }
     let anchor = crate::probe::bounds(TRIGGER)?;
@@ -18,13 +21,13 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let items = vec![
         div()
             .relative()
-            .child(item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), "Settings".into(), t::TEXT, true, close, |this, _, _| this.open_user_settings(&crate::user_settings::last()), cx))
+            .child(item_in("account-menu-settings", Some((icons::GEAR_FILL, 14.0, 4.0)), tr("Settings").into(), t::TEXT, true, close, |this, _, _| this.open_user_settings(&crate::user_settings::last()), cx))
             .child(crate::tour::anchor("menu-settings"))
             .into_any_element(),
         item_with_chips(
             "account-menu-whats-new",
             Some((icons::SPARKLE_FILL, 14.0, 4.0)),
-            "What\u{2019}s new".into(),
+            tr("What\u{2019}s new").into(),
             crate::whats_new::unread().then(|| crate::whats_new::unread_dot().ml_1().into_any_element()).into_iter().collect(),
             t::TEXT,
             true,
@@ -33,17 +36,17 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             cx,
         ),
         rule(),
-        anchored(item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx), "menu-feedback"),
-        anchored(item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx), "menu-bug"),
+        anchored(item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), tr("Give feedback").into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx), "menu-feedback"),
+        anchored(item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), tr("Report a bug").into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx), "menu-bug"),
         rule(),
     ];
     let mut items = items;
     items.push(crate::accounts_menu::submenu(cx));
     // Sign in and Sign out share the last row, so the menu keeps its shape either way.
     if crate::account::profile().is_some() {
-        items.push(item_in("account-menu-sign-out", Some((icons::SIGN_OUT_FILL, 14.0, 4.0)), "Sign out".into(), t::TEXT, true, close, |this, _, _| crate::account::sign_out(this.shared.clone()), cx));
+        items.push(item_in("account-menu-sign-out", Some((icons::SIGN_OUT_FILL, 14.0, 4.0)), tr("Sign out").into(), t::TEXT, true, close, |this, _, _| crate::account::sign_out(this.shared.clone()), cx));
     } else {
-        items.push(anchored(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx), "menu-sign-in"));
+        items.push(anchored(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), tr("Sign in").into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx), "menu-sign-in"));
     }
 
     crate::confirm_dialog::escape_closes(cx, |c, _, _| c.close_account_menu());

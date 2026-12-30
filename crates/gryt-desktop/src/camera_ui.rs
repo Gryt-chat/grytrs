@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -144,7 +146,7 @@ pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement
         return None;
     }
     let button = crate::call_capsule::media_button("rail-camera", if on { icons::CAMERA_FILL } else { icons::CAMERA_SLASH_FILL }, on)
-        .aria_label(if on { "Turn camera off" } else { "Turn camera on" })
+        .aria_label(if on { tr("Turn camera off") } else { tr("Turn camera on") })
         .on_release(cx.listener(move |this, _, _, cx| {
             if !on {
                 this.back_to_call();
@@ -195,13 +197,13 @@ fn pick(f: impl Fn(&mut Client) + 'static) -> Pick {
 fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
     let (device, quality, fps) = shown();
     let devices = crate::camera::devices();
-    let (current, device_label) = devices.iter().find(|(d, _)| *d == device).or(devices.first()).map_or((String::new(), "No cameras found".to_string()), |(d, n)| (d.clone(), n.clone()));
+    let (current, device_label) = devices.iter().find(|(d, _)| *d == device).or(devices.first()).map_or((String::new(), tr("No cameras found").to_string()), |(d, n)| (d.clone(), n.clone()));
     let device_options = devices.into_iter().map(|(d, n)| (n, d == current, pick(move |c| change(c, Some(d.clone()), None, None)))).collect();
-    let mut rows = vec![field_row("Camera", crate::select::select_small("camera-select", device_label, device_options, cx))];
+    let mut rows = vec![field_row(tr("Camera"), crate::select::select_small("camera-select", device_label, device_options, cx))];
 
     let caps = crate::camera::capabilities(&device);
     let max_height = caps.ceiling.or(caps.live).map(|m| m.height);
-    let native = sq::native_detail(&caps, quality == "native" && (crate::camera::running() || crate::camera::previewing())).map_or("Native".to_string(), |d| format!("Native \u{b7} {d}"));
+    let native = sq::native_detail(&caps, quality == "native" && (crate::camera::running() || crate::camera::previewing())).map_or(tr("Native").to_string(), |d| trf!("Native \u{b7} {d}", d));
     let sizes = sq::camera_quality_order()
         .filter(|q| *q == "native" || max_height.is_none_or(|mh| sq::quality_box(q).is_none_or(|(_, h)| f64::from(h) <= mh)))
         .map(|q| {
@@ -213,7 +215,7 @@ fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
         })
         .collect::<Vec<_>>();
     let size_label = sizes.iter().find(|(_, on, _)| *on).map_or(quality.clone(), |(l, _, _)| l.clone());
-    rows.push(field_row("Resolution", crate::select::select_small("camera-resolution", size_label, sizes, cx)));
+    rows.push(field_row(tr("Resolution"), crate::select::select_small("camera-resolution", size_label, sizes, cx)));
     let max_fps = caps.ceiling.or(caps.live).map(|m| m.fps);
     let mut rates: Vec<f64> = sq::CAMERA_FPS_OPTIONS.iter().copied().filter(|f| max_fps.is_none_or(|m| *f <= m + 0.5)).collect();
     if !rates.contains(&fps) {
@@ -221,8 +223,8 @@ fn fields(cx: &mut Context<Client>) -> Vec<AnyElement> {
     }
     rates.sort_by(f64::total_cmp);
     let rate_options = rates.into_iter().map(|f| (format!("{f} fps"), f == fps, pick(move |c| change(c, None, None, Some(f))))).collect();
-    rows.push(field_row("Frame rate", crate::select::select_small("camera-fps", format!("{fps} fps"), rate_options, cx)));
-    rows.push(switch_row("camera-mirror", "Mirror my own view", "cameraMirrored", true, cx));
+    rows.push(field_row(tr("Frame rate"), crate::select::select_small("camera-fps", format!("{fps} fps"), rate_options, cx)));
+    rows.push(switch_row("camera-mirror", tr("Mirror my own view"), "cameraMirrored", true, cx));
     rows
 }
 
@@ -237,7 +239,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::DANGER_11))
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-            .child("Turn camera off")
+            .child(tr("Turn camera off"))
             .on_pick(cx.listener(|this, _, _, cx| {
                 this.set_camera(false);
                 cx.notify();
@@ -245,7 +247,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         let mut rows = fields(cx);
         if cfg!(any(target_os = "macos", windows, target_os = "linux")) {
             let mirror = rows.len() - 1;
-            rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", !cfg!(target_os = "linux"), cx));
+            rows.insert(mirror, switch_row("camera-face", tr("Keep my face centered"), "faceFramingEnabled", !cfg!(target_os = "linux"), cx));
         }
         let centre = (cfg!(any(target_os = "macos", windows, target_os = "linux")) && !crate::face::enabled()).then(|| {
             div()
@@ -257,10 +259,10 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::ink(t::ACCENT_10)))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-                .child("Center it now")
+                .child(tr("Center it now"))
                 .on_pick(cx.listener(|this, _, _, cx| {
                     if crate::face::detecting() {
-                        crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("camera", "Still looking for your face.", crate::toasts::Tone::Plain, crate::now_ms()));
+                        crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("camera", tr("Still looking for your face."), crate::toasts::Tone::Plain, crate::now_ms()));
                     } else {
                         crate::face::recentre_once(this.call_server().1);
                     }
@@ -297,23 +299,23 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 .gap_2()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(error.unwrap_or("Starting camera\u{2026}"))
+                .child(error.unwrap_or(tr("Starting camera\u{2026}")))
                 .children(error.map(|_| {
                     ui::button("camera-retry", ui::Tone::Neutral, ui::Size::XSmall)
-                        .child(div().flex().items_center().gap_1().child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 14.0, t::TEXT)).child("Retry"))
+                        .child(div().flex().items_center().gap_1().child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 14.0, t::TEXT)).child(tr("Retry")))
                         .on_release(cx.listener(|_, _, _, cx| {
                             restart_preview();
                             cx.notify();
                         }))
                 }))
         }));
-    let cancel = ui::button("camera-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_release(cx.listener(|this, _, _, cx| {
+    let cancel = ui::button("camera-cancel", ui::Tone::Ghost, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(|this, _, _, cx| {
         this.shared.lock().expect("ui state").device_menu = None;
         crate::camera::stop();
         *DRAFT.lock().unwrap() = None;
         cx.notify();
     }));
-    let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child("Turn camera on").on_release(cx.listener(move |this, _, _, cx| {
+    let start = ui::button("camera-start", ui::Tone::Primary, ui::Size::Small).child(tr("Turn camera on")).on_release(cx.listener(move |this, _, _, cx| {
         if has_picture {
             if let Some((device, quality, fps)) = DRAFT.lock().unwrap().take() {
                 crate::user_store_file::set("cameraID", json!(device));
@@ -322,7 +324,7 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
             }
             this.set_camera(true);
         } else {
-            let why = error.unwrap_or("Your camera is still starting.");
+            let why = error.unwrap_or(tr("Your camera is still starting."));
             crate::toasts::push(&mut this.shared.lock().expect("ui state"), crate::toasts::line("camera", why, crate::toasts::Tone::Bad, crate::now_ms()));
         }
         cx.notify();
@@ -330,13 +332,13 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
     let mut rows = fields(cx);
     if cfg!(any(target_os = "macos", windows, target_os = "linux")) {
         let mirror = rows.len() - 1;
-        rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", !cfg!(target_os = "linux"), cx));
+        rows.insert(mirror, switch_row("camera-face", tr("Keep my face centered"), "faceFramingEnabled", !cfg!(target_os = "linux"), cx));
     }
-    rows.push(switch_row("camera-preview-first", "Show this preview first", "cameraPreviewFirst", true, cx));
+    rows.push(switch_row("camera-preview-first", tr("Show this preview first"), "cameraPreviewFirst", true, cx));
     (
         380.0,
         vec![
-            div().px_1().pt_1().pb(px(10.0)).text_size(px(15.0)).font_family(t::font_body_extrabold()).child("Turn your camera on").into_any_element(),
+            div().px_1().pt_1().pb(px(10.0)).text_size(px(15.0)).font_family(t::font_body_extrabold()).child(tr("Turn your camera on")).into_any_element(),
             picture.into_any_element(),
             div().flex().flex_col().gap(px(6.0)).px_1().py_3().children(rows).into_any_element(),
             div().flex().justify_end().gap_2().child(cancel).child(start).into_any_element(),

@@ -146,6 +146,10 @@ fn views(streams: &mut HashMap<u64, Stream>, id: u64) -> impl Iterator<Item = &m
 }
 
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
+    video_tile_in(id, radius, radius)
+}
+
+pub fn video_tile_in(id: u64, top: f32, bottom: f32) -> impl IntoElement {
     let mut streams = STREAMS.lock().unwrap();
     let streams = streams.get_or_insert_with(Default::default);
     if !streams.contains_key(&id) {
@@ -159,7 +163,7 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     if let Some(stream) = streams.get(&id) {
         fit(stream);
     }
-    div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded(gpui::px(radius)))
+    div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded_t(gpui::px(top)).rounded_b(gpui::px(bottom)))
 }
 
 pub fn set_mirrored(id: u64, on: bool) {

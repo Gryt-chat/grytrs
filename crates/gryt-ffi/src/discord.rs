@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -45,13 +47,13 @@ pub fn open(events: &Events, command: &Value) -> Option<Value> {
     turn::spawn(move || {
         let read = (|| -> Result<(Box<dyn PackageFiles + Send>, Vec<Value>), String> {
             let file = std::fs::File::open(&path).map_err(|_| "That file couldn\u{2019}t be read.".to_string())?;
-            let zip = gryt_core::zip::Zip::open(Box::new(file)).map_err(|_| NOT_A_PACKAGE.to_string())?;
+            let zip = gryt_core::zip::Zip::open(Box::new(file)).map_err(|_| tr(NOT_A_PACKAGE).to_string())?;
             if !pkg::is_discord_package(&zip.names().into_iter().map(String::from).collect::<Vec<_>>()) {
-                return Err(NOT_A_PACKAGE.into());
+                return Err(tr(NOT_A_PACKAGE).into());
             }
             let dms = pkg::list_discord_dms(&zip)?;
             if dms.is_empty() {
-                return Err(NO_DMS.into());
+                return Err(tr(NO_DMS).into());
             }
             let dms = dms.iter().map(|d| json!({ "channel_id": d.channel_id, "name": d.name, "avatar_url": d.avatar_url, "messages": d.messages, "files": d.files })).collect();
             Ok((Box::new(zip), dms))
@@ -81,7 +83,7 @@ pub fn plan(events: &Events, command: &Value) -> Option<Value> {
                 event
             }
             Some(Err(e)) => json!({ "type": "discord_plan", "channel_id": channel_id, "error": e }),
-            None => json!({ "type": "discord_plan", "channel_id": channel_id, "error": "Choose the .zip again." }),
+            None => json!({ "type": "discord_plan", "channel_id": channel_id, "error": tr("Choose the .zip again.") }),
         };
         drop(h);
         push(&events, event);
@@ -109,8 +111,8 @@ pub fn start(mls: &UnboundedSender<Input>, upload: &crate::picture::Upload, me: 
     let text = |key: &str| command[key].as_str().map(str::to_string);
     let (Some(conversation_id), Some(dir)) = (text("conversation_id"), text("dir")) else { return Some(json!({ "type": "error", "message": "discord_start needs a conversation_id and a dir" })) };
     let done = |error: &str| Some(json!({ "type": "discord_done", "conversation_id": conversation_id, "error": error }));
-    let Some(all) = held(|h| h.plan.clone()) else { return done("Choose the DM again.") };
-    let Some((base, token)) = upload.lock().expect("upload").clone() else { return done("Wait until you're connected.") };
+    let Some(all) = held(|h| h.plan.clone()) else { return done(tr("Choose the DM again.")) };
+    let Some((base, token)) = upload.lock().expect("upload").clone() else { return done(tr("Wait until you're connected.")) };
     let messages: Vec<Message> = if command["everything"] == true { all } else { all.into_iter().filter(|m| m.attachments.is_empty()).collect() };
     let control = Arc::new(Control::default());
     if let Some(old) = held(|h| h.control.replace(control.clone())) {
@@ -138,7 +140,7 @@ pub fn start(mls: &UnboundedSender<Input>, upload: &crate::picture::Upload, me: 
                 let left_out: Vec<Value> = p.left_out.iter().map(|f| json!({ "name": f.name, "size": f.size })).collect();
                 json!({ "type": "discord_done", "conversation_id": conversation_id, "messages": p.messages.done, "too_large": p.too_large, "missing": p.missing, "left_out": left_out })
             }
-            Err(e) => json!({ "type": "discord_done", "conversation_id": conversation_id, "error": format!("The import stopped: {e}") }),
+            Err(e) => json!({ "type": "discord_done", "conversation_id": conversation_id, "error": trf!("The import stopped: {e}", e) }),
         });
     });
     None
@@ -230,7 +232,7 @@ impl Deps for Phone {
             413 => Ok(Upload::TooLarge),
             s if (200..300).contains(&s) => {
                 let answer: Value = serde_json::from_slice(&r.body).unwrap_or_default();
-                let id = answer["fileId"].as_str().ok_or("The file was uploaded without an id.")?;
+                let id = answer["fileId"].as_str().ok_or(tr("The file was uploaded without an id."))?;
                 if name == "discord-import.json" {
                     if let Some(entries) = dm_archive::read_import_bundle(&file.bytes) {
                         self.bundles.lock().expect("bundles").insert(id.into(), entries);
@@ -297,7 +299,7 @@ mod tests {
         let path = std::env::temp_dir().join("gryt-ffi-not-a-zip.txt");
         std::fs::write(&path, b"hello").unwrap();
         open(&events, &json!({ "path": path.to_string_lossy() }));
-        assert_eq!(next(&events)["error"], NOT_A_PACKAGE);
+        assert_eq!(next(&events)["error"], tr(NOT_A_PACKAGE));
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let started = start(&tx, &Default::default(), "me".into(), &events, &json!({ "conversation_id": "c", "dir": "/x" })).unwrap();
         assert!(started["error"].is_string());

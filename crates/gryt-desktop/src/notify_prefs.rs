@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use gpui::{div, prelude::*, px, AnyElement, Context};
 use crate::ui::Release;
 use crate::theme::{rgb};
@@ -101,7 +103,12 @@ pub fn dm_unread(st: &Shared) -> Vec<(String, usize)> {
         .for_host(&st.host)
         .into_iter()
         .filter(|c| prefs.conversation_setting(&st.host, &c.conversation_id, None) != Level::None)
-        .filter_map(|c| st.unread.get(&c.conversation_id).copied().filter(|n| *n > 0).map(|n| (c.conversation_id, n)))
+        .map(|c| {
+            let marked = usize::from(crate::dm_menu::marked_unread(&st.host, &c.conversation_id));
+            (st.unread.get(&c.conversation_id).copied().unwrap_or(0).max(marked), c.conversation_id)
+        })
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, id)| (id, n))
         .collect()
 }
 
@@ -196,7 +203,7 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
         let here = *host == view.host;
         for (id, level) in &entry.folders {
             let label = if here { view.sidebar.iter().find(|i| &i.id == id).and_then(|i| i.label.clone()) } else { None };
-            overrides.push(row(None, label.unwrap_or_else(|| "A folder".into()), format!("Folder on {name}"), small_select(format!("notify-f-{host}-{id}"), Some(*level), host.clone(), Scope::Folder(id.clone()), cx)));
+            overrides.push(row(None, label.unwrap_or_else(|| "A folder".into()), trf!("Folder on {name}", name), small_select(format!("notify-f-{host}-{id}"), Some(*level), host.clone(), Scope::Folder(id.clone()), cx)));
         }
         for (id, level) in &entry.channels {
             let label = if here { view.channels.iter().find(|c| &c.id == id).map(|c| format!("#{}", c.name)) } else { None };
@@ -210,26 +217,26 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(crate::user_settings::plain_heading(np::TITLE))
-        .child(group(np::LEVEL_TITLE, np::LEVEL_TEXT).child(levels))
+        .child(crate::user_settings::plain_heading(tr(np::TITLE)))
+        .child(group(tr(np::LEVEL_TITLE), tr(np::LEVEL_TEXT)).child(levels))
         .child(rule())
-        .child(group(np::PER_SERVER_TITLE, np::PER_SERVER_TEXT).child(if servers.is_empty() { quiet(np::NO_SERVERS) } else { div().flex().flex_col().gap_1().children(servers).into_any_element() }))
+        .child(group(tr(np::PER_SERVER_TITLE), tr(np::PER_SERVER_TEXT)).child(if servers.is_empty() { quiet(tr(np::NO_SERVERS)) } else { div().flex().flex_col().gap_1().children(servers).into_any_element() }))
         .child(rule())
-        .child(group(np::OVERRIDES_TITLE, np::OVERRIDES_TEXT).child(if overrides.is_empty() { quiet(np::NO_OVERRIDES) } else { div().flex().flex_col().gap_1().children(overrides).into_any_element() }))
+        .child(group(tr(np::OVERRIDES_TITLE), tr(np::OVERRIDES_TEXT)).child(if overrides.is_empty() { quiet(tr(np::NO_OVERRIDES)) } else { div().flex().flex_col().gap_1().children(overrides).into_any_element() }))
         .child(rule())
-        .child(crate::user_settings::toggle("desktop-notifications", np::DESKTOP_TITLE, np::DESKTOP_TEXT, crate::os_notify::on(crate::os_notify::DESKTOP_KEY), |_, on| {
+        .child(crate::user_settings::toggle("desktop-notifications", tr(np::DESKTOP_TITLE), tr(np::DESKTOP_TEXT), crate::os_notify::on(crate::os_notify::DESKTOP_KEY), |_, on| {
             crate::user_store_file::set(crate::os_notify::DESKTOP_KEY, serde_json::json!(on));
         }, cx))
         .child(rule())
-        .child(crate::user_settings::toggle("notification-badge", np::BADGE_TITLE, np::BADGE_TEXT, crate::os_notify::on(crate::os_notify::BADGE_KEY), |_, on| {
+        .child(crate::user_settings::toggle("notification-badge", tr(np::BADGE_TITLE), tr(np::BADGE_TEXT), crate::os_notify::on(crate::os_notify::BADGE_KEY), |_, on| {
             crate::user_store_file::set(crate::os_notify::BADGE_KEY, serde_json::json!(on));
             if !on {
                 crate::os_notify::clear();
             }
         }, cx))
         .child(rule())
-        .child(crate::sound_settings::row("message-sound", &crate::sounds::MESSAGE_SOUND, "Message sound", "Play a sound when a new message arrives while the app is not focused", cx))
+        .child(crate::sound_settings::row("message-sound", &crate::sounds::MESSAGE_SOUND, tr("Message sound"), tr("Play a sound when a new message arrives while the app is not focused"), cx))
         .child(rule())
-        .child(crate::sound_settings::row("ringtone", &crate::sounds::RINGTONE, "Ringtone", "Play a sound while somebody is calling you", cx))
+        .child(crate::sound_settings::row("ringtone", &crate::sounds::RINGTONE, tr("Ringtone"), tr("Play a sound while somebody is calling you"), cx))
         .into_any_element()
 }

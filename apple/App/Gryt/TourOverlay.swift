@@ -156,9 +156,9 @@ struct TourOverlay: View {
     private func controls(_ count: Int, last: Bool, title: String) -> some View {
         HStack(spacing: 8) {
             Text("\(index + 1)/\(count)").font(Theme.font(12)).monospacedDigit().foregroundStyle(Theme.muted)
-            GrytButton(title: "Skip", tone: .ghost, size: .small) { bye = true }
-            if index > 0 { GrytButton(title: "Back", tone: .neutral, size: .small) { index -= 1 } }
-            GrytButton(title: last ? "Done" : "Next", size: .small) { next(count) }
+            GrytButton(title: tr("Skip"), tone: .ghost, size: .small) { bye = true }
+            if index > 0 { GrytButton(title: tr("Back"), tone: .neutral, size: .small) { index -= 1 } }
+            GrytButton(title: last ? tr("Done") : tr("Next"), size: .small) { next(count) }
         }
         .padding(.vertical, 4).padding(.leading, 12).padding(.trailing, 4)
         .background(Theme.surfaceRaised, in: Capsule())

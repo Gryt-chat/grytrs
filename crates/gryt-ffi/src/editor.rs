@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use gryt_core::format_bar::{self as fb, Format};
 use gryt_core::md_live::{self, Block, Style};
 use serde_json::{json, Value};
@@ -27,7 +28,7 @@ pub fn format(command: &Value) -> Value {
     let text = command["text"].as_str().unwrap_or_default();
     let place = |k: &str| byte_at(text, command[k].as_u64().unwrap_or(0) as usize);
     let (start, end) = (place("start"), place("end"));
-    let Some((_, f)) = FORMATS.iter().find(|(k, _)| command["format"] == *k) else { return json!({ "type": "error", "message": "No such format." }) };
+    let Some((_, f)) = FORMATS.iter().find(|(k, _)| command["format"] == *k) else { return json!({ "type": "error", "message": tr("No such format.") }) };
     let (out, mut sel) = fb::apply(text, start..end.max(start), *f);
     // A new link needs its address next.
     if *f == Format::Link && out.len() > text.len() {

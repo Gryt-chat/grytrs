@@ -1,24 +1,26 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use serde_json::{json, Value};
 
 use crate::card_style::{for_wire, CardProfile, CardStyle, Fade, Fill};
 
-pub const TITLE: &str = "Edit my card";
-pub const PAGE_TEXT: &str = "The card people see when they hover your name. It's the same on every server you're on.";
-pub const OPEN_TEXT: &str = "Colours, patterns, banner, bio and styles, with your card beside you the whole time.";
-pub const IN_MEMBER_LIST: &str = "In the member list";
-pub const OPEN_EDITOR: &str = "Open the card editor";
-pub const NOT_SAVED: &str = "Not saved yet";
-pub const COPY_LINK: &str = "Copy link";
-pub const COPIED: &str = "Copied";
-pub const PASTE_LINK: &str = "Paste link";
-pub const UNDO: &str = "Undo changes";
-pub const SAVE: &str = "Save";
-pub const CLOSE: &str = "Close";
-pub const SURPRISE: &str = "Surprise me";
-pub const SAVED: &str = "Card saved";
-pub const NO_CARD_COPIED: &str = "There's no card in what you copied. Copy a card link first.";
-pub const COLOUR_PANE: &str = "Colour";
-pub const ABOUT_PANE: &str = "About you";
+pub const TITLE: Msg = msg("Edit my card");
+pub const PAGE_TEXT: Msg = msg("The card people see when they hover your name. It's the same on every server you're on.");
+pub const OPEN_TEXT: Msg = msg("Colours, patterns, banner, bio and styles, with your card beside you the whole time.");
+pub const IN_MEMBER_LIST: Msg = msg("In the member list");
+pub const OPEN_EDITOR: Msg = msg("Open the card editor");
+pub const NOT_SAVED: Msg = msg("Not saved yet");
+pub const COPY_LINK: Msg = msg("Copy link");
+pub const COPIED: Msg = msg("Copied");
+pub const PASTE_LINK: Msg = msg("Paste link");
+pub const UNDO: Msg = msg("Undo changes");
+pub const SAVE: Msg = msg("Save");
+pub const CLOSE: Msg = msg("Close");
+pub const SURPRISE: Msg = msg("Surprise me");
+pub const SAVED: Msg = msg("Card saved");
+pub const NO_CARD_COPIED: Msg = msg("There's no card in what you copied. Copy a card link first.");
+pub const COLOUR_PANE: Msg = msg("Colour");
+pub const ABOUT_PANE: Msg = msg("About you");
 
 pub const CARD_COLOUR: (&str, &str) = ("Card colour", "The owl's colour to start with. The text and buttons are worked out from it, so small text stays readable.");
 pub const FILLS: (&str, &str) = ("Colour fills", "The whole card, or only the banner.");
@@ -27,7 +29,7 @@ pub const HEIGHT: (&str, &str) = ("Banner height", "Tall shows more of your pict
 pub const OUTLINE: (&str, &str) = ("Outline", "The line around the card. None at 0.");
 pub const PRONOUNS: (&str, &str, &str) = ("Pronouns", "Shown under your name.", "she/her, they/them\u{2026}");
 pub const STATUS: (&str, &str, &str) = ("Status line", "Shown in the band on your card when you aren't playing anything.", "Around tonight for co-op.");
-pub const BIO_PLACEHOLDER: &str = "Mostly on after nine.";
+pub const BIO_PLACEHOLDER: Msg = msg("Mostly on after nine.");
 
 pub fn bio_text() -> String {
     format!("A line or two about you. Up to {} characters.", crate::card_style::BIO_MAX)
@@ -83,15 +85,15 @@ pub const FADES: [(&str, &str); 3] = [("bottom", "Bottom"), ("banner", "Whole ba
 pub const FILL_CHOICES: [(&str, &str); 2] = [("card", "The whole card"), ("banner", "The banner")];
 pub const HEIGHTS: [(&str, &str); 2] = [("tall", "Tall"), ("short", "Short")];
 
-pub const PATTERN_PANE: &str = "Pattern";
+pub const PATTERN_PANE: Msg = msg("Pattern");
 pub const PATTERN: (&str, &str) = ("Pattern", "Drawn from the colour, so there's nothing to upload.");
 pub const PATTERN_COVERS: (&str, &str) = ("Pattern covers", "Just the banner, or the whole card behind everything.");
 pub const COVERS: [(&str, &str); 2] = [("banner", "The banner"), ("card", "The whole card")];
 pub const CUSTOMISE: (&str, &str) = ("Customise pattern", "Size, turn, strength and colour. The strength is turned down if it would make small text hard to read.");
-pub const SELECTED: &str = "Selected: ";
-pub const USE_CARDS_OWN: &str = "Use the card’s own";
-pub const SHUFFLE: &str = "Shuffle";
-pub const RESET: &str = "Reset";
+pub const SELECTED: Msg = msg("Selected: ");
+pub const USE_CARDS_OWN: Msg = msg("Use the card’s own");
+pub const SHUFFLE: Msg = msg("Shuffle");
+pub const RESET: Msg = msg("Reset");
 
 pub const PATTERN_GROUPS: [&str; 7] = ["Classic", "Gryt", "Lines", "Waves", "Grids", "Shapes", "Decorative"];
 
@@ -107,23 +109,23 @@ pub enum PatternKind {
 pub fn patterns() -> Vec<(&'static str, &'static str, &'static str, PatternKind)> {
     use PatternKind::*;
     let mut all = vec![
-        ("none", "None", "Classic", None),
-        ("gradient", "Gradient", "Classic", Base),
-        ("dots", "Dots", "Classic", Svg),
-        ("contours", "Contours", "Classic", Svg),
-        ("weave", "Weave", "Classic", Svg),
-        ("dusk", "Dusk", "Classic", Base),
-        ("gryt-faces", "Gryt faces", "Gryt", Scatter),
-        ("my-owl", "My owl", "Gryt", Scatter),
-        ("icon", "An icon", "Gryt", Scatter),
-        ("emoji", "An emoji", "Gryt", Scatter),
+        ("none", tr("None"), tr("Classic"), None),
+        ("gradient", tr("Gradient"), tr("Classic"), Base),
+        ("dots", tr("Dots"), tr("Classic"), Svg),
+        ("contours", tr("Contours"), tr("Classic"), Svg),
+        ("weave", tr("Weave"), tr("Classic"), Svg),
+        ("dusk", tr("Dusk"), tr("Classic"), Base),
+        ("gryt-faces", tr("Gryt faces"), "Gryt", Scatter),
+        ("my-owl", tr("My owl"), "Gryt", Scatter),
+        ("icon", tr("An icon"), "Gryt", Scatter),
+        ("emoji", tr("An emoji"), "Gryt", Scatter),
     ];
     all.extend(crate::card_patterns_data::TILES.iter().map(|(id, name, group)| (*id, *name, *group, Tile)));
     all
 }
 
 pub fn pattern(id: &str) -> (&'static str, &'static str, &'static str, PatternKind) {
-    patterns().into_iter().find(|p| p.0 == id).unwrap_or(("none", "None", "Classic", PatternKind::None))
+    patterns().into_iter().find(|p| p.0 == id).unwrap_or(("none", tr("None"), tr("Classic"), PatternKind::None))
 }
 
 pub fn is_tunable(id: &str) -> bool {
@@ -132,73 +134,73 @@ pub fn is_tunable(id: &str) -> bool {
 
 pub fn fade_label(fade: &str) -> &'static str {
     match fade {
-        "top" => "Fade to the top",
-        "bottom" => "Fade to the bottom",
-        "left" => "Fade to the left",
-        "right" => "Fade to the right",
-        "radial" => "Fade to the edges",
-        _ => "No fade",
+        "top" => tr("Fade to the top"),
+        "bottom" => tr("Fade to the bottom"),
+        "left" => tr("Fade to the left"),
+        "right" => tr("Fade to the right"),
+        "radial" => tr("Fade to the edges"),
+        _ => tr("No fade"),
     }
 }
 
 pub fn held_line(strength: i64) -> String {
-    format!("Held at {strength}% so the small text on your card stays readable.")
+    trf!("Held at {strength}% so the small text on your card stays readable.", strength)
 }
 
-pub const BANNER: &str = "Banner";
-pub const UPLOAD_BANNER: &str = "Upload a banner";
-pub const CHANGE_BANNER: &str = "Change banner";
-pub const REMOVE_BANNER: &str = "Remove banner";
+pub const BANNER: Msg = msg("Banner");
+pub const UPLOAD_BANNER: Msg = msg("Upload a banner");
+pub const CHANGE_BANNER: Msg = msg("Change banner");
+pub const REMOVE_BANNER: Msg = msg("Remove banner");
 
 pub fn choose_emoji(picked: Option<&str>) -> String {
     let label = match picked {
         Some(p) => p.strip_prefix("unicode:").unwrap_or("server emoji"),
         None => &crate::card_marks::DEFAULT_EMOJI["unicode:".len()..],
     };
-    format!("Choose emoji \u{b7} {label}")
+    trf!("Choose emoji \u{b7} {label}", label)
 }
 
-pub const WITH_A_GAME: &str = "With a game";
-pub const LIGHT_APP: &str = "Light app";
-pub const DARK_APP: &str = "Dark app";
-pub const SHOW_YOUR_GAME: &str = "Show your game";
+pub const WITH_A_GAME: Msg = msg("With a game");
+pub const LIGHT_APP: Msg = msg("Light app");
+pub const DARK_APP: Msg = msg("Dark app");
+pub const SHOW_YOUR_GAME: Msg = msg("Show your game");
 
 pub fn sample_game(started: i64) -> crate::activity::RichActivity {
     crate::activity::RichActivity {
         kind: "playing".into(),
-        name: "Minecraft".into(),
+        name: tr("Minecraft").into(),
         app_id: Some("1402418491272986635".into()),
-        details: Some("Harbourtown SMP".into()),
-        state: Some("Survival".into()),
+        details: Some(tr("Harbourtown SMP").into()),
+        state: Some(tr("Survival").into()),
         party: Some(crate::activity::Party { size: 2, max: Some(8) }),
         started_at: Some(started - (23 * 60 + 41) * 1000),
         ..Default::default()
     }
 }
 
-pub const CROP_TITLE: &str = "Frame your banner";
-pub const CROP_TEXT: &str = "Drag to move it, scroll or pinch to zoom. The box is exactly what your card shows.";
-pub const ZOOM: &str = "Zoom";
-pub const CANCEL: &str = "Cancel";
-pub const USE_THIS: &str = "Use this";
-pub const CANT_OPEN: &str = "Couldn't open that picture";
-pub const CANT_CROP: &str = "Couldn't crop the banner";
+pub const CROP_TITLE: Msg = msg("Frame your banner");
+pub const CROP_TEXT: Msg = msg("Drag to move it, scroll or pinch to zoom. The box is exactly what your card shows.");
+pub const ZOOM: Msg = msg("Zoom");
+pub const CANCEL: Msg = msg("Cancel");
+pub const USE_THIS: Msg = msg("Use this");
+pub const CANT_OPEN: Msg = msg("Couldn't open that picture");
+pub const CANT_CROP: Msg = msg("Couldn't crop the banner");
 
 pub fn banner_text(hosts: usize, connected: usize) -> String {
     if hosts == connected {
-        "A picture across the top of your card. Everywhere else your pattern shows instead.".into()
+        tr("A picture across the top of your card. Everywhere else your pattern shows instead.").into()
     } else {
-        format!("A picture across the top of your card, on the {hosts} of your servers that let you upload. The others show your pattern.")
+        trf!("A picture across the top of your card, on the {hosts} of your servers that let you upload. The others show your pattern.", hosts)
     }
 }
 
 pub fn banner_hint(video_hosts: usize, hosts: usize) -> String {
     if video_hosts == 0 {
-        "Pictures only: none of your servers takes a video banner.".into()
+        tr("Pictures only: none of your servers takes a video banner.").into()
     } else if video_hosts < hosts {
-        format!("A video banner goes to the {video_hosts} of your servers that take one. The others keep the banner they have.")
+        trf!("A video banner goes to the {video_hosts} of your servers that take one. The others keep the banner they have.", video_hosts)
     } else {
-        "A picture or a short video. A video plays silently, up to ten seconds.".into()
+        tr("A picture or a short video. A video plays silently, up to ten seconds.").into()
     }
 }
 
@@ -212,10 +214,10 @@ pub fn may_upload_banner(catalogue: &[String], permissions: Option<&[String]>) -
 
 pub fn banner_error(status: u16, body: &[u8]) -> String {
     if status == 404 {
-        return "this server can't take a banner yet".into();
+        return tr("this server can't take a banner yet").into();
     }
     let message = serde_json::from_slice::<Value>(body).ok().and_then(|v| Some(v.get("message")?.as_str()?.trim().to_string()));
-    message.filter(|m| !m.is_empty()).unwrap_or_else(|| format!("the server refused it (HTTP {status})"))
+    message.filter(|m| !m.is_empty()).unwrap_or_else(|| trf!("the server refused it (HTTP {status})", status))
 }
 
 pub fn banner_failed(uploading: bool, why: &str) -> String {
@@ -227,7 +229,7 @@ pub fn saved_but_refused(failed: usize) -> String {
 }
 
 pub const FROM_BANNER: (&str, &str) = ("From your banner", "Colour the card to match the picture. The first is where the banner meets the card.");
-pub const BOTTOM_EDGE: &str = "Bottom edge";
+pub const BOTTOM_EDGE: Msg = msg("Bottom edge");
 pub const PATTERN_SITS: (&str, &str) = ("Pattern sits", "Over your banner picture, or behind it so the picture covers it.");
 pub const SITS: [(&str, &str); 2] = [("behind", "Behind the banner"), ("front", "In front of the banner")];
 

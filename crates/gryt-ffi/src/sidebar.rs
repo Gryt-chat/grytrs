@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use gryt_core::session::Event;
 use gryt_core::sidebar::{flatten, folder_rollup, Item, Kind, Row};
@@ -22,21 +22,31 @@ fn kind(k: Kind) -> &'static str {
     }
 }
 
-pub fn json(st: &ServerState) -> Value {
+// A server without a sidebar of its own lists its channels.
+pub fn items(st: &ServerState) -> Vec<Item> {
+    if !st.sidebar.is_empty() {
+        return st.sidebar.clone();
+    }
+    st.channels.iter().map(|c| Item { id: c.id.clone(), kind: Kind::Channel, position: None, channel_id: Some(c.id.clone()), spacer_height: None, label: None, parent_item_id: None }).collect()
+}
+
+pub fn json(st: &ServerState, hidden: Option<&BTreeSet<String>>) -> Value {
     let count = |counts: &std::collections::HashMap<String, usize>, id: &str| counts.get(id).copied().unwrap_or(0);
     let (unread, mentions) = (|c: &str| count(&st.unread, c), |c: &str| count(&st.mentions, c));
     let from_channels = st.sidebar.is_empty();
-    let items: Vec<Item> = if from_channels {
-        st.channels.iter().map(|c| Item { id: c.id.clone(), kind: Kind::Channel, position: None, channel_id: Some(c.id.clone()), spacer_height: None, label: None, parent_item_id: None }).collect()
-    } else {
-        st.sidebar.clone()
-    };
+    let items = items(st);
     let rollup = folder_rollup(&items, st.open.as_deref(), &unread, &|_| 0, &mentions, &|_| false);
     let rows: Vec<Row> = if from_channels { items.into_iter().map(|item| Row { item, depth: 0 }).collect() } else { flatten(&items, &[], !st.can("manage_channels")) };
+    let rows: Vec<Row> = rows.into_iter().filter(|r| hidden.is_none_or(|h| !h.contains(&r.item.id))).collect();
     let rows: Vec<Value> = rows
         .iter()
-        .filter_map(|Row { item, depth }| {
+        .enumerate()
+        .filter_map(|(at, Row { item, depth })| {
             let mut row = json!({ "id": item.id, "kind": kind(item.kind), "depth": depth, "parent": item.parent_item_id, "label": item.label, "spacer_height": item.spacer_height });
+            if !from_channels && can_move(st) {
+                let beside = |r: &Row| r.depth == *depth && r.item.parent_item_id == item.parent_item_id;
+                (row["up"], row["down"]) = (json!(rows[..at].iter().any(beside)), json!(rows[at + 1..].iter().any(beside)));
+            }
             match item.kind {
                 Kind::Channel => {
                     let id = item.channel_id.as_deref().unwrap_or(&item.id);
@@ -64,6 +74,7 @@ pub fn json(st: &ServerState) -> Value {
         .collect();
     json!({
         "type": "sidebar",
+        "hide_muted": hidden.is_some(),
         "rows": rows,
         "unread": st.unread.values().sum::<usize>(),
         "mentions": st.mentions.values().sum::<usize>(),
@@ -88,6 +99,26 @@ mod tests {
     }
 
     #[test]
+    fn hidden_rows_are_left_out_and_a_mention_brings_one_back() {
+        let store = crate::test_store::Memory::default();
+        let mut st = with_channels(&[("a", "text"), ("b", "text")]);
+        let shown = |st: &ServerState| {
+            let out = json(st, crate::notify::hidden_rows(Some(&store), "h", st).as_ref());
+            (out["hide_muted"].clone(), out["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>())
+        };
+        crate::notify::set(Some(&store), &json!({ "host": "h", "conversation_id": "b", "level": "none" }));
+        assert_eq!(shown(&st), (json!(false), vec!["a".into(), "b".into()]));
+        crate::notify::set_hide_muted(Some(&store), "h", true);
+        assert_eq!(shown(&st), (json!(true), vec!["a".into()]));
+        st.mentions.insert("b".into(), 1);
+        assert_eq!(shown(&st).1, ["a", "b"]);
+        st.mentions.clear();
+        crate::notify::set(Some(&store), &json!({ "host": "h", "level": "none" }));
+        assert!(shown(&st).1.is_empty());
+        st.sidebar = vec![item("a", Kind::Channel, None, 0), item("f", Kind::Folder, None, 1), item("b", Kind::Channel, Some("f"), 2)];
+        assert!(shown(&st).1.is_empty(), "a folder with nothing left goes too");
+    }
+    #[test]
     fn moving_requires_permission_and_keeps_other_children() {
         let mut st = ServerState::default();
         st.sidebar = vec![item("a", Kind::Channel, None, 0), item("f", Kind::Folder, None, 1), item("b", Kind::Channel, Some("f"), 2)];
@@ -102,6 +133,22 @@ mod tests {
     }
 
     #[test]
+    fn a_row_moves_past_a_whole_folder_and_only_where_it_can() {
+        let mut st = with_channels(&[("a", "text"), ("b", "text"), ("c", "text")]);
+        st.sidebar = vec![item("a", Kind::Channel, None, 0), item("f", Kind::Folder, None, 1), item("b", Kind::Channel, Some("f"), 2), item("c", Kind::Channel, None, 3)];
+        assert_eq!(json(&st, None)["rows"][0]["down"], Value::Null);
+        st.is_owner = true;
+        let moves: Vec<_> = json(&st, None)["rows"].as_array().unwrap().iter().map(|r| (r["up"] == true, r["down"] == true)).collect();
+        assert_eq!(moves, [(false, true), (true, true), (false, false), (true, false)]);
+        let moved = |id: &str, up: bool| edit(&st, &json!({"type":"sidebar_move", "id":id, "up":up})).map(|c| match c {
+            gryt_core::session::Command::SidebarReorder(order) => order.iter().map(|e| e["itemId"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" "),
+            _ => panic!(),
+        });
+        assert_eq!((moved("a", false).as_deref(), moved("c", true).as_deref()), (Some("f b a c"), Some("a c f b")));
+        assert_eq!((moved("a", true), moved("b", false)), (None, None));
+    }
+
+    #[test]
     fn folders_carry_what_they_hold_and_voice_channels_who_is_in_them() {
         let mut st = with_channels(&[("general", "text"), ("lounge", "voice"), ("news", "text")]);
         st.sidebar = vec![item("general", Kind::Channel, None, 0), item("f", Kind::Folder, None, 1), item("lounge", Kind::Channel, Some("f"), 0), item("news", Kind::Channel, Some("f"), 1), item("gone", Kind::Channel, None, 2)];
@@ -113,7 +160,7 @@ mod tests {
             ("c2".into(), json!({ "serverUserId": "a", "nickname": "Kari", "voiceChannelId": "lounge", "hasJoinedChannel": true })),
             ("c3".into(), json!({ "serverUserId": "b", "nickname": "Per" })),
         ];
-        let out = json(&st);
+        let out = json(&st, None);
         let rows = out["rows"].as_array().unwrap();
         assert_eq!(rows.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["general", "f", "lounge", "news"]);
         assert_eq!(rows[1]["folder"], json!({ "children": 2, "unread": 3, "mentions": 1, "holds_selected": false }));
@@ -127,9 +174,13 @@ mod tests {
     #[test]
     fn without_a_sidebar_the_channels_are_the_rows() {
         let st = with_channels(&[("general", "text"), ("lounge", "voice")]);
-        let out = json(&st);
+        let out = json(&st, None);
         assert_eq!(out["rows"].as_array().unwrap().iter().map(|r| r["channel"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["GENERAL", "LOUNGE"]);
     }
+}
+
+pub fn can_move(st: &ServerState) -> bool {
+    st.is_owner || (st.permissions_known && st.can("manage_sidebar"))
 }
 
 pub fn can_manage(st: &ServerState) -> bool {
@@ -138,7 +189,7 @@ pub fn can_manage(st: &ServerState) -> bool {
 
 pub fn edit(st: &ServerState, command: &Value) -> Option<gryt_core::session::Command> {
     use gryt_core::{session::Command, sidebar};
-    if !can_manage(st) { return None; }
+    if !can_move(st) { return None; }
     let items = &st.sidebar;
     let folder = |id: &str| items.iter().find(|i| i.id == id && i.kind == Kind::Folder);
     match command["type"].as_str()? {
@@ -167,6 +218,13 @@ pub fn edit(st: &ServerState, command: &Value) -> Option<gryt_core::session::Com
             };
             order.insert(target, moved);
             let payload = sidebar::reorder_payload(&order, items, id, parent).into_iter()
+                .map(|e| json!({"itemId": e.item_id, "parentItemId": e.parent_item_id})).collect();
+            Some(Command::SidebarReorder(payload))
+        }
+        "sidebar_move" => {
+            let id = command["id"].as_str()?;
+            let order = sidebar::move_among_drawn(&flatten(items, &[], false), id, command["up"].as_bool()?)?;
+            let payload = sidebar::reorder_payload(&order, items, id, sidebar::folder_of(items, id).as_deref()).into_iter()
                 .map(|e| json!({"itemId": e.item_id, "parentItemId": e.parent_item_id})).collect();
             Some(Command::SidebarReorder(payload))
         }

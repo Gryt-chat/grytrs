@@ -57,9 +57,17 @@ pub struct Config {
     pub additional_channels: Option<String>,
     pub metrics_port: u16,
     pub message_cache_ttl_ms: Option<i64>,
+    pub browser: Option<crate::browser_process::Settings>,
+    // The identity the server made for its own browser. It is never listed as a member.
+    pub browser_id: Option<String>,
+    pub browser_linger: std::time::Duration,
 }
 
 impl Config {
+    pub fn is_browser(&self, gryt_user_id: &str) -> bool {
+        self.browser_id.as_deref() == Some(gryt_user_id)
+    }
+
     pub fn from_env() -> Self {
         Self::from_map(&std::env::vars().collect())
     }
@@ -140,6 +148,9 @@ impl Config {
                 Some(Err(_)) => 0,
             },
             message_cache_ttl_ms: get("MESSAGE_CACHE_TTL_MS").map_or(Some(30_000), crate::js::parse_int),
+            browser: crate::browser_process::Settings::from(get),
+            browser_id: None,
+            browser_linger: std::time::Duration::from_secs(get("GRYT_BROWSER_LINGER_SECONDS").and_then(|v| v.parse().ok()).unwrap_or(15)),
         }
     }
 
