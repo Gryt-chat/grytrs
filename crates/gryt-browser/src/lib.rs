@@ -2,8 +2,11 @@ pub mod carry;
 pub mod compositor;
 pub mod control;
 pub mod devtools;
+pub mod gate;
+pub mod hub;
 pub mod launch;
 pub mod nv12;
+pub mod page;
 pub mod shelf;
 pub mod wire;
 
