@@ -23,7 +23,7 @@ const COMMANDS: [(&str, &str); 4] = [
 
 fn matching(typed: &str) -> Vec<(&'static str, &'static str)> {
     let typed = typed.trim().to_lowercase();
-    COMMANDS.into_iter().filter(|(name, _)| name.starts_with(&typed)).collect()
+    COMMANDS.into_iter().filter(|(name, _)| !typed.is_empty() && name.starts_with(&typed)).collect()
 }
 
 fn picked(typed: &str, rows: usize) -> Option<usize> {
@@ -226,13 +226,14 @@ mod tests {
     #[test]
     fn typing_picks_the_first_match_and_the_arrows_go_round() {
         *AT.lock().unwrap() = (String::new(), usize::MAX);
-        assert_eq!((matching("").len(), picked("", 4)), (4, None), "enter on an empty line runs nothing");
+        assert!(matching("").is_empty() && matching("  ").is_empty(), "nothing is offered until you type");
         assert_eq!((matching(" De")[0].0, picked(" De", 1)), ("desktop", Some(0)));
         assert_eq!((matching("nope").len(), picked("nope", 0)), (0, None));
-        step("", -1);
-        assert_eq!(picked("", 4), Some(3));
-        step("", 1);
-        assert_eq!(picked("", 4), Some(0));
+        let rows = matching("d").len();
+        step("d", -1);
+        assert_eq!(picked("d", rows), Some(rows - 1));
+        step("d", 1);
+        assert_eq!(picked("d", rows), Some(0));
         assert_eq!(picked("c", 1), Some(0));
     }
 }
