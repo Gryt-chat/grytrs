@@ -3,7 +3,7 @@ import UIKit
 import UserNotifications
 
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    let shell = Shell()
+    let accounts = Accounts()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        shell.pushToken = deviceToken.map { String(format: "%02x", $0) }.joined()
+        accounts.shell?.pushToken = deviceToken.map { String(format: "%02x", $0) }.joined()
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -22,14 +22,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let info = response.notification.request.content.userInfo
         let opened = (info["c"] as? String).flatMap { GrytSession.openPush(tag: $0, blob: info["p"] as? String ?? "") }
         completionHandler()
-        if let opened { Task { @MainActor in self.shell.openPushed(opened) } }
+        if let opened { Task { @MainActor in self.accounts.shell?.openPushed(opened) } }
     }
 }
 
 extension Shell {
     var pushChoices: [String: Bool] {
-        get { UserDefaults.standard.dictionary(forKey: "gryt.pushChoice") as? [String: Bool] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: "gryt.pushChoice") }
+        get { UserDefaults.account.dictionary(forKey: "gryt.pushChoice") as? [String: Bool] ?? [:] }
+        set { UserDefaults.account.set(newValue, forKey: "gryt.pushChoice") }
     }
 
     // Only about the server on screen, and never over linking a device, which a prompt would stop.

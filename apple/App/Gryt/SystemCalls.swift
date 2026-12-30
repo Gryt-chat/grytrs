@@ -29,6 +29,9 @@ final class SystemCalls: NSObject, @preconcurrency CXProviderDelegate {
         provider.setDelegate(self, queue: .main)
     }
 
+    // Only one provider at a time gets the system's calls.
+    func close() { provider.invalidate() }
+
     func uuid(host: String, conversationId: String) -> UUID? {
         entries.first { $0.value.host == host && $0.value.conversationId == conversationId }?.key
     }

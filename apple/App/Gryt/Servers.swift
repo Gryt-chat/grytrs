@@ -1007,7 +1007,7 @@ final class ServerConnection {
         case let .filesSent(conversationId, error):
             if dmFilesDone(conversationId, error: error) { break }
             if let key = pendingDrafts.removeValue(forKey: conversationId), error == nil {
-                UserDefaults.standard.removeObject(forKey: key)
+                UserDefaults.account.removeObject(forKey: key)
             }
             filesSent[conversationId] = FilesSent(error: error)
         case let .discordDms(list, error):
@@ -1068,9 +1068,9 @@ struct Toast: Equatable, Identifiable {
 @MainActor @Observable
 final class Shell {
     var servers: [JoinedServer] { didSet { save(servers, "gryt.servers") } }
-    var activeHost: String? { didSet { UserDefaults.standard.set(activeHost, forKey: "gryt.activeServer") } }
-    var welcomeSeen: Bool { didSet { UserDefaults.standard.set(welcomeSeen, forKey: "gryt.welcome") } }
-    var tourSeen: Bool { didSet { UserDefaults.standard.set(tourSeen, forKey: "gryt.onboardingTour") } }
+    var activeHost: String? { didSet { UserDefaults.account.set(activeHost, forKey: "gryt.activeServer") } }
+    var welcomeSeen: Bool { didSet { UserDefaults.account.set(welcomeSeen, forKey: "gryt.welcome") } }
+    var tourSeen: Bool { didSet { UserDefaults.account.set(tourSeen, forKey: "gryt.onboardingTour") } }
     var termsWaiting: (() -> Void)?
     var playingLink: UUID?
     var loadedLinks: Set<String> = []
@@ -1087,33 +1087,33 @@ final class Shell {
         if !tourSeen { return .first }
         return connection.rights?.owner == true && connection.ownerTourSeen == false ? .owner : nil
     }
-    var appearance: String { didSet { UserDefaults.standard.set(appearance, forKey: "gryt.appearance") } }
-    var language: String { didSet { UserDefaults.standard.set(language, forKey: "gryt.language"); speak() } }
+    var appearance: String { didSet { UserDefaults.account.set(appearance, forKey: "gryt.appearance") } }
+    var language: String { didSet { UserDefaults.account.set(language, forKey: "gryt.language"); speak() } }
     private(set) var languageOffers: [LanguageOffer] = []
     var addingLanguage = false
     // The first launch only, while the phone's own language is on its way.
     var awaitingLanguage = false
     private(set) var languageCame = 0
     let micCheck = MicCheck()
-    var messageLayout: String { didSet { UserDefaults.standard.set(messageLayout, forKey: "gryt.messageLayout") } }
-    var ownSide: String { didSet { UserDefaults.standard.set(ownSide, forKey: "gryt.ownSide") } }
-    var trustedPictureHosts: [String] { didSet { UserDefaults.standard.set(trustedPictureHosts, forKey: "gryt.trustedPictureHosts") } }
-    var authIssuer: String { didSet { UserDefaults.standard.set(authIssuer, forKey: "gryt.authIssuer") } }
-    var authIdentity: String { didSet { UserDefaults.standard.set(authIdentity, forKey: "gryt.authIdentity") } }
-    var playSounds: Bool { didSet { UserDefaults.standard.set(playSounds, forKey: "gryt.sounds") } }
+    var messageLayout: String { didSet { UserDefaults.account.set(messageLayout, forKey: "gryt.messageLayout") } }
+    var ownSide: String { didSet { UserDefaults.account.set(ownSide, forKey: "gryt.ownSide") } }
+    var trustedPictureHosts: [String] { didSet { UserDefaults.account.set(trustedPictureHosts, forKey: "gryt.trustedPictureHosts") } }
+    var authIssuer: String { didSet { UserDefaults.account.set(authIssuer, forKey: "gryt.authIssuer") } }
+    var authIdentity: String { didSet { UserDefaults.account.set(authIdentity, forKey: "gryt.authIdentity") } }
+    var playSounds: Bool { didSet { UserDefaults.account.set(playSounds, forKey: "gryt.sounds") } }
     var pushToTalk: Bool {
         didSet {
-            UserDefaults.standard.set(pushToTalk, forKey: "gryt.pushToTalk")
+            UserDefaults.account.set(pushToTalk, forKey: "gryt.pushToTalk")
             connections.values.forEach { $0.pushToTalk = pushToTalk }
         }
     }
     var themeId: String? {
         didSet {
-            UserDefaults.standard.set(themeId, forKey: "gryt.theme")
+            UserDefaults.account.set(themeId, forKey: "gryt.theme")
             try? you?.send(.theme(id: themeId))
         }
     }
-    var showDmThemes: Bool { didSet { UserDefaults.standard.set(showDmThemes, forKey: "gryt.dmThemes") } }
+    var showDmThemes: Bool { didSet { UserDefaults.account.set(showDmThemes, forKey: "gryt.dmThemes") } }
     var dmDraft: DmDraft? { didSet { if dmDraft == nil { making = nil } } }
     var making: ThemeMaking?
     var themePrompt = ""
@@ -1183,8 +1183,8 @@ final class Shell {
             for (host, id) in openChannels where oldValue[host] != id { readInbox(host, id) }
         }
     }
-    var lastChannels: [String: String] { didSet { UserDefaults.standard.set(lastChannels, forKey: "gryt.lastChannels") } }
-    var closedFolders: [String: [String]] { didSet { UserDefaults.standard.set(closedFolders, forKey: "gryt.closedFolders") } }
+    var lastChannels: [String: String] { didSet { UserDefaults.account.set(lastChannels, forKey: "gryt.lastChannels") } }
+    var closedFolders: [String: [String]] { didSet { UserDefaults.account.set(closedFolders, forKey: "gryt.closedFolders") } }
     var openDm: DmTarget? { didSet { if let openDm { readDm(openDm) } } }
     var jumpTo: Spot?
     var requestsOpen = false
@@ -1192,10 +1192,10 @@ final class Shell {
     var heldDm: HeldRow?
     var inbox = Inbox() { didSet { unreadInbox = Set(unreadItems.compactMap { i in i.conversationId.map { DmTarget(host: i.host, id: $0) } }) } }
     private(set) var unreadInbox: Set<DmTarget> = []
-    var pinnedDms: [String] { didSet { UserDefaults.standard.set(pinnedDms, forKey: "gryt.pinnedDms") } }
-    var unreadDms: [String] { didSet { UserDefaults.standard.set(unreadDms, forKey: "gryt.unreadDms") } }
+    var pinnedDms: [String] { didSet { UserDefaults.account.set(pinnedDms, forKey: "gryt.pinnedDms") } }
+    var unreadDms: [String] { didSet { UserDefaults.account.set(unreadDms, forKey: "gryt.unreadDms") } }
     // Hidden until somebody writes: the key, and when the last message was.
-    var hiddenDms: [String: String] { didSet { UserDefaults.standard.set(hiddenDms, forKey: "gryt.hiddenDms") } }
+    var hiddenDms: [String: String] { didSet { UserDefaults.account.set(hiddenDms, forKey: "gryt.hiddenDms") } }
     var newMessageOpen = false
     var share: IncomingShare?
     var pushToken: String? { didSet { if let pushToken { registerPush(pushToken) } } }
@@ -1214,6 +1214,8 @@ final class Shell {
     private(set) var you: GrytSession?
     var account: GrytAccount?
     private var accountKnown = false
+    @ObservationIgnored weak var accounts: Accounts?
+    @ObservationIgnored private var pushLeft = false
     private var webSignIn: ASWebAuthenticationSession?
     private var youListener: Task<Void, Never>?
     var youPath: [YouPage] = []
@@ -1246,21 +1248,40 @@ final class Shell {
 
     // Runs now if this phone has agreed to the current terms, else after Agree.
     func whenTermsAgreed(_ then: @escaping () -> Void) {
-        let held = UserDefaults.standard.dictionary(forKey: "gryt.terms")?["version"] as? String
+        let held = UserDefaults.account.dictionary(forKey: "gryt.terms")?["version"] as? String
         if let held, held >= Self.termsVersion { return then() }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         termsWaiting = then
     }
 
     func agreeToTerms() {
-        UserDefaults.standard.set(["version": Self.termsVersion, "agreedAt": Date.now.ISO8601Format()], forKey: "gryt.terms")
+        UserDefaults.account.set(["version": Self.termsVersion, "agreedAt": Date.now.ISO8601Format()], forKey: "gryt.terms")
         let then = termsWaiting
         termsWaiting = nil
         then?()
     }
 
+    // Before anything connects or asks for a name, which would make new ones.
+    private static func takeOldApp(_ defaults: UserDefaults) {
+        guard !defaults.bool(forKey: "gryt.oldAppTaken") else { return }
+        do {
+            if let old = try OldApp.carryOver(), defaults.data(forKey: "gryt.servers") == nil {
+                defaults.set(try JSONEncoder().encode(old.servers.map { JoinedServer(host: $0.host, name: $0.name, secure: $0.secure) }), forKey: "gryt.servers")
+                defaults.set(old.active, forKey: "gryt.activeServer")
+                defaults.set(old.welcome, forKey: "gryt.welcome")
+                defaults.set(old.tour, forKey: "gryt.onboardingTour")
+                defaults.set(old.lastChannels, forKey: "gryt.lastChannels")
+                defaults.set(old.pushToTalk, forKey: "gryt.pushToTalk")
+            }
+            defaults.set(true, forKey: "gryt.oldAppTaken")
+        } catch {
+            NSLog("The old app's data couldn't be read: \(error)")
+        }
+    }
+
     init() {
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.account
+        if DeviceStorage.app === DeviceStorage.of(AccountList.first) { Self.takeOldApp(defaults) }
         servers = (defaults.data(forKey: "gryt.servers")).flatMap { try? JSONDecoder().decode([JoinedServer].self, from: $0) } ?? []
         activeHost = defaults.string(forKey: "gryt.activeServer")
         welcomeSeen = defaults.bool(forKey: "gryt.welcome")
@@ -1352,12 +1373,14 @@ final class Shell {
         case let .profile(name): named(name)
         case let .reportForm(form): reportForm = form
         case let .reportSent(error): reportResult = ReportResult(error: error)
-        case let .account(signedIn, email, error):
+        case let .account(signedIn, email, error, _):
             let changed = accountKnown && signedIn != (account != nil)
             account = signedIn ? GrytAccount(email: email) : nil
             accountKnown = true
             if let error { show(error) }
             if changed { connections.values.forEach { $0.reconnect() } }
+            noteAccount()
+        case .pushLeft: pushLeft = true
         case let .accountSignIn(url): openSignIn(url)
         case let .theme(id, _, _, _, error?) where id == themeId:
             show(error)
@@ -1421,8 +1444,12 @@ final class Shell {
     }
 
     func signIn(register: Bool = false) {
+        try? you?.send(signInCommand(register: register))
+    }
+
+    func signInCommand(register: Bool, adding accounts: String? = nil) -> Command {
         let env = ProcessInfo.processInfo.environment
-        try? you?.send(.accountSignIn(device: UIDevice.current.name, platform: "ios", register: register, issuer: env["GRYT_DEV_ISSUER"] ?? authIssuer, identityService: env["GRYT_DEV_IDENTITY_SERVICE"] ?? authIdentity))
+        return .accountSignIn(device: UIDevice.current.name, platform: "ios", register: register, issuer: env["GRYT_DEV_ISSUER"] ?? authIssuer, identityService: env["GRYT_DEV_IDENTITY_SERVICE"] ?? authIdentity, accounts: accounts)
     }
 
     func setAuthServer(_ issuer: String, _ identity: String) {
@@ -1522,9 +1549,14 @@ final class Shell {
         return "https://id.gryt.chat"
     }
 
+    // The other device has said yes and this one is still keeping what it got.
+    var linkFinishing: Bool { pairing != nil && linkCommitted && !["done", "ended"].contains(link?.phase ?? "") }
+
+    func showLinking() { show(tr("Linking is still finishing"), tr("Try again once it’s done.")) }
+
     private func openPairing(_ role: LinkRole) -> GrytSession? {
-        if pairing != nil, linkCommitted, !["done", "ended"].contains(link?.phase ?? "") {
-            show(tr("Linking is still finishing"), tr("Try again once it’s done."))
+        if linkFinishing {
+            showLinking()
             return nil
         }
         cancelPairing()
@@ -1637,6 +1669,33 @@ final class Shell {
         drawOwl()
     }
 
+    func noteAccount() {
+        guard accountKnown, let name = shownName else { return }
+        accounts?.note(name, account.map { $0.email ?? msg("Signed in") })
+    }
+
+    // Everything this account has going. Its servers go first, so nothing registers for notifications again after push_leave.
+    func close() async {
+        if let face = connection?.mine?.picture.flatMap(URL.init(string:)).flatMap({ ServerFiles.shared.ready($0, side: ServerFiles.face) }) { DeviceStorage.app.face = face.pngData() }
+        leaveCall()
+        micTest(false)
+        stopLooking()
+        stopScan()
+        cancelPairing()
+        voicePlayer.stop()
+        recordings.values.forEach { $0.drop() }
+        webSignIn?.cancel()
+        connections.values.forEach { $0.stop() }
+        connections = [:]
+        network.cancel()
+        systemCalls.close()
+        try? you?.send(.pushLeave(relay: ProcessInfo.processInfo.environment["GRYT_DEV_PUSH_RELAY"]))
+        for _ in 0 ..< 30 where !pushLeft { try? await Task.sleep(for: .milliseconds(100)) }
+        youListener?.cancel()
+        you?.stop()
+        await GrytSession.settled()
+    }
+
     var shownName: String? { connection?.mine?.name ?? nickname }
     var picture: URL? { connection?.mine?.picture.flatMap(URL.init(string:)) }
     private var owlName: String?
@@ -1644,6 +1703,7 @@ final class Shell {
     func drawOwl() {
         guard let name = shownName, name != owlName else { return }
         owlName = name
+        noteAccount()
         try? you?.send(.owl(nickname: name, px: 192))
     }
 
@@ -1944,7 +2004,7 @@ final class Shell {
     }
 
     private func save<T: Encodable>(_ value: T, _ key: String) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key)
+        UserDefaults.account.set(try? JSONEncoder().encode(value), forKey: key)
     }
 }
 

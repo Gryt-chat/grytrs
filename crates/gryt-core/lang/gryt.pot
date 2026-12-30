@@ -5,14 +5,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Add account"
 msgstr ""
 
-#. Android, Everywhere, Desktop
+#. Android, iPhone, Everywhere, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-core/src/channel_browser.rs
 #: crates/gryt-core/src/pairing.rs
 #: crates/gryt-desktop/src/accounts_menu.rs
@@ -20,38 +22,44 @@ msgstr ""
 msgid "Continue"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts.rs
 msgid "Couldn't make the account: {why}"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Create account"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Leave and switch"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Leave the call?"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "More for {name}"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 msgid "On this phone"
 msgstr ""
 
@@ -59,6 +67,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Friends.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
+#: apple/App/Gryt/Accounts.swift
 #: apple/App/Gryt/Friends.swift
 #: apple/App/Gryt/Identity.swift
 #: crates/gryt-core/src/passkeys.rs
@@ -78,26 +87,30 @@ msgstr ""
 msgid "Remove"
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 msgid "Remove from this phone"
 msgstr ""
 
-#. Android, Desktop, Phones
+#. Android, iPhone, Desktop, Phones
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 #: crates/gryt-ffi/src/moderation_pages.rs
 msgid "Remove {name}?"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Show the words"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/account_menu.rs
 #: crates/gryt-desktop/src/accounts_menu.rs
 #: crates/gryt-desktop/src/you.rs
@@ -107,6 +120,7 @@ msgstr ""
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/Accounts.swift
 #: apple/App/Gryt/You.swift
 #: crates/gryt-desktop/src/account_menu.rs
 #: crates/gryt-desktop/src/accounts_menu.rs
@@ -115,39 +129,46 @@ msgstr ""
 msgid "Sign out"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/Accounts.swift
+#: apple/App/Gryt/You.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 #: crates/gryt-desktop/src/you.rs
 msgid "Switch account"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Switching to {name}…"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Use without an account"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "You leave the call when you switch to another account."
 msgstr ""
 
-#. Android
+#. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 msgid "your new account"
 msgstr ""
 
-#. Android, Desktop
+#. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Accounts.kt
+#: apple/App/Gryt/Accounts.swift
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "{name}, in use"
 msgstr ""
@@ -1743,6 +1764,7 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Readme.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
 #: android/app/src/main/kotlin/chat/gryt/app/Themes.kt
+#: apple/App/Gryt/Accounts.swift
 #: apple/App/Gryt/AuthServer.swift
 #: apple/App/Gryt/ChannelEditor.swift
 #: apple/App/Gryt/ChannelScreen.swift
@@ -5689,6 +5711,7 @@ msgstr ""
 #. Android, iPhone, Everywhere, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/Servers.kt
 #: android/app/src/main/kotlin/chat/gryt/app/You.kt
+#: apple/App/Gryt/Servers.swift
 #: apple/App/Gryt/You.swift
 #: crates/gryt-core/src/pairing_steps.rs
 #: crates/gryt-desktop/src/user_settings.rs
@@ -7212,6 +7235,12 @@ msgstr ""
 #. iPhone
 #: apple/App/Broadcast/SampleHandler.swift
 msgid "Start the screen share from inside Gryt, in a voice channel."
+msgstr ""
+
+#. iPhone, Desktop
+#: apple/App/Gryt/Accounts.swift
+#: crates/gryt-desktop/src/accounts_menu.rs
+msgid "Stay"
 msgstr ""
 
 #. iPhone
@@ -21886,11 +21915,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/accounts_menu.rs
 msgid "Remove from this PC"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/accounts_menu.rs
-msgid "Stay"
 msgstr ""
 
 #. Desktop
