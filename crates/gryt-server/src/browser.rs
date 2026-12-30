@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use gryt_core::channel_browser::DataKey;
 use serde_json::{Value, json};
 
 use crate::http::{Client, State};
@@ -40,6 +41,8 @@ struct Open {
 struct Owner {
     sid: String,
     gryt: String,
+    // Held for as long as the browser is open, and never written down.
+    key: DataKey,
 }
 
 impl Open {
@@ -191,7 +194,7 @@ pub(crate) fn settle(state: &State) {
     let users = inner.open.as_ref().map(|o| o.users(&joiners)).unwrap_or_default();
     let everyone = inner.open.as_ref().is_some_and(|o| o.everyone);
     if let Some((id, _)) = &host {
-        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "ownerId": owner_id, "users": users });
+        let room = json!({ "channelId": channel, "profile": owner.map(|o| crate::browser_process::profile_of(&o.gryt)), "key": owner.map(|o| o.key.text()), "ownerId": owner_id, "users": users });
         let told = Some((id.clone(), room.to_string()));
         if inner.told != told
             && let Some(conn) = sockets.get(id)
@@ -263,10 +266,14 @@ pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
         if host_in(&clients).is_none() {
             return refuse(conn, "The browser isn't running on this server.");
         }
-        let owner = match (private, clients.get(&conn.id).and_then(|c| c.gryt_user_id.clone())) {
-            (false, _) => None,
-            (true, Some(gryt)) => Some(Owner { sid: sid.clone(), gryt }),
-            (true, None) => return refuse(conn, "You're not signed in to this server."),
+        let key = DataKey::parse(&p["key"]);
+        if private && key.is_none() {
+            return refuse(conn, "Update the app to open a private browser here.");
+        }
+        let owner = match key.filter(|_| private).zip(clients.get(&conn.id).and_then(|c| c.gryt_user_id.clone())) {
+            None if !private => None,
+            Some((key, gryt)) => Some(Owner { sid: sid.clone(), gryt, key }),
+            None => return refuse(conn, "You're not signed in to this server."),
         };
         let mut inner = state.browser.0.lock().unwrap();
         let joiners = inner.open.as_ref().map(|o| joiners_of(state, &clients, o, &people_in(&clients, &o.channel))).unwrap_or_default();
@@ -367,7 +374,7 @@ mod tests {
     fn private() -> Inner {
         let mut b = opened();
         let o = b.open.as_mut().unwrap();
-        o.owner = Some(Owner { sid: "mia".into(), gryt: "g".into() });
+        o.owner = Some(Owner { sid: "mia".into(), gryt: "g".into(), key: [7; 32].into() });
         b
     }
 

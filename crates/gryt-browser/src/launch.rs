@@ -1,6 +1,6 @@
 use std::path::Path;
 
-// The profile lives in a volume, so a lock from the last container names a host that is gone and Chromium won't start.
+// A lock left by another container names a host that is gone, and Chromium won't start.
 pub const STALE: [&str; 4] = ["SingletonLock", "SingletonSocket", "SingletonCookie", "DevToolsActivePort"];
 
 const COMMON: &[&str] = &[
@@ -15,6 +15,7 @@ const COMMON: &[&str] = &[
     "--password-store=basic",
     "--disable-extensions",
     "--disable-sync",
+    "--disk-cache-size=67108864",
     "--disable-breakpad",
     "--disable-background-networking",
     "--disable-component-update",

@@ -12,6 +12,7 @@ pub mod nv12;
 pub mod page;
 pub mod shelf;
 pub mod sound;
+pub mod vault;
 pub mod wire;
 
 #[cfg(target_os = "linux")]

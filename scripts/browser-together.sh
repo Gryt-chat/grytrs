@@ -15,7 +15,15 @@ docker run -d --name try-server --network try --init --shm-size 1g --memory "${M
   -e SFU_WS_HOST=ws://try-sfu:9092 -e SFU_PUBLIC_HOST="ws://$gateway:5005" -e GRYT_IDENTITY_TIERS=account,local \
   -e GRYT_BROWSER=on -e GRYT_BROWSER_LOG=1 -e GRYT_BROWSER_LINGER_SECONDS=3 -e GRYT_BROWSER_ALLOW=site.test:8099 gryt-server:try
 for _ in $(seq 60); do curl -fsS http://127.0.0.1:5000/health >/dev/null 2>&1 && break; sleep 0.5; done
+# The site's name is in what the browser keeps, so the disk must never show it while memory does.
+docker exec try-server sh -c 'while [ ! -e /tmp/enough ]; do for d in /data/browser /dev/shm; do grep -rqaF site.test "$d" 2>/dev/null && touch "/tmp/seen$(basename "$d")"; done; sleep 0.2; done' &
+watch=$!
 cargo run -q -p gryt-browser --example together -- 127.0.0.1:5000
+docker exec try-server touch /tmp/enough
+wait "$watch"
+docker exec try-server test -e /tmp/seenshm || { echo "FAILED: the watch saw no browser in memory either, so it proves nothing"; exit 1; }
+if docker exec try-server test -e /tmp/seenbrowser; then echo "FAILED: a browser's data was on disk unencrypted"; exit 1; fi
+echo "ok  nothing readable on disk while browsers were open"
 if docker logs try-server 2>&1 | grep 'Uncaught SyntaxError'; then echo "FAILED: a script put into pages doesn't parse"; exit 1; fi
 docker exec try-server sh -c 'echo "memory peak $(($(cat /sys/fs/cgroup/memory.peak) / 1048576)) MB"; grep oom_kill /sys/fs/cgroup/memory.events'
 if docker exec try-server chromium --headless --disable-gpu --user-data-dir=/tmp/peek --dump-dom file:///etc/passwd 2>/dev/null | grep -q root:; then
@@ -25,5 +33,6 @@ echo "ok  the server's files stay closed"
 docker stop -t 15 try-server >/dev/null
 left=$(docker run --rm -v try-data:/data --entrypoint sh gryt-server:try -c 'ls /data/browser; ls /data/browser/people | wc -l')
 echo "$left"
-if grep -q '^public$' <<<"$left"; then echo "FAILED: a public browser left its data"; exit 1; fi
+if grep -qE '^(public|inbox)$' <<<"$left"; then echo "FAILED: a browser left its data"; exit 1; fi
+if docker run --rm -v try-data:/data --entrypoint grep gryt-server:try -rqaF site.test /data/browser; then echo "FAILED: the saved browsers can be read"; exit 1; fi
 [[ $(tail -n 1 <<<"$left") == 2 ]] || { echo "FAILED: expected two people's data"; exit 1; }

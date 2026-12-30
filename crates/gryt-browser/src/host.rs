@@ -17,11 +17,15 @@ use crate::carry::{Out, carry};
 use crate::control::Control;
 use crate::drive::{CLOSING, QUIT, Run, SITE, TABS, VISITED, drive};
 use crate::hub::{Hub, Rights};
+use crate::vault::{self, INBOX, Vault};
 use crate::{Gpu, Opening, Screen, gate, launch, page, sound};
 
 static CLOSED: AtomicBool = AtomicBool::new(false);
 static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
-static SCRAP: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
+static VAULT: Mutex<Option<Vault>> = Mutex::new(None);
+// Memory rather than disk. Only one browser runs at a time, and what the last one left is deleted first.
+const LIVE: &str = "/dev/shm/gryt-browser";
+const ROOM: u64 = 512 << 20;
 
 #[derive(Clone)]
 struct Setup {
@@ -57,19 +61,27 @@ fn setup(line: &str) -> Option<Setup> {
     })
 }
 
-fn public_dir(data: &Path) -> PathBuf {
-    data.join("public")
-}
-
 // The name comes from the server, and is a hash. Anything else never becomes a path.
-fn profile_dir(data: &Path, room: &HostRoom) -> Option<PathBuf> {
-    match &room.profile {
-        None => Some(public_dir(data)),
-        Some(p) => (p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit())).then(|| data.join("people").join(p)),
+fn vault_of(data: &Path, room: &HostRoom) -> Result<Option<Vault>, &'static str> {
+    let Some(p) = &room.profile else { return Ok(None) };
+    if p.len() != 64 || !p.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("the server named no profile");
     }
+    let key = room.key.clone().ok_or("the server sent no key for a private browser")?;
+    Ok(Some(Vault { file: data.join("people").join(p), name: p.clone(), key }))
 }
 
-// Closing the browser itself, rather than its process, is what writes cookies and site data to disk.
+// Docker gives a container 64 MB unless it's told otherwise, which a browser fills in no time.
+fn enough_memory() -> Result<(), String> {
+    // SAFETY: the path is a C string, and the struct is plain numbers that the call fills in.
+    let size = unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(c"/dev/shm".as_ptr(), &mut s) == 0 { s.f_blocks * s.f_frsize } else { 0 }
+    };
+    if size >= ROOM { Ok(()) } else { Err(format!("/dev/shm has {} MB and the browser needs {}. Give the container shm_size: 1gb.", size >> 20, ROOM >> 20)) }
+}
+
+// Closing the browser itself, rather than its process, is what writes cookies and site data to its profile.
 fn quit(code: i32) -> ! {
     if CLOSING.swap(true, Ordering::Relaxed) {
         loop {
@@ -84,12 +96,12 @@ fn quit(code: i32) -> ! {
         std::thread::sleep(Duration::from_millis(50));
     }
     drop(SCREEN.lock().unwrap().take());
-    for dir in SCRAP.lock().unwrap().drain(..) {
-        if let Err(e) = std::fs::remove_dir_all(&dir)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            eprintln!("browser  could not delete a public browser's data: {e}");
-        }
+    let live = Path::new(LIVE);
+    if let Some(Err(e)) = VAULT.lock().unwrap().take().map(|v| v.save(live)) {
+        eprintln!("browser  what changed this time wasn't saved: {e}");
+    }
+    if let Err(e) = vault::clear(live) {
+        eprintln!("browser  {e}");
     }
     std::process::exit(code)
 }
@@ -108,11 +120,7 @@ pub fn run() -> i32 {
         while std::io::stdin().read(&mut [0; 64]).is_ok_and(|n| n > 0) {}
         quit(0)
     });
-    for scrap in [public_dir(&s.data), s.data.join("inbox")] {
-        let _ = std::fs::remove_dir_all(&scrap);
-        SCRAP.lock().unwrap().push(scrap);
-    }
-    if let Err(e) = host(&s) {
+    if let Err(e) = enough_memory().and_then(|()| vault::clear(Path::new(LIVE))).and_then(|()| host(&s)) {
         eprintln!("browser  {e}");
         quit(1);
     }
@@ -156,7 +164,14 @@ fn now_us() -> u32 {
 }
 
 fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<Out>) -> Result<(), String> {
-    let profile = profile_dir(&s.data, room).ok_or("the server named no profile")?;
+    let profile = PathBuf::from(LIVE);
+    match vault_of(&s.data, room)? {
+        None => vault::fresh(&profile)?,
+        Some(v) => {
+            v.load(&profile)?;
+            *VAULT.lock().unwrap() = Some(v);
+        }
+    }
     let title = sound::new_title();
     let mut extra = launch::through(start_gate(s.allowed.clone())?);
     extra.push(sound::pick_tab(&title));
@@ -174,7 +189,7 @@ fn open_browser(s: &Setup, room: &HostRoom, hub: Arc<Hub>, out: UnboundedSender<
     let sound = sound.inspect_err(|e| eprintln!("browser  no sound: {e}")).ok();
     let visited = std::fs::read_to_string(profile.join(VISITED)).unwrap_or_default().lines().map(String::from).collect();
     let (first, front) = page::saved_tabs(&std::fs::read_to_string(profile.join(TABS)).unwrap_or_default(), "about:blank");
-    let mut run = Run { hub, out, title, first, front, saved: String::new(), size, profile, inbox: s.data.join("inbox"), sound, recorded: HashSet::new(), visited };
+    let mut run = Run { hub, out, title, first, front, saved: String::new(), size, inbox: profile.join(INBOX), profile, sound, recorded: HashSet::new(), visited };
     std::thread::Builder::new()
         .name("browser-drive".into())
         .spawn(move || {
@@ -292,17 +307,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_hash_becomes_a_folder() {
-        let dir = |p: Option<&str>| profile_dir(Path::new("/d"), &HostRoom { profile: p.map(String::from), ..Default::default() });
-        assert_eq!(dir(None), Some("/d/public".into()));
-        assert_eq!(dir(Some(&"a1".repeat(32))), Some(Path::new("/d/people").join("a1".repeat(32))));
-        assert_eq!((dir(Some("../public")), dir(Some("")), dir(Some(&"/".repeat(64)))), (None, None, None));
+    fn only_a_hash_becomes_a_file_and_only_with_a_key() {
+        let room = |p: Option<&str>| HostRoom { profile: p.map(String::from), key: Some([7; 32].into()), ..Default::default() };
+        let file = |p: Option<&str>| vault_of(Path::new("/d"), &room(p)).ok().map(|v| v.map(|v| v.file));
+        assert_eq!(file(None), Some(None));
+        assert_eq!(file(Some(&"a1".repeat(32))), Some(Some(Path::new("/d/people").join("a1".repeat(32)))));
+        assert_eq!((file(Some("../public")), file(Some("")), file(Some(&"/".repeat(64)))), (None, None, None));
+        assert!(vault_of(Path::new("/d"), &HostRoom { key: None, ..room(Some(&"a1".repeat(32))) }).is_err());
     }
 
     #[test]
     fn a_page_that_is_closing_obeys_nobody() {
-        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), users: ["mia".into()].into() };
-        let public = HostRoom { channel: "voice".into(), profile: None, owner: None, users: ["mia".into(), "leo".into()].into() };
+        let mia = HostRoom { channel: "voice".into(), profile: Some("a1".repeat(32)), owner: Some("mia".into()), users: ["mia".into()].into(), ..Default::default() };
+        let public = HostRoom { channel: "voice".into(), profile: None, key: None, owner: None, users: ["mia".into(), "leo".into()].into() };
         let nobody = Rights::default();
         assert_eq!((rights(Some(&mia), Some(&public)), rights(Some(&mia), None), rights(Some(&public), Some(&mia))), (nobody.clone(), nobody.clone(), nobody));
         assert_eq!(rights(None, Some(&public)), Rights { owner: None, users: public.users.clone() });
