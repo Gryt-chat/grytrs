@@ -140,7 +140,7 @@ pub struct VideoLink {
 #[derive(Clone)]
 enum Pipe {
     Udp { socket: Arc<UdpSocket>, at: Arc<Mutex<At>>, route: Arc<std::net::UdpSocket>, session: Arc<Mutex<Session>> },
-    Ws { out: mpsc::Sender<Vec<u8>>, incoming: Arc<tokio::sync::Mutex<mpsc::Receiver<Vec<u8>>>> },
+    Ws { first: mpsc::Sender<Vec<u8>>, pictures: mpsc::Sender<Vec<u8>>, incoming: Arc<tokio::sync::Mutex<mpsc::Receiver<Vec<u8>>>> },
 }
 
 impl VideoLink {
@@ -184,12 +184,20 @@ impl VideoLink {
         use tokio_tungstenite::tungstenite::Message;
         let (stream, _) = crate::tls::ws_connect(url, true).await.map_err(|e| io::Error::other(format!("/video-ws: {e}")))?;
         let (mut sink, mut read) = stream.split();
-        let (out, mut outgoing) = mpsc::channel::<Vec<u8>>(WS_QUEUE);
+        let (first, mut ahead) = mpsc::channel::<Vec<u8>>(WS_QUEUE);
+        let (pictures, mut behind) = mpsc::channel::<Vec<u8>>(WS_QUEUE);
         let (got, incoming) = mpsc::channel(WS_QUEUE);
         tokio::spawn(async move {
             loop {
+                let next = async {
+                    tokio::select! {
+                        biased;
+                        b = ahead.recv() => b,
+                        b = behind.recv() => b,
+                    }
+                };
                 tokio::select! {
-                    o = outgoing.recv() => {
+                    o = next => {
                         let Some(b) = o else { break };
                         if sink.send(Message::Binary(b.into())).await.is_err() {
                             break;
@@ -204,7 +212,7 @@ impl VideoLink {
             }
             let _ = sink.close().await;
         });
-        let link = VideoLink::new(Pipe::Ws { out, incoming: Arc::new(tokio::sync::Mutex::new(incoming)) });
+        let link = VideoLink::new(Pipe::Ws { first, pictures, incoming: Arc::new(tokio::sync::Mutex::new(incoming)) });
         link.keep_alive().await?;
         Ok(link)
     }
@@ -310,7 +318,8 @@ impl Pipe {
                 let sealed = sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?;
                 socket.send_to(&sealed, to).await.map(|_| ())
             }
-            Pipe::Ws { out, .. } => out.send([clear, secret].concat()).await.map_err(|_| io::Error::other("/video-ws closed")),
+            // One connection carries everything, so sound and requests go ahead of pictures that wait for room.
+            Pipe::Ws { first, pictures, .. } => if video_wire::is_picture(clear) { pictures } else { first }.send([clear, secret].concat()).await.map_err(|_| io::Error::other("/video-ws closed")),
         }
     }
 }
@@ -472,6 +481,40 @@ mod tests {
         assert_eq!(link.send_frame(head, &data).await.unwrap(), 10);
         let took = sfu.await.unwrap();
         assert!(took >= Duration::from_millis(35), "ten pieces went in {took:?}, not 4 ms apart");
+    }
+
+    #[tokio::test]
+    async fn sound_goes_ahead_of_pictures_waiting_on_a_slow_websocket() {
+        use futures_util::StreamExt;
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ws_url = format!("ws://{}/video-ws?ticket=t", tcp.local_addr().unwrap());
+        let (read, may_read) = tokio::sync::oneshot::channel::<()>();
+        let sfu = tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+            may_read.await.unwrap();
+            let mut ahead = 0;
+            while let Some(Ok(m)) = ws.next().await {
+                match m.into_data() {
+                    b if b[2] & video_wire::AUDIO_TRACK != 0 => return ahead,
+                    b => ahead += usize::from(b[0] == piece()[0]),
+                }
+            }
+            ahead
+        });
+        let link = VideoLink::connect(&VideoOffer { udp: None, ws_url: Some(ws_url) }).await.unwrap();
+        let head = Header { keyframe: true, track: 1, codec: Codec::H264 as u8, frame: 0, piece: 0, pieces: 1, layer: 0, timestamp: 0 };
+        let Pipe::Ws { pictures, .. } = &link.pipe else { panic!("not a websocket") };
+        let (big, mut queued) = (video_wire::split(head, &[7; video_wire::MAX_PIECE]).unwrap().remove(0), 0);
+        for _ in 0..20 {
+            while pictures.try_send(big.clone()).is_ok() {
+                queued += 1;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        link.send_frame(Header { track: 1 | video_wire::AUDIO_TRACK, codec: Codec::Opus as u8, ..head }, &[1; 80]).await.unwrap();
+        let _ = read.send(());
+        let ahead = sfu.await.unwrap();
+        assert!(ahead + WS_QUEUE / 2 < queued, "{ahead} of {queued} pieces of pictures went ahead of the sound");
     }
 
     #[test]

@@ -309,7 +309,7 @@ fn text_chat_button(channel_name: &str, channel_id: &str, cx: &mut Context<Clien
         .on_release(cx.listener(move |this, _, _, cx| {
             let switch = {
                 let mut st = this.shared.lock().expect("ui state");
-                st.voice_stop = gryt_core::voice_grip::Stop::Hidden;
+                st.hide_call();
                 st.hidden_for_chat = true;
                 st.open.as_deref() != Some(id.as_str())
             };
@@ -822,6 +822,34 @@ fn video_card_name(title: &str) -> AnyElement {
 
 static SHARE_VOLUMES: std::sync::Mutex<Option<std::collections::HashMap<u32, u32>>> = std::sync::Mutex::new(None);
 
+// What someone's shares are turned to. A new connection gives them new sound ids, so it's kept by person.
+const SHARES: &str = "shareVolumes";
+
+fn sharer(audio: u32) -> Option<String> {
+    let id = |user: &str, track: u8| crate::video_receive::sender_of(user).map(|s| gryt_core::video_wire::share_audio_id(s, track));
+    crate::share_ui::watched().into_iter().find(|(user, track)| id(user, *track) == Some(audio)).map(|(user, _)| user)
+}
+
+fn kept_volume(audio: u32) -> Option<u32> {
+    let all = crate::user_store_file::read().get(SHARES, serde_json::Value::Null);
+    all[sharer(audio)?].as_u64().map(|v| v.min(200) as u32)
+}
+
+pub fn keep_share_volume(audio: u32, percent: u32) {
+    if let Some(user) = sharer(audio) {
+        let mut all = crate::user_store_file::read().get(SHARES, serde_json::json!({}));
+        all[user] = percent.into();
+        crate::user_store_file::set(SHARES, all);
+    }
+}
+
+// Shares that came up since the last look and were turned up or down before.
+pub fn returning_shares() -> Vec<(u32, u32)> {
+    let new = |id: &u32| SHARE_VOLUMES.lock().unwrap().as_ref().is_none_or(|v| !v.contains_key(id));
+    let ids = crate::share_ui::watched().into_iter().filter_map(|(user, track)| Some(gryt_core::video_wire::share_audio_id(crate::video_receive::sender_of(&user)?, track)));
+    ids.filter(new).map(|id| (id, kept_volume(id).unwrap_or(100))).collect()
+}
+
 pub fn set_share_volume(audio: u32, percent: u32) {
     SHARE_VOLUMES.lock().unwrap().get_or_insert_with(Default::default).insert(audio, percent.min(200));
 }
@@ -856,7 +884,7 @@ fn share_tile_bar(
             .items_center()
             .gap(px(10.0))
             .child(icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, 0xffffff))
-            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, "share"), share_volume(a), 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, "share"), share_volume(a), 0, 200, 1, move |c, v| c.turn_share(a, v), cx)))
     });
     div()
         .absolute()
@@ -1038,11 +1066,11 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                         .child(icon_button("mute", if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }).aria_label(if at > 0 { tr("Mute stream") } else { tr("Unmute stream") }).stop_press().on_release(
                             cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.set_share_volume(a, if at > 0 { 0 } else { 100 });
+                                this.turn_share(a, if at > 0 { 0 } else { 100 });
                                 cx.notify();
                             }),
                         ))
-                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, "focused"), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, "focused"), at, 0, 200, 1, move |c, v| c.turn_share(a, v), cx)))
                 }))
                 .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label(tr("Stop watching")).stop_press().on_release(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
@@ -2027,5 +2055,22 @@ mod tests {
         assert!(!st.restore_hidden_for_chat());
         assert_eq!(st.voice_stop, Stop::Hidden);
         assert!(!st.hidden_for_chat);
+    }
+
+    #[test]
+    fn a_hidden_call_comes_back_at_the_width_it_had() {
+        use gryt_core::voice_grip::{Stop, PRESET_1};
+        let mut st = crate::Shared { voice_stop: Stop::Full, ..Default::default() };
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::At(PRESET_1), "nothing kept yet");
+        st.voice_stop = Stop::Full;
+        st.hide_call();
+        assert_eq!(st.voice_stop, Stop::Hidden);
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::Full);
+        st.voice_stop = Stop::At(0);
+        st.hide_call();
+        st.reopen_call();
+        assert_eq!(st.voice_stop, Stop::Full, "a drag down to zero doesn't count as a width");
     }
 }

@@ -1131,17 +1131,16 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     let b = view.browser.clone();
     let open = view.in_voice.as_deref().is_some_and(|v| b.is_open_in(v));
     let inside = open && b.live && crate::browser_tile::inside(&b);
-    let big = crate::voice_view::browser_is_big();
     let label = match (open, inside) {
         (false, _) => "Open a browser",
         (true, false) => "Join the browser",
-        (true, true) if big => MINIMISE,
-        (true, true) => "Show the browser",
+        (true, true) => "The browser: hide it, stop watching or change its volume",
     };
-    let click = cx.listener(move |this: &mut Client, _, _, cx| {
+    let menu = view.in_voice.as_deref().filter(|_| inside).and_then(|c| crate::browser_tile::menu(crate::browser_tile::From::Button, view, &b, c, true, cx));
+    let shut = menu.is_none();
+    let click = cx.listener(move |_: &mut Client, e: &gpui::MouseDownEvent, _, cx| {
         match (open, inside) {
-            (_, true) if big => crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state")),
-            (_, true) => crate::browser_tile::show(&mut this.shared.lock().expect("ui state")),
+            (_, true) => crate::browser_tile::open_from_button(e.position),
             (true, _) => join(&b),
             _ => CHOOSING.store(true, std::sync::atomic::Ordering::Relaxed),
         }
@@ -1149,10 +1148,10 @@ pub fn call_button(view: &crate::Shared, small: bool, cx: &mut Context<Client>) 
     });
     if small {
         let glyph = crate::icons::icon(crate::icons::GLOBE_BOLD, 16.0, crate::theme::TEXT);
-        return Some(crate::ui::icon_button("call-browser", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).aria_label(label).tooltip(crate::ui::tip(label)).child(glyph).on_release(click).into_any_element());
+        return Some(crate::ui::icon_button("call-browser", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).aria_label(label).when(shut, |d| d.tooltip(crate::ui::tip(label))).child(glyph).children(menu).on_release(click).into_any_element());
     }
     let button = crate::voice_view::bar_button_pub("call-browser", crate::icons::GLOBE_BOLD, if inside { State::Live } else { State::Idle }, click);
-    Some(div().id("call-browser-tip").aria_label(label).tooltip(crate::ui::tip(label)).child(button).into_any_element())
+    Some(div().id("call-browser-tip").aria_label(label).when(shut, |d| d.tooltip(crate::ui::tip(label))).child(button).children(menu).into_any_element())
 }
 
 fn faces(people: &[Person], side: f32, rim: u32) -> gpui::Div {
@@ -1193,7 +1192,7 @@ pub fn door(b: &ChannelBrowser, owner: Option<&str>, people: Vec<Person>, kept_o
 
 const PICTURES: [(&str, &str); 3] = [("Auto", "Sharp for reading, smooth when a video plays."), ("Sharp", "Every letter crisp. Fewer pictures a second."), ("Smooth", "Best for video and games.")];
 
-const MINIMISE: &str = "Minimise and keep listening";
+pub const MINIMISE: &str = "Minimise and keep listening";
 
 // What the browser goes by in the call: the page it's on.
 pub struct Now {
@@ -1582,7 +1581,7 @@ fn menu(host: u32, track: u8, b: &ChannelBrowser, role: &Role, cx: &mut Context<
     })).into_any_element());
     rows.push(line());
     let left = b.clone();
-    rows.push(item("browser-leave", icons::DOOR_OPEN_BOLD, "Leave the browser", false).on_click(cx.listener(move |this, _, _, cx| {
+    rows.push(item("browser-leave", icons::DOOR_OPEN_BOLD, crate::browser_tile::STOP, false).on_click(cx.listener(move |this, _, _, cx| {
         shut();
         crate::browser_tile::minimise(&mut this.shared.lock().expect("ui state"));
         leave(&left);

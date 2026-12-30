@@ -19,6 +19,10 @@ pub fn drawn() {
 // Runs once per frame, after the window is drawn.
 pub fn frame(c: &mut Client, cx: &mut Context<Client>) {
     let b = c.shared.lock().expect("ui state").browser.clone();
+    let own = audio(&b);
+    for (id, percent) in voice_view::returning_shares().into_iter().filter(|(id, _)| Some(*id) != own) {
+        c.set_share_volume(id, percent);
+    }
     apply(c, &b);
     DRAWN.store(false, Relaxed);
     cx.defer(|_| sb::listen_only(!DRAWN.load(Relaxed) && !voice_view::browser_is_elsewhere()));
@@ -43,6 +47,8 @@ fn audio(b: &ChannelBrowser) -> Option<u32> {
     crate::video_receive::sender_of(&b.host).map(|id| gryt_core::video_wire::share_audio_id(id, TRACK))
 }
 
+// Out of the browser and still in the call.
+pub const STOP: &str = "Stop watching";
 const SOUND: &str = "browserSound";
 static LEVEL: Mutex<Option<Level>> = Mutex::new(None);
 
@@ -133,7 +139,7 @@ pub fn tile(b: &ChannelBrowser, w: f32, h: f32, radius: f32, cx: &mut Context<Cl
         .stop_press()
         .children(volume("browser-tile", b, cx).map(|v| div().flex().w(px(138.0)).pl(px(8.0)).child(v)))
         .children(mute_button("browser-tile-mute", b, cx))
-        .child(sb::round_button("browser-tile-leave", icons::X_BOLD, "Leave the browser").stop_press().on_release(cx.listener(move |_, _, _, cx| {
+        .child(sb::round_button("browser-tile-leave", icons::X_BOLD, STOP).stop_press().on_release(cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
             sb::leave(&leave);
             cx.notify();
@@ -208,28 +214,55 @@ fn row_sound(b: &ChannelBrowser, muted: bool, cx: &mut Context<Client>) -> AnyEl
         .into_any_element()
 }
 
-// Where the menu is, and whether it's asking before it closes the browser.
-static ROW_MENU: Mutex<Option<(gpui::Point<gpui::Pixels>, bool)>> = Mutex::new(None);
+// What the menu was opened from. Only that one draws it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum From {
+    Row,
+    Button,
+}
 
-fn shut_row_menu() {
-    *ROW_MENU.lock().unwrap() = None;
+#[derive(Clone, Copy)]
+struct Menu {
+    from: From,
+    at: gpui::Point<gpui::Pixels>,
+    // It's asking before it closes the browser.
+    closing: bool,
+}
+
+static MENU: Mutex<Option<Menu>> = Mutex::new(None);
+// The press that closed the menu. On the button that opened it, the same press mustn't open it again.
+static SHUT_BY: Mutex<Option<gpui::Point<gpui::Pixels>>> = Mutex::new(None);
+
+pub fn open_from_button(press: gpui::Point<gpui::Pixels>) {
+    if SHUT_BY.lock().unwrap().take() != Some(press) {
+        *MENU.lock().unwrap() = Some(Menu { from: From::Button, at: press - gpui::point(px(0.0), px(28.0)), closing: false });
+    }
+}
+
+fn shut_menu() {
+    *MENU.lock().unwrap() = None;
 }
 
 // The browser's own menu has more to it. This one is for getting in, getting out and the sound.
-fn row_menu(view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn menu(from: From, view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     use crate::chat::{menu_item, menu_rule};
-    let (at, closing) = (*ROW_MENU.lock().unwrap())?;
-    let shut = shut_row_menu;
-    let place = |popup: AnyElement| Some(gpui::deferred(ui::edge_padded(at, gpui::Anchor::TopLeft, popup)).with_priority(2).into_any_element());
-    if closing {
+    let open_now = (*MENU.lock().unwrap()).filter(|m| m.from == from)?;
+    let shut = shut_menu;
+    let corner = if from == From::Button { gpui::Anchor::BottomCenter } else { gpui::Anchor::TopLeft };
+    let place = |popup: AnyElement| Some(gpui::deferred(ui::edge_padded(open_now.at, corner, popup)).with_priority(2).into_any_element());
+    if open_now.closing {
         return place(sb::close_panel(b.owner.is_some(), shut, cx));
     }
     let mut rows = vec![];
     let (channel, open) = (channel.to_string(), b.clone());
     if inside {
         let go = channel.clone();
-        rows.push(menu_item("browser-row-show", icons::GLOBE_BOLD, "Show the browser".into(), t::TEXT, move |this, _, _| {
+        let big = voice_view::browser_is_big();
+        rows.push(menu_item("browser-row-show", if big { icons::MINUS_BOLD } else { icons::GLOBE_BOLD }, if big { sb::MINIMISE } else { "Show the browser" }.into(), t::TEXT, move |this, _, _| {
             shut();
+            if big {
+                return minimise(&mut this.shared.lock().expect("ui state"));
+            }
             this.open_channel(&go);
             show(&mut this.shared.lock().expect("ui state"));
         }, cx));
@@ -237,7 +270,7 @@ fn row_menu(view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: 
             rows.push(div().flex().items_center().gap_1().h(px(40.0)).pr(px(8.0)).children(mute_button("browser-row-mute", b, cx)).child(v).into_any_element());
         }
         rows.push(menu_rule());
-        rows.push(menu_item("browser-row-leave", icons::DOOR_OPEN_BOLD, "Leave the browser".into(), t::TEXT, move |this, _, _| {
+        rows.push(menu_item("browser-row-leave", icons::DOOR_OPEN_BOLD, STOP.into(), t::TEXT, move |this, _, _| {
             shut();
             minimise(&mut this.shared.lock().expect("ui state"));
             sb::leave(&open);
@@ -250,10 +283,11 @@ fn row_menu(view: &Shared, b: &ChannelBrowser, channel: &str, inside: bool, cx: 
     }
     if sb::may_close(b, &view.me) {
         rows.push(menu_item("browser-row-close", icons::X_BOLD, "Close it for everyone".into(), t::DANGER_11, move |_, _, _| {
-            *ROW_MENU.lock().unwrap() = Some((at, true));
+            *MENU.lock().unwrap() = Some(Menu { closing: true, ..open_now });
         }, cx));
     }
-    let popup = ui::popover("browser-row-menu").p(px(4.0)).w(px(230.0)).occlude().on_mouse_down_out(cx.listener(move |_, _, _, cx| {
+    let popup = ui::popover("browser-row-menu").p(px(4.0)).w(px(230.0)).occlude().on_mouse_down_out(cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+        *SHUT_BY.lock().unwrap() = Some(e.position);
         shut();
         cx.notify();
     })).children(rows);
@@ -273,7 +307,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
     let (icon, title) = page.map_or((0, "Shared browser".to_string()), |p| (p.icon, p.title));
     let channel = channel.to_string();
     let in_call = view.in_voice.as_deref() == Some(channel.as_str());
-    let menu = row_menu(view, &b, &channel, inside, cx);
+    let menu = menu(From::Row, view, &b, &channel, inside, cx);
     Some(
         div()
             .id("browser-row")
@@ -294,7 +328,7 @@ pub fn row(view: &Shared, channel: &str, cx: &mut Context<Client>) -> Option<Any
             .children((playing || muted).then(|| row_sound(&b, muted, cx)))
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                *ROW_MENU.lock().unwrap() = (inside || in_call).then_some((e.position, false));
+                *MENU.lock().unwrap() = (inside || in_call).then_some(Menu { from: From::Row, at: e.position, closing: false });
                 cx.notify();
             }))
             .children(menu)
