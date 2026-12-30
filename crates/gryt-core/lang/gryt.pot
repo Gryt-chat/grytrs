@@ -3179,6 +3179,7 @@ msgstr ""
 #: crates/gryt-core/src/card_editor.rs
 #: crates/gryt-core/src/discord_bridge.rs
 #: crates/gryt-core/src/owl_designer.rs
+#: crates/gryt-desktop/src/browser_tab_menu.rs
 #: crates/gryt-desktop/src/invite_card.rs
 #: crates/gryt-desktop/src/theme_card.rs
 msgid "Copy link"
@@ -22301,6 +22302,7 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/browser_page_menu.rs
+#: crates/gryt-desktop/src/browser_tab_menu.rs
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Reload"
 msgstr ""
@@ -22315,6 +22317,44 @@ msgstr ""
 #: crates/gryt-desktop/src/emoji_list.rs
 #: crates/gryt-desktop/src/emote_import.rs
 msgid "Select all"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+msgid "Close other tabs"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Close tab"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+msgid "Close tabs to the right"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+msgid "Duplicate"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Mute this tab"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+msgid "Reopen closed tab"
+msgstr ""
+
+#. Desktop
+#: crates/gryt-desktop/src/browser_tab_menu.rs
+#: crates/gryt-desktop/src/shared_browser.rs
+msgid "Unmute this tab"
 msgstr ""
 
 #. Desktop
@@ -25953,11 +25993,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Close tab"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Close the browser"
 msgstr ""
 
@@ -26009,11 +26044,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "Minimise and keep listening"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "Mute this tab"
 msgstr ""
 
 #. Desktop
@@ -26120,11 +26150,6 @@ msgstr ""
 
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
-msgid "Unmute this tab"
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
 msgid "Who can use it"
 msgstr ""
 
@@ -26183,11 +26208,6 @@ msgstr ""
 #. Desktop
 #: crates/gryt-desktop/src/shared_browser.rs
 msgid "{name} is over 100 MB."
-msgstr ""
-
-#. Desktop
-#: crates/gryt-desktop/src/shared_browser.rs
-msgid "{name} opened this"
 msgstr ""
 
 #. Desktop
