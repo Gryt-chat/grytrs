@@ -112,6 +112,11 @@ mod tests {
         assert_eq!(shown(&st), (json!(true), vec!["a".into()]));
         st.mentions.insert("b".into(), 1);
         assert_eq!(shown(&st).1, ["a", "b"]);
+        st.mentions.clear();
+        crate::notify::set(Some(&store), &json!({ "host": "h", "level": "none" }));
+        assert!(shown(&st).1.is_empty());
+        st.sidebar = vec![item("a", Kind::Channel, None, 0), item("f", Kind::Folder, None, 1), item("b", Kind::Channel, Some("f"), 2)];
+        assert!(shown(&st).1.is_empty(), "a folder with nothing left goes too");
     }
     #[test]
     fn moving_requires_permission_and_keeps_other_children() {

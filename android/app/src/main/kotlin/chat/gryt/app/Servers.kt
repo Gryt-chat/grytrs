@@ -1611,6 +1611,7 @@ class Shell(private val context: Context, intent: Intent, internal val scope: Co
     var requestsOpen by mutableStateOf(false)
     var messageRequestsOpen by mutableStateOf(false)
     var heldDm by mutableStateOf<HeldRow?>(null)
+    var heldServer by mutableStateOf<HeldServer?>(null)
     var inbox by mutableStateOf(Inbox())
     var pinnedDms by mutableStateOf(prefs.getString("gryt.pinnedDms", null)?.split("\n").orEmpty().filter { it.isNotEmpty() })
         private set

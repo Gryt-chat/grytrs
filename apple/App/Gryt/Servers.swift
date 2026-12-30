@@ -1134,7 +1134,8 @@ final class Shell {
     var membersOpen = false
     var settingsOpen = false
     var settingsPath: [AdminPage] = []
-    var menuFor: JoinedServer?
+    var heldServer: HeldServer?
+    var levelFor: JoinedServer?
     var leaving: JoinedServer?
     var channelEditing: ChannelEditing?
     var toast: Toast?

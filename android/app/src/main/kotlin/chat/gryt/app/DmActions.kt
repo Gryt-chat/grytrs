@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -299,10 +300,7 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
         up.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 430f))
     }
     BackHandler(onBack = onClose)
-    val dark = c.bg.luminance() < 0.5f
-    // Before Android 12 there's no blur, so the cover has to hide the chat by itself.
-    val cover = (if (dark) Color.Black else c.bg).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.6f else 0.94f)
-    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(cover).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose)) {
+    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose)) {
         val density = LocalDensity.current
         val (w, h) = with(density) { bounds.width.toDp() to bounds.height.toDp() }
         val bar = if (react) BAR + GAP else 0.dp
@@ -349,6 +347,41 @@ fun DmHoldMenu(shell: Shell, connection: ServerConnection, held: Held, bounds: R
             val at = messageInstant(m.createdAt)
             HoldList("${dayLabel(at)} ${messageTime(at.toString())}", 190.dp, actions, grow(0f), onClose)
         }
+    }
+}
+
+// Before Android 12 there's no blur, so the cover has to hide what's behind by itself.
+@Composable
+private fun holdCover() = (if (colors.bg.luminance() < 0.5f) Color.Black else colors.bg).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.6f else 0.94f)
+
+fun Modifier.behindLift(shell: Shell) = if (shell.heldDm != null || shell.heldServer != null) blur(32.dp) else this
+
+// What you hold lifts out of a blurred screen, with what you can do under it.
+@Composable
+fun HoldLift(bounds: Rect, actions: List<Action>, onClose: () -> Unit, held: @Composable () -> Unit) {
+    val up = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { up.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 430f)) }
+    BackHandler(onBack = onClose)
+    BoxWithConstraints(Modifier.fillMaxSize().alpha(up.value.coerceIn(0f, 1f)).background(holdCover()).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose)) {
+        val density = LocalDensity.current
+        val (x, y) = with(density) { bounds.left.toDp() to bounds.top.toDp() }
+        val (w, h) = with(density) { bounds.width.toDp() to bounds.height.toDp() }
+        val from = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp
+        val to = maxHeight - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - 8.dp
+        val (top, _) = holdSpot(y.value, h.value, 0f, (HOLD_ROW * actions.size + 16.dp).value, GAP.value, from.value, to.value)
+        Box(Modifier.offset(x, top.dp).size(w, h)) {
+            held()
+            Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null) {})
+        }
+        HoldList(
+            null, 240.dp, actions,
+            Modifier.offset(maxOf(x, 14.dp), top.dp + h + GAP).graphicsLayer {
+                scaleX = 0.7f + 0.3f * up.value
+                scaleY = scaleX
+                transformOrigin = TransformOrigin(0f, 0f)
+            },
+            onClose,
+        )
     }
 }
 
