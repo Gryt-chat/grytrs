@@ -6813,7 +6813,7 @@ impl Client {
         let focus = match pending {
             server_confirm::Pending::Kick { .. } => Some(self.kick_reason.read(cx).focus_handle.clone()),
             server_confirm::Pending::Ban { .. } => Some(self.ban_reason.read(cx).focus_handle.clone()),
-            server_confirm::Pending::Disconnect { .. } | server_confirm::Pending::DeleteItem { .. } => None,
+            server_confirm::Pending::Disconnect { .. } | server_confirm::Pending::MakeOwner { .. } | server_confirm::Pending::DeleteItem { .. } => None,
         };
         self.shared.lock().expect("ui state").server_confirm = Some(pending);
         if let Some(handle) = focus {
@@ -6907,6 +6907,7 @@ impl Client {
                 Command::ChannelDelete { channel_id }
             }
             Pending::Disconnect { id, .. } => Command::DisconnectFromVoice { target_server_user_id: id },
+            Pending::MakeOwner { id, .. } => Command::MemberRole { add: true, server_user_id: id, role: gryt_core::server_roles::OWNER_ROLE.into() },
             Pending::Kick { id, .. } => Command::Kick { target_server_user_id: id, reason: gryt_core::server_confirm::reason(&self.kick_reason.read(cx).text()) },
             Pending::Ban { id, name, duration, delete_content, .. } => {
                 if !gryt_core::confirm_phrase::phrase_matches(&self.ban_phrase.read(cx).text(), Some(&name)) {
