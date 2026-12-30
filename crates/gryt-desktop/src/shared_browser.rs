@@ -46,18 +46,17 @@ struct Site {
 #[derive(Clone, Default)]
 pub struct Tab {
     pub id: u32,
-    title: String,
-    icon: u16,
-    playing: bool,
-    by: u32,
+    pub title: String,
+    pub icon: u16,
+    pub playing: bool,
     // None from a server too old to mute or move one.
-    muted: Option<bool>,
+    pub muted: Option<bool>,
 }
 
 impl Tab {
     fn read(v: &serde_json::Value) -> Option<Tab> {
         let number = |i: usize| v[i].as_u64().unwrap_or(0) as u32;
-        Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, by: number(4), muted: v[5].as_u64().map(|m| m != 0) })
+        Some(Tab { id: v[0].as_u64()? as u32, title: v[1].as_str()?.into(), icon: number(2) as u16, playing: number(3) != 0, muted: v[5].as_u64().map(|m| m != 0) })
     }
 
     fn name(&self) -> String {
@@ -330,7 +329,7 @@ pub fn act(host: u32, track: u8, at: (u16, u16), action: &Action) {
         return;
     }
     let send = room(|r| {
-        if matches!(action, Action::Down { .. } | Action::KeyDown { .. } | Action::Copy { .. }) {
+        if matches!(action, Action::Down { .. } | Action::KeyDown { .. } | Action::Copy { .. } | Action::Tab { .. }) {
             r.asked = Some((host, Instant::now()));
         }
         r.out.entry(host).or_default().push(host, track, at, action, Instant::now())
@@ -459,7 +458,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             "copied": copied,
             "url": r.pages.get(&host).map(|p| p.url.clone()),
             "server": SERVER.lock().unwrap().as_ref().map(|(b, _)| json!({ "available": b.available, "channel": b.channel, "live": b.live, "here": b.here, "users": b.users, "keptOut": b.kept_out })),
-            "tabs": r.pages.get(&host).map(|p| p.tabs.iter().map(|t| json!([t.id, t.title, t.icon, t.playing, t.by])).collect::<Vec<_>>()),
+            "tabs": r.pages.get(&host).map(|p| p.tabs.iter().map(|t| json!([t.id, t.title, t.icon, t.playing])).collect::<Vec<_>>()),
             "icons": r.pictures.len(),
             "heardOnly": SERVER.lock().unwrap().as_ref().map(|(b, _)| crate::video_receive::heard_only(&b.host, TRACK)),
             "at": r.pages.get(&host).map(|p| p.at),
@@ -1325,11 +1324,10 @@ fn move_tab(host: u32, track: u8, from: usize, to: usize) {
     }
 }
 
-fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, address: gpui::FocusHandle, cx: &mut Context<Client>) -> AnyElement {
+fn strip(host: u32, track: u8, site: &Site, here: &[Person], address: gpui::FocusHandle, cx: &mut Context<Client>) -> AnyElement {
     use crate::{icons, theme as t};
     let tab = |tab: &Tab, cx: &mut Context<Client>| {
         let (id, on, title) = (tab.id, tab.id == site.at, tab.name());
-        let by = people.get(&tab.by).filter(|_| on);
         div()
             .id(("browser-tab", u64::from(id)))
             .group("browser-tab")
@@ -1350,10 +1348,15 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             .map(|d| if on { d.bg(t::rgb(t::NEUTRAL_4)) } else { d.hover(|s| s.bg(t::rgb(t::NEUTRAL_3))) })
             .on_click(move |_, _, _| act(host, track, (0, 0), &Action::ShowTab(id)))
             .on_mouse_down(gpui::MouseButton::Middle, cx.listener(move |this, _, window, cx| if is_last(host, id) { exit(this, window, cx) } else { act(host, track, (0, 0), &Action::CloseTab(id)) }))
+            .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+                crate::browser_tab_menu::open(e.position, id);
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .child(site_icon(tab.icon, 16.0))
             .child(div().flex_1().min_w(px(0.0)).truncate().child(title))
             .children((tab.playing || tab.muted == Some(true)).then(|| speaker(host, track, tab, on)))
-            .children(by.map(|p| div().id(("browser-tab-by", u64::from(id))).flex_none().tooltip(crate::ui::tip(trf!("{name} opened this", name = p.name))).child(crate::ui::avatar_for(&p.name, p.worn.as_deref(), p.picture.clone(), 18.0))))
+            .children((on && !here.is_empty()).then(|| div().id(("browser-tab-here", u64::from(id))).flex_none().tooltip(crate::ui::tip(gryt_core::lang::list(&here.iter().map(|p| p.name.clone()).collect::<Vec<_>>()))).child(faces(&here[..here.len().min(3)], 18.0, t::NEUTRAL_4))))
             .child(
                 div()
                     .id(("browser-tab-close", u64::from(id)))
@@ -1393,6 +1396,7 @@ fn strip(host: u32, track: u8, site: &Site, people: &HashMap<u32, Person>, addre
             act(host, track, (0, 0), &Action::NewTab);
             window.focus(&address, cx);
         }));
+    let tabs = tabs.children(crate::browser_tab_menu::menu(host, track, &site.tabs, cx));
     crate::drag_list::list(STRIP, tabs, move |_: &mut Client, from, to, _| move_tab(host, track, from, to), cx).into_any_element()
 }
 
@@ -1971,7 +1975,7 @@ pub fn bar(host: u32, track: u8, b: &ChannelBrowser, look: Look, cx: &mut Contex
         })))
         .child(round_button("browser-exit", icons::X_BOLD, tr("Exit the browser")).on_click(cx.listener(|this, _, window, cx| exit(this, window, cx))));
     let handle = field.read(cx).focus_handle.clone();
-    let tabs = strip(host, track, &page, &look.people, handle, cx);
+    let tabs = strip(host, track, &page, &look.here, handle, cx);
     let bar = div().flex().flex_col().flex_none().child(tabs).child(tools).into_any_element();
     (bar, panel.map(|p| gpui::deferred(div().absolute().right(px(10.0)).top(px(104.0)).child(p)).with_priority(2).into_any_element()))
 }
