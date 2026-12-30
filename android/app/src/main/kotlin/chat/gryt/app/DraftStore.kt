@@ -2,7 +2,6 @@ package chat.gryt.app
 
 import android.content.Context
 import android.util.AtomicFile
-import chat.gryt.core.tr
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
@@ -76,7 +75,7 @@ class DraftStore(context: Context, server: JoinedServer, user: String, channel: 
                             }
                             latest.remove(file)
                         } catch (_: java.io.IOException) {
-                            android.util.Log.w("Gryt", tr("Draft could not be saved"))
+                            android.util.Log.w("Gryt", "Draft could not be saved")
                         }
                     }
                 }

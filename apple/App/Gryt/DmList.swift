@@ -232,7 +232,7 @@ struct ChatRow: View {
     var body: some View {
         let c = entry.conversation
         let muted = shell.muted(entry), unread = !muted && shell.unread(entry)
-        let line = c.preview.flatMap { $0.isEmpty ? nil : $0.withoutMentionMarkup } ?? (c.kind == "group" ? "\(c.members.count + 1) people" : "")
+        let line = c.preview.flatMap { $0.isEmpty ? nil : $0.withoutMentionMarkup } ?? (c.kind == "group" ? trn(c.members.count + 1, "{count} person", "{count} people") : "")
         let when = shortAgo(c.lastMessageAt)
         let presence = c.kind == "group" ? nil : entry.connection.members.first { $0.id == c.other?.id }?.presence
         Button { if !shell.newMessageOpen { shell.openDm = DmTarget(host: entry.host, id: c.id) } } label: {
@@ -248,7 +248,7 @@ struct ChatRow: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .holds(enabled: hold != nil) { hold?(frame) }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel([c.title, unread ? "unread" : nil, presence.flatMap { presenceLabel[$0].map(tr) }, line, when].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([c.title, unread ? tr("unread") : nil, presence.flatMap { presenceLabel[$0].map(tr) }, line, when].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAction { shell.openDm = DmTarget(host: entry.host, id: c.id) }
         .accessibilityAction(named: tr("More")) { hold?(frame) }
         .environment(\.emojiServer, entry.connection)
@@ -306,7 +306,7 @@ struct PersonRow: View {
             .padding(.horizontal, 16).padding(.vertical, 9).contentShape(Rectangle())
         }
         .buttonStyle(RowPress())
-        .accessibilityLabel("\(person.name) on \(shell.serverName(person.host))")
+        .accessibilityLabel(trf("{name} on {server}", ["name": person.name, "server": shell.serverName(person.host)]))
         .accessibilityAddTraits(picked == true ? [.isSelected, .isButton] : .isButton)
     }
 }

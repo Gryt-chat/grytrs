@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
@@ -221,7 +222,7 @@ fun VoiceBar(recorder: VoiceRecorder, sending: Boolean, modifier: Modifier, onDr
         ) { IconView(Icon.TrashSimpleFill, 20.dp, c.accent) }
         VoiceWave(recorder.levels, c.onAccent, Modifier.weight(1f).padding(start = 9.dp, end = 8.dp).height(34.dp), tail = true)
         val time = voiceTime(recorder.seconds)
-        Txt(time, c.onAccent, 14.sp, Modifier.semantics { contentDescription = if (recorder.recording) "Recording, $time" else "Recorded, $time" }, weight = FontWeight.W600)
+        Txt(time, c.onAccent, 14.sp, Modifier.semantics { contentDescription = if (recorder.recording) trf("Recording, {time}", "time" to time) else trf("Recorded, {time}", "time" to time) }, weight = FontWeight.W600)
         Box(
             Modifier.padding(start = 9.dp, end = 5.dp).size(50.dp, 34.dp).clip(CircleShape).background(c.onAccent)
                 .semantics { contentDescription = if (sending) tr("Sending") else tr("Send voice message") }.clickable(role = Role.Button, onClick = onSend),
@@ -238,7 +239,7 @@ fun VoiceNoteView(shell: Shell, file: MessageFile, note: VoiceNote, modifier: Mo
     val at = player.times[file.id] ?: 0.0
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(ink.copy(alpha = 0.14f)).semantics { contentDescription = if (on) tr("Pause") else "Play voice message, ${voiceTime(note.seconds.toDouble())}" }
+            Modifier.size(36.dp).clip(CircleShape).background(ink.copy(alpha = 0.14f)).semantics { contentDescription = if (on) tr("Pause") else trf("Play voice message, {time}", "time" to voiceTime(note.seconds.toDouble())) }
                 .clickable(role = Role.Button) { if (!player.toggle(file)) shell.show(if (file.url == null) tr("Still getting it") else tr("That voice message couldn’t be played")) },
             contentAlignment = Alignment.Center,
         ) { IconView(if (on) Icon.PauseFill else Icon.PlayFill, 17.dp, ink) }

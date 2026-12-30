@@ -61,7 +61,8 @@ const LISTEN: &str = r#"(() => {
     if (told !== (told = JSON.stringify(looks))) grytTabs(told);
   }, 500);
   let shape = '';
-  const reader = new MediaStreamTrackProcessor({ track: mix.stream.getAudioTracks()[0] }).readable.getReader();
+  // A second of sound. The default is a tenth, and past that a busy page drops it.
+  const reader = new MediaStreamTrackProcessor({ track: mix.stream.getAudioTracks()[0], maxBufferSize: 100 }).readable.getReader();
   (async () => {
     for (;;) {
       const { value: data, done } = await reader.read();

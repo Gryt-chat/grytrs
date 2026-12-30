@@ -1,7 +1,7 @@
 import Gryt
 import SwiftUI
 
-private let durations: [(label: String, seconds: Int?)] = [("1 hour", 3600), ("1 day", 86400), ("2 days", 172_800), ("1 week", 604_800), (msg("Never"), nil)]
+private let durations: [(label: String, seconds: Int?)] = [(msg("1 hour"), 3600), (msg("1 day"), 86400), (msg("2 days"), 172_800), (msg("1 week"), 604_800), (msg("Never"), nil)]
 
 // TS PollSheet: one empty option stays at the end to type into, up to ten.
 struct PollSheet: View {
@@ -40,17 +40,17 @@ struct PollSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         label(tr("Question"))
-                        field(0, $question, "What are we playing Friday?", max: 300, name: "Question")
+                        field(0, $question, tr("What are we playing Friday?"), max: 300, name: tr("Question"))
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         label(tr("Options"))
                         ForEach(options.indices, id: \.self) { i in
                             HStack(spacing: 4) {
-                                field(i + 1, Binding { options[i] } set: { setOption(i, $0) }, i < 2 ? "Option \(i + 1)" : "Add an option", max: 100, name: "Option \(i + 1)")
+                                field(i + 1, Binding { options[i] } set: { setOption(i, $0) }, i < 2 ? trf("Option {number}", ["number": i + 1]) : tr("Add an option"), max: 100, name: trf("Option {number}", ["number": i + 1]))
                                 if !options[i].trimmingCharacters(in: .whitespaces).isEmpty {
-                                    icon(.arrowUpBold, "Move option \(i + 1) up", on: i > 0) { move(i, i - 1) }
-                                    icon(.arrowDownBold, "Move option \(i + 1) down", on: i + 1 < options.count && !options[i + 1].trimmingCharacters(in: .whitespaces).isEmpty) { move(i, i + 1) }
-                                    icon(.xBold, "Remove option \(i + 1)", on: true) { remove(i) }
+                                    icon(.arrowUpBold, trf("Move option {number} up", ["number": i + 1]), on: i > 0) { move(i, i - 1) }
+                                    icon(.arrowDownBold, trf("Move option {number} down", ["number": i + 1]), on: i + 1 < options.count && !options[i + 1].trimmingCharacters(in: .whitespaces).isEmpty) { move(i, i + 1) }
+                                    icon(.xBold, trf("Remove option {number}", ["number": i + 1]), on: true) { remove(i) }
                                 }
                             }
                         }
@@ -75,7 +75,7 @@ struct PollSheet: View {
                         label(tr("Ends"))
                         Pills {
                             ForEach(durations, id: \.label) { d in
-                                pill(duration == d.seconds) { duration = d.seconds } label: { Text(d.label).font(Theme.font(14)).foregroundStyle(Theme.text) }
+                                pill(duration == d.seconds) { duration = d.seconds } label: { Text(tr(d.label)).font(Theme.font(14)).foregroundStyle(Theme.text) }
                                     .accessibilityAddTraits(duration == d.seconds ? .isSelected : [])
                             }
                         }

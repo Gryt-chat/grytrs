@@ -3,7 +3,7 @@ import Gryt
 import SwiftUI
 import UIKit
 
-private let statusLabel = ["in_voice": msg("In Voice"), "online": msg("Online"), "afk": "AFK", "offline": "Offline"]
+private let statusLabel = ["in_voice": msg("In Voice"), "online": msg("Online"), "afk": msg("AFK"), "offline": msg("Offline")]
 
 private func rgba(_ hex: String) -> (Double, Double, Double, Double)? {
     let h = hex.dropFirst()
@@ -105,7 +105,7 @@ struct MemberCard: View {
                     VStack(alignment: .leading, spacing: 0) {
                         (Text(verbatim: member.name) + Text(verbatim: member.tag.map { " \($0)" } ?? "").font(Theme.font(13, 600)).foregroundColor(muted))
                             .font(Theme.font(21, 800)).foregroundStyle(overInk ?? text).lineLimit(2)
-                        (Text(statusLabel[member.presence] ?? tr("Online")).foregroundColor(overInk ?? statusInk)
+                        (Text(tr(statusLabel[member.presence] ?? "Online")).foregroundColor(overInk ?? statusInk)
                             + Text(verbatim: member.presence == "in_voice" ? member.voiceChannel.map { " · \($0)" } ?? "" : "").foregroundColor(muted))
                             .font(Theme.font(12.5))
                     }

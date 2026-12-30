@@ -196,6 +196,7 @@ pub fn player(n: usize, key: &str, url: &str, provider: &Provider, own: bool, ta
     let r = if plays_here { px(t::radius_md()) } else { t::inner(t::radius_md()) };
     container(large)
         .id(("embed-player", n as u64))
+        .when(plays_here, |d| d.w(px(width)).max_w_full())
         .cursor_pointer()
         .bg(rgb(t::NEUTRAL_2))
         .when(!plays_here, |d| d.border_1().border_color(rgb(t::NEUTRAL_5)))
@@ -482,6 +483,12 @@ fn twitch_loading(n: usize, width: f32, large: bool) -> AnyElement {
         )
         .when(!gryt_core::spring::reduced(), |d| d.child(sweep))
         .into_any_element()
+}
+
+// A player that plays in the app is as wide as its frame, so a portrait Short doesn't sit in a landscape card.
+pub fn player_width(key: &str, url: &str, large: bool) -> Option<f32> {
+    let p = crate::webview::player(url, large).filter(|_| crate::webview::supported())?;
+    Some(crate::webview::size(key, &p).0.min(p.width) as f32)
 }
 
 pub fn max_width(large: bool) -> f32 {

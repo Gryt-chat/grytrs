@@ -11,30 +11,47 @@ public struct Language: Decodable, Sendable, Equatable {
     }
 }
 
+// What the app and its extensions share.
+public enum AppGroup {
+    private static var id: String? { Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String }
+    public static var defaults: UserDefaults? { id.flatMap(UserDefaults.init(suiteName:)) }
+    public static var themes: URL {
+        let shared = id.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }?.appending(path: "Library/Caches")
+        return (shared ?? .cachesDirectory).appending(path: "themes")
+    }
+}
+
 public enum Lang {
     private struct Answer: Decodable, Sendable {
         var code = "en"
         var languages: [Language] = []
         var lines: [String: [String]] = [:]
+        var getting: String?
         var locale = Locale.current
-        enum CodingKeys: CodingKey { case code, languages, lines }
+        enum CodingKeys: CodingKey { case code, languages, lines, getting }
     }
 
     private static let current = OSAllocatedUnfairLock(initialState: Answer())
 
     // "system" or a code, from the next tr on. Whatever is on screen has to be drawn again.
-    public static func set(_ choice: String, unfinished: Bool = false) {
-        let ask: [String: Any] = ["choice": choice, "system": Locale.preferredLanguages, "unfinished": unfinished]
-        guard let json = try? JSONSerialization.data(withJSONObject: ask), let raw = gryt_lang(String(decoding: json, as: UTF8.self)) else { return }
+    // True when the texts are other ones than before.
+    @discardableResult public static func set(_ choice: String, unfinished: Bool = false) -> Bool {
+        let ask: [String: Any] = ["choice": choice, "system": Locale.preferredLanguages, "unfinished": unfinished, "dir": AppGroup.themes.path]
+        guard let json = try? JSONSerialization.data(withJSONObject: ask), let raw = gryt_lang(String(decoding: json, as: UTF8.self)) else { return false }
         defer { gryt_string_free(raw) }
-        guard var answer = try? JSONDecoder().decode(Answer.self, from: Data(String(cString: raw).utf8)) else { return }
+        guard var answer = try? JSONDecoder().decode(Answer.self, from: Data(String(cString: raw).utf8)) else { return false }
         var parts = Locale.Components(locale: .current)
         parts.languageComponents = Locale.Language.Components(identifier: answer.code == "en-XA" ? "en" : answer.code)
         answer.locale = Locale(components: parts)
-        current.withLock { [answer] in $0 = answer }
+        return current.withLock { [answer] in
+            defer { $0 = answer }
+            return $0.lines != answer.lines
+        }
     }
 
     public static var code: String { current.withLock { $0.code } }
+    // "now" while the chosen language is on its way, "failed" when it didn't come.
+    public static var getting: String? { current.withLock { $0.getting } }
     public static var languages: [Language] { current.withLock { $0.languages } }
 
     // The language on screen with the phone's own region and 12 or 24 hours, for dates and numbers.

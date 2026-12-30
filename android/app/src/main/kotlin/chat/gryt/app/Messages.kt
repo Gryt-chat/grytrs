@@ -200,9 +200,9 @@ fun DmScreen(shell: Shell, connection: ServerConnection, conversation: Conversat
         val who = held.blocked.map {
             val person = people.firstOrNull { p -> p.id == it.memberId }?.nickname ?: connection.member(it.memberId)?.name ?: tr("Somebody in this conversation")
             when (it.reason) {
-                "changed" -> trf("{person} changed their key", "person" to person)
-                "unusable" -> trf("{person}'s key did not check out", "person" to person)
-                else -> trf("{person} has not published a key", "person" to person)
+                "changed" -> trf("{who} changed their key", "who" to person)
+                "unusable" -> trf("{who}'s key did not check out", "who" to person)
+                else -> trf("{who} has not published a key", "who" to person)
             }
         }
         val base = tr("This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.")

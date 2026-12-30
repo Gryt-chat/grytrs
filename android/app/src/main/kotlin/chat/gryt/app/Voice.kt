@@ -164,7 +164,7 @@ class CallAudio(private val context: Context) {
         return when (kind) {
             "speaker" -> Route("speaker", tr("Speaker"), kind)
             "receiver" -> Route("receiver", tr("Phone"), kind)
-            else -> Route(d.id.toString(), d.productName?.toString()?.takeIf { it.isNotBlank() } ?: kind.replaceFirstChar(Char::uppercase), kind)
+            else -> Route(d.id.toString(), d.productName?.toString()?.takeIf { it.isNotBlank() } ?: if (kind == "headphones") tr("Headphones") else if (kind == "bluetooth") tr("Bluetooth") else tr("Other"), kind)
         }
     }
 }
@@ -227,8 +227,8 @@ fun CallSheet(shell: Shell, connection: ServerConnection, call: VoiceCall, audio
                 }.padding(space(3)), weight = FontWeight.W600, align = TextAlign.Center)
         }
         val line = when (val p = call.phase) {
-            CallPhase.Asking -> "Asking the server…" to false
-            CallPhase.Connecting -> "Connecting…" to false
+            CallPhase.Asking -> tr("Asking the server…") to false
+            CallPhase.Connecting -> tr("Connecting…") to false
             CallPhase.Connected -> null
             is CallPhase.Failed -> p.message to true
         }
@@ -550,7 +550,7 @@ fun IncomingCallCard(shell: Shell, connection: ServerConnection, ring: Ring) {
             Avatar(40.dp, picture = shell.picture(connection, ring.fromId))
             Column(Modifier.weight(1f)) {
                 Txt(connection.title(ring.conversationId, ring.fromName), c.text, 17.sp, weight = FontWeight.W600, oneLine = true)
-                Txt(trf("{from_name} is calling", "from_name" to ring.fromName), c.muted, 13.sp, oneLine = true)
+                Txt(trf("{name} is calling", "name" to ring.fromName), c.muted, 13.sp, oneLine = true)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(space(2))) {

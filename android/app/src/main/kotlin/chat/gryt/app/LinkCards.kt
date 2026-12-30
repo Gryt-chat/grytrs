@@ -217,7 +217,7 @@ private fun LinkPending(url: String) {
     Row(
         // As tall as a card with a small picture, which most turn into.
         Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(shape).background(c.surface).border(1.dp, c.border, shape)
-            .semantics { contentDescription = "Loading preview for ${hostname(url)}" },
+            .semantics { contentDescription = trf("Loading preview for {site}", "site" to hostname(url)) },
     ) {
         Column(Modifier.weight(1f).padding(space(3)), verticalArrangement = Arrangement.spacedBy(space(2))) {
             Txt(hostname(url), c.muted, 12.sp, oneLine = true)

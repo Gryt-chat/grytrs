@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import chat.gryt.core.msg
+import chat.gryt.core.trn
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,10 +78,10 @@ data class InviteDraft(
 }
 
 enum class AdminPage(val tab: String, val icon: Icon, val hint: String) {
-    Templates("roles", Icon.FileTextFill, tr("Sets of permissions that channels share")),
-    Storage("hosting", Icon.FileFill, tr("Server storage usage by category and channel")),
-    Invites("invites", Icon.LinkFill, tr("Codes that let people in")),
-    Bans("moderation", Icon.FlagFill, tr("Who is banned, and unbanning")),
+    Templates("roles", Icon.FileTextFill, msg("Sets of permissions that channels share")),
+    Storage("hosting", Icon.FileFill, msg("Server storage usage by category and channel")),
+    Invites("invites", Icon.LinkFill, msg("Codes that let people in")),
+    Bans("moderation", Icon.FlagFill, msg("Who is banned, and unbanning")),
 }
 
 fun rightsTabs(e: JSONObject) = e.getJSONArray("tabs").objects().map { SettingsTab(it.getString("value"), it.getString("label"), it.getJSONArray("pages").objects().map { p -> p.getString("value") }) }
@@ -151,7 +153,7 @@ private fun Overview(shell: Shell, server: JoinedServer, connection: ServerConne
         val value = f.getString("value")
         AdminRow(SETTINGS_ICONS[value] ?: Icon.GearSixFill, f.getString("label"), f.getString("hint")) { shell.settingsForm = value }
     }
-    pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, page.hint) { shell.settingsPage = page } } }
+    pages.forEach { (label, page) -> Box(Modifier.tourTarget("server-settings-${page.tab}")) { AdminRow(page.icon, label, tr(page.hint)) { shell.settingsPage = page } } }
     if (connection.owner) {
         Txt(tr("Show me around"), colors.accentText, 14.sp, Modifier.clickable(role = Role.Button) { shell.startTour(TourKind.Owner, asks = false) }.padding(vertical = 4.dp), weight = FontWeight.W600)
     }
@@ -340,8 +342,8 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
                     else -> {
                         Txt(usage.getString("plan"), colors.text, 18.sp, weight = FontWeight.W600)
                         Hint(usage.getString("cycle"))
-                        Hint(tr("Storage: ") + (usage.text("used") ?: tr("Not counted yet")) + tr(" of ") + usage.getString("limit"))
-                        Hint(tr("Transfer this month: ") + (usage.text("sent") ?: tr("Not counted yet")))
+                        Hint(trf("Storage: {used} of {limit}", "used" to (usage.text("used") ?: tr("Not counted yet")), "limit" to usage.getString("limit")))
+                        Hint(trf("Transfer this month: {used}", "used" to (usage.text("sent") ?: tr("Not counted yet"))))
                         usage.text("manage")?.let { url ->
                             GrytButton(tr("Manage in Gryt Cloud"), Tone.Neutral) {
                                 runCatching { uri.openUri(url) }.onFailure { shell.show(tr("Could not open Gryt Cloud.")) }
@@ -356,15 +358,15 @@ private fun StorageScreen(shell: Shell, connection: ServerConnection) {
             summary == null -> Hint(tr("Loading storage usage…"))
             summary.optString("type") == "storage_error" -> Hint(summary.optString("message"))
             else -> {
-                val quota = if (summary.isNull("limit")) "" else " of " + summary.getString("limit")
-                Txt(summary.getString("used") + quota + tr(" used"), colors.text, 18.sp, weight = FontWeight.W600)
+                val used = summary.getString("used")
+                Txt(if (summary.isNull("limit")) trf("{used} used", "used" to used) else trf("{used} of {limit} used", "used" to used, "limit" to summary.getString("limit")), colors.text, 18.sp, weight = FontWeight.W600)
                 for ((key, title) in listOf("kinds" to tr("Categories"), "channels" to tr("Channels"))) {
                     val rows = summary.getJSONArray(key).objects()
                     if (rows.isEmpty()) continue
                     Hint(title)
                     AdminCard {
                         for (row in rows) {
-                            val count = if (row.has("files")) " · " + row.getLong("files") + " files" else ""
+                            val count = if (row.has("files")) " · " + trn(row.getInt("files"), "{count} file", "{count} files") else ""
                             Txt(row.getString("label") + " · " + row.getString("size") + count, colors.text, 14.sp)
                         }
                     }
@@ -389,7 +391,7 @@ private fun TemplatesScreen(shell: Shell, connection: ServerConnection) {
         if (templates == null || roles == null) Hint(tr("Loading…"))
         templates?.getJSONArray("templates")?.objects()?.forEach { item ->
             val label = item.text("name") ?: item.getString("id")
-            if (item.optBoolean("editable")) AdminRow(Icon.FileTextFill, label, tr("Channels using this template: ") + item.optInt("channels")) { draft = item } else Hint(trf("{label} (read only)", "label" to label))
+            if (item.optBoolean("editable")) AdminRow(Icon.FileTextFill, label, trf("Channels using this template: {count}", "count" to item.optInt("channels"))) { draft = item } else Hint(trf("{label} (read only)", "label" to label))
         }
     }
     SlidePage(draft, { it }, { draft = null }, shell.bare) { edit ->
@@ -413,7 +415,7 @@ private fun TemplateEditor(item: JSONObject, roles: JSONObject, data: JSONObject
     var role by remember(item) { mutableStateOf(available.firstOrNull()?.getString("id")) }
     AdminField(tr("Template name"), name) { name = it }
     val count = item.optInt("channels")
-    if (count > 0) Hint("Saving changes permissions for $count channels.")
+    if (count > 0) Hint(trn(count, "Saving changes permissions for {count} channel.", "Saving changes permissions for {count} channels."))
     Hint(tr("Select a role, then tap a permission to cycle through inherit, deny and allow."))
     for (r in available) {
         val id = r.getString("id")
@@ -423,7 +425,7 @@ private fun TemplateEditor(item: JSONObject, roles: JSONObject, data: JSONObject
         val selected = role ?: continue
         val rule = rules.find { it.optString("roleId") == selected && it.optString("permission") == permission }
         val effect = rule?.optString("effect") ?: "inherit"
-        AdminRow(Icon.FileTextFill, permission.replace('_', ' '), effect) {
+        AdminRow(Icon.FileTextFill, permission.replace('_', ' '), if (effect == "allow") tr("allow") else if (effect == "deny") tr("deny") else tr("inherit")) {
             val rest = rules.filterNot { it === rule }
             rules = if (effect == "allow") rest else rest + JSONObject().put("roleId", selected)
                 .put("permission", permission).put("effect", if (effect == "deny") "allow" else "deny")

@@ -150,7 +150,7 @@ struct DmReactions: View {
         // Not a button: a swipe that starts here would press it.
         .padding(8).contentShape(Rectangle()).onTapGesture { open = true }.padding(-8)
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Reactions: \(list.map(\.label).joined(separator: ", "))")
+        .accessibilityLabel(trf("Reactions: {reactions}", ["reactions": list.map(\.label).joined(separator: ", ")]))
         .sheet(isPresented: Binding { open && !(message.reactions ?? []).isEmpty } set: { open = $0 }) {
             DmReactionSheet(message: message, connection: connection)
         }
@@ -188,7 +188,7 @@ private struct DmReactionSheet: View {
                         let unnamed = r.count - r.people.count
                         if unnamed > 0 {
                             HStack {
-                                Text(verbatim: r.people.isEmpty ? "\(unnamed) \(unnamed == 1 ? tr("person") : tr("people"))" : trf("and {unnamed} more", ["unnamed": unnamed])).font(Theme.font(15)).foregroundStyle(Theme.muted)
+                                Text(verbatim: r.people.isEmpty ? trn(unnamed, "{count} person", "{count} people") : trf("and {count} more", ["count": unnamed])).font(Theme.font(15)).foregroundStyle(Theme.muted)
                                 Spacer(minLength: 0)
                                 EmojiGlyph(src: r.src, size: 28, picture: connection.emojiPicture(r.src))
                             }
@@ -213,11 +213,12 @@ struct DmQuote: View {
 
     static func label(_ sender: String?, _ name: String?, _ parent: Message?, me: String?, group: Bool) -> String {
         let mine = sender == me
-        let who = mine ? tr("You replied") : group ? "\(name ?? tr("Someone")) replied" : tr("Replied")
-        guard let parent else { return trf("{who} to a message", ["who": who]) }
-        if parent.senderId == sender { return "\(who) to \(mine ? "yourself" : "themself")" }
-        if parent.senderId == me { return trf("{who} to you", ["who": who]) }
-        return group ? "\(who) to \(parent.author)" : who
+        let name = name ?? tr("Someone")
+        guard let parent else { return mine ? tr("You replied to a message") : group ? trf("{name} replied to a message", ["name": name]) : tr("Replied to a message") }
+        if parent.senderId == sender { return mine ? tr("You replied to yourself") : group ? trf("{name} replied to themself", ["name": name]) : tr("Replied to themself") }
+        if parent.senderId == me { return group ? trf("{name} replied to you", ["name": name]) : tr("Replied to you") }
+        if !group { return mine ? tr("You replied") : tr("Replied") }
+        return mine ? trf("You replied to {author}", ["author": parent.author]) : trf("{name} replied to {author}", ["name": name, "author": parent.author])
     }
 
     var body: some View {
@@ -236,7 +237,7 @@ struct DmQuote: View {
         .contentShape(Rectangle())
         .onTapGesture { jump?() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Replying to \(parent?.author ?? tr("Someone")): \(parent?.quote ?? tr("a message"))")
+        .accessibilityLabel(trf("Replying to {author}: {quote}", ["author": parent?.author ?? tr("Someone"), "quote": parent?.quote ?? tr("a message")]))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -344,7 +345,7 @@ struct DmHoldMenu: View {
                         .overlay(alignment: .bottom) { if on { Circle().fill(Theme.muted).frame(width: 4, height: 4).padding(.bottom, 5) } }
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel(on ? trf("Remove {src}", ["src": src]) : trf("React with {src}", ["src": src]))
+                .accessibilityLabel(on ? trf("Remove {emoji}", ["emoji": src]) : trf("React with {emoji}", ["emoji": src]))
             }
             Button { close(); more() } label: { IconView(.plusBold, size: 20, color: Theme.muted).frame(maxWidth: .infinity).frame(height: Self.bar).contentShape(Rectangle()) }
                 .accessibilityLabel(tr("More emoji"))

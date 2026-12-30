@@ -185,7 +185,7 @@ struct VoiceBar: View {
                 .accessibilityLabel(tr("Throw away"))
             VoiceWave(levels: recorder.levels, ink: Theme.onAccent, tail: true).frame(height: 34).padding(.leading, 9).padding(.trailing, 8)
             Text(voiceTime(recorder.seconds)).font(Theme.font(14, 600)).monospacedDigit().foregroundStyle(Theme.onAccent)
-                .accessibilityLabel(recorder.recording ? "Recording, \(voiceTime(recorder.seconds))" : "Recorded, \(voiceTime(recorder.seconds))")
+                .accessibilityLabel(recorder.recording ? trf("Recording, {time}", ["time": voiceTime(recorder.seconds)]) : trf("Recorded, {time}", ["time": voiceTime(recorder.seconds)]))
             Button(action: send) {
                 Group { if sending { ProgressView().tint(Theme.accent) } else { IconView(.paperPlaneTiltFill, size: 19, color: Theme.accent) } }
                     .frame(width: 50, height: 34).background(Theme.onAccent, in: Capsule())
@@ -214,7 +214,7 @@ struct VoiceNoteView: View {
                 IconView(on ? .pauseFill : .playFill, size: 17, color: ink).frame(width: 36, height: 36).background(ink.opacity(0.14), in: Circle())
             }
             .buttonStyle(TapOnly())
-            .accessibilityLabel(on ? tr("Pause") : "Play voice message, \(voiceTime(Double(note.seconds)))")
+            .accessibilityLabel(on ? tr("Pause") : trf("Play voice message, {time}", ["time": voiceTime(Double(note.seconds))]))
             let bars = Self.fitted(note.wave, 24)
             VoiceWave(levels: bars, ink: ink, step: 5, played: at / Double(note.seconds))
                 .frame(width: 118, height: 26).contentShape(Rectangle())

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.msg
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
@@ -113,7 +114,7 @@ fun ThemeMakerTile(shell: Shell, modifier: Modifier) {
     val c = colors
     Column(modifier.semantics(mergeDescendants = true) { contentDescription = tr("Make a theme from pictures") }.clickable(role = Role.Button) { shell.making = ThemeMaking() }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.6f).dashed(c.muted), contentAlignment = Alignment.Center) { IconView(Icon.ImageFill, 24.dp, c.muted) }
-        Txt(PICTURES, c.text, 12.sp, weight = FontWeight.W500, oneLine = true)
+        Txt(tr(PICTURES), c.text, 12.sp, weight = FontWeight.W500, oneLine = true)
     }
 }
 
@@ -136,7 +137,7 @@ fun ThemeMaker(shell: Shell, modifier: Modifier) {
             making.leads.forEachIndexed { at, (day, night) ->
                 val on = at == making.pick
                 Box(
-                    Modifier.size(48.dp).semantics { contentDescription = "Colour ${at + 1}"; selected = on }.clickable(role = Role.Button) { shell.pickThemeLead(at) }.padding(4.dp)
+                    Modifier.size(48.dp).semantics { contentDescription = trf("Colour {number}", "number" to at + 1); selected = on }.clickable(role = Role.Button) { shell.pickThemeLead(at) }.padding(4.dp)
                         .border(2.dp, if (on) c.text else Color.Transparent, RoundedCornerShape(Radius.full)).padding(4.dp).clip(RoundedCornerShape(Radius.full)),
                 ) {
                     // Half in each mode's colour, since the light and the dark app get their own.
@@ -166,7 +167,7 @@ private fun Well(shell: Shell, label: String, dark: Boolean, half: ThemeHalf?, m
     val shape = RoundedCornerShape(Radius.md)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { shell.addThemePicture(it, dark) } }
     Column(
-        modifier.semantics(mergeDescendants = true) { contentDescription = "Choose the ${label.lowercase()}" }.clickable(role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        modifier.semantics(mergeDescendants = true) { contentDescription = if (dark) tr("Choose the dark picture") else tr("Choose the light picture") }.clickable(role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Txt(label, c.text, 13.sp, weight = FontWeight.W700)
