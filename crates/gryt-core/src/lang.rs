@@ -8,9 +8,9 @@ pub mod download;
 pub const SYSTEM: &str = "system";
 pub const PRETEND: &str = "en-XA";
 
-// Debug builds read the languages in this folder. Everybody else downloads them, so a language needs no release.
+// Languages are downloads. Debug builds have a few Norwegian lines for the tests, until the real ones are in the list.
 #[cfg(debug_assertions)]
-const FILES: &[(&str, &str, &str)] = &[("nb", "Norsk bokmål", include_str!("../lang/nb.po"))];
+const FILES: &[(&str, &str, &str)] = &[("nb", "Norsk bokmål", include_str!("../tests/sample.po"))];
 #[cfg(not(debug_assertions))]
 const FILES: &[(&str, &str, &str)] = &[];
 
@@ -215,10 +215,10 @@ fn table(code: &'static str) -> Option<&'static Table> {
             let forms = std::iter::once(&e.id).chain(&e.plural).map(|s| pretend(s)).collect();
             Entry { forms, ..e }
         }))
-    } else if let Some(here) = FILES.iter().find(|f| f.0 == code) {
-        Table::new(code, parse(here.2))
+    } else if let Some(text) = download::text(code) {
+        Table::new(code, parse(&text))
     } else {
-        Table::new(code, parse(&download::text(code)?))
+        Table::new(code, parse(FILES.iter().find(|f| f.0 == code)?.2))
     }));
     made.push(t);
     Some(t)
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn every_line_in_a_built_in_language_fits() {
-        for (code, name, po, _) in FILES {
+        for (code, name, po) in FILES {
             let (entries, forms) = (parse(po), form_count(code));
             let bad: Vec<_> = entries.iter().filter(|e| e.forms.iter().any(|f| !f.is_empty()) && !e.fits(forms)).map(|e| &e.id).collect();
             assert!(bad.is_empty(), "{name}: {bad:?}");
