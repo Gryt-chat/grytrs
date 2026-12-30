@@ -70,7 +70,11 @@ pub fn parse(line: &str) -> Option<Line> {
     for tok in head {
         match tok.split_once('=') {
             Some(("l", v)) => r.levels = pairs(v),
-            Some(("b", v)) => r.buffered = pairs(v),
+            Some(("b", v)) => {
+                r.buffered = pairs(v);
+                // A share's sound waits longer on purpose, which says nothing about the call.
+                r.buffered.retain(|id, _| id >> 31 == 0);
+            }
             Some(("s", v)) => r.speaking = ids(v),
             Some(("t", v)) => r.rtt = pairs(v),
             Some(("c", v)) => r.concealed = pairs(v),
@@ -208,10 +212,11 @@ mod tests {
     #[test]
     fn parses_a_full_report() {
         let Some(Line::Report(r)) =
-            parse("r 2 -31.5 1 l=7:-20.0,9:-55.5 b=7:22.0 s=7 t=7:18.5,9:41.0 w=-30.0 g=0.5 c=7:12\n")
+            parse("r 2 -31.5 1 l=7:-20.0,9:-55.5 b=7:22.0,2164260871:180.0 s=7 t=7:18.5,9:41.0 w=-30.0 g=0.5 c=7:12\n")
         else {
             panic!("not a report");
         };
+        assert_eq!(r.buffered, [(7, 22.0)].into());
         assert_eq!(r.route, 2);
         assert_eq!(r.mic_db, -31.5);
         assert!(r.mic_speaking);
