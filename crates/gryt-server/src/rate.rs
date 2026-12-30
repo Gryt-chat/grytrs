@@ -270,6 +270,10 @@ pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: O
         return false;
     }
     let Some((key, rule, shape)) = first_line(event) else { return false };
+    // The server's own browser joins the call once for every opening, whoever opens it.
+    if key.starts_with("voice:") && state.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.browser) {
+        return false;
+    }
     let me = || state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
     let (key, rule) = if event == "mls:keypackages:claim" && only_devices_of(me().as_deref(), p) { ("mls:keypackages:claim:own", &MLS_OWN_DEVICE) } else { (key, rule) };
     let v = check(state, conn, key, rule);

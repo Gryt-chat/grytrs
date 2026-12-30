@@ -307,6 +307,10 @@ fn host(s: &Setup) -> Result<(), String> {
                         std::thread::spawn(|| quit(1));
                     });
                 }
+                Event::Refused(_, r) if r.voice_room => {
+                    eprintln!("browser  couldn't join the call: {}", r.describe());
+                    std::thread::spawn(|| quit(1));
+                }
                 Event::TokenError { .. } | Event::Kicked { .. } | Event::VoiceDropped { .. } | Event::Closed => eprintln!("browser  the server said no: {event:?}"),
                 _ => {}
             }

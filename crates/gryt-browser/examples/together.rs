@@ -404,6 +404,17 @@ fn main() {
     leo.goto();
     leo.title("visits=1");
     leo.close();
+    // The sound page hangs about once in ten openings.
+    println!("open and close, over and over");
+    for _ in 0..10 {
+        let began = Instant::now();
+        leo.open(false);
+        check(began.elapsed() < Duration::from_secs(14), "it opens before the sound gives up");
+        leo.see(|s| s.sound = 0);
+        std::thread::sleep(Duration::from_secs(1));
+        check(leo.see(|s| s.sound) > 0, "with sound");
+        leo.close();
+    }
     check(FORBIDDEN.load(Relaxed) == 0, "no page reached an address that isn't public");
     leo.wait("the next browser ready", 60, |s| s.browser.available);
     println!("all good");
