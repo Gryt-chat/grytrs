@@ -55,29 +55,15 @@ fn on(session: &str, method: &str, params: Value) -> Value {
 
 type Outgoing = UnboundedSender<Value>;
 
-// The recorder finds a tab by its title, so each new tab wears the run's own title until its sound is captured.
-async fn settle(mut tabs: tokio::sync::mpsc::UnboundedReceiver<String>, sound: Sound, title: String, out: Outgoing) {
-    let token = json!(title);
-    while let Some(session) = tabs.recv().await {
-        let mut why = "no answer".to_string();
-        for _ in 0..4 {
-            let _ = out.send(on(&session, "Runtime.evaluate", json!({ "expression": format!("window.grytTitle ??= document.title; document.title = {token}; 0") })));
-            tokio::time::sleep(Duration::from_millis(80)).await;
-            let (added, heard) = tokio::sync::oneshot::channel();
-            let _ = sound.send(added);
-            match tokio::time::timeout(Duration::from_secs(4), heard).await {
-                Ok(Ok(Ok(()))) => {
-                    why.clear();
-                    break;
-                }
-                Ok(Ok(Err(e))) => why = e,
-                _ => {}
-            }
+async fn settle(mut tabs: tokio::sync::mpsc::UnboundedReceiver<(String, String)>, sound: Sound, out: Outgoing) {
+    while let Some((session, target)) = tabs.recv().await {
+        let (done, heard) = tokio::sync::oneshot::channel();
+        let _ = sound.send(crate::sound::Added { target, done });
+        match tokio::time::timeout(Duration::from_secs(4), heard).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(e))) => eprintln!("browser  a tab has no sound: {e}"),
+            _ => eprintln!("browser  a tab has no sound: no answer"),
         }
-        if !why.is_empty() {
-            eprintln!("browser  a tab has no sound: {why}");
-        }
-        let _ = out.send(on(&session, "Runtime.evaluate", json!({ "expression": format!("if (document.title === {token}) document.title = window.grytTitle === {token} ? '' : window.grytTitle; 0") })));
         let _ = out.send(json!({ "settled": session }));
     }
 }
@@ -87,7 +73,6 @@ pub type Sound = UnboundedSender<crate::sound::Added>;
 pub struct Run {
     pub hub: Arc<Hub>,
     pub out: UnboundedSender<Out>,
-    pub title: String,
     // Saved tabs still to be opened, and which of them was in front.
     pub first: VecDeque<String>,
     pub front: usize,
@@ -150,12 +135,12 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
         ("Target.setAutoAttach", auto_attach()),
     ]);
     let (direct, mut direct_out) = tokio::sync::mpsc::unbounded_channel::<Value>();
-    let (new_tab, new_tabs) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let settling = run.sound.clone().map(|sound| tokio::spawn(settle(new_tabs, sound, run.title.clone(), direct.clone())));
+    let (new_tab, new_tabs) = tokio::sync::mpsc::unbounded_channel::<(String, String)>();
+    let settling = run.sound.clone().map(|sound| tokio::spawn(settle(new_tabs, sound, direct.clone())));
     let ask = |v: Value| drop(direct.send(v));
-    let blank = if run.sound.is_some() { crate::sound::start_page(&run.title) } else { "about:blank".into() };
+    let blank = "about:blank";
     let mut driver = Driver::new(run.size);
-    let mut tabs = Tabs { blank: run.title.clone(), ..Default::default() };
+    let mut tabs = Tabs::default();
     let mut frames: HashMap<String, String> = HashMap::new();
     let mut copying: HashMap<u64, u32> = HashMap::new();
     let mut choosing: HashMap<u32, (u32, Value, PathBuf, String)> = HashMap::new();
@@ -249,7 +234,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                             let (info, child) = (&p["targetInfo"], p["sessionId"].as_str().unwrap_or_default());
                             let (kind, url) = (info["type"].as_str().unwrap_or_default(), info["url"].as_str().unwrap_or_default());
                             // The policy blocks chrome://, which makes Chromium's own address bar popup look like a tab.
-                            let page = kind == "page" && url != crate::sound::PAGE && !url.starts_with("chrome://");
+                            let page = kind == "page" && !url.starts_with("chrome-extension://") && !url.starts_with("chrome://");
                             if page || kind == "iframe" {
                                 for (method, params) in [
                                     ("Page.enable", json!({})),
@@ -284,7 +269,7 @@ pub async fn drive(socket: &str, run: &mut Run) -> Result<(), String> {
                                 if run.sound.is_none() || !run.recorded.insert(info["targetId"].as_str().unwrap_or_default().into()) {
                                     ask(json!({ "settled": child }));
                                 } else {
-                                    let _ = new_tab.send(child.into());
+                                    let _ = new_tab.send((child.into(), info["targetId"].as_str().unwrap_or_default().into()));
                                 }
                             }
                         }

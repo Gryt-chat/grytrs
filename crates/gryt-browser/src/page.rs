@@ -282,7 +282,6 @@ pub struct Tabs {
     pub all: Vec<Tab>,
     pub shown: u32,
     pub made: u32,
-    pub blank: String,
 }
 
 impl Tabs {
@@ -310,7 +309,7 @@ impl Tabs {
 
     pub fn datagram(&self) -> Vec<u8> {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
-        let title = |t: &Tab, n: usize| if t.title == self.blank || t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
+        let title = |t: &Tab, n: usize| if t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
         let url = self.shown().map(|t| t.url.as_str()).filter(|u| !u.starts_with("about:") && !u.starts_with("data:")).unwrap_or_default();
         let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "tabs": self.all.iter().map(|t| json!([t.id, title(t, n)])).collect::<Vec<_>>() }).to_string();
         let body = [32, 16, 8, 0].into_iter().map(body).find(|b| b.len() <= si::MAX_PAYLOAD).unwrap_or_default();

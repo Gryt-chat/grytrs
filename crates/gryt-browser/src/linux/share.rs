@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gryt_core::video_rate::{AutoSize, MIN_BITRATE, RateControl, STATS_EVERY};
+use gryt_core::video_rate::{AutoSize, RateControl, STATS_EVERY, SenderDelay};
 use gryt_core::video_wire::{Codec, Header};
 
 use super::fd::Fd;
@@ -11,7 +11,7 @@ use super::server::{Drawn, Shared};
 use super::{gpu, h264};
 use crate::Stats;
 use crate::compositor::{Memory, Picture};
-use crate::control::{Control, worth_reopening};
+use crate::control::{Control, LEAST_BITRATE, paced, worth_reopening};
 use crate::nv12;
 
 const STILL_FOR: Duration = Duration::from_millis(100);
@@ -86,12 +86,14 @@ struct Sender<C, O> {
     opened: Instant,
     frame: u16,
     threads: usize,
+    own: SenderDelay,
+    pace: u32,
 }
 
 impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
     fn new(job: Job, counters: Arc<Counters>, clock: C, out: O) -> Self {
         let threads = std::thread::available_parallelism().map_or(1, usize::from).div_ceil(2).min(4);
-        Sender { kbps: job.kbps, job, counters, clock, out, encoder: None, opened: Instant::now(), frame: 0, threads }
+        Sender { kbps: job.kbps, own: SenderDelay::default(), pace: job.fps, job, counters, clock, out, encoder: None, opened: Instant::now(), frame: 0, threads }
     }
 
     fn run(mut self) {
@@ -100,16 +102,26 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
         shared.offer_again();
         self.job.control.want_keyframe();
         let top = f64::from(self.job.kbps) * 1000.0;
-        let mut rate = RateControl::new(top, MIN_BITRATE, top);
+        let mut rate = RateControl::new(top, LEAST_BITRATE.min(top), top);
         let mut auto = AutoSize::new(self.job.size.1, top);
+        let mut sent_at = Instant::now();
         let (epoch, mut read, mut drawn_at, mut want, mut paused, mut failures, mut still) = (Instant::now(), Instant::now(), Instant::now(), self.kbps, false, 0, 0);
         while !self.job.control.stopped() && !shared.closing.load(Relaxed) {
+            let due = Duration::from_secs(1) / self.pace.max(1);
+            if self.pace < self.job.fps && sent_at.elapsed() < due {
+                std::thread::sleep((due - sent_at.elapsed()).min(Duration::from_millis(20)));
+                continue;
+            }
             let drawn = shared.take(Duration::from_millis(20));
             let control = self.job.control.clone();
             if read.elapsed() >= STATS_EVERY || control.heard() {
                 read = Instant::now();
                 let at = epoch.elapsed().as_secs_f64() * 1000.0;
-                want = (rate.update(at, self.counters.bytes.load(Relaxed), control.report()) / 1000.0) as u32;
+                // What a viewer waits for includes the time spent encoding here, which says nothing about the connection.
+                let own = self.own.take_ms();
+                let viewer = control.report().map(|(loss, delay, rate)| (loss, (delay - own).max(0.0), rate));
+                want = (rate.update(at, self.counters.bytes.load(Relaxed), viewer) / 1000.0) as u32;
+                self.pace = paced(want, self.job.fps, self.job.size.1);
                 auto.update(at, f64::from(want) * 1000.0, rate.sent, self.job.fps);
             }
             if control.unwatched() {
@@ -135,7 +147,11 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
             }
             let stamp = (self.clock)();
             let began = Instant::now();
-            let sent = self.one(drawn.as_ref(), want, auto.height(), stamp);
+            // The encoder shares its bits out over the full frame rate, so fewer frames each get more.
+            let bits = want * self.job.fps / self.pace.max(1);
+            let sent = self.one(drawn.as_ref(), bits, auto.height(), stamp);
+            sent_at = began;
+            self.own.frame(began.elapsed(), Instant::now());
             shared.done();
             self.counters.encode_us.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
             match sent {
@@ -164,13 +180,16 @@ impl<C: Fn() -> u32, O: FnMut(Header, Vec<u8>)> Sender<C, O> {
                 Memory::Shared(fd) => self.on_cpu(&d.picture, fd, want)?,
             }
         }
-        if worth_reopening(self.kbps, want, self.opened.elapsed()) {
-            match self.encoder.as_mut() {
-                Some(Encoder::Gpu(e)) => e.reopen(want)?,
-                Some(Encoder::Cpu(e, p)) => *e = h264::Encoder::new(p.width, p.height, self.job.fps, want)?,
-                None => {}
+        match self.encoder.as_mut() {
+            Some(Encoder::Cpu(e, _)) if want != self.kbps => {
+                e.set_kbps(want)?;
+                self.kbps = want;
             }
-            self.opened_at(want);
+            Some(Encoder::Gpu(e)) if worth_reopening(self.kbps, want, self.opened.elapsed()) => {
+                e.reopen(want)?;
+                self.opened_at(want);
+            }
+            _ => {}
         }
         let key = self.job.control.take_keyframe();
         let made = match self.encoder.as_mut() {
