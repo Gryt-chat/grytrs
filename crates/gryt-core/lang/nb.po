@@ -584,11 +584,6 @@ msgstr ""
 msgid "This phone can’t play it"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
-msgid "pulse"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Attachments.kt
 #: apple/App/Gryt/Attachments.swift
@@ -695,11 +690,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/AuthServer.kt
 #: apple/App/Gryt/AuthServer.swift
 msgid "You will be signed out of your Gryt account. Your servers and your twenty-four words stay exactly as they are."
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/BottomSheet.kt
-msgid "sheet"
 msgstr ""
 
 #. Android, iPhone, Desktop
@@ -3110,11 +3100,6 @@ msgstr ""
 msgid "Your twenty-four words"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
-msgid "step"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Identity.kt
 #: apple/App/Gryt/Identity.swift
@@ -3212,21 +3197,6 @@ msgstr ""
 msgid "Only {max_attachments} at a time"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
-msgid "press"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
-msgid "spin"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/MainActivity.kt
-msgid "turn"
-msgstr ""
-
 #. Android, iPhone, Desktop
 #: android/app/src/main/kotlin/chat/gryt/app/MemberCard.kt
 #: apple/App/Gryt/MemberCard.swift
@@ -3238,11 +3208,6 @@ msgstr ""
 #: android/app/src/main/kotlin/chat/gryt/app/Members.kt
 #: apple/App/Gryt/Members.swift
 msgid "Waiting for the member list."
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Members.kt
-msgid "members"
 msgstr ""
 
 #. Android, iPhone
@@ -4932,11 +4897,6 @@ msgid "Colour"
 msgstr ""
 
 #. Android
-#: android/app/src/main/kotlin/chat/gryt/app/SettingsParts.kt
-msgid "fold"
-msgstr ""
-
-#. Android
 #: android/app/src/main/kotlin/chat/gryt/app/Share.kt
 msgid "A file"
 msgstr ""
@@ -5095,11 +5055,6 @@ msgstr ""
 #: crates/gryt-desktop/src/phone_size.rs
 msgid "Your servers"
 msgstr "Serverne dine"
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
-msgid "drawer"
-msgstr ""
 
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/Sheets.kt
@@ -5488,30 +5443,10 @@ msgstr ""
 msgid "Loading preview for twitch.tv"
 msgstr ""
 
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TwitchCard.kt
-msgid "sweep"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TwitchCard.kt
-msgid "twitch"
-msgstr ""
-
 #. Android, iPhone
 #: android/app/src/main/kotlin/chat/gryt/app/TwoPane.kt
 #: apple/App/Gryt/TwoPane.swift
 msgid "No channels to read here yet."
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TypingLine.kt
-msgid "dot"
-msgstr ""
-
-#. Android
-#: android/app/src/main/kotlin/chat/gryt/app/TypingLine.kt
-msgid "typing"
 msgstr ""
 
 #. Android
@@ -6213,11 +6148,6 @@ msgstr ""
 msgid "Gryt can’t save to your photos"
 msgstr ""
 
-#. iPhone
-#: apple/App/Gryt/CameraSender.swift
-msgid "camera"
-msgstr ""
-
 #. iPhone, Everywhere
 #: apple/App/Gryt/ChannelEditor.swift
 #: crates/gryt-core/src/hosted_servers.rs
@@ -6280,7 +6210,6 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ComposerField.swift
-#: apple/App/Gryt/Theme.swift
 msgid "Bold"
 msgstr ""
 
@@ -6332,12 +6261,6 @@ msgstr ""
 
 #. iPhone
 #: apple/App/Gryt/ComposerField.swift
-#: apple/App/Gryt/Theme.swift
-msgid "Regular"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/ComposerField.swift
 msgid "Strikethrough"
 msgstr ""
 
@@ -6365,11 +6288,6 @@ msgstr ""
 #: apple/App/Gryt/DmInfo.swift
 #: crates/gryt-core/src/discord_import.rs
 msgid "{by} is bringing your Discord chat over"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/DmView.swift
-msgid "^\\[@[^\\]]*\\]\\(mention:[^)]*\\) (removed the theme$|changed the theme($| to ))"
 msgstr ""
 
 #. iPhone, Desktop
@@ -6441,11 +6359,6 @@ msgstr ""
 #. iPhone
 #: apple/App/Gryt/Replies.swift
 msgid "Replying to yourself"
-msgstr ""
-
-#. iPhone
-#: apple/App/Gryt/ScreenSender.swift
-msgid "screen"
 msgstr ""
 
 #. iPhone, Everywhere
@@ -6543,11 +6456,6 @@ msgid "Please agree to the [Terms of Use](https://gryt.chat/terms) and the [Comm
 msgstr ""
 
 #. iPhone
-#: apple/App/Gryt/Theme.swift
-msgid "Medium"
-msgstr ""
-
-#. iPhone
 #: apple/App/Gryt/Voice.swift
 msgid "Asking the server…"
 msgstr ""
@@ -6583,9 +6491,8 @@ msgstr ""
 msgid "Listening to"
 msgstr ""
 
-#. Everywhere, Desktop
+#. Everywhere
 #: crates/gryt-core/src/activity.rs
-#: crates/gryt-desktop/src/now_playing.rs
 msgid "Playing"
 msgstr ""
 
@@ -7658,11 +7565,6 @@ msgstr ""
 #. Everywhere
 #: crates/gryt-core/src/card_icons.rs
 msgid "Search icons, like star or coffee"
-msgstr ""
-
-#. Everywhere
-#: crates/gryt-core/src/card_pattern.rs
-msgid "{open}<defs><linearGradient id='gryt-fade' x1='0' y1='0' x2='0' y2='1'>{stops}</linearGradient><mask id='gryt-fade-mask'><rect width='100%' height='100%' fill='url(#gryt-fade)'/></mask></defs><g mask='url(#gryt-fade-mask)'>{svg}</g></svg>"
 msgstr ""
 
 #. Everywhere

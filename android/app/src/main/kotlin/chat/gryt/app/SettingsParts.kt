@@ -233,7 +233,7 @@ fun GrytSlider(value: Int, range: IntRange, step: Int, said: String, done: () ->
 fun SettingsGroup(p: JSONObject, row: @Composable (JSONObject) -> Unit) {
     val c = colors
     var open by remember { mutableStateOf(false) }
-    val turn by animateFloatAsState(if (open) 90f else 0f, label = tr("fold"))
+    val turn by animateFloatAsState(if (open) 90f else 0f, label = "fold")
     Column {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) tr("Open") else tr("Closed") }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

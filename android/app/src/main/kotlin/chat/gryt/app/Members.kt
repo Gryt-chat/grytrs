@@ -65,7 +65,7 @@ fun groupMembers(members: List<Member>): List<MemberGroup> {
 @Composable
 fun MembersDrawer(shell: Shell) {
     val c = colors
-    val progress by animateFloatAsState(if (shell.membersOpen) 1f else 0f, tween(260), label = tr("members"))
+    val progress by animateFloatAsState(if (shell.membersOpen) 1f else 0f, tween(260), label = "members")
     if (progress == 0f) return
     BackHandler(shell.membersOpen) { shell.membersOpen = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {

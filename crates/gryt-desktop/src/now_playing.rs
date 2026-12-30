@@ -1,4 +1,3 @@
-use gryt_core::lang::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -69,7 +68,7 @@ fn read() -> Option<NowPlaying> {
             let Ok(proxy) = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(&bus)
                 .destination(name).ok()?.path("/org/mpris/MediaPlayer2").ok()?.interface("org.mpris.MediaPlayer2.Player").ok()?
                 .cache_properties(zbus::proxy::CacheProperties::No).build().await else { continue };
-            if proxy.get_property::<String>("PlaybackStatus").await.ok().as_deref() != Some(tr("Playing")) {
+            if proxy.get_property::<String>("PlaybackStatus").await.ok().as_deref() != Some("Playing") {
                 continue;
             }
             let Ok(mut data) = proxy.get_property::<HashMap<String, OwnedValue>>(tr("Metadata")).await else { continue };
