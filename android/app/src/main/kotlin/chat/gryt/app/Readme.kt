@@ -70,10 +70,10 @@ data class ReadmePart(val kind: String, val message: ChatMessage?, val rules: Li
 
 data class ReadmePage(
     val id: String, val title: String, val rules: Boolean, val loading: Boolean, val unpublished: Boolean, val about: String?, val must: Boolean,
-    val banner: ReadmeBanner?, val by: String?, val parts: List<ReadmePart>, val before: ReadmeTurn?, val after: ReadmeTurn?, val last: Boolean,
+    val banner: ReadmeBanner?, val by: String?, val parts: List<ReadmePart>, val before: ReadmeTurn?, val after: ReadmeTurn?, val last: Boolean, val settings: JSONObject?,
 )
 
-data class ReadmeView(val conversationId: String, val front: Boolean, val mayEdit: Boolean, val banner: ReadmeBanner?, val pages: List<ReadmePage>)
+data class ReadmeView(val conversationId: String, val front: Boolean, val mayEdit: Boolean, val banner: ReadmeBanner?, val pages: List<ReadmePage>, val settings: JSONObject?)
 
 // `came` is the title and text as they came from the server, and null until they have.
 data class ReadmeEdit(val pageId: String?, val title: String = "", val text: String = "", val came: Pair<String, String>? = null, val others: List<String> = emptyList(), val saving: Boolean = false)
@@ -90,9 +90,10 @@ fun readmeView(j: JSONObject) = ReadmeView(
         }
         ReadmePage(
             p.getString("id"), p.getString("title"), p.optBoolean("rules"), p.optBoolean("loading"), p.optBoolean("unpublished"), p.text("about"), p.optBoolean("must"),
-            banner(p.optJSONObject("banner")), p.text("by"), parts, turn(p.optJSONObject("before")), turn(p.optJSONObject("after")), p.optBoolean("last"),
+            banner(p.optJSONObject("banner")), p.text("by"), parts, turn(p.optJSONObject("before")), turn(p.optJSONObject("after")), p.optBoolean("last"), p.optJSONObject("settings"),
         )
     },
+    j.optJSONObject("settings"),
 )
 
 private fun ServerConnection.readme(type: String, vararg fields: Pair<String, Any?>) = ask(JSONObject((mapOf("type" to type) + fields).filterValues { it != null }))
@@ -211,14 +212,34 @@ private fun ReadmeTools(shell: Shell, connection: ServerConnection, book: Readme
             file.json.put("type", "readme_banner").also { if (page != null) it.put("page_id", page.id) }.let(connection::ask)
         }
     }
+    var settings by remember { mutableStateOf(false) }
+    if (settings) ReadmeSettings(shell, connection, book, page) { settings = false }
     if (book.mayEdit && page != null) GrytButton("Edit", Tone.Neutral, size = ButtonSize.Small, icon = { IconView(Icon.PencilSimpleFill, 15.dp, c.text) }) { connection.editPage(page.id) }
     val list = if (book.pages.size > 1 && !book.front) book.pages.filter { it.id != page?.id }.map { SheetOption(it.title) { go(it.id) } } else emptyList()
     val change = if (!book.mayEdit || book.pages.isEmpty()) emptyList() else listOfNotNull(
         SheetOption("New page") { connection.editPage(null) },
+        SheetOption("Page settings") { settings = true },
         SheetOption("Change the banner") { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         SheetOption("Remove the banner", destructive = true) { connection.readme("readme_banner", "page_id" to page?.id) }.takeIf { (if (page == null) book.banner else page.banner) != null },
     )
     if (list.isNotEmpty() || change.isNotEmpty()) RoundButton(Icon.DotsThreeVerticalBold, "Pages and banner") { shell.sheet = Sheet(page?.title ?: "Pages", null, list + change) }
+}
+
+@Composable
+private fun ReadmeSettings(shell: Shell, connection: ServerConnection, book: ReadmeView, page: ReadmePage?, close: () -> Unit) {
+    FloatingSheet(close) {
+        Column(Modifier.padding(horizontal = space(4)).padding(bottom = space(4)), verticalArrangement = Arrangement.spacedBy(space(4))) {
+            Txt("Page settings", colors.text, 18.sp, weight = FontWeight.W700)
+            page?.settings?.let {
+                SettingsSwitches(connection, it) { key, on -> connection.readme("readme_switch", "page_id" to page.id, "key" to key, "on" to on) }
+                if (book.pages.size > 1) GrytButton("Apply to all pages", Tone.Neutral, Modifier.fillMaxWidth()) {
+                    close()
+                    shell.sheet = Sheet("Give every page these settings?", "Pages with their own choice lose it.", listOf(SheetOption("Apply to all pages") { connection.readme("readme_apply_all", "page_id" to page.id) }))
+                }
+            }
+            book.settings?.let { SettingsSwitches(connection, it) { key, on -> connection.readme("readme_switch", "key" to key, "on" to on) } }
+        }
+    }
 }
 
 @Composable

@@ -60,6 +60,11 @@ pub struct Gate {
 
 pub const PAGE_SWITCHES: [(&str, &str); 4] = [("pic", "Banner"), ("toc", "Contents"), ("next", "Next and previous"), ("by", "Who changed it last")];
 
+// What every page follows unless it chose for itself.
+pub fn channel_switches() -> impl Iterator<Item = (&'static str, &'static str)> {
+    [("front", "Front page"), ("cover", "Banner on the front page")].into_iter().chain(PAGE_SWITCHES.map(|(k, l)| (k, if k == "pic" { "Banner on pages" } else { l })))
+}
+
 impl Book {
     // The page's own choice, else the channel's, else ours: everything but a banner on each page.
     pub fn on(&self, page: Option<&Page>, key: &str) -> bool {

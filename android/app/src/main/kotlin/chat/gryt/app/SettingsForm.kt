@@ -53,6 +53,25 @@ fun SettingsFormScreen(shell: Shell, connection: ServerConnection, value: String
     }
 }
 
+// Moves at once, and falls back to what the server says when it answers or refuses.
+@Composable
+private fun SettingsSwitch(connection: ServerConnection, p: JSONObject, set: (Boolean) -> Unit) {
+    var changed by remember(p.getBoolean("on"), connection.refusals) { mutableStateOf<Boolean?>(null) }
+    AdminToggle(p.getString("label"), changed ?: p.getBoolean("on")) { changed = it; set(it) }
+}
+
+@Composable
+fun SettingsSwitches(connection: ServerConnection, section: JSONObject, set: (String, Boolean) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(space(2))) {
+    Txt(section.getString("title"), colors.text, 15.sp, weight = FontWeight.W600)
+    AdminCard {
+        section.getJSONArray("parts").objects().forEach { p ->
+            val name = p.text("key")
+            if (name == null) Txt(p.getString("text"), colors.muted, 12.sp, lineHeight = 17.sp)
+            else key(name) { SettingsSwitch(connection, p) { set(name, it) } }
+        }
+    }
+}
+
 // Something that waits for an answer, or happened.
 @Composable
 private fun Card(shell: Shell, connection: ServerConnection, card: JSONObject) {
@@ -89,10 +108,7 @@ private fun Part(shell: Shell, connection: ServerConnection, p: JSONObject, titl
     val label = p.optString("label")
     val save = { v: Any -> connection.ask(JSONObject(mapOf("type" to "server_setting", "key" to p.getString("key"), "value" to v))) }
     when (p.getString("kind")) {
-        "switch" -> {
-            var changed by remember(connection.overview, connection.refusals) { mutableStateOf<Boolean?>(null) }
-            AdminToggle(label, changed ?: p.getBoolean("on")) { changed = it; save(it) }
-        }
+        "switch" -> SettingsSwitch(connection, p) { save(it) }
         "pick" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val options = p.getJSONArray("options").objects()
             if (label != title) Txt(label, colors.text, 13.sp, weight = FontWeight.W600)

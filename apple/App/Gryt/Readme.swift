@@ -132,6 +132,7 @@ struct ReadmeTools: View {
     let page: ReadmeView.Page?
     let go: (String?) -> Void
     @State private var picking = false
+    @State private var settings = false
     @State private var photo: PhotosPickerItem?
 
     var body: some View {
@@ -143,6 +144,7 @@ struct ReadmeTools: View {
                     if list { ForEach(book.pages.filter { $0.id != page?.id }) { p in Button(p.title) { go(p.id) } } }
                     if book.mayEdit {
                         Button("New page") { connection.editPage(nil) }
+                        Button("Page settings") { settings = true }
                         Button("Change the banner") { picking = true }
                         if (page == nil ? book.banner : page?.banner) != nil { Button("Remove the banner", role: .destructive) { connection.ask(.readmeBanner(pageId: page?.id, file: nil)) } }
                     }
@@ -150,6 +152,7 @@ struct ReadmeTools: View {
                     .buttonStyle(PressScale()).accessibilityLabel("Pages and banner")
             }
         }
+        .sheet(isPresented: $settings) { ReadmeSettings(connection: connection, book: book, page: page).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationBackground(Theme.bg) }
         .photosPicker(isPresented: $picking, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -157,6 +160,47 @@ struct ReadmeTools: View {
             Task {
                 guard let file = await stagedPhoto(item)?.file else { return connection.onChatError("Couldn’t read that picture") }
                 connection.ask(.readmeBanner(pageId: page?.id, file: file))
+            }
+        }
+    }
+}
+
+private struct ReadmeSettings: View {
+    let connection: ServerConnection
+    let book: ReadmeView
+    let page: ReadmeView.Page?
+    @Environment(\.dismiss) private var dismiss
+    @State private var asking = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Page settings").font(Theme.font(18, 700)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                if let page, let own = page.settings {
+                    section(own, page.id)
+                    if book.pages.count > 1 { GrytButton(title: "Apply to all pages", tone: .neutral, wide: true) { asking = true } }
+                }
+                if let all = book.settings { section(all, nil) }
+            }
+            .padding(16).padding(.top, 12)
+        }
+        .alert("Give every page these settings?", isPresented: $asking) {
+            Button("Apply to all pages") {
+                if let page { connection.ask(.readmeApplyAll(pageId: page.id)) }
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Pages with their own choice lose it.") }
+    }
+
+    private func section(_ s: SettingsForm.Section, _ pageId: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(s.title).font(Theme.font(15, 600)).foregroundStyle(Theme.text)
+            AdminCard {
+                ForEach(Array(s.parts.enumerated()), id: \.offset) { _, p in
+                    if let key = p.key { SettingsSwitch(part: p, again: connection.refusals) { connection.ask(.readmeSwitch(pageId: pageId, key: key, on: $0)) } }
+                    else { Text(p.text ?? "").font(Theme.font(12)).foregroundStyle(Theme.muted) }
+                }
             }
         }
     }
