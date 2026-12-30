@@ -1595,6 +1595,19 @@ pub extern "C" fn gryt_session_send_video(session: *mut GrytSession, track: u8, 
     video::send(&session.video, track, keyframe != 0, unsafe { std::slice::from_raw_parts(data, len) })
 }
 
+fn lang_offers() -> Vec<Value> {
+    use lang::download::{offers, size_text, State};
+    offers().iter().map(|o| {
+        let (state, percent) = match o.state {
+            State::Away => ("away", None),
+            State::Getting(percent) => ("getting", Some(percent)),
+            State::Failed => ("failed", None),
+            State::Here => ("here", None),
+        };
+        json!({ "code": o.language.code, "name": o.language.name, "english": o.language.english, "hello": o.language.hello, "size": size_text(o.language), "state": state, "percent": percent })
+    }).collect()
+}
+
 // Whoever hears that a language arrived, asks gryt_lang again.
 static LANG_EVENTS: Mutex<Option<Events>> = Mutex::new(None);
 
@@ -1606,18 +1619,22 @@ pub extern "C" fn gryt_lang(request_json: *const c_char) -> *mut c_char {
     if let Some(dir) = ask["dir"].as_str() {
         gryt_core::packs::open_first(std::path::Path::new(dir));
     }
-    let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, || {
+    for (key, act) in [("get", lang::download::get as fn(&str)), ("remove", lang::download::remove)] {
+        if let Some(code) = ask[key].as_str() {
+            act(code);
+            return CString::new(json!({ "offers": lang_offers() }).to_string()).map_or(std::ptr::null_mut(), CString::into_raw);
+        }
+    }
+    let code = lang::download::follow(ask["choice"].as_str().unwrap_or(lang::SYSTEM), &system, unfinished, |change| {
         if let Some(events) = LANG_EVENTS.lock().expect("language events").as_ref() {
-            push(events, json!({ "type": "language" }));
+            push(events, match change {
+                lang::download::Change::Text => json!({ "type": "language" }),
+                lang::download::Change::Offers => json!({ "type": "languages", "offers": lang_offers(), "settling": lang::download::settling() }),
+            });
         }
     });
-    let getting = match lang::download::getting() {
-        lang::download::Getting::Nothing => None,
-        lang::download::Getting::Now => Some("now"),
-        lang::download::Getting::Failed => Some("failed"),
-    };
-    let languages: Vec<Value> = lang::available(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
-    let answer = json!({ "code": code, "languages": languages, "getting": getting, "lines": lang::lines() });
+    let languages: Vec<Value> = lang::here(unfinished).iter().map(|(code, name)| json!({ "code": code, "name": name })).collect();
+    let answer = json!({ "code": code, "spoken": lang::spoken(&system), "settling": lang::download::settling(), "languages": languages, "offers": lang_offers(), "lines": lang::lines() });
     CString::new(answer.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 

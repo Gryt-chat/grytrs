@@ -330,6 +330,7 @@ mod report_user;
 mod away;
 mod call_stats;
 mod language;
+mod language_add;
 mod last_channels;
 mod last_view;
 mod rail_order;
@@ -1423,6 +1424,7 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
+    language_search: gpui::Entity<composer::Composer>,
     nm_find: gpui::Entity<composer::Composer>,
     search_window_field: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
@@ -1908,6 +1910,9 @@ impl Client {
                     "card light" => self.card_edit.stage = Some(true),
                     "card dark" => self.card_edit.stage = Some(false),
                     "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
+                    "language add" => language_add::open(),
+                    "language open" => select::open("language"),
+                    other if other.starts_with("language remove ") => language::remove(&other[16..]),
                     other if other.starts_with("language ") => language::set(&other[9..]),
                     "theme gryt" => theme_library::use_theme(None),
                     "import open" => theme_import::open(self, window, cx),
@@ -3737,7 +3742,7 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some() || you::is_open(), st.pairing.words)
                     };
-                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let focused = [self.recovery_input.clone(), self.backup_password_input.clone(), self.theme_import_input.clone(), self.language_search.clone(), self.auth_issuer_input.clone(), self.auth_identity_input.clone(), self.add_address.clone(), self.profile_name.clone(), self.profile_activity.clone(), self.overview_fields.name.clone(), self.overview_fields.upload.clone(), self.overview_fields.role_name.clone()].into_iter().chain(self.composer.read(cx).link_field.clone()).find(|f| f.read(cx).focus_handle.is_focused(window));
                     let field = if let Some(f) = focused {
                         f
                     } else if words {
@@ -8408,8 +8413,13 @@ impl Client {
             st.poll = poll_dialog::Draft::default();
         }
         self.poll_question.update(cx, |f, cx| f.clear(window, cx));
-        for field in &self.poll_options {
-            field.update(cx, |f, cx| f.clear(window, cx));
+        for (i, field) in self.poll_options.iter().enumerate() {
+            field.update(cx, |f, cx| {
+                f.clear(window, cx);
+                if i < 2 {
+                    f.set_placeholder(trf!("Option {number}", number = i + 1));
+                }
+            });
         }
         let handle = self.poll_question.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
@@ -12798,6 +12808,7 @@ impl Render for Client {
             first_run::launched(&mut self.shared.lock().expect("ui state"), now_ms());
             service_watch::start(self.shared.clone());
         });
+        first_run::tick(&mut self.shared.lock().expect("ui state"), now_ms());
         whats_new::at_launch(self);
         if self.call_server().0.lock().expect("ui state").in_voice.is_none() {
             let mut st = self.shared.lock().expect("ui state");
@@ -13726,6 +13737,10 @@ impl Render for Client {
                 "profile_remove_confirm" => profile::remove_confirm(self, cx),
                 "profile_discard" => profile::discard_confirm(self, cx),
                 "theme_library_delete_dialog" => pop("theme_library_delete_dialog", &view, |_view| theme_library::delete_dialog(cx)),
+                "language_add_dialog" => {
+                language_add::ready(self, window, cx);
+                pop("language_add_dialog", &view, |_view| language_add::dialog(self, cx))
+            },
                 "theme_import_dialog" => pop("theme_import_dialog", &view, |_view| theme_import::dialog(self, cx)),
                 "server_theme_prompt" => pop("server_theme_prompt", &view, |view| server_theme_ui::prompt(view, cx)),
                 "server_theme_chooser" => pop("server_theme_chooser", &view, |_view| server_theme_ui::chooser(cx)),
@@ -15550,6 +15565,11 @@ fn main() {
                     f.height = Some(24.0);
                     f
                 });
+                let language_search = cx.new(|cx| {
+                    let mut f = composer::Composer::settings_search(cx, target.clone(), language_add::SEARCH.english());
+                    f.on_enter = Some(std::rc::Rc::new(|typed: &str| language_add::pick_first(typed)));
+                    f
+                });
                 let settings_search = cx.new(|cx| {
                     let mut f = composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER.english());
                     let post = debug_tx.clone();
@@ -15733,11 +15753,7 @@ fn main() {
                     .map(|i| {
                         let target = target.clone();
                         cx.new(move |cx| {
-                            let hint = if i < 2 {
-                                trf!("Option {number}", number = i + 1)
-                            } else {
-                                tr("Add an option").to_string()
-                            };
+                            let hint = if i < 2 { "" } else { msg("Add an option").english() };
                             composer::Composer::bare(cx, target, hint)
                         })
                     })
@@ -15836,9 +15852,9 @@ fn main() {
                 let overview_fields = server_overview::Fields {
                     name: on_page(so::DISPLAY_NAME_PLACEHOLDER.english(), 30.0, 0, 48.0, cx),
                     description: on_page(so::DESCRIPTION_PLACEHOLDER.english(), t::TEXT_SM, 3, 80.0, cx),
-                    avatar: overview_field("e.g. 5", 0, cx),
-                    upload: overview_field("e.g. 25", 0, cx),
-                    emoji: overview_field("e.g. 5", 0, cx),
+                    avatar: overview_field(msg("e.g. 5").english(), 0, cx),
+                    upload: overview_field(msg("e.g. 25").english(), 0, cx),
+                    emoji: overview_field(msg("e.g. 5").english(), 0, cx),
                     role_name: {
                         let f = overview_field(gryt_core::role_order::NAME_PLACEHOLDER.english(), 0, cx);
                         f.update(cx, |f, _| f.max_utf16 = Some(gryt_core::role_order::MAX_NAME));
@@ -15889,7 +15905,7 @@ fn main() {
                         f
                     }),
                     invite_hours: cx.new(|cx| {
-                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::EXPIRES_PLACEHOLDER);
+                        let mut f = composer::Composer::bare(cx, target.clone(), gryt_core::invites::EXPIRES_PLACEHOLDER.english());
                         f.roomy = true;
                         f.height = Some(34.0);
                         f
@@ -16059,6 +16075,7 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
+                    language_search,
                     nm_find,
                     search_window_field,
                     search_box,
