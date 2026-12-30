@@ -254,7 +254,7 @@ final class ServerConnection {
 
     func start() {
         guard let session = try? GrytSession(storage: .app) else {
-            status = .error(code: nil, message: "Gryt couldn’t start a connection.")
+            status = .error(code: nil, message: tr("Gryt couldn’t start a connection."))
             return
         }
         self.session = session
@@ -648,7 +648,7 @@ final class ServerConnection {
             ringing = nil
             onRingEnded(r.conversationId, nil)
         }
-        if status != .ready || gaveUp { status = .error(code: nil, message: unreachable) }
+        if status != .ready || gaveUp { status = .error(code: nil, message: tr(unreachable)) }
     }
 
     private func callFailed(_ message: String) {
@@ -1299,6 +1299,7 @@ final class Shell {
     }
 
     private func speak() {
+        (Bundle.main.object(forInfoDictionaryKey: "GrytAppGroup") as? String).flatMap(UserDefaults.init(suiteName:))?.set(language, forKey: "gryt.language")
         #if DEBUG
         Lang.set(language, unfinished: true)
         #else
@@ -1526,7 +1527,7 @@ final class Shell {
         guard match else { try? pairing?.send(.approveStop(reason: "mismatch")); return }
         approving = true
         let session = pairing
-        OwnerCheck.ask("Link \(link?.device?.name ?? "this device")") { [weak self] ok in
+        OwnerCheck.ask((link?.device?.name).map { trf("Link {device}", ["device": $0]) } ?? tr("Link this device")) { [weak self] ok in
             guard let self, session === pairing, link?.phase == "confirming" else { return }
             approving = false
             guard ok else { return show(tr("Not linked yet"), tr("Unlock to approve it, or tap They don't match.")) }

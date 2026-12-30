@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import chat.gryt.core.msg
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 import java.text.DateFormat
 import java.util.Date
 import org.json.JSONObject
@@ -72,7 +73,7 @@ fun moderationOptions(shell: Shell, conn: ServerConnection, member: Member): Lis
     } + listOfNotNull(SheetOption(tr("Report")) { open(ModKind.Report) }.takeIf { actions.report })
 }
 
-private val durations = listOf("1h" to "1 hour", "1d" to "1 day", "7d" to "7 days", "30d" to "30 days", "permanent" to msg("Permanent"))
+private val durations = listOf("1h" to msg("1 hour"), "1d" to msg("1 day"), "7d" to msg("7 days"), "30d" to msg("30 days"), "permanent" to msg("Permanent"))
 
 @Composable
 fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
@@ -104,13 +105,13 @@ fun ModerationSheet(shell: Shell, conn: ServerConnection, target: Moderating) {
                     AdminField(tr("Reason (optional — shown to them)"), reason, tr("Repeated harassment after a warning")) { reason = it }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(tr("Duration"), c.text, 13.sp, Modifier.weight(1f), weight = FontWeight.W600)
-                        GrytButton(durations.first { it.first == duration }.second, Tone.Neutral, size = ButtonSize.Small) {
-                            shell.sheet = Sheet(tr("Duration"), null, durations.map { (id, label) -> SheetOption(label) { duration = id } })
+                        GrytButton(tr(durations.first { it.first == duration }.second), Tone.Neutral, size = ButtonSize.Small) {
+                            shell.sheet = Sheet(tr("Duration"), null, durations.map { (id, label) -> SheetOption(tr(label)) { duration = id } })
                         }
                     }
                     AdminToggle(tr("Delete their messages and reactions"), deleteContent) { deleteContent = it }
                     if (!deleteContent) Txt(tr("Their messages stay. Unbanning restores access but never restores deleted messages, so this is the only chance to keep them."), c.muted, 12.sp, lineHeight = 17.sp)
-                    AdminField(trf("Type {name} to confirm", "name" to name), phrase) { phrase = it }
+                    AdminField(trf("Type {phrase} to confirm", "phrase" to name), phrase) { phrase = it }
                 }
                 ModKind.Report -> {
                     AdminField(tr("What happened?"), reason, tr("Following me between channels and repeating it after I asked them to stop")) { reason = it }
@@ -149,7 +150,7 @@ fun BansScreen(shell: Shell, conn: ServerConnection) {
             Txt(tr("Loading…"), c.muted, 14.sp)
             return@AdminPageFrame
         }
-        Txt(if (list.bans.size == 1) tr("1 ban") else "${list.bans.size} bans", c.text, 14.sp, weight = FontWeight.W600)
+        Txt(trn(list.bans.size, "{count} ban", "{count} bans"), c.text, 14.sp, weight = FontWeight.W600)
         if (list.bans.isEmpty()) Txt(tr("Nobody is banned from this server."), c.muted, 14.sp)
         list.bans.forEach { BanRow(conn, it) }
     }
@@ -160,7 +161,7 @@ private fun BanRow(conn: ServerConnection, ban: Ban) {
     val c = colors
     val who = ban.nickname ?: ban.id
     val stamp = { ms: Long -> DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms)) }
-    val length = ban.expiresMs?.let { "until ${stamp(it)}" } ?: "permanent"
+    val length = ban.expiresMs?.let { trf("until {date}", "date" to stamp(it)) } ?: tr("permanent")
     AdminCard {
         Row(horizontalArrangement = Arrangement.spacedBy(space(3))) {
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -172,9 +173,9 @@ private fun BanRow(conn: ServerConnection, ban: Ban) {
                     }
                 }
                 ban.reason?.let { Txt(it, c.text, 12.sp) }
-                Txt("${ban.createdMs?.let(stamp).orEmpty()} · by ${ban.by}", c.muted, 12.sp)
+                Txt(trf("{when} · by {actor}", "when" to ban.createdMs?.let(stamp).orEmpty(), "actor" to ban.by), c.muted, 12.sp)
             }
-            GrytButton(tr("Unban"), Tone.Neutral, Modifier.semantics { contentDescription = trf("Unban {who}", "who" to who) }, ButtonSize.Small) {
+            GrytButton(tr("Unban"), Tone.Neutral, Modifier.semantics { contentDescription = trf("Unban {name}", "name" to who) }, ButtonSize.Small) {
                 conn.ask(JSONObject(mapOf("type" to "unban", "gryt_user_id" to ban.id)))
             }
         }

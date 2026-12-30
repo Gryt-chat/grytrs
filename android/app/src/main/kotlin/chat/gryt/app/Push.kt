@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import chat.gryt.core.DeviceStorage
 import chat.gryt.core.GrytSession
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -52,6 +53,7 @@ class GrytMessaging : FirebaseMessagingService() {
         val blob = message.data[PUSH_BLOB]
         val preview = blob?.let { GrytSession.openPush(DeviceStorage(this), tag, it) }?.optJSONObject("preview")
         val manager = getSystemService(NotificationManager::class.java)
+        setLanguage(this)
         messagesChannel(this)
         val id = System.currentTimeMillis().toInt()
         val tap = Intent(this, MainActivity::class.java).putExtra(PUSH_TAG, tag).putExtra(PUSH_BLOB, blob)
@@ -70,7 +72,7 @@ fun messagesChannel(context: Context) {
 @Composable
 fun PushPrompt(shell: Shell) {
     val server = shell.pushAsking ?: return
-    Prompt("Notifications from ${server.name.ifEmpty { server.host }}?", tr("Get the notifications you'd get with the app open, even when it's closed."), { shell.answerPush(server.host, false) }) {
+    Prompt(trf("Notifications from {server}?", "server" to server.name.ifEmpty { server.host }), tr("Get the notifications you'd get with the app open, even when it's closed."), { shell.answerPush(server.host, false) }) {
         GrytButton(tr("Not now"), Tone.Ghost, size = ButtonSize.Medium) { shell.answerPush(server.host, false) }
         GrytButton(tr("Turn on"), size = ButtonSize.Medium) { shell.answerPush(server.host, true) }
     }

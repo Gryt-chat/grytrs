@@ -86,6 +86,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -188,7 +189,7 @@ fun Revealing(image: ImageBitmap?, blur: String?, name: String?, modifier: Modif
         val under = remember(blur) { blur?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
         // One that hasn't come by now isn't coming, and a pulse keeps the screen drawing.
         val late by produceState(false) { delay(20_000); value = true }
-        val pulse = if (late) null else rememberInfiniteTransition(label = tr("pulse")).animateFloat(1f, 0.6f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = tr("pulse"))
+        val pulse = if (late) null else rememberInfiniteTransition(label = "pulse").animateFloat(1f, 0.6f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
         val fill = Modifier.matchParentSize().graphicsLayer { alpha = pulse?.value ?: 1f }
         if (under == null) Box(fill.background(colors.surfaceRaised)) else Image(under, null, fill, contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.High)
     }
@@ -270,7 +271,7 @@ private fun DeletedFile(file: MessageFile) {
         IconView(Icon.FileFill, 18.dp, c.muted)
         val struck = buildAnnotatedString {
             withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(file.name) }
-            append(tr(" · Deleted"))
+            append(" · " + tr("Deleted"))
         }
         Txt(struck, c.muted, 13.sp, oneLine = true)
     }
@@ -295,7 +296,7 @@ private fun Lightbox(shell: Shell, files: List<MessageFile>, start: Int, report:
             Row(Modifier.fillMaxWidth().padding(space(4)), verticalAlignment = Alignment.CenterVertically) {
                 Chrome(Icon.XBold, tr("Close"), onClose)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (files.size > 1) Txt("${pager.currentPage + 1} of ${files.size}", Color.White.copy(alpha = 0.6f), 12.sp)
+                    if (files.size > 1) Txt(trf("{number} of {total}", "number" to pager.currentPage + 1, "total" to files.size), Color.White.copy(alpha = 0.6f), 12.sp)
                 }
                 var more by remember { mutableStateOf(false) }
                 Box {
@@ -392,7 +393,7 @@ fun Shell.savePictures(context: Context, files: List<MessageFile>) {
     var (left, saved) = files.size to 0
     for (file in files) withPicture(file) { picture ->
         if (picture != null && runCatching { context.save(picture, file.name) }.getOrDefault(false)) saved++
-        if (--left == 0) show(if (saved == 0) tr("Couldn’t save the image") else if (saved < files.size) "Saved $saved of ${files.size} images" else if (saved == 1) tr("Image saved") else trf("{saved} images saved", "saved" to saved))
+        if (--left == 0) show(if (saved == 0) tr("Couldn’t save the image") else if (saved < files.size) trf("Saved {count} of {total} images", "count" to saved, "total" to files.size) else if (saved == 1) tr("Image saved") else trn(saved, "{count} image saved", "{count} images saved"))
     }
 }
 

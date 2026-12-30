@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import chat.gryt.core.GrytSession
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -92,7 +93,7 @@ fun threadSummary(j: JSONObject) = ThreadSummary(
     j.optJSONArray("tags")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty(), j.text("answer_message_id"),
 )
 
-fun repliesLabel(n: Int) = "$n ${if (n == 1) "reply" else "replies"}"
+fun repliesLabel(n: Int) = trn(n, "{count} reply", "{count} replies")
 
 private fun ServerConnection.conversationOf(t: ThreadSummary) = t.conversationId ?: joined.orEmpty()
 
@@ -117,7 +118,7 @@ fun openChain(connection: ServerConnection?, conversation: String?): OpenThread?
 
 // Its own thread, or else the chain it's in when there's more in it.
 fun ServerConnection.threadAction(m: ChatMessage): Action? {
-    threads[m.id]?.let { t -> return Action(if (t.replies > 0) trf("Open thread ({replies})", "replies" to t.replies) else tr("Open thread"), Icon.ChatsTeardropFill) { openThread(t) } }
+    threads[m.id]?.let { t -> return Action(if (t.replies > 0) trf("Open thread ({count})", "count" to t.replies) else tr("Open thread"), Icon.ChatsTeardropFill) { openThread(t) } }
     if (chain != null) return null
     val ids = inChain(listOf(m.id), m.conversation).map { it.id }
     return if (ids.size > 1) Action(tr("View thread"), Icon.ChatsTeardropFill) { chain = ReplyChain(m.conversation, ids) } else null
@@ -188,7 +189,7 @@ fun RepliesLine(shell: Shell, connection: ServerConnection, t: ThreadSummary) {
     val tint = if (unread + mentions > 0) c.accent else c.text
     Row(
         Modifier.padding(top = space(2)).height(32.dp).clip(CircleShape).background(c.surface).border(1.dp, c.border, CircleShape)
-            .semantics(mergeDescendants = true) { contentDescription = "${repliesLabel(t.replies)}${if (mentions > 0) ", $mentions naming you" else if (unread > 0) ", $unread new" else ""}. Open thread" }
+            .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(repliesLabel(t.replies), if (mentions > 0) trf("{count} naming you", "count" to mentions) else if (unread > 0) trf("{count} new", "count" to unread) else null).joinToString(", ") + ". " + tr("Open thread") }
             .clickable(role = Role.Button) { connection.openThread(t) }.padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -264,7 +265,7 @@ private fun SolvedOffer(connection: ServerConnection, m: ChatMessage) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(space(3)),
     ) {
-        Txt(m.name.takeIf { it.isNotEmpty() }?.let { "Did $it’s reply answer it?" } ?: tr("Did the last reply answer it?"), c.text, 14.sp, Modifier.weight(1f), lineHeight = 19.sp, maxLines = 2)
+        Txt(m.name.takeIf { it.isNotEmpty() }?.let { trf("Did {name}’s reply answer it?", "name" to it) } ?: tr("Did the last reply answer it?"), c.text, 14.sp, Modifier.weight(1f), lineHeight = 19.sp, maxLines = 2)
         GrytButton(tr("Mark solved"), size = ButtonSize.Small, icon = { IconView(Icon.CheckBold, 14.dp, c.onAccent) }) { connection.setThreadStatus("solved", m.id) }
     }
 }
@@ -292,9 +293,9 @@ private fun ThreadHeader(shell: Shell, connection: ServerConnection, channel: Ch
             Column(Modifier.weight(1f)) {
                 Txt(t.title ?: tr("Thread"), c.text, 17.sp, weight = FontWeight.W700, oneLine = true)
                 Row {
-                    Txt(if (open.chained) repliesLabel(t.replies) else "Thread in #${channel?.name}", c.muted, 12.sp, Modifier.weight(1f, fill = false), oneLine = true)
-                    if (t.status == "solved") Txt(tr(" · Solved"), c.success, 12.sp, weight = FontWeight.W600)
-                    if (!t.takesReplies) Txt(tr(" · Closed"), c.muted, 12.sp)
+                    Txt(if (open.chained) repliesLabel(t.replies) else trf("Thread in #{channel}", "channel" to channel?.name.orEmpty()), c.muted, 12.sp, Modifier.weight(1f, fill = false), oneLine = true)
+                    if (t.status == "solved") Txt(" · " + tr("Solved"), c.success, 12.sp, weight = FontWeight.W600)
+                    if (!t.takesReplies) Txt(" · " + tr("Closed"), c.muted, 12.sp)
                 }
             }
         }

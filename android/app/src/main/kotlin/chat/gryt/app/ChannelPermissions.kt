@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.gryt.core.tr
+import chat.gryt.core.trf
 import org.json.JSONObject
 
 // TS ChannelScopeScreen: Everyone, a template or Custom, and Custom's rules one role at a time.
@@ -112,7 +113,7 @@ private fun ScopeContent(connection: ServerConnection, view: JSONObject, close: 
                     val label = row.getString("label")
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
                     Row(
-                        Modifier.fillMaxWidth().semantics { contentDescription = "$label for ${role.getString("name")}: $word" }
+                        Modifier.fillMaxWidth().semantics { contentDescription = trf("{permission} for {role}: {state}", "permission" to label, "role" to role.getString("name"), "state" to word) }
                             .clickable(role = Role.Button) { ask("scope_cell", "role_id" to role.getString("id"), "permission" to row.getString("permission")) }.padding(space(3)),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(space(2)),
                     ) {

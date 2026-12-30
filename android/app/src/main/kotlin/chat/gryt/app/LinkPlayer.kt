@@ -69,7 +69,7 @@ fun LinkPlayer(shell: Shell, url: String, card: LinkCard, player: LinkPlayerPlac
         if (shell.playingLink === id) SitePlayer(if (c.bg.luminance() < 0.5f) player.src else player.srcLight ?: player.src, player.pageWidth) { tall = it } else {
             shell.image(card.image?.takeIf { card.ownImage || it.startsWith("https://") })?.let { Image(it, card.imageAlt, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             Box(
-                Modifier.fillMaxSize().semantics { contentDescription = trf("Play {title}", "title" to title) }.clickable(role = Role.Button) { play() },
+                Modifier.fillMaxSize().semantics { contentDescription = trf("Play {name}", "name" to title) }.clickable(role = Role.Button) { play() },
                 contentAlignment = Alignment.Center,
             ) {
                 Row(

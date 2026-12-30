@@ -198,7 +198,7 @@ struct ThemeMaker: View {
                 .frame(width: 34, height: 34).clipShape(Circle()).padding(3)
                 .overlay(Circle().strokeBorder(on ? Theme.text : .clear, lineWidth: 2)).frame(width: 44, height: 44)
         }
-        .accessibilityLabel("Colour \(at + 1)")
+        .accessibilityLabel(trf("Colour {number}", ["number": at + 1]))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -223,7 +223,7 @@ private struct ThemeWell: View {
                     }
             }
         }
-        .accessibilityLabel("Choose the \(label.lowercased())")
+        .accessibilityLabel(mode == .dark ? tr("Choose the dark picture") : tr("Choose the light picture"))
         .onChange(of: picked) {
             guard let item = picked else { return }
             picked = nil

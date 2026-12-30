@@ -70,7 +70,7 @@ struct ChannelSearch: View {
                     IconView(.caretLeftBold, size: 20).frame(width: 40, height: 40).glass(in: Circle())
                 }
                 .buttonStyle(PressScale()).accessibilityLabel(tr("Back"))
-                TextField("", text: $query, prompt: Text(trf("Search #{name}", ["name": channel.name])).foregroundStyle(Theme.muted))
+                TextField("", text: $query, prompt: Text(trf("Search #{channel}", ["channel": channel.name])).foregroundStyle(Theme.muted))
                     .font(Theme.font(16)).foregroundStyle(Theme.text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
                     .focused($focused).accessibilityLabel(tr("Search this channel"))
@@ -80,7 +80,7 @@ struct ChannelSearch: View {
             }
             .padding(.leading, 8).padding(.trailing, 16).padding(.top, 4).padding(.bottom, 8)
             if let answer, !answer.hits.isEmpty {
-                Text(verbatim: "\(answer.total == 1 ? tr("1 result") : trf("{total} results", ["total": answer.total])) in #\(channel.name)")
+                Text(verbatim: trn(answer.total, "{count} result in #{channel}", "{count} results in #{channel}", ["channel": channel.name]))
                     .font(Theme.font(13)).foregroundStyle(Theme.muted).padding(.horizontal, 20).padding(.bottom, 8)
             }
             if !term.isEmpty && answer == nil {

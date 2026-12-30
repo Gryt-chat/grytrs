@@ -5,7 +5,7 @@ import SwiftUI
 let notifyLevels = [("all", msg("Everything")), ("mentions", msg("Only mentions")), ("none", msg("Nothing"))]
 private let loudness = ["none": 0, "mentions": 1, "all": 2]
 
-private func levelLabel(_ level: String) -> String { notifyLevels.first { $0.0 == level }?.1 ?? level }
+private func levelLabel(_ level: String) -> String { notifyLevels.first { $0.0 == level }.map { tr($0.1) } ?? level }
 
 struct NotificationsScreen: View {
     @Environment(Shell.self) private var shell
@@ -20,7 +20,7 @@ struct NotificationsScreen: View {
                 VStack(alignment: .leading, spacing: 20) {
                     Section(tr("Notification level"), hint: tr("Applies to every server. It can only quieten one, never make one louder — a server you have already muted stays muted.")) {
                         ForEach(notifyLevels, id: \.0) { value, label in
-                            ChoiceRow(label: label, hint: nil, chosen: global == value) { shell.setNotify(.notifySet(host: nil, level: value)) }
+                            ChoiceRow(label: tr(label), hint: nil, chosen: global == value) { shell.setNotify(.notifySet(host: nil, level: value)) }
                         }
                     }
                     Section(tr("Message sound"), hint: tr("Plays while Gryt is open. With the app closed, a notification uses the phone’s own sound.")) {

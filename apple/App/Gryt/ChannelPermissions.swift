@@ -112,7 +112,7 @@ struct ChannelPermissions: View {
                         .padding(12).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(row.label) for \(role.name): \(word(row.state))")
+                    .accessibilityLabel(trf("{permission} for {role}: {state}", ["permission": row.label, "role": role.name, "state": word(row.state)]))
                     .accessibilityHint(tr("Cycles between inherit, denied and allowed"))
                 }
             }

@@ -30,7 +30,7 @@ struct ThemeScreen: View {
                         }
                     }
                     if !shell.yourThemes.isEmpty {
-                        section(Themes.yours, tr("Imported from a link."), shell.yourThemes) { entry in
+                        section(tr(Themes.yours), tr("Imported from a link."), shell.yourThemes) { entry in
                             ThemeRow(entry: entry, active: entry.id == shell.themeId, copy: { entry.link.map(shell.copyThemeLink) }, delete: { deleting = entry }) { shell.themeId = entry.id }
                         }
                     }
@@ -50,7 +50,7 @@ struct ThemeScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { shell.loadThemePresets() }
         .sheet(isPresented: Bindable(shell).importingTheme, onDismiss: { shell.themeReading = nil }) { ThemeImport() }
-        .alert("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
+        .alert(trf("Delete {name}?", ["name": deleting?.name ?? ""]), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
             Button(tr("Delete"), role: .destructive) { shell.deleteTheme(entry.id) }
             Button(tr("Cancel"), role: .cancel) {}
         } message: { _ in Text(tr("It's only on this phone. Import it again from the link it came from, if you kept it.")) }
@@ -63,7 +63,7 @@ struct ThemeScreen: View {
 
     private var collection: String? {
         if let id = Palette.shared.chat?.id { return painted.first { $0.themes.contains { $0.id == id } }?.title }
-        if shell.yourThemes.contains(where: { $0.id == shell.themeId }) { return Themes.yours }
+        if shell.yourThemes.contains(where: { $0.id == shell.themeId }) { return tr(Themes.yours) }
         return shell.themePresets.first { $0.themes.contains { $0.id == (shell.themeId ?? "preset:gryt") } }?.name
     }
 

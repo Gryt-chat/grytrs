@@ -95,6 +95,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
+import chat.gryt.core.trn
 import kotlin.math.abs
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
@@ -180,7 +181,7 @@ class MainActivity : ComponentActivity() {
         intent.data?.takeIf { it.scheme == "gryt" && it.host == "auth" }?.let { kept?.signedInAt(it.toString()) }
         readShare(this, intent)?.let { s ->
             kept?.share = s
-            if (s.dropped > 0) kept?.show(trf("Only {max_attachments} at a time", "max_attachments" to MAX_ATTACHMENTS), "${s.dropped} more ${if (s.dropped == 1) "file was" else "files were"} left out.")
+            if (s.dropped > 0) kept?.show(trf("Only {count} at a time", "count" to MAX_ATTACHMENTS), trn(s.dropped, "{count} more file was left out.", "{count} more files were left out."))
         }
         intent.getStringExtra(PUSH_TAG)?.let { kept?.openPushed(it, intent.getStringExtra(PUSH_BLOB).orEmpty()) }
     }
@@ -378,9 +379,15 @@ fun TabBar(shell: Shell, pager: PagerState, modifier: Modifier = Modifier) {
                 val on = shell.tab == tab
                 val tint = if (on) c.accent else c.text
                 val count = when (tab) { Tab.Messages -> shell.dmsWaiting; Tab.Notifications -> shell.inbox.unseen; else -> 0 }
+                val label = when (tab) {
+                    Tab.Server -> tr("Server")
+                    Tab.Messages -> if (count > 0) trf("Messages, {count} unread", "count" to count) else tr("Messages")
+                    Tab.Notifications -> if (count > 0) trf("Notifications, {count} new", "count" to count) else tr("Notifications")
+                    Tab.You -> tr("You")
+                }
                 Box(
                     Modifier.weight(1f).fillMaxHeight().tourTarget(if (tab == Tab.You) "you-tab" else null)
-                        .semantics { contentDescription = if (count > 0) "${tab.name}, $count new" else tab.name; selected = shell.tab == tab }
+                        .semantics { contentDescription = label; selected = shell.tab == tab }
                         .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { selectTab(shell, tab) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -431,7 +438,7 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
     val c = colors
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = tr("press"))
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
     val fill = when (tone) { Tone.Primary -> c.accent; Tone.Neutral -> c.surfaceRaised; Tone.Ghost, Tone.Danger -> Color.Transparent }
     val ink = when (tone) { Tone.Primary -> c.onAccent; Tone.Neutral -> c.text; Tone.Ghost -> c.muted; Tone.Danger -> c.dangerText }
     Row(
@@ -449,7 +456,7 @@ fun GrytButton(label: String, tone: Tone = Tone.Primary, modifier: Modifier = Mo
 
 @Composable
 fun Spinner(color: Color, size: Dp = 20.dp) {
-    val turn by rememberInfiniteTransition(label = tr("spin")).animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = tr("turn"))
+    val turn by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
     Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }) {
         drawArc(color, 0f, 270f, false, style = Stroke(this.size.width / 9, cap = StrokeCap.Round))
     }

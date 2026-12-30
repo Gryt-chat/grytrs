@@ -200,9 +200,9 @@ struct DmScreen: View {
         let who = blocked.map { b in
             let person = connection.name(b.memberId, in: conversation) ?? tr("Somebody in this conversation")
             return switch b.reason {
-            case "changed": trf("{person} changed their key", ["person": person])
-            case "unusable": trf("{person}'s key did not check out", ["person": person])
-            default: trf("{person} has not published a key", ["person": person])
+            case "changed": trf("{who} changed their key", ["who": person])
+            case "unusable": trf("{who}'s key did not check out", ["who": person])
+            default: trf("{who} has not published a key", ["who": person])
             }
         }
         let base = tr("This conversation cannot be encrypted right now, so whoever runs this server will be able to read what you send, in the clear.")

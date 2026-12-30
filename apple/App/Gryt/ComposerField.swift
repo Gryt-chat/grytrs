@@ -33,7 +33,7 @@ struct ComposerTools: View {
                         ForEach(picks, id: \.insert) { pick in
                             let mass = pick.kind == "everyone" || pick.kind == "here"
                             let sigil = pick.kind == "channel" ? "#" : "@"
-                            Button(confirming == pick.insert ? trf("Tap again to mention {sigil}{name}", ["sigil": sigil, "name": pick.name]) : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
+                            Button(confirming == pick.insert ? trf("Tap again to mention {name}", ["name": sigil + pick.name]) : "\(sigil)\(pick.name)\(pick.tag ?? "")") {
                                 if mass && confirming != pick.insert {
                                     confirming = pick.insert
                                     return
@@ -85,7 +85,7 @@ struct ComposerTools: View {
             if formats { ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(marks, id: \.0) { label, mark in
-                        Button(label) {
+                        Button(tr(label)) {
                             var next = edit
                             next.format(mark)
                             (text, selection) = (next.text, next.selection)
@@ -187,7 +187,7 @@ struct ComposerField: UIViewRepresentable {
                 let from = place(run.at)
                 let range = NSRange(location: from, length: place(run.at + run.len) - from)
                 let size = plain.pointSize * run.size
-                let face = run.bold && run.italic ? "BoldItalic" : run.bold ? tr("Bold") : run.italic ? tr("Italic") : tr("Regular")
+                let face = run.bold && run.italic ? "BoldItalic" : run.bold ? "Bold" : run.italic ? "Italic" : "Regular"
                 let font = run.code ? .monospacedSystemFont(ofSize: size * 0.94, weight: run.bold ? .bold : .regular) : UIFont(name: "AtkinsonHyperlegibleNext-\(face)", size: size) ?? plain
                 want.addAttributes([.font: font, .foregroundColor: run.mark ? faint : run.link ? link : ink], range: range)
                 if run.strike { want.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range) }

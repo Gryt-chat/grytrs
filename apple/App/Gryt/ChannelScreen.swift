@@ -95,7 +95,7 @@ struct ChannelScreen: View {
             Button(tr("Delete"), role: .destructive) { connection.delete(m) }
             Button(tr("Cancel"), role: .cancel) {}
         } message: { m in
-            Text("This deletes the message and the \(repliesLabel(connection.threads[m.messageId]?.replies ?? 0)) in its thread. You can’t undo it.")
+            Text(trn(connection.threads[m.messageId]?.replies ?? 0, "This deletes the message and the {count} reply in its thread. You can’t undo it.", "This deletes the message and the {count} replies in its thread. You can’t undo it."))
         }
         .onChange(of: pinsOpen) { _, covered in
             if covered { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
@@ -194,7 +194,7 @@ struct ChannelScreen: View {
                             .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
                         }
                         .buttonStyle(PressScale()).padding(.bottom, 8)
-                        .accessibilityLabel(fresh > 0 ? trf("{fresh} new. Jump to latest", ["fresh": fresh]) : tr("Jump to latest"))
+                        .accessibilityLabel(fresh > 0 ? trf("{count} new. Jump to latest", ["count": fresh]) : tr("Jump to latest"))
                     }
                 }
                 .modifier(Jumps(jump: $jump, proxy: proxy))
@@ -347,7 +347,7 @@ struct MessageRow: View {
                 if let links = message.links, !links.isEmpty {
                     LinkCards(urls: links, message: message, mine: mine, connection: connection)
                 }
-                let marks = [pinned ? "pinned" : nil, message.edited == true ? "edited" : nil].compactMap { $0 }
+                let marks = [pinned ? tr("pinned") : nil, message.edited == true ? tr("edited") : nil].compactMap { $0 }
                 if !marks.isEmpty { Text(verbatim: marks.joined(separator: " · ")).font(Theme.font(12)).foregroundStyle(Theme.muted).onPill() }
                 if let r = message.reactions, !r.isEmpty {
                     let can = connection.may(message.conversationId, "add_reactions")
@@ -570,7 +570,7 @@ struct Composer: View {
             .ignoresSafeArea()
         }
         .sheet(isPresented: $choosingEmoji) {
-            EmojiPicker(connection: connection, title: tr("Emoji")) { emoji in
+            EmojiPicker(connection: connection, title: msg("Emoji")) { emoji in
                 var next = ComposerEdit(text: draft, selection: selection)
                 next.replace(selection, with: emoji)
                 (draft, selection, focused) = (next.text, next.selection, true)
@@ -596,7 +596,7 @@ struct Composer: View {
     @ViewBuilder private var add: some View {
         let label = IconView(.plusBold, size: 18, color: Theme.text).frame(width: 36, height: 36).background(Theme.surfaceRaised, in: Circle())
         if room == 0 || uploading {
-            Button { shell.show(uploading ? tr("Still sending the last files") : trf("You can send up to {max_attachments} files at once", ["max_attachments": maxAttachments])) } label: { label }
+            Button { shell.show(uploading ? tr("Still sending the last files") : trf("You can send up to {count} files at once", ["count": maxAttachments])) } label: { label }
                 .accessibilityLabel(tr("Add a picture or a file"))
         } else {
             Menu {
@@ -621,7 +621,7 @@ struct Composer: View {
 
     private var editing: Message? { connection.editing[key] }
     private var key: String { chain?.key ?? threadId.map { "\(channel.id)/\($0)" } ?? channel.id }
-    private var placeholder: String { editing != nil ? tr("Edit your message") : key != channel.id ? tr("Reply in thread") : "Message #\(channel.name.replacing(/:[A-Za-z0-9_]+:\s*/, with: ""))" }
+    private var placeholder: String { editing != nil ? tr("Edit your message") : key != channel.id ? tr("Reply in thread") : trf("Message #{channel}", ["channel": channel.name.replacing(/:[A-Za-z0-9_]+:\s*/, with: "")]) }
 
     private var draftKey: String? {
         guard let me = connection.me else { return nil }
