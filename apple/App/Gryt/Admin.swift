@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 enum AdminPage: Hashable {
-    case invites, bans, members
+    case invites, bans, members, form(String)
 
     static let tabs: [String: (page: AdminPage, icon: Icon, hint: String)] = [
         "invites": (.invites, .linkFill, "Codes that let people in"),
@@ -50,6 +50,7 @@ struct ServerSettingsScreen: View {
                 case .invites: InvitesScreen(connection: connection)
                 case .bans: BansScreen(connection: connection)
                 case .members: EmptyView()
+                case let .form(value): SettingsFormScreen(connection: connection, value: value)
                 }
             }
         }
@@ -73,8 +74,12 @@ struct ServerSettingsScreen: View {
             stat("Online", "\(connection.members.filter { $0.presence != "offline" }.count)")
         }
         let tabs = (connection.rights?.tabs ?? []).compactMap { tab in AdminPage.entry(tab).map { (tab.label, $0, tab.value) } }
-        if tabs.isEmpty {
+        let forms = connection.overview?.pages ?? []
+        if tabs.isEmpty && forms.isEmpty {
             Text("Your role does not include any of the permissions these settings need.").font(Theme.font(14)).foregroundStyle(Theme.muted)
+        }
+        ForEach(forms) { form in
+            AdminRow(icon: SettingsFormScreen.icons[form.value] ?? .gearSixFill, label: form.label, hint: form.hint) { shell.settingsPath.append(.form(form.value)) }
         }
         ForEach(tabs, id: \.0) { label, tab, value in
             AdminRow(icon: tab.icon, label: label, hint: tab.hint) { shell.settingsPath.append(tab.page) }.tourTarget("server-settings-\(value)")
@@ -131,16 +136,20 @@ struct AdminField: View {
     @Binding var text: String
     var placeholder = ""
     var keyboard = UIKeyboardType.default
+    var lines = false
+    var done: (() -> Void)?
+    @FocusState private var typing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(Theme.font(13, 600)).foregroundStyle(Theme.text)
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.muted))
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: lines ? .vertical : .horizontal)
                 .font(Theme.font(15)).foregroundStyle(Theme.text)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .padding(.horizontal, 12).frame(minHeight: 44)
+                .focused($typing).onSubmit { done?() }.onChange(of: typing) { if !typing { done?() } }
+                .padding(.horizontal, 12).padding(.vertical, lines ? 10 : 0).frame(minHeight: 44)
                 .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusMd))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd).strokeBorder(Theme.border))
                 .accessibilityLabel(label)
