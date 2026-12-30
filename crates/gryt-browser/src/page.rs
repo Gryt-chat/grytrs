@@ -17,7 +17,6 @@ pub const PAGE_SCRIPT: &str = r#"
 const openTab = window.open.bind(window);
 window.open = (u, name) => openTab(u, name);
 if (CSS.supports('appearance: base-select')) document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'select:not([multiple]):not([size]), ::picker(select) { appearance: base-select; }'; document.documentElement.append(s); });
-document.addEventListener('contextmenu', (e) => e.preventDefault(), true);
 window.print = () => {};
 document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && e.shiftKey && !e.ctrlKey) { e.preventDefault(); openTab(a.href); } }, true);
 for (const f of ['moveTo', 'moveBy', 'resizeTo', 'resizeBy']) window[f] = () => {};
@@ -47,6 +46,42 @@ for (const f of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestF
     if (text) send(text);
     return true;
   };
+  const tell = window.grytPage;
+  if (!tell) return;
+  const web = (u) => (typeof u === 'string' && /^https?:/.test(u) ? u.slice(0, 2000) : '');
+  const field = (t) => { const f = t.closest?.('input, textarea'); return f ? f.tagName === 'TEXTAREA' || !/^(button|submit|reset|image|checkbox|radio|range|color|file)$/.test(f.type) : !!t.isContentEditable; };
+  const menu = (e) => {
+    const path = e.composedPath(), t = path[0];
+    const a = path.find((n) => n.localName === 'a' && n.href), i = path.find((n) => n.localName === 'img');
+    tell(JSON.stringify({ menu: { link: web(a?.href), image: web(i?.currentSrc), text: picked().slice(0, 200), field: field(t) } }));
+  };
+  // A site with a menu of its own keeps it. Chromium's would open in a window that can't be clicked.
+  window.addEventListener('contextmenu', (e) => {
+    let told = false;
+    const last = () => { if (told) return; told = true; if (!e.defaultPrevented) menu(e); e.preventDefault(); };
+    for (const f of ['stopPropagation', 'stopImmediatePropagation']) { const real = e[f]; e[f] = () => { real.call(e); queueMicrotask(last); }; }
+    window.addEventListener('contextmenu', last, { once: true });
+  }, true);
+  const inText = (e, t) => {
+    const p = document.caretPositionFromPoint?.(e.clientX, e.clientY)?.offsetNode;
+    if (p?.nodeType !== 3 || p.parentElement !== t || getComputedStyle(t).userSelect === 'none') return false;
+    const r = document.createRange();
+    r.selectNodeContents(p);
+    return [...r.getClientRects()].some((b) => e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom);
+  };
+  let said = '', next = null;
+  document.addEventListener('mousemove', (e) => {
+    if (!next) requestAnimationFrame(() => {
+      const [e, t] = next;
+      next = null;
+      if (!(t instanceof Element)) return;
+      const css = getComputedStyle(t).cursor.split(',').pop().trim();
+      const over = JSON.stringify({ over: [css === 'auto' ? (field(t) || inText(e, t) ? 'text' : 'default') : css, web(t.closest('a[href]')?.href)] });
+      if (over !== said) tell((said = over));
+    });
+    next = [e, e.composedPath()[0]];
+  }, { capture: true, passive: true });
+  document.addEventListener('mouseleave', () => { said = ''; });
 })();
 "#;
 
@@ -138,6 +173,7 @@ pub fn commands(at: (f64, f64), held: Option<Button>, action: &Action) -> Vec<(&
             vec![("Input.dispatchKeyEvent", key_event(kind, key, text, *mods))]
         }
         Action::KeyUp { key, mods } => vec![("Input.dispatchKeyEvent", key_event("keyUp", key, "", *mods))],
+        // A page may never open anything but the web, whoever asks.
         Action::Goto(url) => si::address(url).filter(|u| u == url).map(|url| ("Page.navigate", json!({ "url": url }))).into_iter().collect(),
         Action::Back => vec![("Runtime.evaluate", json!({ "expression": "history.back()" }))],
         Action::Forward => vec![("Runtime.evaluate", json!({ "expression": "history.forward()" }))],
@@ -158,16 +194,22 @@ pub struct Driver {
     pub blobs: Vec<(u32, Blob, Vec<u8>)>,
     pub asked: Vec<(u32, Action)>,
     pub quiet: Option<Instant>,
+    menu_for: Option<(u32, Instant)>,
 }
 
 impl Driver {
     pub fn new(size: (u32, u32)) -> Driver {
-        Driver { size, turn: Turn::default(), drag: None, at: (0.0, 0.0), hover: None, mover: None, acted: None, joiner: Joiner::default(), blobs: vec![], asked: vec![], quiet: None }
+        Driver { size, turn: Turn::default(), drag: None, at: (0.0, 0.0), hover: None, mover: None, acted: None, joiner: Joiner::default(), blobs: vec![], asked: vec![], quiet: None, menu_for: None }
     }
 
     // A link opened with ctrl or the middle button stays behind the tab that is shown.
     pub fn quiet_click(&self) -> bool {
         self.quiet.is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+    }
+
+    // One menu for each right click, to whoever clicked, so a page can't open them on its own.
+    pub fn menu_for(&mut self) -> Option<u32> {
+        self.menu_for.take().filter(|(_, at)| at.elapsed() < Duration::from_secs(2)).map(|(who, _)| who)
     }
 
     pub fn let_go(&mut self) -> Vec<(&'static str, Value)> {
@@ -193,8 +235,13 @@ impl Driver {
                     return vec![];
                 }
                 match &action {
-                    Action::Down { .. } | Action::KeyDown { .. } => self.acted = Some((who, now)),
-                    Action::Copy { .. } | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
+                    Action::Down { .. } | Action::KeyDown { .. } => {
+                        self.acted = Some((who, now));
+                        if matches!(action, Action::Down { button: Button::Right, .. }) {
+                            self.menu_for = Some((who, now));
+                        }
+                    }
+                    Action::Copy { .. } | Action::Open(_) | Action::NewTab | Action::CloseTab(_) | Action::ShowTab(_) | Action::ClearData | Action::Window { .. } | Action::Quality(_) => self.asked.push((who, action.clone())),
                     Action::Up { button, mods, .. } => self.quiet = (*button == Button::Middle || mods & 2 != 0).then_some(now),
                     Action::Part { what, last, bytes } => {
                         if let Some(whole) = self.joiner.take(who, *what, *last, bytes) {
@@ -288,6 +335,8 @@ pub struct Tabs {
     pub all: Vec<Tab>,
     pub shown: u32,
     pub made: u32,
+    // Who has the pointer, which of POINTERS it is, and the link it's on.
+    pub over: (u32, u8, String),
     next_icon: usize,
 }
 
@@ -339,7 +388,7 @@ impl Tabs {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         let title = |t: &Tab, n: usize| if t.url.starts_with("about:") || t.url.starts_with("data:") { String::new() } else { cut(&t.title, n) };
         let url = self.shown().map(|t| t.url.as_str()).filter(|u| !u.starts_with("about:") && !u.starts_with("data:")).unwrap_or_default();
-        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by])).collect::<Vec<_>>() }).to_string();
+        let body = |n: usize| json!({ "url": cut(url, 160), "at": self.shown, "quality": quality as u8, "over": [self.over.0, self.over.1, cut(&self.over.2, 100)], "tabs": self.all.iter().map(|t| json!([t.id, title(t, n), if t.icon.is_empty() { 0 } else { browser_icons::key_of(&t.icon) }, u8::from(t.playing), t.by])).collect::<Vec<_>>() }).to_string();
         let body = [32, 16, 8, 0].into_iter().map(body).find(|b| b.len() <= si::MAX_PAYLOAD).unwrap_or_default();
         si::write(Head { kind: si::STATE, track: TRACK, to: 0, seq: 0, x: 0, y: 0 }, body.as_bytes())
     }
@@ -404,6 +453,15 @@ mod tests {
         assert_eq!((out[0].1["type"].as_str(), out[1].1["type"].as_str(), out[1].1["x"].as_f64()), (Some("mouseReleased"), Some("mouseMoved"), Some(-1.0)), "nor does the page keep hovering where they were");
         d.take(HostEvent::Move { who: 2, at: (0, 0) }, Instant::now());
         assert_eq!(d.flush().unwrap().1["buttons"], 0);
+    }
+
+    #[test]
+    fn a_menu_goes_once_to_whoever_right_clicked() {
+        let mut d = Driver::new((100, 100));
+        let now = Instant::now();
+        assert_eq!(d.menu_for(), None);
+        d.take(HostEvent::Act { who: 4, at: (0, 0), action: Action::Down { button: Button::Right, clicks: 1, mods: 0 } }, now);
+        assert_eq!((d.menu_for(), d.menu_for()), (Some(4), None));
     }
 
     #[test]

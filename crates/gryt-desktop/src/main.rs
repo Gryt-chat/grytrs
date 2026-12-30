@@ -71,6 +71,7 @@ mod screen_capture;
 mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), path = "share_ui_off.rs")]
 mod share_ui;
+mod browser_page_menu;
 mod shared_browser;
 mod browser_tile;
 mod banner;
@@ -12671,7 +12672,7 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
-        browser_tile::frame(cx);
+        browser_tile::frame(self, cx);
         shared_browser::follow_focus(window, cx);
         ui::dialog_focus_pool(cx);
         ui::focus_opened(window, cx);
