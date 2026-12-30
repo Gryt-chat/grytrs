@@ -229,6 +229,18 @@ pub fn page(c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div,
                 crate::user_store_file::set("afkTimeoutMinutes", serde_json::json!(v));
             }, cx))
         })
+        .child(crate::user_settings::toggle_with(
+            "away-deafen",
+            "Deafen when away",
+            "In voice, you're deafened when your computer locks or sleeps, or after 30 minutes with no input and nothing said. It's undone when you're back.",
+            c.away_deafen,
+            None,
+            |c, on| {
+                c.away_deafen = on;
+                crate::user_store_file::set("deafenWhenAway", serde_json::json!(on));
+            },
+            cx,
+        ))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(
             div()
