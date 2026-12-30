@@ -1035,7 +1035,7 @@ dependencies = [
 [[package]]
 name = "collections"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "gpui_util",
  "indexmap",
@@ -1712,7 +1712,7 @@ dependencies = [
 [[package]]
 name = "derive_refineable"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2803,7 +2803,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.2.2"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2868,7 +2868,7 @@ dependencies = [
 [[package]]
 name = "gpui_apple"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2907,7 +2907,7 @@ dependencies = [
 [[package]]
 name = "gpui_ios"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2928,7 +2928,7 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2972,7 +2972,7 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3014,7 +3014,7 @@ dependencies = [
 [[package]]
 name = "gpui_macros"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3025,7 +3025,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3040,7 +3040,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "schemars",
  "serde",
@@ -3050,7 +3050,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "log",
@@ -3060,7 +3060,7 @@ dependencies = [
 [[package]]
 name = "gpui_web"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3089,7 +3089,7 @@ dependencies = [
 [[package]]
 name = "gpui_wgpu"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3115,7 +3115,7 @@ dependencies = [
 [[package]]
 name = "gpui_windows"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3923,7 +3923,7 @@ dependencies = [
 [[package]]
 name = "http_client"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "anyhow",
  "bytes",
@@ -7126,7 +7126,7 @@ dependencies = [
 [[package]]
 name = "refineable"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "derive_refineable",
 ]
@@ -7445,7 +7445,7 @@ checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 [[package]]
 name = "scheduler"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "async-task",
  "backtrace",
@@ -8131,7 +8131,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sum_tree"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "heapless",
  "rayon",
@@ -11002,7 +11002,7 @@ dependencies = [
 [[package]]
 name = "ztracing"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 dependencies = [
  "tracing",
  "ztracing_macro",
@@ -11011,7 +11011,7 @@ dependencies = [
 [[package]]
 name = "ztracing_macro"
 version = "0.1.0"
-source = "git+https://github.com/Gryt-chat/zed-gpui?rev=badd27421b92515222ce2dec422b17a8b216052c#badd27421b92515222ce2dec422b17a8b216052c"
+source = "git+https://github.com/Gryt-chat/zed-gpui?rev=7e51ab00e719fb459f44169fa60186c4b37188b3#7e51ab00e719fb459f44169fa60186c4b37188b3"
 
 [[package]]
 name = "zune-core"
