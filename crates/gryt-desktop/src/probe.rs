@@ -24,6 +24,14 @@ pub fn bounds(name: &str) -> Option<Bounds<Pixels>> {
     DRAWN.lock().expect("probes").as_ref()?.get(name).map(|(b, _)| *b)
 }
 
+// Only if it was drawn in the latest frame, so a picture scrolled away since doesn't count.
+pub fn current(name: &str) -> Option<Bounds<Pixels>> {
+    let held = DRAWN.lock().expect("probes");
+    let drawn = held.as_ref()?;
+    let latest = drawn.values().map(|(_, at)| *at).max()?;
+    drawn.get(name).filter(|(_, at)| latest - *at <= 8).map(|(b, _)| *b)
+}
+
 pub fn drawn_since(name: &str, since: i64) -> Option<Bounds<Pixels>> {
     DRAWN.lock().expect("probes").as_ref()?.get(name).filter(|(_, at)| *at >= since).map(|(b, _)| *b)
 }

@@ -11,6 +11,7 @@ use crate::{icons, images, now_ms, Client, Shared};
 const OPEN_MS: f64 = 500.0;
 const CLOSE_MS: f64 = 450.0;
 const FADE_MS: f64 = 220.0;
+const SWAP_MS: f64 = 200.0;
 const EASE_OUT: [f32; 4] = [0.16, 1.0, 0.3, 1.0];
 const RADIUS: f32 = 12.0;
 const TOP: f32 = 68.0;
@@ -89,7 +90,7 @@ struct Motion {
     items: Vec<String>,
     track: Track,
     phase: Phase,
-    origin: Option<(Bounds<Pixels>, [f64; 4])>,
+    origin: Option<Bounds<Pixels>>,
     drag: Option<Drag>,
     sizes: HashMap<String, (f64, f64)>,
     focus: Option<gpui::FocusHandle>,
@@ -101,6 +102,7 @@ struct Motion {
     room: (f64, f64),
     centre: (f32, f32),
     last_index: usize,
+    swapped: Option<(String, f64)>,
     shown: Option<Bounds<Pixels>>,
     video_now: bool,
     finished: bool,
@@ -128,7 +130,7 @@ fn natural(sizes: &mut HashMap<String, (f64, f64)>, url: &str) -> Option<(f64, f
 }
 
 pub fn animating() -> bool {
-    M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.track.moving() || m.drag.is_some() || m.zoom.start.is_some() || m.pulling))
+    M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.swapped.is_some() || m.track.moving() || m.drag.is_some() || m.zoom.start.is_some() || m.pulling))
 }
 
 pub fn close_menu() -> bool {
@@ -149,11 +151,22 @@ pub fn index() -> Option<usize> {
     M.with_borrow(|m| m.as_ref().map(|m| m.track.index))
 }
 
-fn origin_of(file_id: &str) -> Option<(Bounds<Pixels>, [f64; 4])> {
-    if let Some(b) = crate::probe::bounds(&format!("thumb:{file_id}")) {
-        return Some((b, [0.0, 0.0, 1.0, 1.0]));
-    }
-    crate::probe::bounds(&format!("thumb-fill:{file_id}")).map(|b| (b, [f64::NAN; 4]))
+fn origin_of(file_id: &str) -> Option<Bounds<Pixels>> {
+    crate::probe::current(&format!("thumb:{file_id}")).or_else(|| crate::probe::current(&format!("thumb-fill:{file_id}")))
+}
+
+// The picture in chat that's up in the lightbox leaves a gap, and one swiped away from fades back in.
+pub fn tile_opacity(file_id: &str) -> f32 {
+    M.with_borrow(|m| {
+        let Some(m) = m.as_ref() else { return 1.0 };
+        if m.items.get(m.track.index).is_some_and(|f| f == file_id) {
+            return 0.0;
+        }
+        match &m.swapped {
+            Some((f, since)) if f == file_id => ((now_ms() as f64 - since) / SWAP_MS).clamp(0.0, 1.0) as f32,
+            _ => 1.0,
+        }
+    })
 }
 
 pub fn close() {
@@ -241,6 +254,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 room: (1.0, 1.0),
                 centre: (0.0, 0.0),
                 last_index: at,
+                swapped: None,
             });
         }
     });
@@ -267,7 +281,11 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         if m.pulling && m.zoom.start.is_none() && m.drag.is_none() {
             m.pulling = false;
         }
+        if m.swapped.as_ref().is_some_and(|(_, since)| now - since >= SWAP_MS) {
+            m.swapped = None;
+        }
         if m.track.index != m.last_index {
+            m.swapped = m.items.get(m.last_index).map(|f| (f.clone(), now));
             m.last_index = m.track.index;
             m.zoom.set((1.0, 0.0, 0.0));
         }
@@ -303,38 +321,23 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
         };
         let (left, top) = (cx0 + x + shift - w / 2.0, cy0 - h / 2.0);
         let still = if is_video(i) { files[i].as_ref().filter(|a| a.has_thumbnail).and_then(|a| view.file_url(&a.file_id, true)) } else { Some(urls[i].clone()) };
-        let picture = still.and_then(|u| images::cache().get(&u)).map(|image| img(image).id(("lightbox-picture", i)).size_full().rounded(px(RADIUS)).object_fit(gpui::ObjectFit::Cover).into_any_element());
-        let picture = picture.unwrap_or_else(|| div().size_full().rounded(px(RADIUS)).bg(rgba(0xffffff14)).into_any_element());
+        let image = still.and_then(|u| images::cache().get(&u));
+        let shaped = |radius: f32| match image.clone() {
+            Some(image) => img(image).id(("lightbox-picture", i)).size_full().rounded(px(radius)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
+            None => div().size_full().rounded(px(radius)).bg(rgba(0xffffff14)).into_any_element(),
+        };
+        let picture = shaped(RADIUS);
         let el = match (k, origin) {
-            (0, Some((b, crop))) if p < 1.0 => {
-                let crop = if crop[0].is_nan() {
-                    let (nw, nh) = M.with_borrow(|m| m.as_ref().and_then(|m| m.sizes.get(&urls[i]).copied())).unwrap_or((w as f64, h as f64));
-                    let tw = f64::from(f32::from(b.size.width));
-                    let th = f64::from(f32::from(b.size.height));
-                    lt::crop_of(nw, nh, (0.5, 0.5), 1.0, tw / th.max(1.0))
-                } else {
-                    crop
-                };
+            // Cover crops it as the chat does at the start and shows all of it at the end; clipping would square the corners.
+            (0, Some(b)) if p < 1.0 => {
                 let (tl, tt, tw, th) = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height));
-                let scale0 = tw / (crop[2] as f32 * w);
-                let (iw, ih) = (lerp(w * scale0, w, p), lerp(h * scale0, h, p));
                 div()
                     .absolute()
                     .left(px(lerp(tl, left, p)))
                     .top(px(lerp(tt, top, p)))
                     .w(px(lerp(tw, w, p)))
                     .h(px(lerp(th, h, p)))
-                    .overflow_hidden()
-                    .rounded(px(RADIUS))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(-(crop[0] as f32) * iw * (1.0 - p)))
-                            .top(px(-(crop[1] as f32) * ih * (1.0 - p)))
-                            .w(px(iw))
-                            .h(px(ih))
-                            .child(picture),
-                    )
+                    .child(shaped(lerp(t::radius_md(), RADIUS, p)))
                     .into_any_element()
             }
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
