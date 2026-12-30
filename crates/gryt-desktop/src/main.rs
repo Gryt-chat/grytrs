@@ -1453,6 +1453,7 @@ struct Client {
     truly_away: gryt_core::truly_away::TrulyAway,
     deafened_away: Option<Arc<Mutex<Shared>>>,
     pub(crate) afk_minutes: u32,
+    pub(crate) away_deafen: bool,
     silence: Option<gryt_core::mic_silence::SilenceWatch>,
     warned_silent: bool,
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -8289,6 +8290,9 @@ impl Client {
             toasts::Action::SoundSettings => {
                 st.user_settings = Some("sound-video".into());
             }
+            toasts::Action::VoiceSettings => {
+                st.user_settings = Some("sound-video/voice".into());
+            }
             toasts::Action::SilenceMicWarning => {
                 crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, true);
             }
@@ -10347,12 +10351,17 @@ impl Client {
         }
         let call = self.call_server().0;
         let deafened = call.lock().expect("ui state").deafened;
-        match self.truly_away.settle(in_call, deafened) {
+        match self.truly_away.settle(in_call && self.away_deafen, deafened) {
             Some(Act::Deafen) => {
                 self.deafened_away = Some(call);
                 self.set_deafened(true);
+                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-deafened", "You were away, so you're deafened. Move the mouse or press a key to come back.", i64::MAX));
             }
-            Some(Act::Undeafen) => self.undeafen_after_away(),
+            Some(Act::Undeafen) => {
+                self.undeafen_after_away();
+                toasts::push(&mut self.shared.lock().expect("ui state"), away_toast("away-back", "You're back, so you're undeafened.", now_ms() + 8000));
+            }
+            None if !self.truly_away.ours() => toasts::dismiss(&mut self.shared.lock().expect("ui state"), "away-deafened"),
             None => {}
         }
         let afk = self.voice_afk.is_some_and(|w| w.afk()) || self.truly_away.away();
@@ -13826,6 +13835,13 @@ fn parse() -> Result<Args, String> {
 static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_NO_UDP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn away_toast(id: &str, text: &str, until: i64) -> toasts::Toast {
+    let mut toast = toasts::line(id, text, toasts::Tone::Plain, now_ms());
+    (toast.until, toast.close) = (until, true);
+    toast.action = Some(("Settings".into(), toasts::Action::VoiceSettings));
+    toast
+}
+
 static VOICE_AFK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static SFU_STILL_HERE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
 static SFU_ALONE_SECONDS: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
@@ -16037,6 +16053,7 @@ fn main() {
                     truly_away: Default::default(),
                     deafened_away: None,
                     afk_minutes: user_store_file::afk_minutes(),
+                    away_deafen: user_store_file::away_deafen(),
                     silence: None,
                     warned_silent: false,
                     debug: debug_rx,
