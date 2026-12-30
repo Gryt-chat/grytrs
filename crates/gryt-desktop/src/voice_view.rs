@@ -1731,9 +1731,11 @@ fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> Any
         .is_some_and(|id| crate::dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id));
     let fullscreen = view.voice_fullscreen;
     let full = view.voice_stop == gryt_core::voice_grip::Stop::Full;
-    let toggle = (FOCUSED.lock().unwrap().is_some() && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
+    // The browser has these on its own bar.
+    let browser = browser_is_big();
+    let toggle = (FOCUSED.lock().unwrap().is_some() && !browser && !fullscreen && (full || !view.voice_full())).then(|| chat_toggle(full, cx));
     let corner = corner && !fullscreen;
-    let right = if corner {
+    let right = if corner && !browser {
         let pop = ui::icon_button("voice-popout", ui::Tone::Neutral, ui::Size::XSmall)
             .aria_label("Pop the call out into its own window")
             .tooltip(ui::tip("Pop out".to_string()))
