@@ -85,7 +85,13 @@ async fn media(grant: gryt_core::protocol::VoiceGrant, seen: Arc<Mutex<Seen>>, s
                         let ack = {
                         let mut s = seen.lock().unwrap();
                         match head.kind {
-                            si::STATE => (s.host, s.page) = (sender, serde_json::from_slice(body).unwrap_or_default()),
+                            si::STATE => {
+                                // Each browser counts from one, so nothing carries over from the last.
+                                if s.host != sender {
+                                    (s.out, s.inbox) = Default::default();
+                                }
+                                (s.host, s.page) = (sender, serde_json::from_slice(body).unwrap_or_default());
+                            }
                             si::ACK => s.out.acked(head.seq),
                             si::EVENT => {
                                 s.inbox.take(&head, body);
