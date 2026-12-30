@@ -39,6 +39,7 @@ pub enum Action {
     OpenFriendRequest { host: String, server_user_id: String },
     YourDevices,
     SoundSettings,
+    VoiceSettings,
     RetryCamera,
     WhatsNew { version: String },
     SilenceMicWarning,
