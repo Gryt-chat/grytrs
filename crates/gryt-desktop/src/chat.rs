@@ -719,6 +719,7 @@ fn grid_tile(
         .overflow_hidden()
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
+        .opacity(crate::lightbox::tile_opacity(&file.file_id))
         .when(ready, |d| d.cursor_pointer())
         .child(crate::probe::probe(format!("thumb-fill:{}", file.file_id)))
         .children(images::revealing(url.as_deref(), picture, &file.palette, Some((1, 1)), |i| i.size_full().rounded(px(t::radius_md())).object_fit(gpui::ObjectFit::Cover)))
@@ -896,6 +897,7 @@ fn single_image(
         // No wider than the picture, or a click beside it opens it too.
         .max_w(px(size.map_or(cap, |(w, _)| w)))
         .cursor_pointer()
+        .opacity(crate::lightbox::tile_opacity(&file.file_id))
         .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
         .children(images::revealing(url.as_deref(), Some(image), &file.palette, size.map(|(w, h)| (w as u32, h as u32)), |i| match size {
             Some((w, h)) => i.w(px(w)).h(px(h)).rounded(px(t::radius_md())),

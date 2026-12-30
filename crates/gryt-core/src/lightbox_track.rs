@@ -2,15 +2,6 @@ pub const GAP: f64 = 48.0;
 const GLIDE: [f64; 4] = [0.65, 0.0, 0.35, 1.0];
 const GLIDE_MS: f64 = 560.0;
 
-pub fn crop_of(width: f64, height: f64, focus: (f64, f64), zoom: f64, aspect: f64) -> [f64; 4] {
-    let (width, height, zoom) = (width.max(1e-9), height.max(1e-9), zoom.max(1e-9));
-    let wide = width / height > aspect;
-    let w = (if wide { aspect * height / width } else { 1.0 }) / zoom;
-    let h = (if wide { 1.0 } else { width / (aspect * height) }) / zoom;
-    let clamp = |at: f64, size: f64| (at - size / 2.0).max(0.0).min(1.0 - size);
-    [clamp(focus.0, w), clamp(focus.1, h), w, h]
-}
-
 pub fn fit(box_w: f64, box_h: f64, width: f64, height: f64, known: bool) -> (f64, f64) {
     let ratio = width / height.max(1e-9);
     let w = box_w.min(box_h * ratio).min(if known { width } else { f64::INFINITY }).round();
@@ -315,9 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_and_fits_as_the_package_does() {
-        assert_eq!(crop_of(2000.0, 1000.0, (0.5, 0.5), 1.0, 1.0), [0.25, 0.0, 0.5, 1.0]);
-        assert_eq!(crop_of(2000.0, 1000.0, (0.0, 0.5), 1.0, 1.0)[0], 0.0);
+    fn fits_as_the_package_does() {
         assert_eq!(fit(800.0, 600.0, 4000.0, 2000.0, true), (800.0, 400.0));
         assert_eq!(fit(800.0, 600.0, 200.0, 100.0, true), (200.0, 100.0));
         assert_eq!(offsets(&[600.0, 400.0, 200.0], 0), (300.0 + 48.0 + 200.0, 300.0 + 48.0 + 100.0));
