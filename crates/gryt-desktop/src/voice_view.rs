@@ -1465,7 +1465,7 @@ fn tile(
     radius: Option<f32>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let speaking = m.level > 0.25;
+    let speaking = crate::member_card::speaking(&m.id, m.level);
     let avatar = voice_layout::avatar_size_for_height(h);
     let still = crate::owls::designed_for(&m.name, m.worn.as_deref()).or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)));
     let talking = view.members.iter().find(|r| r.id == m.id).and_then(|r| crate::member_card::talking_face(view, r, still.clone(), speaking));
