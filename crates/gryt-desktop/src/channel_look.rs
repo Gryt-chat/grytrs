@@ -214,6 +214,7 @@ pub fn upload_media(this: &mut Client, path: &std::path::Path) {
     let shared = this.shared.clone();
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     std::thread::spawn(move || {
+        let palette = crate::images::upright(&bytes).map(|p| p.to_rgba8()).map(|p| gryt_core::palette_mesh::cells(p.width(), p.height(), p.as_raw(), false, gryt_core::palette_mesh::BANNER)).unwrap_or_default();
         let sent = crate::attach_upload::upload_bytes(&base, &token, &name, mime, &bytes);
         UPLOADING.store(false, Ordering::Relaxed);
         let mut st = shared.lock().expect("ui state");
@@ -221,7 +222,7 @@ pub fn upload_media(this: &mut Client, path: &std::path::Path) {
             Ok(file_id) => {
                 // Closed or moved on meanwhile: nothing uses the file, and the server's sweep takes it.
                 if st.edit_item.as_ref().and_then(|i| i.channel_id.as_deref()) == Some(channel_id.as_str()) {
-                    st.edit_poster = Some(cp::with_media(st.edit_poster.as_ref(), &file_id, mime.starts_with("video/")));
+                    st.edit_poster = Some(cp::with_media(st.edit_poster.as_ref(), &file_id, mime.starts_with("video/"), &palette));
                 }
             }
             Err(why) => crate::toasts::push(&mut st, crate::toasts::line("look-media", &why, crate::toasts::Tone::Bad, crate::now_ms())),
@@ -248,8 +249,25 @@ fn draft(view: &Shared) -> Look {
     (cp::parse(view.edit_poster.as_ref()).as_ref().map(cp::to_value), view.edit_colour.clone(), view.edit_icon)
 }
 
+// A video's colours come from a frame once one has played, here or in the preview.
+fn sampled(view: &Shared, m: &cp::Media) -> Vec<gryt_core::links::PalettePoint> {
+    let n = gryt_core::palette_mesh::BANNER;
+    if m.video {
+        let Some(f) = view.file_url(&m.file_id, false).and_then(|u| crate::media_player::still(&u)) else { return Vec::new() };
+        let s = f.size(0);
+        return f.as_bytes(0).map(|b| gryt_core::palette_mesh::cells(s.width.0 as u32, s.height.0 as u32, b, true, n)).unwrap_or_default();
+    }
+    crate::banner::picture(&m.file_id, || None).map(|p| gryt_core::palette_mesh::cells(p.width(), p.height(), p.as_raw(), false, n)).unwrap_or_default()
+}
+
 pub fn save(this: &mut Client) {
-    let st = this.shared.lock().expect("ui state");
+    let mut st = this.shared.lock().expect("ui state");
+    if let Some(m) = cp::parse(st.edit_poster.as_ref()).and_then(|p| p.media).filter(|m| m.palette.is_empty()) {
+        let palette = sampled(&st, &m);
+        if !palette.is_empty() {
+            st.edit_poster = Some(cp::patched(st.edit_poster.as_ref(), json!({ "palette": gryt_core::palette_mesh::to_json(&palette) })));
+        }
+    }
     let Some(channel_id) = st.edit_item.as_ref().and_then(|i| i.channel_id.clone()) else { return };
     let command = Command::SaveChannelLook { channel_id, poster: st.edit_poster.clone(), color: st.edit_colour.clone(), icon: st.edit_icon.map(str::to_string) };
     drop(st);

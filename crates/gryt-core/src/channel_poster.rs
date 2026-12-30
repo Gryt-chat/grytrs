@@ -20,12 +20,15 @@ pub struct Poster {
     pub shade: u8,
 }
 
-// An uploaded picture or video, over the fill and pattern.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// An uploaded picture or video, over the fill and pattern, and its colours to show while it loads.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Media {
     pub file_id: String,
     pub video: bool,
+    pub palette: Vec<crate::links::PalettePoint>,
 }
+
+pub const PALETTE_MAX: usize = (crate::palette_mesh::BANNER * crate::palette_mesh::BANNER) as usize;
 
 // The server's `normaliseChannelPoster`: an unknown layout is no poster, a bad colour or pattern is dropped.
 pub fn parse(value: Option<&Value>) -> Option<Poster> {
@@ -43,7 +46,11 @@ pub fn parse(value: Option<&Value>) -> Option<Poster> {
         "angle": raw.get("angle"),
         "pattern": raw.get("pattern"),
     }));
-    let media = raw.get("image").and_then(Value::as_str).filter(|i| !i.is_empty()).map(|i| Media { file_id: i.to_string(), video: raw.get("video") == Some(&Value::Bool(true)) });
+    let media = raw.get("image").and_then(Value::as_str).filter(|i| !i.is_empty()).map(|i| Media {
+        file_id: i.to_string(),
+        video: raw.get("video") == Some(&Value::Bool(true)),
+        palette: raw.get("palette").map(|p| crate::links::read_palette_up_to(p, PALETTE_MAX)).unwrap_or_default(),
+    });
     let words = raw.get("words") != Some(&Value::Bool(false));
     let shade = raw.get("shade").and_then(Value::as_u64).map_or(100, |s| s.min(100) as u8);
     Some(Poster { layout, c1: crate::card_style::hex_colour(raw.get("c1")), style, media, words, shade })
@@ -120,6 +127,9 @@ pub fn to_value(p: &Poster) -> Value {
         if m.video {
             v["video"] = json!(true);
         }
+        if !m.palette.is_empty() {
+            v["palette"] = crate::palette_mesh::to_json(&m.palette);
+        }
     }
     if !p.words {
         v["words"] = json!(false);
@@ -130,8 +140,9 @@ pub fn to_value(p: &Poster) -> Value {
     v
 }
 
-pub fn with_media(poster: Option<&Value>, file_id: &str, video: bool) -> Value {
-    let mut v = patched(poster, json!({ "image": file_id, "video": video.then_some(true) }));
+pub fn with_media(poster: Option<&Value>, file_id: &str, video: bool, palette: &[crate::links::PalettePoint]) -> Value {
+    let palette = (!palette.is_empty()).then(|| crate::palette_mesh::to_json(palette));
+    let mut v = patched(poster, json!({ "image": file_id, "video": video.then_some(true), "palette": palette }));
     // A quiet poster draws no picture.
     if v["layout"] == "quiet" {
         v["layout"] = "classic".into();
@@ -226,12 +237,13 @@ mod tests {
 
     #[test]
     fn a_picture_goes_there_and_back_and_a_plain_fill_drops_it() {
-        let p = with_media(None, "f1", true);
-        assert_eq!(parse(Some(&p)).unwrap().media, Some(Media { file_id: "f1".into(), video: true }));
+        let red = [crate::links::PalettePoint { x: 0.5, y: 0.5, colour: 0xc80000 }];
+        let p = with_media(None, "f1", true, &red);
+        assert_eq!(parse(Some(&p)).unwrap().media, Some(Media { file_id: "f1".into(), video: true, palette: red.to_vec() }));
         assert_eq!(to_value(&parse(Some(&p)).unwrap()), p);
-        let still = with_media(Some(&p), "f2", false);
-        assert_eq!(with_media(Some(&json!({ "layout": "quiet", "fill": "solid", "c1": "#123456" })), "f3", false)["layout"], "classic");
-        assert_eq!((still["image"].as_str(), still.get("video")), (Some("f2"), None));
+        let still = with_media(Some(&p), "f2", false, &[]);
+        assert_eq!(with_media(Some(&json!({ "layout": "quiet", "fill": "solid", "c1": "#123456" })), "f3", false, &[])["layout"], "classic");
+        assert_eq!((still["image"].as_str(), still.get("video"), still.get("palette")), (Some("f2"), None, None));
         assert!(with_fill(&still, false).get("image").is_none());
     }
 

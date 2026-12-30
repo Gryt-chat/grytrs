@@ -73,12 +73,16 @@ pub(crate) fn palette<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Pale
 }
 
 pub fn read_palette(value: &serde_json::Value) -> Vec<PalettePoint> {
+    read_palette_up_to(value, PALETTE_MAX)
+}
+
+pub fn read_palette_up_to(value: &serde_json::Value, max: usize) -> Vec<PalettePoint> {
     let Some(points) = value.as_array() else { return Vec::new() };
     let at = |p: &serde_json::Value, k: &str| p.get(k)?.as_f64().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0) as f32);
     points
         .iter()
         .filter_map(|p| Some(PalettePoint { x: at(p, "x")?, y: at(p, "y")?, colour: parse_hex(p.get("color")?.as_str()?)? }))
-        .take(PALETTE_MAX)
+        .take(max)
         .collect()
 }
 
