@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::permission_labels::{describe, GROUPS};
@@ -160,7 +161,7 @@ pub fn shown(groups: &[Group]) -> usize {
 }
 
 pub fn count_line(comparing: bool, shown: usize, total: usize) -> String {
-    if comparing { format!("{shown} differ") } else { format!("{shown} of {total}") }
+    if comparing { trn!(shown, "{count} differs", "{count} differ") } else { trf!("{done} of {total}", done = shown, total) }
 }
 
 pub fn empty_line(comparing: bool) -> &'static str {

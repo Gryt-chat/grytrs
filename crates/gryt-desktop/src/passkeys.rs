@@ -33,7 +33,7 @@ fn call(method: &'static str, path: &str, label: Option<&str>) -> Result<Vec<u8>
     let body = label.map(|l| gryt_core::http::Body { content_type: "text/plain", bytes: l.as_bytes() });
     let r = crate::account::block_on(async {
         let Some(token) = crate::account::fresh_access_token().await else { return Err(tr(pk::NOT_SIGNED_IN).to_string()) };
-        gryt_core::http::send_with_headers(method, &url, 256 * 1024, Some(&token), body.as_ref(), &[(tr("Accept"), "application/json")]).await.map_err(|e| e.0)
+        gryt_core::http::send_with_headers(method, &url, 256 * 1024, Some(&token), body.as_ref(), &[("Accept", "application/json")]).await.map_err(|e| e.0)
     })?;
     if !(200..300).contains(&r.status) {
         return Err(pk::failed(method, path, r.status));

@@ -257,9 +257,9 @@ pub fn choice_label(level: Option<Level>) -> &'static str {
 
 pub fn level_words(level: Level) -> &'static str {
     match level {
-        Level::All => "everything",
-        Level::Mentions => "only mentions",
-        Level::None => "nothing",
+        Level::All => tr("everything"),
+        Level::Mentions => tr("only mentions"),
+        Level::None => tr("nothing"),
     }
 }
 

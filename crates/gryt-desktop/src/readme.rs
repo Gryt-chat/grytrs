@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::trf;
 use std::cell::RefCell;
 
@@ -1314,11 +1314,11 @@ impl Client {
     fn rule_row(&self, title: &str, about: &str, name: &dyn Fn(&str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) -> (Field, Field) {
         let (a, b) = (self.target.clone(), self.target.clone());
         let rule = cx.new(move |cx| {
-            let mut f = crate::composer::Composer::field(cx, a, "Rule");
+            let mut f = crate::composer::Composer::field(cx, a, msg("Rule").english());
             f.max_utf16 = Some(120);
             f
         });
-        let description = cx.new(move |cx| crate::composer::Composer::field(cx, b, "Description, if it needs one"));
+        let description = cx.new(move |cx| crate::composer::Composer::field(cx, b, msg("Description, if it needs one").english()));
         rule.update(cx, |f, cx| f.set_text_with_mentions(title, name, window, cx));
         description.update(cx, |f, cx| f.set_text_with_mentions(about, name, window, cx));
         (rule, description)

@@ -85,7 +85,7 @@ fn step_bar(at: usize) -> AnyElement {
 }
 
 pub fn guild_card(guild: Option<&db::Guild>, line: String) -> AnyElement {
-    let name = guild.and_then(|g| g.name.clone()).unwrap_or_else(|| "Discord server".into());
+    let name = guild.and_then(|g| g.name.clone()).unwrap_or_else(|| tr("Discord server").into());
     let picture = guild.and_then(|g| g.icon.as_deref()).and_then(|u| crate::images::cache().get(u));
     ui::surface(false)
         .flex()

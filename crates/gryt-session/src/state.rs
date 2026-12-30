@@ -1504,7 +1504,7 @@ impl ServerState {
         let attachments = m.attachments.as_ref().map_or(0, Vec::len);
         let is_channel = self.channels.iter().any(|c| c.id == m.conversation_id);
         Some(MessageNotice {
-            title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "New message".into()),
+            title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("New message").into()),
             body: gryt_core::notification_prefs::notification_body(&plain, attachments),
             in_channel: is_channel,
         })

@@ -91,11 +91,7 @@ pub fn ends_in_text(ends_at: Option<&str>, now_ms: i64) -> Option<String> {
 }
 
 pub fn list_of(names: &[String]) -> String {
-    match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
-    }
+    crate::lang::list(names)
 }
 
 // How a poll looks before it's posted.

@@ -56,7 +56,7 @@ pub fn url(issuer: &str, path: &str) -> String {
 }
 
 pub fn parse(body: &Value) -> Result<Vec<Passkey>, String> {
-    let containers = body.as_array().ok_or("The account API answered with something that isn't a list.")?;
+    let containers = body.as_array().ok_or(tr("The account API answered with something that isn't a list."))?;
     Ok(containers
         .iter()
         .flat_map(|c| c["userCredentialMetadatas"].as_array().into_iter().flatten())

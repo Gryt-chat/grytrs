@@ -1717,7 +1717,7 @@ impl Session {
                     .get("message")
                     .filter(|m| crate::js::truthy(m))
                     .map(crate::js::string)
-                    .unwrap_or_else(|| "You signed in from another device or tab.".into());
+                    .unwrap_or_else(|| tr("You signed in from another device or tab.").into());
                 vec![Action::Event(Event::SessionReplaced(toast))]
             }
             events::TOKEN_INVALID => {
@@ -2385,7 +2385,7 @@ impl Session {
             }
             events::VOICE_KICKED => {
                 let reason = first.get("reason").filter(|r| crate::js::truthy(r)).map(crate::js::string);
-                let toast = reason.unwrap_or_else(|| "You were disconnected from voice by an admin.".into());
+                let toast = reason.unwrap_or_else(|| tr("You were disconnected from voice by an admin.").into());
                 vec![Action::Event(Event::VoiceDropped { reason: "kicked", toast: Some(toast) })]
             }
             events::VOICE_ERROR if first.get("type").and_then(Value::as_str) == Some("duplicate_connection") => {

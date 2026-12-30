@@ -21,9 +21,9 @@ pub struct MemberKeyState {
 
 impl MemberKeyState {
     pub fn key_conflict(&self) -> bool {
-        matches!(&self.decision, Decision::Claimed { .. } | Decision::Conflict { .. }) || matches!(&self.decision, Decision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
+        matches!(&self.decision, Decision::Claimed { .. } | Decision::Conflict { .. }) || matches!(&self.decision, Decision::Unusable(r) if r == tr(peer_pins::KEY_CONFLICT))
             || matches!(&self.person_key, PersonDecision::Claimed { .. } | PersonDecision::Conflict { .. })
-            || matches!(&self.person_key, PersonDecision::Unusable(r) if r == peer_pins::KEY_CONFLICT)
+            || matches!(&self.person_key, PersonDecision::Unusable(r) if r == tr(peer_pins::KEY_CONFLICT))
     }
 }
 

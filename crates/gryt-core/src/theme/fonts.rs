@@ -3,22 +3,26 @@ use super::document::{default_fonts, Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FontChoice {
-    pub label: &'static str,
+    pub label: Msg,
     pub stack: &'static str,
     pub remote: bool,
     pub note: Msg,
 }
 
 const fn choice(label: &'static str, stack: &'static str, remote: bool, note: Msg) -> FontChoice {
+    named(msg(label), stack, remote, note)
+}
+
+const fn named(label: Msg, stack: &'static str, remote: bool, note: Msg) -> FontChoice {
     FontChoice { label, stack, remote, note }
 }
 
 pub const FONT_CHOICES: [FontChoice; 13] = [
     choice("Atkinson Hyperlegible", "\"Atkinson Hyperlegible Next\", ui-sans-serif, system-ui, sans-serif", false, msg("What Gryt ships. Drawn so letterforms cannot be confused.")),
-    choice("System", "ui-sans-serif, system-ui, sans-serif", false, msg("Whatever this machine uses. Nothing to load.")),
-    choice("System serif", "ui-serif, Georgia, serif", false, msg("The machine's serif. Nothing to load.")),
+    named(msg("System"), "ui-sans-serif, system-ui, sans-serif", false, msg("Whatever this machine uses. Nothing to load.")),
+    named(msg("System serif"), "ui-serif, Georgia, serif", false, msg("The machine's serif. Nothing to load.")),
     choice("Atkinson Hyperlegible Mono", "\"Atkinson Hyperlegible Mono\", ui-monospace, Menlo, Consolas, monospace", false, msg("The monospace Gryt ships.")),
-    choice("System mono", "ui-monospace, Menlo, Consolas, monospace", false, msg("The machine's monospace. Nothing to load.")),
+    named(msg("System mono"), "ui-monospace, Menlo, Consolas, monospace", false, msg("The machine's monospace. Nothing to load.")),
     choice("Inter", "\"Inter\", ui-sans-serif, system-ui, sans-serif", true, msg("The default interface grotesque. Neutral to a fault.")),
     choice("Geist", "\"Geist\", ui-sans-serif, system-ui, sans-serif", true, msg("Vercel's. What shadcn/ui is set in.")),
     choice("IBM Plex Sans", "\"IBM Plex Sans\", ui-sans-serif, system-ui, sans-serif", true, msg("Technical and a little cold, with a real mono to match.")),

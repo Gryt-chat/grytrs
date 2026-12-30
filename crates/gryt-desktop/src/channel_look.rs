@@ -201,7 +201,7 @@ pub fn choose_media(cx: &mut Context<Client>) {
 }
 
 pub fn upload_media(this: &mut Client, path: &std::path::Path) {
-    let read = std::fs::read(path).map_err(|_| "Couldn't open that file.").and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or(tr("Pick a picture or a video.")));
+    let read = std::fs::read(path).map_err(|_| tr("Couldn't open that file.")).and_then(|b| media_mime(&b).map(|m| (b, m)).ok_or(tr("Pick a picture or a video.")));
     let mut st = this.shared.lock().expect("ui state");
     let (bytes, mime) = match read {
         Ok(r) => r,
@@ -512,7 +512,7 @@ pub fn page(view: &Shared, icon_search: &gpui::Entity<crate::composer::Composer>
         ));
         if gradient && !quiet {
             controls = controls.child(field(
-                "Second colour",
+                tr("Second colour"),
                 swatches("look-c2", c2.as_deref(), false, |this, c| if let Some(c) = c { edit(this, json!({ "c2": c })) }, cx),
             ));
             controls = controls.child(field(&trf!("Angle {angle}\u{b0}", angle), crate::display::slider("look-angle", angle as u32, 0, 360, 15, |this, v| edit(this, json!({ "angle": v })), cx).into_any_element()));

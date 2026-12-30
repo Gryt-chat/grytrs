@@ -1,3 +1,4 @@
+use crate::lang::{Msg, msg, tr};
 use crate::trf;
 
 const PLUGIN_PREFIX: &str = "plugin:";
@@ -16,7 +17,7 @@ pub struct Actor {
     pub plugin_id: Option<String>,
 }
 
-pub const THE_SERVER: &str = "the server";
+pub const THE_SERVER: Msg = msg("the server");
 
 pub fn describe(actor_id: Option<&str>, nickname: Option<&str>) -> Actor {
     let id = actor_id.unwrap_or_default().trim();
@@ -48,7 +49,7 @@ fn member(label: &str) -> Actor {
 }
 
 fn server() -> Actor {
-    Actor { kind: Kind::Server, label: THE_SERVER.to_string(), plugin_id: None }
+    Actor { kind: Kind::Server, label: tr(THE_SERVER).to_string(), plugin_id: None }
 }
 
 #[cfg(test)]
@@ -83,7 +84,7 @@ mod tests {
         for id in ["plugin:", "plugin:   "] {
             let a = describe(Some(id), None);
             assert_eq!(a.kind, Kind::Server, "{id}");
-            assert_eq!(a.label, THE_SERVER);
+            assert_eq!(a.label, tr(THE_SERVER));
             assert!(a.plugin_id.is_none());
         }
     }
@@ -100,7 +101,7 @@ mod tests {
         for id in [None, Some(""), Some("   ")] {
             let a = describe(id, None);
             assert_eq!(a.kind, Kind::Server);
-            assert_eq!(a.label, THE_SERVER);
+            assert_eq!(a.label, tr(THE_SERVER));
         }
     }
 }

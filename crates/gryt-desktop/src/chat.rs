@@ -16,7 +16,7 @@ pub(crate) mod bubbles;
 pub(crate) mod imessage;
 use crate::theme as t;
 use gryt_core::webhook_cards;
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::{trf, trn};
 use crate::{clock, Client, Panel, Shared};
 
@@ -2975,9 +2975,9 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .map(|d| if open {
             d.child(tr("Show less"))
         } else {
-            d.child(tr("Show"))
-                .child(div().text_color(rgb(t::NEUTRAL_12)).child(hidden.to_string()))
-                .child(if hidden == 1 { "more line" } else { "more lines" })
+            let (one, more) = (msg("Show {number} more line"), msg("Show {number} more lines"));
+            let (text, at) = gryt_core::spans!(if hidden == 1 { one } else { more }, number = hidden);
+            d.child(gpui::StyledText::new(text).with_highlights(vec![(at[0].clone(), gpui::HighlightStyle { color: Some(rgb(t::NEUTRAL_12).into()), ..Default::default() })]))
         })
         .child(icons::icon(
             if open { icons::FOLD_CHEVRON_UP } else { icons::FOLD_CHEVRON_DOWN },
@@ -4021,7 +4021,7 @@ pub(crate) fn open_dm_title(view: &Shared) -> Option<String> {
     }
     let id = view.dm_open.as_deref()?;
     let held = crate::dm_feeds::store().for_host(&view.host);
-    Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
+    Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| tr("Direct message").into()))
 }
 
 pub(crate) fn dm_peer(view: &Shared) -> Option<String> {

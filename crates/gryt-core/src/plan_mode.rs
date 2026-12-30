@@ -32,7 +32,7 @@ pub fn banner(mode: Option<&str>, owner: bool, d: &Dates, now: i64) -> Option<(&
             tr("Server is read-only"),
             d.paused_at.map_or_else(|| tr("Renew to turn posting back on").into(), |at| trn!(in_days(at, now), "Server pauses in {count} day", "Server pauses in {count} days")),
         )),
-        Some("read_only") => Some(("Read-only", tr("You can read and listen. Posting is off.").into())),
+        Some("read_only") => Some((tr("Read-only"), tr("You can read and listen. Posting is off.").into())),
         Some("active") if owner => d
             .read_only_at
             .filter(|at| *at > now)

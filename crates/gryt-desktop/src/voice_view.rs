@@ -684,7 +684,7 @@ fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Con
         .text_size(px(t::TEXT_XS))
         .cursor_pointer()
         .child(div().pl(px(9.0)).pr(px(6.0)).py(px(2.0)).text_color(rgb(ON_VIDEO_TEXT)).child(gryt_core::stream_quality::resolution_label(st.height)))
-        .child(div().pl(px(6.0)).pr(px(9.0)).py(px(2.0)).rounded_r_full().bg(rgb(ON_VIDEO_FPS_BG)).text_color(rgb(ON_VIDEO_FPS)).child(format!("{} fps", st.fps.round() as u32)))
+        .child(div().pl(px(6.0)).pr(px(9.0)).py(px(2.0)).rounded_r_full().bg(rgb(ON_VIDEO_FPS_BG)).text_color(rgb(ON_VIDEO_FPS)).child(trf!("{fps} fps", fps = st.fps.round() as u32)))
         .stop_press().on_release(
             cx.listener(move |_, _, _, cx| {
                 cx.stop_propagation();
@@ -705,7 +705,7 @@ fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
     let ms = |v: Option<f32>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.1} ms"));
     let rows = [
         (tr("Size"), format!("{} \u{d7} {}", st.width, st.height)),
-        (tr("Frame rate"), format!("{} fps", st.fps.round() as u32)),
+        (tr("Frame rate"), trf!("{fps} fps", fps = st.fps.round() as u32)),
         (tr("Codec"), "H.264".to_string()),
         (tr("Bitrate"), gryt_core::stream_quality::bitrate_label(st.kbps)),
         (tr("Capture to arrival"), ms(st.arrival_ms)),

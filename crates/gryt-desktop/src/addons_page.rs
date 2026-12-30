@@ -140,7 +140,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
         };
         div()
             .flex()
-            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(format!("Risk: {}", ad::risk_label(r))))
+            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).line_height(px(16.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(trf!("Risk: {level}", level = ad::risk_label(r))))
     });
     let rows = declared.iter().map(|&c| {
         let on = granted.contains(&c);
@@ -319,7 +319,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                 )
                 .children(release_action(addon, &id))
                 .children(addon.text("description").map(|d| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).line_clamp(2).child(d.to_string())))
-                .children(addon.text("author").map(|a| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(format!("by {a}"))))
+                .children(addon.text("author").map(|a| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(trf!("by {author}", author = a))))
                 .children(capabilities(addon, &id, cx)),
         )
         .into_any_element()

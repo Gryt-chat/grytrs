@@ -112,11 +112,11 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .gap_8()
         .pb_4()
         .child(div().text_size(px(t::TEXT_LG)).child(tr("Screen share")))
-        .child(field("Quality", "The size a new share starts at. Lower uses less bandwidth.", crate::select::select("share-quality-default", sq::quality_label(quality), qualities, cx)))
-        .child(field("Frame rate", "Above 60 uses native capture, which only the Windows desktop app has.", crate::select::select("share-fps-default", fps_label(fps as u32), rate_options, cx)))
-        .child(field("Gaming mode", "Gives fast-moving content like games 50% more bitrate, so motion stays smooth.", div().child(gaming_switch).into_any_element()))
-        .child(field("Codec", codec_help, crate::select::select("share-codec", codec_label, codec_options, cx)))
-        .child(field("Bitrate", "Auto works it out from quality and frame rate. Higher is sharper but needs more upload.", crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
+        .child(field(tr("Quality"), tr("The size a new share starts at. Lower uses less bandwidth."), crate::select::select("share-quality-default", sq::quality_label(quality), qualities, cx)))
+        .child(field(tr("Frame rate"), tr("Above 60 uses native capture, which only the Windows desktop app has."), crate::select::select("share-fps-default", fps_label(fps as u32), rate_options, cx)))
+        .child(field(tr("Gaming mode"), tr("Gives fast-moving content like games 50% more bitrate, so motion stays smooth."), div().child(gaming_switch).into_any_element()))
+        .child(field(tr("Codec"), codec_help, crate::select::select("share-codec", codec_label, codec_options, cx)))
+        .child(field(tr("Bitrate"), tr("Auto works it out from quality and frame rate. Higher is sharper but needs more upload."), crate::select::select("share-bitrate", bitrate_label((max_bitrate / 1_000_000.0) as u32), bitrate_options, cx)))
         .child(crate::user_settings::toggle_with(
             "experimental-screen-share",
             msg("Experimental screen share"),

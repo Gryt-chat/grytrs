@@ -324,7 +324,7 @@ fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
     };
     std::thread::spawn(move || {
         let sent = (|| -> Result<String, String> {
-            let bytes = std::fs::read(&path).map_err(|_| "That file couldn't be read.".to_string())?;
+            let bytes = std::fs::read(&path).map_err(|_| tr("That file couldn't be read.").to_string())?;
             let mime = crate::avatar_change::mime_of(&bytes).ok_or(tr("That isn't a picture the server takes."))?;
             let boundary = gryt_core::http::boundary();
             let form = gryt_core::http::multipart(&[], "file", "group.png", mime, &bytes, &boundary);

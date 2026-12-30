@@ -1,4 +1,4 @@
-use crate::lang::Msg;
+use crate::lang::{Msg, tr};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -121,7 +121,7 @@ async fn attempt(o: &mut Options, current: &mut Option<Current>, renewed: Option
     let plain = session.open(&opened).map_err(|_| ended("tampered"))?;
     match pe::decode(&plain) {
         Ok(e) => Ok(Attempt::Opened(Box::new(e))),
-        Err(e) if e.contains("newer version") => Err(ended("newer_version")),
+        Err(e) if e == tr(pe::NEWER) => Err(ended("newer_version")),
         Err(_) => Err(ended("tampered")),
     }
 }

@@ -6,9 +6,9 @@ pub fn shows_mention(mentionable: Option<bool>) -> bool {
 }
 
 pub fn mention_note(name: &str) -> String {
-    let who = if name.is_empty() { "this role" } else { name };
+    let role = if name.is_empty() { tr("this role") } else { name };
     trf!(
-        "Anyone who can post in a channel can ping @{who} there. When it\u{2019}s off, only people with Mention everyone can, and anyone else\u{2019}s mention goes out as plain text.", who
+        "Anyone who can post in a channel can ping @{role} there. When it\u{2019}s off, only people with Mention everyone can, and anyone else\u{2019}s mention goes out as plain text.", role
     )
 }
 

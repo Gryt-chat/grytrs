@@ -61,7 +61,7 @@ pub fn words_to_seed(phrase: &str) -> Result<[u8; SEED_BYTES], String> {
     if words.len() != BACKUP_WORDS {
         return Err(trn!(words.len(), "That is {count} word — an identity backup is {total}.", "That is {count} words — an identity backup is {total}.", total = BACKUP_WORDS));
     }
-    let invalid = || "Those words aren't a valid identity backup. Check for a mistyped or swapped word.".to_string();
+    let invalid = || tr("Those words aren't a valid identity backup. Check for a mistyped or swapped word.").to_string();
     let mut bits = Zeroizing::new([0u8; SEED_BYTES + 1]);
     for (i, w) in words.iter().enumerate() {
         let index = WORDS.binary_search(w).map_err(|_| invalid())? as u32;

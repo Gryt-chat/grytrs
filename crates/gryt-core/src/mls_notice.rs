@@ -111,9 +111,18 @@ pub fn sent_copy_text(peer: &str, n: usize) -> String {
 }
 
 pub fn send_failure(code: &str) -> String {
-    const TRY_AGAIN: Msg = msg("It's back in the message box. Press Send to try again.");
-    match code {
-        "unexpected_member" => format!("{} {}", tr("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt."), tr(TRY_AGAIN)),
+    let (said, back) = failure(code);
+    if back { format!("{said} {}", tr("It's back in the message box. Press Send to try again.")) } else { said }
+}
+
+// For an import, where nothing goes back in the message box.
+pub fn import_failure(code: &str) -> String {
+    failure(code).0
+}
+
+fn failure(code: &str) -> (String, bool) {
+    let said: String = match code {
+        "unexpected_member" => return (tr("Not sent. Someone in this chat has a key this device doesn't know, so Gryt won't send it to them. If you just linked this device, restart Gryt.").into(), true),
         "device_removed" => tr("Not sent. This device was removed from encrypted messages on this server.").into(),
         "request_waiting" => crate::lang::tr("Not sent. You can write more once they accept your message.").into(),
         "request_text_only" => crate::lang::tr("Not sent. You can send files once they accept your message.").into(),
@@ -133,9 +142,10 @@ pub fn send_failure(code: &str) -> String {
                 "too_many_attachments" => tr("That's more files than one message can carry."),
                 _ => tr("Something went wrong while encrypting it."),
             };
-            format!("{} {why} {}", tr("Not sent."), tr(TRY_AGAIN))
+            return (format!("{} {why}", tr("Not sent.")), true);
         }
-    }
+    };
+    (said, false)
 }
 
 pub const LOCAL_HISTORY_PROBLEM: Msg = msg("Gryt couldn't open your local history on this device.");

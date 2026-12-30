@@ -460,9 +460,9 @@ pub fn wait(header: &str, now_ms: i64) -> Option<String> {
         return None;
     }
     if remaining < 90.0 {
-        return Some(format!("{} seconds", remaining.round().max(1.0) as i64));
+        return Some(trn!(remaining.round().max(1.0), "{count} second", "{count} seconds"));
     }
-    Some(format!("{} minutes", (remaining / 60.0).round() as i64))
+    Some(trn!((remaining / 60.0).round(), "{count} minute", "{count} minutes"))
 }
 
 fn http_date_ms(s: &str) -> Option<i64> {
@@ -603,7 +603,7 @@ mod tests {
     #[test]
     fn retry_after_takes_seconds_or_a_date() {
         assert_eq!(explain(429, Some("30"), 0).unwrap(), "That is a lot of reports at once. Try again in 30 seconds.");
-        assert_eq!(wait("0.2", 0).unwrap(), "1 seconds");
+        assert_eq!(wait("0.2", 0).unwrap(), "1 second");
         assert_eq!(wait("600", 0).unwrap(), "10 minutes");
         assert_eq!(wait("-5", 0), None);
         assert_eq!(explain(429, None, 0).unwrap(), "That is a lot of reports at once. Try again shortly.");

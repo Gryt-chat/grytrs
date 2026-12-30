@@ -101,7 +101,7 @@ fn popover(view: &Shared, c: &gryt_core::dm::Conversation, server: &str, cx: &mu
         SealDecision::Plaintext(b) => b,
         SealDecision::Seal(_) => Vec::new(),
     };
-    let name = |id: &str| view.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| "Somebody here".into());
+    let name = |id: &str| view.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| tr("Somebody here").into());
     let who = blocked.first().map(|(id, _)| name(id));
     let changed = blocked.iter().find(|(_, r)| *r == Blocked::Changed).map(|(id, _)| (id.clone(), name(id)));
     let first = blocked.first().map(|(_, r)| *r);

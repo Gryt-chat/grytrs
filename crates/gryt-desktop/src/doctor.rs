@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{Msg, msg, tr};
 use gryt_core::trf;
 use std::sync::{Arc, Mutex};
 
@@ -27,7 +27,7 @@ async fn probe(url: &str) -> Probe {
         Err(_) => Probe {
             ok: false,
             latency_ms,
-            error: Some("timed out".into()),
+            error: Some(tr("timed out").into()),
             service: None,
         },
         Ok(Err(e)) => Probe {
@@ -43,18 +43,20 @@ async fn probe(url: &str) -> Probe {
             Probe {
                 ok: r.status == 200,
                 latency_ms,
-                error: (r.status != 200).then(|| format!("answered {}", r.status)),
+                error: (r.status != 200).then(|| trf!("answered {status}", status = r.status)),
                 service,
             }
         }
     }
 }
 
+const NOT_THE_SFU: Msg = msg("this is the Gryt server, not the SFU");
+
 async fn upgrade(url: &str) -> Result<u64, String> {
     let at = std::time::Instant::now();
     let wait = std::time::Duration::from_millis(PROBE_TIMEOUT_MS);
     match tokio::time::timeout(wait, gryt_core::tls::ws_connect(url, false)).await {
-        Err(_) => Err("timed out".into()),
+        Err(_) => Err(tr("timed out").into()),
         Ok(Err(e)) => Err(e.to_string()),
         Ok(Ok((stream, _))) => {
             drop(stream);
@@ -148,7 +150,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                         address: raw.clone(),
                         ok: false,
                         latency_ms: Some(got.latency_ms),
-                        error: Some(tr("this is the Gryt server, not the SFU").into()),
+                        error: Some(tr(NOT_THE_SFU).into()),
                     });
                     continue;
                 }
@@ -163,7 +165,7 @@ pub fn run(results: Results, host: String, connected: bool, sfu_hosts: Vec<Strin
                 addresses.iter().filter(|a| a.ok).collect();
             let misconfigured = addresses
                 .iter()
-                .any(|a| a.error.as_deref().is_some_and(|e| e.contains("Gryt server")));
+                .any(|a| a.error.as_deref().is_some_and(|e| e == tr(NOT_THE_SFU)));
             let first_ok = reachable.first().map(|a| a.address.clone());
             let total = addresses.len();
             let ok_count = reachable.len();

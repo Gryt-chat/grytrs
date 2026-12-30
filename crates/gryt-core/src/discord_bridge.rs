@@ -102,7 +102,7 @@ impl Bridge {
     }
 
     pub fn guild_name(&self) -> String {
-        self.guild.as_ref().and_then(|g| g.name.clone()).unwrap_or_else(|| "your Discord server".into())
+        self.guild.as_ref().and_then(|g| g.name.clone()).unwrap_or_else(|| tr("your Discord server").into())
     }
 
     pub fn direction(&self) -> &str {
@@ -180,12 +180,12 @@ pub fn removed(guild: &str) -> String {
 }
 
 pub fn guild_line(g: Option<&Guild>) -> String {
-    let mut bits = vec!["The bot is in this Discord server".to_string()];
+    let mut bits = vec![tr("The bot is in this Discord server").to_string()];
     if let Some(c) = g.and_then(|g| g.channels) {
-        bits.push(format!("{c} channels"));
+        bits.push(trn!(c, "{count} channel", "{count} channels"));
     }
     if let Some(m) = g.and_then(|g| g.members) {
-        bits.push(format!("{m} members"));
+        bits.push(trn!(m, "{count} member", "{count} members"));
     }
     bits.join(" \u{b7} ")
 }
@@ -356,8 +356,8 @@ pub struct Person {
 }
 
 pub fn person_line(p: &Person) -> String {
-    let base = if p.messages > 0 { format!("{} messages", count(p.messages)) } else { tr("No messages copied yet").into() };
-    if p.proof.as_deref() == Some("code") { trf!("{name} \u{b7} proved with /link", name = base) } else { base }
+    let base = if p.messages > 0 { trn!(p.messages, "{count} message", "{count} messages", count = count(p.messages)) } else { tr("No messages copied yet").into() };
+    if p.proof.as_deref() == Some("code") { format!("{base} \u{b7} {}", tr("proved with /link")) } else { base }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
