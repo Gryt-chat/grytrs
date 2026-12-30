@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::{Arc, Mutex};
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
@@ -53,6 +54,7 @@ fn bgra(mut rgba: image::RgbaImage) -> Arc<gpui::RenderImage> {
     Arc::new(gpui::RenderImage::new(vec![image::Frame::new(rgba)]))
 }
 
+#[track_caller]
 fn toast(c: &Client, text: &str) {
     let mut st = c.shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("picture", text, toasts::Tone::Bad, crate::now_ms()));
@@ -77,9 +79,9 @@ pub fn open(c: &Client, path: &std::path::Path) {
 
 pub fn open_icon(c: &Client, path: &std::path::Path) {
     if !std::fs::metadata(path).is_ok_and(|m| m.len() <= gryt_core::server_overview::MAX_ICON_BYTES) {
-        return toast(c, gryt_core::server_overview::ICON_TOO_LARGE);
+        return toast(c, tr(gryt_core::server_overview::ICON_TOO_LARGE));
     }
-    let Ok(bytes) = std::fs::read(path) else { return toast(c, pc::CANT_OPEN) };
+    let Ok(bytes) = std::fs::read(path) else { return toast(c, tr(pc::CANT_OPEN)) };
     let still = crate::avatar_change::mime_of(&bytes).is_some_and(|m| gryt_core::banner_crop::is_still_picture(m, &bytes[..bytes.len().min(21)]));
     if still {
         open_as(c, path, &pc::SERVER_ICON, None, false, true);
@@ -93,7 +95,7 @@ pub fn open_banner(c: &Client, path: &std::path::Path, shape: &'static pc::Shape
 }
 
 pub fn open_avatar(c: &Client, tab: String, path: std::path::PathBuf) {
-    let Ok(bytes) = std::fs::read(&path) else { return toast(c, pc::CANT_OPEN) };
+    let Ok(bytes) = std::fs::read(&path) else { return toast(c, tr(pc::CANT_OPEN)) };
     let still = crate::avatar_change::mime_of(&bytes).is_some_and(|m| gryt_core::banner_crop::is_still_picture(m, &bytes[..bytes.len().min(21)]));
     if still {
         open_as(c, &path, &pc::AVATAR, Some(tab), false, false);
@@ -104,21 +106,21 @@ pub fn open_avatar(c: &Client, tab: String, path: std::path::PathBuf) {
 
 fn open_as(c: &Client, path: &std::path::Path, shape: &'static pc::Shape, tab: Option<String>, banner: bool, settings: bool) {
     let read = || -> Result<image::RgbaImage, &'static str> {
-        if std::fs::metadata(path).map_err(|_| pc::CANT_OPEN)?.len() > pc::MAX_PICTURE_BYTES {
-            return Err(pc::TOO_LARGE);
+        if std::fs::metadata(path).map_err(|_| tr(pc::CANT_OPEN))?.len() > pc::MAX_PICTURE_BYTES {
+            return Err(tr(pc::TOO_LARGE));
         }
-        let bytes = std::fs::read(path).map_err(|_| pc::CANT_OPEN)?;
+        let bytes = std::fs::read(path).map_err(|_| tr(pc::CANT_OPEN))?;
         if !matches!(image::guess_format(&bytes), Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP | image::ImageFormat::Gif | image::ImageFormat::Avif)) {
-            return Err(pc::CANT_OPEN);
+            return Err(tr(pc::CANT_OPEN));
         }
-        let (w, h) = crate::images::upright_size(&bytes).ok_or(pc::CANT_OPEN)?;
+        let (w, h) = crate::images::upright_size(&bytes).ok_or(tr(pc::CANT_OPEN))?;
         if w as u64 * h as u64 > pc::MAX_PICTURE_PIXELS {
-            return Err(pc::TOO_MANY_PIXELS);
+            return Err(tr(pc::TOO_MANY_PIXELS));
         }
         if pc::too_narrow(w as f64, h as f64, shape.aspect, FRAME, 0.0) {
-            return Err(pc::TOO_NARROW);
+            return Err(tr(pc::TOO_NARROW));
         }
-        Ok(crate::images::upright(&bytes).ok_or(pc::CANT_OPEN)?.into_rgba8())
+        Ok(crate::images::upright(&bytes).ok_or(tr(pc::CANT_OPEN))?.into_rgba8())
     };
     match read() {
         Ok(picture) => {
@@ -177,7 +179,7 @@ fn refresh_preview(k: &mut Cropping) {
 fn use_crop(c: &mut Client) {
     let Some(k) = CROP.lock().expect("crop").take() else { return };
     let out = cut(&k.picture, k.bx, 1.0, k.shape.aspect, k.shape.out_w);
-    let Some(png) = png(&out) else { return toast(c, pc::CANT_CROP) };
+    let Some(png) = png(&out) else { return toast(c, tr(pc::CANT_CROP)) };
     match k.tab {
         Some(tab) => crate::avatar_change::upload_bytes(c, &tab, png),
         None if k.banner => crate::card_page::hold(c, png, "image/png", out),
@@ -356,7 +358,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
             .flex_1()
             .min_w_0()
             .gap_2()
-            .child(div().text_size(px(11.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("YOUR CARD"))
+            .child(div().text_size(px(11.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr("YOUR CARD")))
             .child(card)
     });
     let popup = div()
@@ -368,7 +370,7 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
         .w(px(if side.is_some() { 672.0 } else { ALONE.0 as f32 + 32.0 }))
         .max_w_full()
         .rounded(px(t::radius_surface()))
-        .map(crate::ui::glass)
+        .map(crate::ui::dialog)
         .text_color(rgb(t::TEXT))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().text_size(px(t::TEXT_LG)).child(shape.title))
@@ -380,13 +382,13 @@ pub fn dialog(c: &Client, window: &mut gpui::Window, cx: &mut Context<Client>) -
                 .flex_wrap()
                 .justify_end()
                 .gap_2()
-                .child(ui::button("picture-crop-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(
+                .child(ui::button("picture-crop-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(
                     cx.listener(|_, _, _, cx| {
                         *CROP.lock().expect("crop") = None;
                         cx.notify();
                     }),
                 ))
-                .child(ui::button("picture-crop-use", ui::Tone::Primary, ui::Size::Small).child("Use this").on_release(
+                .child(ui::button("picture-crop-use", ui::Tone::Primary, ui::Size::Small).child(tr("Use this")).on_release(
                     cx.listener(|this, _, _, cx| {
                         use_crop(this);
                         cx.notify();

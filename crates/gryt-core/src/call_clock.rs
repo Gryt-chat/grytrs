@@ -1,3 +1,5 @@
+use crate::lang::tr;
+
 pub fn call_clock(seconds: i64) -> String {
     let m = seconds / 60;
     let s = seconds % 60;
@@ -20,7 +22,7 @@ pub fn capsule_line(live: bool, seconds: i64) -> String {
     if live {
         format!("In a call \u{b7} {}", call_clock(seconds))
     } else {
-        "Connecting\u{2026}".to_string()
+        tr("Connecting\u{2026}").to_string()
     }
 }
 

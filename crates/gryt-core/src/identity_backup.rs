@@ -1,3 +1,5 @@
+use crate::lang::{Msg, msg, tr};
+use crate::trf;
 use std::num::NonZeroU32;
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -11,8 +13,8 @@ use crate::server_pins::base64url_decode;
 pub const BACKUP_TYPE: &str = "gryt-local-identity-backup";
 pub const LOCKED_BACKUP_TYPE: &str = "gryt-local-identity-backup-locked";
 const PBKDF2_ITERATIONS: u32 = 600_000;
-const NOT_A_BACKUP: &str = "That file isn't a Gryt identity backup.";
-const NO_IDENTITIES: &str = "That backup contained no identities.";
+const NOT_A_BACKUP: Msg = msg("That file isn't a Gryt identity backup.");
+const NO_IDENTITIES: Msg = msg("That backup contained no identities.");
 const SEED_BYTES: usize = 32;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,17 +43,17 @@ pub struct Restored {
 impl Restored {
     pub fn restored_names(&self) -> Result<Vec<&str>, String> {
         if self.keys.is_empty() {
-            return Err(NO_IDENTITIES.into());
+            return Err(tr(NO_IDENTITIES).into());
         }
         Ok(self.keys.iter().map(Key::restored_name).collect())
     }
 }
 
 pub fn parse(raw: &str) -> Result<Parsed, String> {
-    let b: Value = serde_json::from_str(raw).map_err(|_| NOT_A_BACKUP.to_string())?;
+    let b: Value = serde_json::from_str(raw).map_err(|_| tr(NOT_A_BACKUP).to_string())?;
     let version = b["version"].as_f64();
     let Some(identities) = b["identities"].as_array().filter(|_| b["type"] == BACKUP_TYPE) else {
-        return Err(NOT_A_BACKUP.into());
+        return Err(tr(NOT_A_BACKUP).into());
     };
     match version {
         Some(v) if v == 2.0 => Ok(Parsed { seed: b["seed"].as_str().map(str::to_string), identities: identities.clone() }),
@@ -59,7 +61,7 @@ pub fn parse(raw: &str) -> Result<Parsed, String> {
             let identities = identities.iter().map(v1_entry).collect::<Result<_, _>>()?;
             Ok(Parsed { seed: None, identities })
         }
-        _ => Err(NOT_A_BACKUP.into()),
+        _ => Err(tr(NOT_A_BACKUP).into()),
     }
 }
 
@@ -79,7 +81,7 @@ fn v1_entry(e: &Value) -> Result<Value, String> {
 pub fn restore(raw: &str) -> Result<Restored, String> {
     let Parsed { seed, identities } = parse(raw)?;
     let seed = match seed.filter(|s| !s.is_empty()) {
-        Some(s) => base64url_decode(&s).ok_or("Not base64url")?.try_into().ok(),
+        Some(s) => base64url_decode(&s).ok_or(tr("Not base64url"))?.try_into().ok(),
         None => None,
     };
     let mut keys = Vec::new();
@@ -97,7 +99,7 @@ pub fn restore(raw: &str) -> Result<Restored, String> {
 }
 
 fn import_jwk(jwk: &Value, usage: &str) -> Result<Option<Identity>, String> {
-    let bad = || format!("The backup has a {usage} key that can't be read.");
+    let bad = || trf!("The backup has a {usage} key that can't be read.", usage);
     let text = |field: &str| jwk.get(field).map(|v| v.as_str().map(str::to_string).ok_or_else(bad)).transpose();
     let point = |field: &str| text(field)?.and_then(|s| base64url_decode(&s)).filter(|b| b.len() == 32).ok_or_else(bad);
     if !jwk.is_object() || text("kty")?.as_deref() != Some("EC") || text("crv")?.as_deref() != Some("P-256") {
@@ -172,9 +174,9 @@ pub fn is_locked(raw: &str) -> bool {
 }
 
 pub fn unlock(raw: &str, passphrase: &str) -> Result<String, String> {
-    let b: Value = serde_json::from_str(raw).map_err(|_| NOT_A_BACKUP.to_string())?;
+    let b: Value = serde_json::from_str(raw).map_err(|_| tr(NOT_A_BACKUP).to_string())?;
     if b["type"] != LOCKED_BACKUP_TYPE {
-        return Err("That file isn't a locked Gryt identity backup.".into());
+        return Err(tr("That file isn't a locked Gryt identity backup.").into());
     }
     let damaged = || "Wrong password, or the backup file is damaged.".to_string();
     let field = |name: &str| b[name].as_str().and_then(base64url_decode).ok_or_else(damaged);

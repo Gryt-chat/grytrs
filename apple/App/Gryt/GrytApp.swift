@@ -12,7 +12,7 @@ struct GrytApp: App {
     var body: some Scene {
         WindowGroup {
             if let shell = delegate.accounts.shell {
-                ShellView().id([shell.language, delegate.accounts.list?.active]).environment(shell).environment(delegate.accounts)
+                ShellView().id("\(delegate.accounts.list?.active ?? "") \(shell.language) \(shell.languageCame)").environment(shell).environment(delegate.accounts)
             } else {
                 Switching(name: delegate.accounts.switching ?? "")
             }
@@ -55,11 +55,11 @@ struct ShellView: View {
                 guard let due = shell.tourDue, (try? await Task.sleep(for: .seconds(1.5))) != nil, shell.tourDue == due else { return }
                 (shell.tourAsks, shell.touring) = (true, due)
             }
-            .alert("Notifications from \(shell.pushAsking?.name ?? "")?", isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
-                Button("Not now", role: .cancel) { shell.answerPush(server.host, false) }
-                Button("Turn on") { shell.answerPush(server.host, true) }
+            .alert(trf("Notifications from {server}?", ["server": shell.pushAsking?.name ?? ""]), isPresented: Binding(get: { shell.pushAsking != nil }, set: { _ in }), presenting: shell.pushAsking) { server in
+                Button(tr("Not now"), role: .cancel) { shell.answerPush(server.host, false) }
+                Button(tr("Turn on")) { shell.answerPush(server.host, true) }
             } message: { _ in
-                Text("Get the notifications you'd get with the app open, even when it's closed.")
+                Text(tr("Get the notifications you'd get with the app open, even when it's closed."))
             }
             .alert(shell.approveAsks.first?.ask.title ?? "", isPresented: Binding(get: { !shell.approveAsks.isEmpty }, set: { _ in }), presenting: shell.approveAsks.first?.ask) { ask in
                 Button(ask.approve) { shell.answerApprove(true) }
@@ -92,8 +92,8 @@ struct ShellView: View {
         .overlay { MembersDrawer() }
         .overlay { ServerSwitcher() }
         .overlay { if let held = shell.heldDm { ChatRowMenu(row: held) } }
-        .animation(.easeOut(duration: 0.15), value: shell.heldDm != nil)
-        .overlay { if shell.friendsOpen { FriendsScreen().swipeBack { shell.friendsOpen = false }.transition(.move(edge: .trailing)) } }
+        .overlay { if let held = shell.heldServer { ServerHoldMenu(held: held) } }
+        .animation(.easeOut(duration: 0.15), value: shell.heldDm != nil || shell.heldServer != nil)
         .overlay { if shell.requestsOpen { RequestsScreen().swipeBack { shell.requestsOpen = false }.transition(.move(edge: .trailing)) } }
         .overlay { if shell.messageRequestsOpen { MessageRequestsScreen().swipeBack { shell.messageRequestsOpen = false }.transition(.move(edge: .trailing)) } }
         .overlay { if shell.newMessageOpen { NewMessageScreen().transition(.move(edge: .trailing)) } }
@@ -103,14 +103,15 @@ struct ShellView: View {
             }
         }
         .overlay { if let kind = shell.touring { TourOverlay(kind: kind).id(kind) } }
+        .overlay { if shell.backupUnreachable { BackupUnreachable().transition(.opacity) } }
+        .animation(.easeOut(duration: 0.2), value: shell.backupUnreachable)
         .background { NoticesWindow(shell: shell) }
         .background { ShellSheets() }
         .animation(.easeOut(duration: 0.25), value: shell.newMessageOpen)
         .animation(.easeOut(duration: 0.25), value: shell.requestsOpen)
         .animation(.easeOut(duration: 0.25), value: shell.messageRequestsOpen)
-        .animation(.easeOut(duration: 0.25), value: shell.friendsOpen)
         .animation(.easeOut(duration: 0.25), value: shell.settingsOpen)
-        .modifier(ServerMenu())
+        .modifier(ServerDialogs())
     }
 }
 
@@ -155,14 +156,14 @@ struct TabBar: View {
                     .frame(width: slot - 12, height: Self.height - 12)
                     .offset(x: 6 + index * slot)
                 HStack(spacing: 0) {
-                    slotButton(.server, "Server") { icon(.server, .houseLine, .houseLineFill) }
-                    slotButton(.messages, waiting > 0 ? "Messages, \(waiting) unread" : "Messages") {
+                    slotButton(.server, tr("Server")) { icon(.server, .houseLine, .houseLineFill) }
+                    slotButton(.messages, waiting > 0 ? trf("Messages, {count} unread", ["count": waiting]) : tr("Messages")) {
                         icon(.messages, .chatTeardropText, .chatTeardropTextFill).overlay(alignment: .topTrailing) { TabCount(count: waiting) }
                     }
-                    slotButton(.notices, shell.inbox.unseen > 0 ? "Notifications, \(shell.inbox.unseen) new" : "Notifications") {
+                    slotButton(.notices, shell.inbox.unseen > 0 ? trf("Notifications, {count} new", ["count": shell.inbox.unseen]) : tr("Notifications")) {
                         icon(.notices, .bell, .bellFill).overlay(alignment: .topTrailing) { TabCount(count: shell.inbox.unseen) }
                     }
-                    slotButton(.you, "You") {
+                    slotButton(.you, tr("You")) {
                         Avatar(size: 25.33, image: shell.owl, picture: shell.picture).overlay(Circle().strokeBorder(Theme.glassRing, lineWidth: 1.33))
                             .onChange(of: shell.shownName, initial: true) { shell.drawOwl() }
                     }
@@ -210,6 +211,24 @@ private struct TabCount: View {
     }
 }
 
+// The top of every tab, so nothing moves when you switch between them.
+enum TabHeader { static let height: CGFloat = 60 }
+
+struct HeaderButton: View {
+    let icon: Icon
+    let label: String
+    // Over a picture or a colour the glass is filled, or the icon would sink into it.
+    var filled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            IconView(icon, size: 20).frame(width: 44, height: 44).glass(in: Circle(), tint: filled ? Theme.surface.opacity(0.7) : nil).contentShape(Circle())
+        }
+        .buttonStyle(PressScale()).accessibilityLabel(label)
+    }
+}
+
 // For controls that float over content, never for the content itself.
 extension View {
     @ViewBuilder func glass(in shape: some InsettableShape, interactive: Bool = true, tint: Color? = nil) -> some View {
@@ -241,7 +260,7 @@ struct Avatar: View {
 }
 
 struct GrytButton: View {
-    enum Tone { case primary, neutral, ghost }
+    enum Tone { case primary, neutral, ghost, danger }
     enum Size { case small, medium, large }
     let title: String
     var tone = Tone.primary
@@ -267,7 +286,7 @@ struct GrytButton: View {
         switch tone {
         case .primary: Theme.accent
         case .neutral: Theme.surfaceRaised
-        case .ghost: .clear
+        case .ghost, .danger: .clear
         }
     }
 
@@ -276,6 +295,7 @@ struct GrytButton: View {
         case .primary: Theme.onAccent
         case .neutral: Theme.text
         case .ghost: Theme.muted
+        case .danger: Theme.dangerText
         }
     }
 }

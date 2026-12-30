@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use std::sync::Mutex;
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -18,7 +19,7 @@ enum Panel {
 static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
 static UNLOCKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-const WORDS_NOTE: &str = "These 24 words can restore your identity. Anyone who has them can use it, so keep them like a password.";
+const WORDS_NOTE: Msg = msg("These 24 words can restore your identity. Anyone who has them can use it, so keep them like a password.");
 
 fn close(_: &mut Client) {
     *PANEL.lock().unwrap() = None;
@@ -107,7 +108,7 @@ fn unlock_file(c: &mut Client, cx: &mut Context<Client>) {
     let Some(Panel::UnlockFile(raw)) = PANEL.lock().unwrap().clone() else { return };
     let password = c.backup_password_input.read(cx).text().to_string();
     if password.is_empty() {
-        return complain(c, "Enter the backup file's password first.".into());
+        return complain(c, tr("Enter the backup file's password first.").into());
     }
     if UNLOCKING.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -155,19 +156,19 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             .items_start()
             .gap_2()
             .child(div().flex_none().mt(px(2.0)).child(icons::icon(icons::WARNING_FILL, 15.0, t::WARNING_11)))
-            .child(div().flex_1().min_w(px(0.0)).child("If you lose this device or clear its data without saving your recovery key, you lose the roles, ownership and history attached to every server you joined without an account. Keep it in a password manager or somewhere else safe.")),
+            .child(div().flex_1().min_w(px(0.0)).child(tr("If you lose this device or clear its data without saving your recovery key, you lose the roles, ownership and history attached to every server you joined without an account. Keep it in a password manager or somewhere else safe."))),
     );
     let buttons = div()
         .flex()
         .flex_wrap()
         .gap_2()
-        .child(icon_button("recovery-view", ui::Tone::Primary, icons::EYE_FILL, "View recovery key", |c, _| show_words(c), cx))
-        .child(icon_button("recovery-restore", ui::Tone::Neutral, icons::UPLOAD_SIMPLE_REGULAR, "Restore identity", |_, _| {
+        .child(icon_button("recovery-view", ui::Tone::Primary, icons::EYE_FILL, tr("View recovery key"), |c, _| show_words(c), cx))
+        .child(icon_button("recovery-restore", ui::Tone::Neutral, icons::UPLOAD_SIMPLE_REGULAR, tr("Restore identity"), |_, _| {
             let mut p = PANEL.lock().unwrap();
             *p = if matches!(*p, Some(Panel::Restore)) { None } else { Some(Panel::Restore) };
         }, cx));
     let body = match panel {
-        Some(Panel::Words(words)) => Some(crate::identity_prompts::words_panel(&words, words.clone(), WORDS_NOTE, "Copy recovery key", close, cx).into_any_element()),
+        Some(Panel::Words(words)) => Some(crate::identity_prompts::words_panel(&words, words.clone(), tr(WORDS_NOTE), tr("Copy recovery key"), close, cx).into_any_element()),
         Some(Panel::Restore) => Some(
             div()
                 .flex()
@@ -177,25 +178,25 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .rounded(px(t::radius_md()))
                 .border_1()
                 .border_color(rgb(t::BORDER))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Paste your 24-word recovery key. Gryt will replace the local identity on this device and reload."))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Paste your 24-word recovery key. Gryt will replace the local identity on this device and reload.")))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_1()
                         .text_size(px(t::TEXT_XS))
-                        .child("Recovery key")
+                        .child(tr("Recovery key"))
                         .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(c.recovery_input.clone())),
                 )
                 .child(
                     div()
                         .flex()
                         .gap_2()
-                        .child(ui::button("recovery-use", ui::Tone::Primary, ui::Size::Small).child("Use recovery key").on_release(cx.listener(|this, _, _, cx| {
+                        .child(ui::button("recovery-use", ui::Tone::Primary, ui::Size::Small).child(tr("Use recovery key")).on_release(cx.listener(|this, _, _, cx| {
                             restore(this, cx);
                             cx.notify();
                         })))
-                        .child(ui::button("recovery-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(|this, _, _, cx| {
+                        .child(ui::button("recovery-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(|this, _, _, cx| {
                             close(this);
                             cx.notify();
                         }))),
@@ -209,8 +210,8 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .border_t_1()
                         .border_color(rgb(t::BORDER))
                         .pt_3()
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Have an older Gryt backup file?"))
-                        .child(ui::button("recovery-import-file", ui::Tone::Ghost, ui::Size::Small).child("Import backup file").on_release(cx.listener(|_, _, _, cx| pick_file(cx)))),
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Have an older Gryt backup file?")))
+                        .child(ui::button("recovery-import-file", ui::Tone::Ghost, ui::Size::Small).child(tr("Import backup file")).on_release(cx.listener(|_, _, _, cx| pick_file(cx)))),
                 )
                 .into_any_element(),
         ),
@@ -223,14 +224,14 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .rounded(px(t::radius_md()))
                 .border_1()
                 .border_color(rgb(t::BORDER))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Enter the password for this older backup file."))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Enter the password for this older backup file.")))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_1()
                         .text_size(px(t::TEXT_XS))
-                        .child("Backup file password")
+                        .child(tr("Backup file password"))
                         .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(c.backup_password_input.clone())),
                 )
                 .child(
@@ -239,7 +240,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .gap_2()
                         .child({
                             let busy = UNLOCKING.load(std::sync::atomic::Ordering::Relaxed);
-                            let button = ui::button("recovery-unlock-file", ui::Tone::Neutral, ui::Size::Small).child(if busy { "Importing\u{2026}" } else { "Import identity" });
+                            let button = ui::button("recovery-unlock-file", ui::Tone::Neutral, ui::Size::Small).child(if busy { tr("Importing\u{2026}") } else { tr("Import identity") });
                             if busy {
                                 ui::off(button)
                             } else {
@@ -249,7 +250,7 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                                 }))
                             }
                         })
-                        .child(ui::button("recovery-unlock-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_release(cx.listener(|this, _, _, cx| {
+                        .child(ui::button("recovery-unlock-cancel", ui::Tone::Neutral, ui::Size::Small).child(tr("Cancel")).on_release(cx.listener(|this, _, _, cx| {
                             close(this);
                             this.backup_password_input.update(cx, |f, cx| f.set_text_quietly("", cx));
                             cx.notify();
@@ -268,8 +269,8 @@ pub fn section(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Recovery key"))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("Your recovery key is the identity you use on servers you join without an account. It is one key for every server, and it is the only copy: nothing on our side can bring it back.")),
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(tr("Recovery key")))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr("Your recovery key is the identity you use on servers you join without an account. It is one key for every server, and it is the only copy: nothing on our side can bring it back."))),
         )
         .child(warning)
         .child(buttons)

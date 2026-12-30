@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -276,13 +278,14 @@ pub struct Staged {
     pub mime: &'static str,
     pub kept: Option<String>,
     pub url: Option<String>,
+    pub voice: Option<gryt_core::voice_note::VoiceNote>,
 }
 
 impl Staged {
     pub fn kept(f: &gryt_core::protocol::Attachment, url: Option<String>) -> Self {
         let name = f.name().to_string();
         let mime = gryt_core::attach_files::mime_for(&name);
-        Self { path: std::path::PathBuf::new(), name, size: f.size.unwrap_or(0), mime, kept: Some(f.file_id.clone()), url }
+        Self { path: std::path::PathBuf::new(), name, size: f.size.unwrap_or(0), mime, kept: Some(f.file_id.clone()), url, voice: None }
     }
 }
 
@@ -468,7 +471,7 @@ impl Composer {
     pub fn thread(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
         let mut it = Self::new(cx, target);
         it.thread = true;
-        it.placeholder = gryt_core::chat_view::THREAD_PLACEHOLDER.into();
+        it.placeholder = tr(gryt_core::chat_view::THREAD_PLACEHOLDER).into();
         it
     }
 
@@ -478,7 +481,7 @@ impl Composer {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             pills: Vec::new(),
-            placeholder: "Message".into(),
+            placeholder: tr("Message").into(),
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -588,7 +591,7 @@ impl Composer {
                 name: "everyone".into(),
                 id: "everyone".into(),
                 kind: Kind::Everyone,
-                hint: Some(gryt_core::mention_bar::EVERYONE_HINT.into()),
+                hint: Some(tr(gryt_core::mention_bar::EVERYONE_HINT).into()),
                 tag: None,
                 colour: None,
             });
@@ -596,7 +599,7 @@ impl Composer {
                 name: "here".into(),
                 id: "here".into(),
                 kind: Kind::Here,
-                hint: Some(gryt_core::mention_bar::HERE_HINT.into()),
+                hint: Some(tr(gryt_core::mention_bar::HERE_HINT).into()),
                 tag: None,
                 colour: None,
             });
@@ -605,7 +608,7 @@ impl Composer {
             name: r.name.clone(),
             id: r.id.clone(),
             kind: Kind::Role,
-            hint: Some("Role".into()),
+            hint: Some(tr("Role").into()),
             tag: None,
             colour: r.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()),
         }));
@@ -1058,10 +1061,12 @@ impl Composer {
         self.replace_text_in_range(None, text, window, cx);
     }
 
+    #[track_caller]
     fn toast(&self, text: String) {
         self.tell(text, crate::toasts::Tone::Bad);
     }
 
+    #[track_caller]
     fn tell(&self, text: String, tone: crate::toasts::Tone) {
         let shared = self.target.lock().expect("active target").shared.clone();
         let mut st = shared.lock().expect("ui state");
@@ -1098,7 +1103,7 @@ impl Composer {
                 continue;
             }
             let mime = gryt_core::attach_files::mime_for(&name);
-            self.staged.push(Staged { path, name, size: meta.len(), mime, kept: None, url: None });
+            self.staged.push(Staged { path, name, size: meta.len(), mime, kept: None, url: None, voice: None });
         }
         cx.notify();
     }
@@ -1328,17 +1333,18 @@ impl Composer {
                 return;
             }
         }
-        let was_composing = {
+        let (was_editing, was_replying) = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
             st.picking_for = None;
             if self.thread {
-                st.chain.as_mut().is_some_and(|c| c.reply.take().is_some())
+                (false, st.chain.as_mut().is_some_and(|c| c.reply.take().is_some()))
             } else {
-                st.editing.take().is_some() | st.replying_to.take().is_some()
+                (st.editing.take().is_some(), st.replying_to.take().is_some())
             }
         };
-        if was_composing || !self.content.is_empty() {
+        // What was written as a reply is still a message.
+        if was_editing || (!was_replying && !self.content.is_empty()) {
             self.content = "".into();
             self.history.clear();
             self.pills.clear();
@@ -1713,6 +1719,10 @@ impl Composer {
         self.select_to(self.word_after(self.cursor()), cx);
     }
 
+    pub fn select_whole(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_all(&SelectAll, window, cx);
+    }
+
     fn select_all(&mut self, _: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
         self.selection_reversed = false;
@@ -1784,11 +1794,11 @@ impl Composer {
             if self.role == Role::Composer && text.encode_utf16().count() > MESSAGE_MAX_LENGTH {
                 let editing = self.target.lock().expect("active target").shared.lock().expect("ui state").editing.is_some();
                 if editing {
-                    return self.toast("Edited messages are limited to 4,000 characters.".into());
+                    return self.toast(tr("Edited messages are limited to 4,000 characters.").into());
                 }
                 match temp_file(LARGE_PASTE_FILE_NAME, text.as_bytes()) {
                     Ok(path) => self.stage(vec![path], cx),
-                    Err(e) => self.toast(format!("Couldn\u{2019}t attach the paste: {e}")),
+                    Err(e) => self.toast(trf!("Couldn\u{2019}t attach the paste: {e}", e)),
                 }
                 return;
             }
@@ -1807,7 +1817,7 @@ impl Composer {
                     let ext = format!("{:?}", image.format).to_lowercase().replace("jpeg", "jpg");
                     match temp_file(&format!("image.{ext}"), &image.bytes) {
                         Ok(path) => paths.push(path),
-                        Err(e) => self.toast(format!("Couldn\u{2019}t attach the picture: {e}")),
+                        Err(e) => self.toast(trf!("Couldn\u{2019}t attach the picture: {e}", e)),
                     }
                 }
                 gpui::ClipboardEntry::String(_) => {}
@@ -2908,6 +2918,12 @@ impl Render for Composer {
             let st = target.shared.lock().expect("ui state");
             st.rate_limited_until.filter(|_| st.editing.is_none()).map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32)
         };
+        let (voice, recorded) = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            let press = self.on_button.clone().filter(|_| !self.thread);
+            (press.is_some() && empty && live && crate::voice_recorder::offered(&st), press.and_then(|p| crate::voice_recorder::bar(&st, p)))
+        };
         let plus_open = !self.thread && self.target.lock().expect("active target").shared.lock().expect("ui state").plus_menu;
         let apple = t::cupertino();
         let s = crate::chat::imessage::scale();
@@ -2915,7 +2931,7 @@ impl Render for Composer {
             div()
                 .id("composer-emoji")
                 .role(gpui::Role::Button)
-                .aria_label("Insert emoji")
+                .aria_label(tr("Insert emoji"))
                 .relative()
                 .flex()
                 .flex_none()
@@ -2947,7 +2963,7 @@ impl Render for Composer {
                 div()
                     .id("composer-plus")
                     .role(gpui::Role::Button)
-                    .aria_label("Add")
+                    .aria_label(tr("Add"))
                     .relative()
                     .child(crate::probe::probe(if self.thread { "thread-plus" } else { crate::plus_menu::TRIGGER }))
                     .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -2979,7 +2995,10 @@ impl Render for Composer {
                         if plus_open { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     )),
             )
-            .child(
+            .child(if let Some(bar) = recorded {
+                emoji = None;
+                bar
+            } else {
                 div()
                     .key_context("GrytComposer")
                     .track_focus(&self.focus_handle)
@@ -3114,8 +3133,32 @@ impl Render for Composer {
                                     this.submit(&Submit, window, cx);
                                 }),
                             )
-                    }))),
-            )
+                    }))
+                    .children(voice.then(|| {
+                        div()
+                            .id("composer-voice")
+                            .role(gpui::Role::Button)
+                            .aria_label(gryt_core::lang::tr("Record a voice message"))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .mt(px(4.0))
+                            .mb(px(5.0))
+                            .mr(px(4.0))
+                            .rounded(px(t::radius_full()))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                            .child(crate::icons::icon(crate::icons::MICROPHONE_FILL, 18.0, t::NEUTRAL_9))
+                            .on_release(cx.listener(|this, _, _, cx| {
+                                if let Some(press) = this.on_button.clone() {
+                                    press("voice:start");
+                                    cx.notify();
+                                }
+                            }))
+                    }))).into_any_element()
+            })
             .children(emoji.take())
             .into_any_element()
     }
@@ -3274,7 +3317,7 @@ pub fn mass_confirm(view: &crate::Shared, cx: &mut Context<crate::Client>) -> Op
     let mut c = Confirm::new(
         "mass-mention",
         ask.title(),
-        "Send and notify",
+        tr("Send and notify"),
         Box::new(move |_, window, cx| {
             let _ = send.update(cx, |this, cx| this.send_mass(thread, window, cx));
         }),

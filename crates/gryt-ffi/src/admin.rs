@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::sync::Mutex;
 
 use gryt_core::member_facts::{RoleSummary, BAN_DURATIONS};
@@ -13,7 +14,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::now_ms;
 
-pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "storage_overview", "server_settings", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
+pub const COMMANDS: &[&str] = &["folder_save", "folder_move", "sidebar_move", "storage_overview", "server_settings", "server_setting", "settings_page", "folder_new", "folder_name", "folder_place", "folder_delete", "report_resolve", "user_report_resolve", "join_request_decide", "bot_policy", "bot_tick", "bot_create", "bot_token_seen", "bot_approve", "bot_decline", "bot_revoke", "invites", "invite_create", "invite_revoke", "bans", "unban", "member_actions", "kick", "ban", "server_mute", "server_deafen", "voice_disconnect", "report_user", "member_roles", "member_role"];
 
 pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, command: &Value) -> Option<Value> {
     let text = |key: &str| command.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -26,7 +27,7 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
     let kind = command["type"].as_str().unwrap_or_default();
     let refuse = |what: &str| Some(json!({ "type": "error", "message": format!("{kind} needs {what}") }));
     match (kind, text("server_user_id")) {
-        ("folder_save" | "folder_move", _) => {
+        ("folder_save" | "folder_move" | "sidebar_move", _) => {
             let st = state.lock().expect("state");
             match super::sidebar::edit(&st, command) {
                 Some(c) => send(c),
@@ -37,9 +38,23 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
             if can_view_storage(&state.lock().expect("state")) {
                 send(Command::StorageOverview)
             } else {
-                Some(json!({ "type": "storage_error", "message": "Manage server permission required." }))
+                Some(json!({ "type": "storage_error", "message": tr("Manage server permission required.") }))
             }
         }
+        ("server_setting", _) => match crate::settings_form::save(&mut state.lock().expect("state"), command["key"].as_str().unwrap_or_default(), &command["value"]) {
+            Ok(Some(save)) => send(save),
+            Ok(None) => None,
+            Err(message) => Some(json!({ "type": "chat_error", "message": message })),
+        },
+        ("settings_page", _) if command["value"] == "folders" => Some(crate::folders::view(&state.lock().expect("state"))),
+        (kind, _) if crate::folders::COMMANDS.contains(&kind) => crate::folders::change(&state.lock().expect("state"), command).map_or_else(|| Some(json!({ "type": "chat_error", "message": tr("That folder couldn\u{2019}t be changed. Your role may not allow it.") })), send),
+        ("settings_page", _) => crate::moderation_pages::load(command["value"].as_str().unwrap_or_default()).map_or_else(|| refuse("a page"), send),
+        ("bot_create", _) if field("value").trim().is_empty() => Some(json!({ "type": "chat_error", "message": tr(gryt_core::bots::NAME_LABEL) })),
+        ("bot_tick" | "bot_token_seen", _) => crate::moderation_pages::tick(&mut state.lock().expect("state"), command),
+        ("report_resolve" | "user_report_resolve" | "join_request_decide" | "bot_policy" | "bot_create" | "bot_approve" | "bot_decline" | "bot_revoke", _) => match crate::moderation_pages::decide(&state.lock().expect("state"), command) {
+            Some(c) => send(c),
+            None => Some(json!({ "type": "chat_error", "message": tr("Somebody has already answered that one.") })),
+        },
         ("server_settings", _) => send(Command::GetServerSettings),
         ("invites", _) => {
             let _ = commands.send(Command::ListRoleDefinitions);
@@ -87,7 +102,7 @@ pub fn handle(commands: &UnboundedSender<Command>, state: &Mutex<ServerState>, c
     }
 }
 
-fn holds(st: &ServerState, permission: &str) -> bool {
+pub fn holds(st: &ServerState, permission: &str) -> bool {
     st.permissions.iter().any(|p| p == permission)
 }
 
@@ -101,7 +116,7 @@ pub fn storage_overview(overview: &gryt_core::storage::Overview) -> Value {
         .map(|(kind, bytes)| json!({"label": storage::kind_label(kind), "size": size(bytes)})).collect();
     let channels: Vec<_> = overview.channels.iter()
         .map(|c| json!({"label": storage::channel_label(c), "size": size(c.bytes), "files": c.files})).collect();
-    json!({"type": "storage_overview", "used": size(overview.used), "limit": overview.limit.map(size), "kinds": kinds, "channels": channels})
+    json!({"type": "storage_overview", "used": size(overview.used), "limit": overview.limit.map(size), "kinds": kinds, "channels": channels, "page": crate::moderation_pages::storage(overview)})
 }
 
 pub fn rights(st: &ServerState) -> Value {
@@ -110,12 +125,22 @@ pub fn rights(st: &ServerState) -> Value {
         .iter()
         .map(|t| json!({ "value": t.value, "label": t.label, "pages": ss::pages(st.permissions_known, &has, t).iter().map(|p| json!({ "value": p.value, "label": p.label })).collect::<Vec<_>>() }))
         .collect();
-    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs })
+    json!({ "type": "rights", "role": st.role, "owner": st.is_owner, "permissions": st.permissions_known.then_some(&st.permissions), "tabs": tabs, "forms": crate::moderation_pages::rows(st), "agree_first": st.agree_first.as_ref().map(|g| json!({ "channel_id": g.channel_id, "page_id": g.page_id })) })
 }
 
-pub fn settings(st: &ServerState, host: &str, saved: bool) -> Value {
+// What the server's name stands on: its banner, or its own colour with a readable ink.
+fn look(o: &gryt_session::state::Overview, host: &str, secure: bool) -> Value {
+    let root = format!("{}://{host}", if secure { "https" } else { "http" });
+    let version = o.banner.clone().flatten();
+    let video = version.as_deref().filter(|v| gryt_core::server_overview::art_is_video(v)).map(|v| format!("{root}/banner/video?v={v}"));
+    let colour = o.banner_colour.as_deref().filter(|_| version.is_none()).and_then(gryt_core::links::parse_hex).map(|c| format!("#{c:06x}"));
+    let ink = colour.as_deref().map(gryt_core::theme::editor::readable_on);
+    json!({ "banner": version.map(|v| format!("{root}/banner?v={v}")), "video": video, "colour": colour, "ink": ink })
+}
+
+pub fn settings(st: &ServerState, host: &str, secure: bool, saved: bool) -> Value {
     let o = &st.overview;
-    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None) })
+    json!({ "type": "server_settings", "saved": saved, "name": o.display_name, "description": o.description, "system_channel": o.system_channel, "message_count": o.message_count, "join": o.join.as_str(), "link": inv::invite_link(host, None), "look": look(o, host, secure), "pages": crate::settings_form::pages(st, &format!("{}://{host}", if secure { "https" } else { "http" })) })
 }
 
 pub fn invites(st: &ServerState, host: &str) -> Value {
@@ -125,7 +150,7 @@ pub fn invites(st: &ServerState, host: &str) -> Value {
         .iter()
         .map(|i| json!({ "code": i.code, "line": inv::uses_line(i, stamp_ms(i.expires_at.as_ref()), now), "note": i.note, "revoked": i.revoked, "link": inv::invite_link(host, Some(&i.code)) }))
         .collect();
-    let intro = if st.overview.join == JoinPolicy::Open { inv::INTRO_OPEN } else { inv::INTRO_INVITE_ONLY };
+    let intro = if st.overview.join == JoinPolicy::Open { tr(inv::INTRO_OPEN) } else { tr(inv::INTRO_INVITE_ONLY) };
     let roles: Vec<Value> = st.invite_roles.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
     json!({ "type": "invites", "intro": intro, "invites": invites, "roles": roles })
 }
@@ -250,5 +275,18 @@ mod tests {
         assert_eq!((payload["maxUses"].clone(), payload["customCode"].clone()), (json!(1000), json!("hithere")));
         assert_eq!(handle(&tx, &st, &json!({ "type": "report_user", "server_user_id": "bo", "reason": "   " })).unwrap()["type"], "error");
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_banner_hides_the_colour_and_only_a_moving_one_has_a_video() {
+        let mut o = gryt_session::state::Overview { banner_colour: Some("#FFEE88".into()), ..Default::default() };
+        let plain = super::look(&o, "h", true);
+        assert_eq!((plain["colour"].as_str(), plain["banner"].is_null()), (Some("#ffee88"), true));
+        assert!(plain["ink"].is_string());
+        o.banner = Some(Some("7".into()));
+        let still = super::look(&o, "h", false);
+        assert_eq!((still["banner"].as_str(), still["video"].is_null(), still["colour"].is_null()), (Some("http://h/banner?v=7"), true, true));
+        o.banner = Some(Some("8-video".into()));
+        assert_eq!(super::look(&o, "h", true)["video"], "https://h/banner/video?v=8-video");
     }
 }

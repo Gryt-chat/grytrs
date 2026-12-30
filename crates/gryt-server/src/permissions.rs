@@ -13,7 +13,8 @@ pub type Permission = &'static str;
 pub const PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "send_direct_messages", "create_groups", "edit_own_messages",
     "delete_own_messages", "attach_files", "add_reactions", "use_external_emojis", "report_messages",
-    "use_link_previews", "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "start_calls",
+    "use_link_previews", "mention_everyone", "join_voice", "speak", "share_video", "share_screen", "open_private_browser",
+    "open_public_browser", "join_browser", "start_calls",
     "change_nickname", "set_activity", "change_avatar", "upload_avatar_image", "upload_banner_image",
     "view_members", "create_invite", "manage_invites", "manage_messages", "kick_members", "ban_members",
     "view_bans", "mute_members", "deafen_members", "disconnect_members", "view_reports", "manage_reports",
@@ -25,7 +26,7 @@ pub const PERMISSIONS: &[Permission] = &[
 pub const CHANNEL_PERMISSIONS: &[Permission] = &[
     "read_messages", "send_messages", "edit_own_messages", "delete_own_messages", "attach_files",
     "add_reactions", "report_messages", "use_link_previews", "mention_everyone", "manage_messages",
-    "join_voice", "speak", "share_video", "share_screen",
+    "join_voice", "speak", "share_video", "share_screen", "open_private_browser", "open_public_browser", "join_browser",
 ];
 
 pub const OWNER_ROLE_ID: &str = "owner";
@@ -47,13 +48,15 @@ pub struct Standing {
     pub rank: i64,
     pub permissions: Vec<Permission>,
     pub is_owner: bool,
+    // Made or claimed the server. Only they choose the other owners, and nobody acts on them.
+    pub is_main_owner: bool,
     // Rules they haven't agreed to yet. Until then `HELD_BACK` is off, whatever a role says.
     pub gate: Option<crate::readme::Gate>,
 }
 
 impl Standing {
     fn none() -> Self {
-        Self { role_id: FALLBACK_ROLE_ID.into(), role_ids: vec![FALLBACK_ROLE_ID.into()], rank: 0, permissions: Vec::new(), is_owner: false, gate: None }
+        Self { role_id: FALLBACK_ROLE_ID.into(), role_ids: vec![FALLBACK_ROLE_ID.into()], rank: 0, permissions: Vec::new(), is_owner: false, is_main_owner: false, gate: None }
     }
 
     pub fn has(&self, p: &str) -> bool {
@@ -78,6 +81,10 @@ pub fn effective_standing(db: &Connection, server_user_id: &str, gryt_user_id: O
 }
 
 // A failed read counts as outranking everyone, so a kick or ban is refused rather than let through.
+pub(crate) fn owns(db: &Connection, p: &crate::auth::tokens::TokenPayload) -> bool {
+    effective_standing(db, &p.server_user_id, Some(&p.gryt_user_id)).is_owner
+}
+
 pub(crate) fn rank_of(db: &Connection, server_user_id: &str) -> i64 {
     compute(db, server_user_id, None).map_or(i64::MAX, |s| s.rank)
 }
@@ -89,7 +96,7 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
     };
     if subject.starts_with(BOT_SUB_PREFIX) {
         return Ok(match roles::bot_grant(db, &subject)? {
-            Some(b) if b.approved => Standing { role_id: BOT_ROLE_ID.into(), role_ids: vec![BOT_ROLE_ID.into()], rank: b.rank, permissions: b.granted, is_owner: false, gate: None },
+            Some(b) if b.approved => Standing { role_id: BOT_ROLE_ID.into(), role_ids: vec![BOT_ROLE_ID.into()], rank: b.rank, permissions: b.granted, is_owner: false, is_main_owner: false, gate: None },
             _ => Standing::none(),
         });
     }
@@ -100,7 +107,7 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
     if subject_id.is_none() && owner.is_some() {
         subject_id = gryt_id_of(db, server_user_id)?;
     }
-    let is_owner = owner.is_some() && subject_id.as_deref().is_some_and(|s| !s.is_empty()) && owner == subject_id;
+    let is_main_owner = owner.is_some() && subject_id.as_deref().is_some_and(|s| !s.is_empty()) && owner == subject_id;
 
     let mut role_ids = Vec::new();
     for r in members::member_roles(db, server_user_id)? {
@@ -108,7 +115,7 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
             role_ids.push(r);
         }
     }
-    if is_owner && !role_ids.iter().any(|r| r == OWNER_ROLE_ID) {
+    if is_main_owner && !role_ids.iter().any(|r| r == OWNER_ROLE_ID) {
         role_ids.insert(0, OWNER_ROLE_ID.into());
     }
     if role_ids.is_empty() {
@@ -126,8 +133,8 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
         }
     }
     if defs.is_empty() {
-        if is_owner {
-            return Ok(Standing { role_id: OWNER_ROLE_ID.into(), role_ids: vec![OWNER_ROLE_ID.into()], rank: 9007199254740991, permissions: PERMISSIONS.to_vec(), is_owner: true, gate: None });
+        if is_main_owner {
+            return Ok(Standing { role_id: OWNER_ROLE_ID.into(), role_ids: vec![OWNER_ROLE_ID.into()], rank: 9007199254740991, permissions: PERMISSIONS.to_vec(), is_owner: true, is_main_owner: true, gate: None });
         }
         return Ok(Standing::none());
     }
@@ -143,7 +150,8 @@ fn compute(db: &Connection, server_user_id: &str, gryt_user_id: Option<&str>) ->
         role_ids: defs.iter().map(|d| d.role_id.clone()).collect(),
         rank: defs.iter().map(|d| d.rank).max().unwrap(),
         permissions,
-        is_owner,
+        is_owner: is_main_owner || role_ids.iter().any(|r| r == OWNER_ROLE_ID),
+        is_main_owner,
         gate: None,
     };
     st.gate = crate::readme::gate(db, server_user_id, &st)?;
@@ -280,6 +288,19 @@ mod tests {
 
     use serde_json::{Value, json};
 
+    // The corpora come from the TS server, which has no browser.
+    fn as_ts(held: &[super::Permission]) -> Vec<super::Permission> {
+        held.iter().copied().filter(|p| !p.ends_with("_browser")).collect()
+    }
+
+    #[test]
+    fn every_permission_has_a_label_and_a_group() {
+        use gryt_core::permission_labels::{GROUPS, LABELS};
+        for p in super::PERMISSIONS {
+            assert!(LABELS.iter().any(|l| l.0 == *p) && GROUPS.iter().any(|g| g.2.contains(p)), "{p}");
+        }
+    }
+
     #[test]
     fn standing_matches_ts_step_by_step() {
         let d: Value = serde_json::from_str(include_str!("standing_corpus.json")).unwrap();
@@ -293,7 +314,7 @@ mod tests {
             }
             let sid = s["serverUserId"].as_str().unwrap();
             let st = super::effective_standing(&db, sid, s["grytUserId"].as_str());
-            let got = json!({ "roleId": st.role_id, "roleIds": st.role_ids, "rank": st.rank, "permissions": st.permissions, "isOwner": st.is_owner });
+            let got = json!({ "roleId": st.role_id, "roleIds": st.role_ids, "rank": st.rank, "permissions": as_ts(&st.permissions), "isOwner": st.is_main_owner });
             assert_eq!(got, s["standing"], "{sid} {:?}", s["grytUserId"]);
         }
     }
@@ -331,7 +352,8 @@ mod tests {
         for p in d["people"].as_array().unwrap() {
             let (sid, gryt) = (p["sid"].as_str(), p["gryt"].as_str());
             let held = super::channel_permissions_by_channel(&db, sid, gryt);
-            assert_eq!(json!(held), p["held"], "{sid:?} held");
+            let as_ts: Vec<_> = held.iter().map(|(id, l)| (id, as_ts(l))).collect();
+            assert_eq!(json!(as_ts), p["held"], "{sid:?} held");
             let keep = super::keeps_empty_folders(&db, sid, gryt);
             assert_eq!(json!(keep), p["keep"], "{sid:?} keep");
             let may: Vec<bool> = asks.iter().map(|a| {

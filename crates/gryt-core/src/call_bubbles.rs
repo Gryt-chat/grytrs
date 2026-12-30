@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use std::collections::{HashMap, HashSet};
 
 pub const BUBBLE_MS: i64 = 10_000;
@@ -43,7 +45,7 @@ pub struct Recent {
 
 impl Recent {
     pub fn remember(&mut self, message_id: &str, nickname: Option<&str>, text: &str) {
-        let line = format!("{}: {text}", nickname.unwrap_or("Someone"));
+        let line = format!("{}: {text}", nickname.unwrap_or(tr("Someone")));
         if self.lines.insert(message_id.to_string(), line).is_none() {
             self.order.push(message_id.to_string());
         }
@@ -171,7 +173,7 @@ pub const ACTIONS: [(&str, &str); 3] = [
 ];
 
 pub fn card_line(host: &str) -> String {
-    format!("{host} \u{b7} opens in the chat")
+    trf!("{host} \u{b7} opens in the chat", host)
 }
 
 #[cfg(test)]

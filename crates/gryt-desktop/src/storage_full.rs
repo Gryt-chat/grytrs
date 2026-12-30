@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -55,12 +56,12 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .when(view.role == "owner", |d| {
                 let url = sg::upgrade_url(&host);
-                d.child(ui::button("storage-full-upgrade", ui::Tone::Primary, ui::Size::Medium).child(sg::UPGRADE).on_release(
+                d.child(ui::button("storage-full-upgrade", ui::Tone::Primary, ui::Size::Medium).child(tr(sg::UPGRADE)).on_release(
                     cx.listener(move |_, _, _, cx| cx.open_url(&url)),
                 ))
             })
             .child(
-                ui::button("storage-full-free", ui::Tone::Neutral, ui::Size::Medium).bg(rgb(t::NEUTRAL_4)).child(sg::FREE_UP).on_release(
+                ui::button("storage-full-free", ui::Tone::Neutral, ui::Size::Medium).bg(rgb(t::NEUTRAL_4)).child(tr(sg::FREE_UP)).on_release(
                     cx.listener(|this, _, _, cx| {
                         this.open_server_settings("storage", cx);
                         cx.notify();

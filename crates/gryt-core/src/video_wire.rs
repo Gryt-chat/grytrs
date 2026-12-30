@@ -44,6 +44,10 @@ impl Codec {
 
 pub const AUDIO_TRACK: u8 = 0x80;
 
+pub fn is_picture(b: &[u8]) -> bool {
+    b[0] == VERSION && b[2] & AUDIO_TRACK == 0
+}
+
 // The engine keys a stream by one u32: top bit apart from voice ids, then the window's track, then the sender's low 24 bits.
 pub fn share_audio_id(sender: u32, track: u8) -> u32 {
     0x8000_0000 | u32::from(track & !AUDIO_TRACK) << 24 | sender & 0x00ff_ffff

@@ -144,14 +144,14 @@ final class Accounts {
     }
 
     private func add(_ id: String, signedOut: Bool = false, saying text: String? = nil) {
-        change(to: "your new account", saying: text) {
+        change(to: tr("your new account"), saying: text) {
             try AccountList.ask("add", id: id, signedOut: signedOut)
             try AccountList.ask("use", id: id)
         }
     }
 
     func addGuest() {
-        do { add(try make()) } catch { shell?.show("Couldn't make the account: \(error.localizedDescription)") }
+        do { add(try make()) } catch { shell?.show(trf("Couldn't make the account: {e}", ["e": error.localizedDescription])) }
     }
 
     // The new account signs in on its own storage and is only listed once that worked, so a sign-in you leave adds nothing.
@@ -173,7 +173,7 @@ final class Accounts {
                 }
             }
         } catch {
-            shell.show("Couldn't make the account: \(error.localizedDescription)")
+            shell.show(trf("Couldn't make the account: {e}", ["e": error.localizedDescription]))
         }
     }
 
@@ -233,7 +233,7 @@ struct Switching: View {
     var body: some View {
         VStack(spacing: 16) {
             ProgressView()
-            Text("Switching to \(name)…").font(Theme.font(16)).foregroundStyle(Theme.text)
+            Text(trf("Switching to {name}…", ["name": name])).font(Theme.font(16)).foregroundStyle(Theme.text)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg.ignoresSafeArea())
@@ -254,13 +254,13 @@ struct AccountsScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            YouHeader(title: "Switch account")
+            YouHeader(title: tr("Switch account"))
             ScrollView {
                 VStack(spacing: 16) {
-                    YouGroup("On this phone") {
+                    YouGroup(tr("On this phone")) {
                         ForEach(accounts.list?.accounts ?? []) { AccountRow(entry: $0, pick: pick, remove: { removing = $0 }) }
                     }
-                    GrytButton(title: "Add account", tone: .neutral, wide: true, icon: .plusBold) { ask("Continue") { adding = true } }
+                    GrytButton(title: tr("Add account"), tone: .neutral, wide: true, icon: .plusBold) { ask(tr("Continue")) { adding = true } }
                 }
                 .padding(16)
                 .padding(.bottom, TabBar.space + 40)
@@ -268,30 +268,30 @@ struct AccountsScreen: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .alert("Leave the call?", isPresented: Binding { leavingCall != nil } set: { if !$0 { leavingCall = nil } }, presenting: leavingCall) { leaving in
-            Button("Stay", role: .cancel) {}
+        .alert(tr("Leave the call?"), isPresented: Binding { leavingCall != nil } set: { if !$0 { leavingCall = nil } }, presenting: leavingCall) { leaving in
+            Button(tr("Stay"), role: .cancel) {}
             Button(leaving.label, action: leaving.go)
         } message: { _ in
-            Text("You leave the call when you switch to another account.")
+            Text(tr("You leave the call when you switch to another account."))
         }
-        .alert("Remove \(removing?.name ?? "")?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, presenting: removing) { entry in
-            Button("Cancel", role: .cancel) {}
-            Button("Show the words") { pick(entry, "words") }
-            Button("Remove", role: .destructive) { accounts.remove(entry) }
+        .alert(trf("Remove {name}?", ["name": removing?.name ?? ""]), isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, presenting: removing) { entry in
+            Button(tr("Cancel"), role: .cancel) {}
+            Button(tr("Show the words")) { pick(entry, "words") }
+            Button(tr("Remove"), role: .destructive) { accounts.remove(entry) }
         } message: { entry in
             Text(entry.beforeRemoving)
         }
-        .confirmationDialog("Add account", isPresented: $adding, titleVisibility: .visible) {
-            Button("Sign in") { accounts.addSignedIn(register: false) }
-            Button("Create account") { accounts.addSignedIn(register: true) }
-            Button("Use without an account") { accounts.addGuest() }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog(tr("Add account"), isPresented: $adding, titleVisibility: .visible) {
+            Button(tr("Sign in")) { accounts.addSignedIn(register: false) }
+            Button(tr("Create account")) { accounts.addSignedIn(register: true) }
+            Button(tr("Use without an account")) { accounts.addGuest() }
+            Button(tr("Cancel"), role: .cancel) {}
         }
     }
 
     private func pick(_ entry: AccountList.Entry, _ then: String?) {
         if entry.inUse { return accounts.use(entry, then: then) }
-        ask("Leave and switch") { accounts.use(entry, then: then) }
+        ask(tr("Leave and switch")) { accounts.use(entry, then: then) }
     }
 
     private func ask(_ label: String, _ go: @escaping () -> Void) {
@@ -314,7 +314,7 @@ private struct AccountRow: View {
                     if entry.inUse { Avatar(size: 40, image: shell.owl, picture: shell.picture) } else { Avatar(size: 40, image: face, picture: face == nil ? owl : nil) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.name).font(Theme.font(16, 500)).foregroundStyle(Theme.text)
-                        Text(entry.line).font(Theme.font(13)).foregroundStyle(Theme.muted)
+                        Text(tr(entry.line)).font(Theme.font(13)).foregroundStyle(Theme.muted)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
@@ -324,15 +324,15 @@ private struct AccountRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPress())
-            .accessibilityLabel(entry.inUse ? "\(entry.name), in use" : entry.name)
-            .accessibilityValue(entry.line)
+            .accessibilityLabel(entry.inUse ? trf("{name}, in use", ["name": entry.name]) : entry.name)
+            .accessibilityValue(tr(entry.line))
             Menu {
-                if entry.signedIn { Button("Sign out") { accounts.signOut(entry) } } else { Button("Sign in") { pick(entry, "sign-in") } }
-                Button("Remove from this phone", role: .destructive) { remove(entry) }
+                if entry.signedIn { Button(tr("Sign out")) { accounts.signOut(entry) } } else { Button(tr("Sign in")) { pick(entry, "sign-in") } }
+                Button(tr("Remove from this phone"), role: .destructive) { remove(entry) }
             } label: {
                 IconView(.dotsThreeVerticalBold, size: 20, color: Theme.muted).frame(width: 48, height: 48).contentShape(Rectangle())
             }
-            .accessibilityLabel("More for \(entry.name)")
+            .accessibilityLabel(trf("More for {name}", ["name": entry.name]))
         }
         .onAppear { face = DeviceStorage.of(entry.id).face.flatMap(UIImage.init(data:)) }
     }

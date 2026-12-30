@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 #[derive(Debug)]
 pub struct Response {
@@ -316,7 +315,7 @@ async fn send_once(
 ) -> Result<Response, Error> {
     let parts = split(url)?;
     let head = request(method, parts.authority, parts.path, bearer, body, extra);
-    let socket = within(CONNECT, TcpStream::connect((parts.host, parts.port))).await?;
+    let socket = within(CONNECT, crate::dial::connect(parts.host, parts.port)).await?;
     let mut raw = Vec::new();
     if parts.secure {
         let name = rustls::pki_types::ServerName::try_from(parts.host.to_string()).map_err(err)?;

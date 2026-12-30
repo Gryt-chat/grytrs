@@ -1,3 +1,5 @@
+use crate::lang::tr;
+use crate::trf;
 use curve25519_dalek::edwards::EdwardsPoint;
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use curve25519_dalek::scalar::Scalar;
@@ -26,7 +28,7 @@ const P_MINUS_ONE: [u8; 32] = {
 fn prefixed(out: &mut Vec<u8>, value: &str, width: usize, what: &str) -> Result<(), String> {
     let len = value.len();
     if len == 0 || len >= 1 << (8 * width) {
-        return Err(format!("A binding's {what} is empty or too long."));
+        return Err(trf!("A binding's {what} is empty or too long.", what));
     }
     out.extend_from_slice(&(len as u16).to_be_bytes()[2 - width..]);
     out.extend_from_slice(value.as_bytes());
@@ -35,7 +37,7 @@ fn prefixed(out: &mut Vec<u8>, value: &str, width: usize, what: &str) -> Result<
 
 pub fn message(context: &str, scope: &str, sub: &str, thumbprint: &str, iat: f64, prev: Option<&str>) -> Result<Vec<u8>, String> {
     if !(0.0..=9_007_199_254_740_991.0).contains(&iat) || iat.fract() != 0.0 {
-        return Err("A binding's time is a whole number of seconds.".into());
+        return Err(tr("A binding's time is a whole number of seconds.").into());
     }
     let mut out = context.as_bytes().to_vec();
     prefixed(&mut out, scope, 2, "scope")?;
@@ -100,22 +102,22 @@ pub fn check(payload: &Value, context: &str, thumbprint: &str, member: Option<&s
         return Ok(false);
     }
     let (Some(Value::String(sub)), Some(Value::String(pop))) = (sub, pop) else {
-        return Err("That binding names a member without a proof, or the other way round.".into());
+        return Err(tr("That binding names a member without a proof, or the other way round.").into());
     };
     if member.is_some_and(|m| m != sub) {
-        return Err("That binding was signed for a different member.".into());
+        return Err(tr("That binding was signed for a different member.").into());
     }
     let scope = payload.get("scope").and_then(Value::as_str).unwrap_or_default();
     let iat = payload.get("iat").and_then(Value::as_f64).unwrap_or(-1.0);
     let prev = match payload.get("prev") {
         None => None,
         Some(Value::String(p)) => Some(p.as_str()),
-        Some(_) => return Err("That binding's previous member id isn't text.".into()),
+        Some(_) => return Err(tr("That binding's previous member id isn't text.").into()),
     };
     let message = message(context, scope, sub, thumbprint, iat, prev)?;
-    let signature = base64url_decode(pop).ok_or("Not base64url")?;
+    let signature = base64url_decode(pop).ok_or(tr("Not base64url"))?;
     if !verify(&message, &signature) {
-        return Err("That binding's proof of possession does not check out.".into());
+        return Err(tr("That binding's proof of possession does not check out.").into());
     }
     Ok(member.is_some())
 }

@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::pairing::{alert, Severity};
 use crate::{icons, theme as t, ui, Client, Shared};
@@ -126,7 +127,7 @@ fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut
 
 pub fn copy_code(id: &'static str, size: ui::Size, code: String, view: &Shared, cx: &mut Context<Client>) -> crate::fade::Fade {
     let copied = view.linking.copied.as_deref() == Some(code.as_str());
-    let (icon, label) = if copied { (icons::CHECK_BOLD, p::LINK_CODE_COPIED) } else { (icons::COPY_FILL, p::LINK_COPY_CODE) };
+    let (icon, label) = if copied { (icons::CHECK_BOLD, tr(p::LINK_CODE_COPIED)) } else { (icons::COPY_FILL, tr(p::LINK_COPY_CODE)) };
     ui::button(id, ui::Tone::Primary, size).child(icons::icon(icon, 18.0, t::ON_ACCENT)).child(ui::lift(label)).on_release(cx.listener(move |this, _, _, cx| {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
         edit(this, |s| s.copied = Some(code.clone()));
@@ -184,13 +185,13 @@ pub fn code_screen(link: Option<&NewDevice>, again: impl Fn(&mut Client) + 'stat
         .p_1()
         .rounded_full()
         .bg(rgb(t::BG))
-        .child(where_tab("code-computer", icons::MONITOR_FILL, p::ON_COMPUTER, false, cx))
-        .child(where_tab("code-phone", icons::DEVICE_MOBILE_FILL, p::ON_PHONE, true, cx));
+        .child(where_tab("code-computer", icons::MONITOR_FILL, tr(p::ON_COMPUTER), false, cx))
+        .child(where_tab("code-phone", icons::DEVICE_MOBILE_FILL, tr(p::ON_PHONE), true, cx));
     let middle: AnyElement = match link {
         Some(NewDevice::Showing { qr, .. }) if phone => col(16.0)
             .items_center()
             .child(qr_code_sized(&p::link_url(qr), 232.0))
-            .child(div().text_size(px(15.0)).text_color(rgb(t::MUTED)).child(p::SCAN))
+            .child(div().text_size(px(15.0)).text_color(rgb(t::MUTED)).child(tr(p::SCAN)))
             .into_any_element(),
         Some(NewDevice::Showing { code, .. }) => {
             let halves = code.split('-').map(|half| div().child(half.to_string())).collect::<Vec<_>>();
@@ -200,7 +201,7 @@ pub fn code_screen(link: Option<&NewDevice>, again: impl Fn(&mut Client) + 'stat
                 .child(copy_code("code-copy", ui::Size::Large, code.clone(), view, cx).w_full())
                 .into_any_element()
         }
-        Some(NewDevice::Ended(_)) => div().flex().justify_center().py_6().child(button("code-again", ui::Tone::Primary, ui::Size::Large, p::SIGN_IN_NEW_CODE, again, cx)).into_any_element(),
+        Some(NewDevice::Ended(_)) => div().flex().justify_center().py_6().child(button("code-again", ui::Tone::Primary, ui::Size::Large, tr(p::SIGN_IN_NEW_CODE), again, cx)).into_any_element(),
         _ => div().flex().justify_center().py_6().child(ui::spinner("code-spinner", 24.0)).into_any_element(),
     };
     let renewed = matches!(link, Some(NewDevice::Showing { renewed: true, .. }));
@@ -210,9 +211,9 @@ pub fn code_screen(link: Option<&NewDevice>, again: impl Fn(&mut Client) + 'stat
         .items_center()
         .min_h(px(32.0))
         .child(side())
-        .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::spinner("code-waiting", 14.0)).child(p::CODE_WAITING))
+        .child(div().flex().items_center().gap_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::spinner("code-waiting", 14.0)).child(tr(p::CODE_WAITING)))
         .child(side().justify_end().children(other_ways));
-    col(24.0).child(tabs).child(middle).children(renewed.then(|| muted_xs(p::LINK_RENEWED).text_center())).child(foot)
+    col(24.0).child(tabs).child(middle).children(renewed.then(|| muted_xs(tr(p::LINK_RENEWED)).text_center())).child(foot)
 }
 
 fn waiting(id: &'static str, text: impl Into<gpui::SharedString>) -> AnyElement {
@@ -264,8 +265,8 @@ fn keep_open() -> gpui::Div {
         .child(
             col(2.0)
                 .min_w(px(0.0))
-                .child(div().text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ps::KEEP_OPEN_TITLE))
-                .child(div().text_size(px(t::TEXT_SM)).child(ps::KEEP_OPEN)),
+                .child(div().text_size(px(16.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tr(ps::KEEP_OPEN_TITLE)))
+                .child(div().text_size(px(t::TEXT_SM)).child(tr(ps::KEEP_OPEN))),
         )
 }
 
@@ -301,10 +302,10 @@ fn steps(view: &Shared) -> gpui::Div {
 
 pub fn still_linking(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let ask = view.linking.asking?;
-    let go = if ask == Ask::Quit { ps::QUIT_ANYWAY } else { ps::STOP };
-    let body = col(16.0).mt_3().child(div().text_size(px(t::TEXT_SM)).child(ps::STOP_BODY)).child(
+    let go = if ask == Ask::Quit { tr(ps::QUIT_ANYWAY) } else { tr(ps::STOP) };
+    let body = col(16.0).mt_3().child(div().text_size(px(t::TEXT_SM)).child(tr(ps::STOP_BODY))).child(
         row()
-            .child(button("still-linking-stay", ui::Tone::Primary, ui::Size::Medium, ps::QUIT_STAY, |c| edit(c, |s| s.asking = None), cx))
+            .child(button("still-linking-stay", ui::Tone::Primary, ui::Size::Medium, tr(ps::QUIT_STAY), |c| edit(c, |s| s.asking = None), cx))
             .child(ui::button("still-linking-go", ui::Tone::Neutral, ui::Size::Medium).child(ui::lift(go)).on_release(cx.listener(move |c, _, _, cx| {
                 if ask == Ask::Quit {
                     crate::tray::stop();
@@ -316,7 +317,7 @@ pub fn still_linking(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEleme
                 cx.notify();
             }))),
     );
-    Some(backdrop("still-linking", popup(400.0).child(title(ps::QUIT_TITLE)).child(body)))
+    Some(backdrop("still-linking", popup(400.0).child(title(tr(ps::QUIT_TITLE))).child(body)))
 }
 
 // Brings the question up in the window once something tried to quit.
@@ -385,7 +386,7 @@ pub fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut 
     let on_escape = close.clone();
     crate::confirm_dialog::escape_closes(cx, move |c, _, _| on_escape(c));
     let x = ui::icon_button(gpui::SharedString::from(format!("{id}-x")), ui::Tone::Ghost, ui::Size::Small)
-        .aria_label("Close")
+        .aria_label(tr("Close"))
         .absolute()
         .top_3()
         .right_3()
@@ -419,31 +420,31 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let state = view.linking.link.clone()?;
     let replaces = view.linking.replaces;
     let heading = match state {
-        NewDevice::Showing { .. } => p::CODE_TITLE.to_string(),
-        NewDevice::Comparing { .. } => p::LINK_COMPARING_TITLE.to_string(),
+        NewDevice::Showing { .. } => tr(p::CODE_TITLE).to_string(),
+        NewDevice::Comparing { .. } => tr(p::LINK_COMPARING_TITLE).to_string(),
         NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false } => ps::heading(None, false),
         NewDevice::Linked { done: true } => ps::heading(None, true),
-        _ => p::LINK_TITLE.to_string(),
+        _ => tr(p::LINK_TITLE).to_string(),
     };
     let running = matches!(state, NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false });
     let start = |c: &mut Client| crate::pairing_run::start_link(c);
     let body: AnyElement = match state {
         NewDevice::Warn => col(12.0)
-            .child(alert(Severity::Warning, p::LINK_WARN))
-            .child(row().child(small("link-anyway", ui::Tone::Primary, p::LINK_ANYWAY, start, cx)).child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)))
+            .child(alert(Severity::Warning, tr(p::LINK_WARN)))
+            .child(row().child(small("link-anyway", ui::Tone::Primary, tr(p::LINK_ANYWAY), start, cx)).child(small("link-cancel", ui::Tone::Neutral, tr(p::CANCEL), close_link, cx)))
             .into_any_element(),
-        NewDevice::Opening => waiting("link-opening", p::LINK_GETTING),
+        NewDevice::Opening => waiting("link-opening", tr(p::LINK_GETTING)),
         showing @ NewDevice::Showing { .. } => code_screen(Some(&showing), start, None, view, cx).into_any_element(),
         NewDevice::Comparing { emoji, deadline, matched } => col(16.0)
-            .child(description(p::LINK_COMPARE))
+            .child(description(tr(p::LINK_COMPARE)))
             .child(emoji_row(&emoji))
             .child(muted_xs(p::seconds_left_text(p::seconds_left(Some(deadline), crate::now_ms()))))
-            .children(matched.then(|| waiting("link-matched", p::LINK_WAITING)))
+            .children(matched.then(|| waiting("link-matched", tr(p::LINK_WAITING))))
             .child(
                 row()
-                    .children((!matched).then(|| small("link-match", ui::Tone::Primary, p::LINK_MATCH, crate::pairing_run::link_matched, cx)))
-                    .child(small("link-mismatch", ui::Tone::Danger, p::LINK_MISMATCH, |_| crate::pairing_run::stop_link("mismatch"), cx))
-                    .child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)),
+                    .children((!matched).then(|| small("link-match", ui::Tone::Primary, tr(p::LINK_MATCH), crate::pairing_run::link_matched, cx)))
+                    .child(small("link-mismatch", ui::Tone::Danger, tr(p::LINK_MISMATCH), |_| crate::pairing_run::stop_link("mismatch"), cx))
+                    .child(small("link-cancel", ui::Tone::Neutral, tr(p::CANCEL), close_link, cx)),
             )
             .into_any_element(),
         NewDevice::SigningIn | NewDevice::Joining | NewDevice::Linked { done: false } => steps(view).into_any_element(),
@@ -451,9 +452,9 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             let lost = view.linking.history.as_ref().filter(|h| h.truncated || h.missing + h.refused > 0);
             let notes = lost.map(|h| col(4.0).children(p::history_lines(Some(h), crate::short_month_date).into_iter().map(description)));
             let action = if replaces > 0 {
-                small("link-restart", ui::Tone::Primary, p::RESTART, |_| crate::crash::relaunch(), cx)
+                small("link-restart", ui::Tone::Primary, tr(p::RESTART), |_| crate::crash::relaunch(), cx)
             } else {
-                small("link-done", ui::Tone::Primary, p::DONE, close_link, cx)
+                small("link-done", ui::Tone::Primary, tr(p::DONE), close_link, cx)
             };
             steps(view).children(notes).child(row().child(action)).into_any_element()
         }
@@ -462,11 +463,11 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 row()
                     .children(if reason == "history_failed" {
-                        (replaces > 0).then(|| small("link-restart", ui::Tone::Primary, p::RESTART, |_| crate::crash::relaunch(), cx))
+                        (replaces > 0).then(|| small("link-restart", ui::Tone::Primary, tr(p::RESTART), |_| crate::crash::relaunch(), cx))
                     } else {
-                        Some(small("link-again", ui::Tone::Primary, p::TRY_AGAIN_BUTTON, start, cx))
+                        Some(small("link-again", ui::Tone::Primary, tr(p::TRY_AGAIN_BUTTON), start, cx))
                     })
-                    .child(small("link-close", ui::Tone::Neutral, p::CLOSE, close_link, cx)),
+                    .child(small("link-close", ui::Tone::Neutral, tr(p::CLOSE), close_link, cx)),
             )
             .into_any_element(),
     };
@@ -517,32 +518,32 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
         code.update(cx, |f, cx| f.set_text_quietly("", cx));
     }
     let (heading, running) = match &state {
-        Approver::Confirming { .. } => (p::APPROVE_CONFIRM_TITLE.to_string(), false),
+        Approver::Confirming { .. } => (tr(p::APPROVE_CONFIRM_TITLE).to_string(), false),
         Approver::SigningIn(name) | Approver::Browser(name) | Approver::WaitingReady(name) | Approver::Adding { name, .. } | Approver::Sending(name) => (ps::heading(Some(name), false), true),
         Approver::Done { name, .. } => (ps::heading(Some(name), true), false),
-        _ => (p::APPROVE_TITLE.to_string(), false),
+        _ => (tr(p::APPROVE_TITLE).to_string(), false),
     };
     let history = view.linking.history.clone();
     let again = |c: &mut Client| edit(c, |s| s.approve = Some(Approver::Code { wrong: false }));
     let body: AnyElement = match state {
         Approver::Failure(why) => col(12.0)
             .child(error_alert(p::nothing_sent(&why)))
-            .child(row().child(small("approve-close", ui::Tone::Neutral, p::CLOSE, close_approve, cx)))
+            .child(row().child(small("approve-close", ui::Tone::Neutral, tr(p::CLOSE), close_approve, cx)))
             .into_any_element(),
         Approver::Code { wrong } => {
             let field = code.clone();
             col(12.0)
-                .child(description(p::CODE_INTRO))
+                .child(description(tr(p::CODE_INTRO)))
                 .child(
                     col(4.0)
-                        .child(crate::create_channel::field_label(p::CODE_LABEL, false))
+                        .child(crate::create_channel::field_label(tr(p::CODE_LABEL), false))
                         .child(code_boxes(code, wrong, cx))
-                        .children(wrong.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(p::CODE_WRONG))),
+                        .children(wrong.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER_11)).child(tr(p::CODE_WRONG)))),
                 )
                 .child(
                     row()
                         .child(
-                            ui::button("approve-continue", ui::Tone::Primary, ui::Size::Small).child(p::CONTINUE).on_release(
+                            ui::button("approve-continue", ui::Tone::Primary, ui::Size::Small).child(tr(p::CONTINUE)).on_release(
                                 cx.listener(move |this, _, _, cx| {
                                     let typed = field.read(cx).text().to_string();
                                     if typed.trim().is_empty() {
@@ -557,12 +558,12 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                                 }),
                             ),
                         )
-                        .child(small("approve-cancel", ui::Tone::Neutral, p::CANCEL, close_approve, cx)),
+                        .child(small("approve-cancel", ui::Tone::Neutral, tr(p::CANCEL), close_approve, cx)),
                 )
                 .into_any_element()
         }
-        Approver::Claiming => waiting("approve-claiming", p::FINDING),
-        Approver::Waiting => waiting("approve-waiting", p::WAITING_NEW),
+        Approver::Claiming => waiting("approve-claiming", tr(p::FINDING)),
+        Approver::Waiting => waiting("approve-waiting", tr(p::WAITING_NEW)),
         Approver::Confirming { device, emoji, deadline, location, yours, full } => {
             let seconds = p::seconds_left(Some(deadline), crate::now_ms());
             let (name, rest) = p::device_parts(&device.name, device.app.as_deref(), device.platform.as_deref());
@@ -572,7 +573,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                     Severity::Info,
                     col(8.0)
                         .children(full.iter().map(|s| div().child(p::device_cap_line(s))))
-                        .child(row().child(button("approve-devices", ui::Tone::Neutral, ui::Size::XSmall, p::LINKED_YOUR_DEVICES, |c| {
+                        .child(row().child(button("approve-devices", ui::Tone::Neutral, ui::Size::XSmall, tr(p::LINKED_YOUR_DEVICES), |c| {
                             CLEAR_CODE.store(true, std::sync::atomic::Ordering::Relaxed);
                             c.shared.lock().expect("ui state").linking.approve = None;
                             c.open_user_settings("security");
@@ -598,20 +599,20 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                 .child(
                     row()
                         .child(approve)
-                        .child(small("approve-deny", ui::Tone::Neutral, p::DENY, |_| crate::pairing_run::stop("cancelled"), cx))
-                        .child(small("approve-mismatch", ui::Tone::Ghost, p::LINK_MISMATCH, |_| crate::pairing_run::stop("mismatch"), cx)),
+                        .child(small("approve-deny", ui::Tone::Neutral, tr(p::DENY), |_| crate::pairing_run::stop("cancelled"), cx))
+                        .child(small("approve-mismatch", ui::Tone::Ghost, tr(p::LINK_MISMATCH), |_| crate::pairing_run::stop("mismatch"), cx)),
                 )
                 .into_any_element()
         }
-        Approver::Browser(_) => steps(view).child(description(p::BROWSER)).into_any_element(),
+        Approver::Browser(_) => steps(view).child(description(tr(p::BROWSER))).into_any_element(),
         Approver::SigningIn(_) | Approver::WaitingReady(_) | Approver::Adding { .. } | Approver::Sending(_) => steps(view).into_any_element(),
         Approver::Done { name, failed } => steps(view)
             .children((failed > 0).then(|| description(p::approver_done(&name, p::sent_history_text(history.as_ref()).as_deref(), failed))))
-            .child(row().child(small("approve-done", ui::Tone::Primary, p::DONE, close_approve, cx)))
+            .child(row().child(small("approve-done", ui::Tone::Primary, tr(p::DONE), close_approve, cx)))
             .into_any_element(),
         Approver::Ended(reason) => col(12.0)
             .child(ended_alert(&reason, p::approver_end_text(&reason)))
-            .child(row().child(small("approve-again", ui::Tone::Primary, p::TRY_AGAIN_BUTTON, again, cx)).child(small("approve-close", ui::Tone::Neutral, p::CLOSE, close_approve, cx)))
+            .child(row().child(small("approve-again", ui::Tone::Primary, tr(p::TRY_AGAIN_BUTTON), again, cx)).child(small("approve-close", ui::Tone::Neutral, tr(p::CLOSE), close_approve, cx)))
             .into_any_element(),
     };
     if running {
@@ -621,7 +622,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
 }
 
 pub fn sample_emoji() -> Emoji {
-    [("\u{1f436}", "Dog"), ("\u{1f525}", "Fire"), ("\u{1f916}", "Robot"), ("\u{1f382}", "Cake")]
+    [("\u{1f436}", tr("Dog")), ("\u{1f525}", tr("Fire")), ("\u{1f916}", tr("Robot")), ("\u{1f382}", tr("Cake"))]
         .into_iter()
         .map(|(e, n)| (e.to_string(), n.to_string()))
         .collect()

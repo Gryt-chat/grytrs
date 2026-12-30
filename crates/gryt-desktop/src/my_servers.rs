@@ -1,3 +1,4 @@
+use gryt_core::lang::tr;
 use crate::embedded_server::{self as es, Source, State, Status};
 use crate::theme::rgb;
 use crate::composer::Composer;
@@ -163,7 +164,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     apply_pending(c, cx);
     let servers = es::states();
     let lan_ip = gryt_core::embedded_config::lan_ip();
-    let mut list = div().flex().flex_col().gap_3().child(div().text_size(px(t::TEXT_XS)).child(h::MY_SERVERS_INTRO));
+    let mut list = div().flex().flex_col().gap_3().child(div().text_size(px(t::TEXT_XS)).child(tr(h::MY_SERVERS_INTRO)));
     let host_button = |id: &'static str, icon: &'static str, size: f32, label: &'static str, cx: &mut Context<Client>| {
         ui::button(id, ui::Tone::Primary, ui::Size::Small)
             .child(icons::icon(icon, size, t::ON_ACCENT))
@@ -175,18 +176,18 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     };
     if servers.is_empty() {
         list = list.child(
-            div().flex().flex_col().gap_3().items_start().child(div().text_size(px(t::TEXT_SM)).child(h::NONE_YET)).child(host_button("host-a-server", icons::HARD_DRIVES_FILL, 16.0, h::HOST_A_SERVER, cx)),
+            div().flex().flex_col().gap_3().items_start().child(div().text_size(px(t::TEXT_SM)).child(tr(h::NONE_YET))).child(host_button("host-a-server", icons::HARD_DRIVES_FILL, 16.0, tr(h::HOST_A_SERVER), cx)),
         );
     } else {
         for s in &servers {
             list = list.child(card(c, s, &lan_ip, cx));
         }
-        list = list.child(div().flex().child(host_button("host-another", icons::PLUS_BOLD, 14.0, h::HOST_ANOTHER, cx)));
+        list = list.child(div().flex().child(host_button("host-another", icons::PLUS_BOLD, 14.0, tr(h::HOST_ANOTHER), cx)));
     }
     if crate::server_program::there() || crate::server_program::percent().is_some() {
         list = list.child(program_section(cx));
     }
-    crate::user_settings::container().child(crate::user_settings::heading(gryt_core::user_settings::MY_SERVERS_TITLE)).child(list).into_any_element()
+    crate::user_settings::container().child(crate::user_settings::heading(tr(gryt_core::user_settings::MY_SERVERS_TITLE))).child(list).into_any_element()
 }
 
 // One program runs them all, so this is said once and not on every card.
@@ -196,9 +197,9 @@ fn program_section(cx: &mut Context<Client>) -> AnyElement {
     let percent = crate::server_program::percent();
     let (line, button) = match (percent, es::update_available()) {
         (Some(p), _) => (Some(h::downloading(p)), None),
-        _ if host.updating => (Some(h::UPDATING.into()), None),
-        _ if host.waits_for_calls => (Some(h::waits_line(host.in_calls)), (host.in_calls > 0).then_some(h::UPDATE_NOW)),
-        (_, Some(v)) => (Some(h::update_line(&v)), Some(h::UPDATE)),
+        _ if host.updating => (Some(tr(h::UPDATING).into()), None),
+        _ if host.waits_for_calls => (Some(h::waits_line(host.in_calls)), (host.in_calls > 0).then_some(tr(h::UPDATE_NOW))),
+        (_, Some(v)) => (Some(h::update_line(&v)), Some(tr(h::UPDATE))),
         _ => (host.update_error.clone(), None),
     };
     let on = es::at_sign_in();
@@ -224,7 +225,7 @@ fn program_section(cx: &mut Context<Client>) -> AnyElement {
                         .flex_col()
                         .gap_1()
                         .min_w_0()
-                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::PROGRAM_TITLE))
+                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(h::PROGRAM_TITLE)))
                         .child(small(h::version_line(version.as_deref())))
                         .children(line.map(small)),
                 )
@@ -243,14 +244,14 @@ fn program_section(cx: &mut Context<Client>) -> AnyElement {
                         .gap_2()
                         .cursor_pointer()
                         .child(ui::checkbox("server-program-sign-in-box", on))
-                        .child(div().text_size(px(t::TEXT_XS)).child(h::SIGN_IN))
+                        .child(div().text_size(px(t::TEXT_XS)).child(tr(h::SIGN_IN)))
                         .on_release(move |_, _, _| es::set_at_sign_in(!on)),
                 )
                 .child(
                     ui::button("server-program-remove", ui::Tone::Ghost, ui::Size::XSmall)
                         .ml_auto()
                         .child(icons::icon(icons::TRASH_SIMPLE_FILL, 12.0, t::MUTED))
-                        .child(h::REMOVE_PROGRAM)
+                        .child(tr(h::REMOVE_PROGRAM))
                         .on_release(|_, _, _| es::remove_program()),
                 ),
         );
@@ -262,21 +263,21 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
     let fields = fields_of(c, &id, cx);
     let up = matches!(s.status, Status::Running | Status::Starting);
     let label = match s.status {
-        Status::Running => h::RUNNING,
-        Status::Starting => h::STARTING,
-        _ => h::STOPPED,
+        Status::Running => tr(h::RUNNING),
+        Status::Starting => tr(h::STARTING),
+        _ => tr(h::STOPPED),
     };
     let name = s.config.server_name.clone();
     let port = s.config.server_port;
     let mut addresses = div().flex().flex_col().gap_1().child(code(format!("127.0.0.1:{port}")));
     if s.config.lan_discoverable {
-        addresses = addresses.child(div().flex().gap_1().text_size(px(t::TEXT_XS)).child(h::ON_YOUR_NETWORK).child(code(format!("{lan_ip}:{port}"))));
+        addresses = addresses.child(div().flex().gap_1().text_size(px(t::TEXT_XS)).child(tr(h::ON_YOUR_NETWORK)).child(code(format!("{lan_ip}:{port}"))));
     }
     let toggle = {
         let id = id.clone();
         ui::button(gpui::SharedString::from(format!("hosted-run-{id}")), ui::Tone::Primary, ui::Size::Small)
             .child(icons::icon(if up { icons::STOP_FILL } else { icons::PLAY_FILL }, 16.0, t::ON_ACCENT))
-            .child(if up { h::STOP } else { h::START })
+            .child(if up { tr(h::STOP) } else { tr(h::START) })
             .on_release(move |_, _, _| {
                 let id = id.clone();
                 if up {
@@ -288,7 +289,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
     };
     let url = s.server_url();
     let open = ui::button(gpui::SharedString::from(format!("hosted-open-{id}")), ui::Tone::Primary, ui::Size::Small)
-        .child(h::OPEN)
+        .child(tr(h::OPEN))
         .when(s.status != Status::Running, ui::off)
         .on_release(cx.listener(move |this, _, _, cx| {
             if es::states().iter().any(|x| x.server_url() == url && x.status == Status::Running) {
@@ -315,7 +316,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                         .flex_col()
                         .gap_1()
                         .min_w_0()
-                        .child(div().flex().items_center().gap_2().child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).truncate().child(name)).child(chip(label)))
+                        .child(div().flex().items_center().gap_2().child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).truncate().child(name)).child(chip(tr(label))))
                         .child(addresses),
                 )
                 .child(div().flex().gap_2().items_center().ml_auto().child(toggle).child(open)),
@@ -333,7 +334,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                         .gap_2()
                         .cursor_pointer()
                         .child(crate::ui::checkbox(gpui::SharedString::from(format!("hosted-auto-{id}-box")), auto))
-                        .child(div().text_size(px(t::TEXT_XS)).child(h::AUTO_START))
+                        .child(div().text_size(px(t::TEXT_XS)).child(tr(h::AUTO_START)))
                         .on_release(move |_, _, _| es::set_auto_start(&auto_id, !auto)),
                 )
                 .child(delete_button(&id, cx)),
@@ -353,7 +354,7 @@ pub(crate) fn card(c: &Client, s: &State, lan_ip: &str, cx: &mut Context<Client>
                     div().flex().justify_end().child(
                         ui::button(gpui::SharedString::from(format!("hosted-dismiss-{id}")), ui::Tone::Ghost, ui::Size::XSmall)
                             .child(icons::icon(icons::X_REGULAR, 14.0, t::MUTED))
-                            .child(h::DISMISS)
+                            .child(tr(h::DISMISS))
                             .on_release(move |_, _, _| es::dismiss_error(&id)),
                     ),
                 ),
@@ -410,7 +411,7 @@ fn logs_accordion(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let open = pane(id, |p| p.open);
     let flip = id.to_string();
     let body = open.then(|| logs(id, cx));
-    accordion(format!("hosted-logs-{id}"), h::SERVER_LOGS, open, move |_, _, _| pane(&flip, |p| p.open = !p.open), body, cx)
+    accordion(format!("hosted-logs-{id}"), tr(h::SERVER_LOGS), open, move |_, _, _| pane(&flip, |p| p.open = !p.open), body, cx)
 }
 
 fn labelled(label: &'static str, field: &Entity<Composer>) -> gpui::Div {
@@ -424,7 +425,7 @@ fn labelled(label: &'static str, field: &Entity<Composer>) -> gpui::Div {
 }
 
 fn save_button(id: String, cx: &mut Context<Client>, locked: bool, press: impl Fn(&mut Client, &mut Context<Client>) + 'static) -> crate::fade::Fade {
-    let b = ui::button(gpui::SharedString::from(id), ui::Tone::Primary, ui::Size::Small).child(h::SAVE);
+    let b = ui::button(gpui::SharedString::from(id), ui::Tone::Primary, ui::Size::Small).child(tr(h::SAVE));
     if locked {
         return ui::off(b);
     }
@@ -443,7 +444,7 @@ fn delete_button(id: &str, cx: &mut Context<Client>) -> crate::fade::Fade {
     ui::button(gpui::SharedString::from(format!("hosted-delete-{id}")), ui::Tone::Ghost, ui::Size::XSmall)
         .ml_auto()
         .child(icons::icon(icons::TRASH_SIMPLE_FILL, 12.0, t::MUTED))
-        .child(h::DELETE)
+        .child(tr(h::DELETE))
         .on_release(cx.listener(move |this, _, window, cx| {
             phrase_field(this, cx);
             ask_delete(&id, Some(window), cx);
@@ -474,7 +475,7 @@ fn addresses_section(s: &State, fields: &Fields, locked: bool, cx: &mut Context<
         fields.addresses.update(cx, |f, cx| f.set_text_quietly(custom.join(", "), cx));
     }
     fields.addresses.update(cx, |f, _| f.set_disabled(locked));
-    let mut current = div().flex().flex_wrap().items_center().gap_x(px(4.0)).text_size(px(t::TEXT_XS)).child("Voice currently advertises");
+    let mut current = div().flex().flex_wrap().items_center().gap_x(px(4.0)).text_size(px(t::TEXT_XS)).child(tr("Voice currently advertises"));
     if s.config.advertised_addresses.is_empty() {
         current = current.child(format!("{}.", h::NO_EXTERNAL_ADDRESS));
     }
@@ -496,19 +497,19 @@ fn addresses_section(s: &State, fields: &Fields, locked: bool, cx: &mut Context<
         .border_t_1()
         .border_color(rgb(t::BORDER))
         .pt_3()
-        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(h::ADDRESSES_TITLE))
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(h::ADDRESSES_TITLE)))
         .child(current)
-        .child(muted(h::ADDRESSES_NOTE))
+        .child(muted(tr(h::ADDRESSES_NOTE)))
         .child(
             div()
                 .flex()
                 .gap_2()
                 .items_end()
-                .child(labelled(h::ADDRESSES_LABEL, &fields.addresses))
+                .child(labelled(tr(h::ADDRESSES_LABEL), &fields.addresses))
                 .child(save_button(format!("hosted-addresses-save-{id}"), cx, locked, move |_, cx| save_addresses(&save_id, &field, cx))),
         )
-        .children(locked.then(|| muted(h::ADDRESSES_STOP_FIRST)))
-        .children(failed.then(|| crate::pairing::alert(crate::pairing::Severity::Info, h::ADDRESSES_FAILED)))
+        .children(locked.then(|| muted(tr(h::ADDRESSES_STOP_FIRST))))
+        .children(failed.then(|| crate::pairing::alert(crate::pairing::Severity::Info, tr(h::ADDRESSES_FAILED))))
         .into_any_element()
 }
 
@@ -556,15 +557,15 @@ fn ports_accordion(s: &State, fields: &Fields, locked: bool, cx: &mut Context<Cl
             .flex_col()
             .gap_3()
             .pt_2()
-            .child(muted(h::PORTS_NOTE))
+            .child(muted(tr(h::PORTS_NOTE)))
             .child(row.child(save_button(format!("hosted-ports-save-{id}"), cx, locked, move |_, cx| save_ports(&save_id, &save_fields, cx))))
-            .children(locked.then(|| muted(h::PORTS_STOP_FIRST)))
+            .children(locked.then(|| muted(tr(h::PORTS_STOP_FIRST))))
             .children(error.map(|e| crate::pairing::alert(crate::pairing::Severity::Info, e)))
-            .children(saved.then(|| crate::pairing::alert(crate::pairing::Severity::Success, h::PORTS_SAVED)))
-            .child(muted(h::PORTS_SHARED))
+            .children(saved.then(|| crate::pairing::alert(crate::pairing::Severity::Success, tr(h::PORTS_SAVED))))
+            .child(muted(tr(h::PORTS_SHARED)))
             .into_any_element()
     });
-    accordion(format!("hosted-ports-{id}"), h::PORTS_TITLE, open, toggle, body, cx)
+    accordion(format!("hosted-ports-{id}"), tr(h::PORTS_TITLE), open, toggle, body, cx)
 }
 
 fn save_ports(id: &str, fields: &Fields, cx: &mut gpui::App) {
@@ -603,9 +604,9 @@ pub fn delete_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement>
         *DELETING.lock().expect("deleting") = None;
         cx.notify();
     });
-    let mut d = crate::confirm_dialog::Confirm::new("hosted_delete", h::delete_title(&name), h::DELETE_CONFIRM, Box::new(yes), Box::new(no));
-    d.description = Some(h::DELETE_DESCRIPTION.into_any_element());
-    d.children.push(div().text_size(px(t::TEXT_SM)).child(h::DELETE_REJOIN).into_any_element());
+    let mut d = crate::confirm_dialog::Confirm::new("hosted_delete", h::delete_title(&name), tr(h::DELETE_CONFIRM), Box::new(yes), Box::new(no));
+    d.description = Some(tr(h::DELETE_DESCRIPTION).into_any_element());
+    d.children.push(div().text_size(px(t::TEXT_SM)).child(tr(h::DELETE_REJOIN)).into_any_element());
     d.phrase = Some((labelled_field, ok));
     Some(crate::confirm_dialog::confirm(d))
 }
@@ -651,7 +652,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
     let clear_id = id.to_string();
     let clear = ui::button(gpui::SharedString::from(format!("log-clear-{id}")), ui::Tone::Neutral, ui::Size::XSmall)
         .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::TEXT))
-        .child(h::CLEAR)
+        .child(tr(h::CLEAR))
         .on_release(move |_, _, _| es::clear_logs(&clear_id));
     let mut lines = div()
         .id(gpui::SharedString::from(format!("log-lines-{id}")))
@@ -668,7 +669,7 @@ fn logs(id: &str, cx: &mut Context<Client>) -> AnyElement {
         .text_size(px(11.0))
         .line_height(px(11.0 * 1.55));
     if visible.is_empty() {
-        let text = if all.is_empty() { h::LOGS_EMPTY } else { h::LOGS_FILTERED };
+        let text = if all.is_empty() { tr(h::LOGS_EMPTY) } else { tr(h::LOGS_FILTERED) };
         lines = lines.child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text));
     }
     for l in visible {

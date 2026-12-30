@@ -1,3 +1,5 @@
+use gryt_core::lang::tr;
+use gryt_core::trf;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -51,7 +53,7 @@ async fn certify(at: Where, tokens: gryt_core::oidc::Tokens, seed: &[u8; 32]) ->
 pub fn device_type(platform: &str) -> &str {
     match platform {
         "ios" => "iPhone",
-        "android" => "Android phone",
+        "android" => tr("Android phone"),
         other => other,
     }
 }
@@ -78,7 +80,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
     match command["type"].as_str() {
         Some("account") => Some(account::status(&*store)),
         Some("account_sign_in") => {
-            let mut at = Where::new(text("device").unwrap_or("Phone"), device_type(text("platform").unwrap_or_default()));
+            let mut at = Where::new(text("device").unwrap_or(tr("Phone")), device_type(text("platform").unwrap_or_default()));
             if let (Some(issuer), Some(service)) = (text("issuer"), text("identity_service")) {
                 (at.issuer, at.identity_service) = (issuer.into(), service.into());
             }
@@ -97,7 +99,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
                     let mail = gryt_core::oidc::claims(&tokens.id_token).and_then(|c| c["email"].as_str().map(str::to_string));
                     if let Some(name) = adding.as_deref().zip(mail).and_then(|(dir, mail)| crate::accounts::signed_in_as(dir, &mail)) {
                         account::log_out(&at, &tokens).await;
-                        return Err(format!("{name} is already here."));
+                        return Err(trf!("{name} is already here.", name));
                     }
                     let seed = seed_or_create(&*store)?.bytes;
                     // The servers connected now are another account's, and can't pass the ask on.
@@ -107,7 +109,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
                 };
                 match signed_in.await {
                     Ok(()) => push(&events, account::status(&*store)),
-                    Err(message) => push(&events, json!({ "type": "account", "signed_in": false, "needs_approval": message == account::APPROVAL, "error": message })),
+                    Err(message) => push(&events, json!({ "type": "account", "signed_in": false, "needs_approval": message == tr(account::APPROVAL), "error": message })),
                 }
             });
             None
@@ -125,7 +127,7 @@ pub fn handle(command: &Value, storage: Option<Arc<HostStorage>>, events: &Event
 }
 
 pub fn adopt(store: &dyn Storage, tokens: &gryt_core::pairing_new_device::Tokens, from: Option<&gryt_core::pairing_envelope::Account>, device: &str, platform: &str) -> Result<(), String> {
-    let refresh_token = tokens.refresh_token.clone().ok_or("The sign-in gave no refresh token.")?;
+    let refresh_token = tokens.refresh_token.clone().ok_or(tr("The sign-in gave no refresh token."))?;
     let expires_at_ms = gryt_core::pairing_relay::now_ms() + (tokens.expires_in.unwrap_or(300.0) * 1000.0) as i64;
     let tokens = gryt_core::oidc::Tokens { access_token: tokens.access_token.clone(), refresh_token, id_token: tokens.id_token.clone(), expires_at_ms };
     let mut at = Where::new(device, device_type(platform));

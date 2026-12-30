@@ -1,3 +1,4 @@
+use gryt_core::lang::{Msg, msg, tr};
 use crate::user_settings::container;
 use crate::{icons, theme as t, ui, Client};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -109,13 +110,13 @@ pub fn discard_confirm(_c: &Client, cx: &mut Context<Client>) -> Option<AnyEleme
         ASK_CLOSE.store(false, std::sync::atomic::Ordering::Relaxed);
         cx.notify();
     });
-    let mut c = crate::confirm_dialog::Confirm::new("profile-discard", DISCARD_TITLE, crate::server_details::DISCARD, Box::new(discard), Box::new(keep));
+    let mut c = crate::confirm_dialog::Confirm::new("profile-discard", tr(DISCARD_TITLE), tr(crate::server_details::DISCARD), Box::new(discard), Box::new(keep));
     c.tone = ui::Tone::Danger;
-    c.cancel_label = crate::server_details::KEEP_EDITING.into();
+    c.cancel_label = tr(crate::server_details::KEEP_EDITING).into();
     Some(crate::confirm_dialog::confirm(c))
 }
 
-const DISCARD_TITLE: &str = "Discard your profile changes?";
+const DISCARD_TITLE: Msg = msg("Discard your profile changes?");
 
 pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     let draft = c.profile_activity.read(cx).text().to_string();
@@ -181,7 +182,7 @@ pub fn remove_confirm(_c: &Client, cx: &mut Context<Client>) -> Option<AnyElemen
         *REMOVE_CONFIRM.lock().expect("confirm") = None;
         cx.notify();
     });
-    let mut confirm = crate::confirm_dialog::Confirm::new("profile-remove-confirm", ps::REMOVE_TITLE, ps::REMOVE, Box::new(on_confirm), Box::new(on_cancel));
+    let mut confirm = crate::confirm_dialog::Confirm::new("profile-remove-confirm", tr(ps::REMOVE_TITLE), tr(ps::REMOVE), Box::new(on_confirm), Box::new(on_cancel));
     confirm.description = Some(div().child(ps::remove_description(label.as_deref())).into_any_element());
     Some(crate::confirm_dialog::confirm(confirm))
 }
@@ -206,7 +207,7 @@ static SELECT_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Client>) -> AnyElement {
     use std::sync::atomic::Ordering;
     let open = SELECT_OPEN.load(Ordering::Relaxed);
-    let current = list.iter().find(|(v, _)| v == active).map(|(_, l)| l.clone()).unwrap_or_else(|| ps::WHICH_SERVER.into());
+    let current = list.iter().find(|(v, _)| v == active).map(|(_, l)| l.clone()).unwrap_or_else(|| tr(ps::WHICH_SERVER).into());
     let trigger = div()
         .id("profile-server-select")
         .flex()
@@ -266,7 +267,7 @@ fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Cli
 }
 
 fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
-    let mut list: Vec<(String, String)> = vec![("all".into(), ps::ALL_SERVERS.into())];
+    let mut list: Vec<(String, String)> = vec![("all".into(), tr(ps::ALL_SERVERS).into())];
     list.extend(c.servers.iter().map(|s| (s.host.clone(), server_name(c, &s.host))));
     if c.servers.len() >= ps::SERVERS_BEFORE_DROPDOWN {
         return server_select(list, active, cx);
@@ -288,7 +289,7 @@ fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
 
 fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
     let all = tab == "all";
-    let label = if all { (!c.servers.is_empty()).then(|| ps::APPLIES_TO_ALL.to_string()) } else { Some(server_name(c, tab)) };
+    let label = if all { (!c.servers.is_empty()).then(|| tr(ps::APPLIES_TO_ALL).to_string()) } else { Some(server_name(c, tab)) };
     let draft = c.profile_name.read(cx).text().to_string();
     let avatar_file = c.servers.iter().find(|s| s.host == tab).and_then(|s| {
         let st = s.shared.lock().expect("ui state");
@@ -368,7 +369,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                 )))),
         )
         .children(has_picture.then(|| {
-            let button = ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(ps::REMOVE_AVATAR);
+            let button = ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(tr(ps::REMOVE_AVATAR));
             if working {
                 return ui::off(button);
             }
@@ -388,8 +389,8 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                     .gap_2()
                     .w_full()
                     .max_w(px(400.0))
-                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(ps::NICKNAME)))
-                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(if all { ps::MAIN_IDENTITY.to_string() } else { ps::seen_on(&server_name(c, tab)) })))
+                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(tr(ps::NICKNAME))))
+                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(if all { tr(ps::MAIN_IDENTITY).to_string() } else { ps::seen_on(&server_name(c, tab)) })))
                     .child(c.profile_name.clone()),
             ),
         )
@@ -412,7 +413,7 @@ fn copy_outward(c: &Client, tab: &str, cx: &mut Context<Client>) -> Option<AnyEl
     let host = tab.to_string();
     let button = ui::button("profile-copy-avatar", ui::Tone::Primary, ui::Size::Small)
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, if busy { t::MUTED } else { t::ON_ACCENT }))
-        .child(crate::ui::lift(if busy { ps::COPYING } else { ps::USE_EVERYWHERE }));
+        .child(crate::ui::lift(if busy { ps::COPYING } else { tr(ps::USE_EVERYWHERE) }));
     let button = if busy {
         ui::off(button)
     } else {
@@ -429,7 +430,7 @@ fn copy_outward(c: &Client, tab: &str, cx: &mut Context<Client>) -> Option<AnyEl
             .gap_1()
             .pt_1()
             .child(button)
-            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ps::NAME_STAYS))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(ps::NAME_STAYS)))
             .into_any_element(),
     )
 }
@@ -439,7 +440,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     refill(c, &tab, cx);
     let copied = crate::now_ms() < *COPIED_UNTIL.lock().expect("copied");
     container()
-        .child(crate::user_settings::heading(ps::TITLE))
+        .child(crate::user_settings::heading(tr(ps::TITLE)))
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
         .child(div().relative().child(editor(c, &tab, cx)).child(crate::tour::anchor("profile-editor")))
         .children(copy_outward(c, &tab, cx))
@@ -447,7 +448,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             let syncing = crate::avatar_change::SYNCING.load(std::sync::atomic::Ordering::Relaxed);
             let button = ui::button("profile-sync", ui::Tone::Primary, ui::Size::Small)
                 .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, if busy() { t::MUTED } else { t::ON_ACCENT }))
-                .child(crate::ui::lift(if syncing { ps::SYNCING } else { ps::SYNC }));
+                .child(crate::ui::lift(if syncing { ps::SYNCING } else { tr(ps::SYNC) }));
             let button = if busy() {
                 ui::off(button)
             } else {
@@ -463,8 +464,8 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(ps::ACTIVITY)))
-                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::ACTIVITY_TEXT)))
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(tr(ps::ACTIVITY))))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(tr(ps::ACTIVITY_TEXT))))
                 .child(c.profile_activity.clone()),
         )
         .child(
@@ -478,7 +479,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .flex_col()
                         .gap_1()
                         .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(gryt_core::watched_programs::SECTION_TITLE)))
-                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::PLAYING_TEXT))),
+                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(tr(ps::PLAYING_TEXT)))),
                 )
                 .children(crate::rich_presence_page::section(c, cx))
                 .child(crate::watched_programs::section(c, cx)),
@@ -493,9 +494,9 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_mono()).child(ps::EPHEMERAL_DEVICE_ID))
                 .child(
                     ui::icon_button("profile-copy-id", ui::Tone::Ghost, ui::Size::XSmall)
-                        .aria_label(if copied { ps::COPIED_TIP } else { ps::COPY_USER_ID })
+                        .aria_label(if copied { tr(ps::COPIED_TIP) } else { tr(ps::COPY_USER_ID) })
                         .flex_none()
-                        .tooltip(ui::tip(if copied { ps::COPIED_TIP } else { ps::COPY_USER_ID }))
+                        .tooltip(ui::tip(if copied { tr(ps::COPIED_TIP) } else { tr(ps::COPY_USER_ID) }))
                         .child(icons::icon(if copied { icons::CHECK_REGULAR } else { icons::COPY_FILL }, 12.0, t::TEXT))
                         .on_release(cx.listener(|_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(ps::EPHEMERAL_DEVICE_ID.into()));
