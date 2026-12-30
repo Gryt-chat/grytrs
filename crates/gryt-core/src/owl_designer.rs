@@ -1,10 +1,12 @@
+use crate::trf;
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use std::collections::BTreeSet;
 
 use crate::owl::{self, encode_worn, Accessory, Options, EAR_STYLES, PALETTE_NAMES, SCHEMES};
 
-pub const PANES: [(&str, &str); 5] =
-    [("expression", "Expression"), ("eyewear", "Glasses"), ("head", "Head"), ("neck", "Neck"), ("body", "Clothes")];
+pub const PANES: [(&str, Msg); 5] =
+    [("expression", msg("Expression")), ("eyewear", msg("Glasses")), ("head", msg("Head")), ("neck", msg("Neck")), ("body", msg("Clothes"))];
 pub const COLOUR: &str = "colour";
 pub const COLOUR_LABEL: Msg = msg("Colour");
 
@@ -15,6 +17,28 @@ pub const DESIGN_TEXT: Msg = msg("Its colours, its expression, and what it is we
 pub const UPLOAD: Msg = msg("Upload a picture");
 pub const UPLOAD_TEXT: Msg = msg("PNG, JPG, WebP or GIF.");
 
+const LOOKS: [(&str, Msg); 15] = [
+    ("violet", msg("violet")),
+    ("amber", msg("amber")),
+    ("teal", msg("teal")),
+    ("pink", msg("pink")),
+    ("blue", msg("blue")),
+    ("green", msg("green")),
+    ("red", msg("red")),
+    ("gold", msg("gold")),
+    ("indigo", msg("indigo")),
+    ("cyan", msg("cyan")),
+    ("night", msg("night")),
+    ("day", msg("day")),
+    ("dusk", msg("dusk")),
+    ("none", msg("none")),
+    ("tufts", msg("tufts")),
+];
+
+pub fn look_label(name: &'static str) -> &'static str {
+    LOOKS.iter().find(|(n, _)| *n == name).map_or(name, |(_, l)| tr(*l))
+}
+
 pub const NOTHING: Msg = msg("Nothing");
 pub const TIME_OF_DAY: Msg = msg("Time of day");
 pub const EARS: Msg = msg("Ears");
@@ -23,7 +47,7 @@ pub const WEAR_AGAIN: Msg = msg("Wear this again");
 pub const FORGET_LOOK: Msg = msg("Forget this look");
 pub const SURPRISE_ME: Msg = msg("Surprise me");
 pub const USE_THIS_OWL: Msg = msg("Use this owl");
-pub const SAVING: &str = "Saving...";
+pub const SAVING: Msg = msg("Saving...");
 pub const CANCEL: Msg = msg("Cancel");
 pub const SAVE_AS: Msg = msg("Save as");
 pub const COPY_LINK: Msg = msg("Copy link");
@@ -49,15 +73,15 @@ pub fn option_label(name: &str) -> String {
 }
 
 pub fn option_tip(name: &str, new: bool) -> String {
-    if new { format!("{} \u{2014} new", option_label(name)) } else { option_label(name) }
+    if new { trf!("{look} \u{2014} new", look = option_label(name)) } else { option_label(name) }
 }
 
 pub fn pane_count(pane: &str) -> String {
-    if pane == COLOUR { format!("{} palettes", PALETTE_NAMES.len()) } else { format!("{} drawn", accessories_in(pane).len()) }
+    if pane == COLOUR { trn!(PALETTE_NAMES.len(), "{count} palette", "{count} palettes") } else { trn!(accessories_in(pane).len(), "{count} drawn", "{count} drawn") }
 }
 
 pub fn pane_label(pane: &str) -> &'static str {
-    PANES.iter().find(|(p, _)| *p == pane).map_or(tr(COLOUR_LABEL), |(_, l)| l)
+    PANES.iter().find(|(p, _)| *p == pane).map_or(tr(COLOUR_LABEL), |(_, l)| tr(*l))
 }
 
 pub fn accessories_in(slot: &str) -> Vec<&'static Accessory> {
@@ -215,11 +239,11 @@ pub fn new_in(slot: &str, fresh: &BTreeSet<String>) -> usize {
 pub const EXPORT_SIZE: u32 = 1024;
 pub const AVATAR_SIZE: u32 = 512;
 
-pub const EXPORT_FORMATS: [(&str, &str, &str, &str); 4] = [
-    ("svg", "SVG", "Any size, a few kB", "svg"),
-    ("png", "PNG", "1024px, transparent", "png"),
-    ("webp", "WebP", "1024px, smaller", "webp"),
-    ("jpeg", "JPEG", "1024px, no transparency", "jpg"),
+pub const EXPORT_FORMATS: [(&str, &str, Msg, &str); 4] = [
+    ("svg", "SVG", msg("Any size, a few kB"), "svg"),
+    ("png", "PNG", msg("1024px, transparent"), "png"),
+    ("webp", "WebP", msg("1024px, smaller"), "webp"),
+    ("jpeg", "JPEG", msg("1024px, no transparency"), "jpg"),
 ];
 
 pub fn export_filename(nickname: &str, extension: &str) -> String {

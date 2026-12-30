@@ -68,7 +68,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
             .gap_2()
             .child(div().flex().items_center().justify_between().child(small_label(tr("Volume"))).child(reset_button(
                 (id, 2),
-                trf!("Reset to default ({reset_to}%)", reset_to),
+                trf!("Reset to default ({percent}%)", percent = reset_to),
                 volume != reset_to,
                 move |_| store(spec.volume, serde_json::json!(reset_to)),
                 cx,
@@ -87,7 +87,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
     );
     if let Some(presets) = spec.presets {
         let current = if uploaded { "custom".to_string() } else { chosen.clone().unwrap_or_else(|| presets[0].0.to_string()) };
-        let label_of = |id: &str| presets.iter().find(|(p, _)| *p == id).map_or(tr("Your file"), |(_, l)| *l).to_string();
+        let label_of = |id: &str| presets.iter().find(|(p, _)| *p == id).map_or(tr("Your file"), |(_, l)| tr(*l)).to_string();
         let mut options: Vec<(String, bool, crate::select::Pick)> = presets
             .iter()
             .map(|(pid, plabel)| {
@@ -99,7 +99,7 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
                     }
                     crate::sounds::preview(spec, next.as_deref(), volume);
                 });
-                (plabel.to_string(), current == *pid, pick)
+                (tr(*plabel).to_string(), current == *pid, pick)
             })
             .collect();
         if uploaded {
@@ -150,7 +150,7 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
         let _ = this.update(cx, |_, cx| {
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if size > MAX_FILE_BYTES {
-                notice(tr("File Too Large"), format!("Please choose a file smaller than 1MB. Your file: {:.2}MB", size as f64 / 1024.0 / 1024.0));
+                notice(tr("File Too Large"), trf!("Please choose a file smaller than 1MB. Your file: {size}MB", size = format!("{:.2}", size as f64 / 1024.0 / 1024.0)));
                 return;
             }
             let Ok(bytes) = std::fs::read(&path) else {
@@ -168,7 +168,7 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
             let url = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
             store(spec.file, serde_json::Value::String(url.clone()));
             crate::sounds::preview(spec, Some(&url), volume);
-            notice(tr("Sound File Saved"), trf!("{label} sound file saved successfully", label));
+            notice(tr("Sound File Saved"), trf!("{sound} sound file saved successfully", sound = label));
             cx.notify();
         });
     })

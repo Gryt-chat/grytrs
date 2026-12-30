@@ -1,3 +1,4 @@
+use gryt_core::trf;
 use gryt_core::lang::tr;
 use std::collections::{HashMap, HashSet};
 
@@ -1333,9 +1334,9 @@ impl ServerState {
     pub fn apply_token_error(&mut self, message: Option<String>, terminal: bool, host: &str, s: &Session) -> String {
         let text = message.unwrap_or_else(|| {
             if terminal {
-                format!("Signed out of {host}.")
+                trf!("Signed out of {server}.", server = host)
             } else {
-                format!("Couldn't sign you in to {host}. Try joining it again.")
+                trf!("Couldn't sign you in to {server}. Try joining it again.", server = host)
             }
         });
         self.token = s.access_token().unwrap_or_default().to_string();
@@ -1352,14 +1353,14 @@ impl ServerState {
         match outcome {
             Revocation::Retrying { retry } => message.filter(|_| retry == 1).map(|m| ("revoked", m)),
             Revocation::Ended => {
-                let text = message.unwrap_or_else(|| format!("Your session on {host} was ended."));
+                let text = message.unwrap_or_else(|| trf!("Your session on {server} was ended.", server = host));
                 self.failed = true;
                 self.failure = Some("session_ended".into());
-                self.failure_message = Some("Sign in again to reconnect to this server.".into());
+                self.failure_message = Some(tr("Sign in again to reconnect to this server.").into());
                 Some(("session-ended", text))
             }
             Revocation::GaveUp => {
-                let text = format!("Stopped reconnecting to {host}. It keeps ending your session.");
+                let text = trf!("Stopped reconnecting to {server}. It keeps ending your session.", server = host);
                 self.failed = true;
                 self.failure = Some("revocation_loop".into());
                 self.failure_message = Some(text.clone());
@@ -1371,12 +1372,12 @@ impl ServerState {
     pub fn apply_signed_out_here(&mut self) {
         self.failed = true;
         self.failure = Some("session_ended".into());
-        self.failure_message = Some("You signed this device out. Sign in again to use this server here.".into());
+        self.failure_message = Some(tr("You signed this device out. Sign in again to use this server here.").into());
     }
 
     pub fn apply_token_invalid(&mut self, host: &str, s: &Session) -> String {
         self.token = s.access_token().unwrap_or_default().to_string();
-        format!("You were signed out of {host}. Reloading to sign you back in\u{2026}")
+        trf!("You were signed out of {server}. Reloading to sign you back in\u{2026}", server = host)
     }
 
     pub fn apply_kicked(&mut self, reason: Option<String>, ban: bool, host: &str, s: &Session) -> (String, &'static str) {
@@ -1385,7 +1386,7 @@ impl ServerState {
         let name = if self.server.is_empty() { host.to_string() } else { self.server.clone() };
         let text = match reason {
             Some(reason) => format!("{name}: {reason}"),
-            None => format!("You were removed from {name}."),
+            None => trf!("You were removed from {server}.", server = name),
         };
         (text, if ban { "banned_from_server" } else { "kicked_from_server" })
     }
@@ -1503,7 +1504,7 @@ impl ServerState {
         let attachments = m.attachments.as_ref().map_or(0, Vec::len);
         let is_channel = self.channels.iter().any(|c| c.id == m.conversation_id);
         Some(MessageNotice {
-            title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "New message".into()),
+            title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| tr("New message").into()),
             body: gryt_core::notification_prefs::notification_body(&plain, attachments),
             in_channel: is_channel,
         })

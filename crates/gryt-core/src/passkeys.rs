@@ -1,3 +1,4 @@
+use crate::trf;
 use crate::lang::{Msg, msg, tr};
 use serde_json::Value;
 
@@ -36,7 +37,7 @@ impl Passkey {
     }
 
     pub fn added(&self) -> String {
-        format!("Added {}", crate::oidc::registered(self.created_ms.div_euclid(1000)))
+        trf!("Added {date}", date = crate::oidc::registered(self.created_ms.div_euclid(1000)))
     }
 }
 
@@ -55,7 +56,7 @@ pub fn url(issuer: &str, path: &str) -> String {
 }
 
 pub fn parse(body: &Value) -> Result<Vec<Passkey>, String> {
-    let containers = body.as_array().ok_or("The account API answered with something that isn't a list.")?;
+    let containers = body.as_array().ok_or(tr("The account API answered with something that isn't a list."))?;
     Ok(containers
         .iter()
         .flat_map(|c| c["userCredentialMetadatas"].as_array().into_iter().flatten())

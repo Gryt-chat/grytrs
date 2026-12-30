@@ -1,3 +1,4 @@
+use crate::trn;
 use crate::lang::{Msg, msg, tr};
 use crate::trf;
 use serde::{Serialize, Serializer};
@@ -26,41 +27,41 @@ impl Kind {
 }
 
 pub struct Copy {
-    pub title: &'static str,
-    pub description: &'static str,
-    pub placeholder: &'static str,
-    pub send: &'static str,
+    pub title: Msg,
+    pub description: Msg,
+    pub placeholder: Msg,
+    pub send: Msg,
 }
 
 pub fn copy(kind: Kind) -> Copy {
     match kind {
         Kind::Bug => Copy {
-            title: tr("Report a bug"),
-            description: tr("What happened, and what you were doing when it did."),
-            placeholder: tr("The call dropped when I switched network\u{2026}"),
-            send: tr("Send report"),
+            title: msg("Report a bug"),
+            description: msg("What happened, and what you were doing when it did."),
+            placeholder: msg("The call dropped when I switched network\u{2026}"),
+            send: msg("Send report"),
         },
         Kind::Feedback => Copy {
-            title: tr("Give feedback"),
-            description: tr("Something missing, something in the way, something you liked."),
-            placeholder: tr("I wish I could\u{2026}"),
-            send: tr("Send feedback"),
+            title: msg("Give feedback"),
+            description: msg("Something missing, something in the way, something you liked."),
+            placeholder: msg("I wish I could\u{2026}"),
+            send: msg("Send feedback"),
         },
     }
 }
 
 pub const CRASH: Copy = Copy {
-    title: "Gryt crashed",
-    description: "Oops, looks like Gryt crashed. Write down what you were doing and we\u{2019}ll look into it.",
-    placeholder: "I was sharing my screen when\u{2026}",
-    send: "Send report",
+    title: msg("Gryt crashed"),
+    description: msg("Oops, looks like Gryt crashed. Write down what you were doing and we\u{2019}ll look into it."),
+    placeholder: msg("I was sharing my screen when\u{2026}"),
+    send: msg("Send report"),
 };
 
 pub const TRAY_RESTART: Copy = Copy {
-    title: "Did something break?",
-    description: "You restarted Gryt from the tray. If something went wrong, tell us what happened and we\u{2019}ll look into it.",
-    placeholder: "It stopped working when\u{2026}",
-    send: "Send report",
+    title: msg("Did something break?"),
+    description: msg("You restarted Gryt from the tray. If something went wrong, tell us what happened and we\u{2019}ll look into it."),
+    placeholder: msg("It stopped working when\u{2026}"),
+    send: msg("Send report"),
 };
 
 // What a tray restart passes to the next copy as its --crashed message.
@@ -71,7 +72,8 @@ pub const SUMMARY_ATTACHED: Msg = msg("What gets sent with this");
 pub const SUMMARY_JSON: Msg = msg("Read the exact data");
 pub const LOGS_LABEL: Msg = msg("Include the app\u{2019}s recent log. It makes a bug far easier to find, and it can contain personal information \u{2014} a failed connection records the address of the server, which for a self-hosted one is often a home address.");
 
-pub const SCREENSHOT: (&str, &str, &str) = ("Want to add a screenshot? ", "Open an issue on GitHub", " instead.");
+pub const SCREENSHOT: Msg = msg("Want to add a screenshot? {issue} instead.");
+pub const OPEN_ISSUE: Msg = msg("Open an issue on GitHub");
 const NEW_ISSUE: &str = "https://github.com/Gryt-chat/gryt/issues/new";
 
 pub fn issue_url(r: &Report) -> String {
@@ -352,7 +354,7 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
                 .join(" ")
         }),
     );
-    add(tr("Simulator"), (device.is_emulator == Some(true)).then(|| "yes".into()));
+    add(tr("Simulator"), (device.is_emulator == Some(true)).then(|| tr("yes").into()));
     add(tr("Electron"), runtime.electron_version.clone());
     add(tr("Chrome"), runtime.chrome_version.clone());
     add(tr("React Native"), runtime.react_native_version.clone());
@@ -365,13 +367,13 @@ pub fn describe(r: &Report) -> Vec<(&'static str, String)> {
     add(tr("Where you were"), context.route.clone());
     add(tr("Running for"), context.session_uptime_sec.map(uptime));
     add(tr("Server"), context.server_version.clone());
-    add(tr("In voice"), (context.voice_active == Some(true)).then(|| "yes".into()));
+    add(tr("In voice"), (context.voice_active == Some(true)).then(|| tr("yes").into()));
     add(
         tr("Own server"),
         (extra.embedded_server == Some(true))
-            .then(|| extra.embedded_server_version.clone().unwrap_or_else(|| "yes".into())),
+            .then(|| extra.embedded_server_version.clone().unwrap_or_else(|| tr("yes").into())),
     );
-    add(tr("Log"), r.logs.as_ref().map(|l| format!("last {} lines", l.len())));
+    add(tr("Log"), r.logs.as_ref().map(|l| trn!(l.len(), "last {count} line", "last {count} lines")));
     add(tr("Install"), app.install_id.clone());
     out
 }
@@ -439,7 +441,7 @@ pub fn explain(status: u16, retry_after: Option<&str>, now_ms: i64) -> Option<St
     Some(match status {
         202 => return None,
         429 => match retry_after.and_then(|h| wait(h, now_ms)) {
-            Some(w) => trf!("That is a lot of reports at once. Try again in {w}.", w),
+            Some(w) => trf!("That is a lot of reports at once. Try again in {time}.", time = w),
             None => tr("That is a lot of reports at once. Try again shortly.").into(),
         },
         413 => tr("That is too long to send. Try trimming it down.").into(),
@@ -458,9 +460,9 @@ pub fn wait(header: &str, now_ms: i64) -> Option<String> {
         return None;
     }
     if remaining < 90.0 {
-        return Some(format!("{} seconds", remaining.round().max(1.0) as i64));
+        return Some(trn!(remaining.round().max(1.0), "{count} second", "{count} seconds"));
     }
-    Some(format!("{} minutes", (remaining / 60.0).round() as i64))
+    Some(trn!((remaining / 60.0).round(), "{count} minute", "{count} minutes"))
 }
 
 fn http_date_ms(s: &str) -> Option<i64> {
@@ -601,7 +603,7 @@ mod tests {
     #[test]
     fn retry_after_takes_seconds_or_a_date() {
         assert_eq!(explain(429, Some("30"), 0).unwrap(), "That is a lot of reports at once. Try again in 30 seconds.");
-        assert_eq!(wait("0.2", 0).unwrap(), "1 seconds");
+        assert_eq!(wait("0.2", 0).unwrap(), "1 second");
         assert_eq!(wait("600", 0).unwrap(), "10 minutes");
         assert_eq!(wait("-5", 0), None);
         assert_eq!(explain(429, None, 0).unwrap(), "That is a lot of reports at once. Try again shortly.");

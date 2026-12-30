@@ -1,4 +1,4 @@
-use gryt_core::lang::{msg, tr};
+use gryt_core::lang::{Msg, msg, tr};
 use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
@@ -171,7 +171,7 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
         let _ = done.send(errors);
     });
     cx.spawn(async move |this, cx| {
-        let errors = upload.await.unwrap_or_else(|_| vec!["The upload stopped".into()]);
+        let errors = upload.await.unwrap_or_else(|_| vec![tr("The upload stopped").into()]);
         let _ = this.update(cx, |this, cx| {
             this.card_edit.busy = false;
             let uploading = banner.is_some();
@@ -748,7 +748,7 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     crate::member_card::draw(&view, &row, 1.0, None, cx).into_iter().chain([label.into_any_element(), listed.into_any_element()]).collect()
 }
 
-fn group(title: &str, description: &str) -> gpui::Div {
+fn group((title, description): (Msg, Msg)) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -758,8 +758,8 @@ fn group(title: &str, description: &str) -> gpui::Div {
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title.to_string()))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description.to_string())),
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(tr(title)))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(tr(description))),
         )
 }
 
@@ -793,7 +793,7 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
             cx.notify();
         }))
     };
-    let mut colour = group(ce::CARD_COLOUR.0, ce::CARD_COLOUR.1).child(
+    let mut colour = group(ce::CARD_COLOUR).child(
         div().flex().child(
             ui::tab_list()
                 .child(fill_tab("card-fill-owl", tr("Owl colour"), Fill::Owl, cx))
@@ -834,13 +834,13 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
                     cx.notify();
                 }))
         });
-        group(ce::FROM_AVATAR.0, ce::FROM_AVATAR.1).child(div().flex().flex_wrap().gap(px(6.0)).children(chips)).into_any_element()
+        group(ce::FROM_AVATAR).child(div().flex().flex_wrap().gap(px(6.0)).children(chips)).into_any_element()
     });
-    let choices = |list: &[(&'static str, &'static str)], on: &str, set: fn(&mut gryt_core::card_style::CardStyle, &str)| -> Vec<(String, bool, Pick)> {
+    let choices = |list: &[(&'static str, Msg)], on: &str, set: fn(&mut gryt_core::card_style::CardStyle, &str)| -> Vec<(String, bool, Pick)> {
         list.iter()
             .map(|(value, label)| {
                 let v = *value;
-                (label.to_string(), *value == on, pick(move |c: &mut Client| set(&mut c.card_edit.draft.card_style, v)))
+                (tr(*label).to_string(), *value == on, pick(move |c: &mut Client| set(&mut c.card_edit.draft.card_style, v)))
             })
             .collect()
     };
@@ -861,7 +861,7 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     });
     let height_on = if style.banner_short { "short" } else { "tall" };
     let heights = choices(&ce::HEIGHTS, height_on, |s, v| s.banner_short = v == "short");
-    let label = |list: &[(&str, &'static str)], on: &str| list.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l).to_string();
+    let label = |list: &[(&str, Msg)], on: &str| list.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| tr(*l)).to_string();
     let edge = style.edge.unwrap_or(EDGE.2);
     let from_banner = banner_colours(c).map(|read| {
         let chips = ce::banner_swatches(&read).into_iter().enumerate().map(|(i, (hex, _))| {
@@ -871,16 +871,16 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
                 cx.notify();
             }))
         });
-        group(ce::FROM_BANNER.0, ce::FROM_BANNER.1).child(div().flex().flex_wrap().gap(px(6.0)).children(chips)).into_any_element()
+        group(ce::FROM_BANNER).child(div().flex().flex_wrap().gap(px(6.0)).children(chips)).into_any_element()
     });
     let mut out = vec![colour.into_any_element()];
     out.extend(from_banner);
     out.extend(from_avatar);
     out.extend([
-        group(ce::FILLS.0, ce::FILLS.1).child(select("card-fills", label(&ce::FILL_CHOICES, fills_on), fills, cx)).into_any_element(),
-        group(ce::FADE.0, ce::FADE.1).child(select("card-fade", label(&ce::FADES, fade_on), fades, cx)).into_any_element(),
-        group(ce::HEIGHT.0, ce::HEIGHT.1).child(select("card-height", label(&ce::HEIGHTS, height_on), heights, cx)).into_any_element(),
-        group(ce::OUTLINE.0, ce::OUTLINE.1)
+        group(ce::FILLS).child(select("card-fills", label(&ce::FILL_CHOICES, fills_on), fills, cx)).into_any_element(),
+        group(ce::FADE).child(select("card-fade", label(&ce::FADES, fade_on), fades, cx)).into_any_element(),
+        group(ce::HEIGHT).child(select("card-height", label(&ce::HEIGHTS, height_on), heights, cx)).into_any_element(),
+        group(ce::OUTLINE)
             .child(
                 div()
                     .flex()
@@ -1028,19 +1028,19 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .pb(px(6.0))
                 .border_b_1()
                 .border_color(rgb(t::BORDER))
-                .child(gpui::StyledText::new(format!("{}{}", tr(ce::SELECTED), current.1)).with_highlights(vec![(tr(ce::SELECTED).len()..tr(ce::SELECTED).len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+                .child(ui::bold_in(gryt_core::spans!(ce::SELECTED, name = current.1), t::TEXT)),
         );
     for group in ce::PATTERN_GROUPS {
         let tiles: Vec<AnyElement> = all
             .iter()
-            .filter(|x| x.2 == group)
+            .filter(|x| group == x.2)
             .enumerate()
             .map(|(i, (id, _, _, kind))| {
                 let picked = style.pattern == *id;
                 let (id, kind, (paint, held)) = (id.to_string(), *kind, look.clone());
                 let shown = id.clone();
                 div()
-                    .id(gpui::SharedString::from(format!("pattern-{group}-{i}")))
+                    .id(gpui::SharedString::from(format!("pattern-{}-{i}", group.english())))
                     .p(px(2.0))
                     .rounded(px(t::radius_sm() + 2.0))
                     .border_2()
@@ -1060,29 +1060,29 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group))
+                .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(tr(group)))
                 .child(div().flex().flex_wrap().gap(px(2.0)).children(tiles)),
         );
     }
-    let mut out = vec![group(ce::PATTERN.0, ce::PATTERN.1).child(crate::ui::with_bar("card-patterns", picker)).into_any_element()];
+    let mut out = vec![group(ce::PATTERN).child(crate::ui::with_bar("card-patterns", picker)).into_any_element()];
     if !style.colours_banner {
         let on = if style.cover_card { "card" } else { "banner" };
         let options = ce::COVERS.iter().map(|(v, l)| {
             let v = *v;
-            (l.to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.cover_card = v == "card"))
+            (tr(*l).to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.cover_card = v == "card"))
         }).collect();
-        let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
-        out.push(group(ce::PATTERN_COVERS.0, ce::PATTERN_COVERS.1).child(select("card-covers", label, options, cx)).into_any_element());
+        let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| tr(*l));
+        out.push(group(ce::PATTERN_COVERS).child(select("card-covers", label, options, cx)).into_any_element());
     }
     let has_banner = my_row(c, &c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some());
     if has_banner && style.pattern != "none" {
         let on = if style.p_layer_front { "front" } else { "behind" };
         let options = ce::SITS.iter().map(|(v, l)| {
             let v = *v;
-            (l.to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.p_layer_front = v == "front"))
+            (tr(*l).to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.p_layer_front = v == "front"))
         }).collect();
-        let label = ce::SITS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
-        out.push(group(ce::PATTERN_SITS.0, ce::PATTERN_SITS.1).child(select("card-sits", label, options, cx)).into_any_element());
+        let label = ce::SITS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| tr(*l));
+        out.push(group(ce::PATTERN_SITS).child(select("card-sits", label, options, cx)).into_any_element());
     }
     if ce::is_tunable(&style.pattern) {
         let strength = (p.drawn_alpha * 100.0).round() as i64;
@@ -1175,16 +1175,16 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             fill_fields(this, &draft, window, cx);
             cx.notify();
         })));
-        out.push(group(ce::CUSTOMISE.0, ce::CUSTOMISE.1).child(tuning.child(colour)).into_any_element());
+        out.push(group(ce::CUSTOMISE).child(tuning.child(colour)).into_any_element());
     }
     out
 }
 
 fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let mut out = vec![
-        crate::user_settings::group(ce::PRONOUNS.0, ce::PRONOUNS.1).child(field(&c.card_pronouns)).into_any_element(),
+        crate::user_settings::group(ce::PRONOUNS.0, tr(ce::PRONOUNS.1)).child(field(&c.card_pronouns)).into_any_element(),
         crate::user_settings::group(msg("Bio").english(), ce::bio_text()).child(field(&c.card_bio)).into_any_element(),
-        crate::user_settings::group(ce::STATUS.0, ce::STATUS.1).child(field(&c.card_status)).into_any_element(),
+        crate::user_settings::group(ce::STATUS.0, tr(ce::STATUS.1)).child(field(&c.card_status)).into_any_element(),
     ];
     let (hosts, connected) = banner_hosts(c);
     if !hosts.is_empty() {
@@ -1216,7 +1216,7 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
             });
         let video = hosts.iter().filter(|h| h.video).count();
         let hint = div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::banner_hint(video, hosts.len()));
-        out.push(crate::user_settings::group(tr(ce::BANNER), ce::banner_text(hosts.len(), connected)).child(hint).child(buttons).into_any_element());
+        out.push(crate::user_settings::group(ce::BANNER, ce::banner_text(hosts.len(), connected)).child(hint).child(buttons).into_any_element());
     }
     out
 }
@@ -1241,7 +1241,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(crate::user_settings::heading(tr(ce::TITLE)))
+                .child(crate::user_settings::heading(ce::TITLE))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(tr(ce::PAGE_TEXT))),
         )
         .child(

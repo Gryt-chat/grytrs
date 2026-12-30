@@ -1,4 +1,4 @@
-use gryt_core::lang::tr;
+use gryt_core::lang::{msg, tr};
 use gryt_core::trf;
 use std::sync::Mutex;
 
@@ -42,11 +42,11 @@ fn switch_row(id: &'static str, title: &'static str, line: &'static str, on: boo
 fn status_line(state: &State) -> (String, Option<(&'static str, u32)>) {
     match state {
         State::Checking => (tr("Checking for updates\u{2026}").into(), None),
-        State::Available(v) => (trf!("Update v{v} is available", v), None),
-        State::Downloading(v, pct) => (format!("Downloading v{v}\u{2026} {}", pct.map_or(String::new(), |p| format!("{p}%"))), None),
-        State::Ready(v) => (trf!("v{v} is ready to install", v), Some((icons::CLOCK_CLOCKWISE_FILL, t::SUCCESS_9))),
+        State::Available(v) => (trf!("Update v{version} is available", version = v), None),
+        State::Downloading(v, pct) => (trf!("Downloading v{version}\u{2026} {percent}", version = v, percent = pct.map_or(String::new(), |p| format!("{p}%"))), None),
+        State::Ready(v) => (trf!("v{version} is ready to install", version = v), Some((icons::CLOCK_CLOCKWISE_FILL, t::SUCCESS_9))),
         State::UpToDate => (tr("Gryt is up to date").into(), Some((icons::CHECK_CIRCLE_FILL, t::SUCCESS_9))),
-        State::Failed(e) => (trf!("Update error: {e}", e), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
+        State::Failed(e) => (trf!("Update error: {why}", why = e), Some((icons::XCIRCLE_FILL, t::DANGER_9))),
     }
 }
 
@@ -114,7 +114,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let button = match offer {
         Some(v) => success_button("updates-restart")
             .child(icons::icon(icons::CLOCK_CLOCKWISE_FILL, 16.0, t::BG))
-            .child(trf!("Restart and update to v{v}", v))
+            .child(trf!("Restart and update to v{version}", version = v))
             .on_release(cx.listener(|_, _, _, cx| {
                 updater::restart_now();
                 cx.notify();
@@ -138,7 +138,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
     };
     crate::user_settings::container()
         .child(div().w_full().h(px(1.0)).bg(rgb(t::BORDER)))
-        .child(crate::user_settings::plain_heading(tr("Updates")))
+        .child(crate::user_settings::plain_heading(msg("Updates")))
         .child(
             div()
                 .flex()

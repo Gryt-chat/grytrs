@@ -38,7 +38,7 @@ pub struct Sent(pub String, pub String);
 
 impl Sent {
     pub fn done(&self) -> String {
-        format!("Renamed :{}: to :{}:", self.0, self.1)
+        trf!("Renamed :{from}: to :{to}:", from = self.0, to = self.1)
     }
 }
 
@@ -282,7 +282,7 @@ pub fn pane(view: &Shared, field: &gpui::Entity<crate::composer::Composer>, cx: 
                     .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(t::TEXT))
-                    .child(format!("Custom emojis ({})", list.len())),
+                    .child(trf!("Custom emojis ({total})", total = list.len())),
             )
             .when(!list.is_empty(), |d| {
                 d.child(ui::button("emoji-select", Tone::Neutral, Size::XSmall).child(crate::ui::lift(tr("Select"))).on_release(cx.listener(|this, _, _, cx| {

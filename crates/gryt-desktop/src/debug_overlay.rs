@@ -1,3 +1,4 @@
+use gryt_core::lang::msg;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
@@ -15,14 +16,14 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let shown = SHOW_ADVANCED.load(Ordering::Relaxed);
     let mut page = crate::user_settings::container()
         .child(crate::user_settings::plain_heading(dbg::ADVANCED_TITLE))
-        .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, dbg::SHOW_ADVANCED_TEXT, shown, |_, on| crate::prefs::set(&SHOW_ADVANCED, on), cx));
+        .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, gryt_core::lang::tr(dbg::SHOW_ADVANCED_TEXT), shown, |_, on| crate::prefs::set(&SHOW_ADVANCED, on), cx));
     if shown {
         page = page.child(crate::latency_panel::panel(c, cx));
         let kbps = (c.bitrate / 1000).max(0) as u32;
         let (min, max, step) = dbg::VOICE_QUALITY_RANGE;
         page = page
             .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-            .child(crate::user_settings::group(dbg::voice_quality_title(kbps), dbg::VOICE_QUALITY_TEXT).child(crate::display::slider(
+            .child(crate::user_settings::group_with(msg("Voice quality"), dbg::voice_quality_title(kbps), dbg::VOICE_QUALITY_TEXT).child(crate::display::slider(
                 "voice-quality",
                 kbps,
                 min,

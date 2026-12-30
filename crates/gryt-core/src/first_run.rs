@@ -25,11 +25,11 @@ pub fn splash_line(reach: Option<Reach>, slow: bool) -> &'static str {
 
 pub const WELCOME_FROM: &str = "Sivert";
 pub const WELCOME_ROLE: Msg = msg("Maintains Gryt");
-pub const WELCOME: [&str; 4] = [
-    "Hey there! \u{1f44b} Welcome to Gryt!",
-    "I\u{2019}m really glad you\u{2019}re here, and that you decided to give it a go. It\u{2019}s all built by me, a senior product engineer from Norway \u{1f1f3}\u{1f1f4}",
-    "It\u{2019}s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There\u{2019}s a Give feedback button in your profile menu.",
-    "If you\u{2019}re ready, I\u{2019}d be happy to show you around. Enjoy Gryt! \u{1f60a}",
+pub const WELCOME: [Msg; 4] = [
+    msg("Hey there! \u{1f44b} Welcome to Gryt!"),
+    msg("I\u{2019}m really glad you\u{2019}re here, and that you decided to give it a go. It\u{2019}s all built by me, a senior product engineer from Norway \u{1f1f3}\u{1f1f4}"),
+    msg("It\u{2019}s just me keeping it running, so some things are still a bit rough around the edges. If something breaks, please tell me. There\u{2019}s a Give feedback button in your profile menu."),
+    msg("If you\u{2019}re ready, I\u{2019}d be happy to show you around. Enjoy Gryt! \u{1f60a}"),
 ];
 pub const GET_A_TOUR: Msg = msg("Get a tour");
 pub const LOOK_MYSELF: Msg = msg("I\u{2019}ll look myself");

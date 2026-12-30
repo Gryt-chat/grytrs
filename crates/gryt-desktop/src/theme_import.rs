@@ -20,8 +20,8 @@ pub const PREVIEW: Msg = msg("Preview");
 pub const SAVE: Msg = msg("Save and use it");
 pub const NO_JSON: Msg = msg("There is no theme in that JSON.");
 pub const NO_LINK: Msg = msg("There is no theme in that link. Copy it from the generator with Copy link.");
-const BUBBLES: [(&str, bool); 2] =
-    [("The SFU is dropping its second rebroadcast layer on Firefox again.", false), ("Only on the 4-person calls, which is why nobody noticed.", true)];
+const BUBBLES: [(Msg, bool); 2] =
+    [(msg("The SFU is dropping its second rebroadcast layer on Firefox again."), false), (msg("Only on the 4-person calls, which is why nobody noticed."), true)];
 
 #[derive(Default)]
 struct State {
@@ -110,7 +110,7 @@ fn preview(theme: &GrytTheme, light: bool) -> AnyElement {
                 .text_color(rgb(t::NEUTRAL_12))
                 .line_height(gpui::relative(1.5))
                 .text_size(px(t::TEXT_BASE))
-                .child(text)
+                .child(tr(text))
         });
         div()
             .flex()
