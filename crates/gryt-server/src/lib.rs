@@ -22,6 +22,7 @@ mod discord_import;
 mod edits;
 mod emoji_imports;
 mod emoji_queue;
+mod backgrounds;
 mod emojis;
 mod external_emoji;
 mod fetch;

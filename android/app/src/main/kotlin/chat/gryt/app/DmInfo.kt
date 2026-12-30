@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import chat.gryt.core.msg
 import chat.gryt.core.tr
 import chat.gryt.core.trf
+import chat.gryt.core.trn
 
 private val STATUS = mapOf("in_voice" to msg("In Voice"), "online" to msg("Online"), "afk" to msg("AFK"), "offline" to msg("Offline"))
 private val LEVEL = mapOf("all" to msg("Everything"), "mentions" to msg("Only mentions"), "none" to msg("Muted"))
@@ -76,7 +77,7 @@ fun DmInfoSheet(shell: Shell, connection: ServerConnection, conversation: Conver
                 }
                 if (group) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Section(tr("Members"), trf("{count} with you", "count" to conversation.members.size + 1))
+                        Section(tr("Members"), trn(conversation.members.size + 1, "{count} with you", "{count} with you"))
                         conversation.members.forEach { person ->
                             val presence = connection.member(person.id)?.presence
                             Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

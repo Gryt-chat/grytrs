@@ -14828,7 +14828,7 @@ fn spawn_session(
                         }
                         Event::Browser(b) => shared_browser::changed(&mut st, b, &auto_tx),
                         Event::BrowserError(text) => toasts::push(&mut st, toasts::line("shared-browser", text, toasts::Tone::Bad, now_ms())),
-                        Event::BrowserRoom(_) => {}
+                        Event::BrowserRoom(_) | Event::BrowserBackgrounds(_) => {}
                         Event::Framing { client_id, x, y } => st.state.apply_framing(&client_id, x, y),
                         Event::OwnClient(me) => {
                             let host = st.host.clone();

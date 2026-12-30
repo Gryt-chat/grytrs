@@ -133,7 +133,7 @@ struct DmInfoSheet: View {
 
         if group {
             VStack(alignment: .leading, spacing: 8) {
-                section(tr("Members"), trf("{count} with you", ["count": conversation.members.count + 1]))
+                section(tr("Members"), trn(conversation.members.count + 1, "{count} with you", "{count} with you"))
                 ForEach(conversation.members, id: \.id) { person in
                     let status = connection.members.first { $0.id == person.id }?.presence
                     HStack(spacing: 10) {
